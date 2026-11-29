@@ -8,6 +8,24 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.29.2] - 2026-11-29
+
+This release carries hardware and SNMP vendor catalog entries re-checked against their sources, and one hardening
+fix. It changes no score and no finding.
+
+### Changed
+
+- **The hardware and SNMP vendor catalogs were re-checked against their sources.** The SNMP catalog now rates
+  Cisco `partial`: IOS XE 26.1 and later offers hybrid ML-KEM key exchange for IKEv2 and SSHv2 on the Cisco 8000
+  Series Secure Routers, and IOS XR and NX-OS are not claimed. This SNMP rating is reference text and does not
+  change scan results. The hardware catalog corrects its notes on HPE iLO, IPMI 2.0 and Thales Luna HSMs, with
+  every rating unchanged, and points to NSA's live Post-Quantum Cryptography Resource Hub.
+
+### Security
+
+- Hardened container scan log and error text further: registry user information is now redacted from one more
+  image reference shape.
+
 ## [5.29.1] - 2026-11-20
 
 This is a fix release for installs on minimal Linux images. It changes no score and no finding.
