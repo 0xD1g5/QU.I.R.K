@@ -10,8 +10,17 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [5.29.2] - 2026-11-29
 
-This release carries hardware and SNMP vendor catalog entries re-checked against their sources, and one hardening
-fix. It changes no score and no finding.
+This release keeps TLS scans on sslyze for fresh installs, carries hardware and SNMP vendor catalog entries
+re-checked against their sources, and adds one hardening fix. On an install that already had sslyze 6, it changes no
+score and no finding.
+
+### Fixed
+
+- **TLS scans use sslyze again on a fresh install.** sslyze 7.0.0, released after 5.29.1, removed a scan command
+  QU.I.R.K. requests, so with sslyze 7 every TLS scan fell back to QU.I.R.K.'s built-in TLS check without a warning,
+  and results could differ from an sslyze scan. A fresh install of 5.29.0 or 5.29.1 picks up sslyze 7. 5.29.2
+  requires sslyze below 7. To check an existing install, run `pip show sslyze`; if it reports 7.x, upgrade to
+  5.29.2, or run `pip install "sslyze<7"`.
 
 ### Changed
 

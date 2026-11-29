@@ -45,10 +45,11 @@ def test_unreleased_stays_empty() -> None:
     assert text[i:i + nxt.start()].strip() == "", "[Unreleased] must stay empty"
 
 
-def test_section_names_both_changes() -> None:
+def test_section_names_every_change() -> None:
     s = re.sub(r"\s+", " ", _s())
-    assert "### Changed" in s and "### Security" in s
-    for term in ("SNMP catalog", "Cisco `partial`", "hardware catalog", "registry user information"):
+    assert "### Fixed" in s and "### Changed" in s and "### Security" in s
+    for term in ("sslyze 7.0.0", 'pip install "sslyze<7"', "SNMP catalog", "Cisco `partial`",
+                 "hardware catalog", "registry user information"):
         assert term in s, f"5.29.2 section must mention {term!r}"
 
 
