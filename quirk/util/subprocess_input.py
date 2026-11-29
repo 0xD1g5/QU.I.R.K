@@ -129,6 +129,9 @@ def _truncate_preview(raw: str, max_len: int = 32) -> str:
 # ``host:port`` that follows a user part is not mistaken for a digest.  Any
 # other ``@`` in an image reference is registry user information
 # (``user[:secret]@host``), which a plain registry reference never has.
+# A digest is always the last part of a reference, so no ``/`` can follow it:
+# an ``algorithm:hex`` with a path after it is a registry ``host:port``.  The
+# first-slash guard alone is not enough, since a user part may hold a ``/``.
 _DIGEST_TAIL_RE: re.Pattern[str] = re.compile(
     r"(?:sha256|sha384|sha512|blake3):[0-9A-Fa-f]+", re.IGNORECASE
 )
@@ -143,6 +146,7 @@ def _userinfo_end(r: str) -> int:
         is_digest = (
             (first_slash < 0 or pos > first_slash)
             and _DIGEST_TAIL_RE.match(r, pos + 1)
+            and "/" not in r[pos + 1:]
         )
         if not is_digest:
             return pos + 1
