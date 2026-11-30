@@ -1,6 +1,49 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-11-15)
+## Current State (updated 2026-11-30)
+
+**v5.29 Surface Agreement CLOSED 2026-11-30, shipped as `v5.29.0`–`v5.29.3`.** 5 phases (236–240), 59 plans,
+**25/25 requirements**. Audit `tech_debt` after 5.29.3 closed its one blocker: phases 5/5, integration 16/18,
+flows 5/7, Nyquist 5/5. Archive: `.planning/milestones/v5.29-ROADMAP.md`. No milestone is open; the next is
+chosen at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md`.
+
+**Releases:** `v5.29.0` (2026-11-19, PR #90) and the `v5.29.1` hotfix (2026-11-20, PR #91); `v5.29.2`
+(2026-11-29, PR #95: re-verified SNMP/hardware catalogs, an image-reference redaction residual, `sslyze<7`);
+`v5.29.3` (2026-11-30, PR #97: the audit's B1/W3, outcome-label and trust-gate user-part parsing). All on PyPI and
+GitHub Releases; UAT-1-02 PASS on the published 5.29.3. Advisory GHSA-qh89-6q2c-56mq reads patched in 5.29.3.
+
+**What shipped:**
+- **Surface agreement.** For the same scan the dashboard and report give the same severities and headline score,
+  and a new divergence fails CI (236). History, Trends, Compare, the Executive Skipped badge, Export PDF and notify
+  count every finding, skip and outage, and a running scan is never shown as the latest (237).
+- **Identity and certificate findings (238).** Weak JWKS keys score; the Identity page shows JWT results; a
+  non-metadata SAML answer reads `unexpected_response`; mTLS is detected under TLS 1.3; SHA-1 leaf certificates
+  produce a finding.
+- **Trust gate (239).** One target shape and one parser per connector field, no LDAP referrals, non-ASCII IP
+  literals refused, registry-only container scanning with plain image references.
+- **Confidence and release truth (240).** Confidence below 60 above 50% probe errors; known-defect wording
+  withdrawn only for what was fixed; every date-gated catalog re-verified against its source.
+
+**What to carry forward:**
+- **W1 (P2):** Trends/Compare/notify collapse several weak keys on one JWKS URL to one finding
+  (`261130-trends-collapse-weak-jwks-keys-on-one-url`).
+- **W2 (P2):** the confidence ceiling counts connector-skip ADVISORY rows as probe errors
+  (`261130-confidence-ceiling-counts-connector-skip-rows-as-errors`); whether mTLS-blocked and
+  unexpected-response rows should count is an operator call.
+- **sslyze 7:** `SUPPORTED_GROUPS` migration before the `<7` cap can lift, and a loud failure when sslyze errors
+  (`261129-tls-scanner-sslyze-7-supported-groups`, `261129-sslyze-api-error-falls-back-silently`, both P2).
+- **CI:** the chaos-lab idempotency flake now fails on Ubuntu mirror outages as well as Docker Hub throttles
+  (`261108-chaos-idempotency-throttle-unclassified`, P2); it cost two reruns on PR #97.
+- Deferred to v5.30 at the v5.29 open and still open: the connector, packaging and docs clusters
+  (`999.126`–`999.129`), the chaos-lab fixtures cluster, Azure Key Vault endpoints, `install.ps1` sensor
+  config, the Semgrep ruleset, and `A0527:PUBREPO-LAB-KEYS` (P1).
+- Human dates: hardware_meta and snmp_meta were re-verified 2026-11-21 (90-day cadence); `hw_cve` has the
+  tightest window (30 days); recompute ages rather than reading this line.
+- 202 pending todos, 40 with no owner field. `.planning/LEDGER.md`: 323 open, 12 P1, 0 P0.
+
+<details>
+<summary>Current State at the v5.29 open (2026-11-15) — superseded</summary>
+
 
 **v5.29 Surface Agreement is OPEN (2026-11-15).** See `## Current Milestone` below. It opened after
 the PM review of `.planning/LEDGER.md` the operator asks for at every boundary, and after the
@@ -47,6 +90,9 @@ each phase verified `passed`. Its announcement was NO-GO, which v5.28.2 resolved
   - post the GO'd announcement;
   - triage the 67 open Dependabot alerts on `main` (0 critical, 32 high).
 - 208 pending todos, 62 with no owner field. `.planning/LEDGER.md` holds every open item.
+
+</details>
+
 
 <details>
 <summary>Current State at the v5.28 close (2026-11-03) — superseded</summary>
@@ -501,7 +547,7 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.29 Surface Agreement (opened 2026-11-15, Phases 236–240)
+## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`; opened 2026-11-15, Phases 236–240)
 
 **Goal:** for any scan, every surface (dashboard, report, history/trends/compare, CBOM, notify) shows
 the same findings, counts and score, and connector targets cannot get past the trust gate.
@@ -530,6 +576,10 @@ the ledger, re-rated P1).
 **Human dates inside the milestone:** `hw_cve` staleness trips 2026-11-29; `pqc_deadlines` and
 `snmp_meta` trip 2026-12-02. Re-verify each against its `source_url`; never bump without checking.
 CMVP was re-verified 2026-11-15 (PR #81).
+
+**Outcome:** all 25 requirements satisfied; shipped as 5.29.0 (2026-11-19), 5.29.1 (2026-11-20), 5.29.2
+(2026-11-29) and 5.29.3 (2026-11-30). Audit `tech_debt` after 5.29.3 closed B1 (W1, W2 carried as P2 ledger rows).
+Archive: `.planning/milestones/v5.29-ROADMAP.md`.
 
 ## Previous Milestone: v5.28.2 Connector Coverage Truth — SHIPPED 2026-11-08 (tag `v5.28.2`; opened 2026-11-06, Phases 235.3–235.4)
 
@@ -2059,9 +2109,14 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | A connector reads `ran` only if a target answered; a skip emits an ADVISORY scan-error row that counts in the score (235.3 D-01..D-07) | "Ran with zero rows" was indistinguishable from "clean"; the 5.28.1 missing-binary rule already set the precedent | ✓ Good — backstop red on pre-fix code; ⚠️ F1: forwarding the in-band rows broke the Executive Skipped badge when a row has no category |
 | GO evidence for 5.28.2 is a two-pass chaos-lab GUI walkthrough of the exact candidate before the tag (235.4 D-05..D-11) | Unit tests had passed while the 5.28.1 defect was live in the GUI | ✓ Good, with a limit — the published wheel matched the candidate, but neither pass produced an in-band error row, so F1 went unseen until the audit |
 | Move every open item into one ledger, `.planning/LEDGER.md` (operator, 2026-11-06) | HORIZON's ledger, todo folders and backlog folders disagreed on what was open | ✓ Good — gated by `test_ledger_completeness.py`; one dashboard vitest gate still read HORIZON.md and kept Dashboard Quality red on `main` from PR #74 until the v5.28.2 close fixed it |
+| Re-verify `snmp_meta` and `hardware_meta` against their sources rather than accept REL-15 by override, then ship the re-read text as 5.29.2 (operator, 2026-11-21) | The 5.29.0 and 5.29.1 wheels carried catalog text nobody had re-read; an override would have extended a stale attestation | ✓ Good — browser reads of the bot-blocked vendor sources worked; Cisco SNMP re-rated `partial` |
+| Cap `sslyze<7` in 5.29.2 instead of migrating to `SUPPORTED_GROUPS` in a patch release (2026-11-29) | sslyze 7.0.0 silently turned every fresh-install sslyze TLS scan into the built-in fallback; the cap is a one-line fix, the migration is not | — Pending — the cap holds; the migration and a loud failure on sslyze errors are P2 ledger rows |
+| No interim notice or yank for 5.29.0/5.29.1; ship 5.29.2 instead (operator, 2026-11-29) | The window between the fix and the next release was short and nobody was expected to install in it | ✓ Good — 5.29.2 published the same day |
+| Close the milestone audit's blocker as 5.29.3 before `/gsd-complete-milestone` rather than accept it as debt (operator, 2026-11-30) | B1 was the same credential-exposure class as a published advisory whose text said "fully patched" | ✓ Good — fixed, published and the advisory corrected within a day |
+| A target parser must agree with whatever reads the value downstream, not share one parser everywhere (5.29.3) | Image-ref user parts may hold `/`, but URL fields are read by `urlsplit`, which ends the authority at the first `/` | ✓ Good — the dashboard preflight was left on its first-`/` split on purpose |
 
 ---
-*Last updated: 2026-11-15 at the v5.29 Surface Agreement milestone open; previously 2026-11-09 after the v5.28.1 + v5.28.2 milestone close (both patch releases archived together); previously at the v5.28.1 milestone open*
+*Last updated: 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3); previously 2026-11-15 at the v5.29 milestone open; previously 2026-11-09 after the v5.28.1 + v5.28.2 milestone close*
 
 ## Evolution
 
