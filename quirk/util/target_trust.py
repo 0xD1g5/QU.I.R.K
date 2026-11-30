@@ -18,6 +18,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Final, Optional
 
+from quirk.util.subprocess_input import image_ref_userinfo_end
+
 RC_NOT_IN_ALLOWLIST: Final[str] = "not_in_trusted_targets"
 RC_UNREADABLE_TARGET: Final[str] = "unreadable_target_value"
 RC_NON_ASCII_IP_LITERAL: Final[str] = "non_ascii_ip_literal"
@@ -399,6 +401,9 @@ def _registry_host(image_ref):
     if not isinstance(image_ref, str):
         return None
     ref = image_ref.strip()
+    # Read the registry after any user part, where the scanner reads it; a
+    # user part may hold "/" (5.29.3).
+    ref = ref[image_ref_userinfo_end(ref):]
     if "/" not in ref:
         return None
     first = ref.split("/", 1)[0]
