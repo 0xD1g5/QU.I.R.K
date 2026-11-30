@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §27 scanner bu
 priority: low
 area: quirk/build_stamp.py
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

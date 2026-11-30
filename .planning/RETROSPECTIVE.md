@@ -1570,8 +1570,10 @@ between-milestone PRs #77–#81).
 - **The same user-part parsing bug lived in three places.** 5.29.2 fixed one (image-ref digest detection); the
   audit found the outcome label and the trust gate still split on the first `/`. A fix to a parsing rule did
   not trigger a search for other parsers of the same shape.
-- **The chaos-lab idempotency flake cost two CI reruns on PR #97**, once on a Docker Hub throttle and once on an
-  Ubuntu mirror outage, neither recognised by its classifier.
+- **The chaos-lab idempotency flake cost two CI reruns on PR #97**, both on an Ubuntu apt-mirror outage inside
+  the lab image builds (PR #95 had hit a registry throttle); its classifier recognises neither. *(Corrected
+  2026-11-30 at the v5.30 boundary: the first diagnosis read the Docker Hub pull-token step as the failure,
+  but that step had succeeded.)*
 - **The close gate blocked on a missing `## Series 240` heading** in UAT-SERIES.md, because 240's UAT work had
   only edited older cases.
 

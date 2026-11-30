@@ -7,6 +7,7 @@ area: scripts/release_smoke_inner.sh, scripts/score_attribution.py, quirk/cli/do
 status: pending
 owner: "999.127"
 target_release: "5.29"
+resolves_phase: 242
 ---
 # Phase 235.1 review: deferred warnings and info items
 

@@ -5,7 +5,7 @@ source: Phase 224 GC3 (REST3) wording sweep; ledger row DCL-CBOM-0437 (docs/cbom
 priority: medium
 area: quirk/cbom/builder.py (S3 / AZURE_BLOB branch), quirk/scanner/azure_connector.py (_scan_blob_encryption)
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: "999.126"
 ---
 

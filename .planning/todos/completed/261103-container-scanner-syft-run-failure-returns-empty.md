@@ -31,3 +31,7 @@ before building the message, and pin the score effect (measured through `derive_
 - **Effort:** S-M (about half a day: loop rewrite, tests, score pin, CHANGELOG disclosure).
 - **Unknowns:** whether `CONTAINER` error rows are assessable in `evidence.py` the same as `SOURCE` (measure, do not assume).
 - **Spike needed?** No.
+
+## Resolution
+
+**DONE 2026-11-30** (found already fixed at the v5.30 boundary re-verification, main da5fc57f). A syft run failure now records OUTCOME_UNREACHABLE per image (container_scanner.py:142-163), which the connector classifier turns into a target_unanswered row or an all-failed failed skip plus an ADVISORY row, so the phase no longer reads as a clean ran. Fixed by 7c49b328 (235.3-20) and 190b3759 (A-WR-07). Ledger row closed DONE.

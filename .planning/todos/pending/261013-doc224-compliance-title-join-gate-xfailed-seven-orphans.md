@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork A4); ledg
 priority: medium
 area: quirk/compliance/__init__.py (COMPLIANCE_MAP / UNMAPPED_TITLES), tests/test_compliance_title_join.py
 status: pending
-resolves_phase: null
+resolves_phase: 243
 owner: "999.128"
 ---
 

@@ -5,7 +5,7 @@ source: Phase 224 gap closure C (docs/deployment-cloud-console.md audit)
 priority: low
 area: deploy/cloud-init.yaml
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

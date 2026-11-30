@@ -6,7 +6,7 @@ source: Phase 235.4 (5.28.2 release walkthrough and go/no-go)
 priority: medium
 area: quirk/scanner (MySQL path)
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: null
 ---
 

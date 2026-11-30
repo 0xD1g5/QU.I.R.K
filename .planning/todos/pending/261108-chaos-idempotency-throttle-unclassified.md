@@ -6,7 +6,7 @@ source: Phase 235.4 (5.28.2 release walkthrough and go/no-go)
 priority: medium
 area: tests/test_chaos_lab_idempotency.py
 status: pending
-resolves_phase: null
+resolves_phase: 245
 owner: null
 ---
 

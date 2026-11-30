@@ -2,10 +2,13 @@
 
 ## Current State (updated 2026-11-30)
 
+**v5.30 Operator Path Truth is OPEN (2026-11-30, Phases 241–246).** See `## Current Milestone` below.
+It opened after the PM review of `.planning/LEDGER.md` and a re-verification of every cluster member
+against `main` at `da5fc57f`; the milestone-boundary version-drift audit was clean (5.29.3 everywhere).
+
 **v5.29 Surface Agreement CLOSED 2026-11-30, shipped as `v5.29.0`–`v5.29.3`.** 5 phases (236–240), 59 plans,
 **25/25 requirements**. Audit `tech_debt` after 5.29.3 closed its one blocker: phases 5/5, integration 16/18,
-flows 5/7, Nyquist 5/5. Archive: `.planning/milestones/v5.29-ROADMAP.md`. No milestone is open; the next is
-chosen at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md`.
+flows 5/7, Nyquist 5/5. Archive: `.planning/milestones/v5.29-ROADMAP.md`. v5.30 opened the same day.
 
 **Releases:** `v5.29.0` (2026-11-19, PR #90) and the `v5.29.1` hotfix (2026-11-20, PR #91); `v5.29.2`
 (2026-11-29, PR #95: re-verified SNMP/hardware catalogs, an image-reference redaction residual, `sslyze<7`);
@@ -546,6 +549,36 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–246)
+
+**Goal:** what the docs, hints, installers and connectors tell an operator to do actually works, the
+v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
+
+**Target features:**
+- **Connector truth (241, `999.126`):** Azure Key Vault keys become endpoints (P1), Azure Blob encryption
+  in the CBOM, Kubernetes bad-entry isolation, the MySQL client crash, a PostgreSQL database name.
+- **Source and container scanning truth (242, `999.127`):** a bundled Semgrep crypto ruleset (the
+  registry `p/cryptography` ruleset 404s, P1), honest refusal of URL source targets, true install hints
+  and missing-extra advisories.
+- **Operator guidance truth (243, `999.128`):** no hint names a nonexistent header, command or block,
+  none recommends `cmvp refresh` (P1); the compliance title-join gate runs strict (10 orphans today).
+- **Packaging, install and release tooling (244, `999.129`):** `db migrate`, the fresh-clone hook, the
+  Windows installer's sensor id and scan config (P1), cloud-init in a venv, release tooling that cannot
+  pass falsely.
+- **v5.29 audit carry-forward (245):** W1 (Trends counts every weak key), W2 (confidence counts probe
+  failures only), the chaos-lab throttle/mirror classifier.
+- **Security, dependencies and release (246):** lab private keys untracked (`A0527`, P1), Dependabot
+  triage (P1; 68 open, 17 on the shipped bundle), sslyze 6.x and 7.x with no silent fallback, catalogs
+  green (`hw_cve` by 2026-12-19), 5.30.0 published.
+
+**Deferred to v5.31, stated rather than absorbed:** dashboard parity for every operator YAML setting
+(`261105`, P1) with the `999.121` GUI-first gaps, and hardware-matrix document ids (P1, needs a discuss
+pass).
+
+**Human dates inside the milestone:** `hw_cve` goes stale 2026-12-19 (gate red 2026-12-20); the CISA/NIST
+CBOM minimum-elements watch item is due about 2026-12-19. Re-verify against `source_url`; never bump
+without checking.
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`; opened 2026-11-15, Phases 236–240)
 
@@ -2116,7 +2149,7 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | A target parser must agree with whatever reads the value downstream, not share one parser everywhere (5.29.3) | Image-ref user parts may hold `/`, but URL fields are read by `urlsplit`, which ends the authority at the first `/` | ✓ Good — the dashboard preflight was left on its first-`/` split on purpose |
 
 ---
-*Last updated: 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3); previously 2026-11-15 at the v5.29 milestone open; previously 2026-11-09 after the v5.28.1 + v5.28.2 milestone close*
+*Last updated: 2026-11-30 at the v5.30 Operator Path Truth milestone open; previously 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3)*
 
 ## Evolution
 

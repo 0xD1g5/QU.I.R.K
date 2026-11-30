@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md C
 priority: low
 area: quirk/util/optional_extra.py, quirk/scanner/snmp_scanner.py
 status: pending
-resolves_phase: null
+resolves_phase: 242
 owner: "999.127"
 ---
 

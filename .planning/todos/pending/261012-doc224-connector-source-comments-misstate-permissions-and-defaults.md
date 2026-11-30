@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONN-GCP-*, D
 priority: low
 area: quirk/scanner/gcp_connector.py, quirk/scanner/vault_connector.py, quirk/scanner/db_connector.py
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: "999.126"
 ---
 

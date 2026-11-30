@@ -5,7 +5,7 @@ source: Phase 224 GC2 re-audit (R05 chunk F); ledger row DCL-REPORTINT-1062 (rep
 priority: low
 area: quirk/scanner/db_connector.py (MySQL branch)
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: "999.126"
 ---
 

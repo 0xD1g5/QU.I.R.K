@@ -5,7 +5,7 @@ source: Phase 224 gap closure F (DOC-04); ledger rows DCL-CONTRIB-0048..0059 and
 priority: medium
 area: .githooks/pre-commit, scripts/verify_phase_gates.py, CONTRIBUTING.md
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

@@ -6,6 +6,7 @@ priority: P3
 area: quirk/dashboard/api/connector_availability.py, quirk/util/optional_extra.py
 status: pending
 owner: 999.127
+resolves_phase: 242
 ---
 
 # Dashboard shows no install hint for the SNMP, Modbus and BACnet connectors

@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONN-GIT-*
 priority: high
 area: quirk/scanner/source_scanner.py, README.md, docs/chaos-lab.md, quantum-chaos-enterprise-lab/expected_results_v3.md, quantum-chaos-enterprise-lab/expected_results_v4.md
 status: pending
-resolves_phase: null
+resolves_phase: 242
 owner: "999.127"
 ---
 

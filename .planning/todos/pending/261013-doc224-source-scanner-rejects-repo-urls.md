@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-LAB; ledger row DCL
 priority: medium
 area: quirk/scanner/source_scanner.py, quirk/util/subprocess_input.py (validate_repo_path), docs/configuration.md (source_targets rows)
 status: pending
-resolves_phase: null
+resolves_phase: 242
 owner: "999.127"
 ---
 
