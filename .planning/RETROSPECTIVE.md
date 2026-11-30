@@ -1530,6 +1530,69 @@ whose containment guard never joins client input into a path at all.
 ### Cost Observations
 - Not measured for these milestones (no per-model session data was recorded).
 
+## Milestone: v5.29 — Surface Agreement
+
+**Shipped:** 5.29.0 on 2026-11-19, the 5.29.1 hotfix on 2026-11-20, 5.29.2 on 2026-11-29 and 5.29.3 on
+2026-11-30 (tags `v5.29.0`–`v5.29.3`). Closed 2026-11-30.
+**Phases:** 5 (236–240) | **Plans:** 59 (239 alone took 18, across four gap-closure rounds)
+**Audit:** `gaps_found` on B1 at `0343f57b`, then `tech_debt` after 5.29.3: 25/25 requirements,
+integration 16/18, flows 5/7, Nyquist 5/5.
+**Scale:** 324 commits (297 non-merge), 2026-11-09 → 2026-11-30, PRs #82–#98 (range includes the
+between-milestone PRs #77–#81).
+
+### What Was Built
+- Dashboard and report agree on severities and the headline score, and a new divergence fails CI (236).
+- History, Trends, Compare, the Executive Skipped badge, Export PDF and notify count every finding, skip and
+  outage (237).
+- Weak JWKS keys, SHA-1 leaf certificates, TLS 1.3 mTLS and non-metadata SAML answers produce the right finding
+  or skip (238).
+- The trust gate checks exactly the targets each connector scans (239).
+- Confidence reflects a high probe error rate, and every date-gated catalog was re-verified against its source
+  before release (240).
+
+### What Worked
+- **The milestone audit earned its run.** 384 targeted tests were green and every phase verified `passed`,
+  yet the integration check found B1: a second code path of the same credential-exposure class as a published
+  advisory whose text said "fully patched". It was fixed, published and the advisory corrected within a day.
+- **Re-verifying instead of overriding.** REL-15 first failed because two catalogs had never been re-read. The
+  operator chose browser reads of the bot-blocked vendor sources over an override, and the SNMP catalog's Cisco
+  rating changed as a result.
+- **Fail-before / pass-after regression tests on every security fix,** including the trust-gate case, which
+  showed the gate had been passing a ref it should have checked.
+
+### What Was Inefficient
+- **239 took four gap-closure rounds.** Each re-verification found another field whose gate parse and scanner
+  parse disagreed (kubeconfig servers, container registries, then syft's own reference model). The agreement
+  test only covered the fields someone had thought to add, until it was driven from the scanner's real argv.
+- **An unbounded dependency broke published releases silently.** sslyze 7.0.0 shipped after 5.29.1 and removed
+  a scan command, so every fresh install fell back to the built-in TLS check with no warning. CI kept passing on
+  cached resolutions; only a fresh install showed it.
+- **The same user-part parsing bug lived in three places.** 5.29.2 fixed one (image-ref digest detection); the
+  audit found the outcome label and the trust gate still split on the first `/`. A fix to a parsing rule did
+  not trigger a search for other parsers of the same shape.
+- **The chaos-lab idempotency flake cost two CI reruns on PR #97**, once on a Docker Hub throttle and once on an
+  Ubuntu mirror outage, neither recognised by its classifier.
+- **The close gate blocked on a missing `## Series 240` heading** in UAT-SERIES.md, because 240's UAT work had
+  only edited older cases.
+
+### Patterns Established
+- After fixing a parser, grep for every other parser of the same input shape, and decide each by what reads
+  the value downstream (a container image ref vs a URL field), not by "share one parser everywhere".
+- Version every release-blocking dependency with an upper bound when its API is used by name, and test a
+  fresh-resolution install, not only the cached CI environment.
+- Patch releases on the milestone branch after the last phase (5.29.1–5.29.3), without inserting phases, when
+  the fix is small and the audit or a post-release check names it.
+
+### Key Lessons
+- Phase verification proves each phase's criteria; it does not prove that two phases (or a phase and a later
+  patch) agree on a shared rule. The milestone audit is where that shows up.
+- A published advisory's "fully patched" is a claim about every code path in the class, not the one that was
+  fixed. Re-check it when a sibling path turns up.
+- Counts drifted again: `audit-open` said 5 todos (202 real).
+
+### Cost Observations
+- Not measured for this milestone (no per-model session data was recorded).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution

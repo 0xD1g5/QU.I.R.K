@@ -1,5 +1,65 @@
 # Milestones
 
+## v5.29 Surface Agreement (Shipped: 2026-11-19 → 2026-11-30 — tags `v5.29.0`–`v5.29.3`; closed 2026-11-30)
+
+**Phases completed:** 5 phases (236–240), 59 plans, 59 SUMMARY files
+**Requirements:** **25/25 satisfied** (XSURF-09..14, COUNT-01..07, IDENT-05..07, DETECT-06/07, TRUST-01..03,
+SCORE-11, REL-13..15).
+**Audit:** `tech_debt` (`.planning/milestones/v5.29-MILESTONE-AUDIT.md`, 2026-11-30).
+- First run `gaps_found` at `0343f57b`: B1 BROKEN (security, private ledger), a scan outcome label that kept
+  registry user information with a password when the user part held a `/`; W3, the trust gate reading a
+  different registry than the scanner for that shape.
+- B1 and W3 fixed in `fd2462da` and shipped as 5.29.3; the audit then reads requirements 25/25, phases 5/5
+  (237 with one operator-accepted override), integration 16/18, flows 5/7, Nyquist 5/5.
+- W1 and W2 carry forward as P2 ledger rows (Trends key collapse on one JWKS URL; confidence ceiling counts
+  connector-skip rows as probe errors).
+
+**Released:** four `quirk-scanner` releases on PyPI and GitHub Releases.
+- `v5.29.0` on `ff046e0b` (PR #90, 2026-11-19), the milestone's fixes, with five GHSA advisories published.
+- `v5.29.1` on `a5fb0733` (PR #91, 2026-11-20): a scan keeps its HTML and data reports when the PDF browser
+  driver cannot start (the 5.29.0 Linux 3.11 smoke leg failed on a missing system library).
+- `v5.29.2` on `c2794b4b` (PR #95, 2026-11-29, run 46349854680): SNMP and hardware catalogs re-verified against
+  their sources, an image-reference redaction residual, and `sslyze<7` (sslyze 7.0.0 removed a scan command, so
+  every sslyze TLS scan on a fresh 5.29.0/5.29.1 install silently fell back to the built-in check).
+- `v5.29.3` on `5b2d7c46` (PR #97, 2026-11-30, run 46468073089): the audit's B1 and W3. GHSA-qh89-6q2c-56mq now
+  reads vulnerable `<= 5.29.2`, patched `5.29.3`.
+- UAT-1-02 PASS on each published release in turn, last on 5.29.3 (python3.13.18, `env -i`, throwaway HOME).
+
+**Scale:** 324 commits (297 non-merge), 253 files, +18,914 / -2,365, 2026-11-09 -> 2026-11-30
+(range `2c11ded8..05c2f90e`, which includes the between-milestone PRs #77–#81). Merged to `main` through
+PRs #82–#98.
+
+**What it was about:** for any scan, every surface (dashboard, report, history/trends/compare, CBOM, notify)
+shows the same findings, counts and score, and connector targets cannot get past the trust gate.
+
+**Highlights:**
+- **Score divergence closed (236).** Legacy TLS, weak cipher suites, undersized ECDSA and container
+  crypto-library EOL carry the same severity on both surfaces; the dashboard headline equals the report score;
+  the divergence gate reads derived severities and goes red on a new divergence.
+- **History and count truth (237).** Scan History, Trends and Compare count TLS-derived findings; the Executive
+  Skipped badge and Export PDF show every skip; an in-progress scan is never published as the latest; Trends and
+  notify show a full connector outage.
+- **Identity and certificate findings (238).** Weak JWKS keys become scored findings; the Identity page shows
+  JWT results; a non-metadata SAML answer reads `unexpected_response`; mTLS is detected under TLS 1.3; SHA-1
+  leaf certificates produce a finding.
+- **Trust-gate hardening (239, 18 plans, four gap-closure rounds).** One target shape and one parser for every
+  connector field, LDAP connectors follow no referral, non-ASCII IP literals are refused, and container scanning
+  is registry-only with plain image references.
+- **Regressions and release (240).** Confidence capped at 59 above 50% probe errors (formula 2.1.0); known-defect
+  wording withdrawn only for what was fixed; every date-gated catalog re-verified against its source.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.29). Counted from disk, not from
+`gsd-sdk query audit-open`, which reported 5 todos and 1 quick task:
+- 202 pending todos, 40 with no owner field, 9 high priority.
+- 0 open debug sessions (both files in `.planning/debug/` read `resolved`).
+- The quick task `260611-g0b-merge-healthcare-vertical-branch-into-ma` is the known audit-open false positive.
+- `.planning/LEDGER.md`: 323 open (12 P1, 0 P0); W1, W2 and the sslyze 7 migration are among them.
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`,
+`milestone.complete`, or mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was
+diff-verified byte-identical, and every removed line is in the archive except the rewritten index line. No
+milestone tag was created: `v5.29.0`–`v5.29.3` are the release tags.
+
 ## v5.28.2 Connector Coverage Truth (Shipped: 2026-11-08 — tag `v5.28.2`; closed 2026-11-09)
 
 **Phases completed:** 2 phases (235.3–235.4), 30 plans, 30 SUMMARY files

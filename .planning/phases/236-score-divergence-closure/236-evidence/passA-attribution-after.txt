@@ -1,3 +1,0 @@
-SCORES: intel=27 html=27 dashboard=27
-SCORE-STRICT: intel==html PASS
-SCORE-PARITY: equal dashboard=27 report=27
