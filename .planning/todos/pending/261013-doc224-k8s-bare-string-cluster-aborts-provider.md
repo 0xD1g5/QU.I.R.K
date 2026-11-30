@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md C
 priority: low
 area: quirk/scanner/k8s_connector.py
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: "999.126"
 ---
 

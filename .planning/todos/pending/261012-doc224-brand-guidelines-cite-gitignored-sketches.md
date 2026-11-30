@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-BRAND-*
 priority: low
 area: docs/brand/BRAND-GUIDELINES.md, tests/test_brand_guidelines_v2.py
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

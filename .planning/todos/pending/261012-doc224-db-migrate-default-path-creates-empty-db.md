@@ -5,7 +5,7 @@ source: Phase 224 plan 08 (docs/upgrade-guide.md audit)
 priority: low
 area: run_scan.py (_resolve_db_path)
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

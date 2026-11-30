@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONN-DOCKER-*
 priority: medium
 area: quirk/scanner/container_scanner.py, quirk/scanner/source_scanner.py, run_scan.py
 status: pending
-resolves_phase: null
+resolves_phase: 242
 owner: "999.127"
 ---
 

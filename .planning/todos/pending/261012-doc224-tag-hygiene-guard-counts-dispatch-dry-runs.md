@@ -5,7 +5,7 @@ source: Phase 224 gap closure C (docs/release-process.md audit)
 priority: medium
 area: scripts/release_tag_hygiene.py
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

@@ -36,3 +36,7 @@ CLI scan with semgrep absent and asserts that `partial_failures` carries the `mi
 
 Small: one route plus one test, about half a day. Risk: other consumers of `partial_failures` that rely on the
 30-minute window. Grep the dashboard for `partial_failures` before changing it.
+
+## Resolution
+
+**DONE 2026-11-30** (found already fixed at the v5.30 boundary re-verification). /api/scan/latest resolves partial_failures by the scan's own _coverage_run_id first and keeps the ScanJob window only as a fallback (routes/scan.py:1611-1627). Fixed by fcf7c54b (Phase 237 WR-03), test tests/test_partial_failures_null_category.py. The leftover ScanJob seeding in tests/test_missing_binary_skip.py is a test-cleanup item under v5.30 Phase 242. Ledger row closed DONE.

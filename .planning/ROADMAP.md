@@ -46,6 +46,7 @@
 - ✅ **v5.28.1 Install & Source-Scan Truth** — Phases 235.1–235.2, 15 plans, patch release (**SHIPPED 2026-11-05 — tag `v5.28.1` on `68bbe62d`, published to PyPI + GitHub Releases**; 16/16 requirements; no milestone audit, each phase verified `passed`; announcement NO-GO; merged to main via PRs #66–#68) → `.planning/milestones/v5.28.1-ROADMAP.md`
 - ✅ **v5.28.2 Connector Coverage Truth** — Phases 235.3–235.4, 30 plans, patch release (**SHIPPED 2026-11-08 — tag `v5.28.2` on `a8c7fc65`, published to PyPI + GitHub Releases**; audit `tech_debt`, 10/10 requirements, phases 2/2, integration 15/17, flows 2/4, Nyquist 2/2; announcement GO; merged to main via PRs #71–#75) → `.planning/milestones/v5.28.2-ROADMAP.md` (requirements for both patch milestones: `v5.28.2-REQUIREMENTS.md`)
 - ✅ **v5.29 Surface Agreement** — Phases 236–240, 59 plans (**SHIPPED 2026-11-19 → 2026-11-30 — tags `v5.29.0`, `v5.29.1`, `v5.29.2`, `v5.29.3`, published to PyPI + GitHub Releases**; audit `tech_debt` after 5.29.3 closed its one blocker, 25/25 requirements, phases 5/5, integration 16/18, flows 5/7, Nyquist 5/5; merged to main via PRs #82–#98) → `.planning/milestones/v5.29-ROADMAP.md`
+- 🚧 **v5.30 Operator Path Truth** — Phases 241–246 (opened 2026-11-30) → Current Milestone below
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -101,6 +102,93 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–246)
+
+**Goal:** what the docs, hints, installers and connectors tell an operator to do actually works, the
+v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
+Requirements are in `.planning/REQUIREMENTS.md` (29, all mapped). Every item was re-verified against
+`main` at `da5fc57f` before scoping. Phases 241–245 are independent of each other and can run in any
+order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
+
+- [ ] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes
+- [ ] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true
+- [ ] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict
+- [ ] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say
+- [ ] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression
+- [ ] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published
+
+## Phase Details
+
+### Phase 241: Connector Truth
+**Goal**: Each cloud and database connector scans the resources it is pointed at and records an honest outcome. Azure Key Vault keys become endpoints, Azure Blob encryption is read correctly in the CBOM, one bad Kubernetes cluster entry cannot stop the others, a MySQL client error is named rather than called unreachable, and an operator can choose the PostgreSQL database.
+**Depends on**: Nothing in this milestone.
+**Requirements**: CONN-01, CONN-02, CONN-03, CONN-04, CONN-05, CONN-06
+**Success Criteria** (what must be TRUE):
+  1. A Key Vault with N keys produces N endpoints with key type and size in a test built on the real `azure-keyvault-keys` model classes, and the test fails on the pre-fix code.
+  2. A CBOM built from the connector's real Azure Blob detail strings records `cmk` and `platform-managed` containers as AES-256 and an unknown posture as unknown.
+  3. A Kubernetes config with one bare-string cluster entry and one valid entry scans the valid cluster and records a named refusal for the bad one.
+  4. The chaos-lab MySQL scan completes without the client-library crash, and an injected client-library error is recorded with a named outcome, not `unreachable`.
+  5. A PostgreSQL target with a configured database name connects to that database from both a YAML config and the dashboard's New Scan form; the connector comments and the Azure Key Vault placeholder match the code.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 242: Source and Container Scanning Truth
+**Goal**: Source scanning no longer depends on a registry ruleset that can vanish, refuses URL targets with a true reason, and every install hint and missing-extra advisory tells the operator something true.
+**Depends on**: Nothing in this milestone.
+**Requirements**: SRCSCAN-04, SRCSCAN-05, SRCSCAN-06, INSTALL-08, INSTALL-09
+**Success Criteria** (what must be TRUE):
+  1. A source scan with semgrep installed and no network access runs the bundled crypto ruleset and finds the seeded weaknesses in the chaos-lab source fixtures; `semgrep --test` passes on the ruleset's fixtures in CI.
+  2. A URL in `source_targets` produces a row with a named "URLs are not supported" reason, and source-scan rows and logs handle target values the same way as every other connector (detail and acceptance check in the private ledger).
+  3. A source target whose output is only error entries makes the source phase read failed, not ran.
+  4. Every install hint and skip reason, enumerated from source at test time, names a command that installs the missing tool; `[hw]` shows a missing-extra advisory and a dashboard install hint when its modules are absent.
+  5. With only one database driver installed, or only one cloud SDK, the missing-extra advisory fires only for the scanner that did not run.
+**Plans**: TBD
+
+### Phase 243: Operator Guidance Truth
+**Goal**: Every hint the product prints sends the operator somewhere real and safe, and the compliance mapping gate can no longer grow silently.
+**Depends on**: Nothing in this milestone.
+**Requirements**: GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04
+**Success Criteria** (what must be TRUE):
+  1. No error-registry hint or `quirk doctor` remediation names a header, command, config block or document that does not exist, checked by a test that resolves each reference; none recommends `cmvp refresh`, and `docs/error-codes.md` matches the registry.
+  2. The compliance title-join test runs without xfail, and every finding title is either mapped or listed with a reason; adding an unmapped title turns it red.
+  3. `quirk compliance status` reports the same staleness verdict as the other catalog commands under `QUIRK_CI_STALENESS_OVERRIDE_DATE`.
+  4. The `--targets-file` help describes exactly what it replaces, matching the behaviour a test pins.
+**Plans**: TBD
+
+### Phase 244: Packaging, Install and Release Tooling
+**Goal**: The install, upgrade, deployment and release paths an operator or contributor follows do what the docs say, and the release tooling cannot report a false pass.
+**Depends on**: Nothing in this milestone.
+**Requirements**: PKG-02, PKG-03, PKG-04, PKG-05, PKG-06
+**Success Criteria** (what must be TRUE):
+  1. `quirk db migrate` with no `--db` migrates the canonical database, refuses a path that does not exist, runs `--dry-run` against an older database without a traceback, and exits non-zero when a given `--config` cannot be loaded.
+  2. A commit succeeds in a fresh `git clone` of the public repository, checked by a test that clones into a temporary directory.
+  3. The Windows installer, run in CI, registers the given sensor id and scan config, and `sensor push` exits non-zero when the local scan fails.
+  4. The cloud-init file installs into a virtual environment and the service starts from it; the deployment guide shows the same commands.
+  5. The tag-hygiene guard flags a tag backed only by a dispatch dry run, the build stamp ignores a parent repository's `.git`, and the release-smoke harness bounds every command it runs.
+**Plans**: TBD
+
+### Phase 245: v5.29 Audit Carry-Forward
+**Goal**: The two partial integrations the v5.29 audit carried forward are closed, and the chaos-lab idempotency test tells an infrastructure outage from a lab regression.
+**Depends on**: Nothing in this milestone.
+**Requirements**: COUNT-08, SCORE-12, SUITE-04
+**Success Criteria** (what must be TRUE):
+  1. A scan with three weak keys on one JWKS URL shows three findings in Trends, Compare and notify, and adding a fourth weak key to an existing URL reports one new finding; the same holds for weak SAML certificates with distinct serials.
+  2. One assessed endpoint plus two refused-connector skip rows no longer caps confidence at LOW, while two unreachable-target outages still lower it; the confidence formula version is bumped and documented.
+  3. The chaos idempotency test retries once and then skips with a named reason on output from the recorded registry-throttle and apt-mirror-outage runs, fails on a near-miss (a misspelled package with a healthy mirror), and never classifies a second-`up` failure.
+**Plans**: TBD
+
+### Phase 246: Security, Dependencies and Release 5.30.0
+**Goal**: The public repository holds no lab private keys, the shipped dashboard has no open Dependabot alert with a fix available, the TLS scanner works with current sslyze and never degrades silently, and 5.30.0 ships the milestone's fixes.
+**Depends on**: Phases 241, 242, 243, 244 and 245 (the release ships their fixes)
+**Requirements**: SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16, REL-17
+**Success Criteria** (what must be TRUE):
+  1. `git ls-files` lists no private key under the chaos lab, `./lab.sh all` brings every profile up with generated keys, and the lab tests and oracles pass.
+  2. No open Dependabot alert on the dashboard bundle has an available fix; any remaining alert is dismissed with a recorded reason, and the rebuilt bundle passes Dashboard Quality.
+  3. A TLS scan with sslyze 6.x and with sslyze 7.x each produce the same curve findings, the 7.x run records post-quantum groups, and an injected sslyze API error produces a warning and a fallback marker on the endpoint.
+  4. Every date-gated catalog is green at release on an honest re-verification, with `hw_cve` re-verified before 2026-12-19.
+  5. `v5.30.0` is tagged on a `main` merge commit with `branch_ci_state.py` exit 0, published to PyPI and GitHub Releases, and UAT-1-02 passes on the published wheel.
+**Plans**: TBD
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 

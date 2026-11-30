@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); plan 224-15 pass over docs/op
 priority: high
 area: packaging/windows/install.ps1, packaging/windows/uninstall.ps1, quirk/cli/sensor_cmd.py
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

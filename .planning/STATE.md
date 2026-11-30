@@ -1,16 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v5.29
-milestone_name: Surface Agreement
-status: milestone_complete
-last_updated: "2026-11-30T18:30:00.000Z"
-last_activity: "2026-11-30 -- v5.29 Surface Agreement CLOSED and archived (shipped as 5.29.0-5.29.3; audit tech_debt after 5.29.3 closed B1); next /gsd-new-milestone"
+milestone: v5.30
+milestone_name: Operator Path Truth
+status: planning
+last_updated: "2026-11-30T21:00:00.000Z"
+last_activity: "2026-11-30 -- v5.30 Operator Path Truth opened (Phases 241-246, 29 requirements); next /gsd-discuss-phase 241"
 progress:
-  total_phases: 5
-  completed_phases: 5
-  total_plans: 59
-  completed_plans: 59
-  percent: 100
+  total_phases: 6
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -404,7 +404,7 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** None — between milestones. **v5.29 Surface Agreement is closed and archived (2026-11-30)**, shipped as 5.29.0–5.29.3. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md` the operator asks for at every boundary. *Superseded:* Phase 236 — score-divergence-closure (executing). None — **v5.28.1 and v5.28.2 are closed and archived (2026-11-09).** Both patch releases shipped (5.28.1 on 2026-11-05, 5.28.2 on 2026-11-08) and the 5.28.2 announcement is GO. Next is `/gsd-new-milestone` (v5.29) after the PM review of LEDGER.md + roadmap; Phase 236 (`999.132`) is the carried candidate, and F1 (`261109-executive-skipped-badge-drops-null-category-entries`, P1) is the first fix owed. CMVP must be re-verified by hand before 2026-11-24. *Superseded:* **v5.28.2 shipped (2026-11-08); both phases closed (235.4 on 2026-11-08).** `v5.28.2` is on PyPI and the announcement is GO (operator, 2026-11-08, with the SAML non-metadata-answer known issue added). Next: merge PR #72 (post-release docs) and PR #70 (LEDGER.md; then add the 12 235.4 todo rows), then `/gsd-audit-milestone`. Phase 236 stays the v5.29 candidate. *Superseded:* **v5.28.2 Connector Coverage Truth** (patch release, opened 2026-11-06 on `v5282-open`). Phase 235.3 (fixes) has its context; next is `/gsd-plan-phase 235.3`. Then 235.4 releases by 2026-11-23 and re-runs the full chaos-lab GUI walkthrough for a new announcement go/no-go. *Superseded:* **v5.28.1 shipped (2026-11-05); both phases closed (235.2 on 2026-11-06).** The announcement is NO-GO until a 5.28.2 coverage-truth fix lands: a connector that could not look at any target (JWT/SAML URL-guard refusal, S3 missing credentials) must read as skipped, not `ran` with zero rows. That phase is next, after the operator confirms its number (235.3 recommended). Phase 236 stays the v5.29 candidate. *Superseded:* **v5.28.1 Install & Source-Scan Truth** (patch release, opened 2026-11-03 on `v5281-open`). Phase 235.1 (Install & Source-Scan Truth Fixes) is next: `/gsd-discuss-phase 235.1`. Ship `v5.28.1` by 2026-11-23 (CMVP red 2026-11-24), then re-check the announcement. Phase 236 stays the v5.29 candidate. *Superseded:* None — **v5.28 is closed and archived (2026-11-03), and it shipped as `v5.28.0` (2026-10-30), launch gate GO.** Next is **5.28.1** (CR-01 `<3.15` cap, CR-02 missing-semgrep reads clean, CHANGELOG/PyPI wording), planned as a quick release or an inserted phase before v5.29. Then `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary; Phase 236 (score-divergence closure, `999.132`) is the carried v5.29 candidate. *Superseded:* v5.28 Score & Finding Truth, opened 2026-10-15. Defining requirements, then the roadmap (phases continue from 227). *Superseded:* None — **v5.27 is closed and archived (2026-10-15), and it shipped as `v5.27.0`.** The social-launch gate is satisfied. Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Owed at that review: an owner for the 118 `doc224` product-defect todos (14 high), W15, and `999.120` (P2b, P1, operator-reserved), the v5.28 anchor. Surface `999.121` (GUI-first gaps), as the operator asked.
+**Current focus:** v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–246). Next: `/gsd-discuss-phase 241` (Connector Truth); Phases 241–245 are independent, 246 ships 5.30.0. *Superseded:* None — between milestones after the v5.29 close (2026-11-30). Phase 236 — score-divergence-closure (executing). None — **v5.28.1 and v5.28.2 are closed and archived (2026-11-09).** Both patch releases shipped (5.28.1 on 2026-11-05, 5.28.2 on 2026-11-08) and the 5.28.2 announcement is GO. Next is `/gsd-new-milestone` (v5.29) after the PM review of LEDGER.md + roadmap; Phase 236 (`999.132`) is the carried candidate, and F1 (`261109-executive-skipped-badge-drops-null-category-entries`, P1) is the first fix owed. CMVP must be re-verified by hand before 2026-11-24. *Superseded:* **v5.28.2 shipped (2026-11-08); both phases closed (235.4 on 2026-11-08).** `v5.28.2` is on PyPI and the announcement is GO (operator, 2026-11-08, with the SAML non-metadata-answer known issue added). Next: merge PR #72 (post-release docs) and PR #70 (LEDGER.md; then add the 12 235.4 todo rows), then `/gsd-audit-milestone`. Phase 236 stays the v5.29 candidate. *Superseded:* **v5.28.2 Connector Coverage Truth** (patch release, opened 2026-11-06 on `v5282-open`). Phase 235.3 (fixes) has its context; next is `/gsd-plan-phase 235.3`. Then 235.4 releases by 2026-11-23 and re-runs the full chaos-lab GUI walkthrough for a new announcement go/no-go. *Superseded:* **v5.28.1 shipped (2026-11-05); both phases closed (235.2 on 2026-11-06).** The announcement is NO-GO until a 5.28.2 coverage-truth fix lands: a connector that could not look at any target (JWT/SAML URL-guard refusal, S3 missing credentials) must read as skipped, not `ran` with zero rows. That phase is next, after the operator confirms its number (235.3 recommended). Phase 236 stays the v5.29 candidate. *Superseded:* **v5.28.1 Install & Source-Scan Truth** (patch release, opened 2026-11-03 on `v5281-open`). Phase 235.1 (Install & Source-Scan Truth Fixes) is next: `/gsd-discuss-phase 235.1`. Ship `v5.28.1` by 2026-11-23 (CMVP red 2026-11-24), then re-check the announcement. Phase 236 stays the v5.29 candidate. *Superseded:* None — **v5.28 is closed and archived (2026-11-03), and it shipped as `v5.28.0` (2026-10-30), launch gate GO.** Next is **5.28.1** (CR-01 `<3.15` cap, CR-02 missing-semgrep reads clean, CHANGELOG/PyPI wording), planned as a quick release or an inserted phase before v5.29. Then `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary; Phase 236 (score-divergence closure, `999.132`) is the carried v5.29 candidate. *Superseded:* v5.28 Score & Finding Truth, opened 2026-10-15. Defining requirements, then the roadmap (phases continue from 227). *Superseded:* None — **v5.27 is closed and archived (2026-10-15), and it shipped as `v5.27.0`.** The social-launch gate is satisfied. Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Owed at that review: an owner for the 118 `doc224` product-defect todos (14 high), W15, and `999.120` (P2b, P1, operator-reserved), the v5.28 anchor. Surface `999.121` (GUI-first gaps), as the operator asked.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1555,6 +1555,13 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
   `### Roadmap Evolution` under Accumulated Context instead of using this section. Hand-edited instead.
 
 ## Current Position
+
+Phase: Not started (v5.30 roadmap defined, Phases 241–246)
+Plan: —
+Status: Ready to plan. 29 requirements mapped to 6 phases; every item re-verified against `main` at `da5fc57f` before scoping. Phases 241–245 are independent; 246 (release 5.30.0) depends on all five. Human date: `hw_cve` re-verification before 2026-12-19.
+Last activity: 2026-11-30 — Milestone v5.30 started. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
+
+## v5.29 Close Record — superseded as Current Position 2026-11-30 (v5.30 opened)
 
 Phase: None — between milestones. v5.29 Surface Agreement (Phases 236–240) closed and archived 2026-11-30; phase directories moved to `.planning/milestones/v5.29-phases/`.
 Plan: —

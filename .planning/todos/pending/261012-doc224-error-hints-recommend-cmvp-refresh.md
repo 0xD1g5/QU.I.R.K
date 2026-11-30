@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-02, D-10); generated-doc source re
 priority: high
 area: quirk/errors.py, tests/test_cmvp_freshness.py, docs/error-codes.md (generated)
 status: pending
-resolves_phase: null
+resolves_phase: 243
 owner: "999.128"
 ---
 

@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (c
 priority: low
 area: quirk/errors.py (DASHBOARD-001), docs/error-codes.md (generated)
 status: pending
-resolves_phase: null
+resolves_phase: 243
 owner: "999.128"
 ---
 

@@ -31,3 +31,7 @@ rows) or `failed`. The documentation now says "today only the Vault token is che
 audited). Effort **M** if gates are added per connector, **S** if only the copy changes. Unknowns: per-connector
 credential fallbacks (`broker_credentials` pass_env handling at `run_scan.py:435-458` looks relevant).
 **Spike**: audit each `_wrapped_phase` connector for "works without a configured credential", about an hour.
+
+## Resolution
+
+**OBSOLETE 2026-11-30** (superseded). Phase 235.3 made missing-credentials a per-target outcome emitted by jwt, k8s, adcs, smime, codesign, vault and the cloud connectors (target_outcome.py:61-62, :312; run_scan.py:502-529), and the docs were widened (DCL-REPORTINT-9652/1074). Broker, email and db deliberately do not emit it; the operator accepted that default at the v5.30 kickoff. Ledger row closed OBSOLETE.

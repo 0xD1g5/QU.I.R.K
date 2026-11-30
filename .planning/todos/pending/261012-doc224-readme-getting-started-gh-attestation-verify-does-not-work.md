@@ -5,7 +5,7 @@ source: Phase 224 plan 08 (docs/release-process.md audit)
 priority: high
 area: .github/workflows/release.yml (header comment), docs/UAT-SERIES.md
 status: pending
-resolves_phase: null
+resolves_phase: 244
 owner: "999.129"
 ---
 

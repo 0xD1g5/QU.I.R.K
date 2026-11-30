@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger part 224-13, docs/configuration.md CLI Flag 
 priority: low
 area: run_scan.py (--targets-file help), quirk/util/targets.py
 status: pending
-resolves_phase: null
+resolves_phase: 243
 owner: "999.128"
 ---
 

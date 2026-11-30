@@ -5,7 +5,7 @@ source: Phase 224 GC3 (REST3) wording sweep; ledger rows DCL-CONN-GCP-0021, DCL-
 priority: medium
 area: quirk/util/optional_extra.py (REGISTRY cloud and db entries, probe_missing_extras)
 status: pending
-resolves_phase: null
+resolves_phase: 242
 owner: "999.127"
 ---
 

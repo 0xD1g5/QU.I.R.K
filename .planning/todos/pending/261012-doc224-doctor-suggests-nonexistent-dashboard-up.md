@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); found while verifying docs/in
 priority: low
 area: quirk/cli/doctor_cmd.py
 status: pending
-resolves_phase: null
+resolves_phase: 243
 owner: "999.128"
 ---
 

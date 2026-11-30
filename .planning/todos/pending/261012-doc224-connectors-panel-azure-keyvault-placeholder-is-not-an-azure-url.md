@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger row DCL-CONNFIELDS (Az
 priority: low
 area: src/dashboard/src/components/ConnectorsPanel.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 241
 owner: "999.126"
 ---
 
