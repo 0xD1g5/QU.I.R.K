@@ -8,6 +8,21 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.29.3] - 2026-11-30
+
+This release carries two hardening fixes. It changes no score. It changes only the wording of skip reasons and scan
+errors that name a target of the shapes below.
+
+### Security
+
+- Hardened scan outcome labels, the target names shown in skip reasons, scan errors, the dashboard and reports:
+  registry user information is now redacted from one more image reference shape, and a target given without a
+  scheme no longer keeps its query string or fragment.
+- The trusted-targets check (`security.trusted_targets`) now reads the registry of a container image reference that
+  carries registry user information the same way the container scanner does. A config that names such a reference
+  with a registry outside the allowlist is now refused by the check. The container scanner already refused to scan
+  such a reference, so no scan that used to run is lost.
+
 ## [5.29.2] - 2026-11-29
 
 This release keeps TLS scans on sslyze for fresh installs, carries hardware and SNMP vendor catalog entries
