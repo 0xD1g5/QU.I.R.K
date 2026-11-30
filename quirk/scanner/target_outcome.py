@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Dict, Final, Iterable, List, Optional, Tuple
 
 from quirk.util.safe_exc import safe_str
+from quirk.util.subprocess_input import image_ref_userinfo_end
 from quirk.util.url_allowlist import (
     RC_CONSOLE_ENDPOINT,
     RC_INTERNAL_IP,
@@ -121,11 +122,16 @@ def redact_target(raw) -> str:
     text = str(raw)
     if "://" not in text:
         # Scheme-less refs (container images, host:port) bypass urlsplit's
-        # userinfo handling; drop a ``user:pass@`` before the first "/".
-        authority, sep, rest = text.partition("/")
-        userinfo, at, host = authority.rpartition("@")
-        if at and ":" in userinfo:
-            text = host + sep + rest
+        # userinfo handling; drop a ``user:pass@``.  The user part ends where
+        # the scanner says it does: a user part may hold "/", so splitting on
+        # the first "/" first kept the password (5.29.3).  A user part with no
+        # ":" is kept, since S/MIME and codesign targets are email addresses.
+        # Query and fragment go first: urlparse never sees a scheme-less value,
+        # and an "@" inside a query is not a user part.
+        text = re.split(r"[?#]", text, maxsplit=1)[0]
+        end = image_ref_userinfo_end(text)
+        if end and ":" in text[:end - 1]:
+            text = text[end:]
     return _redact_url_preview(text, max_len=64)
 
 

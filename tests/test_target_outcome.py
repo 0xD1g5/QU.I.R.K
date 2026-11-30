@@ -44,6 +44,34 @@ def test_outcome_label_redacts_schemeless_userinfo_password(raw, label):
     assert all("pass" not in r.target for r in o.resolved())
 
 
+@pytest.mark.parametrize("raw,label", [
+    ("a/b:SECRET@reg.example:5000/x", "reg.example:5000/x"),
+    ("a/b:SECRET@reg.example/x@sha256:abcd", "reg.example/x@sha256:abcd"),
+    ("ns/u:SECRET@10.0.0.1:443", "10.0.0.1:443"),
+])
+def test_outcome_label_redacts_userinfo_holding_slash(raw, label):
+    # 5.29.3 (B1): the label split on the first "/" before looking for "@", so
+    # a user part holding "/" kept its password. It now ends the user part
+    # where the scanner does (subprocess_input._userinfo_end).
+    assert to.redact_target(raw) == label
+    o = TargetOutcomes([raw])
+    o.record(raw, OUTCOME_UNREACHABLE, "down")
+    assert all("SECRET" not in r.target for r in o.resolved())
+    assert "SECRET" not in o.labels[raw]
+
+
+@pytest.mark.parametrize("raw,label", [
+    ("idp.example/jwks?api_key=SECRET", "idp.example/jwks"),
+    ("idp.example/p#tok=SECRET", "idp.example/p"),
+    # An "@" in a query is not a user part: the host is still idp.example.
+    ("idp.example/p?to=a:SECRET@other.example", "idp.example/p"),
+])
+def test_outcome_label_drops_schemeless_query_and_fragment(raw, label):
+    # 5.29.3: the docstring promised query/fragment stripping, but a scheme-less
+    # value never reached urlparse, so a token in its query reached the label.
+    assert to.redact_target(raw) == label
+
+
 def test_outcome_no_collision_on_shared_prefix_and_query():
     a = "https://login.example.com/" + "t" * 60 + "/discovery/keys"
     b = "https://login.example.com/" + "t" * 60 + "/discovery/v2.0/keys"

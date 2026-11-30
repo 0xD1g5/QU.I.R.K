@@ -137,8 +137,12 @@ _DIGEST_TAIL_RE: re.Pattern[str] = re.compile(
 )
 
 
-def _userinfo_end(r: str) -> int:
+def image_ref_userinfo_end(r: str) -> int:
     """Index just past the last ``@`` of *r* that does not start a digest, else 0.
+
+    The one parser for where the user part of a scheme-less reference ends.
+    ``target_outcome.redact_target`` and ``target_trust._registry_host`` use it
+    too, so the label, the trust gate and the scanner agree (5.29.3).
     """
     first_slash = r.find("/")
     pos = r.rfind("@")
@@ -152,6 +156,9 @@ def _userinfo_end(r: str) -> int:
             return pos + 1
         pos = r.rfind("@", 0, pos)
     return 0
+
+
+_userinfo_end = image_ref_userinfo_end
 
 
 def redact_image_ref_userinfo(r: str) -> str:

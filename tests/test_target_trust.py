@@ -167,8 +167,13 @@ def test_empty_allowlist_allows_connector_hosts():
         ("[2001:db8::1]:5000/x", "2001:db8::1"),
         ("registry:a.example/x", _tt.AMBIGUOUS_TARGET),
         ("a.example:5000:6000/x", _tt.AMBIGUOUS_TARGET),
+        # 5.29.3 (W3): read the registry after the user part, as the scanner does.
+        ("a/b:SECRET@reg.example:5000/x", "reg.example"),
+        ("u:SECRET@reg.example/x", "reg.example"),
+        ("robot@ghcr.io/org/app", "ghcr.io"),
+        ("ghcr.io/org/app@sha256:abcd", "ghcr.io"),
     ],
-    ids=[f"r{i:02d}" for i in range(8)],
+    ids=[f"r{i:02d}" for i in range(12)],
 )
 def test_registry_host(ref, host):
     assert _tt._registry_host(ref) == host
@@ -187,6 +192,15 @@ def test_container_registry_host_checked():
     with pytest.raises(ValueError, match="container_targets"):
         enforce_trusted_targets(_cfg(["t.example"], {"container_targets": ["evil.example/app:1"]}))
     enforce_trusted_targets(_cfg(["t.example"], {"container_targets": ["nginx:1.25"]}))
+
+
+def test_container_registry_after_slash_user_part_is_checked():
+    # 5.29.3 (W3): "a/b:S@evil.example/x" read "a" as a bare first segment
+    # (default registry, unchecked); the scanner reads evil.example.
+    with pytest.raises(ValueError, match="container_targets"):
+        enforce_trusted_targets(
+            _cfg(["t.example"], {"container_targets": ["a/b:S@evil.example/x"]})
+        )
 
 
 def test_dnssec_dispositions():
