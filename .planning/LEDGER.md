@@ -43,7 +43,7 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (321)
+## Open (323)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
@@ -368,6 +368,8 @@ the Evidence cell.
 | 261120-smoke-harness-sudo-strip-substring | OPEN | P3 | release | Release smoke harness strips sudo with a plain substring replace and matches apt-get lines only | .planning/phases/240-regressions-and-release-5-29-0/240-REVIEW.md | open: found by the Phase 240 code review (2026-11-20). scripts/release_smoke_inner.sh removes every "sudo " substring (mishandles sudo -E, tabs, double spaces) and its case arm matches only sudo apt-get or apt-get, so a README change to "sudo apt install" would fail on a root-without-sudo leg container. Correct for today's single README line and self-checked. Fix: strip a leading sudo token per command, widen the arm to apt*, or have --self-check assert every README apt line matches the arm |
 | 261129-tls-scanner-sslyze-7-supported-groups | OPEN | P2 | scanner | Move the TLS scanner to sslyze 7's SUPPORTED_GROUPS scan command (the replacement for ELLIPTIC_CURVES) and lift the sslyze <7 cap | follow-up of 261129-sslyze-7-breaks-every-sslyze-tls-scan | sslyze 7.0.0 requires nassl >=7,<8 and cryptography <51; the scanner reads scan.elliptic_curves.result.supported_curves today; check the email and broker scanners against 7.x too; the group list may expose hybrid ML-KEM groups, which matters for PQC readiness |
 | 261129-sslyze-api-error-falls-back-silently | OPEN | P2 | scanner | A programming error inside the sslyze path (for example an AttributeError from an sslyze API change) is caught by the broad except in _scan_one_sslyze and reads as an ordinary per-host fallback, logged only at verbose level | found while diagnosing 261129-sslyze-7-breaks-every-sslyze-tls-scan | quirk/scanner/tls_scanner.py _scan_one_sslyze except Exception (logger.v only); every host fell back, and nothing in the scan record or doctor said sslyze was unusable |
+| 261130-trends-collapse-weak-jwks-keys-on-one-url | OPEN | P2 | intelligence | Trends, Compare and notify keep one finding when several weak keys sit on the same JWKS URL | .planning/v5.29-MILESTONE-AUDIT.md (gsd-integration-checker, 2026-11-30) | verified 2026-11-30: quirk/intelligence/trends.py finding_key is (host, port, title) and index_findings keeps one finding per key; every key on a JWKS URL shares host, port 443 and title, so a second weak key added or removed is invisible on Trends, Compare and notify while History and the report count each; the divergence fixture has one key per host |
+| 261130-confidence-ceiling-counts-connector-skip-rows-as-errors | OPEN | P2 | scoring | The probe error-rate confidence ceiling counts connector-skip ADVISORY rows as probe errors | .planning/v5.29-MILESTONE-AUDIT.md (gsd-integration-checker, 2026-11-30) | quirk/intelligence/evidence.py counts every row with a scan_error as an error over all rows, ADVISORY included; coverage-skip rows carry their skip detail as scan_error, so one assessed endpoint plus two skip rows reads 0.667 and caps confidence at LOW with no failed probe; trends.py gives internal_target_refused weight 0 for the same rows; opposite direction of 261119-confidence-error-rate-diluted-by-unanswered-email-rows |
 
 ## Deferred (44)
 
