@@ -8,6 +8,33 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.29.2] - 2026-11-29
+
+This release keeps TLS scans on sslyze for fresh installs, carries hardware and SNMP vendor catalog entries
+re-checked against their sources, and adds one hardening fix. On an install that already had sslyze 6, it changes no
+score and no finding.
+
+### Fixed
+
+- **TLS scans use sslyze again on a fresh install.** sslyze 7.0.0, released after 5.29.1, removed a scan command
+  QU.I.R.K. requests, so with sslyze 7 every TLS scan fell back to QU.I.R.K.'s built-in TLS check without a warning,
+  and results could differ from an sslyze scan. A fresh install of 5.29.0 or 5.29.1 picks up sslyze 7. 5.29.2
+  requires sslyze below 7. To check an existing install, run `pip show sslyze`; if it reports 7.x, upgrade to
+  5.29.2, or run `pip install "sslyze<7"`.
+
+### Changed
+
+- **The hardware and SNMP vendor catalogs were re-checked against their sources.** The SNMP catalog now rates
+  Cisco `partial`: IOS XE 26.1 and later offers hybrid ML-KEM key exchange for IKEv2 and SSHv2 on the Cisco 8000
+  Series Secure Routers, and IOS XR and NX-OS are not claimed. This SNMP rating is reference text and does not
+  change scan results. The hardware catalog corrects its notes on HPE iLO, IPMI 2.0 and Thales Luna HSMs, with
+  every rating unchanged, and points to NSA's live Post-Quantum Cryptography Resource Hub.
+
+### Security
+
+- Hardened container scan log and error text further: registry user information is now redacted from one more
+  image reference shape.
+
 ## [5.29.1] - 2026-11-20
 
 This is a fix release for installs on minimal Linux images. It changes no score and no finding.

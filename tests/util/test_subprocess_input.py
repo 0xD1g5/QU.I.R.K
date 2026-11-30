@@ -397,3 +397,16 @@ def test_redaction_helper_covers_registry_host_variant_b():
     from quirk.util.subprocess_input import redact_image_ref_userinfo
 
     assert redact_image_ref_userinfo("user:hunter2@sha256:5000/img") == "sha256:5000/img"
+
+
+@pytest.mark.parametrize("ref,expected", [
+    ("u:hunter2/w@sha256:5000/img", "sha256:5000/img"),
+    ("u:hunter2/w@sha512:5000/img:1", "sha512:5000/img:1"),
+    (f"u:hunter2/w@a.ex/x@sha256:{_DIGEST64}", f"a.ex/x@sha256:{_DIGEST64}"),
+])
+def test_redaction_when_the_user_part_holds_a_slash(ref, expected):
+    from quirk.util.subprocess_input import redact_image_ref_userinfo
+
+    assert redact_image_ref_userinfo(ref) == expected
+    res = validate_image_ref(ref)
+    assert "hunter2" not in res.redacted_preview, res
