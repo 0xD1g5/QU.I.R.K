@@ -149,6 +149,38 @@ def test_refresh_happy_path(tmp_path, monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Phase 243 WR-06: CLI tests that monkeypatch ``refresh_cache`` also seal every
+# side effect, so a future binding change (for example moving the import in
+# ``_run_refresh`` to module level) cannot reach the network or the shipped
+# cache. The patched function also records that it was called, so a binding
+# failure turns the test red instead of silently exercising the real refresh.
+# ---------------------------------------------------------------------------
+
+def _seal_refresh_side_effects(monkeypatch, tmp_path):
+    """Redirect the cache path to tmp_path and replace httpx with a stub whose
+    Client refuses to run. Returns (real cache path, real cache bytes)."""
+    import sys
+    from pathlib import Path
+
+    import quirk.compliance.cmvp as cmvp_mod
+
+    real_cache = Path(cmvp_mod.__file__).parent / "cmvp_cache.json"
+    real_bytes = real_cache.read_bytes()
+    monkeypatch.setattr(cmvp_mod, "_CACHE_PATH", tmp_path / "cmvp_cache.json")
+    monkeypatch.setattr(cmvp_mod, "_CACHE", None)
+    monkeypatch.setattr(cmvp_mod, "time", SimpleNamespace(sleep=lambda *_: None))
+
+    sealed_httpx = MagicMock()
+    sealed_httpx.Timeout = lambda *a, **kw: None
+    sealed_httpx.HTTPError = Exception
+    sealed_httpx.Client = MagicMock(
+        side_effect=AssertionError("sealed: the real refresh reached httpx")
+    )
+    monkeypatch.setitem(sys.modules, "httpx", sealed_httpx)
+    return real_cache, real_bytes
+
+
+# ---------------------------------------------------------------------------
 # Network failure: ConnectError → CMVPRefreshNetworkError; CLI exits 1.
 # ---------------------------------------------------------------------------
 
@@ -181,13 +213,17 @@ def test_refresh_network_failure_raises(monkeypatch, tmp_path) -> None:
             cmvp_mod.refresh_cache(dry_run=False)
 
 
-def test_cli_refresh_emits_network_error_code(monkeypatch, capsys) -> None:
+def test_cli_refresh_emits_network_error_code(monkeypatch, capsys, tmp_path) -> None:
     """``run_cmvp(refresh)`` with a CMVPRefreshNetworkError exits 1 and emits
     ``CMVP-REFRESH-NETWORK`` in stderr."""
     from quirk.compliance.cmvp import CMVPRefreshNetworkError
     from quirk.cli import cmvp_cmd
 
+    real_cache, real_bytes = _seal_refresh_side_effects(monkeypatch, tmp_path)
+    called: list[bool] = []
+
     def _boom(**_kw):
+        called.append(True)
         raise CMVPRefreshNetworkError("unreachable")
 
     monkeypatch.setattr(
@@ -198,11 +234,13 @@ def test_cli_refresh_emits_network_error_code(monkeypatch, capsys) -> None:
     with pytest.raises(SystemExit) as exc:
         cmvp_cmd.run_cmvp(args)
     assert exc.value.code == 1
+    assert called, "the refresh_cache monkeypatch did not bind"
+    assert real_cache.read_bytes() == real_bytes, "shipped cmvp_cache.json changed"
     captured = capsys.readouterr()
     assert "CMVP-REFRESH-NETWORK" in captured.err
 
 
-def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys) -> None:
+def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys, tmp_path) -> None:
     """Phase 243 GUIDE-01 / D-02a: the network-error path prints the
     registry's Fix line, which points at the operators-guide CMVP section and
     never tells the operator to run ``cmvp refresh`` again. ``refresh_cache``
@@ -210,7 +248,11 @@ def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys) -> N
     from quirk.compliance.cmvp import CMVPRefreshNetworkError
     from quirk.cli import cmvp_cmd
 
+    real_cache, real_bytes = _seal_refresh_side_effects(monkeypatch, tmp_path)
+    called: list[bool] = []
+
     def _boom(**_kw):
+        called.append(True)
         raise CMVPRefreshNetworkError("unreachable")
 
     monkeypatch.setattr(
@@ -221,6 +263,8 @@ def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys) -> N
     with pytest.raises(SystemExit) as exc:
         cmvp_cmd.run_cmvp(args)
     assert exc.value.code == 1
+    assert called, "the refresh_cache monkeypatch did not bind"
+    assert real_cache.read_bytes() == real_bytes, "shipped cmvp_cache.json changed"
     err = capsys.readouterr().err
     assert "Fix:" in err, err
     assert "#75-cmvp-validated-modules-cache" in err, err
@@ -351,13 +395,17 @@ def test_refresh_parse_failure_raises(monkeypatch, tmp_path) -> None:
             cmvp_mod.refresh_cache(dry_run=False)
 
 
-def test_cli_refresh_emits_parse_error_code(monkeypatch, capsys) -> None:
+def test_cli_refresh_emits_parse_error_code(monkeypatch, capsys, tmp_path) -> None:
     """``run_cmvp(refresh)`` with CMVPRefreshParseError exits 1 and emits
     ``CMVP-REFRESH-PARSE`` in stderr."""
     from quirk.compliance.cmvp import CMVPRefreshParseError
     from quirk.cli import cmvp_cmd
 
+    real_cache, real_bytes = _seal_refresh_side_effects(monkeypatch, tmp_path)
+    called: list[bool] = []
+
     def _boom(**_kw):
+        called.append(True)
         raise CMVPRefreshParseError("table missing")
 
     monkeypatch.setattr(
@@ -368,6 +416,8 @@ def test_cli_refresh_emits_parse_error_code(monkeypatch, capsys) -> None:
     with pytest.raises(SystemExit) as exc:
         cmvp_cmd.run_cmvp(args)
     assert exc.value.code == 1
+    assert called, "the refresh_cache monkeypatch did not bind"
+    assert real_cache.read_bytes() == real_bytes, "shipped cmvp_cache.json changed"
     captured = capsys.readouterr()
     assert "CMVP-REFRESH-PARSE" in captured.err
 
