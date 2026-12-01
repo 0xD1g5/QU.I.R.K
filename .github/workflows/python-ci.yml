@@ -439,7 +439,7 @@ jobs:
           $n = [int](python "$env:RUNNER_TEMP\e2e_count.py" endpoints $sensor_id)
           Write-Output "E2E_ENVELOPE_ENDPOINTS=$n"
           if ($n -lt 1) {
-            Write-Error "the console holds no endpoint from sensor $sensor_id: the push carried an empty envelope"; exit 1
+            Write-Error "the console holds no endpoint from sensor ${sensor_id}: the push carried an empty envelope"; exit 1
           }
           Write-Output "E2E_PASS: installed sensor authenticated + non-empty push accepted"
           exit 0
