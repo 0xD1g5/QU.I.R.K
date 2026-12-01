@@ -89,6 +89,7 @@ def scan_pg_targets(
     cfg=None,
     *,
     outcomes=None,
+    database: Optional[str] = None,
 ) -> List[CryptoEndpoint]:
     """Scan PostgreSQL targets for SSL enforcement posture.
 
@@ -126,6 +127,7 @@ def scan_pg_targets(
             host=host,
             port=port,
             user=user or "postgres",
+            dbname=database or "postgres",
             connect_timeout=db_connect_timeout,
             sslmode="disable",
         )
