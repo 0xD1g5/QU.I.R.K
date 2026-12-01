@@ -524,6 +524,17 @@ SUMMARY_COUNT_PATTERNS = {
 }
 
 
+# 244-REVIEW CR-01: outcomes that account for a node without being one of the
+# gate's four counted outcomes. A cited node that pytest deselects (the child
+# run inherits addopts' ``-m 'not slow'``), xfails or xpasses was still handled
+# by the run; only a node that no outcome accounts for means the child died.
+ACCOUNTING_ONLY_PATTERNS = {
+    "xfailed": re.compile(r"(\d+) xfailed"),
+    "xpassed": re.compile(r"(\d+) xpassed"),
+    "deselected": re.compile(r"(\d+) deselected"),
+}
+
+
 def parse_pytest_summary(output: str) -> dict:
     """Parse pytest's -q terminal summary line into counts. Does NOT trust
     the return code -- a run containing only passes and skips exits 0, so
@@ -588,27 +599,57 @@ def _run_pytest_node_chunks(
     together, so a chunk boundary rarely re-imports a module.
 
     Returns ``{"chunks": n, "totals": {passed, failed, errors, skipped},
-    "output": combined, "timed_out": [chunk node lists]}``. A chunk that hits
-    its hang guard is recorded in ``timed_out`` by its node IDs rather than
-    raising, so the caller can name exactly which citations hung while the
-    other chunks still run and count."""
+    "output": combined, "timed_out": [chunk node lists], "incomplete":
+    [(chunk index, returncode, accounted, chunk node list)]}``. A chunk that
+    hits its hang guard is recorded in ``timed_out`` by its node IDs rather
+    than raising, so the caller can name exactly which citations hung while
+    the other chunks still run and count.
+
+    244-REVIEW CR-01: a chunk is ``incomplete`` when its returncode is not 0
+    or 1, or when its summary does not account for every node it was sent.
+    A subprocess that dies without a summary (os._exit, SIGSEGV, OOM-kill,
+    INTERNALERROR) adds nothing to ``totals``, so without this check the
+    chunks that passed would hide it."""
     nodes = sorted(node_ids)
     totals = {key: 0 for key in SUMMARY_COUNT_PATTERNS}
     outputs: list[str] = []
     timed_out: list[list[str]] = []
+    incomplete: list[tuple[int, int, int, list[str]]] = []
     chunks = 0
-    for start in range(0, len(nodes), chunk_size):
+    for index, start in enumerate(range(0, len(nodes), chunk_size)):
         chunk = nodes[start : start + chunk_size]
         chunks += 1
         try:
-            _rc, output = _run_pytest_nodes(chunk, timeout=timeout)
+            rc, output = _run_pytest_nodes(chunk, timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out.append(chunk)
             continue
-        for key, value in parse_pytest_summary(output).items():
+        counts = parse_pytest_summary(output)
+        accounted = sum(counts.values()) + sum(
+            int(m.group(1)) for pat in ACCOUNTING_ONLY_PATTERNS.values() if (m := pat.search(output))
+        )
+        if rc not in (0, 1) or accounted != len(chunk):
+            incomplete.append((index, rc, accounted, chunk))
+        for key, value in counts.items():
             totals[key] += value
         outputs.append(output)
-    return {"chunks": chunks, "totals": totals, "output": "\n".join(outputs), "timed_out": timed_out}
+    return {
+        "chunks": chunks,
+        "totals": totals,
+        "output": "\n".join(outputs),
+        "timed_out": timed_out,
+        "incomplete": incomplete,
+    }
+
+
+def _incomplete_message(incomplete: list[tuple[int, int, int, list[str]]]) -> str:
+    return "\n".join(
+        f"chunk {index} exited {rc} and accounted for {accounted} of "
+        f"{len(chunk)} node(s) -- its citations were not all verified: "
+        + ", ".join(chunk[:5])
+        + (" ..." if len(chunk) > 5 else "")
+        for index, rc, accounted, chunk in incomplete
+    )
 
 
 def _timed_out_message(timed_out: list[list[str]], timeout: int = CITATION_CHUNK_TIMEOUT) -> str:
@@ -1566,6 +1607,7 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
     if enforced:
         result = _run_pytest_node_chunks(enforced)
         assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        assert not result["incomplete"], _incomplete_message(result["incomplete"])
         output = result["output"]
         summary = result["totals"]
         tail = output[-4000:]
@@ -1589,6 +1631,7 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
         # broken substitute -- it only records that CI does not prove this one.
         result = _run_pytest_node_chunks(exempt)
         assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        assert not result["incomplete"], _incomplete_message(result["incomplete"])
         output = result["output"]
         summary = result["totals"]
         tail = output[-4000:]
@@ -1631,6 +1674,34 @@ def test_citation_runner_names_the_nodes_of_a_chunk_that_hangs(tmp_path):
     result = _run_pytest_node_chunks(slow + fast, chunk_size=1, timeout=8)
     assert result["timed_out"] == [sorted(slow)]
     assert result["totals"]["passed"] == 1
+
+
+def test_citation_runner_flags_a_chunk_that_dies_without_a_summary(tmp_path):
+    """244-REVIEW CR-01: a chunk whose subprocess dies before printing a pytest
+    summary (os._exit, SIGSEGV, OOM-kill, INTERNALERROR) must not be hidden by
+    the chunks that passed. Every chunk has to account for every node it was
+    sent, and the report names the chunk index and its first nodes."""
+    ok_a = _write_scratch_tests(tmp_path, "test_a_scratch.py", ["assert True"])
+    dies = _write_scratch_tests(
+        tmp_path, "test_b_scratch.py", ["__import__('os')._exit(0)"]
+    )
+    ok_c = _write_scratch_tests(tmp_path, "test_c_scratch.py", ["assert True"])
+    result = _run_pytest_node_chunks(ok_a + dies + ok_c, chunk_size=2, timeout=120)
+    assert result["chunks"] == 2
+    assert result["timed_out"] == []
+    assert len(result["incomplete"]) == 1
+    message = _incomplete_message(result["incomplete"])
+    assert "chunk 0" in message
+    assert ok_a[0] in message
+    assert dies[0] in message
+
+
+def test_substitute_gate_asserts_every_chunk_is_complete():
+    """Both legs of the gate must refuse an incomplete chunk, not just a hung one."""
+    import inspect
+
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count('assert not result["incomplete"]') == 2
 
 
 def test_substitute_gate_uses_the_chunked_runner():
