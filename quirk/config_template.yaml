@@ -136,6 +136,7 @@ connectors:
   # pg_targets:
   #   - "localhost:5432"       # host:port of PostgreSQL instance
   # pg_scanner_user: "quirk_scanner"
+  # pg_scanner_database: "postgres"   # database to connect to (default postgres)
   # pg_scanner_password: ""
   # mysql_targets:
   #   - "localhost:3306"       # host:port of MySQL/MariaDB instance

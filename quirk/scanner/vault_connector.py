@@ -9,8 +9,7 @@ Required Vault token capabilities (least-privilege):
   - read on  sys/mounts                              (PKI mount discovery)
   - list on  <transit_mount>/keys                    (transit key enumeration)
   - read on  <transit_mount>/keys/<name>             (transit key type/exportable)
-  - read on  <pki_mount>/cert/ca                     (root CA cert)
-  - read on  <pki_mount>/cert/ca_chain               (intermediate chain)
+  - (none)    <pki_mount>/ca/pem and <pki_mount>/ca_chain   (unauthenticated CA reads; hvac read_ca_certificate / read_ca_certificate_chain)
 
 Decisions encoded (from .planning/phases/30-hashicorp-vault-connector/30-CONTEXT.md):
   - D-01: Transit keys are classification-only; severity=None unless exportable

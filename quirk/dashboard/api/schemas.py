@@ -911,7 +911,7 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "broker_sqs_regions": list,
     "gke_clusters": list,
     "aks_clusters": list,
-    # str (18)
+    # str (19)
     "aws_region": str,
     "aws_profile": str,
     "aws_endpoint_url": str,
@@ -922,6 +922,7 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "adcs_search_base": str,
     "adcs_user": str,
     "pg_scanner_user": str,
+    "pg_scanner_database": str,
     "mysql_scanner_user": str,
     "k8s_provider": str,
     "k8s_cluster_name": str,

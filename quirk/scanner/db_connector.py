@@ -272,7 +272,7 @@ def scan_mysql_targets(
         ep_host = f"mysql://{host}:{port}"
 
         # Phase 72 D-20 / WR-07: password kwarg handling (mirrors postgres branch).
-        # password is None  -> omit kwarg entirely (lets pymysql read from defaults file / env)
+        # password is None  -> kwarg omitted; PyMySQL then sends an empty password (no defaults file or env fallback: read_default_file is never passed)
         # password == ""    -> explicit empty-password attempt; pass through with INFO log
         # password is set   -> pass through normally
         my_kwargs = dict(
@@ -283,7 +283,7 @@ def scan_mysql_targets(
             ssl_disabled=True,
         )
         if password is None:
-            pass  # pymysql will read from defaults file / env if configured
+            pass  # no fallback: PyMySQL's password default is '' and read_default_file defaults to None
         elif password == "":
             if logger:
                 logger.v(f"MySQL connect with explicit empty password (user={user or 'root'})")
