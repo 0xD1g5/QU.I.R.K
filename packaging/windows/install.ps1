@@ -35,8 +35,25 @@
     When set, passes --allow-insecure-console to sensor enroll so the sensor accepts an
     http:// console URL for a non-loopback host (isolated lab networks).
 
+.PARAMETER SensorId
+    The sensor id the console issued with the enrollment token ('quirk console enroll'
+    prints it).  Must be a UUID.  Passed to 'quirk.exe sensor enroll --sensor-id' so the
+    console recognises this sensor's pushes.  When omitted, the id in a kept sensor.yaml
+    (a reinstall after 'uninstall.ps1 -KeepConfig') is reused; with neither, the installer
+    refuses, because a randomly generated id is rejected (403) on every push.
+
+.PARAMETER ScanConfig
+    Path to the scan config (a QUIRK config.yaml with assessment, scan, targets and
+    output) the scheduled push scans with.  It is copied to
+    %LOCALAPPDATA%\Programs\QUIRK\config\scan-config.yaml, ACL-restricted to the current
+    user, and the scheduled task passes that absolute path as --scan-config.  When
+    omitted, a kept scan-config.yaml is reused; with neither, the installer refuses.
+
 .EXAMPLE
     .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token>
+
+.EXAMPLE
+    .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token> -SensorId 4591c0de-1234-4abc-8def-0123456789ab -ScanConfig .\scan.yaml
 
 .EXAMPLE
     .\install.ps1 -ConsoleUrl https://10.0.0.5 -EnrollmentToken <token> -AllowInternalConsole -Time 02:00
@@ -53,6 +70,10 @@ param(
     [string]$Segment = "windows",
 
     [string]$Time = "03:00",
+
+    [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$SensorId,
+
+    [string]$ScanConfig,
 
     [switch]$AllowInternalConsole,
 
@@ -71,6 +92,7 @@ $BundleDir   = Join-Path $InstallDir "quirk"       # quirk\quirk.exe + _internal
 $ExePath     = Join-Path $BundleDir "quirk.exe"
 $ConfigDir   = Join-Path $InstallDir "config"
 $ConfigPath  = Join-Path $ConfigDir "sensor.yaml"
+$ScanConfigPath = Join-Path $ConfigDir "scan-config.yaml"
 $TaskName    = "QUIRK Sensor Push"
 
 # ---------------------------------------------------------------------------
@@ -96,6 +118,39 @@ if (-not (Test-Path $SourceBundle -PathType Container)) {
 
 if (-not (Test-Path (Join-Path $SourceBundle "quirk.exe") -PathType Leaf)) {
     Write-Error "quirk.exe not found inside '$SourceBundle'. The bundle may be corrupt."
+    exit 1
+}
+
+# ---------------------------------------------------------------------------
+# Resolve the sensor id and the scan config before touching the install dir
+# (PKG-04, Phase 244 D-06).  -SensorId wins; otherwise reuse the id in a kept
+# sensor.yaml; otherwise refuse: an id the console never issued is rejected
+# (403) on every push.  The same rule applies to the scan config.
+# ---------------------------------------------------------------------------
+
+$ResolvedSensorId = $null
+if ($SensorId) {
+    $ResolvedSensorId = $SensorId
+} elseif (Test-Path $ConfigPath -PathType Leaf) {
+    $kept = Select-String -Path $ConfigPath -Pattern '^sensor_id:\s*[''"]?([0-9a-fA-F-]{36})' |
+        Select-Object -First 1
+    if ($kept) { $ResolvedSensorId = $kept.Matches[0].Groups[1].Value }
+}
+if (-not $ResolvedSensorId) {
+    Write-Error "No sensor id: pass -SensorId (the id the console issued at enrollment) or reinstall with -KeepConfig"
+    exit 1
+}
+
+$ResolvedScanConfig = $null
+if ($ScanConfig) {
+    $resolved = Resolve-Path -Path $ScanConfig -ErrorAction SilentlyContinue
+    if (-not $resolved -or -not (Test-Path $resolved -PathType Leaf)) {
+        Write-Error "Scan config not found: '$ScanConfig'"
+        exit 1
+    }
+    $ResolvedScanConfig = $resolved.Path
+} elseif (-not (Test-Path $ScanConfigPath -PathType Leaf)) {
+    Write-Error "No scan config: pass -ScanConfig (a QUIRK config.yaml naming the targets to scan) or reinstall with -KeepConfig"
     exit 1
 }
 
@@ -147,6 +202,7 @@ $EnrollArgs = @(
     "--api-token=$EnrollmentToken",
     "--config", $ConfigPath
 )
+$EnrollArgs += "--sensor-id", $ResolvedSensorId
 
 if ($AllowInternalConsole) {
     $EnrollArgs += "--allow-internal-console"
@@ -176,8 +232,31 @@ if (Test-Path $ConfigPath) {
 }
 
 # ---------------------------------------------------------------------------
+# Install the scan config next to sensor.yaml, same ACL (T-244-11)
+# ---------------------------------------------------------------------------
+
+if ($ResolvedScanConfig) {
+    $srcFull = [System.IO.Path]::GetFullPath($ResolvedScanConfig)
+    $dstFull = [System.IO.Path]::GetFullPath($ScanConfigPath)
+    if ($srcFull -ne $dstFull) {
+        if (Test-Path $ScanConfigPath) {
+            # A previous install's copy is read-only to us after icacls; reset it first.
+            icacls $ScanConfigPath /reset | Out-Null
+        }
+        Copy-Item -Path $ResolvedScanConfig -Destination $ScanConfigPath -Force
+    }
+} else {
+    Write-Host "Reusing kept scan config: $ScanConfigPath"
+}
+Write-Host "Tightening scan config ACL: $ScanConfigPath"
+icacls $ScanConfigPath /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "icacls tighten failed (exit $LASTEXITCODE) — scan config may be readable by others."
+}
+
+# ---------------------------------------------------------------------------
 # Register the Scheduled Task
-# Action : quirk.exe sensor push --config <ConfigPath>
+# Action : quirk.exe sensor push --config <ConfigPath> --scan-config <ScanConfigPath>
 # Trigger: daily at $Time
 # Context: current user (RunLevel Limited — no admin elevation)
 # ---------------------------------------------------------------------------
@@ -186,7 +265,7 @@ Write-Host "Registering Scheduled Task '$TaskName' (daily at $Time, current user
 
 $Action = New-ScheduledTaskAction `
     -Execute $ExePath `
-    -Argument "sensor push --config `"$ConfigPath`""
+    -Argument "sensor push --config `"$ConfigPath`" --scan-config `"$ScanConfigPath`""
 
 $Trigger = New-ScheduledTaskTrigger -Daily -At $Time
 
@@ -214,6 +293,8 @@ Write-Host "=== QUIRK Sensor Install Complete ==="
 Write-Host "  Install dir : $InstallDir"
 Write-Host "  Executable  : $ExePath"
 Write-Host "  Config      : $ConfigPath"
+Write-Host "  Sensor id   : $ResolvedSensorId"
+Write-Host "  Scan config : $ScanConfigPath"
 Write-Host "  Task name   : $TaskName"
 Write-Host "  Cadence     : daily at $Time (current user, no admin required)"
 Write-Host ""
