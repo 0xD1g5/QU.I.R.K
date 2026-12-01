@@ -545,7 +545,8 @@ def test_source_rows_display_target_values_like_other_connectors(fake_semgrep_re
     by_host = {e.host for e in eps}
     labels = {source_label(t) for t in (rejected, bad, good)}
     assert labels <= by_host
-    assert all(e.host for e in eps)
+    # WR-07: no row carries any host other than a configured target's label.
+    assert by_host <= labels
 
 
 def test_wr01_source_labels_unique_for_colliding_targets(fake_semgrep_repos, tmp_path):
