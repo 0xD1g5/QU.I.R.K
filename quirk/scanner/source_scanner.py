@@ -23,11 +23,17 @@ from typing import List, Optional
 
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str
-from quirk.util.subprocess_input import validate_repo_path
+from quirk.scanner.target_outcome import redact_target
+from quirk.util.subprocess_input import RC_URL_NOT_SUPPORTED, validate_repo_path
 
 _LOG = logging.getLogger(__name__)
 
 _MAX_DETAIL = 200
+
+URL_NOT_SUPPORTED_DETAIL = (
+    "URLs are not supported; clone the repository and list the local "
+    "directory in source_targets"
+)
 
 
 class SourceScanError(Exception):
@@ -106,16 +112,9 @@ def _scrub_credentials(message: str) -> str:
     return message
 
 
-def _repo_label(repo_path: str) -> str:
-    """Redacted host label for an error row: the final path component only."""
-    base = os.path.basename(str(repo_path).rstrip("/\\"))
-    base = "".join(ch for ch in base if ch.isprintable())[:32]
-    return base or "<repo>"
-
-
 def _error_row(repo_path: str, message: str, category: str) -> CryptoEndpoint:
     return CryptoEndpoint(
-        host=_repo_label(repo_path),
+        host=redact_target(repo_path),
         port=0,
         protocol="SOURCE",
         scan_error=_redact(message, repo_path),
@@ -148,12 +147,18 @@ def scan_source_repo(
     _validation = validate_repo_path(repo_path)
     if not _validation.ok:
         if logger:
-            logger.v(f"SOURCE rejected {_validation.redacted_preview!r}: {_validation.reason}")
+            logger.v(
+                f"SOURCE rejected {redact_target(repo_path)}: {_validation.reason}"
+            )
         return [CryptoEndpoint(
-            host=_validation.redacted_preview,
+            host=redact_target(repo_path),
             port=0,
             protocol="SOURCE",
-            scan_error=_validation.reason,
+            scan_error=(
+                URL_NOT_SUPPORTED_DETAIL
+                if _validation.reason == RC_URL_NOT_SUPPORTED
+                else _validation.reason
+            ),
             scan_error_category="invalid_input",
             scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )]
@@ -162,8 +167,8 @@ def scan_source_repo(
     if not exe:
         if logger:
             logger.v(
-                "semgrep is not installed — pip install 'quirk-scanner[cbom]' and "
-                "`pip install semgrep` to enable source code scanning"
+                "semgrep is not installed — run `pip install semgrep` "
+                "to enable source code scanning"
             )
         return []
 
@@ -176,7 +181,9 @@ def scan_source_repo(
         )
         data = json.loads(proc.stdout)
     except subprocess.TimeoutExpired as e:
-        _LOG.warning("semgrep timed out in scan_source_repo for %r", repo_path)
+        _LOG.warning(
+            "semgrep timed out in scan_source_repo for %s", redact_target(repo_path)
+        )
         raise SourceScanTimeout(
             f"source scan failed: TimeoutExpired: timed out after {timeout} s"
         ) from e
@@ -186,7 +193,8 @@ def scan_source_repo(
         json.JSONDecodeError,
     ) as e:
         _LOG.warning(
-            "subprocess failed in scan_source_repo for %r: %s", repo_path, e
+            "subprocess failed in scan_source_repo for %s: %s",
+            redact_target(repo_path), e.__class__.__name__,
         )
         raise SourceScanError(
             f"source scan failed: {e.__class__.__name__}"
@@ -236,7 +244,7 @@ def scan_source_repo(
         service_detail = f"{path}:{line}"
 
         ep = CryptoEndpoint(
-            host=repo_path,
+            host=redact_target(repo_path),
             port=0,
             protocol="SOURCE",
             cipher_suite=check_id,
@@ -247,7 +255,7 @@ def scan_source_repo(
         endpoints.append(ep)
 
         if logger:
-            logger.v(f"SOURCE {repo_path} {check_id} at {service_detail}")
+            logger.v(f"SOURCE {redact_target(repo_path)} {check_id} at {service_detail}")
 
     if error_entries:
         # WR-01: partial results are kept; the error is one visible row.
