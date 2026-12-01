@@ -43,10 +43,11 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (315)
+## Open (316)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261201-fuzz-api-advisory-always-fires | OPEN | P3 | scanner | --fuzz always emits an [api] missing-extra advisory because is_extra_available("schemathesis") names no registry extra | Phase 242 research (D-17) | fix planned in 242-06 on branch v530-phase-242 |
 | 261012-doc224-error-hints-recommend-cmvp-refresh | OPEN | P1 | cli | Error hints and CMVP gate tell operators to run forbidden 'cmvp refresh' | .planning/todos/pending/261012-doc224-error-hints-recommend-cmvp-refresh.md | verified open: main quirk/errors.py:191,206 still recommend quirk compliance cmvp refresh |
 | 999.126 | OPEN | P1 | connector | Cloud and infrastructure connectors defect cluster | .planning/backlog/999.126-cloud-and-infrastructure-connectors/ | unverified: cluster of 6 member todos, HORIZON row P1 OPEN; members not individually re-checked — Members carry owner: 999.126 in todo frontmatter |
 | 261105-dashboard-parity-for-operator-yaml-settings | OPEN | P1 | dashboard | Dashboard parity for every config setting the docs tell operators to set | .planning/todos/pending/261105-dashboard-parity-for-operator-yaml-settings.md | verified open: no dashboard surface references allow_internal_targets/trusted_targets in src/dashboard/src |

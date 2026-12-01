@@ -374,3 +374,96 @@ def test_eks_bad_profile_records_missing_credentials(tmp_path, monkeypatch):
     unanswered = [e for e in eps if e["category"] == "target_unanswered"]
     assert len(unanswered) == 1
     assert "missing_credentials" in unanswered[0]["error"], unanswered[0]["error"]
+
+
+# ------------------------------------------------------------------ 242-06 (INSTALL-09)
+
+def _set_installed(monkeypatch, present=(), absent=()):
+    """Probe view of installed modules: *present* found, *absent* missing."""
+    import quirk.util.optional_extra as oe
+
+    real = oe.find_spec
+
+    def fake(name, *a, **kw):
+        if name in absent:
+            return None
+        if name in present:
+            return object()
+        return real(name, *a, **kw)
+
+    monkeypatch.setattr(oe, "find_spec", fake)
+
+
+def test_only_missing_cloud_sdk_gets_the_advisory(tmp_path, monkeypatch):
+    import quirk.scanner.gcp_connector as gcp
+    import quirk.scanner.k8s_connector as k8s
+    import quirk.scanner.vault_connector as vault
+
+    monkeypatch.setattr(gcp, "GCP_AVAILABLE", True)
+    monkeypatch.setattr(k8s, "K8S_AVAILABLE", True)
+    monkeypatch.setattr(vault, "HVAC_AVAILABLE", False)
+    _set_installed(monkeypatch, present=("googleapiclient", "kubernetes"), absent=("hvac",))
+    phases, eps = _scan(tmp_path, monkeypatch, {"connectors": {
+        "enable_gcp": True, "enable_k8s": True, "enable_vault": True,
+    }})
+    rows = _missing_extra(eps)
+    assert [r["host"] for r in rows] == ["vault_connector"], rows
+    assert phases["gcp_scanning"]["reason"] != "missing-extra"
+    assert phases["k8s_scanning"]["reason"] != "missing-extra"
+
+
+def _patch_db_drivers(monkeypatch, pg, mysql):
+    import quirk.scanner.db_connector as db
+
+    monkeypatch.setattr(db, "PSYCOPG2_AVAILABLE", pg)
+    monkeypatch.setattr(db, "PYMYSQL_AVAILABLE", mysql)
+    _set_installed(
+        monkeypatch,
+        present=tuple(m for m, ok in (("psycopg2", pg), ("pymysql", mysql)) if ok),
+        absent=tuple(m for m, ok in (("psycopg2", pg), ("pymysql", mysql)) if not ok),
+    )
+    monkeypatch.setattr(db, "scan_pg_targets", lambda **kw: [])
+    monkeypatch.setattr(db, "scan_mysql_targets", lambda **kw: [])
+
+
+def test_db_pg_only_driver_with_pg_targets_has_no_advisory(tmp_path, monkeypatch):
+    _patch_db_drivers(monkeypatch, True, False)
+    phases, eps = _scan(tmp_path, monkeypatch, {"connectors": {
+        "enable_db": True, "pg_targets": ["127.0.0.1:1"],
+    }})
+    assert _missing_extra(eps) == [], _missing_extra(eps)
+    assert phases["db_scanning"]["reason"] != "missing-extra"
+
+
+def test_db_missing_mysql_driver_advises_only_mysql(tmp_path, monkeypatch):
+    _patch_db_drivers(monkeypatch, True, False)
+    phases, eps = _scan(tmp_path, monkeypatch, {"connectors": {
+        "enable_db": True, "pg_targets": ["127.0.0.1:1"], "mysql_targets": ["127.0.0.1:2"],
+    }})
+    assert phases["db_scanning"]["reason"] != "missing-extra"
+    assert phases["db_scanning"]["status"] != "skipped"
+    rows = _missing_extra(eps)
+    assert len(rows) == 1, rows
+    assert "MySQL" in rows[0]["error"], rows
+
+
+def test_db_no_targets_no_drivers_is_no_eligible_targets(tmp_path, monkeypatch):
+    _patch_db_drivers(monkeypatch, False, False)
+    phases, eps = _scan(tmp_path, monkeypatch, {"connectors": {"enable_db": True}})
+    assert phases["db_scanning"]["reason"] == "no-eligible-targets"
+    assert _missing_extra(eps) == [], _missing_extra(eps)
+
+
+def test_k8s_eks_answered_advisory_does_not_say_skipped(tmp_path, monkeypatch):
+    eks_row = CryptoEndpoint(
+        host="eks-harness-cluster", port=443, protocol="KUBERNETES",
+        service_detail="EKS/kms-envelope",
+    )
+    _patch_k8s_without_sdk(monkeypatch, [eks_row])
+    phases, eps = _scan(tmp_path, monkeypatch, {"connectors": {
+        "enable_k8s": True, "k8s_provider": "eks", "k8s_cluster_name": "harness",
+    }})
+    assert phases["k8s_scanning"]["status"] == "ran"
+    rows = _missing_extra(eps)
+    assert len(rows) == 1, rows
+    assert "skipped" not in rows[0]["error"].lower(), rows
