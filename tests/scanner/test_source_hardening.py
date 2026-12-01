@@ -2,7 +2,7 @@
 from unittest.mock import patch, MagicMock
 import pytest
 
-from quirk.scanner.source_scanner import scan_source_repo
+from quirk.scanner.source_scanner import scan_source_repo, source_label
 from quirk.scanner.target_outcome import redact_target
 
 URL_DETAIL = (
@@ -36,7 +36,7 @@ def test_rejects_malicious_repo_path_no_subprocess(bad_path, expected_reason):
         assert ep.protocol == "SOURCE"
         assert ep.scan_error_category == "invalid_input"
         assert ep.scan_error == expected_reason
-        assert ep.host == redact_target(bad_path)
+        assert ep.host == source_label(bad_path)
         assert len(ep.host) <= 64
 
 

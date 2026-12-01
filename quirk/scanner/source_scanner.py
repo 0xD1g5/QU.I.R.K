@@ -14,6 +14,7 @@ discards the others, and ``scan_source_targets`` raises only when every target
 failed.
 """
 import functools
+import hashlib
 import importlib.resources
 import json
 import logging
@@ -150,9 +151,23 @@ def _scrub_credentials(message: str) -> str:
     return message
 
 
+def source_label(repo_path) -> str:
+    """Display host for a SOURCE row (D-06 + WR-01): unique per target, <= 64 chars.
+
+    ``redact_target`` alone cuts to 64 chars and drops ``?``/``#`` tails, so two
+    repos under a long common prefix collapsed to one label and the findings
+    dedupe merged them. Append the redacted basename and a short digest of the
+    raw value; the digest is one-way, so no raw value is exposed.
+    """
+    raw = str(repo_path)
+    base = redact_target(os.path.basename(raw.rstrip("/\\")) or raw)[:20]
+    digest = hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:8]
+    return f"{redact_target(raw)[:34]}~{base}#{digest}"
+
+
 def _error_row(repo_path: str, message: str, category: str) -> CryptoEndpoint:
     return CryptoEndpoint(
-        host=redact_target(repo_path),
+        host=source_label(repo_path),
         port=0,
         protocol="SOURCE",
         scan_error=_redact(message, repo_path),
@@ -192,7 +207,7 @@ def scan_source_repo(
                 f"SOURCE rejected {redact_target(repo_path)}: {_validation.reason}"
             )
         return [CryptoEndpoint(
-            host=redact_target(repo_path),
+            host=source_label(repo_path),
             port=0,
             protocol="SOURCE",
             scan_error=(
@@ -295,7 +310,7 @@ def scan_source_repo(
         service_detail = f"{path}:{line}"
 
         ep = CryptoEndpoint(
-            host=redact_target(repo_path),
+            host=source_label(repo_path),
             port=0,
             protocol="SOURCE",
             cipher_suite=rule_id,

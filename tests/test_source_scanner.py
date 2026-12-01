@@ -17,6 +17,7 @@ from quirk.scanner.source_scanner import (
     SourceRulesetUnavailable,
     SourceScanError,
     scan_source_repo,
+    source_label,
     scan_source_targets,
 )
 
@@ -112,7 +113,7 @@ def test_semgrep_findings_parsed():
         assert len(endpoints) == 2
         for ep in endpoints:
             assert ep.protocol == "SOURCE"
-            assert ep.host == "/path/to/repo"
+            assert ep.host == source_label("/path/to/repo")
             assert ep.port == 0
             assert ep.source_scan_json is not None
 
@@ -344,7 +345,7 @@ def test_scan_error_text_never_contains_repo_path(fake_semgrep_repos, tmp_path):
     assert str(tmp_path) not in row.scan_error
     assert not _re.search(r"(^|\s)/\w", row.scan_error)
     assert not _re.search(r"[A-Za-z]:\\", row.scan_error)
-    assert row.host == redact_target(repo)
+    assert row.host == source_label(repo)
     # Also on the raising path (error-only now raises, any exit code).
     with pytest.raises(SourceScanError) as ei:
         scan_source_repo(repo)
@@ -542,10 +543,28 @@ def test_source_rows_display_target_values_like_other_connectors(fake_semgrep_re
     rejected = "-bad-target-value"
     eps = scan_source_targets([rejected, bad, good])
     by_host = {e.host for e in eps}
-    assert redact_target(rejected) in by_host
-    assert redact_target(bad) in by_host
-    assert redact_target(good) in by_host
-    assert all(e.host == redact_target(e.host) or e.host for e in eps)
+    labels = {source_label(t) for t in (rejected, bad, good)}
+    assert labels <= by_host
+    assert all(e.host for e in eps)
+
+
+def test_wr01_source_labels_unique_for_colliding_targets(fake_semgrep_repos, tmp_path):
+    prefix = tmp_path / ("p" * 80)
+    a = prefix / "payments-service"
+    b = prefix / "billing-service"
+    c = prefix / "c"
+    d = prefix / "c#lib"
+    for x in (a, b, c, d):
+        x.mkdir(parents=True)
+    targets = [str(x) for x in (a, b, c, d)]
+    labels = [source_label(t) for t in targets]
+    assert len(set(labels)) == 4
+    assert all(len(lbl) <= 64 for lbl in labels)
+    # the old label (redact_target alone) collapsed these pairs
+    assert redact_target(targets[0]) == redact_target(targets[1])
+    assert "payments-service" in labels[0] or "payments-service"[:20] in labels[0]
+    eps = scan_source_targets(targets)
+    assert {e.host for e in eps if e.protocol == "SOURCE"} <= set(labels)
 
 
 def test_source_logs_name_target_values_like_other_connectors(
