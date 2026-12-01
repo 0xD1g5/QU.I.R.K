@@ -1,0 +1,165 @@
+"""Gates for the QUIRK-authored bundled crypto ruleset (Phase 242, SRCSCAN-04).
+
+The source scanner used to depend on the vanished ``p/cryptography`` registry pack.  The rules
+now ship as package data under ``quirk/scanner/rules/crypto/``.  These tests prove every rule is
+well formed, is annotated in a ``semgrep --test`` fixture, and that the real semgrep reports no
+missing or failing tests.  ``semgrep --test`` exits 0 for a rule with no fixture, so the real
+gate parses the ``--json`` output instead of trusting the exit code (D-04a).
+"""
+from __future__ import annotations
+
+import importlib.resources
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from quirk.cbom.builder import _extract_algo_from_rule_id
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RULES_DIR = REPO_ROOT / "quirk" / "scanner" / "rules" / "crypto"
+FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "semgrep_rules"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "python-ci.yml"
+
+SEMGREP_MODEL_VERSION = "1.187.0"
+QUIRK_CATEGORIES = frozenset({
+    "weak_hash", "weak_cipher", "weak_mode", "weak_key_size",
+    "hardcoded_key", "weak_random", "legacy_tls",
+})
+_ALGO_CATEGORIES = frozenset({"weak_hash", "weak_cipher", "weak_key_size"})
+_LANGS = ("python", "go", "java")
+_FIXTURE_EXT = {"python": ".py", "go": ".go", "java": ".java"}
+_ID_RE = re.compile(r"^quirk\.(python|go|java)\.[a-z0-9-]+(\.[a-z0-9-]+)?$")
+
+
+def _rule_files():
+    return sorted(RULES_DIR.glob("*.yaml"))
+
+
+def _load_rules():
+    """Return [(file_base, rule_dict)] for every bundled rule."""
+    out = []
+    for path in _rule_files():
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for rule in doc["rules"]:
+            out.append((path.stem, rule))
+    return out
+
+
+def _parse_semgrep_version(text):
+    match = re.search(r"\b(\d+\.\d+\.\d+)\b", text)
+    return match.group(1) if match else None
+
+
+def _semgrep_exe_or_skip() -> str:
+    exe = shutil.which("semgrep")
+    if exe is None:
+        if os.environ.get("CI"):
+            pytest.fail("semgrep is not on PATH; the Linux Full Suite job must install the pinned semgrep")
+        pytest.skip("semgrep is not on PATH; the ruleset gate needs the real binary")
+    proc = subprocess.run(
+        [exe, "--version"], capture_output=True, text=True, timeout=60, close_fds=False,
+    )
+    found = _parse_semgrep_version(proc.stdout.strip())
+    if found != SEMGREP_MODEL_VERSION:
+        message = (
+            f"semgrep on PATH is {found}, the tests cite {SEMGREP_MODEL_VERSION}; "
+            "install the pinned version or bump SEMGREP_MODEL_VERSION with the ruleset"
+        )
+        if os.environ.get("CI"):
+            pytest.fail(message)
+        pytest.skip(message)
+    return exe
+
+
+def test_bundled_rule_ids_follow_the_scheme():
+    rules = _load_rules()
+    assert rules, f"no rules under {RULES_DIR}"
+    ids = []
+    for base, rule in rules:
+        rid = rule["id"]
+        assert _ID_RE.match(rid), rid
+        lang = rid.split(".")[1]
+        assert base == f"{lang}-crypto", (base, rid)
+        ids.append(rid)
+    assert len(ids) == len(set(ids)), "duplicate rule ids"
+
+
+def test_bundled_rules_carry_a_quirk_category():
+    assert _load_rules(), "no bundled rules"
+    for _base, rule in _load_rules():
+        meta = rule.get("metadata") or {}
+        assert meta.get("quirk_category") in QUIRK_CATEGORIES, rule["id"]
+        assert "algorithm" in meta, rule["id"]
+        assert meta["algorithm"] is None or isinstance(meta["algorithm"], str), rule["id"]
+
+
+def test_every_language_covers_every_family():
+    seen = {lang: set() for lang in _LANGS}
+    for _base, rule in _load_rules():
+        seen[rule["id"].split(".")[1]].add(rule["metadata"]["quirk_category"])
+    for lang in _LANGS:
+        assert seen[lang] == set(QUIRK_CATEGORIES), (lang, set(QUIRK_CATEGORIES) ^ seen[lang])
+
+
+def test_algorithm_rule_ids_feed_the_cbom_extractor():
+    assert _load_rules(), "no bundled rules"
+    for _base, rule in _load_rules():
+        meta = rule["metadata"]
+        got = _extract_algo_from_rule_id(rule["id"])
+        if meta["quirk_category"] in _ALGO_CATEGORIES:
+            assert meta["algorithm"], rule["id"]
+            assert got == meta["algorithm"], (rule["id"], got, meta["algorithm"])
+        else:
+            assert got is None, (rule["id"], got)
+
+
+def _annotated_ids(fixture: Path):
+    ids = set()
+    for line in fixture.read_text(encoding="utf-8").splitlines():
+        match = re.search(r"(?:#|//)\s*ruleid:\s*(.+)$", line)
+        if match:
+            ids.update(p.strip() for p in match.group(1).split(",") if p.strip())
+    return ids
+
+
+def test_every_bundled_rule_id_is_annotated_in_its_fixture():
+    rules = _load_rules()
+    assert rules
+    for base, rule in rules:
+        lang = base.split("-")[0]
+        fixture = FIXTURES_DIR / f"{base}{_FIXTURE_EXT[lang]}"
+        assert fixture.is_file(), f"missing fixture {fixture}"
+        assert rule["id"] in _annotated_ids(fixture), f"{rule['id']} has no ruleid annotation in {fixture.name}"
+
+
+def test_bundled_rules_dir_resolves_via_importlib_resources():
+    root = importlib.resources.files("quirk.scanner").joinpath("rules", "crypto")
+    names = [e.name for e in root.iterdir() if e.name.endswith(".yaml")]
+    assert len(names) >= 3, names
+
+
+def test_semgrep_test_gate_has_no_missing_or_failing_tests(tmp_path):
+    exe = _semgrep_exe_or_skip()
+    rules_copy = tmp_path / "rules"
+    fixtures_copy = tmp_path / "fixtures"
+    shutil.copytree(RULES_DIR, rules_copy)
+    shutil.copytree(FIXTURES_DIR, fixtures_copy)
+    proc = subprocess.run(
+        [exe, "--test", "--json", "--metrics=off", "--disable-version-check",
+         "--config", str(rules_copy), str(fixtures_copy)],
+        capture_output=True, text=True, timeout=600, close_fds=False,
+    )
+    report = json.loads(proc.stdout)
+    assert report.get("config_missing_tests") == [], report.get("config_missing_tests")
+    assert report.get("config_with_errors") == [], report.get("config_with_errors")
+    assert report.get("results"), "semgrep --test reported no results"
+    for fname, entry in report["results"].items():
+        for rule_id, check in entry.get("checks", {}).items():
+            assert check.get("passed") is True, (fname, rule_id, check)
+    assert proc.returncode == 0, proc.stderr[-2000:]
