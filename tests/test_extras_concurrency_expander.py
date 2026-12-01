@@ -54,29 +54,31 @@ class _Cfg:
 # WR-11: unified extras messaging
 # ---------------------------------------------------------------------------
 
-_EXTRAS_HINT = {"quirk.scanner.source_scanner": "pip install semgrep"}
+_EXTRAS_HINT = {
+    "quirk.scanner.source_scanner": "pip install semgrep",
+    "quirk.scanner.container_scanner": "brew install syft",
+    "quirk.scanner.email_scanner": "reinstall quirk-scanner",
+    "quirk.scanner.broker_scanner": "reinstall quirk-scanner",
+}
 
 
 @pytest.mark.parametrize("mod", [email_scanner, broker_scanner, container_scanner, source_scanner])
 def test_extras_messages_use_unified_format(mod):
     """WR-11: every missing-tool hint names a real install or reinstall command.
 
-    The assertion deliberately stops at ``pip install '`` and does NOT require
-    the ``quirk[`` extras form. It used to, and that hardcoded a hint which was
-    false for two of the four modules: email/broker pointed operators at
-    ``pip install 'quirk-scanner[motion]'`` for a MISSING ``sslyze``, but sslyze was
-    declared in no extras group at all (``email = []``, ``broker = [redis]``),
-    so the suggested command could never fix the failure it was printed for.
-    sslyze is a core dependency as of v5.22; the hints now name the real
-    package. Locking the extras-bracket literal here is what let the false
-    hint pass CI for ~9 milestones — assert the SHAPE, not the payload.
+    Each module's hint must name the command that actually installs or restores
+    the missing tool: ``pip install semgrep`` (source), ``brew install syft``
+    (container), or ``reinstall quirk-scanner`` for sslyze, a core dependency
+    (email/broker). Assert the SHAPE per module, never an extras-bracket
+    payload: that is what let false hints pass CI for ~9 milestones.
     """
     src = inspect.getsource(mod)
-    expected = _EXTRAS_HINT.get(mod.__name__, "is not installed — pip install '")
+    expected = _EXTRAS_HINT[mod.__name__]
     assert expected in src, (
         f"{mod.__name__} missing unified extras-error message format"
     )
-    if mod is source_scanner:
+    assert "pip install 'sslyze'" not in src
+    if mod in (source_scanner, container_scanner):
         assert "quirk-scanner[cbom]" not in src
 
 
