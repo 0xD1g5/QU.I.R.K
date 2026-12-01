@@ -66,9 +66,9 @@ If `google-api-python-client` is not installed, the GCP phase is skipped before 
 called and is recorded in the scan's phase-coverage records as skipped with reason `missing-extra`.
 Every scan with `enable_gcp` on, verbose or not, prints a line to stderr that begins
 `[QRK-INSTALL-001] Optional scanner package not installed.`, and the scan records an advisory row
-whose message begins `GCP / Kubernetes / HashiCorp Vault scanning skipped`. The install command
-that follows in both messages names the wrong package; install the `cloud` extra as shown in
-Prerequisites instead.
+whose message begins `GCP Cloud KMS scanning skipped`. The advisory is specific to GCP: a
+missing Kubernetes or Vault package does not produce it. It names the `cloud` extra, as shown
+in Prerequisites: run `pip install 'quirk-scanner[cloud]'`.
 
 If no Application Default Credentials can be found, the connector returns a single endpoint whose
 scan error begins `gcp-credentials-unavailable:`. All other scanners continue to run normally.
