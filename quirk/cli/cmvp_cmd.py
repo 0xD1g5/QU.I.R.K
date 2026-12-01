@@ -16,6 +16,8 @@ import logging
 import os
 import sys
 
+from quirk.errors import error_for
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,19 +38,20 @@ def _resolve_today() -> datetime.date:
 
 
 def _emit_error(code: str, detail: str) -> None:
-    """Print a formatted error line to stderr using quirk.errors registry."""
-    try:
-        from quirk.errors import ERROR_CODES
-        entry = ERROR_CODES.get(code)
-        if entry is not None:
-            sys.stderr.write(
-                f"[{entry.code}] {entry.cause}\n"
-                f"  Detail: {detail}\n"
-                f"  Fix: {entry.fix}\n"
-            )
-            return
-    except (ImportError, AttributeError):
-        pass
+    """Print a formatted error line to stderr using quirk.errors registry.
+
+    Phase 243 D-02a: looks the code up with ``error_for``. The previous body
+    imported a registry name that does not exist and swallowed the ImportError, so
+    the registry's Fix text was never printed.
+    """
+    entry = error_for(code)
+    if entry is not None:
+        sys.stderr.write(
+            f"[{entry.code}] {entry.cause}\n"
+            f"  Detail: {detail}\n"
+            f"  Fix: {entry.fix}\n"
+        )
+        return
     sys.stderr.write(f"[{code}] {detail}\n")
 
 

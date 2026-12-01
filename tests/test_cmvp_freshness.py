@@ -5,9 +5,11 @@ the lazy ``quirk.compliance.cmvp._load_cache()`` accessor.
 
 Boundary: strict greater-than 90 days = STALE (exactly 90 days = FRESH).
 The CI fail message format is locked by CONTEXT Area 4:
-``CMVP cache STALE: last_verified=YYYY-MM-DD ({N} days old). Re-verify against
-{source_url}, then run ``quirk compliance cmvp refresh`` and commit with
-message "chore: re-verify CMVP catalog (YYYY-MM-DD)".``
+``CMVP cache STALE: last_verified=YYYY-MM-DD ({N} days old). Re-verify by hand
+against {source_url}, then edit last_verified and commit with message
+"chore: re-verify CMVP catalog (YYYY-MM-DD)". Never run
+`quirk compliance cmvp refresh` to re-verify.`` (Phase 243 D-02: refresh
+corrupted this cache once, RVW-022.)
 
 Honors ``QUIRK_CI_STALENESS_OVERRIDE_DATE`` for CI simulation (matches the
 shared override semantics used by QRAMM / compliance / error-code gates).
@@ -33,10 +35,11 @@ def _stale_message(cache: dict, age: int, today: datetime.date) -> str:
     reconstructed-message test so the two can never drift apart)."""
     return (
         f"CMVP cache STALE: last_verified={cache['last_verified']} "
-        f"({age} days old). Re-verify against {cache['source_url']}, "
-        f"then run `quirk compliance cmvp refresh` and commit with "
+        f"({age} days old). Re-verify by hand against "
+        f"{cache['source_url']}, then edit last_verified and commit with "
         f"message \"chore: re-verify CMVP catalog "
-        f"({today.isoformat()})\"."
+        f"({today.isoformat()})\". Never run "
+        f"`quirk compliance cmvp refresh` to re-verify."
     )
 
 
@@ -58,9 +61,9 @@ def test_cmvp_cache_not_stale() -> None:
 
     If this fails in CI:
         CMVP cache STALE: last_verified=YYYY-MM-DD (N days old).
-        Re-verify against {source_url}, then run
-        `quirk compliance cmvp refresh` and commit with message
-        "chore: re-verify CMVP catalog (YYYY-MM-DD)".
+        Re-verify by hand against {source_url}, then edit last_verified
+        and commit with message "chore: re-verify CMVP catalog (YYYY-MM-DD)".
+        Never run `quirk compliance cmvp refresh` to re-verify.
     """
     from quirk.compliance.cmvp import STALENESS_THRESHOLD_DAYS
 
