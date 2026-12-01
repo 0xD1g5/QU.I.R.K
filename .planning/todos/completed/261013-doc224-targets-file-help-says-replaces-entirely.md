@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3 sweep (ledger part 224-13, docs/configuration.md CLI Flag Reference)
 priority: low
 area: run_scan.py (--targets-file help), quirk/util/targets.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -23,3 +24,7 @@ The help text says "Replaces config targets entirely (does NOT merge)" (`run_sca
 - **Effort: S.**
 - **Unknowns:** whether anyone relies on include_ips surviving.
 - **Spike:** no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in cb88a2b5, 654ab2ad: The help says --targets-file replaces targets.fqdns and targets.cidrs and keeps include_ips, exclude_ips and connector targets; tests/test_targets_file_help_truth.py pins behaviour and help together (GUIDE-04). Each fix has a test that failed on the pre-fix code.

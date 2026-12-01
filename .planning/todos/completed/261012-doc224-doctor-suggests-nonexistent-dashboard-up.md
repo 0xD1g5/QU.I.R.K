@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); found while verifying docs/installation.md (`quirk doctor`)
 priority: low
 area: quirk/cli/doctor_cmd.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -24,3 +25,7 @@ The real command is `quirk serve` (default `127.0.0.1:8512`).
 **CONFIRMED** (reproduced: `quirk dashboard up` -> "unrecognized arguments: dashboard up";
 `grep -n "quirk dashboard up" quirk/cli/doctor_cmd.py` -> lines 201, 207). Effort **S** (two strings plus a
 possible test update). No unknowns. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in 3aea185a: doctor remediations name real commands (`quirk serve`); the resolver gate pins every doctor hint (GUIDE-01). Each fix has a test that failed on the pre-fix code.

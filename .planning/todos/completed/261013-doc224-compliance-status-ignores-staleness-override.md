@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork D); ledger row DCL-OPS-GC3D-0002 (docs/operators-guide.md §9.5 `quirk cve status` paragraph)
 priority: low
 area: quirk/compliance/__init__.py (status_report / check_compliance_staleness)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -34,3 +35,7 @@ names compliance status as the exception.
   `quirk/cli/cve_cmd.py:29-47`.
 - **LIKELY** effort **S**. **UNKNOWN**: whether the compliance CI gate (`tests/test_compliance_freshness.py`) should
   share the override; it does not read it today. No spike needed.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in a2cddff3, 654ab2ad: quirk/util/staleness.resolve_today() is shared by the four catalog status commands; the JSON-mode warning goes to stderr; tests/test_catalog_status_override_parity.py pins parity (GUIDE-03). Each fix has a test that failed on the pre-fix code.

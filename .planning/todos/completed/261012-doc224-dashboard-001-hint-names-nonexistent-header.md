@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (configuration.md Dashboard Authentication)
 priority: low
 area: quirk/errors.py (DASHBOARD-001), docs/error-codes.md (generated)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -27,3 +28,7 @@ client that follows the 401 hint can never authenticate. The hint is copied into
 
 **CONFIRMED** by the grep above. Effort **S** (one string, one regenerate). No unknowns beyond any test that pins the old
 wording; `grep -rn 'X-Quirk-Auth' tests` before editing.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in 3aea185a, 654ab2ad: DASHBOARD-001 names X-API-Key / Authorization: Bearer, which auth.py reads; docs/error-codes.md regenerated; the configuration.md caveat removed (GUIDE-01). Each fix has a test that failed on the pre-fix code.

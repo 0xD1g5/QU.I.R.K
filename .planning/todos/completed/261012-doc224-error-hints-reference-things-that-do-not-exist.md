@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-02, D-10); generated-doc source review in plan 224-11
 priority: medium
 area: quirk/errors.py, quirk/cli/doctor_cmd.py, docs/error-codes.md (generated)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -43,3 +44,7 @@ filed defect (`261012-doc224-install-hints-name-wrong-pypi-package.md`); the CMV
 **CONFIRMED** for all four (file:line above, plus `grep -rn "X-Quirk-Auth" . --include=*.py --include=*.md` finding it
 only in `errors.py` and the generated doc). Effort **S**: string edits and one constant, plus regeneration; the
 `_PYTHON_MIN` decision touches `tests/` that exercise `doctor` on an older interpreter. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in 3aea185a: tests/test_operator_hint_resolver.py resolves every ERROR_REGISTRY fix and doctor hint against real commands, flags, headers, routes, config keys, docs and env vars; all 12 measured defects fixed. INSTALL-005 already agreed with requires-python and is now pinned (GUIDE-01). Each fix has a test that failed on the pre-fix code.
