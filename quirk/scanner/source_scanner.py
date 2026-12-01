@@ -136,6 +136,9 @@ def scan_source_repo(
     - service_detail = "file:line"
     - source_scan_json = full finding JSON
 
+    Output with error-level entries and no results is a failed target: it
+    raises SourceScanError (SRCSCAN-06). Warn-level entries never fail it.
+
     Returns empty list if semgrep is absent (the engine records missing-binary).
     Raises SourceScanError (or SourceRulesetUnavailable) if semgrep runs but
     fails or its output is invalid. When semgrep exits 0/1 with results AND
@@ -233,6 +236,12 @@ def scan_source_repo(
         raise SourceScanError("source scan failed: unexpected semgrep results")
     if any(not isinstance(r, dict) for r in results):
         raise SourceScanError("source scan failed: malformed semgrep result entry")
+    if error_entries and not results:
+        # SRCSCAN-06 (D-09): error-only output is a failed target, not a clean one.
+        _LOG.warning("semgrep reported only %d error entries", len(error_entries))
+        raise SourceScanError(
+            f"source scan failed: semgrep reported {len(error_entries)} error(s): {first}"
+        )
 
     endpoints: List[CryptoEndpoint] = []
 

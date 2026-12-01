@@ -323,26 +323,29 @@ def test_targets_all_fail_non_ruleset_raises_scan_error(fake_semgrep_repos):
 def test_scan_error_text_never_contains_repo_path(fake_semgrep_repos, tmp_path):
     import re as _re
 
-    (repo,) = fake_semgrep_repos({"a": ("x", 0)})
+    repo, good = fake_semgrep_repos({
+        "a": ("x", 0),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
     msg = f"cannot read {repo}/src/x.py and C:\\Users\\bob\\x.py and /etc/passwd"
     body = {"results": [], "errors": [_err_entry(2, msg)]}
-    (repo,) = [repo]
     # Re-install with the path-bearing message (the repo dir already exists).
     exe = tmp_path / "bin" / "semgrep"
+    table = {"a": [json.dumps(body), 0], "b": [json.dumps(SAMPLE_SEMGREP_OUTPUT), 0]}
     exe.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({json.dumps(body)!r})\nsys.exit(1)\n"
+        f"#!{sys.executable}\nimport os, sys\nTABLE = {table!r}\n"
+        "out, code = TABLE[os.path.basename(sys.argv[-1])]\n"
+        "sys.stdout.write(out)\nsys.exit(code)\n"
     )
-    eps = scan_source_targets([repo])
+    # Error-only target beside a good one: persisted as a row.
+    eps = scan_source_targets([repo, good])
     (row,) = [e for e in eps if e.scan_error]
     assert repo not in row.scan_error
     assert str(tmp_path) not in row.scan_error
     assert not _re.search(r"(^|\s)/\w", row.scan_error)
     assert not _re.search(r"[A-Za-z]:\\", row.scan_error)
     assert row.host == redact_target(repo)
-    # Also on the raising path.
-    exe.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({json.dumps(body)!r})\nsys.exit(2)\n"
-    )
+    # Also on the raising path (error-only now raises, any exit code).
     with pytest.raises(SourceScanError) as ei:
         scan_source_repo(repo)
     assert str(tmp_path) not in str(ei.value)
