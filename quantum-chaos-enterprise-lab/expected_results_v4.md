@@ -521,6 +521,20 @@ PROFILE_ARGS="--profile database" ./lab.sh up
 | 25432 | postgres-ssl-off | PostgreSQL 15 | POSTGRESQL | partial | none | `protocol=POSTGRESQL, service_detail=PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) | `pg_stat_ssl` shows non-SSL connections; db_connector.py L137 |
 | 23306 | mysql-ssl-off | MySQL 8 | MYSQL | OFF | none | DB_MYSQL_SSL_OFF → `protocol=MYSQL, service_detail=MySQL/ssl-off` (HIGH) | `SHOW STATUS LIKE 'Ssl_cipher'` empty; db_connector.py L227 |
 
+Connector config for this profile (the database is set explicitly because the default is `postgres`; MySQL needs PyMySQL>=1.2.4):
+
+```yaml
+connectors:
+  enable_db: true
+  pg_targets: ["localhost:25432"]
+  pg_scanner_user: quirk_scanner
+  pg_scanner_password: quirk_scanner
+  pg_scanner_database: quirk_db
+  mysql_targets: ["localhost:23306"]
+  mysql_scanner_user: quirk_scanner
+  mysql_scanner_password: quirk_scanner
+```
+
 **Reference:** Scanner: `quirk/scanner/db_connector.py`. Risk titles via risk_engine `evaluate_db_endpoints`. Oracle aliases (`DB_POSTGRESQL_SSL_OFF`, `DB_MYSQL_SSL_OFF`) used by `docs/UAT-SERIES.md`.
 
 ---
