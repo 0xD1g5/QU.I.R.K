@@ -4,7 +4,9 @@ Phase 47 / Plan 03: added ``cbom`` registry entry for CBOM JSON schema validatio
 
 Per Phase 45 / D-08, D-10, and Q1/Q3 user decisions:
 
-- REGISTRY covers: identity, db, cloud, dashboard, nmap.
+- REGISTRY covers: identity, db-postgresql, db-mysql, gcp, k8s, vault, hw-snmp,
+  hw-modbus, hw-bacnet, dashboard, nmap, cbom, tickets (one entry per scanner /
+  driver; Plan 242-05, D-15/D-16).
 - ``motion`` is INTENTIONALLY OMITTED — the Phase 41 inline
   ``_emit_missing_extra_advisory`` calls at ``run_scan.py:782`` (email_scanner)
   and ``run_scan.py:827`` (broker_scanner) already cover those scanners. Adding
@@ -25,7 +27,7 @@ like ``nmap`` participate in the same advisory-emit loop without a new helper.
 Public surface:
 
 - ``OptionalExtra`` — frozen dataclass describing one extra.
-- ``REGISTRY`` — module-level tuple of ``OptionalExtra`` (5 entries).
+- ``REGISTRY`` — module-level tuple of ``OptionalExtra`` (13 entries, unique ``key``).
 - ``is_extra_available(extra)`` — bool; uses ``importlib.util.find_spec`` so
   partial installs cannot trigger ImportError (RESEARCH.md anti-pattern §1).
   When ``binary`` is set, also checks ``shutil.which``.
@@ -66,6 +68,15 @@ class OptionalExtra:
             is only "available" if all ``modules`` are importable AND
             ``shutil.which(binary)`` is not None. Default None (Phase 45 entries
             are unaffected — backward compatible). Phase 47 / D-08.
+        key: Unique lookup key (defaults to ``extra``). Several entries may share
+            one pip ``extra`` (e.g. gcp/k8s/vault all ship in ``cloud``); the
+            key tells them apart (Plan 242-05, D-16a).
+        in_all: True when pyproject's ``[all]`` reaches ``extra``; False for
+            ``hw`` and ``identity``, which ``[all]`` deliberately excludes
+            (D-15a). Gated by tests/test_optional_extra_in_all.py.
+        required_attrs: ``cfg.connectors`` attribute names that must ALL be
+            truthy for the advisory to fire (e.g. ``pg_targets``), so a driver
+            nobody configured stays silent (D-16).
     """
 
     extra: str
@@ -74,6 +85,13 @@ class OptionalExtra:
     install_hint: str
     enabled_attrs: Tuple[str, ...]
     binary: Optional[str] = None
+    key: str = ""
+    in_all: bool = True
+    required_attrs: Tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            object.__setattr__(self, "key", self.extra)
 
 
 REGISTRY: Tuple[OptionalExtra, ...] = (
@@ -85,26 +103,100 @@ REGISTRY: Tuple[OptionalExtra, ...] = (
             "Kerberos scanning skipped — run `pip install 'quirk-scanner[identity]'` to enable"
         ),
         enabled_attrs=("enable_kerberos",),
+        in_all=False,
     ),
     OptionalExtra(
         extra="db",
-        modules=("psycopg2", "pymysql"),
+        key="db-postgresql",
+        modules=("psycopg2",),
         scanner_label="db_connector",
         install_hint=(
-            "Database TLS scanning (PostgreSQL/MySQL) skipped — "
+            "PostgreSQL TLS scanning skipped — psycopg2 is missing; "
             "run `pip install 'quirk-scanner[db]'` to enable"
         ),
         enabled_attrs=("enable_db",),
+        required_attrs=("pg_targets",),
+    ),
+    OptionalExtra(
+        extra="db",
+        key="db-mysql",
+        modules=("pymysql",),
+        scanner_label="db_connector",
+        install_hint=(
+            "MySQL TLS scanning skipped — PyMySQL is missing; "
+            "run `pip install 'quirk-scanner[db]'` to enable"
+        ),
+        enabled_attrs=("enable_db",),
+        required_attrs=("mysql_targets",),
     ),
     OptionalExtra(
         extra="cloud",
-        modules=("googleapiclient", "kubernetes", "hvac"),
-        scanner_label="cloud_connectors",
+        key="gcp",
+        modules=("googleapiclient",),
+        scanner_label="gcp_connector",
         install_hint=(
-            "GCP / Kubernetes / HashiCorp Vault scanning skipped — "
+            "GCP Cloud KMS scanning skipped — "
             "run `pip install 'quirk-scanner[cloud]'` to enable"
         ),
-        enabled_attrs=("enable_gcp", "enable_k8s", "enable_vault"),
+        enabled_attrs=("enable_gcp",),
+    ),
+    OptionalExtra(
+        extra="cloud",
+        key="k8s",
+        modules=("kubernetes",),
+        scanner_label="k8s_connector",
+        install_hint=(
+            "Kubernetes API, GKE and AKS inspection needs the kubernetes SDK — "
+            "run `pip install 'quirk-scanner[cloud]'` to enable"
+        ),
+        enabled_attrs=("enable_k8s",),
+    ),
+    OptionalExtra(
+        extra="cloud",
+        key="vault",
+        modules=("hvac",),
+        scanner_label="vault_connector",
+        install_hint=(
+            "HashiCorp Vault scanning skipped — "
+            "run `pip install 'quirk-scanner[cloud]'` to enable"
+        ),
+        enabled_attrs=("enable_vault",),
+    ),
+    OptionalExtra(
+        extra="hw",
+        key="hw-snmp",
+        modules=("pysnmp",),
+        scanner_label="snmp_scanner",
+        install_hint=(
+            "SNMP scanning skipped — "
+            "run `pip install 'quirk-scanner[hw]'` to enable"
+        ),
+        enabled_attrs=("enable_snmp",),
+        in_all=False,
+    ),
+    OptionalExtra(
+        extra="hw",
+        key="hw-modbus",
+        modules=("pymodbus",),
+        scanner_label="modbus_scanner",
+        install_hint=(
+            "Modbus scanning skipped — "
+            "run `pip install 'quirk-scanner[hw]'` to enable"
+        ),
+        enabled_attrs=("enable_modbus",),
+        in_all=False,
+    ),
+    OptionalExtra(
+        extra="hw",
+        key="hw-bacnet",
+        modules=("bacpypes3",),
+        scanner_label="bacnet_scanner",
+        install_hint=(
+            "BACnet scanning skipped — "
+            "run `pip install 'quirk-scanner[hw]'` to enable"
+        ),
+        enabled_attrs=("enable_bacnet",),
+        in_all=False,
     ),
     OptionalExtra(
         extra="dashboard",
@@ -165,18 +257,27 @@ def is_extra_available(extra: str) -> bool:
     AND (if the entry has a ``binary`` set) the binary is resolvable via
     ``shutil.which``.
 
+    With several entries sharing one pip extra (cloud, db, hw) the extra is
+    available only when every entry's modules are found.
+
     Uses ``importlib.util.find_spec`` (does NOT actually import) so partial
     installs cannot trigger ImportError (T-45-07 / RESEARCH.md anti-pattern).
     Phase 47 / D-08: binary field extends the check.
     """
-    entry = next((e for e in REGISTRY if e.extra == extra), None)
-    if entry is None:
+    entries = [e for e in REGISTRY if e.extra == extra]
+    if not entries:
         return False
-    if not all(find_spec(m) is not None for m in entry.modules):
-        return False
-    if entry.binary is not None and shutil.which(entry.binary) is None:
-        return False
+    for entry in entries:
+        if not all(find_spec(m) is not None for m in entry.modules):
+            return False
+        if entry.binary is not None and shutil.which(entry.binary) is None:
+            return False
     return True
+
+
+def registry_entry(key: str) -> Optional[OptionalExtra]:
+    """Return the REGISTRY entry whose unique ``key`` is *key*, or None."""
+    return next((e for e in REGISTRY if e.key == key), None)
 
 
 def select_nmap_port_list(cfg, nmap_available: bool) -> list:
@@ -207,6 +308,10 @@ def _entry_reports(entry: OptionalExtra, connectors) -> bool:
     if entry.enabled_attrs:
         if not any(getattr(connectors, attr, False) for attr in entry.enabled_attrs):
             return False
+    if entry.required_attrs and not all(
+        getattr(connectors, a, None) for a in entry.required_attrs
+    ):
+        return False
     # Availability check: silent if every module is importable AND binary (if set) is found.
     modules_ok = all(find_spec(m) is not None for m in entry.modules)
     binary_ok = (entry.binary is None) or (shutil.which(entry.binary) is not None)

@@ -502,12 +502,12 @@ def test_probe_reports_module_kubernetes():
 
 
 def test_scope_signature_extras_present_deduplicated():
-    from quirk.config import AppConfig
+    from tests.test_scan_scope_signature import _cfg
     from quirk.intelligence.scope_signature import build_scope_signature
     from quirk.util import optional_extra
 
     with patch.object(optional_extra, "find_spec", return_value=object()), \
          patch("shutil.which", return_value="/usr/bin/x"):
-        extras = build_scope_signature(AppConfig())["extras_present"]
+        extras = build_scope_signature(_cfg())["extras_present"]
     assert len(extras) == len(set(extras))
     assert extras.count("cloud") == 1 and extras.count("db") == 1
