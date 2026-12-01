@@ -368,6 +368,9 @@ def outcome_for_db_exception(exc: BaseException) -> Tuple[str, str]:
         return OUTCOME_AUTH_FAILED, detail
     if "authentication failed" in low or "access denied" in low:
         return OUTCOME_AUTH_FAILED, detail
+    # WR-03: REVOKE CONNECT hardening; the server answered and denied.
+    if "permission denied for database" in low:
+        return OUTCOME_AUTH_FAILED, detail
     # D-11/D-13: the client library broke (e.g. PyMySQL 1.2.1-1.2.3 caching_sha2
     # AttributeError), which says nothing about reachability.
     if isinstance(exc, (AttributeError, struct.error)) or any(

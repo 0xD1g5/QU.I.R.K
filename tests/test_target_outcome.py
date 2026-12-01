@@ -388,6 +388,12 @@ def test_outcome_db_pg_database_does_not_exist_stays_unreachable():
     assert to.outcome_for_db_exception(exc)[0] == OUTCOME_UNREACHABLE
 
 
+def test_outcome_db_pg_permission_denied_for_database_is_auth_failed():
+    psycopg2 = pytest.importorskip("psycopg2")
+    exc = psycopg2.OperationalError('FATAL:  permission denied for database "postgres"')
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_AUTH_FAILED
+
+
 def test_outcome_db_no_password_stays_missing_credentials():
     exc = Exception("fe_sendauth: no password supplied")
     assert to.outcome_for_db_exception(exc)[0] == OUTCOME_MISSING_CREDENTIALS
