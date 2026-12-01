@@ -276,6 +276,18 @@ describe("ConnectorsPanel", () => {
     fireEvent.click(screen.getByText("Connectors"))
     await screen.findByText("Azure Blob")
     expect(screen.queryByLabelText("Azure Key Vault URLs")).toBeNull()
+    // WR-04: the Blob phase needs the subscription id, so it must render here.
+    expect(screen.getByLabelText(/^Azure Subscription ID/)).toBeInTheDocument()
+  })
+
+  it("WR-04: Azure + Azure Blob together render the subscription id once", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
+    render(
+      <ConnectorsPanel {...defaultProps({ connectors: { enable_azure: true, enable_blob: true } })} />,
+    )
+    fireEvent.click(screen.getByText("Connectors"))
+    await screen.findByText("Azure Blob")
+    expect(screen.getAllByLabelText(/^Azure Subscription ID/)).toHaveLength(1)
   })
 
   it("Test C (D-08 delete-on-blank): clearing a list field deletes its key from the delta rather than sending []", async () => {
