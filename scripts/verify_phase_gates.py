@@ -870,8 +870,17 @@ def _run_destructive_archive_check(repo_root: pathlib.Path) -> int:
     gitignored) but does carry the tracked STATE.md, so every Complete row
     would read as a destroyed phase. An ABSENT phases/ dir is therefore a
     no-op with one stderr line. A present-but-empty one is the
-    ARCHIVE-MANIFEST.md incident shape and stays strict."""
-    if not (repo_root / ".planning" / "phases").exists():
+    ARCHIVE-MANIFEST.md incident shape and stays strict.
+
+    244-REVIEW WR-05: absence alone cannot tell a public clone from a
+    maintainer clone whose phases/ was moved or deleted wholesale, the most
+    destructive form of that incident. A maintainer clone keeps its untracked
+    GSD config (.planning/config.json); a public clone never has it (all of
+    .planning/ is gitignored, only some files are force-tracked, and
+    config.json is not one of them). With that marker present the check stays
+    strict even when phases/ is gone."""
+    planning = repo_root / ".planning"
+    if not (planning / "phases").exists() and not (planning / "config.json").exists():
         sys.stderr.write(
             "verify_phase_gates: ARTIFACT-04 skipped: .planning/phases/ "
             "absent (public clone)\n"

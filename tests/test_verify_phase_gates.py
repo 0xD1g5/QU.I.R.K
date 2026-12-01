@@ -872,6 +872,49 @@ def test_main_skips_archive_check_when_phases_dir_absent(vpg, tmp_path, capsys):
     assert len(skipped) == 1, captured.err
 
 
+def test_main_archive_check_strict_when_maintainer_clone_lost_phases_dir(vpg, tmp_path, capsys):
+    """244-REVIEW WR-05: an absent phases/ dir is NOT always a public clone.
+    A maintainer clone whose phases/ was moved or deleted wholesale is the most
+    destructive form of the ARCHIVE-MANIFEST.md incident. The maintainer clone
+    still has its untracked GSD config (.planning/config.json), which a public
+    clone never does, so the check must stay strict and block."""
+    planning = tmp_path / ".planning"
+    planning.mkdir()
+    (planning / "STATE.md").write_text(_STATE_WITH_COMPLETE_999, encoding="utf-8")
+    (planning / "config.json").write_text("{}\n", encoding="utf-8")
+    assert not (planning / "phases").exists()
+
+    exit_code = vpg.main(
+        repo_root=tmp_path,
+        git_runner=lambda: _fake_git_result(0, stdout="no trigger in this diff\n"),
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1, captured.err
+    assert "ARTIFACT-04 skipped" not in captured.err
+
+
+def test_main_archive_check_still_skips_public_clone_without_maintainer_marker(
+    vpg, tmp_path, capsys
+):
+    """WR-05 companion: a public clone carries the tracked STATE.md and
+    milestones/ but never config.json, so it still skips."""
+    planning = tmp_path / ".planning"
+    planning.mkdir()
+    (planning / "STATE.md").write_text(_STATE_WITH_COMPLETE_999, encoding="utf-8")
+    (planning / "milestones").mkdir()
+    (planning / "LEDGER.md").write_text("# ledger\n", encoding="utf-8")
+
+    exit_code = vpg.main(
+        repo_root=tmp_path,
+        git_runner=lambda: _fake_git_result(0, stdout="no trigger in this diff\n"),
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+    assert "ARTIFACT-04 skipped" in captured.err
+
+
 def test_main_archive_check_strict_when_phases_dir_empty(vpg, tmp_path):
     """244-02 (T-244-05): only an ABSENT phases/ dir skips. An empty one is
     the incident shape and must still block."""
