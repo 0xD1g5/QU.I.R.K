@@ -2270,7 +2270,7 @@ binaries should build from source until Authenticode signing is implemented.
    | Parameter | Description |
    |-----------|-------------|
    | `-SensorId` | The `sensor_id` that `quirk console enroll` printed with the token (a UUID). Passed to `quirk.exe sensor enroll --sensor-id`, so the console accepts this sensor's pushes. Omitted, the installer reuses the `sensor_id` in a kept `sensor.yaml`; with neither it refuses (`No sensor id: pass -SensorId ...`) rather than write a random id the console would reject with HTTP 403. |
-   | `-ScanConfig` | Path to the scan config the scheduled push scans with. Copied to `%LOCALAPPDATA%\Programs\QUIRK\config\scan-config.yaml`, and the task passes that absolute path as `--scan-config`. Omitted, a kept `scan-config.yaml` is reused; with neither the installer refuses (`No scan config: pass -ScanConfig ...`). |
+   | `-ScanConfig` | Path to the scan config the scheduled push scans with. Copied to `%LOCALAPPDATA%\Programs\QUIRK\config\scan-config.yaml`, and the task passes that absolute path as `--scan-config`. Omitted, a kept `scan-config.yaml` is reused; with neither the installer refuses (`No scan config: pass -ScanConfig ...`). Its `output.db_path` must be relative: the push reads the scan DB from its temp output directory, and a scan that leaves none there exits 5 without pushing. |
 
    Optional parameters:
 

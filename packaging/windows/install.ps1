@@ -51,6 +51,8 @@
     %LOCALAPPDATA%\Programs\QUIRK\config\scan-config.yaml, ACL-restricted to the current
     user, and the scheduled task passes that absolute path as --scan-config.  When
     omitted, a kept scan-config.yaml is reused; with neither, the installer refuses.
+    Its output.db_path must be relative: the push reads the scan DB from its temp output
+    directory, and a scan that leaves none there exits 5 without pushing.
 
 .EXAMPLE
     .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token>  # reinstall after uninstall.ps1 -KeepConfig: reuses the kept sensor id and scan config

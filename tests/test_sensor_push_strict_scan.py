@@ -71,7 +71,22 @@ def _record_popen(monkeypatch) -> list:
     return calls
 
 
-def _push_with_scan_rc(tmp_path: Path, scan_rc: int):
+def _scan_stub(rc: int, *, write_db: bool):
+    """A ``_run_local_scan`` stand-in returning ``rc``; with ``write_db`` it
+    creates a real (empty) scan DB in the output dir, as run_scan does when
+    ``output.db_path`` is relative."""
+
+    def _scan(scan_config, output_dir, allow_internal=False):
+        if write_db:
+            from quirk.db import init_db
+
+            init_db(str(Path(output_dir) / "quirk.db"))
+        return rc
+
+    return _scan
+
+
+def _push_with_scan_rc(tmp_path: Path, scan_rc: int, *, write_db: bool = True):
     """Run _cmd_push with the local scan stubbed to ``scan_rc``.
 
     Returns (exit_code, calls) where calls maps each sentinel name to its call count.
@@ -90,7 +105,9 @@ def _push_with_scan_rc(tmp_path: Path, scan_rc: int):
     def _spool(*a, **kw):
         calls["spool"] += 1
 
-    with patch("quirk.cli.sensor_cmd._run_local_scan", return_value=scan_rc), \
+    with patch(
+        "quirk.cli.sensor_cmd._run_local_scan", side_effect=_scan_stub(scan_rc, write_db=write_db)
+    ), \
          patch("quirk.cli.sensor_cmd._flush_spool", side_effect=_flush), \
          patch("quirk.cli.sensor_cmd._do_push", side_effect=_push), \
          patch("quirk.cli.sensor_cmd._spool_payload", side_effect=_spool), \
@@ -133,6 +150,39 @@ def test_push_succeeds_path_unchanged_when_scan_exits_0(tmp_path):
     assert calls["push"] == 1
     assert calls["flush"] == 1
     assert calls["spool"] == 0
+
+
+def test_push_exits_5_when_a_clean_scan_left_no_db_in_its_output_dir(tmp_path, capsys):
+    """244-REVIEW WR-02: a scan that exits 0 but wrote its DB elsewhere (an
+    absolute ``output.db_path``) used to push a signed EMPTY envelope and exit
+    0 -- the false-healthy sensor D-06 exists to prevent. It must exit 5 and
+    reach neither flush, push nor spool."""
+    code, calls = _push_with_scan_rc(tmp_path, scan_rc=0, write_db=False)
+    assert code == 5, f"expected exit 5 when the scan left no DB, got {code!r}"
+    assert calls == {"flush": 0, "push": 0, "spool": 0}, calls
+    err = capsys.readouterr().err
+    assert "output.db_path" in err
+    assert "nothing was pushed" in err
+
+
+def test_export_exits_5_when_a_clean_scan_left_no_db_in_its_output_dir(tmp_path, capsys):
+    """244-REVIEW WR-02: same rule for export-results -- no .qpush is written."""
+    yaml_path = _write_sensor_yaml(tmp_path, sensor_id=str(uuid.uuid4()))
+    args = _build_args(yaml_path)
+    args.output = str(tmp_path / "out")
+
+    with patch(
+        "quirk.cli.sensor_cmd._run_local_scan", side_effect=_scan_stub(0, write_db=False)
+    ):
+        from quirk.cli.sensor_cmd import _cmd_export_results
+
+        code = _run_and_capture_exit(_cmd_export_results, args)
+
+    assert code == 5, f"expected exit 5 when the scan left no DB, got {code!r}"
+    assert sorted(str(p) for p in tmp_path.rglob("*.qpush")) == []
+    err = capsys.readouterr().err
+    assert "output.db_path" in err
+    assert "nothing was exported" in err
 
 
 def test_frozen_local_scan_runs_exe_without_dash_m(tmp_path, monkeypatch):

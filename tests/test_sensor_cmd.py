@@ -426,7 +426,7 @@ def test_enroll_allow_internal_console_persisted_for_push(tmp_path, monkeypatch)
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_flush_spool", lambda *a, **kw: None)
 
@@ -749,7 +749,7 @@ def test_push_retry_on_5xx(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient5xx)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
     # Prevent spool write on failure
@@ -818,7 +818,7 @@ def test_push_no_retry_on_4xx(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient4xx)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -877,7 +877,7 @@ def test_push_connect_error_retries(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
     # Prevent writing to spool dir
@@ -947,7 +947,7 @@ def test_push_409_treated_as_success(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient409)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -1018,7 +1018,7 @@ def test_spool_on_connect_failure(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -1110,7 +1110,7 @@ def test_spool_flush_delivers_and_unlinks(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient200)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
 
     import quirk.cli.sensor_cmd as sensor_cmd_mod
@@ -1211,7 +1211,7 @@ def test_spool_409_unlinks_file(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient409)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
 
     import quirk.cli.sensor_cmd as sensor_cmd_mod
@@ -1273,7 +1273,7 @@ def test_spool_filename_is_uuid_pattern(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -1343,7 +1343,7 @@ def test_export_writes_qpush_file(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1376,7 +1376,7 @@ def test_export_filename_contains_payload_id(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1439,7 +1439,7 @@ def test_export_body_byte_identical_to_push_body(tmp_path, monkeypatch):
     monkeypatch.setattr(sensor_cmd_mod, "_build_envelope", patched_build_envelope)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_hardware_devices", lambda db_path: [])
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
 
     from quirk.cli.sensor_cmd import _cmd_export_results, _build_compressed_payload
 
@@ -1492,7 +1492,7 @@ def test_export_decompresses_to_canonical_envelope_keys(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1540,7 +1540,7 @@ def test_export_no_network_call(tmp_path, monkeypatch):
     def _fail_if_httpx_called(*a, **kw):
         raise AssertionError("export-results must not make any httpx network calls")
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1576,6 +1576,17 @@ def _make_mock_proc():
     mock_proc.returncode = 0
     mock_proc.communicate.return_value = (b"", b"")
     return mock_proc
+
+
+def _fake_scan_popen(*a, **kw):
+    """Popen stand-in for a clean local scan: like run_scan with a relative
+    ``output.db_path``, it leaves a real scan DB in its cwd (244-REVIEW WR-02:
+    push/export exit 5 when a clean scan leaves no DB)."""
+    from quirk.db import init_db
+
+    if kw.get("cwd"):
+        init_db(os.path.join(kw["cwd"], "quirk.db"))
+    return _make_mock_proc()
 
 
 # ---------------------------------------------------------------------------
@@ -1628,7 +1639,7 @@ def _run_push(monkeypatch, tmp_path, sensor_yaml):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_flush_spool", lambda *a, **kw: None)
 

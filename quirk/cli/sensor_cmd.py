@@ -624,6 +624,27 @@ def _run_local_scan(
     return proc.returncode
 
 
+def _scan_db_or_exit(output_dir: Path, verb: str) -> str:
+    """Return the scan DB the local scan wrote under ``output_dir``, or exit 5.
+
+    244-REVIEW WR-02: run_scan writes to ``output.db_path`` relative to its cwd
+    (``output_dir``).  An absolute ``output.db_path`` sends the DB elsewhere,
+    and a DB outside the temp dir is not read on purpose: it may hold earlier
+    scans, and ``_read_scan_endpoints`` reads every row.  Shipping an empty
+    envelope instead is the false-healthy sensor D-06 forbids, so exit 5.
+    """
+    db_files = sorted(output_dir.rglob("*.db"))
+    if not db_files:
+        print(
+            "ERROR: local scan wrote no database under its output directory "
+            "(is output.db_path in the scan config absolute? it must be relative); "
+            f"nothing was {verb}",
+            file=sys.stderr,
+        )
+        sys.exit(5)
+    return str(db_files[0])
+
+
 def _read_scan_endpoints(db_path: str) -> list:
     """Open the scan SQLite DB produced by the local scan and return non-advisory CryptoEndpoint rows.
 
@@ -873,14 +894,10 @@ def _cmd_push(args: argparse.Namespace) -> None:
             )
             sys.exit(5)
 
-        # Find the scan DB file in output_dir
-        db_files = list(output_dir.rglob("*.db"))
-        if db_files:
-            endpoints = _read_scan_endpoints(str(db_files[0]))
-            hw_devices = _read_scan_hardware_devices(str(db_files[0]))
-        else:
-            endpoints = []
-            hw_devices = []
+        # Find the scan DB file in output_dir (exit 5 if the scan left none)
+        db_file = _scan_db_or_exit(output_dir, "pushed")
+        endpoints = _read_scan_endpoints(db_file)
+        hw_devices = _read_scan_hardware_devices(db_file)
 
         # Build canonical wire envelope
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
@@ -1016,14 +1033,10 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
             )
             sys.exit(5)
 
-        # Read scan endpoints from DB
-        db_files = list(output_dir_path.rglob("*.db"))
-        if db_files:
-            endpoints = _read_scan_endpoints(str(db_files[0]))
-            hw_devices = _read_scan_hardware_devices(str(db_files[0]))
-        else:
-            endpoints = []
-            hw_devices = []
+        # Read scan endpoints from DB (exit 5 if the scan left none)
+        db_file = _scan_db_or_exit(output_dir_path, "exported")
+        endpoints = _read_scan_endpoints(db_file)
+        hw_devices = _read_scan_hardware_devices(db_file)
 
         # Build canonical wire envelope — SAME helpers as push (byte-identity invariant)
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
