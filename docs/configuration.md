@@ -1746,7 +1746,7 @@ All protected `/api/*` endpoints except `POST /api/sensor/push` accept a token v
 | `X-API-Key` | `X-API-Key: <token>` | Preferred for API clients |
 | `Authorization` | `Authorization: Bearer <token>` | Fallback; supported for compatibility |
 
-Both paths use `hmac.compare_digest` for timing-safe comparison. An invalid or absent token on a protected route returns HTTP 401 with error code `DASHBOARD-001`. Despite the hint text in that error ("Send the dashboard auth token in the X-Quirk-Auth header"), no `X-Quirk-Auth` header exists: send `X-API-Key` or `Authorization: Bearer` as shown below.
+Both paths use `hmac.compare_digest` for timing-safe comparison. An invalid or absent token on a protected route returns HTTP 401 with error code `DASHBOARD-001`.
 
 ```bash
 # Using X-API-Key (preferred)
@@ -2574,8 +2574,12 @@ sqlite3 "$QUIRK_DB_PATH" \
 
 ## Compliance Frameworks
 
-QUIRK's `COMPLIANCE_MAP` (in `quirk/compliance/__init__.py`) maps 24 of the finding titles QUIRK
-emits to one or more of the following frameworks; the other titles carry no compliance mapping.
+QUIRK's `COMPLIANCE_MAP` (in `quirk/compliance/__init__.py`) maps finding titles QUIRK emits
+to one or more of the following frameworks. Every emitted finding title is either mapped in
+`COMPLIANCE_MAP` or listed in `UNMAPPED_TITLES` with a reason; `tests/test_compliance_title_join.py`
+fails on any title that is neither. Titles listed in `UNMAPPED_TITLES` carry no compliance mapping.
+Titles with an interpolated suffix (code-signing certificate, OIDC RS-family algorithm, weak SAML
+certificate) map through `TITLE_PREFIX_ALIASES`.
 Since Phase 52, all
 frameworks are kept fresh by the `STALENESS_THRESHOLD_DAYS` gate (a CI test) and can be
 checked at any time with `quirk doctor` or `quirk compliance status`.
