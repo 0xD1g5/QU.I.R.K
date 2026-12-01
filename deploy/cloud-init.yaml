@@ -55,7 +55,7 @@ write_files:
       User=quirk
       Group=quirk
       EnvironmentFile=/etc/quirk/console.env
-      ExecStart=/usr/local/bin/quirk serve --host 127.0.0.1 --port 8512 --no-open
+      ExecStart=/opt/quirk/venv/bin/quirk serve --host 127.0.0.1 --port 8512 --no-open
       Restart=on-failure
       RestartSec=3
       NoNewPrivileges=true
@@ -103,7 +103,10 @@ runcmd:
   - apt-get install -y caddy
 
   # --- Install QU.I.R.K. console ---
-  - pip3 install --break-system-packages "quirk-scanner[all]"
+  # Into a virtual environment, not system Python (PEP 668; works on Ubuntu 22.04 too).
+  - python3 -m venv /opt/quirk/venv
+  - /opt/quirk/venv/bin/pip install "quirk-scanner[all]"
+  - ln -sf /opt/quirk/venv/bin/quirk /usr/local/bin/quirk
 
   # --- Generate a strong operator token and write it into the env file ---
   - QUIRK_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"

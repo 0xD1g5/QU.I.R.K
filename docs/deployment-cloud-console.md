@@ -49,10 +49,10 @@ outbound HTTPS at all (a true air gap) cannot push: it writes a `.qpush` file wi
 
 ## 2. Prerequisites
 
-- A small VM running **Debian 12 or Ubuntu 24.04, or newer** (the cloud-init file
-  is written for Debian/Ubuntu). Older releases do not work with the commands
-  below: Debian 11 ships Python 3.9 (below the 3.10 floor), and Ubuntu 22.04's
-  pip 22.0.2 rejects the `--break-system-packages` flag that §3, §4.1 and §7 use.
+- A small VM running **Debian 12 or Ubuntu 22.04, or newer** (the cloud-init file
+  is written for Debian/Ubuntu). Debian 11 does not work: it ships Python 3.9,
+  below the 3.10 floor. The console installs into its own virtual environment
+  (`/opt/quirk/venv`), so it does not touch system Python.
 - A DNS name (e.g. `quirk.example.com`) with an **A/AAAA record** pointing at the
   VM's public IP. Automatic TLS needs this resolvable before you start.
 - Inbound firewall: **22 (SSH), 80 + 443 (web)**. Nothing else — and in particular
@@ -113,9 +113,16 @@ sudo chown -R quirk:quirk /var/lib/quirk
 # The console's SQLite DB is created at quirk-output/quirk.db relative to the
 # service's working directory, i.e. /var/lib/quirk/quirk-output/quirk.db.
 
-# Console package (entry point: `quirk`)
-sudo pip3 install --break-system-packages "quirk-scanner[all]"
+# Console package (entry point: `quirk`), installed into its own virtual
+# environment, the same commands cloud-init runs:
+sudo python3 -m venv /opt/quirk/venv
+sudo /opt/quirk/venv/bin/pip install "quirk-scanner[all]"
+# Keep `quirk` on PATH for the console-host commands in §5 and §7:
+sudo ln -sf /opt/quirk/venv/bin/quirk /usr/local/bin/quirk
 ```
+
+The virtual environment keeps the console out of system Python, so pip needs no
+override flag and the same commands work on Ubuntu 22.04 (Python 3.10).
 
 ### 4.2 Environment file (secrets)
 
@@ -147,7 +154,13 @@ sudo systemctl enable --now quirk-console
 sudo systemctl status quirk-console          # should be active (running)
 ```
 
-The unit binds **loopback only** (`--host 127.0.0.1`) and runs sandboxed
+The unit starts the console from the virtual environment created in §4.1:
+
+```ini
+ExecStart=/opt/quirk/venv/bin/quirk serve --host 127.0.0.1 --port 8512 --no-open
+```
+
+It binds **loopback only** (`--host 127.0.0.1`) and runs sandboxed
 (`NoNewPrivileges`, `ProtectSystem=strict`, private tmp, state under
 `/var/lib/quirk`). The console never listens on a public interface itself.
 
@@ -297,7 +310,7 @@ sudo -u quirk env QUIRK_DB_PATH=/var/lib/quirk/quirk-output/quirk.db \
 **Upgrade the console:**
 
 ```bash
-sudo pip3 install --break-system-packages -U "quirk-scanner[all]"
+sudo /opt/quirk/venv/bin/pip install -U "quirk-scanner[all]"
 sudo systemctl restart quirk-console
 ```
 
