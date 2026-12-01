@@ -167,6 +167,13 @@ def test_keyvault_per_key_failure_isolated():
     assert sink.resolved()[0].kind == "answered"
 
 
+def test_keyvault_row_host_is_unversioned_listing_id():
+    """WR-01: rotation must not create a new endpoint (host != versioned kid)."""
+    rows, _ = _scan([_item("rsa1")], {"rsa1": _rsa("rsa1", 2048)})
+    assert rows[0].host == f"{V}/keys/rsa1"
+    assert _cloud(rows[0])["version"] == "v1"
+
+
 def test_keyvault_listing_403_is_auth_failed():
     sink = TargetOutcomes([V])
     rows, _ = _scan([], outcomes=sink, list_exc=_forbidden())

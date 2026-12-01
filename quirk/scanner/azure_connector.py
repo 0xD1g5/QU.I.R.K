@@ -123,7 +123,7 @@ def _scan_keyvault_keys(
                 # oct: the service never returns k, so size stays None.
                 results.append(
                     CryptoEndpoint(
-                        host=key.id if key.id else host,
+                        host=host,  # props.id: stable across rotations and states
                         port=0,
                         protocol="AZURE",
                         cert_pubkey_alg=alg_name,
@@ -134,6 +134,7 @@ def _scan_keyvault_keys(
                                 "key_type": kty,
                                 "key_size": key_size,
                                 "vault_url": vault_url,
+                                "version": getattr(key.properties, "version", None),
                             },
                             default=str,
                         ),
