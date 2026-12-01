@@ -197,9 +197,13 @@ def test_keyvault_rows_reach_cbom_as_algorithm_components():
             "e": _bundle("e", kty="EC-HSM", crv="P-256K", x=b"\x01", y=b"\x02"),
         },
     )
-    names = " ".join(c.name for c in _algorithm_components(build_cbom(rows)))
-    assert "RSA" in names and "3072" in names
-    assert "ECDSA" in names
+    comps = _algorithm_components(build_cbom(rows))
+    got = {
+        (c.name, c.crypto_properties.algorithm_properties.parameter_set_identifier)
+        for c in comps
+    }
+    assert ("RSA", "3072") in got
+    assert "ECDSA" in {n for n, _ in got}
 
 
 def test_certificate_client_import_removed():
