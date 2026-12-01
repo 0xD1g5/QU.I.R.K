@@ -74,7 +74,8 @@ When creating the Linode/VM, paste the contents of
 metadata** field. On first boot it will:
 
 - create a sandboxed `quirk` service account,
-- install the console (`quirk-scanner[all]`) and Caddy,
+- install the console (`quirk-scanner[all]`) into its own virtual environment at
+  `/opt/quirk/venv`, link `/usr/local/bin/quirk` to it, and install Caddy,
 - **generate a strong `QUIRK_API_TOKEN`** and write it to `/etc/quirk/console.env`,
 - enable a `ufw` firewall (22/80/443 only; `8512` stays loopback),
 - start `quirk-console` behind Caddy's automatic HTTPS.
@@ -313,6 +314,14 @@ sudo -u quirk env QUIRK_DB_PATH=/var/lib/quirk/quirk-output/quirk.db \
 sudo /opt/quirk/venv/bin/pip install -U "quirk-scanner[all]"
 sudo systemctl restart quirk-console
 ```
+
+A console installed before the virtual environment was introduced (with the system
+`pip`, its unit starting `/usr/local/bin/quirk`) has no `/opt/quirk/venv`. Create it and
+install into it **before** copying the new unit file: run the three commands in §4.1
+(`python3 -m venv`, the venv `pip install`, and the `ln -sf` that points
+`/usr/local/bin/quirk` at the venv), then copy the unit as in §4.3,
+`sudo systemctl daemon-reload` and restart. The new unit starts
+`/opt/quirk/venv/bin/quirk`, so copying it first leaves a service that will not start.
 
 **Back up** `/var/lib/quirk/` (it holds the console's SQLite DB under
 `quirk-output/`) on your normal schedule.

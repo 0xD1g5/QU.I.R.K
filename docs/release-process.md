@@ -205,22 +205,24 @@ guard runs on a schedule instead, so silence gets checked periodically
 rather than trusted.
 
 **What it checks:** every git tag matching the loose pattern `v[0-9]*` is
-cross-referenced against successful `release.yml` runs and existing GitHub
-Release objects. The loose pattern matches what `release.yml` now triggers on
+cross-referenced against successful tag-push `release.yml` runs (`event: push`)
+and existing GitHub Release objects. A `workflow_dispatch` run never backs a tag,
+even when it ran against the tag ref and succeeded. The loose pattern matches what `release.yml` now triggers on
 (`v[0-9]*`) and is deliberately broader than the strict `v*.*.*` glob that
 `release.yml` used before RVW-004 and `release-container.yml` still uses — that
 mismatch is exactly how `v5.9` got caught instead of silently skipped.
 
 **What red means:** one or more release-like tags exist with no successful
-release run and no baseline entry. Remediation options, in priority order:
+tag-push release run, no Release object and no baseline entry. Remediation options,
+in priority order:
 
 1. **Re-cut and push the tag correctly** — if the tag was malformed or never
    pushed, fix it at the source.
 2. **Push the tag again so a real release run starts** — if the tag is correct
    but the release run failed or never happened. Dispatching `release.yml` by
    hand against the tag ref does not do this: that is a dry run that publishes
-   nothing (step 2 of the runbook), even though the guard counts any successful
-   `release.yml` run on that ref as backing the tag.
+   nothing (step 2 of the runbook), and the guard does not count it as backing
+   the tag; only a tag-push run does.
 3. **Add a reviewed line to `.github/tag-hygiene-baseline.txt`** — only when
    the gap is a deliberate, dispositioned historical exception (e.g. a
    PyPI-only release), not a current failure waiting to be fixed.

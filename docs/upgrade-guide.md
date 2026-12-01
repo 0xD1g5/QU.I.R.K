@@ -20,12 +20,16 @@ migrate summary does not report this step. There is also no in-tool rollback:
 rolling forward via re-running `quirk db migrate` is always preferred, and the rollback path (if you need it)
 is a file copy from your pre-upgrade backup.
 
-**Know which database file you are migrating.** Without `--db` or `--config`,
-`quirk db migrate` operates on `./quirk.db` in the current directory, but a
-database written by the standard configuration lives at
-`./quirk-output/quirk.db`. Pass `--db` explicitly (the examples below use
-`quirk-output/quirk.db`) — otherwise the command silently creates and migrates a
-new, empty `./quirk.db` and leaves your real database untouched.
+**Know which database file you are migrating.** With `--db`, `quirk db migrate`
+migrates that file; with `--config`, the config's `output.db_path`. With neither,
+it migrates the database the dashboard uses: `QUIRK_DB_PATH` if set, otherwise
+`./quirk-output/quirk.db` in the current directory, or a single legacy
+`./quirk.db` / `./output/quirk.db`. If more than one of those files exists it
+stops with exit code 2 and asks you to set `QUIRK_DB_PATH`. A path that does not
+exist is refused with exit code 2 and nothing is created: a database is created
+by the first scan or by starting `quirk serve`, not by `quirk init`. A `--config`
+that cannot be loaded also exits 2 with the load error. The examples below pass
+`--db quirk-output/quirk.db` so the target is explicit.
 
 ## Pre-upgrade checklist
 
@@ -105,12 +109,10 @@ database shows every line as `already-present`. Both outcomes are expected and
 safe. The footer is `Summary: <n> added, <n> already-present, <n> total
 (dry-run; no changes written)`, and the exit code is 0.
 
-**Known limitation.** The dry-run only inspects tables that already exist and
-does not create missing ones. A database from an older release that predates a
-newer table (a 4.10.0 database, for example) makes the dry-run stop with a
-`NoSuchTableError` traceback (for table `sensor_tokens`) and exit code 1. If
-that happens, skip the dry-run — the real migration below creates missing
-tables first — and rely on the backup you took above. The dry-run also refuses
+A database from an older release that predates a newer table (a 4.10.0
+database, for example) dry-runs normally: the columns the registry lists for
+the missing table are reported as `added`, and the real migration creates the
+table. The dry-run, like the real run, refuses
 to run (exit code 2) if the database file does not exist.
 
 ## Apply the migration
@@ -121,13 +123,13 @@ Once you are comfortable with the dry-run output, apply the migration:
 quirk db migrate --db quirk-output/quirk.db
 ```
 
-This invocation first brings the database current (it creates any missing
-tables and adds any missing columns), and then prints the same one-line-per-
-column report as the dry-run. Because the schema is already current by the time
-the report is generated, a real run lists every column as `already-present`
-and its footer reads `Summary: 0 added, <n> already-present, <n> total`; only
-the dry-run lists `added` lines. The command exits 0 on success. A `--db` path
-that does not exist is created as a new, empty database, so check the path.
+This invocation brings the database current (it creates any missing tables
+and adds any missing columns) and prints the same one-line-per-column report as
+the dry-run: each column it actually added is listed as `added`, and the footer
+reads `Summary: <n> added, <n> already-present, <n> total`. The command exits 0
+on success. If a column is still missing after the run, it prints
+`error: migration left columns missing: ...` and exits 1. A `--db` path that
+does not exist is refused (exit code 2); nothing is created.
 
 The migration is idempotent: running it twice in a row is harmless.
 
