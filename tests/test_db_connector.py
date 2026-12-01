@@ -359,6 +359,14 @@ def test_pg_connect_dbname_uses_configured_database():
     assert _pg_dbname_for(database="quirk_db").get("dbname") == "quirk_db"
 
 
+def test_pg_connect_dbname_whitespace_treated_as_unset():
+    assert _pg_dbname_for(database="   ").get("dbname") == "postgres"
+
+
+def test_pg_connect_dbname_is_stripped():
+    assert _pg_dbname_for(database=" quirk_db ").get("dbname") == "quirk_db"
+
+
 def test_pg_connect_dbname_blank_treated_as_unset():
     assert _pg_dbname_for(database="").get("dbname") == "postgres"
 

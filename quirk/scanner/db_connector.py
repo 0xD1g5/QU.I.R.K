@@ -127,7 +127,7 @@ def scan_pg_targets(
             host=host,
             port=port,
             user=user or "postgres",
-            dbname=database or "postgres",
+            dbname=(database or "").strip() or "postgres",
             connect_timeout=db_connect_timeout,
             sslmode="disable",
         )
