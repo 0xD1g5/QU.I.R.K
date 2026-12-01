@@ -625,8 +625,35 @@ def _run_local_scan(
     proc = subprocess.Popen(
         cmd, cwd=str(output_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-    _stdout, _stderr = proc.communicate()
+    stdout, stderr = proc.communicate()
+    if proc.returncode != 0:
+        _print_scan_output_tail(stdout, stderr)
     return proc.returncode
+
+
+_SCAN_OUTPUT_TAIL_LINES = 20
+
+
+def _print_scan_output_tail(stdout: bytes | None, stderr: bytes | None) -> None:
+    """Write the last lines of a failed scan's output to stderr.
+
+    244-REVIEW WR-04: a failed local scan ends the push with exit 5, and under
+    Task Scheduler there is no console, so the reason has to reach stderr.
+    stderr is preferred (tracebacks, config errors, SSRF refusals); stdout is
+    used only when stderr is empty.  Bounded so a chatty scan cannot flood it.
+    """
+    text = (stderr or b"").decode("utf-8", errors="replace").strip()
+    label = "stderr"
+    if not text:
+        text = (stdout or b"").decode("utf-8", errors="replace").strip()
+        label = "stdout"
+    if not text:
+        return
+    tail = text.splitlines()[-_SCAN_OUTPUT_TAIL_LINES:]
+    print(f"--- local scan {label} (last {len(tail)} lines) ---", file=sys.stderr)
+    for line in tail:
+        print(line, file=sys.stderr)
+    print("--- end of local scan output ---", file=sys.stderr)
 
 
 def _scan_db_or_exit(output_dir: Path, verb: str) -> str:

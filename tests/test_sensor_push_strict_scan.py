@@ -185,6 +185,41 @@ def test_export_exits_5_when_a_clean_scan_left_no_db_in_its_output_dir(tmp_path,
     assert "nothing was exported" in err
 
 
+def test_failed_scan_exit_5_carries_a_bounded_tail_of_the_scan_output(tmp_path, monkeypatch, capsys):
+    """244-REVIEW WR-04: the scan's stdout/stderr used to be captured and
+    dropped, so exit 5 said only 'local scan exited with code 2'. Under Task
+    Scheduler there is no console, and a bad target, a config KeyError or an
+    SSRF refusal all looked the same. The push must print the tail of the scan
+    output (bounded, so a chatty scan cannot flood the log) before exiting 5."""
+    lines = [f"scan line {i:02d}" for i in range(40)] + ["KeyError: 'assessment'"]
+
+    class _FailingProc:
+        returncode = 2
+
+        def communicate(self):
+            return (b"stdout progress\n", "\n".join(lines).encode())
+
+    monkeypatch.setattr(
+        "quirk.cli.sensor_cmd.subprocess.Popen", lambda *a, **kw: _FailingProc()
+    )
+    yaml_path = _write_sensor_yaml(tmp_path, sensor_id=str(uuid.uuid4()))
+    args = _build_args(yaml_path)
+    with patch("quirk.cli.sensor_cmd._do_push") as push, \
+         patch("quirk.cli.sensor_cmd._flush_spool") as flush, \
+         patch("quirk.cli.sensor_cmd.validate_external_url", return_value=_OkResult()):
+        from quirk.cli.sensor_cmd import _cmd_push
+
+        code = _run_and_capture_exit(_cmd_push, args)
+
+    assert code == 5
+    assert not push.called and not flush.called
+    err = capsys.readouterr().err
+    assert "KeyError: 'assessment'" in err
+    assert "scan line 39" in err
+    assert "scan line 00" not in err, "the scan output tail is not bounded"
+    assert "local scan exited with code 2" in err
+
+
 def test_frozen_local_scan_runs_exe_without_dash_m(tmp_path, monkeypatch):
     """D-06a: frozen, the exe IS run_scan, so argv carries no ``-m run_scan``."""
     monkeypatch.setattr(sys, "frozen", True, raising=False)
