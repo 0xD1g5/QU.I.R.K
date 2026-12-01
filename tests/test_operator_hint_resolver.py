@@ -1,0 +1,683 @@
+"""GUIDE-01: every operator hint names something that exists (Phase 243 D-01, D-01a, D-02, D-03, D-03a).
+
+The hints are enumerated from source at run time, never from a hand list:
+
+* every ``ErrorEntry.fix`` in ``quirk.errors.ERROR_REGISTRY``;
+* every reachable string literal (docstrings and ``help=`` excluded, f-strings
+  flattened) in ``quirk/cli/doctor_cmd.py`` and the two modules whose messages
+  doctor prints (``quirk/util/scanner_binaries.py``,
+  ``quirk/dashboard/api/deps.py``), minus the direct arguments of
+  ``format_error(...)`` (those are error codes, checked against the registry by
+  ``test_doctor_format_error_codes_exist_in_registry``).
+
+Each reference a hint contains is resolved against the live artifact it names:
+
+* **Commands** (``quirk ...`` / ``run_scan.py ...``) structurally: the first word
+  must be one of the top-level names ``run_scan.main`` dispatches on
+  (``_sys.argv[1] == "<name>"``, read from the AST), each following word must be
+  one of the current level's real ``{choices}`` (from ``--help``), and each
+  ``--flag`` must appear, as a whole token, in the deepest level's real help.
+  A ``--help`` exit code is never used as proof: argparse prints help and exits
+  0 for ``quirk dashboard up --help`` too.
+* **Standalone flags** (a ``--flag`` outside a command span) against the main
+  scan parser's help, or the help of a subcommand the same hint names.
+* **HTTP headers** against the headers the dashboard middleware reads or emits
+  (AST of ``middleware/{auth,csrf,rate_limit}.py``).
+* **HTTP routes** (``GET /api/...``) against ``create_app().routes``, method-aware.
+* **Config keys**: dotted paths whose first segment is an ``AppConfig`` field
+  (backticked or not), walked through the dataclass schema; a backticked bare
+  snake_case token in a hint that mentions config.yaml is a top-level block.
+* **Doc paths** against ``git ls-files docs`` and ``#anchors`` against the
+  heading slugs of that file; any other ``*.md`` / ``*.py`` path must be
+  git-tracked (never ``Path.exists()``: ``CLAUDE.md`` exists locally but is
+  untracked).
+* **Env vars** (``QUIRK_*``) against the names ``quirk/`` actually reads.
+
+Bans are separate tests so the failing node names the rule: no hint recommends
+``cmvp refresh`` (it has corrupted the CMVP cache, RVW-022), and no hint names
+``CLAUDE.md``, ``.planning`` or an internal ``Phase N``.
+
+Non-vacuity: per-category reference floors, and a detector self-test that feeds
+the resolver known-bad and known-good hints.
+"""
+from __future__ import annotations
+
+import ast
+import dataclasses
+import functools
+import os
+import re
+import shutil
+import typing
+from collections import Counter
+from pathlib import Path
+
+from tests.cli_helpers import run_cli, run_fork_safe
+from tests.test_install_hint_package_name import reachable_literals, tracked_files
+
+REPO = Path(__file__).resolve().parent.parent
+RUN_SCAN = REPO / "run_scan.py"
+DOCTOR = REPO / "quirk" / "cli" / "doctor_cmd.py"
+DOCTOR_SOURCES = (
+    DOCTOR,
+    REPO / "quirk" / "util" / "scanner_binaries.py",
+    REPO / "quirk" / "dashboard" / "api" / "deps.py",
+)
+MIDDLEWARE = tuple(
+    REPO / "quirk" / "dashboard" / "api" / "middleware" / f"{n}.py"
+    for n in ("auth", "csrf", "rate_limit")
+)
+
+# External tools are out of scope: a backticked span that starts with one of
+# these names is a third-party command (``pip install ...``, ``lsof -i``,
+# ``playwright install chromium``, ``man 5 crontab``), not a QUIRK command, and
+# is neither resolved nor scanned for QUIRK flags. Allow-listed by name only.
+EXTERNAL_TOOLS = frozenset({"pip", "pip3", "brew", "apt", "lsof", "playwright", "man"})
+
+BANS = {
+    "cmvp_refresh": re.compile(r"cmvp\s+refresh"),
+    "claude_md": re.compile(r"CLAUDE\.md"),
+    "planning_dir": re.compile(r"\.planning"),
+    "internal_phase": re.compile(r"\bPhase \d"),
+}
+INTERNAL_BANS = ("claude_md", "planning_dir", "internal_phase")
+
+# Reference floors (non-vacuity). Measured on the pre-fix tree (HEAD ec9892ab plus
+# this file, the RED commit of plan 243-01) and on the post-fix tree (Task 2):
+#   category                  RED  post-fix
+#   commands                   17       13   (4 removed: 2x cmvp refresh, quirk config, quirk init)
+#   subcommand_flags            4        3   (--dns removed)
+#   standalone_flags            9        9
+#   headers                     3        4
+#   routes                      4        4
+#   config_keys_backticked      2        9   (backticked dotted keys + backticked bare blocks)
+#   config_keys_unbackticked    6        6
+#   doc_paths                   2        5
+#   env_vars                    8        8
+#   top_level_names            17       17
+# Each floor is at or below min(RED, post-fix), rounded down with headroom where
+# the count allows it, so neither tree can fall below it. Never raise a floor
+# above a measurement, and never lower one to get green.
+FLOORS = {
+    "commands": 12,
+    "subcommand_flags": 3,
+    "standalone_flags": 8,
+    "headers": 3,
+    "routes": 3,
+    "config_keys_backticked": 2,
+    "config_keys_unbackticked": 5,
+    "doc_paths": 2,
+    "env_vars": 6,
+}
+TOP_LEVEL_FLOOR = 17
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
+_HEADER = re.compile(r"(?<![\w-])(X-[A-Za-z][A-Za-z-]*[A-Za-z]|Authorization|Retry-After)(?![\w-])")
+_ROUTE = re.compile(r"(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(?<![\w])(/api(?:/[\w{}-]+)*)")
+_DOC = re.compile(r"(?<![\w/.-])(docs/[\w/.-]*?\.md)(#[\w-]+)?")
+_PATHLIKE = re.compile(r"(?<![\w/.~-])((?:[\w.-]+/)*[\w-]+(?:\.[\w-]+)*\.(?:md|py))(?![\w])")
+_ENV = re.compile(r"(?<![\w])(QUIRK_[A-Z0-9_]*[A-Z0-9])(?![\w])")
+_BACKTICK = re.compile(r"`([^`]+)`")
+_BARE_BLOCK = re.compile(r"[a-z][a-z0-9_]*")
+_UNTICKED_CMD = re.compile(
+    r"(?<![\w`./-])(?:quirk|run_scan\.py)((?: +(?:--[a-z][\w-]*|[a-z][a-z0-9-]*|<[^>\s]+>))+)"
+)
+
+
+# --------------------------------------------------------------------------
+# Live artifacts
+# --------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=None)
+def top_level_names() -> frozenset[str]:
+    """Names ``run_scan.main`` dispatches on via ``_sys.argv[1] == "<name>"``."""
+    tree = ast.parse(RUN_SCAN.read_bytes(), filename=str(RUN_SCAN))
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    names = set()
+    for node in ast.walk(main):
+        if not (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)):
+            continue
+        left, right = node.left, node.comparators[0]
+        if not (isinstance(right, ast.Constant) and isinstance(right.value, str)):
+            continue
+        if (
+            isinstance(left, ast.Subscript)
+            and isinstance(left.slice, ast.Constant)
+            and left.slice.value == 1
+            and isinstance(left.value, ast.Attribute)
+            and left.value.attr == "argv"
+        ):
+            names.add(right.value)
+    return frozenset(names)
+
+
+@functools.lru_cache(maxsize=None)
+def _raw_help(path: tuple[str, ...]) -> str:
+    env = dict(os.environ)
+    env.update({"COLUMNS": "200", "NO_COLOR": "1"})
+    env.pop("FORCE_COLOR", None)
+    result = run_cli([*path, "--help"], timeout=30, env=env)
+    return _ANSI.sub("", result.stdout or "")
+
+
+def help_text(path: tuple[str, ...]) -> str:
+    """Real ``--help`` output for ``path``, ANSI-stripped and whitespace-normalised."""
+    return " ".join(_raw_help(path).split())
+
+
+def help_choices(path: tuple[str, ...]) -> frozenset[str]:
+    """The ``{a,b,c}`` subcommand choices of ``path``'s positional arguments."""
+    raw = _raw_help(path)
+    m = re.search(r"positional arguments:\s*\n\s*\{([\w,-]+)\}", raw)
+    return frozenset(m.group(1).split(",")) if m else frozenset()
+
+
+def has_flag(path: tuple[str, ...], flag: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", help_text(path)) is not None
+
+
+@functools.lru_cache(maxsize=None)
+def middleware_headers() -> frozenset[str]:
+    """Headers the dashboard middleware reads (``headers.get``), authenticates
+    (``HTTPBearer`` => Authorization) or emits (``headers={...}``)."""
+    found = set()
+    for f in MIDDLEWARE:
+        tree = ast.parse(f.read_bytes(), filename=str(f))
+        consts = {}
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        consts[t.id] = node.value.value
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get"
+                and isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "headers"
+                and node.args
+            ):
+                a = node.args[0]
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    found.add(a.value)
+                elif isinstance(a, ast.Name) and a.id in consts:
+                    found.add(consts[a.id])
+            elif isinstance(node, ast.Name) and node.id == "HTTPBearer":
+                found.add("Authorization")
+            elif isinstance(node, ast.keyword) and node.arg == "headers" and isinstance(node.value, ast.Dict):
+                for k in node.value.keys:
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        found.add(k.value)
+    return frozenset(found)
+
+
+def _template(path: str) -> str:
+    return re.sub(r"\{[^}]*\}", "{}", path.rstrip("/")) or "/"
+
+
+@functools.lru_cache(maxsize=None)
+def api_routes() -> frozenset[tuple[str, str]]:
+    from fastapi.routing import APIRoute
+
+    from quirk.dashboard.api.app import create_app
+
+    out = set()
+    for route in create_app().routes:
+        if isinstance(route, APIRoute):
+            for method in route.methods or ():
+                out.add((method, _template(route.path)))
+    return frozenset(out)
+
+
+def _app_config():
+    from quirk.config import AppConfig
+
+    return AppConfig
+
+
+@functools.lru_cache(maxsize=None)
+def config_key_re() -> re.Pattern:
+    AppConfig = _app_config()
+    tops = sorted((f.name for f in dataclasses.fields(AppConfig)), key=len, reverse=True)
+    return re.compile(rf"(?<![\w.])((?:{'|'.join(tops)})(?:\.[a-z_][a-z0-9_]*)+)")
+
+
+def _dataclass_of(tp):
+    if dataclasses.is_dataclass(tp):
+        return tp
+    for arg in typing.get_args(tp):
+        if dataclasses.is_dataclass(arg):
+            return arg
+    return None
+
+
+def config_path_ok(dotted: str) -> bool:
+    cls = _app_config()
+    for seg in dotted.split("."):
+        cls = _dataclass_of(cls)
+        if cls is None or seg not in {f.name for f in dataclasses.fields(cls)}:
+            return False
+        cls = typing.get_type_hints(cls).get(seg)
+    return True
+
+
+@functools.lru_cache(maxsize=None)
+def tracked_set() -> frozenset[str]:
+    git = shutil.which("git") or "/usr/bin/git"
+    r = run_fork_safe([git, "-C", str(REPO), "ls-files", "-z"], check=True)
+    return frozenset(p for p in r.stdout.split("\0") if p)
+
+
+@functools.lru_cache(maxsize=None)
+def doc_anchors(rel: str) -> frozenset[str]:
+    from scripts.build_master_guide import HEADING_RE, AnchorAllocator, _iter_lines
+
+    alloc = AnchorAllocator()
+    out = set()
+    text = (REPO / rel).read_text(encoding="utf-8")
+    for line, in_fence in _iter_lines(text):
+        if in_fence:
+            continue
+        m = HEADING_RE.match(line)
+        if m:
+            out.add(alloc.allocate(m.group(2).strip()))
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=None)
+def env_vars_read() -> frozenset[str]:
+    """``QUIRK_*`` names read via os.environ.get / os.getenv / os.environ[...]."""
+    names = set()
+    for f in tracked_files(("quirk",)):
+        if f.suffix != ".py" or not f.is_file():
+            continue
+        tree = ast.parse(f.read_bytes(), filename=str(f))
+        consts = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        consts[t.id] = node.value.value
+
+        def lit(n):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                return n.value
+            if isinstance(n, ast.Name):
+                return consts.get(n.id)
+            return None
+
+        for node in ast.walk(tree):
+            arg = None
+            if isinstance(node, ast.Call) and node.args:
+                fn = node.func
+                if isinstance(fn, ast.Attribute) and fn.attr == "get" and (
+                    (isinstance(fn.value, ast.Attribute) and fn.value.attr == "environ")
+                    or (isinstance(fn.value, ast.Name) and fn.value.id == "environ")
+                ):
+                    arg = node.args[0]
+                elif (isinstance(fn, ast.Attribute) and fn.attr == "getenv") or (
+                    isinstance(fn, ast.Name) and fn.id == "getenv"
+                ):
+                    arg = node.args[0]
+            elif isinstance(node, ast.Subscript) and (
+                (isinstance(node.value, ast.Attribute) and node.value.attr == "environ")
+                or (isinstance(node.value, ast.Name) and node.value.id == "environ")
+            ):
+                arg = node.slice
+            value = lit(arg) if arg is not None else None
+            if value and value.startswith("QUIRK_"):
+                names.add(value)
+    return frozenset(names)
+
+
+# --------------------------------------------------------------------------
+# Hint enumeration
+# --------------------------------------------------------------------------
+
+def _format_error_args(path: Path) -> set[tuple[int, str]]:
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "format_error":
+            for a in node.args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    out.add((a.lineno, a.value))
+    return out
+
+
+def all_hints() -> list[tuple[str, str]]:
+    from quirk.errors import ERROR_REGISTRY
+
+    hints = [(f"errors:{code}", entry.fix) for code, entry in ERROR_REGISTRY.items()]
+    for src in DOCTOR_SOURCES:
+        skip = _format_error_args(src)
+        for rel, lineno, text in reachable_literals([src]):
+            if (lineno, text) in skip:
+                continue
+            hints.append((f"{Path(rel).name}:{lineno}", text))
+    return hints
+
+
+# --------------------------------------------------------------------------
+# Resolver
+# --------------------------------------------------------------------------
+
+def _clean(tok: str) -> str:
+    return tok.strip(".,;:()'\"")
+
+
+def _is_placeholder(tok: str) -> bool:
+    return tok.startswith("<") or tok in ("...", "…") or re.fullmatch(r"[A-Z][A-Z0-9_]*", tok) is not None
+
+
+def resolve_command(words: list[str], strict: bool) -> tuple[tuple[str, ...], list[str], list[str]]:
+    """Resolve the words after ``quirk``; return (deepest path, flags, problems)."""
+    words = [_clean(w) for w in words if _clean(w)]
+    path: tuple[str, ...] = ()
+    problems: list[str] = []
+    flags: list[str] = []
+    positional = True
+    for w in words:
+        if w.startswith("--"):
+            positional = False
+            flags.append(w.split("=")[0])
+            continue
+        if not positional or _is_placeholder(w):
+            positional = False
+            continue
+        if not path:
+            if w not in top_level_names():
+                problems.append(f"command: unknown subcommand {w!r}")
+                return path, [], problems
+            path = (w,)
+            continue
+        choices = help_choices(path)
+        if w in choices:
+            path = (*path, w)
+            continue
+        positional = False
+        if strict and choices:
+            problems.append(f"command: 'quirk {' '.join(path)}' has no action {w!r}")
+    for flag in flags:
+        if not has_flag(path, flag):
+            problems.append(f"command: {' '.join(('quirk', *path))!r} has no flag {flag}")
+    return path, flags, problems
+
+
+def extract(text: str) -> dict:
+    """Every reference in ``text``, by category."""
+    refs = {
+        "commands": [],  # (words, strict)
+        "subcommand_flags": [],
+        "standalone_flags": [],
+        "headers": _HEADER.findall(text),
+        "routes": [(m.group(1), m.group(2)) for m in _ROUTE.finditer(text)],
+        "config_keys_backticked": [],
+        "config_keys_unbackticked": [],
+        "config_blocks": [],
+        "doc_paths": [(m.group(1), m.group(2)) for m in _DOC.finditer(text)],
+        "other_paths": [],
+        "env_vars": _ENV.findall(text),
+    }
+    outside = text
+    spans = []
+    for m in _BACKTICK.finditer(text):
+        spans.append(m.group(1))
+        outside = outside[: m.start()] + " " * (m.end() - m.start()) + outside[m.end():]
+    mentions_config = "config.yaml" in text
+    for span in spans:
+        words = span.split()
+        if not words:
+            continue
+        head = words[0]
+        if head in ("quirk", "run_scan.py"):
+            if len(words) > 1:
+                refs["commands"].append((words[1:], True))
+        elif head in EXTERNAL_TOOLS:
+            continue
+        elif head.startswith("--"):
+            refs["standalone_flags"].extend(_FLAG.findall(span))
+        elif len(words) == 1 and mentions_config and _BARE_BLOCK.fullmatch(head) and "_" in head:
+            refs["config_blocks"].append(head)
+        for m in config_key_re().finditer(span):
+            refs["config_keys_backticked"].append(m.group(1))
+    covered = outside
+    for m in _UNTICKED_CMD.finditer(outside):
+        refs["commands"].append((m.group(1).split(), False))
+        covered = covered[: m.start()] + " " * (m.end() - m.start()) + covered[m.end():]
+    refs["standalone_flags"].extend(_FLAG.findall(covered))
+    for m in config_key_re().finditer(outside):
+        refs["config_keys_unbackticked"].append(m.group(1))
+    for m in _PATHLIKE.finditer(text):
+        p = m.group(1)
+        if not p.startswith("docs/") and p != "run_scan.py":
+            refs["other_paths"].append(p)
+    return refs
+
+
+def resolve_problems(text: str) -> list[str]:
+    """Every reference in ``text`` that does not resolve (bans not included)."""
+    refs = extract(text)
+    problems: list[str] = []
+    named_paths: set[tuple[str, ...]] = {()}
+    for words, strict in refs["commands"]:
+        path, _flags, probs = resolve_command(words, strict)
+        problems.extend(probs)
+        named_paths.add(path)
+    for flag in refs["standalone_flags"]:
+        if not any(has_flag(p, flag) for p in named_paths):
+            problems.append(f"flag: {flag} is not in the help of quirk or any subcommand this hint names")
+    for h in refs["headers"]:
+        if h not in middleware_headers():
+            problems.append(f"header: {h} is not read or emitted by the dashboard middleware")
+    routes = api_routes()
+    paths = {p for _, p in routes}
+    for verb, path in refs["routes"]:
+        t = _template(path)
+        if verb and (verb, t) not in routes:
+            problems.append(f"route: {verb} {path} does not exist")
+        elif not verb and t not in paths:
+            problems.append(f"route: {path} does not exist")
+    for key in refs["config_keys_backticked"] + refs["config_keys_unbackticked"]:
+        if not config_path_ok(key):
+            problems.append(f"config: {key} is not in the AppConfig schema")
+    tops = {f.name for f in dataclasses.fields(_app_config())}
+    for block in refs["config_blocks"]:
+        if block not in tops:
+            problems.append(f"config: block {block!r} is not an AppConfig field")
+    for doc, anchor in refs["doc_paths"]:
+        if doc not in tracked_set():
+            problems.append(f"doc: {doc} is not a tracked file")
+        elif anchor and anchor[1:] not in doc_anchors(doc):
+            problems.append(f"doc: {doc}{anchor} matches no heading")
+    for p in refs["other_paths"]:
+        if p not in tracked_set():
+            problems.append(f"file: {p} is not a tracked file")
+    for ev in refs["env_vars"]:
+        if ev not in env_vars_read():
+            problems.append(f"env: {ev} is never read by quirk/")
+    return problems
+
+
+def ban_problems(text: str, rules=tuple(BANS)) -> list[str]:
+    return [f"banned ({r}): {BANS[r].pattern}" for r in rules if BANS[r].search(text)]
+
+
+def all_problems(text: str) -> list[str]:
+    return resolve_problems(text) + ban_problems(text)
+
+
+def _report(bad: list[str], rule: str) -> str:
+    return f"{len(bad)} operator hint problem(s) ({rule}):\n" + "\n".join(bad)
+
+
+# --------------------------------------------------------------------------
+# Tests
+# --------------------------------------------------------------------------
+
+def test_registry_and_doctor_hints_resolve():
+    bad = [f"{src}: {p}" for src, text in all_hints() for p in resolve_problems(text)]
+    assert not bad, _report(bad, "GUIDE-01 D-01/D-01a: every reference must resolve")
+
+
+def test_no_hint_recommends_cmvp_refresh():
+    bad = [f"{src}: {p}" for src, text in all_hints() for p in ban_problems(text, ("cmvp_refresh",))]
+    assert not bad, _report(bad, "D-02: re-verify the CMVP cache by hand, never via cmvp refresh")
+
+
+def test_no_hint_names_untracked_or_internal_references():
+    bad = []
+    for src, text in all_hints():
+        bad += [f"{src}: {p}" for p in ban_problems(text, INTERNAL_BANS)]
+        refs = extract(text)
+        for doc, _ in refs["doc_paths"]:
+            if doc not in tracked_set():
+                bad.append(f"{src}: untracked {doc}")
+        for p in refs["other_paths"]:
+            if p not in tracked_set():
+                bad.append(f"{src}: untracked {p}")
+    assert not bad, _report(bad, "D-01/D-02: no untracked file, .planning or internal Phase N")
+
+
+def test_doctor_format_error_codes_exist_in_registry():
+    from quirk.cli import doctor_cmd
+    from quirk.errors import ERROR_REGISTRY
+    from quirk.util.scanner_binaries import SCANNER_BINARIES
+
+    codes = {v for _, v in _format_error_args(DOCTOR)}
+    codes |= set(doctor_cmd._BINARY_TO_CODE.values())
+    codes |= {sb.error_code for sb in SCANNER_BINARIES.values()}
+    assert len(codes) >= 4
+    missing = sorted(c for c in codes if c not in ERROR_REGISTRY)
+    assert not missing, f"doctor passes unregistered codes to format_error: {missing}"
+
+
+def _category_counts() -> Counter:
+    counts: Counter = Counter()
+    for _, text in all_hints():
+        refs = extract(text)
+        for words, _strict in refs["commands"]:
+            counts["commands"] += 1
+            counts["subcommand_flags"] += sum(1 for w in words if _clean(w).startswith("--"))
+        for cat in FLOORS:
+            if cat not in ("commands", "subcommand_flags"):
+                counts[cat] += len(refs[cat])
+        # A backticked bare block (`jwt_scanner`) is a backticked config reference too.
+        counts["config_keys_backticked"] += len(refs["config_blocks"])
+    return counts
+
+
+def test_reference_floors_are_met():
+    counts = _category_counts()
+    low = {cat: (counts[cat], floor) for cat, floor in FLOORS.items() if counts[cat] < floor}
+    assert not low, f"resolver extracted too few references (count, floor): {low}; full counts {dict(counts)}"
+    assert len(top_level_names()) >= TOP_LEVEL_FLOOR, sorted(top_level_names())
+    assert len(middleware_headers()) >= 4, sorted(middleware_headers())
+
+
+def test_install_005_matches_doctor_python_bounds():
+    from quirk.cli import doctor_cmd
+    from quirk.errors import ERROR_REGISTRY
+
+    lo, hi = doctor_cmd._PYTHON_MIN, doctor_cmd._PYTHON_MAX_EXCLUSIVE
+    want = f"{lo[0]}.{lo[1]} to {hi[0]}.{hi[1] - 1}"
+    assert want in ERROR_REGISTRY["INSTALL-005"].fix
+
+
+def test_resolver_flags_known_bad_hints():
+    bad = [
+        "Start the dashboard with `quirk dashboard up` and retry.",
+        "Start the dashboard with quirk dashboard up and retry.",
+        "Verify DNS or run `quirk config --dns x`.",
+        "Send the token in the X-Quirk-Auth header.",
+        "Check `jwt_scanner` block in your config.yaml.",
+        "List jobs via GET /api/jobs.",
+        "See CLAUDE.md for details.",
+        "Run `quirk compliance cmvp refresh`.",
+        "QRAMM module not installed — run Phase 51 first",
+        "See docs/operators-guide.md#no-such-anchor.",
+        "See docs/not-a-file.md.",
+        "Set scan.no_such_key in config.yaml.",
+        "Re-run with --no-such-flag and inspect logs.",
+        "Re-run with --verbos and inspect logs.",
+        "Run `quirk schedule frobnicate <name>`.",
+        "Run `quirk serve --no-such-flag`.",
+        "Set QUIRK_NO_SUCH_VARIABLE first.",
+    ]
+    missed = [h for h in bad if not all_problems(h)]
+    assert not missed, f"resolver accepted known-bad hints: {missed}"
+
+    good = [
+        "Use `quirk serve --port <other>`.",
+        "Use quirk serve --port 9000 instead.",
+        "Set scan.ports_tls in config.yaml.",
+        "Re-run with --verbose and inspect logs.",
+        "Re-run with `--verbose` and inspect logs.",
+        "Remove it with `quirk schedule remove <name>`.",
+        "Send the token in the `X-API-Key` header, or as `Authorization: Bearer <token>`.",
+        "Increase `scan.timeouts.ssh_seconds` in config.yaml.",
+        "List scans via GET /api/scans.",
+        "Fetch GET /api/jobs/{job_id}.",
+        "See docs/operators-guide.md#75-cmvp-validated-modules-cache.",
+        "Verify QUIRK_DB_PATH.",
+        "Run your first scan: `quirk --config config.yaml`.",
+    ]
+    flagged = {h: all_problems(h) for h in good if all_problems(h)}
+    assert not flagged, f"resolver rejected known-good hints: {flagged}"
+
+
+def test_dashboard_001_hint_headers_authenticate(monkeypatch):
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+    from quirk.errors import ERROR_REGISTRY
+    from tests.conftest import make_isolated_memory_engine
+
+    headers = _HEADER.findall(ERROR_REGISTRY["DASHBOARD-001"].fix)
+    assert headers, "DASHBOARD-001 names no header"
+    token = "guide01-token"
+    monkeypatch.setenv("QUIRK_API_TOKEN", token)
+    session = sessionmaker(bind=make_isolated_memory_engine(), autoflush=False, autocommit=False)
+
+    def override_get_db():
+        db = session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = override_get_db
+    tc = TestClient(app, raise_server_exceptions=False)
+    rejected = []
+    for h in headers:
+        value = f"Bearer {token}" if h == "Authorization" else token
+        r = tc.post("/api/qramm/sessions", json={}, headers={"X-Quirk-Request": "1", h: value})
+        if r.status_code == 401:
+            rejected.append(h)
+    assert not rejected, f"DASHBOARD-001 names header(s) the API does not authenticate: {rejected}"
+
+
+def test_doctor_db_hint_does_not_say_init_creates_database():
+    pat = re.compile(r"quirk init.{0,40}creat\w*.{0,15}database", re.I)
+    bad = [
+        f"{Path(rel).name}:{n}: {t!r}"
+        for rel, n, t in reachable_literals(list(DOCTOR_SOURCES))
+        if pat.search(t)
+    ]
+    assert not bad, "D-03a: `quirk init` only writes config.yaml; the first scan creates the database:\n" + "\n".join(bad)
+
+
+def test_timeout_hints_name_real_config_keys():
+    from quirk.errors import ERROR_REGISTRY
+
+    for code in ("TLS-002", "SSH-002"):
+        refs = extract(ERROR_REGISTRY[code].fix)
+        keys = refs["config_keys_backticked"] + refs["config_keys_unbackticked"]
+        assert keys, f"{code} names no config key: {ERROR_REGISTRY[code].fix!r}"
+        bad = [k for k in keys if not config_path_ok(k)]
+        assert not bad, f"{code} names unknown config key(s): {bad}"

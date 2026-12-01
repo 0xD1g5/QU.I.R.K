@@ -43,7 +43,7 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (320)
+## Open (323)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
@@ -59,6 +59,9 @@ the Evidence cell.
 | 261201-uat-substitute-gate-error-regex-matches-captured-logs | OPEN | P3 | tests | UAT substitute-node gate counts any '<N> error' text in captured output as a pytest error | Phase 242 plan 242-10 deviation (3fcbc9f9) | tests/test_uat_disposition_integrity.py:521 `(\d+) error` is unanchored and scans captured log output; 242-10 reworded two source_scanner warnings to avoid it; anchor the pattern to pytest's summary line |
 | 261201-ci-semgrep-step-pins-no-transitive-deps | OPEN | P3 | ci | The CI semgrep step pins semgrep==1.187.0 but not its dependencies, so a new transitive release can turn the required Linux Full Suite job red | Phase 242 code review WR-06 (242-REVIEW.md) | .github/workflows/python-ci.yml semgrep step installs into an isolated venv without hashes or a constraints file; the syft step beside it checks a SHA-256 |
 | 261201-source-rules-dir-breaks-zip-installs | OPEN | P3 | scanner | The bundled semgrep rules directory is resolved with str() on an importlib.resources path, which fails for zip/zipimport installs | Phase 242 code review info (242-REVIEW.md) | quirk/scanner/source_scanner.py _rules_dir; importlib.resources.as_file on a directory needs Python 3.12, CI is 3.11 |
+| 261201-doctor-compliance-freshness-ignores-staleness-override | OPEN | P3 | cli | quirk doctor's compliance freshness check uses the real date and ignores QUIRK_CI_STALENESS_OVERRIDE_DATE | Phase 243 research (D-10) | out of Phase 243 scope; quirk/cli/doctor_cmd.py compliance freshness check (~:104-122) re-implements the gate with datetime.date.today() |
+| 261201-saml-p256-certificate-reported-weak-critical | OPEN | P2 | scanner | A P-256 SAML certificate raises CRITICAL "Weak SAML signing certificate: ECDSA-256" | Phase 243 research (D-10) | out of Phase 243 scope; findings_evaluator.py ~:1606 tests size < 2048 for any alg not in OIDC_ALG_SEVERITY; saml_scanner.py ~:266-268 reports ECDSA/256 |
+| 261201-errors-099-comment-claims-nonexistent-dispatch | OPEN | P3 | cli | quirk/errors.py comment claims a render-time CATEGORY_TO_CODE dispatch for -099 codes that does not exist | Phase 243 research (D-10) | quirk/errors.py ~:273-275; fixed in passing by plan 243-01 |
 | 261012-doc224-error-hints-recommend-cmvp-refresh | OPEN | P1 | cli | Error hints and CMVP gate tell operators to run forbidden 'cmvp refresh' | .planning/todos/pending/261012-doc224-error-hints-recommend-cmvp-refresh.md | verified open: main quirk/errors.py:191,206 still recommend quirk compliance cmvp refresh |
 | 999.126 | OPEN | P1 | connector | Cloud and infrastructure connectors defect cluster | .planning/backlog/999.126-cloud-and-infrastructure-connectors/ | unverified: cluster of 6 member todos, HORIZON row P1 OPEN; members not individually re-checked — Members carry owner: 999.126 in todo frontmatter |
 | 261105-dashboard-parity-for-operator-yaml-settings | OPEN | P1 | dashboard | Dashboard parity for every config setting the docs tell operators to set | .planning/todos/pending/261105-dashboard-parity-for-operator-yaml-settings.md | verified open: no dashboard surface references allow_internal_targets/trusted_targets in src/dashboard/src |
