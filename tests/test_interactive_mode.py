@@ -532,3 +532,20 @@ class TestDataClassificationUnified(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSourcePrompt(unittest.TestCase):
+    """The wizard asks for local directories only."""
+
+    def test_source_prompt_asks_for_local_directories(self):
+        inputs = list(MINIMAL_INPUTS)
+        inputs[7] = "y"
+        inputs.insert(8, "")
+        with patch("builtins.input", side_effect=inputs) as mock_input:
+            interactive_config()
+            prompts = [str(c) for c in mock_input.call_args_list]
+        assert any(
+            "Local source directories (clone remote repositories first)" in p
+            for p in prompts
+        )
+        assert not any("Git URLs" in p for p in prompts)

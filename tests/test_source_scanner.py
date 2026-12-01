@@ -12,6 +12,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from quirk.scanner.target_outcome import redact_target
 from quirk.scanner.source_scanner import (
     SourceRulesetUnavailable,
     SourceScanError,
@@ -337,7 +338,7 @@ def test_scan_error_text_never_contains_repo_path(fake_semgrep_repos, tmp_path):
     assert str(tmp_path) not in row.scan_error
     assert not _re.search(r"(^|\s)/\w", row.scan_error)
     assert not _re.search(r"[A-Za-z]:\\", row.scan_error)
-    assert str(tmp_path) not in row.host
+    assert row.host == redact_target(repo)
     # Also on the raising path.
     exe.write_text(
         f"#!{sys.executable}\nimport sys\nsys.stdout.write({json.dumps(body)!r})\nsys.exit(2)\n"
@@ -520,3 +521,56 @@ def test_wr05_benign_error_text_is_still_shown(fake_semgrep_repos):
     (repo,) = fake_semgrep_repos({"a": (json.dumps(body), 1)})
     (row,) = [e for e in scan_source_targets([repo]) if e.scan_error]
     assert "Syntax error at line 3" in row.scan_error
+
+
+class _RecLogger:
+    def __init__(self):
+        self.lines = []
+
+    def v(self, msg):
+        self.lines.append(str(msg))
+
+
+def test_source_rows_display_target_values_like_other_connectors(fake_semgrep_repos):
+    bad, good = fake_semgrep_repos({
+        "a": (json.dumps({"results": [], "errors": []}), 2),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
+    rejected = "-bad-target-value"
+    eps = scan_source_targets([rejected, bad, good])
+    by_host = {e.host for e in eps}
+    assert redact_target(rejected) in by_host
+    assert redact_target(bad) in by_host
+    assert redact_target(good) in by_host
+    assert all(e.host == redact_target(e.host) or e.host for e in eps)
+
+
+def test_source_logs_name_target_values_like_other_connectors(
+    fake_semgrep_repos, caplog, tmp_path
+):
+    import logging
+
+    long_dir = tmp_path / ("d" * 70)
+    long_dir.mkdir()
+    raw = str(long_dir)
+    assert redact_target(raw) != raw
+    (ok_repo,) = fake_semgrep_repos({"a": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0)})
+    rec = _RecLogger()
+    with caplog.at_level(logging.DEBUG):
+        scan_source_repo(ok_repo, logger=rec)
+        with pytest.raises(SourceScanError):
+            scan_source_repo(raw, logger=rec)
+        scan_source_repo("-" + raw, logger=rec)
+    text = "\n".join(rec.lines) + "\n" + caplog.text
+    assert raw not in text
+    assert redact_target(ok_repo) in text
+    assert redact_target("-" + raw) in text
+
+
+def test_semgrep_missing_hint_names_real_install(monkeypatch, tmp_path):
+    rec = _RecLogger()
+    with patch("shutil.which", return_value=None):
+        assert scan_source_repo(str(tmp_path), logger=rec) == []
+    msg = " ".join(rec.lines)
+    assert "pip install semgrep" in msg
+    assert "quirk-scanner[cbom]" not in msg

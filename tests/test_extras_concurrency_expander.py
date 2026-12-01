@@ -54,9 +54,12 @@ class _Cfg:
 # WR-11: unified extras messaging
 # ---------------------------------------------------------------------------
 
+_EXTRAS_HINT = {"quirk.scanner.source_scanner": "pip install semgrep"}
+
+
 @pytest.mark.parametrize("mod", [email_scanner, broker_scanner, container_scanner, source_scanner])
 def test_extras_messages_use_unified_format(mod):
-    """WR-11: every optional-dependency hint shares one actionable shape.
+    """WR-11: every missing-tool hint names a real install or reinstall command.
 
     The assertion deliberately stops at ``pip install '`` and does NOT require
     the ``quirk[`` extras form. It used to, and that hardcoded a hint which was
@@ -69,9 +72,12 @@ def test_extras_messages_use_unified_format(mod):
     hint pass CI for ~9 milestones — assert the SHAPE, not the payload.
     """
     src = inspect.getsource(mod)
-    assert "is not installed — pip install '" in src, (
+    expected = _EXTRAS_HINT.get(mod.__name__, "is not installed — pip install '")
+    assert expected in src, (
         f"{mod.__name__} missing unified extras-error message format"
     )
+    if mod is source_scanner:
+        assert "quirk-scanner[cbom]" not in src
 
 
 # ---------------------------------------------------------------------------

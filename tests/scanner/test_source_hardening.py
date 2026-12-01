@@ -3,6 +3,11 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from quirk.scanner.source_scanner import scan_source_repo
+from quirk.scanner.target_outcome import redact_target
+
+URL_DETAIL = (
+    "URLs are not supported; clone the repository and list the local directory in source_targets"
+)
 
 
 @pytest.mark.parametrize("bad_path,expected_reason", [
@@ -12,6 +17,14 @@ from quirk.scanner.source_scanner import scan_source_repo
     ("--config=https://evil/rules.yml", "leading_dash"),
     ("-config=evil", "leading_dash"),
     ("", "path_traversal"),
+    ("https://example.invalid/org/repo.git", URL_DETAIL),
+    ("http://127.0.0.1:20006/x/y", URL_DETAIL),
+    ("ssh://git@example.invalid/x.git", URL_DETAIL),
+    ("git://example.invalid/x", URL_DETAIL),
+    ("git+ssh://example.invalid/x", URL_DETAIL),
+    ("file:///tmp/x", URL_DETAIL),
+    ("git@example.invalid:org/repo.git", URL_DETAIL),
+    ("deploy@build-host:src/app", URL_DETAIL),
 ])
 def test_rejects_malicious_repo_path_no_subprocess(bad_path, expected_reason):
     with patch("subprocess.run") as mock_run, \
@@ -23,7 +36,8 @@ def test_rejects_malicious_repo_path_no_subprocess(bad_path, expected_reason):
         assert ep.protocol == "SOURCE"
         assert ep.scan_error_category == "invalid_input"
         assert ep.scan_error == expected_reason
-        assert len(ep.host) <= 32  # D-08 redacted preview length cap
+        assert ep.host == redact_target(bad_path)
+        assert len(ep.host) <= 64
 
 
 def test_rejects_nonexistent_path():
