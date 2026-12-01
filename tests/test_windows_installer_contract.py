@@ -192,6 +192,26 @@ def test_e2e_bogus_token_expects_exit_2():
     )
 
 
+_PS_SCOPES = {"env", "script", "global", "local", "private", "using", "function", "variable"}
+
+
+def test_no_scope_colon_variable_in_powershell():
+    """``"... $sensor_id: ..."`` is a PowerShell ParserError (or, before a name
+    character, a silent drive-qualified lookup).  CI run 46733092998 died on
+    exactly that before running a single assertion.  Only scope prefixes may
+    follow ``$name:``; anything else must be written ``${name}:``."""
+    sources = {"install.ps1": _install_src(), "windows-sensor-e2e": _e2e_run_text()}
+    bad = []
+    for label, src in sources.items():
+        for lineno, line in enumerate(src.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for m in re.finditer(r"(?<!\{)\$([A-Za-z_]\w*):", line):
+                if m.group(1).lower() not in _PS_SCOPES:
+                    bad.append(f"{label}:{lineno}: {line.strip()}")
+    assert not bad, "PowerShell $name: hazard:\n" + "\n".join(bad)
+
+
 def test_e2e_exit_code_comment_lists_5():
     assert re.search(r"5=local scan failed", _e2e_run_text()), (
         "the push step's exit-code comment does not name exit 5"
