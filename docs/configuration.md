@@ -2575,11 +2575,15 @@ sqlite3 "$QUIRK_DB_PATH" \
 ## Compliance Frameworks
 
 QUIRK's `COMPLIANCE_MAP` (in `quirk/compliance/__init__.py`) maps finding titles QUIRK emits
-to one or more of the following frameworks. Every emitted finding title is either mapped in
-`COMPLIANCE_MAP` or listed in `UNMAPPED_TITLES` with a reason; `tests/test_compliance_title_join.py`
-fails on any title that is neither. Titles listed in `UNMAPPED_TITLES` carry no compliance mapping.
+to one or more of the following frameworks. Every finding title emitted by the scan-time findings
+engine (`quirk/engine/findings_evaluator.py`) is either mapped in `COMPLIANCE_MAP` or listed in
+`UNMAPPED_TITLES` with a reason; `tests/test_compliance_title_join.py` fails on any such title that
+is neither. Findings the dashboard derives itself (for example its legacy TLS version, certificate
+expiry, Kerberos etype, DNSSEC and cloud storage rows) are not covered by that check.
+Titles listed in `UNMAPPED_TITLES` carry no compliance mapping.
 Titles with an interpolated suffix (code-signing certificate, OIDC RS-family algorithm, weak SAML
-certificate) map through `TITLE_PREFIX_ALIASES`.
+certificate) map through `TITLE_PREFIX_ALIASES`. A weak SAML certificate title maps only when its
+key is RSA; a title for any other key type carries no compliance mapping.
 Since Phase 52, all
 frameworks are kept fresh by the `STALENESS_THRESHOLD_DAYS` gate (a CI test) and can be
 checked at any time with `quirk doctor` or `quirk compliance status`.
