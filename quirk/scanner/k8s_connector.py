@@ -97,6 +97,29 @@ except ImportError:
 SUPPORTED_PROVIDERS = frozenset({"eks", "gke", "aks"})
 
 
+_GKE_REQUIRED = ("name", "location")
+_AKS_REQUIRED = ("name", "resource_group")
+
+
+def _entry_problem(cfg, required) -> Optional[str]:
+    """Return a not-probed reason when a configured cluster entry is unusable."""
+    if not isinstance(cfg, dict):
+        return "not-probed: cluster entry is not a mapping"
+    for key in required:
+        if not cfg.get(key):
+            return f"not-probed: cluster entry is missing {key}"
+    return None
+
+
+def _refuse_entry(cfg, problem, label, logger, outcomes) -> None:
+    if logger:
+        logger.v(f"{label}: {problem}")
+    if outcomes is not None:
+        outcomes.record(
+            str(cfg), OUTCOME_UNREACHABLE, problem, row_emitted=False, extra=True
+        )
+
+
 # ---------------------------------------------------------------------------
 # GKE encryption detection — K8S-01 GKE path
 # ---------------------------------------------------------------------------
@@ -106,6 +129,7 @@ def _scan_gke_encryption(
     cluster_configs: list,
     logger,
     session_start: Optional[datetime] = None,
+    outcomes=None,
 ) -> List[CryptoEndpoint]:
     """Detect GKE cluster etcd encryption via databaseEncryption.state (K8S-01 GKE path).
 
@@ -130,6 +154,10 @@ def _scan_gke_encryption(
         # which sets ClusterManagerClient on the same module object _gke_container points to.
         gke_client = _gke_container.ClusterManagerClient()
         for cfg in cluster_configs or []:
+            problem = _entry_problem(cfg, _GKE_REQUIRED)
+            if problem:
+                _refuse_entry(cfg, problem, "GKE", logger, outcomes)
+                continue
             cluster_name_path = (
                 f"projects/{project_id}/locations/{cfg['location']}"
                 f"/clusters/{cfg['name']}"
@@ -180,10 +208,10 @@ def _scan_gke_encryption(
             except Exception as exc:
                 # T-29-09: log only cluster name + exception string — never raw cluster obj
                 if logger:
-                    logger.v(f"GKE cluster scan error for {cfg.get('name', '?')}: {exc}")
+                    logger.v(f"GKE cluster scan error for {cfg.get('name', '?')}: {safe_str(exc)}")
     except Exception as exc:
         if logger:
-            logger.v(f"GKE encryption scan error: {exc}")
+            logger.v(f"GKE encryption scan error: {safe_str(exc)}")
     return results
 
 
@@ -197,6 +225,7 @@ def _scan_aks_encryption(
     cluster_configs: list,
     logger,
     session_start: Optional[datetime] = None,
+    outcomes=None,
 ) -> List[CryptoEndpoint]:
     """Detect AKS etcd encryption via security_profile.azure_key_vault_kms (K8S-01 AKS path).
 
@@ -229,6 +258,10 @@ def _scan_aks_encryption(
             return results
         aks_client = ContainerServiceClient(credential, subscription_id)
         for cfg in cluster_configs or []:
+            problem = _entry_problem(cfg, _AKS_REQUIRED)
+            if problem:
+                _refuse_entry(cfg, problem, "AKS", logger, outcomes)
+                continue
             try:
                 cluster = aks_client.managed_clusters.get(
                     resource_group_name=cfg["resource_group"],
@@ -266,10 +299,10 @@ def _scan_aks_encryption(
             except Exception as exc:
                 # T-29-09: log only cluster name + exception string — never raw cluster obj
                 if logger:
-                    logger.v(f"AKS cluster scan error for {cfg.get('name', '?')}: {exc}")
+                    logger.v(f"AKS cluster scan error for {cfg.get('name', '?')}: {safe_str(exc)}")
     except Exception as exc:
         if logger:
-            logger.v(f"AKS encryption scan error: {exc}")
+            logger.v(f"AKS encryption scan error: {safe_str(exc)}")
     return results
 
 
@@ -499,6 +532,7 @@ def scan_k8s_targets(
                 cluster_configs=gke_clusters or [],
                 logger=logger,
                 session_start=session_start,
+                outcomes=outcomes,
             ))
 
     # ── AKS encryption scan (K8S-01 path 3) ─────────────────────────────────
@@ -588,6 +622,7 @@ def scan_k8s_targets(
                     cluster_configs=aks_clusters or [],
                     logger=logger,
                     session_start=session_start,
+                    outcomes=outcomes,
                 ))
 
     # ── K8S-02: secret type enumeration ─────────────────────────────────────
