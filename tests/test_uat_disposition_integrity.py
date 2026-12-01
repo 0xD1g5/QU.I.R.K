@@ -1544,6 +1544,51 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
         )
 
 
+def _write_scratch_tests(tmp_path, name, bodies):
+    path = tmp_path / name
+    path.write_text(
+        "import time\n\n"
+        + "".join(f"def test_{i}():\n    {body}\n\n" for i, body in enumerate(bodies))
+    )
+    return [f"{path}::test_{i}" for i in range(len(bodies))]
+
+
+def test_citation_runner_splits_nodes_into_bounded_chunks_and_sums(tmp_path):
+    """261201-uat-citation-batch-near-fixed-timeout: the citation gate must not
+    run the whole corpus under ONE fixed timeout. Nodes are split into chunks of
+    at most ``chunk_size``, each chunk is its own subprocess with its own hang
+    guard, and the counts are summed across chunks."""
+    nodes = []
+    for name in ("test_a_scratch.py", "test_b_scratch.py", "test_c_scratch.py"):
+        nodes += _write_scratch_tests(tmp_path, name, ["assert True", "assert True"])
+    result = _run_pytest_node_chunks(nodes, chunk_size=2, timeout=120)
+    assert result["chunks"] == 3
+    assert result["totals"]["passed"] == 6
+    assert result["totals"]["failed"] == 0
+    assert result["timed_out"] == []
+
+
+def test_citation_runner_names_the_nodes_of_a_chunk_that_hangs(tmp_path):
+    """A chunk that exceeds its hang guard is reported by its node IDs instead
+    of raising TimeoutExpired, and the other chunks still run and count."""
+    slow = _write_scratch_tests(tmp_path, "test_slow_scratch.py", ["time.sleep(30)"])
+    fast = _write_scratch_tests(tmp_path, "test_fast_scratch.py", ["assert True"])
+    result = _run_pytest_node_chunks(slow + fast, chunk_size=1, timeout=8)
+    assert result["timed_out"] == [sorted(slow)]
+    assert result["totals"]["passed"] == 1
+
+
+def test_substitute_gate_uses_the_chunked_runner():
+    """The enforced and CI-exempt legs both go through the chunked runner, so
+    the corpus can grow without hitting a single fixed wall-clock budget."""
+    import inspect
+
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count("_run_pytest_node_chunks(") == 2
+    assert "_run_pytest_nodes(enforced)" not in src
+    assert "_run_pytest_nodes(exempt)" not in src
+
+
 def test_non_vacuity_demonstration_existence_vs_execution(tmp_path):
     """The flagship non-vacuity proof (168-02-PLAN.md Task 2): construct a
     synthetic scratch test file representing a substitute node that EXISTS
