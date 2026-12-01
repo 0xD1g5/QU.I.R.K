@@ -651,7 +651,7 @@ def _vault_guard(recorder, enable_vault: bool, hvac_available: bool, vault_addr)
     if not enable_vault:
         return recorder.skip("disabled-by-config", "enable_vault is false")
     if not hvac_available:
-        return recorder.skip("missing-extra", "hvac not installed (extras: vault)")
+        return recorder.skip("missing-extra", "hvac not installed (extras: cloud)")
     if not vault_addr:
         return recorder.skip(
             "no-eligible-targets", "connectors.vault_addr / VAULT_ADDR is not set",
@@ -864,7 +864,7 @@ def _run_vault_phase_mirror(recorder, cfg, logger):
         return recorder.skip("disabled-by-config", "enable_vault is false")
     from quirk.scanner.vault_connector import scan_vault_targets, HVAC_AVAILABLE
     if not HVAC_AVAILABLE:
-        return recorder.skip("missing-extra", "hvac not installed (extras: vault)")
+        return recorder.skip("missing-extra", "hvac not installed (extras: cloud)")
     if not (cfg.connectors.vault_addr or _os.environ.get("VAULT_ADDR")):
         return recorder.skip(
             "no-eligible-targets", "connectors.vault_addr / VAULT_ADDR is not set",

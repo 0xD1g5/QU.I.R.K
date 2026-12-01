@@ -143,7 +143,7 @@ connectors:
   # mysql_scanner_user: "quirk_scanner"
   # mysql_scanner_password: ""
   # -- Object storage connectors (optional, requires: pip install 'quirk-scanner[cloud]') --
-  enable_s3: false  # off: requires-credentials - needs AWS credentials; requires 'quirk-scanner[cloud]'
+  enable_s3: false  # off: requires-credentials - needs AWS credentials; boto3 ships with quirk-scanner itself
   # aws_endpoint_url: null            # override for MinIO/LocalStack testing
   enable_blob: false  # off: requires-credentials - needs Azure storage credentials; requires 'quirk-scanner[cloud]'
   # -- Kubernetes secrets inspection (optional, requires: pip install 'quirk-scanner[cloud]') --

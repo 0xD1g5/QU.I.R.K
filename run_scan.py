@@ -3692,7 +3692,7 @@ def main():
                 return _recorder.skip("disabled-by-config", "enable_aws is false")
             from quirk.scanner.aws_connector import BOTO3_AVAILABLE, aws_target_label
             if not BOTO3_AVAILABLE:
-                return _recorder.skip("missing-extra", "boto3 not installed (extras: aws)")
+                return _recorder.skip("missing-extra", "boto3 failed to import (a core dependency; reinstall quirk-scanner)")
             if not cfg.connectors.aws_region:
                 return _recorder.skip("no-eligible-targets", "connectors.aws_region is empty")
             _outcomes = TargetOutcomes(
@@ -4372,8 +4372,8 @@ def main():
                 HVAC_AVAILABLE,
             )
             if not HVAC_AVAILABLE:
-                logger.v("hvac not installed -- Vault scanning skipped")
-                return _recorder.skip("missing-extra", "hvac not installed (extras: vault)")
+                logger.v("hvac not installed -- pip install 'quirk-scanner[cloud]' to enable Vault scanning")
+                return _recorder.skip("missing-extra", "hvac not installed (extras: cloud)")
             if not (cfg.connectors.vault_addr or os.environ.get("VAULT_ADDR")):
                 logger.v("vault_addr not set -- Vault scanning skipped")
                 return _recorder.skip(
