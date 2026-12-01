@@ -772,12 +772,31 @@ def test_dashboard_001_hint_headers_authenticate(monkeypatch):
     app = create_app()
     app.dependency_overrides[get_db] = override_get_db
     tc = TestClient(app, raise_server_exceptions=False)
+
+    # 243-REVIEW WR-05 negative controls: auth must actually engage on this
+    # route, so the same request with no token, or a wrong one, is a 401
+    # carrying DASHBOARD-001. Without these, a route that never reaches auth
+    # would pass the loop below.
+    controls = {
+        "no token": {"X-Quirk-Request": "1"},
+        "wrong X-API-Key": {"X-Quirk-Request": "1", "X-API-Key": "wrong-token"},
+        "wrong bearer": {"X-Quirk-Request": "1", "Authorization": "Bearer wrong-token"},
+    }
+    for label, hdrs in controls.items():
+        r = tc.post("/api/qramm/sessions", json={}, headers=hdrs)
+        assert r.status_code == 401, (label, r.status_code, r.text[:300])
+        assert "DASHBOARD-001" in r.text, (label, r.text[:300])
+
     rejected = []
     for h in headers:
         value = f"Bearer {token}" if h == "Authorization" else token
         r = tc.post("/api/qramm/sessions", json={}, headers={"X-Quirk-Request": "1", h: value})
         if r.status_code == 401:
             rejected.append(h)
+        else:
+            # Accepted means the request got past auth into the route: a 2xx,
+            # or a 422 body validation error, never a 403/429/5xx short-circuit.
+            assert 200 <= r.status_code < 300 or r.status_code == 422, (h, r.status_code, r.text[:300])
     assert not rejected, f"DASHBOARD-001 names header(s) the API does not authenticate: {rejected}"
 
 
