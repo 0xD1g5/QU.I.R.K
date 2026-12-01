@@ -13,10 +13,10 @@ from __future__ import annotations
 import datetime
 import json
 import logging
-import os
 import sys
 
 from quirk.errors import error_for
+from quirk.util.staleness import resolve_today
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +28,7 @@ def _resolve_today() -> datetime.date:
     Override semantics mirror quirk/cli/qramm_cmd.py:_resolve_today so the CLI
     and pytest gate agree on the verdict.
     """
-    override = os.environ.get("QUIRK_CI_STALENESS_OVERRIDE_DATE")
-    if override:
-        try:
-            return datetime.date.fromisoformat(override)
-        except (ValueError, KeyError) as e:
-            logger.warning("CMVP cmd env override invalid: %s", e)
-    return datetime.date.today()
+    return resolve_today("CMVP cmd", logger)
 
 
 def _emit_error(code: str, detail: str) -> None:

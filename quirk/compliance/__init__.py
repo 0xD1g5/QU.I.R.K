@@ -23,7 +23,13 @@ function).
 from __future__ import annotations
 
 import datetime
+import logging
+import sys
 from typing import Any, Dict, FrozenSet, List
+
+from quirk.util.staleness import resolve_today
+
+logger = logging.getLogger(__name__)
 
 # Phase 49 D-04 / COMPLY-08: configurable freshness threshold.
 STALENESS_THRESHOLD_DAYS: int = 365
@@ -621,10 +627,17 @@ def status_report(format: str = "text") -> None:
     # QC-05: surface staleness in the production CLI path.  Exceptions are
     # caught and printed as warnings rather than aborting the status display,
     # so operators still see the full table alongside the staleness alert.
+    # Phase 243 GUIDE-03 (D-08): the reference date honours
+    # QUIRK_CI_STALENESS_OVERRIDE_DATE like the other catalog status commands.
+    # check_compliance_staleness()'s own default (the CI gate) does not.
+    # D-08a: in JSON mode the warning goes to stderr so stdout stays JSON.
     try:
-        check_compliance_staleness()
+        check_compliance_staleness(
+            today=resolve_today("Compliance status", logger)
+        )
     except RuntimeError as exc:
-        print(f"WARNING: {exc}\n")
+        stream = sys.stderr if format == "json" else sys.stdout
+        print(f"WARNING: {exc}\n", file=stream)
 
     seen: Dict[str, Dict[str, Any]] = {}
     for entries in COMPLIANCE_MAP.values():
