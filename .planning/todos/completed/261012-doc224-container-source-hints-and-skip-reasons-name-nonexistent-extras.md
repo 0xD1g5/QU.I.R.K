@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONN-DOCKER-*, DCL-CONN-GIT-*
 priority: medium
 area: quirk/scanner/container_scanner.py, quirk/scanner/source_scanner.py, run_scan.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 242
 owner: "999.127"
 ---
@@ -37,3 +38,7 @@ lists; these sites are not in it).
 **CONFIRMED** (every site above was read at the cited line on 2026-10-12; extras list read from
 `tomllib.load(open("pyproject.toml","rb"))["project"]["optional-dependencies"]`). Effort **S**: string edits, plus
 whichever tests pin the text. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in 77dfb81b, 40720e0b, cc715e5e: hints name real extras or real install commands; a run-time gate enumerates every hint literal from source; core-dependency failures say reinstall quirk-scanner. Each fix has a test that failed on the pre-fix code.

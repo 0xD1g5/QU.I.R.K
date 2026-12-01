@@ -7,7 +7,6 @@ area: scripts/release_smoke_inner.sh, scripts/score_attribution.py, quirk/cli/do
 status: pending
 owner: "999.127"
 target_release: "5.29"
-resolves_phase: 242
 ---
 # Phase 235.1 review: deferred warnings and info items
 
@@ -49,3 +48,7 @@ Found during verification (2026-11-05). These are INFO items, none of which can 
 All are small and local: about one day in total. WR-08 needs a scoring decision first (it changes no code by itself).
 WR-07's portable fix is a process-group kill (`setsid`, or `kill -- -$pgid`) on the fallback watchdog. Test it with the
 existing stub-docker harness in `tests/test_release_smoke_harness.py`.
+
+## Phase 242 update (2026-12-01)
+
+Phase 242 fixed only the WR-02 residual (e56c04b2, on main via PR #103, merge 3411bf1f). WR-07, WR-08 and IN-03..IN-09 remain open and unscheduled, so the `resolves_phase: 242` pointer was removed at the Phase 242 close; the todo stays owned by the open cluster row 999.127.

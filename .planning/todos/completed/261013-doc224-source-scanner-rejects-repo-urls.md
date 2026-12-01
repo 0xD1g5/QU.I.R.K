@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-LAB; ledger row DCL-CHAOSLAB-0088 (docs/chaos-lab.md §3.8 source_targets block)
 priority: medium
 area: quirk/scanner/source_scanner.py, quirk/util/subprocess_input.py (validate_repo_path), docs/configuration.md (source_targets rows)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 242
 owner: "999.127"
 ---
@@ -33,3 +34,7 @@ The interactive wizard still invites URLs: `quirk/interactive.py:199` prompts `"
 clone support (needs a git dependency check, temp-dir cleanup, credential handling for private repos, and the
 CR-02 argv-injection guard extended to URLs). Unknown: whether credentialed URLs should be allowed at all, given
 they would land in config files. No spike needed for the error-message option.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in 77dfb81b: URL-shaped source targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets"; the wizard asks for local directories. Each fix has a test that failed on the pre-fix code.
