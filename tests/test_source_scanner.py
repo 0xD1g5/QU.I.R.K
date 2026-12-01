@@ -687,8 +687,6 @@ def test_unknown_rule_id_beside_good_target_yields_one_error_row(tmp_path, monke
     bad.mkdir()
     ok = json.dumps(_one_result_body("quirk.python.weak-hash.md5"))
     ko = json.dumps(_one_result_body("some.other.rule"))
-    real_run = subprocess.run
-
     def _run(argv, *a, **kw):
         out = ok if argv[-1] == str(good) else ko
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
@@ -699,4 +697,3 @@ def test_unknown_rule_id_beside_good_target_yields_one_error_row(tmp_path, monke
     errs = [r for r in rows if r.scan_error]
     assert len(errs) == 1
     assert len([r for r in rows if not r.scan_error]) == 1
-    assert real_run is not None
