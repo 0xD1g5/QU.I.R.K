@@ -126,7 +126,7 @@ def test_load_baseline_keeps_reason_after_first_whitespace_run(rth, tmp_path):
 
 
 def test_collect_backed_tags_run_records_only(rth):
-    run_records = [{"headBranch": "v5.8.0", "displayTitle": ""}]
+    run_records = [{"event": "push", "headBranch": "v5.8.0", "displayTitle": ""}]
     result = rth.collect_backed_tags(run_records, [])
     assert result == {"v5.8.0"}
 
@@ -147,16 +147,71 @@ def test_collect_backed_tags_both_empty_yields_empty_set(rth):
 def test_collect_backed_tags_display_title_containment_fallback(rth):
     """A run record with an empty/mismatched headBranch can still back its
     tag via displayTitle containment."""
-    run_records = [{"headBranch": "", "displayTitle": "Release v5.8.0"}]
+    run_records = [{"event": "push", "headBranch": "", "displayTitle": "Release v5.8.0"}]
     result = rth.collect_backed_tags(run_records, [])
     assert "v5.8.0" in result
 
 
 def test_collect_backed_tags_union_of_both_sources(rth):
-    run_records = [{"headBranch": "v5.7.0", "displayTitle": ""}]
+    run_records = [{"event": "push", "headBranch": "v5.7.0", "displayTitle": ""}]
     release_names = ["v5.8.0"]
     result = rth.collect_backed_tags(run_records, release_names)
     assert result == {"v5.7.0", "v5.8.0"}
+
+
+def test_dispatch_run_does_not_back_its_tag(rth):
+    """Phase 244 D-08: a workflow_dispatch dry run backs no tag, even when its
+    headBranch or displayTitle names one (todo 261012 tag-hygiene)."""
+    run_records = [
+        {
+            "event": "workflow_dispatch",
+            "headBranch": "v5.99.0",
+            "displayTitle": "Release v5.99.0",
+        }
+    ]
+    assert rth.collect_backed_tags(run_records, []) == set()
+
+
+def test_push_run_still_backs_its_tag_beside_a_dispatch_run(rth):
+    """Phase 244 D-08 guard: the event filter drops only the dispatch run; a
+    tag-push run in the same list still backs its tag."""
+    run_records = [
+        {"event": "push", "headBranch": "v5.8.0", "displayTitle": "v5.8.0"},
+        {"event": "workflow_dispatch", "headBranch": "main",
+         "displayTitle": "Release v5.99.0"},
+    ]
+    assert rth.collect_backed_tags(run_records, []) == {"v5.8.0"}
+
+def test_record_without_event_backs_nothing(rth):
+    """Phase 244 D-08: a record that does not say it was a tag push backs
+    nothing (fail closed)."""
+    run_records = [{"headBranch": "v5.98.0", "displayTitle": "Release v5.98.0"}]
+    assert rth.collect_backed_tags(run_records, []) == set()
+
+
+def test_main_requests_event_field(rth, monkeypatch):
+    """Phase 244 D-08: main() must ask gh for the `event` field, or every
+    record arrives without it and nothing is backed."""
+    calls: list[list[str]] = []
+
+    def fake_gh(args):
+        calls.append(list(args))
+        return []
+
+    class _Done:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(rth, "_run_gh_json", fake_gh)
+    monkeypatch.setattr(rth.subprocess, "run", lambda *a, **k: _Done())
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    rth.main([])
+    run_list = [c for c in calls if c[:3] == ["gh", "run", "list"]]
+    assert run_list, f"main() never ran gh run list: {calls!r}"
+    args = run_list[0]
+    json_fields = args[args.index("--json") + 1].split(",")
+    assert "event" in json_fields, f"--json does not request event: {args!r}"
 
 
 # ---------------------------------------------------------------------------

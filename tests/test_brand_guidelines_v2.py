@@ -142,12 +142,15 @@ def test_descriptor_minimum_unchanged():
     assert _row("Primary + descriptor").rstrip().endswith("48 px tall |")
 
 
-def test_sketch_evidence_quoted():
+def test_measured_contrast_figure_quoted():
+    """Phase 222.1 D-15, narrowed by Phase 244 D-08a: the doc quotes the
+    shipped measured figure and cites no sketch, because the sketches live
+    only in the gitignored .planning/ tree."""
     doc = _doc().lower()
-    assert "sketch 001" in doc and "sketch 002" in doc, (
-        "Phase 222.1 D-15: sketch evidence quoted inline"
-    )
     assert "3.16" in doc, "Phase 222.1 D-15: measured figure quoted inline"
+    assert "sketch 00" not in doc, (
+        "Phase 244 D-08a: cite shipped evidence only, not unpublished sketches"
+    )
 
 
 def test_raster_claim_corrected():
