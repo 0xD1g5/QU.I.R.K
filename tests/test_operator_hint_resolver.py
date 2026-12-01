@@ -95,6 +95,11 @@ INTERNAL_BANS = ("claude_md", "planning_dir", "internal_phase")
 #   doc_paths                   2        5
 #   env_vars                    8        8
 #   top_level_names            17       17
+# Since 243-REVIEW WR-01 the floors count RESOLVED references (``resolve()``),
+# not extractions, so a reference that stops resolving lowers its count. Resolved
+# counts on the post-review tree: commands 13, subcommand_flags 3,
+# standalone_flags 9, headers 4, routes 4, config_keys_backticked 9,
+# config_keys_unbackticked 6, doc_paths 6, env_vars 8.
 # Each floor is at or below min(RED, post-fix), rounded down with headroom where
 # the count allows it, so neither tree can fall below it. Never raise a floor
 # above a measurement, and never lower one to get green.
@@ -120,6 +125,12 @@ _PATHLIKE = re.compile(r"(?<![\w/.~-])((?:[\w.-]+/)*[\w-]+(?:\.[\w-]+)*\.(?:md|p
 _ENV = re.compile(r"(?<![\w])(QUIRK_[A-Z0-9_]*[A-Z0-9])(?![\w])")
 _BACKTICK = re.compile(r"`([^`]+)`")
 _BARE_BLOCK = re.compile(r"[a-z][a-z0-9_]*")
+_BLOCK_AFTER = re.compile(r"\s+block\b")
+_DOTTED = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+_FILE_EXTS = frozenset({
+    "yaml", "yml", "json", "md", "py", "csv", "txt", "toml", "db", "cfg",
+    "ini", "log", "html", "pdf", "sh", "xml", "pem", "crt", "key",
+})
 _UNTICKED_CMD = re.compile(
     r"(?<![\w`./-])(?:quirk|run_scan\.py)((?: +(?:--[a-z][\w-]*|[a-z][a-z0-9-]*|<[^>\s]+>))+)"
 )
@@ -158,7 +169,14 @@ def _raw_help(path: tuple[str, ...]) -> str:
     env.update({"COLUMNS": "200", "NO_COLOR": "1"})
     env.pop("FORCE_COLOR", None)
     result = run_cli([*path, "--help"], timeout=30, env=env)
-    return _ANSI.sub("", result.stdout or "")
+    out = _ANSI.sub("", result.stdout or "")
+    # WR-01: a crashed or empty ``--help`` must fail loudly, never read as
+    # "this parser has no actions and no flags".
+    assert result.returncode == 0 and out.strip(), (
+        f"`quirk {' '.join(path)} --help` exited {result.returncode} with "
+        f"{len(out)} chars of stdout: {result.stderr[-500:]!r}"
+    )
+    return out
 
 
 def help_text(path: tuple[str, ...]) -> str:
@@ -166,11 +184,40 @@ def help_text(path: tuple[str, ...]) -> str:
     return " ".join(_raw_help(path).split())
 
 
+def parse_choices(raw: str) -> frozenset[str]:
+    """The ``{a,b,c}`` subcommand choices in one ``--help`` text.
+
+    WR-01: raises when the usage line shows a positional ``{a,b}`` group (a
+    parser with subcommands) but the ``positional arguments:`` block does not
+    parse, so a help-format change cannot silently turn every action word into
+    a pass. A ``{x,y}`` group that follows an option (``--format {text,json}``)
+    is an option's choices, not subcommands, and is ignored.
+    """
+    assert raw.strip(), "empty --help text"
+    m = re.search(r"positional arguments:\s*\n\s*\{([\w,-]+)\}", raw)
+    if m:
+        return frozenset(m.group(1).split(","))
+    usage = raw.split("\n\n", 1)[0]
+    for g in re.finditer(r"\{[\w,-]+\}", usage):
+        before = usage[: g.start()].split()
+        prev = before[-1] if before else ""
+        is_option_value = prev.lstrip("[").startswith("-") and not prev.endswith("]")
+        if not is_option_value:
+            raise AssertionError(
+                f"usage shows subcommands {g.group(0)} but no parsable "
+                f"'positional arguments:' block:\n{raw[:800]}"
+            )
+    return frozenset()
+
+
 def help_choices(path: tuple[str, ...]) -> frozenset[str]:
     """The ``{a,b,c}`` subcommand choices of ``path``'s positional arguments."""
-    raw = _raw_help(path)
-    m = re.search(r"positional arguments:\s*\n\s*\{([\w,-]+)\}", raw)
-    return frozenset(m.group(1).split(",")) if m else frozenset()
+    return parse_choices(_raw_help(path))
+
+
+def takes_positionals(path: tuple[str, ...]) -> bool:
+    """True when ``path``'s real help lists any positional argument."""
+    return "positional arguments:" in _raw_help(path)
 
 
 def has_flag(path: tuple[str, ...], flag: str) -> bool:
@@ -398,8 +445,13 @@ def resolve_command(words: list[str], strict: bool) -> tuple[tuple[str, ...], li
             path = (*path, w)
             continue
         positional = False
-        if strict and choices:
+        if choices:
+            # WR-01: unbackticked ``quirk compliance frob`` is resolved too.
             problems.append(f"command: 'quirk {' '.join(path)}' has no action {w!r}")
+        elif strict and not takes_positionals(path):
+            # WR-01: a leaf that takes no positional argument (``quirk serve``)
+            # rejects any extra bare word.
+            problems.append(f"command: 'quirk {' '.join(path)}' takes no argument {w!r}")
     for flag in flags:
         if not has_flag(path, flag):
             problems.append(f"command: {' '.join(('quirk', *path))!r} has no flag {flag}")
@@ -424,10 +476,11 @@ def extract(text: str) -> dict:
     outside = text
     spans = []
     for m in _BACKTICK.finditer(text):
-        spans.append(m.group(1))
+        spans.append((m.group(1), bool(_BLOCK_AFTER.match(text, m.end()))))
         outside = outside[: m.start()] + " " * (m.end() - m.start()) + outside[m.end():]
     mentions_config = "config.yaml" in text
-    for span in spans:
+    tops = {f.name for f in dataclasses.fields(_app_config())}
+    for span, block_after in spans:
         words = span.split()
         if not words:
             continue
@@ -439,8 +492,23 @@ def extract(text: str) -> dict:
             continue
         elif head.startswith("--"):
             refs["standalone_flags"].extend(_FLAG.findall(span))
-        elif len(words) == 1 and mentions_config and _BARE_BLOCK.fullmatch(head) and "_" in head:
+        elif len(words) == 1 and _BARE_BLOCK.fullmatch(head) and (
+            block_after or (mentions_config and "_" in head)
+        ):
+            # WR-01: "`scanner` block" is a block reference even without an
+            # underscore.
             refs["config_blocks"].append(head)
+        elif (
+            len(words) == 1
+            and mentions_config
+            and _DOTTED.fullmatch(head)
+            and head.rsplit(".", 1)[1] not in _FILE_EXTS
+            and head.split(".", 1)[0] not in tops
+        ):
+            # WR-01: a backticked dotted key whose top-level block is not an
+            # AppConfig field (`jwt_scanner.enabled`); config_key_re() only
+            # sees keys that start with a real field.
+            refs["config_keys_backticked"].append(head)
         for m in config_key_re().finditer(span):
             refs["config_keys_backticked"].append(m.group(1))
     covered = outside
@@ -457,20 +525,33 @@ def extract(text: str) -> dict:
     return refs
 
 
-def resolve_problems(text: str) -> list[str]:
-    """Every reference in ``text`` that does not resolve (bans not included)."""
+def resolve(text: str) -> tuple[list[str], Counter]:
+    """Resolve every reference in ``text`` (bans not included).
+
+    Returns (problems, resolved): ``resolved`` counts, by floor category, only
+    the references that resolved, so the floors measure resolutions rather than
+    extractions (WR-01).
+    """
     refs = extract(text)
     problems: list[str] = []
+    resolved: Counter = Counter()
     named_paths: set[tuple[str, ...]] = {()}
     for words, strict in refs["commands"]:
-        path, _flags, probs = resolve_command(words, strict)
+        path, flags, probs = resolve_command(words, strict)
         problems.extend(probs)
         named_paths.add(path)
+        if not probs:
+            resolved["commands"] += 1
+            resolved["subcommand_flags"] += len(flags)
     for flag in refs["standalone_flags"]:
-        if not any(has_flag(p, flag) for p in named_paths):
+        if any(has_flag(p, flag) for p in named_paths):
+            resolved["standalone_flags"] += 1
+        else:
             problems.append(f"flag: {flag} is not in the help of quirk or any subcommand this hint names")
     for h in refs["headers"]:
-        if h not in middleware_headers():
+        if h in middleware_headers():
+            resolved["headers"] += 1
+        else:
             problems.append(f"header: {h} is not read or emitted by the dashboard middleware")
     routes = api_routes()
     paths = {p for _, p in routes}
@@ -480,25 +561,42 @@ def resolve_problems(text: str) -> list[str]:
             problems.append(f"route: {verb} {path} does not exist")
         elif not verb and t not in paths:
             problems.append(f"route: {path} does not exist")
-    for key in refs["config_keys_backticked"] + refs["config_keys_unbackticked"]:
-        if not config_path_ok(key):
-            problems.append(f"config: {key} is not in the AppConfig schema")
+        else:
+            resolved["routes"] += 1
+    for cat in ("config_keys_backticked", "config_keys_unbackticked"):
+        for key in refs[cat]:
+            if config_path_ok(key):
+                resolved[cat] += 1
+            else:
+                problems.append(f"config: {key} is not in the AppConfig schema")
     tops = {f.name for f in dataclasses.fields(_app_config())}
     for block in refs["config_blocks"]:
-        if block not in tops:
+        if block in tops:
+            # A backticked bare block (`jwt_scanner`) is a backticked config reference too.
+            resolved["config_keys_backticked"] += 1
+        else:
             problems.append(f"config: block {block!r} is not an AppConfig field")
     for doc, anchor in refs["doc_paths"]:
         if doc not in tracked_set():
             problems.append(f"doc: {doc} is not a tracked file")
         elif anchor and anchor[1:] not in doc_anchors(doc):
             problems.append(f"doc: {doc}{anchor} matches no heading")
+        else:
+            resolved["doc_paths"] += 1
     for p in refs["other_paths"]:
         if p not in tracked_set():
             problems.append(f"file: {p} is not a tracked file")
     for ev in refs["env_vars"]:
-        if ev not in env_vars_read():
+        if ev in env_vars_read():
+            resolved["env_vars"] += 1
+        else:
             problems.append(f"env: {ev} is never read by quirk/")
-    return problems
+    return problems, resolved
+
+
+def resolve_problems(text: str) -> list[str]:
+    """Every reference in ``text`` that does not resolve (bans not included)."""
+    return resolve(text)[0]
 
 
 def ban_problems(text: str, rules=tuple(BANS)) -> list[str]:
@@ -555,17 +653,10 @@ def test_doctor_format_error_codes_exist_in_registry():
 
 
 def _category_counts() -> Counter:
+    """Resolved references per floor category across every shipped hint."""
     counts: Counter = Counter()
     for _, text in all_hints():
-        refs = extract(text)
-        for words, _strict in refs["commands"]:
-            counts["commands"] += 1
-            counts["subcommand_flags"] += sum(1 for w in words if _clean(w).startswith("--"))
-        for cat in FLOORS:
-            if cat not in ("commands", "subcommand_flags"):
-                counts[cat] += len(refs[cat])
-        # A backticked bare block (`jwt_scanner`) is a backticked config reference too.
-        counts["config_keys_backticked"] += len(refs["config_blocks"])
+        counts.update(resolve(text)[1])
     return counts
 
 
@@ -605,6 +696,11 @@ def test_resolver_flags_known_bad_hints():
         "Run `quirk schedule frobnicate <name>`.",
         "Run `quirk serve --no-such-flag`.",
         "Set QUIRK_NO_SUCH_VARIABLE first.",
+        # 243-REVIEW WR-01 counterexamples (each returned [] before the fix):
+        "Run `quirk serve frobnicate`.",
+        "Check `jwt_scanner.enabled` in your config.yaml.",
+        "Check `scanner` block in your config.yaml.",
+        "Run quirk compliance frob now.",
     ]
     missed = [h for h in bad if not all_problems(h)]
     assert not missed, f"resolver accepted known-bad hints: {missed}"
@@ -623,9 +719,32 @@ def test_resolver_flags_known_bad_hints():
         "See docs/operators-guide.md#75-cmvp-validated-modules-cache.",
         "Verify QUIRK_DB_PATH.",
         "Run your first scan: `quirk --config config.yaml`.",
+        "Look it up with `quirk errors TLS-001`.",
     ]
     flagged = {h: all_problems(h) for h in good if all_problems(h)}
     assert not flagged, f"resolver rejected known-good hints: {flagged}"
+
+
+def test_parse_choices_fails_loudly_on_unparsable_subcommand_help():
+    """WR-01: help text with a subcommand group the regex cannot read raises,
+    instead of returning no choices (which would pass every action word)."""
+    import pytest
+
+    with pytest.raises(AssertionError):
+        parse_choices("")
+    with pytest.raises(AssertionError):
+        parse_choices("usage: quirk compliance [-h] {status,cmvp} ...\n\noptions:\n  -h\n")
+    assert parse_choices(
+        "usage: quirk compliance status [-h] [--format {text,json}]\n\noptions:\n  -h\n"
+    ) == frozenset()
+
+
+def test_help_choices_is_not_vacuous():
+    """WR-01: a help-format change (or a crashed ``--help``) must not turn every
+    action word into a silent pass. Known parents must yield their real choices."""
+    assert help_choices(("compliance",)) >= {"status", "cmvp"}, help_choices(("compliance",))
+    assert help_choices(("schedule",)) >= {"list", "remove"}, help_choices(("schedule",))
+    assert help_choices(("compliance", "cmvp")) >= {"status", "refresh"}
 
 
 def test_dashboard_001_hint_headers_authenticate(monkeypatch):
