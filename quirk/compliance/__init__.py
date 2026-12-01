@@ -136,6 +136,27 @@ TITLE_PREFIX_ALIASES: Dict[str, str] = {
     # alias cannot merge two findings on one host:port.
     "Only legacy TLS versions offered (no TLS 1.2+)":
         "Legacy TLS versions allowed (TLS 1.0/1.1)",
+    # Phase 243 GUIDE-02 (D-05a): interpolated crypto titles. Each prefix is
+    # also in _IDENTITY_BEARING_PREFIXES so ticket fingerprints keep the
+    # interpolated certificate / algorithm / key segment.
+    # findings_evaluator.py:1283
+    "Code-signing certificate expired: ":
+        "Code-signing certificate expired",
+    # findings_evaluator.py:1302
+    "Code-signing certificate expiring within 90 days: ":
+        "Code-signing certificate expiring within 90 days",
+    # findings_evaluator.py:1337
+    "Code-signing certificate uses weak algorithm: ":
+        "Code-signing certificate uses weak algorithm",
+    # findings_evaluator.py:1573
+    "OIDC RS-family algorithm: ":
+        "OIDC RS-family algorithm",
+    # findings_evaluator.py:1631
+    "Weak SAML encryption certificate: ":
+        "Weak SAML encryption certificate",
+    # findings_evaluator.py:1648
+    "Weak SAML signing certificate: ":
+        "Weak SAML signing certificate",
 }
 
 
@@ -188,9 +209,20 @@ def normalize_finding_title(
 # same two prefixes — compliance framework mapping only cares "is this
 # finding class present", not "which library" — so the two policies
 # genuinely diverge here, on purpose.
+#
+# Phase 243 GUIDE-02 (D-05a): the six crypto prefixes below follow the same
+# rule. Their interpolated segment names a distinct certificate subject,
+# algorithm or key (all six templates are PRESERVE_IDENTITY in
+# TITLE_IDENTITY_CLASS), so compliance collapses them but identity must not.
 _IDENTITY_BEARING_PREFIXES: FrozenSet[str] = frozenset({
     "Container image uses quantum-vulnerable crypto library (",
     "Container image contains crypto library (",
+    "Code-signing certificate expired: ",
+    "Code-signing certificate expiring within 90 days: ",
+    "Code-signing certificate uses weak algorithm: ",
+    "OIDC RS-family algorithm: ",
+    "Weak SAML encryption certificate: ",
+    "Weak SAML signing certificate: ",
 })
 
 
@@ -416,6 +448,49 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
     ],
     "Outdated pyOpenSSL package in container image": [_pci("6.3.3"), _soc2("CC6.7"), _iso("8.26")],
     "Outdated libgcrypt in container image": [_pci("6.3.3"), _soc2("CC6.7"), _iso("8.26")],
+    # ── Phase 243 GUIDE-02 (D-05): crypto orphans. Every entry copies builder
+    # calls verbatim from the named mirror title above; no new control text,
+    # no new verified date. Interpolated titles reach these canonical keys
+    # through TITLE_PREFIX_ALIASES.
+    # Mirror: "TLS certificate expired".
+    "Code-signing certificate expired": [
+        _pci("4.2.1.1"), _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate expiring within 30 days".
+    "Code-signing certificate expiring within 90 days": [
+        _pci("4.2.1.1"), _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: controls shared by "TLS certificate uses undersized RSA key",
+    # "TLS certificate uses undersized ECDSA key" and "TLS certificate uses a
+    # weak signature hash" (the finding covers weak-rsa-key, weak-ec-key and
+    # weak-signing-alg, so no single PCI/FIPS line holds for all three).
+    "Code-signing certificate uses weak algorithm": [
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate uses quantum-vulnerable RSA key".
+    "OIDC RS-family algorithm": [
+        _pci("6.3.3"),
+        _fips("Approved with Deprecation 2030/2035 (NIST IR 8547)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate uses a weak signature hash".
+    "SHA-1 algorithm URI detected in SAML metadata": [
+        _pci("4.2.1.1"),
+        _fips("Not-Approved (SP 800-131A R2: SHA-1 signatures)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: controls shared by "TLS certificate uses undersized RSA key" and
+    # "TLS certificate uses undersized ECDSA key" (no FIPS line: the branch
+    # fires on RSA and EC keys, and each FIPS line names one key type).
+    "Weak SAML encryption certificate": [
+        _pci("6.3.3"), _hipaa("§164.312(a)(2)(iv)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: same as "Weak SAML encryption certificate".
+    "Weak SAML signing certificate": [
+        _pci("6.3.3"), _hipaa("§164.312(a)(2)(iv)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
 }
 
 
@@ -450,6 +525,16 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "JWKS publishes secret key material",
     "JWKS key uses a symmetric (HMAC) algorithm",
     "JWKS key uses undersized RSA key",
+    # Phase 243 GUIDE-02 (D-06): coverage-gap advisory — no endpoint answered,
+    # so this is scanner state, not a control violation.
+    "Connector skipped — no target answered",
+    # Phase 243 GUIDE-02 (D-06): sibling of the optional-extra advisory; a
+    # missing external tool is scanner state, not a control violation.
+    "Scanner skipped — required tool not installed",
+    # Phase 243 GUIDE-02 (D-06): AST template form (trailing space) of
+    # f"Source scan incomplete for {host}"; incomplete coverage of one
+    # repository is scanner state, not a control violation.
+    "Source scan incomplete for ",
 })
 
 
