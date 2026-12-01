@@ -8,6 +8,27 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Fixed
+
+- Azure Key Vault scans now record one endpoint per key with its type and size. Keys are read through `get_key`,
+  disabled keys are listed with a note, and per-key and vault-wide authorization failures are recorded (CONN-01).
+- The CBOM records Azure Blob customer-managed and platform-managed keys as AES-256 and an unknown key source as
+  unknown, instead of an unencrypted endpoint (CONN-02).
+- One malformed GKE or AKS cluster entry is refused by name and the other clusters are still scanned (CONN-03).
+- MySQL scans no longer fail with the PyMySQL 1.2.1 to 1.2.3 `is_auth_switch_request` crash, and a database
+  client-library error is reported as `unexpected-response`, not unreachable (CONN-04).
+- Connector source comments and the Key Vault URL placeholder are corrected, and the New Scan Key Vault URLs field
+  moved from the Azure Blob toggle to the Azure toggle, where Key Vault scanning actually runs (CONN-06).
+
+### Added
+
+- `connectors.pg_scanner_database` (YAML and the New Scan form; default `postgres`) sets the PostgreSQL database
+  the scanner connects to (CONN-05).
+
+### Changed
+
+- The `[db]` extra requires `PyMySQL>=1.2.4`.
+
 ## [5.29.3] - 2026-11-30
 
 This release carries two hardening fixes. It changes no score. It changes only the wording of skip reasons and scan
