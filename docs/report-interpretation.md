@@ -2597,9 +2597,9 @@ The commit the running scanner was built from, resolved in this order:
 has no commit to report. The value is never substituted with the package version — doing so would
 recreate precisely the ambiguity these rows exist to remove.
 
-The `.git` lookup walks up every parent directory of the installed package. A wheel installed into
-a virtualenv that sits inside some other git checkout therefore reports that checkout's commit,
-not `unknown`.
+The `.git` lookup reads only QU.I.R.K.'s own checkout: the directory that holds the `quirk/`
+package, and only when its `pyproject.toml` names `quirk-scanner`. A wheel installed into a
+virtualenv that sits inside some other git checkout reports `unknown`, not that checkout's commit.
 
 To make a container image self-identifying, pass the SHA at build time:
 
