@@ -106,7 +106,7 @@ rules:
   - id: quirk.java.insecure-random
     languages: [java]
     severity: WARNING
-    message: java.util.Random is not a cryptographically secure generator; use SecureRandom.
+    message: non-cryptographic random generator; do not use for keys, tokens or nonces
     metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
     pattern-either:
       - pattern: new java.util.Random()

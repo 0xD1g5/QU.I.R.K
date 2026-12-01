@@ -83,7 +83,7 @@ rules:
   - id: quirk.go.insecure-random
     languages: [go]
     severity: WARNING
-    message: math/rand is not a cryptographically secure generator; use crypto/rand.
+    message: non-cryptographic random generator; do not use for keys, tokens or nonces
     metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
     pattern-either:
       - pattern: rand.Intn(...)

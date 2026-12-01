@@ -97,7 +97,7 @@ rules:
   - id: quirk.python.insecure-random
     languages: [python]
     severity: WARNING
-    message: random is not a cryptographically secure generator; use secrets or os.urandom.
+    message: non-cryptographic random generator; do not use for keys, tokens or nonces
     metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
     pattern-either:
       - pattern: random.choice(...)

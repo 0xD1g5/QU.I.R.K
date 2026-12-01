@@ -291,3 +291,14 @@ def test_lab_seed_rows_register_cbom_algorithms(tmp_path):
     for name in names:
         assert "/" not in name and "\\" not in name, name
         assert "rules.crypto" not in name, name
+
+
+def test_wr02_insecure_random_rules_are_warning_and_say_non_cryptographic():
+    """Crypto use cannot be determined syntactically: the message must not claim it."""
+    rules = [r for _, r in _load_rules() if r["id"].endswith(".insecure-random")]
+    assert {r["id"].split(".")[1] for r in rules} == set(_LANGS)
+    for rule in rules:
+        assert rule["severity"] == "WARNING", rule["id"]
+        assert rule["message"] == (
+            "non-cryptographic random generator; do not use for keys, tokens or nonces"
+        ), rule["id"]
