@@ -193,6 +193,20 @@ def test_keyvault_every_get_key_403_is_auth_failed():
     assert sink.resolved()[0].kind == "auth_failed"
 
 
+def test_keyvault_all_403_vault_adds_no_duplicate_error_row():
+    """WR-02: in-band per-key rows exist, so classification adds none for the vault."""
+    from run_scan import _classify_connector_outcomes
+
+    other = "https://other.vault.azure.net"
+    sink = TargetOutcomes([V, other])
+    rows, _ = _scan([_item("a"), _item("b")], {"a": _forbidden(), "b": _forbidden()}, sink)
+    sink.answered(other)
+    errors = []
+    out = _classify_connector_outcomes("azure", sink, rows, errors, MagicMock())
+    assert out is rows
+    assert errors == []
+
+
 def test_keyvault_rows_reach_cbom_as_algorithm_components():
     from tests.test_cbom_coverage import _algorithm_components
     from quirk.cbom.builder import build_cbom

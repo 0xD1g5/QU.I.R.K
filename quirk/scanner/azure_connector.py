@@ -54,11 +54,11 @@ _AZURE_EC_CURVE_SIZES = {
 }
 
 
-def _note_failure(outcomes, target, exc) -> None:
+def _note_failure(outcomes, target, exc, *, row_emitted: bool = False) -> None:
     """Record a swallowed Azure failure against ``target`` (no-op without a sink)."""
     if outcomes is not None:
         kind, detail = outcome_for_cloud_exception(exc)
-        outcomes.record(target, kind, detail)
+        outcomes.record(target, kind, detail, row_emitted=row_emitted)
 
 
 def _jwk_value(v) -> str:
@@ -167,7 +167,8 @@ def _scan_keyvault_keys(
                     )
                 )
         if attempted and not succeeded and all_auth and last_exc is not None:
-            _note_failure(outcomes, vault_url, last_exc)
+            # Per-key error rows already carry this failure (WR-02).
+            _note_failure(outcomes, vault_url, last_exc, row_emitted=True)
         elif outcomes is not None:
             outcomes.answered(vault_url)
     except TargetOutcomeContractError:
