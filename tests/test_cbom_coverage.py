@@ -72,7 +72,7 @@ FAMILIES = [
         id="storage-s3",
     ),
     pytest.param(
-        _make_endpoint(protocol="AZURE_BLOB", service_detail="AzureBlob/sse-cmek"),
+        _make_endpoint(protocol="AZURE_BLOB", service_detail="BLOB/cmk"),
         id="storage-azure",
     ),
     pytest.param(
@@ -145,3 +145,39 @@ def test_protocol_family_emits_algo_component(ep):
             f"Protocol family {ep.protocol!r} emitted zero algorithm components — "
             f"Pass-1 branch missing or broken. Components: {[c.name for c in bom.components]}"
         )
+
+
+# --- Phase 241 CONN-02: Azure Blob CBOM from the connector's real strings ---
+
+def _algo_names(bom):
+    return [c.name for c in _algorithm_components(bom)]
+
+
+@pytest.mark.parametrize("detail", ["BLOB/cmk", "BLOB/platform-managed"])
+def test_blob_encrypted_postures_register_aes256(detail):
+    bom = build_cbom([_make_endpoint(protocol="AZURE_BLOB", service_detail=detail)])
+    assert any("AES-256" in n for n in _algo_names(bom)), _algo_names(bom)
+
+
+def test_blob_unknown_is_unknown_never_unencrypted():
+    bom = build_cbom([_make_endpoint(protocol="AZURE_BLOB", service_detail="BLOB/unknown")])
+    assert not _algo_names(bom)
+    notes = _coverage_notes(bom)
+    assert any("encryption key source unknown" in n for n in notes), notes
+    assert not any("unencrypted" in n.lower() for n in notes), notes
+
+
+@pytest.mark.parametrize(
+    "detail", ["S3/sse-s3", "S3/sse-kms-aws", "S3/sse-kms-cmk"]
+)
+def test_s3_encrypted_postures_unchanged(detail):
+    bom = build_cbom([_make_endpoint(protocol="S3", service_detail=detail)])
+    assert any("AES-256" in n for n in _algo_names(bom))
+
+
+def test_s3_unencrypted_note_unchanged():
+    bom = build_cbom([_make_endpoint(protocol="S3", service_detail="S3/unencrypted")])
+    assert not _algo_names(bom)
+    assert any(
+        "unencrypted S3/Blob endpoint" in n for n in _coverage_notes(bom)
+    )
