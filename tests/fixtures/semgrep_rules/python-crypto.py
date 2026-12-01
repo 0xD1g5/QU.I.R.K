@@ -41,7 +41,7 @@ def ciphers(key, data):
     c5 = algorithms.ARC4(key)
     # ok: quirk.python.weak-cipher.des, quirk.python.weak-cipher.3des, quirk.python.weak-cipher.rc4
     c6 = AES.new(key, AES.MODE_GCM)
-    return c1, c2, c3, c4, c5, c6
+    return c1, c2, c3, c4, c3, c4, c5, c6
 
 
 def modes_of_operation(key):
@@ -107,8 +107,14 @@ def randomness():
 
 
 def tls_contexts():
-    # ruleid: quirk.python.legacy-tls
+    # ok: quirk.python.legacy-tls
     c1 = ssl.SSLContext(ssl.PROTOCOL_SSLv23)
+    # ruleid: quirk.python.legacy-tls
+    c3 = ssl.SSLContext(ssl.PROTOCOL_SSLv2)
+    # ruleid: quirk.python.legacy-tls
+    c4 = ssl.SSLContext(ssl.PROTOCOL_SSLv3)
+    # ruleid: quirk.python.legacy-tls
+    c4.minimum_version = ssl.TLSVersion.SSLv3
     # ruleid: quirk.python.legacy-tls
     c1.minimum_version = ssl.TLSVersion.TLSv1
     # ruleid: quirk.python.legacy-tls
@@ -117,4 +123,4 @@ def tls_contexts():
     c2 = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
     # ok: quirk.python.legacy-tls
     c1.minimum_version = ssl.TLSVersion.TLSv1_2
-    return c1, c2
+    return c1, c2, c3, c4

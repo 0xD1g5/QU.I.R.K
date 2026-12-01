@@ -119,7 +119,9 @@ rules:
     pattern-either:
       - pattern: ssl.TLSVersion.TLSv1
       - pattern: ssl.TLSVersion.TLSv1_1
-      - pattern: ssl.PROTOCOL_SSLv23
+      # ssl.PROTOCOL_SSLv23 is an alias of PROTOCOL_TLS (negotiates up to TLS 1.3): not flagged.
+      - pattern: ssl.TLSVersion.SSLv3
+      - pattern: ssl.PROTOCOL_SSLv2
       - pattern: ssl.PROTOCOL_SSLv3
       - pattern: ssl.PROTOCOL_TLSv1
       - pattern: ssl.PROTOCOL_TLSv1_1
