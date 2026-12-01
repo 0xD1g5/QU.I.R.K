@@ -73,7 +73,8 @@ rules:
       - pattern: javax.crypto.Cipher.getInstance("$T")
       - metavariable-regex:
           metavariable: $T
-          regex: (?i)^[A-Za-z0-9]+/ECB(/.*)?$
+          # WR-05: a bare block-cipher name defaults to ECB in the SunJCE provider.
+          regex: (?i)^([A-Za-z0-9]+/ECB(/.*)?|AES|DES|DESede|TripleDES|Blowfish)$
   - id: quirk.java.weak-key-size.rsa
     languages: [java]
     severity: ERROR

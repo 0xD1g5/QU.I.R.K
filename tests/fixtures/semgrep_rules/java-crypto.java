@@ -33,7 +33,7 @@ public class CryptoFixture {
     }
 
     void ciphers(byte[] key) throws Exception {
-        // ruleid: quirk.java.weak-cipher.des
+        // ruleid: quirk.java.weak-cipher.des, quirk.java.ecb-mode
         Cipher c1 = Cipher.getInstance("DES");
         // ruleid: quirk.java.weak-cipher.des, quirk.java.ecb-mode
         Cipher c2 = Cipher.getInstance("DES/ECB/PKCS5Padding");
@@ -49,6 +49,12 @@ public class CryptoFixture {
         Cipher c5 = Cipher.getInstance("ARCFOUR");
         // ruleid: quirk.java.ecb-mode
         Cipher c6 = Cipher.getInstance("AES/ECB/PKCS5Padding");
+        // ruleid: quirk.java.ecb-mode
+        Cipher c8 = Cipher.getInstance("AES");
+        // ruleid: quirk.java.ecb-mode
+        Cipher c9 = Cipher.getInstance("Blowfish");
+        // ruleid: quirk.java.weak-cipher.3des, quirk.java.ecb-mode
+        Cipher c10 = Cipher.getInstance("DESede");
         // ok: quirk.java.weak-cipher.des, quirk.java.weak-cipher.3des, quirk.java.weak-cipher.rc4, quirk.java.ecb-mode
         Cipher c7 = Cipher.getInstance("AES/GCM/NoPadding");
     }
