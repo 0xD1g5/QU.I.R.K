@@ -86,7 +86,8 @@ def test_title_identity_class_is_exhaustive_and_closed_vocabulary():
 
 
 def test_fingerprint_table_derived_size():
-    # 8 compliance entries (7 + the Phase 236 D-21 max-legacy-TLS alias)
-    # - 2 identity-bearing prefixes + 1 new cert entry = 7.
+    # 14 compliance entries (7 + the Phase 236 D-21 max-legacy-TLS alias
+    # + the 6 Phase 243 GUIDE-02 crypto prefixes) - 8 identity-bearing
+    # prefixes (2 container + the same 6 crypto) + 1 new cert entry = 7.
     assert len(FINGERPRINT_TITLE_ALIASES) == 7
-    assert len(TITLE_PREFIX_ALIASES) == 8
+    assert len(TITLE_PREFIX_ALIASES) == 14

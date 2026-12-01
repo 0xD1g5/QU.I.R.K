@@ -20,18 +20,10 @@ def test_aggregator_returns_nonempty():
     )
 
 
-@pytest.mark.xfail(
-    reason=(
-        "TRIAGE-149: 3 Phase 95 codesign finding titles ('Code-signing "
-        "certificate expired: ', 'Code-signing certificate expiring within 90 "
-        "days: ', 'Code-signing certificate uses weak algorithm: ' — "
-        "quirk/engine/findings_evaluator.py lines 1026, 1045, 1080) were never "
-        "added to COMPLIANCE_MAP or UNMAPPED_TITLES when CSIGN-01 shipped. "
-        "Genuine coverage gap, not a stale test; see docs/test-triage-149.md."
-    ),
-    strict=False,
-)
-def test_every_emitted_title_is_mapped_or_allowlisted():
+def _assert_no_orphans():
+    """GUIDE-02 / D-07: the strict title-join gate body, shared by the gate
+    and its injection proof. Reads findings_evaluator.py through
+    ``tests.fixtures.chaos_lab_findings._RISK_ENGINE`` at call time."""
     from quirk.compliance import COMPLIANCE_MAP, UNMAPPED_TITLES
 
     emitted = collect_emitted_titles()
@@ -42,6 +34,96 @@ def test_every_emitted_title_is_mapped_or_allowlisted():
         f"{orphans}. Either add a mapping or add to UNMAPPED_TITLES with an "
         f"inline comment explaining why no compliance frameworks apply."
     )
+
+
+def test_every_emitted_title_is_mapped_or_allowlisted():
+    _assert_no_orphans()
+
+
+def _copy_risk_engine(tmp_path, monkeypatch, suffix=""):
+    import tests.fixtures.chaos_lab_findings as clf
+
+    src = clf._RISK_ENGINE.read_text(encoding="utf-8")
+    copy = tmp_path / "findings_evaluator.py"
+    copy.write_text(src + suffix, encoding="utf-8")
+    # Only the source path input is swapped; the AST walker, normalizer,
+    # COMPLIANCE_MAP, UNMAPPED_TITLES and the comparison are all real.
+    monkeypatch.setattr(clf, "_RISK_ENGINE", copy)
+    return copy
+
+
+def test_unmodified_source_copy_passes_gate(tmp_path, monkeypatch):
+    """GUIDE-02 / D-07 control: the harness alone does not turn the gate red."""
+    _copy_risk_engine(tmp_path, monkeypatch)
+    assert len(collect_emitted_titles()) >= 24
+    _assert_no_orphans()
+
+
+def test_injected_unmapped_title_turns_gate_red(tmp_path, monkeypatch):
+    """GUIDE-02 / D-07: one appended unmapped _build_finding title is named
+    by the gate."""
+    injected = (
+        "\n\ndef _injected_243():\n"
+        "    _build_finding(severity=\"INFO\", host=\"h\", port=1, "
+        "title=\"Injected unmapped title 243\", description=\"d\", "
+        "recommendation=\"r\")\n"
+    )
+    _copy_risk_engine(tmp_path, monkeypatch, injected)
+    assert "Injected unmapped title 243" in collect_emitted_titles()
+    with pytest.raises(AssertionError, match="Injected unmapped title 243"):
+        _assert_no_orphans()
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Code-signing certificate expired: CN=acme",
+        "Code-signing certificate expiring within 90 days: CN=acme",
+        "Code-signing certificate uses weak algorithm: weak-rsa-key",
+        "OIDC RS-family algorithm: RS256",
+        "Weak SAML encryption certificate: RSA-1024",
+        "Weak SAML signing certificate: ECDSA-160",
+    ],
+)
+def test_interpolated_crypto_titles_attach_compliance_at_runtime(title):
+    """GUIDE-02 / D-05a: an interpolated title (not the AST template) reaches
+    its mapping through TITLE_PREFIX_ALIASES, and its fingerprint keeps the
+    interpolated identity segment."""
+    from quirk.compliance import (
+        COMPLIANCE_MAP,
+        FINGERPRINT_TITLE_ALIASES,
+        normalize_finding_title,
+    )
+
+    assert COMPLIANCE_MAP.get(normalize_finding_title(title), []), title
+    assert normalize_finding_title(title, FINGERPRINT_TITLE_ALIASES) == title
+
+
+def test_weak_saml_certificate_finding_carries_compliance():
+    """GUIDE-02 / D-05a: a real finding from the evaluator chokepoint carries
+    a non-empty compliance list."""
+    from types import SimpleNamespace
+
+    from quirk.engine.findings_evaluator import evaluate_identity_endpoints
+
+    ep = SimpleNamespace(
+        protocol="SAML", host="idp", port=443, cert_pubkey_alg="RSA",
+        cert_pubkey_size=1024, service_detail="use=signing",
+    )
+    findings = evaluate_identity_endpoints([ep])
+    assert len(findings) == 1
+    (finding,) = findings
+    assert finding["title"] == "Weak SAML signing certificate: RSA-1024"
+    assert finding["compliance"], finding
+
+
+def test_no_compliance_map_key_is_a_raw_template():
+    """GUIDE-02 / D-05a: a key ending in ': ' or '-' is an AST template form;
+    it would satisfy the gate while attaching nothing to a real finding."""
+    from quirk.compliance import COMPLIANCE_MAP
+
+    raw = sorted(k for k in COMPLIANCE_MAP if k.endswith(": ") or k.endswith("-"))
+    assert not raw, raw
 
 
 class TestFingerprintIdentityClassification:
@@ -130,9 +212,9 @@ class TestFingerprintIdentityClassification:
 
 
 def test_max_legacy_tls_title_has_compliance_controls():
-    """Phase 236 T-236-08: non-xfail guard that the HIGH max-legacy-TLS title
-    resolves to a non-empty COMPLIANCE_MAP control list (the broad join test
-    above is xfail(strict=False) and would not catch a gap)."""
+    """Phase 236 T-236-08: guard that the HIGH max-legacy-TLS title resolves
+    to a non-empty COMPLIANCE_MAP control list (the broad join test above only
+    checks membership, not that the key carries controls)."""
     from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
 
     key = normalize_finding_title("Only legacy TLS versions offered (no TLS 1.2+)")
@@ -140,7 +222,7 @@ def test_max_legacy_tls_title_has_compliance_controls():
 
 
 def test_weak_signature_hash_title_has_compliance_controls():
-    """Phase 238 D-34: non-xfail guard that the DETECT-07 weak-signature-hash
+    """Phase 238 D-34: guard that the DETECT-07 weak-signature-hash
     title resolves to exactly its four COMPLIANCE_MAP controls."""
     from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
 
