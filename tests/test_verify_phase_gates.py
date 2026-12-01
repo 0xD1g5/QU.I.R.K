@@ -14,6 +14,7 @@ git repo end-to-end through the installed `.githooks/pre-commit` hook.
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
@@ -826,15 +827,59 @@ def test_main_returns_1_when_no_trigger_but_destructive_archive_incident(vpg, tm
     # historical_phase_144 for that dedicated case.
     planning = tmp_path / ".planning"
     planning.mkdir()
-    (planning / "STATE.md").write_text(
-        "## v5.11 Phase Map\n\n"
-        "| Phase | Name | Requirements | Gate | Status |\n"
-        "|-------|------|--------------|------|--------|\n"
-        "| 999 | Chunked Discovery Core | DISC-01 | None | Complete (2026-08-10) |\n",
-        encoding="utf-8",
-    )
+    (planning / "STATE.md").write_text(_STATE_WITH_COMPLETE_999, encoding="utf-8")
+    # 244-02 (D-05): an EMPTY .planning/phases/ dir -- the ARCHIVE-MANIFEST.md
+    # incident left the directory behind with its phase dirs gone. An ABSENT
+    # phases/ dir is a public clone, which the check now skips (see
+    # test_main_skips_archive_check_when_phases_dir_absent).
+    (planning / "phases").mkdir()
     # No .planning/phases/999-*/ dir and no .planning/milestones/v5.11-phases/999-*/
     # archive -- reproduces the ARCHIVE-MANIFEST.md incident shape.
+    exit_code = vpg.main(
+        repo_root=tmp_path,
+        git_runner=lambda: _fake_git_result(0, stdout="no trigger in this diff\n"),
+    )
+    assert exit_code == 1
+
+
+_STATE_WITH_COMPLETE_999 = (
+    "## v5.11 Phase Map\n\n"
+    "| Phase | Name | Requirements | Gate | Status |\n"
+    "|-------|------|--------------|------|--------|\n"
+    "| 999 | Chunked Discovery Core | DISC-01 | None | Complete (2026-08-10) |\n"
+)
+
+
+def test_main_skips_archive_check_when_phases_dir_absent(vpg, tmp_path, capsys):
+    """244-02 PKG-03 (D-05): a public clone has no .planning/phases/ (it is
+    gitignored) but does have the tracked STATE.md with real Complete rows.
+    ARTIFACT-04 must be a no-op there, with one stderr line saying so."""
+    planning = tmp_path / ".planning"
+    planning.mkdir()
+    (planning / "STATE.md").write_text(_STATE_WITH_COMPLETE_999, encoding="utf-8")
+    assert not (planning / "phases").exists()
+
+    exit_code = vpg.main(
+        repo_root=tmp_path,
+        git_runner=lambda: _fake_git_result(0, stdout="no trigger in this diff\n"),
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+    skipped = [
+        line for line in captured.err.splitlines() if "ARTIFACT-04 skipped" in line
+    ]
+    assert len(skipped) == 1, captured.err
+
+
+def test_main_archive_check_strict_when_phases_dir_empty(vpg, tmp_path):
+    """244-02 (T-244-05): only an ABSENT phases/ dir skips. An empty one is
+    the incident shape and must still block."""
+    planning = tmp_path / ".planning"
+    planning.mkdir()
+    (planning / "STATE.md").write_text(_STATE_WITH_COMPLETE_999, encoding="utf-8")
+    (planning / "phases").mkdir()
+
     exit_code = vpg.main(
         repo_root=tmp_path,
         git_runner=lambda: _fake_git_result(0, stdout="no trigger in this diff\n"),
@@ -973,6 +1018,143 @@ def test_hook_integration_red_path_commit_rejected_on_missing_verification(tmp_p
         "expected the commit to be rejected when VERIFICATION.md is missing"
     )
     assert "VERIFICATION.md" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# 244-02: PKG-03 -- a commit succeeds in a fresh public clone
+# ---------------------------------------------------------------------------
+
+
+def _pyyaml_shim_env(tmp_path: pathlib.Path) -> dict[str, str]:
+    """An env whose PYTHONPATH starts with a shadow dir holding a `yaml.py`
+    that raises, so PyYAML is unimportable for the hook's python."""
+    shadow = tmp_path / "no-pyyaml"
+    shadow.mkdir(exist_ok=True)
+    (shadow / "yaml.py").write_text(
+        'raise ModuleNotFoundError("No module named \'yaml\'")\n',
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(shadow), env.get("PYTHONPATH", "")) if part
+    )
+    return env
+
+
+def _fresh_public_clone(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A real `git clone` of this repository, with the working-tree hook
+    files copied over it (a clone holds committed HEAD only, D-05a)."""
+    clone = tmp_path / "public-clone"
+    run_fork_safe(
+        [_GIT, "clone", "-q", str(REPO_ROOT), str(clone)], check=True, timeout=120
+    )
+    for rel in (
+        ("scripts", "verify_phase_gates.py"),
+        ("scripts", "branch_ci_state.py"),
+        (".githooks", "pre-commit"),
+    ):
+        shutil.copy(REPO_ROOT.joinpath(*rel), clone.joinpath(*rel))
+    (clone / ".githooks" / "pre-commit").chmod(0o755)
+
+    # What a public clone lacks, and what it still has.
+    assert not (clone / ".planning" / "phases").exists()
+    assert not (clone / "CLAUDE.md").exists()
+    assert (clone / ".planning" / "STATE.md").exists()
+
+    for key, value in (
+        ("user.email", "fresh-clone-test@example.invalid"),
+        ("user.name", "fresh-clone-test"),
+        ("core.hooksPath", ".githooks"),
+    ):
+        run_fork_safe([_GIT, "-C", str(clone), "config", key, value], check=True)
+    return clone
+
+
+def _head(repo_dir: pathlib.Path) -> str:
+    return run_fork_safe(
+        [_GIT, "-C", str(repo_dir), "rev-parse", "HEAD"], check=True
+    ).stdout.strip()
+
+
+def _commit_readme_edit(
+    clone: pathlib.Path, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    readme = clone / "README.md"
+    with readme.open("a", encoding="utf-8") as handle:
+        handle.write("\n")
+    run_fork_safe([_GIT, "-C", str(clone), "add", "README.md"], check=True)
+    return run_fork_safe(
+        [_GIT, "-C", str(clone), "commit", "-q", "-m", "unrelated"],
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+
+def test_commit_succeeds_in_fresh_public_clone(tmp_path):
+    clone = _fresh_public_clone(tmp_path)
+    before = _head(clone)
+
+    result = _commit_readme_edit(clone)
+
+    assert result.returncode == 0, (
+        f"a fresh public clone could not commit; stderr:\n{result.stderr}"
+    )
+    assert _head(clone) != before
+
+
+def test_commit_succeeds_in_fresh_clone_without_pyyaml(tmp_path):
+    clone = _fresh_public_clone(tmp_path)
+    before = _head(clone)
+
+    result = _commit_readme_edit(clone, env=_pyyaml_shim_env(tmp_path))
+
+    assert result.returncode == 0, (
+        f"a fresh clone without PyYAML could not commit; stderr:\n{result.stderr}"
+    )
+    assert "Traceback" not in result.stderr
+    assert _head(clone) != before
+
+
+def test_phase_close_without_pyyaml_is_blocked_with_one_line(tmp_path):
+    repo_dir = tmp_path / "hook-no-pyyaml-repo"
+    repo_dir.mkdir()
+    _init_fixture_repo(repo_dir)
+    baseline = _commit(repo_dir, "chore: initial fixture commit")
+    assert baseline.returncode == 0, baseline.stderr
+
+    phase_dir = repo_dir / ".planning" / "phases" / "999-fixture-phase"
+    phase_dir.mkdir(parents=True)
+    (phase_dir / "999-01-PLAN.md").write_text(
+        "---\nphase: 999\nplan: 01\nfiles_modified:\n  - tests/test_fixture.py\n---\n\n# Plan\n",
+        encoding="utf-8",
+    )
+    (repo_dir / ".planning" / "ROADMAP.md").write_text(
+        "# Roadmap\n\n- [x] **Phase 999: Fixture Phase** — placeholder\n",
+        encoding="utf-8",
+    )
+    run_fork_safe([_GIT, "-C", str(repo_dir), "add", "-A"], check=True)
+    result = run_fork_safe(
+        [_GIT, "-C", str(repo_dir), "commit", "-m", "docs: mark Phase 999 complete"],
+        env=_pyyaml_shim_env(tmp_path),
+        check=False,
+    )
+
+    assert result.returncode != 0, "a phase close without PyYAML must be blocked"
+    assert "Traceback" not in result.stderr, result.stderr
+    pyyaml_lines = [
+        line
+        for line in result.stderr.splitlines()
+        if line.startswith("verify_phase_gates:") and "PyYAML" in line
+    ]
+    assert len(pyyaml_lines) == 1, result.stderr
+
+
+def test_pre_commit_hook_prefers_repo_venv_python():
+    content = HOOK_PATH.read_text(encoding="utf-8")
+    assert ".venv/bin/python" in content
+    assert "python3" in content
+    assert "verify_phase_gates.py" in content
 
 
 # ---------------------------------------------------------------------------
