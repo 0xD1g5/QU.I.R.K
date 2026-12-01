@@ -72,6 +72,23 @@ def test_install_ps1_declares_sensor_id_with_uuid_validation():
     assert re.fullmatch(pattern, "4591c0de-1234-4abc-8def-0123456789ab")
     assert not re.fullmatch(pattern, "../etc/evil")
     assert not re.fullmatch(pattern, "4591c0de")
+    # 244-REVIEW WR-03: 36 chars of hex-and-dash is not a UUID.
+    assert not re.fullmatch(pattern, "-" * 36)
+    assert not re.fullmatch(pattern, "4591c0de12344abc8def0123456789ab----")
+    assert not re.fullmatch(pattern, "4591c0de12344abc8def0123456789ab")
+    assert not re.fullmatch(pattern, "-591c0de-1234-4abc-8def-0123456789ab")
+
+
+def test_install_ps1_kept_sensor_id_regex_is_uuid_shaped():
+    """244-REVIEW WR-03: the kept-id Select-String uses the same UUID shape, so a
+    kept sensor.yaml with a hex-and-dash id that is not a UUID is not reused."""
+    src = _install_src()
+    m = re.search(r"Select-String -Path \$ConfigPath -Pattern '\^sensor_id:\\s\*\[''\"\]\?\(([^)]+)\)", src)
+    assert m, "install.ps1 has no kept sensor_id Select-String"
+    inner = m.group(1)
+    assert re.fullmatch(inner, "4591c0de-1234-4abc-8def-0123456789ab")
+    assert not re.fullmatch(inner, "-" * 36)
+    assert not re.fullmatch(inner, "4591c0de12344abc8def0123456789ab----")
 
 
 def test_install_ps1_declares_scan_config():

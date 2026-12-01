@@ -102,7 +102,7 @@ def test_enroll_binds_provided_sensor_id(tmp_path, monkeypatch):
     class Args:
         console_url = "https://console.example"
         segment = "segment-a"
-        sensor_id = "sensor-a"
+        sensor_id = "4591c0de-1234-4abc-8def-0123456789ab"
         engagement = None
         config = str(sensor_yaml)
         api_token = "token"
@@ -111,7 +111,7 @@ def test_enroll_binds_provided_sensor_id(tmp_path, monkeypatch):
         _cmd_enroll(Args())
 
     data = yaml.safe_load(sensor_yaml.read_text())
-    assert data["sensor_id"] == "sensor-a"
+    assert data["sensor_id"] == "4591c0de-1234-4abc-8def-0123456789ab"
 
 
 def test_enroll_hmac_key_is_64_hex_chars(tmp_path, monkeypatch):
@@ -256,6 +256,37 @@ def test_enroll_idempotent_sensor_yaml(tmp_path, monkeypatch, capsys):
     # hmac_key must be unchanged (Pitfall 6)
     second_cfg = yaml.safe_load(sensor_yaml.read_text())
     assert second_cfg["hmac_key"] == first_hmac
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["-" * 36, "4591c0de12344abc8def0123456789ab----", "4591c0de12344abc8def0123456789ab", "evil/path"],
+)
+def test_enroll_rejects_a_sensor_id_that_is_not_a_uuid(tmp_path, monkeypatch, capsys, bad_id):
+    """244-REVIEW WR-03: enroll used to accept any --sensor-id and write it, so
+    the install succeeded and every push then exited 1 with 'invalid sensor_id
+    (must be UUID)'. Enroll must refuse with exit 1 and write nothing."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    class Args:
+        console_url = "https://console.example"
+        segment = "dmz"
+        engagement = None
+        config = str(sensor_yaml)
+        api_token = "tok"
+        sensor_id = bad_id
+        allow_internal_console = False
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(Args())
+    assert exc_info.value.code == 1
+    assert "UUID" in capsys.readouterr().err
+    assert not sensor_yaml.exists()
 
 
 def test_enroll_same_id_refuses_to_silently_drop_changed_settings(tmp_path, monkeypatch, capsys):

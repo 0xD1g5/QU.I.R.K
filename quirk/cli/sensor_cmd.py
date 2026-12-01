@@ -317,6 +317,11 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
     # so the console recognizes pushes from this sensor. If omitted, generate a
     # random UUID (operator must then enroll that UUID console-side).
     sensor_id = getattr(args, "sensor_id", None) or str(uuid.uuid4())
+    # 244-REVIEW WR-03: push refuses a non-UUID sensor_id (_UUID_RE), so an
+    # enroll that wrote one would "succeed" and then fail every push.
+    if not _UUID_RE.match(sensor_id):
+        print("ERROR: --sensor-id must be a UUID (8-4-4-4-12 hex digits)", file=sys.stderr)
+        sys.exit(1)
     if not getattr(args, "sensor_id", None):
         print(f"Generated sensor_id: {sensor_id}", file=sys.stderr)
 

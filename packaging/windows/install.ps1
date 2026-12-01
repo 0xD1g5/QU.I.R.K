@@ -76,7 +76,7 @@ param(
 
     [string]$Time = "03:00",
 
-    [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$SensorId,
+    [ValidatePattern('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')][string]$SensorId,
 
     [string]$ScanConfig,
 
@@ -137,7 +137,7 @@ $ResolvedSensorId = $null
 if ($SensorId) {
     $ResolvedSensorId = $SensorId
 } elseif (Test-Path $ConfigPath -PathType Leaf) {
-    $kept = Select-String -Path $ConfigPath -Pattern '^sensor_id:\s*[''"]?([0-9a-fA-F-]{36})' |
+    $kept = Select-String -Path $ConfigPath -Pattern '^sensor_id:\s*[''"]?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[''"]?\s*$' |
         Select-Object -First 1
     if ($kept) { $ResolvedSensorId = $kept.Matches[0].Groups[1].Value }
 }
