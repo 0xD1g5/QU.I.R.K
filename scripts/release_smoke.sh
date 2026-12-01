@@ -20,6 +20,9 @@
 #   --allow-out-anywhere   waive the /Volumes/Digs-1TB requirement for --out
 #   --self-check    run the helper self-tests; no docker, no network; exit 0
 #
+# Environment: Q_CMD_TIMEOUT (seconds, default 900) bounds every command the
+# leg runs; it is passed into the container and into the `env -i` host leg.
+#
 # Linux legs run in a throwaway python:3.X-slim container with no repo mount.
 # The macOS and contributor legs run under `env -i` with a private HOME and a
 # PATH of /usr/bin:/bin:/usr/sbin:/sbin plus one symlinked interpreter, so
@@ -266,6 +269,7 @@ run_linux() {
     -e Q_EXPECTED_VERSION="${EXPECTED}" -e Q_TARGETS="${TARGETS}" \
     -e Q_COMMANDS_JSON=/smoke/readme-commands.json -e Q_OUT=/smoke/out \
     -e Q_SCORE_ATTR=/smoke/score_attribution.py -e Q_PIP_VERDICT=/smoke/pip_unpinned_verdict.py -e Q_DIVERGENCE_SET="${divarg}" \
+    -e Q_CMD_TIMEOUT="${Q_CMD_TIMEOUT:-900}" \
     "${cn}" bash /smoke/release_smoke_inner.sh >"${OUT}/inner-stdout.txt" 2>&1
   local rc=$?
   dcp "${cn}:/smoke/out/." "${OUT}/inner/"
@@ -303,10 +307,12 @@ run_host() {
   echo "dashboard port (driver-chosen, free at launch): ${qport}" >>"${HEADER}"
   local srcval="${SRC_VALUE}" divarg="" startdir=""
   if [ "${SRC_KIND}" = "wheel" ]; then
-    cp "${SRC_VALUE}" "${smoke}/in/"; srcval="${smoke}/in/$(basename "${SRC_VALUE}")"
+    cp "${SRC_VALUE}" "${smoke}/in/" || COPY_FAILED="${COPY_FAILED:+${COPY_FAILED}; }cp of the wheel into the leg failed"
+    srcval="${smoke}/in/$(basename "${SRC_VALUE}")"
   fi
   if [ -n "${DIVERGENCE_SET}" ]; then
-    cp "${DIVERGENCE_SET}" "${smoke}/in/divergence.json"; divarg="${smoke}/in/divergence.json"
+    cp "${DIVERGENCE_SET}" "${smoke}/in/divergence.json" || COPY_FAILED="${COPY_FAILED:+${COPY_FAILED}; }cp of the divergence set into the leg failed"
+    divarg="${smoke}/in/divergence.json"
   fi
   local expected="${EXPECTED}"
   if [ "${LEG}" = "contributor" ]; then
@@ -326,7 +332,7 @@ run_host() {
       Q_EXPECTED_VERSION="${expected}" Q_TARGETS="${TARGETS}" \
       Q_COMMANDS_JSON="${smoke}/in/readme-commands.json" Q_OUT="${smoke}/out" \
       Q_SCORE_ATTR="${smoke}/in/score_attribution.py" Q_PIP_VERDICT="${smoke}/in/pip_unpinned_verdict.py" Q_DIVERGENCE_SET="${divarg}" \
-      Q_START_DIR="${startdir}" \
+      Q_START_DIR="${startdir}" Q_CMD_TIMEOUT="${Q_CMD_TIMEOUT:-900}" \
       /bin/bash "${smoke}/in/release_smoke_inner.sh" ) >"${OUT}/inner-stdout.txt" 2>&1
   local rc=$?
   cp -R "${smoke}/out/." "${OUT}/inner/" || COPY_FAILED="${COPY_FAILED:+${COPY_FAILED}; }cp -R of the leg output failed"

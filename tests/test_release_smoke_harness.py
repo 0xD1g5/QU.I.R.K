@@ -139,8 +139,7 @@ MUTATIONS = {
                          "sys.exit(1)"),
     "timeout_rc_ignored": ('timed_out() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }',
                            'timed_out() { false; }'),
-    "everything_runs_bounded": ('*"cd "*|*"source "*|". "*|*"&& . "*|*"; . "*|*"export "*) return 0 ;;',
-                                '*"zzzz"*) return 0 ;;'),
+    "everything_runs_bounded": (INSHELL_CASE_ANCHORED, '*"zzzz"*) return 0 ;;'),
     # 244-07 (PKG-06, D-09): one entry per new self-check line.
     "inshell_unanchored": (INSHELL_CASE_ANCHORED,
                            '*"cd "*|*"source "*|". "*|*"&& . "*|*"; . "*|*"export "*) return 0 ;;'),
