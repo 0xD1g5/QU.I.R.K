@@ -2409,7 +2409,7 @@ All of these services show status `Up` or `running`:
 
 **Pass Criteria:**
 - `python -m pytest tests/test_db_connector.py` → 14 passed, 0 skipped, 0 failed
-- `pip install quirk[db]` resolves `psycopg2-binary>=2.9.0` and `PyMySQL>=1.1.0`
+- `pip install quirk[db]` resolves `psycopg2-binary>=2.9.0` and `PyMySQL>=1.2.4` (floor raised from 1.1.0 in Phase 241, CONN-04)
 - `quirk/scanner/db_connector.py` exists with `PSYCOPG2_AVAILABLE` and `PYMYSQL_AVAILABLE` module-level flags
 - `compute_readiness_score({})` returns `subscores` dict containing `"data_at_rest"` key
 - Live path: HIGH `PostgreSQL/ssl-off` and `MySQL/ssl-off` findings visible in scan output; `data_at_rest` subscore reflects penalisation; CBOM output contains no POSTGRESQL/MYSQL entries in algorithm catalog
