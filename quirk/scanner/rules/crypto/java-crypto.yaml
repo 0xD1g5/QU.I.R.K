@@ -1,0 +1,123 @@
+# QUIRK-authored crypto rules for Java (Phase 242, SRCSCAN-04).
+# Authored from scratch; not derived from any registry ruleset.
+# Rule ids: quirk.<lang>.<family>[.<algo>]. Tests: tests/fixtures/semgrep_rules/java-crypto.java
+rules:
+  - id: quirk.java.weak-hash.md5
+    languages: [java]
+    severity: ERROR
+    message: MD5 is a broken hash; do not use it for integrity or authentication.
+    metadata: {quirk_category: weak_hash, algorithm: MD5, cwe: "CWE-328"}
+    patterns:
+      - pattern: java.security.MessageDigest.getInstance("$T")
+      - metavariable-regex:
+          metavariable: $T
+          regex: (?i)^MD5$
+  - id: quirk.java.weak-hash.sha1
+    languages: [java]
+    severity: ERROR
+    message: SHA-1 is collision-prone; use SHA-256 or stronger.
+    metadata: {quirk_category: weak_hash, algorithm: SHA-1, cwe: "CWE-328"}
+    patterns:
+      - pattern: java.security.MessageDigest.getInstance("$T")
+      - metavariable-regex:
+          metavariable: $T
+          regex: (?i)^SHA-?1$
+  - id: quirk.java.weak-cipher.des
+    languages: [java]
+    severity: ERROR
+    message: Single DES has a 56-bit key and is broken.
+    metadata: {quirk_category: weak_cipher, algorithm: DES, cwe: "CWE-327"}
+    pattern-either:
+      - patterns:
+          - pattern: javax.crypto.Cipher.getInstance("$T")
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?i)^DES(/.*)?$
+      - patterns:
+          - pattern: new javax.crypto.spec.SecretKeySpec($K, "$A")
+          - metavariable-regex:
+              metavariable: $A
+              regex: (?i)^DES$
+  - id: quirk.java.weak-cipher.3des
+    languages: [java]
+    severity: ERROR
+    message: Triple DES is deprecated (64-bit block, Sweet32).
+    metadata: {quirk_category: weak_cipher, algorithm: 3DES, cwe: "CWE-327"}
+    pattern-either:
+      - patterns:
+          - pattern: javax.crypto.Cipher.getInstance("$T")
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?i)^(DESede|TripleDES)(/.*)?$
+      - patterns:
+          - pattern: new javax.crypto.spec.SecretKeySpec($K, "$A")
+          - metavariable-regex:
+              metavariable: $A
+              regex: (?i)^(DESede|TripleDES)$
+  - id: quirk.java.weak-cipher.rc4
+    languages: [java]
+    severity: ERROR
+    message: RC4 is a broken stream cipher.
+    metadata: {quirk_category: weak_cipher, algorithm: RC4, cwe: "CWE-327"}
+    patterns:
+      - pattern: javax.crypto.Cipher.getInstance("$T")
+      - metavariable-regex:
+          metavariable: $T
+          regex: (?i)^(RC4|ARCFOUR)(/.*)?$
+  - id: quirk.java.ecb-mode
+    languages: [java]
+    severity: WARNING
+    message: ECB mode leaks plaintext structure.
+    metadata: {quirk_category: weak_mode, algorithm: "", cwe: "CWE-327"}
+    patterns:
+      - pattern: javax.crypto.Cipher.getInstance("$T")
+      - metavariable-regex:
+          metavariable: $T
+          regex: (?i)^[A-Za-z0-9]+/ECB(/.*)?$
+  - id: quirk.java.weak-key-size.rsa
+    languages: [java]
+    severity: ERROR
+    message: RSA key smaller than 2048 bits.
+    metadata: {quirk_category: weak_key_size, algorithm: RSA, cwe: "CWE-326"}
+    patterns:
+      - pattern-inside: |
+          $G = java.security.KeyPairGenerator.getInstance("RSA");
+          ...
+      - pattern: $G.initialize($N)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 2048
+  - id: quirk.java.hardcoded-key
+    languages: [java]
+    severity: WARNING
+    message: Key, secret or token material is hard-coded in source.
+    metadata: {quirk_category: hardcoded_key, algorithm: "", cwe: "CWE-798"}
+    patterns:
+      - pattern-either:
+          - pattern: static final String $NAME = "$VAL";
+          - pattern: final String $NAME = "$VAL";
+          - pattern: String $NAME = "$VAL";
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i)^.*(KEY|SECRET|TOKEN|PASSWORD).*$
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^.{8,}$
+  - id: quirk.java.insecure-random
+    languages: [java]
+    severity: WARNING
+    message: java.util.Random is not a cryptographically secure generator; use SecureRandom.
+    metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
+    pattern-either:
+      - pattern: new java.util.Random()
+      - pattern: new java.util.Random($S)
+  - id: quirk.java.legacy-tls
+    languages: [java]
+    severity: ERROR
+    message: Legacy SSL/TLS protocol version selected.
+    metadata: {quirk_category: legacy_tls, algorithm: "", cwe: "CWE-327"}
+    patterns:
+      - pattern: javax.net.ssl.SSLContext.getInstance("$T")
+      - metavariable-regex:
+          metavariable: $T
+          regex: ^(SSL|SSLv2|SSLv3|TLSv1|TLSv1\.1)$

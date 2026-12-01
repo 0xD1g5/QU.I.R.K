@@ -1,0 +1,120 @@
+# QUIRK-authored crypto rules for Python (Phase 242, SRCSCAN-04).
+# Authored from scratch; not derived from any registry ruleset.
+# Rule ids: quirk.<lang>.<family>[.<algo>]. Tests: tests/fixtures/semgrep_rules/python-crypto.py
+rules:
+  - id: quirk.python.weak-hash.md5
+    languages: [python]
+    severity: ERROR
+    message: MD5 is a broken hash; do not use it for integrity or authentication.
+    metadata: {quirk_category: weak_hash, algorithm: MD5, cwe: "CWE-328"}
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.new("md5", ...)
+      - pattern: hmac.new(..., hashlib.md5)
+      - pattern: hmac.new(..., digestmod=hashlib.md5)
+  - id: quirk.python.weak-hash.sha1
+    languages: [python]
+    severity: ERROR
+    message: SHA-1 is collision-prone; use SHA-256 or stronger.
+    metadata: {quirk_category: weak_hash, algorithm: SHA-1, cwe: "CWE-328"}
+    pattern-either:
+      - pattern: hashlib.sha1(...)
+      - pattern: hashlib.new("sha1", ...)
+      - pattern: hmac.new(..., hashlib.sha1)
+      - pattern: hmac.new(..., digestmod=hashlib.sha1)
+  - id: quirk.python.weak-cipher.des
+    languages: [python]
+    severity: ERROR
+    message: Single DES has a 56-bit key and is broken.
+    metadata: {quirk_category: weak_cipher, algorithm: DES, cwe: "CWE-327"}
+    pattern-either:
+      - pattern: DES.new(...)
+      - pattern: Crypto.Cipher.DES.new(...)
+  - id: quirk.python.weak-cipher.3des
+    languages: [python]
+    severity: ERROR
+    message: Triple DES is deprecated (64-bit block, Sweet32).
+    metadata: {quirk_category: weak_cipher, algorithm: 3DES, cwe: "CWE-327"}
+    pattern-either:
+      - pattern: DES3.new(...)
+      - pattern: Crypto.Cipher.DES3.new(...)
+      - pattern: algorithms.TripleDES(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.TripleDES(...)
+  - id: quirk.python.weak-cipher.rc4
+    languages: [python]
+    severity: ERROR
+    message: RC4 is a broken stream cipher.
+    metadata: {quirk_category: weak_cipher, algorithm: RC4, cwe: "CWE-327"}
+    pattern-either:
+      - pattern: ARC4.new(...)
+      - pattern: Crypto.Cipher.ARC4.new(...)
+      - pattern: algorithms.ARC4(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.ARC4(...)
+  - id: quirk.python.ecb-mode
+    languages: [python]
+    severity: WARNING
+    message: ECB mode leaks plaintext structure.
+    metadata: {quirk_category: weak_mode, algorithm: "", cwe: "CWE-327"}
+    pattern-either:
+      - pattern: $C.new($K, $C.MODE_ECB, ...)
+      - pattern: $C.new($K, mode=$C.MODE_ECB, ...)
+      - pattern: modes.ECB(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.modes.ECB(...)
+  - id: quirk.python.weak-key-size.rsa
+    languages: [python]
+    severity: ERROR
+    message: RSA key smaller than 2048 bits.
+    metadata: {quirk_category: weak_key_size, algorithm: RSA, cwe: "CWE-326"}
+    patterns:
+      - pattern-either:
+          - pattern: rsa.generate_private_key(..., key_size=$N, ...)
+          - pattern: RSA.generate($N, ...)
+          - pattern: RSA.generate(bits=$N, ...)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 2048
+  - id: quirk.python.hardcoded-key
+    languages: [python]
+    severity: WARNING
+    message: Key, secret or token material is hard-coded in source.
+    metadata: {quirk_category: hardcoded_key, algorithm: "", cwe: "CWE-798"}
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = "$VAL"
+          - pattern: $NAME = b"$VAL"
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i)^.*(KEY|SECRET|TOKEN|PASSWORD).*$
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^.{8,}$
+  - id: quirk.python.hardcoded-key.pem
+    languages: [python]
+    severity: ERROR
+    message: A PEM private key is embedded in source.
+    metadata: {quirk_category: hardcoded_key, algorithm: "", cwe: "CWE-321"}
+    pattern-regex: "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+  - id: quirk.python.insecure-random
+    languages: [python]
+    severity: WARNING
+    message: random is not a cryptographically secure generator; use secrets or os.urandom.
+    metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
+    pattern-either:
+      - pattern: random.choice(...)
+      - pattern: random.randint(...)
+      - pattern: random.random()
+      - pattern: random.getrandbits(...)
+      - pattern: random.randrange(...)
+      - pattern: random.seed(...)
+  - id: quirk.python.legacy-tls
+    languages: [python]
+    severity: ERROR
+    message: Legacy SSL/TLS protocol version selected.
+    metadata: {quirk_category: legacy_tls, algorithm: "", cwe: "CWE-327"}
+    pattern-either:
+      - pattern: ssl.TLSVersion.TLSv1
+      - pattern: ssl.TLSVersion.TLSv1_1
+      - pattern: ssl.PROTOCOL_SSLv23
+      - pattern: ssl.PROTOCOL_SSLv3
+      - pattern: ssl.PROTOCOL_TLSv1
+      - pattern: ssl.PROTOCOL_TLSv1_1
