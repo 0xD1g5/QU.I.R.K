@@ -69,20 +69,20 @@ copied into a tracked file.
 
 ### Source and container scanning (SRCSCAN, INSTALL)
 
-- [ ] **SRCSCAN-04**: Source scanning runs a crypto ruleset bundled with the package, with `semgrep
+- [x] **SRCSCAN-04**: Source scanning runs a crypto ruleset bundled with the package, with `semgrep
   --test` fixtures, so it no longer depends on a registry ruleset that can disappear. Source:
   `261012-doc224-source-scanner-p-cryptography-ruleset-404` (P1).
-- [ ] **SRCSCAN-05**: A source target written as a URL is refused with a named "URLs are not supported,
+- [x] **SRCSCAN-05**: A source target written as a URL is refused with a named "URLs are not supported,
   clone first" reason, the wizard no longer invites Git URLs, and source-scan rows and logs handle
   target values the same way as every other connector. Sources:
   `261013-doc224-source-scanner-rejects-repo-urls` and a private-ledger item.
-- [ ] **SRCSCAN-06**: A source target whose only output is error entries reads as failed, not ran.
+- [x] **SRCSCAN-06**: A source target whose only output is error entries reads as failed, not ran.
   Source: `261104-phase-2351-review-deferred-warnings-and-info` (WR-02 residual).
-- [ ] **INSTALL-08**: Every install hint and skip reason names a command that installs the missing tool
+- [x] **INSTALL-08**: Every install hint and skip reason names a command that installs the missing tool
   (syft, semgrep, real extras), and the `[hw]` extra has a missing-extra advisory and a dashboard install
   hint. Sources: `261012-doc224-container-source-hints-and-skip-reasons-name-nonexistent-extras`,
   `261013-doc224-hw-extra-no-missing-extra-advisory`, `261027-dashboard-hw-connectors-show-no-install-hint`.
-- [ ] **INSTALL-09**: A missing-extra advisory fires only for a scanner that did not run (per-scanner
+- [x] **INSTALL-09**: A missing-extra advisory fires only for a scanner that did not run (per-scanner
   cloud entries; database drivers with OR semantics). Source:
   `261013-doc224-missing-extra-advisory-fires-for-scanners-that-ran`.
 
@@ -184,11 +184,11 @@ copied into a tracked file.
 | CONN-04 | Phase 241 | Complete |
 | CONN-05 | Phase 241 | Complete |
 | CONN-06 | Phase 241 | Complete |
-| SRCSCAN-04 | Phase 242 | Pending |
-| SRCSCAN-05 | Phase 242 | Pending |
-| SRCSCAN-06 | Phase 242 | Pending |
-| INSTALL-08 | Phase 242 | Pending |
-| INSTALL-09 | Phase 242 | Pending |
+| SRCSCAN-04 | Phase 242 | Complete |
+| SRCSCAN-05 | Phase 242 | Complete |
+| SRCSCAN-06 | Phase 242 | Complete |
+| INSTALL-08 | Phase 242 | Complete |
+| INSTALL-09 | Phase 242 | Complete |
 | GUIDE-01 | Phase 243 | Pending |
 | GUIDE-02 | Phase 243 | Pending |
 | GUIDE-03 | Phase 243 | Pending |

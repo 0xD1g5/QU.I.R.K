@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md Connector disposition (missing extras))
 priority: low
 area: quirk/util/optional_extra.py, quirk/scanner/snmp_scanner.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 242
 owner: "999.127"
 ---
@@ -26,3 +27,7 @@ now states the difference.
 - **Unknowns:** whether an advisory should fire when SNMP was not explicitly enabled (see the
   fingerprint-snmp-probe-ignores-enable-snmp todo).
 - **Spike:** no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in 7db11414: [hw] has per-protocol registry entries (in_all=False); enable_snmp/modbus/bacnet without the module raises a missing-extra advisory. Each fix has a test that failed on the pre-fix code.

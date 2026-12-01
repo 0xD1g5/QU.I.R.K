@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONN-GIT-*
 priority: high
 area: quirk/scanner/source_scanner.py, README.md, docs/chaos-lab.md, quantum-chaos-enterprise-lab/expected_results_v3.md, quantum-chaos-enterprise-lab/expected_results_v4.md
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 242
 owner: "999.127"
 ---
@@ -70,3 +71,7 @@ v5.28.0 ships the **claim removal and an honest error**, not a ruleset: the READ
 scanning as working (`5a2a3ac2`, gated by a new test from `255fca7e`), and a source scan whose ruleset cannot be fetched now fails
 with `SourceRulesetUnavailable` instead of reporting a clean empty result (`ad4ec74e`, 235-01; D-09). Bundled rules and the
 ruleset itself stay open with owner **999.127**.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in fa204f0d, cab25ffb: source scanning runs the crypto ruleset bundled in quirk/scanner/rules/crypto/ offline; every rule has semgrep --test fixtures run in CI against pinned semgrep 1.187.0; lab-seed end-to-end test. Each fix has a test that failed on the pre-fix code.

@@ -4,7 +4,8 @@ created: 2026-10-27
 source: Phase 232 code review (WR-01)
 priority: P3
 area: quirk/dashboard/api/connector_availability.py, quirk/util/optional_extra.py
-status: pending
+status: completed
+completed: 2026-12-01
 owner: 999.127
 resolves_phase: 242
 ---
@@ -32,3 +33,7 @@ named the extra; Phase 232's review-fix commit corrected it to describe the actu
 - **Effort:** S. A dashboard check (`/settings` connector panel) needs the bundle rebuilt only if the
   frontend changes; the API change alone does not.
 - **Unknowns:** whether `hw` should become a REGISTRY entry with an `in_all=False` flag; decide at fix time.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in 7db11414: probe_connector gives the quirk-scanner[hw] install hint for SNMP, Modbus and BACnet. Each fix has a test that failed on the pre-fix code.

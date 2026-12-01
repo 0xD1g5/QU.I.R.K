@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3 (REST3) wording sweep; ledger rows DCL-CONN-GCP-0021, DCL-CONN-VAULT-0026, DCL-CONN-DB-0030 (docs/connectors/gcp.md, vault.md, db.md)
 priority: medium
 area: quirk/util/optional_extra.py (REGISTRY cloud and db entries, probe_missing_extras)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 242
 owner: "999.127"
 ---
@@ -42,3 +43,7 @@ Live probes (isolated HOME, env -i, real scan of 127.0.0.1:1, `--verbose`):
   (HVAC_AVAILABLE only), k8s has no pre-gate (`run_scan.py:3561` comment), db is OR (`run_scan.py:3400`).
 - Effort **S**: registry data change plus test updates. Unknown: whether the dashboard reads these advisory rows by
   `scanner_label` (`grep -rn cloud_connectors src/dashboard` before renaming).
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 242, merged to main via PR #103, merge 3411bf1f). Fixed in 7db11414, 4f0ef12c: registry split per scanner (gcp/k8s/vault) and per driver (PostgreSQL/MySQL); DB phase checks targets before drivers; an advisory never sits beside a phase that ran. Each fix has a test that failed on the pre-fix code.
