@@ -1849,8 +1849,9 @@ def main():
     parser.add_argument(
         "--targets-file",
         help=(
-            "Path to file of targets (one per line, '#' comments). "
-            "Replaces config targets entirely (does NOT merge). Phase 47 / D-03."
+            "Path to a file of targets (one per line, '#' comments). "
+            "Replaces targets.fqdns and targets.cidrs from the config (does not merge); "
+            "targets.include_ips, targets.exclude_ips and connector target lists are kept."
         ),
     )  # D-03
     parser.add_argument("--verbose", action="store_true", help="Verbose output during scan")
