@@ -43,10 +43,11 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (329)
+## Open (330)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261201-uat-citation-batch-near-fixed-timeout | OPEN | P2 | tests | The UAT citation gate runs every cited node in one subprocess with a fixed 180-second timeout; the batch grows with each UAT series and hit 181.9 s in CI on Phase 243 | Phase 243 CI (Linux Full Suite run 46679783059) | tests/test_uat_disposition_integrity.py timeout=180 (~:567, :709, :857); after narrowing UAT-243-07 the local batch is 78 s for 3346 nodes (CI ~1.4x slower); fix: shard the batch or scale the budget with node count, keeping a fail-closed timeout |
 | 261201-exclude-ips-ignores-cidr-entries | OPEN | P2 | scanner | targets.exclude_ips drops only exact single IP addresses; a CIDR entry there excludes nothing, silently | Phase 243 code review fix WR-03 (243-REVIEW.md) | measured while fixing WR-03: expand_targets compares each expanded address against exclude_ips as exact strings; tests pin the current behaviour and the TLS-002/SSH-002 hints now say "single IP addresses" (3986ba0e) |
 | 261201-unmapped-titles-raw-template-entry-matches-nothing | OPEN | P3 | tests | UNMAPPED_TITLES holds "Source scan incomplete for " in AST template form with no prefix alias, so the real interpolated title matches neither table; the raw-template guard checks only COMPLIANCE_MAP | Phase 243 code review IN-02 (243-REVIEW.md) | quirk/compliance/__init__.py UNMAPPED_TITLES; tests/test_compliance_title_join.py test_no_compliance_map_key_is_a_raw_template |
 | 261201-reused-compliance-mappings-carry-older-verified-date | OPEN | P3 | compliance | The Phase 243 crypto-title mappings reuse existing controls and so carry the 2026-05-05 last_verified date, which predates the mappings | Phase 243 code review IN-03 (243-REVIEW.md) | by design (243-CONTEXT D-05: no new claims, no date bump); re-verify these mappings at the next compliance catalog re-verification |
