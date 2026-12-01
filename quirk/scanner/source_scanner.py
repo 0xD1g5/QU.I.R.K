@@ -280,7 +280,7 @@ def scan_source_repo(
         raise SourceScanError("source scan failed: malformed semgrep result entry")
     if error_entries and not results:
         # SRCSCAN-06 (D-09): error-only output is a failed target, not a clean one.
-        _LOG.warning("semgrep reported only %d error entries", len(error_entries))
+        _LOG.warning("semgrep reported only error entries, count %d", len(error_entries))
         raise SourceScanError(
             f"source scan failed: semgrep reported {len(error_entries)} error(s): {first}"
         )
@@ -310,7 +310,7 @@ def scan_source_repo(
 
     if error_entries:
         # WR-01: partial results are kept; the error is one visible row.
-        _LOG.warning("semgrep reported %d error entries", len(error_entries))
+        _LOG.warning("semgrep reported error entries alongside results, count %d", len(error_entries))
         endpoints.append(_error_row(
             repo_path,
             f"source scan incomplete: semgrep reported "
