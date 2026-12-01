@@ -91,7 +91,7 @@ were removed from the environment. If `azure-identity` or the Key Vault packages
 Azure phase is skipped before the connector is called, so nothing is printed, even in verbose
 runs. The phase is recorded in the scan's phase-coverage records as skipped with reason
 `missing-extra`. (The Blob phase, when `enable_blob` is on, does log
-`azure SDK not installed — Azure Blob scanning skipped` in verbose runs.)
+`azure SDK failed to import (a core dependency; reinstall quirk-scanner) — Azure Blob scanning skipped` in verbose runs.)
 
 If only `azure-mgmt-network` is absent, the Key Vault scan still runs and App Gateway scanning
 logs (verbose runs only):

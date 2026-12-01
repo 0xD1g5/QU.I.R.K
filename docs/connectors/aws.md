@@ -143,9 +143,9 @@ boto3 is a core dependency, so this only happens if it was removed from the envi
 case the AWS phase is skipped before the connector is called, so nothing is printed, even in
 `--verbose` runs. The phase is recorded in the scan's phase-coverage records as skipped with
 reason `missing-extra`. (The S3 phase, when `enable_s3` is on, does log
-`boto3 not installed — S3 scanning skipped` in verbose runs.)
+`boto3 failed to import (a core dependency; reinstall quirk-scanner) — S3 scanning skipped` in verbose runs.)
 
-All other scanners (TLS, SSH, JWT) continue to run normally. Install boto3 and re-run to
+All other scanners (TLS, SSH, JWT) continue to run normally. Reinstall quirk-scanner and re-run to
 include AWS results.
 
 ## Troubleshooting
