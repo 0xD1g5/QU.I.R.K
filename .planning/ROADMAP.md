@@ -197,7 +197,19 @@ Plans:
   3. The Windows installer, run in CI, registers the given sensor id and scan config, and `sensor push` exits non-zero when the local scan fails.
   4. The cloud-init file installs into a virtual environment and the service starts from it; the deployment guide shows the same commands.
   5. The tag-hygiene guard flags a tag backed only by a dispatch dry run, the build stamp ignores a parent repository's `.git`, and the release-smoke harness bounds every command it runs.
-**Plans**: TBD
+**Plans**: 11 plans
+Plans:
+- [ ] 244-01-PLAN.md — db migrate: canonical default, refuse a missing path, dry-run on an older DB, loud --config failure; WR-08 split row (PKG-02)
+- [ ] 244-02-PLAN.md — a commit succeeds in a fresh public clone; hook fails open without PyYAML except on a phase close (PKG-03)
+- [ ] 244-03-PLAN.md — sensor push/export exit 5 on a failed local scan; frozen-aware scan command (PKG-04)
+- [ ] 244-04-PLAN.md — install.ps1 -SensorId/-ScanConfig; Windows Sensor E2E installs through it and proves a non-empty push (PKG-04)
+- [ ] 244-05-PLAN.md — cloud-init installs into /opt/quirk/venv; service and deployment guide match (PKG-05)
+- [ ] 244-06-PLAN.md — tag hygiene counts tag pushes only; build stamp reads only its own repo; brand guidelines cite shipped evidence (PKG-06)
+- [ ] 244-07-PLAN.md — release-smoke harness bounds every command; in-shell state survives (PKG-06)
+- [ ] 244-08-PLAN.md — remaining 261104 leftovers IN-04, IN-06, IN-08, IN-09 (PKG-06)
+- [ ] 244-09-PLAN.md — operators, deployment and contributor docs, master guide, doc-claim ledger (all five)
+- [ ] 244-10-PLAN.md — UAT Series 244, UAT-85-11 step 7, CHANGELOG draft (all five)
+- [ ] 244-11-PLAN.md — LEDGER evidence, Obsidian vault sync (all five)
 
 ### Phase 245: v5.29 Audit Carry-Forward
 **Goal**: The two partial integrations the v5.29 audit carried forward are closed, and the chaos-lab idempotency test tells an infrastructure outage from a lab regression.
