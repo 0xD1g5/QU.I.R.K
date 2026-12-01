@@ -553,14 +553,19 @@ def _run_local_scan(
     ``allow_internal`` (sourced from the sensor's persisted ``allow_internal_console``)
     forwards ``--allow-internal-targets`` so on-prem / lab sensors can scan private
     RFC1918 segment targets.  Cloud metadata IPs remain blocked by run_scan regardless.
+
+    PKG-04 (Phase 244 D-06, D-06a): ``scan_config`` is made absolute first, because
+    the scan runs with ``cwd=output_dir`` (a temp dir) and a relative path would
+    otherwise resolve against that temp dir and fail to load.  In a frozen
+    (PyInstaller) build ``sys.executable`` is ``quirk.exe``, whose entry script IS
+    run_scan, so the module form ``-m run_scan`` is rejected with exit 2; frozen,
+    the exe is invoked with the scan arguments directly.
     """
-    cmd = [
-        sys.executable,
-        "-m",
-        "run_scan",
-        "--config",
-        scan_config,
-    ]
+    scan_config = os.path.abspath(scan_config)
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--config", scan_config]
+    else:
+        cmd = [sys.executable, "-m", "run_scan", "--config", scan_config]
     if allow_internal:
         cmd.append("--allow-internal-targets")
     proc = subprocess.Popen(
@@ -812,7 +817,12 @@ def _cmd_push(args: argparse.Namespace) -> None:
         scan_config: str = args.scan_config
         rc = _run_local_scan(scan_config, output_dir, allow_internal=allow_internal)
         if rc != 0:
-            print(f"WARNING: local scan exited with code {rc}", file=sys.stderr)
+            # PKG-04 (D-06): never ship an empty envelope for a failed scan.
+            print(
+                f"ERROR: local scan exited with code {rc}; nothing was pushed",
+                file=sys.stderr,
+            )
+            sys.exit(5)
 
         # Find the scan DB file in output_dir
         db_files = list(output_dir.rglob("*.db"))
@@ -950,7 +960,12 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
             allow_internal=bool(sensor_cfg.get("allow_internal_console", False)),
         )
         if rc != 0:
-            print(f"WARNING: local scan exited with code {rc}", file=sys.stderr)
+            # PKG-04 (D-06): never export an empty envelope for a failed scan.
+            print(
+                f"ERROR: local scan exited with code {rc}; nothing was exported",
+                file=sys.stderr,
+            )
+            sys.exit(5)
 
         # Read scan endpoints from DB
         db_files = list(output_dir_path.rglob("*.db"))
