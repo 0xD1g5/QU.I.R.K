@@ -155,8 +155,10 @@ def build_scope_signature(cfg: Any, session: Any = None) -> Dict[str, Any]:
 
     profile = str(getattr(cfg.intelligence, "profile", "") or "")
 
+    # Pip-extra AND semantics keep cloud/db digests unchanged; an operator
+    # with [hw] installed gains "hw" once (D-15a).
     extras_present = sorted(
-        entry.extra for entry in REGISTRY if is_extra_available(entry.extra)
+        {entry.extra for entry in REGISTRY if is_extra_available(entry.extra)}
     )
 
     # T-179-05 (information disclosure, mitigated): credentials_present

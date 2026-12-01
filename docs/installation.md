@@ -232,7 +232,7 @@ playwright install-deps chromium   # no sudo prefix: it asks for sudo itself
 
 ```bash
 sudo apt install -y nmap     # richer host discovery (--discovery nmap)
-pip install semgrep          # source scanning: known defect since 5.28.0, ruleset unavailable (without it, a configured source scan is skipped: missing-binary)
+pip install semgrep          # source scanning, bundled offline ruleset (or `pipx install semgrep` for its own environment; without it, a configured source scan is skipped: missing-binary)
 # syft (container scanning): https://github.com/anchore/syft#installation
 ```
 
@@ -296,7 +296,7 @@ Install only what you need:
 | Web dashboard + PDF export | `pip install -e '.[dashboard]'` (used in the macOS and Linux install steps above) |
 | Kerberos scanning | `pip install -e '.[identity]'` — adds `impacket` and `ldap3`; `lxml`, `signxml` and `dnspython[dnssec]` are already core dependencies |
 | Container scanning | Install the Anchore Syft CLI and put it on your PATH: see [Syft's installation instructions](https://github.com/anchore/syft#installation) (the `syft` package on PyPI is an unrelated project) |
-| Source code scanning (known defect since 5.28.0: ruleset unavailable) | `pip install semgrep` |
+| Source code scanning (bundled offline ruleset; local directories only) | `pip install semgrep`, or `pipx install semgrep` to keep it in its own environment |
 | AWS connector | Included in base install (boto3 is a core dependency) |
 | Azure connector | Included in base install (azure-identity and azure-keyvault-* are core dependencies) |
 

@@ -92,10 +92,15 @@ def _mixed(fake):
 
 
 def _error_only(fake):
+    """One error-only target beside a good one (an error-only target alone now
+    raises, 242-03); return only the error row so callers keep their shape."""
     body = {"results": [], "errors": [
         {"code": 2, "level": "error", "type": "SemgrepError", "message": "x"}]}
-    (a,) = fake({"a": (json.dumps(body), 0)})
-    return scan_source_targets([a])
+    a, b = fake({
+        "a": (json.dumps(body), 0),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
+    return [e for e in scan_source_targets([a, b]) if e.scan_error]
 
 
 def test_mixed_two_of_three_failed(fake_semgrep_repos):

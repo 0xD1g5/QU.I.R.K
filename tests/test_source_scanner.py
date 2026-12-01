@@ -12,10 +12,12 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from quirk.scanner.target_outcome import redact_target
 from quirk.scanner.source_scanner import (
     SourceRulesetUnavailable,
     SourceScanError,
     scan_source_repo,
+    source_label,
     scan_source_targets,
 )
 
@@ -63,7 +65,7 @@ def fake_semgrep(tmp_path, monkeypatch):
 SAMPLE_SEMGREP_OUTPUT = {
     "results": [
         {
-            "check_id": "python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithms-md5",
+            "check_id": "quirk.python.weak-hash.md5",
             "path": "app/auth.py",
             "start": {"line": 42, "col": 4},
             "end": {"line": 42, "col": 30},
@@ -74,7 +76,7 @@ SAMPLE_SEMGREP_OUTPUT = {
             }
         },
         {
-            "check_id": "python.cryptography.security.insecure-cipher-algorithm.insecure-cipher-algorithm-des",
+            "check_id": "quirk.python.weak-cipher.des",
             "path": "app/encrypt.py",
             "start": {"line": 10, "col": 1},
             "end": {"line": 10, "col": 45},
@@ -111,7 +113,7 @@ def test_semgrep_findings_parsed():
         assert len(endpoints) == 2
         for ep in endpoints:
             assert ep.protocol == "SOURCE"
-            assert ep.host == "/path/to/repo"
+            assert ep.host == source_label("/path/to/repo")
             assert ep.port == 0
             assert ep.source_scan_json is not None
 
@@ -140,7 +142,7 @@ def test_semgrep_cipher_suite_is_rule_id():
          patch("subprocess.run", return_value=mock_proc), \
          patch("os.path.isdir", return_value=True):
         endpoints = scan_source_repo("/path/to/repo", timeout=120)
-        assert "insecure-hash-algorithms-md5" in endpoints[0].cipher_suite
+        assert endpoints[0].cipher_suite == "quirk.python.weak-hash.md5"
 
 
 def test_semgrep_json_parse_error(fake_semgrep):
@@ -322,26 +324,29 @@ def test_targets_all_fail_non_ruleset_raises_scan_error(fake_semgrep_repos):
 def test_scan_error_text_never_contains_repo_path(fake_semgrep_repos, tmp_path):
     import re as _re
 
-    (repo,) = fake_semgrep_repos({"a": ("x", 0)})
+    repo, good = fake_semgrep_repos({
+        "a": ("x", 0),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
     msg = f"cannot read {repo}/src/x.py and C:\\Users\\bob\\x.py and /etc/passwd"
     body = {"results": [], "errors": [_err_entry(2, msg)]}
-    (repo,) = [repo]
     # Re-install with the path-bearing message (the repo dir already exists).
     exe = tmp_path / "bin" / "semgrep"
+    table = {"a": [json.dumps(body), 0], "b": [json.dumps(SAMPLE_SEMGREP_OUTPUT), 0]}
     exe.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({json.dumps(body)!r})\nsys.exit(1)\n"
+        f"#!{sys.executable}\nimport os, sys\nTABLE = {table!r}\n"
+        "out, code = TABLE[os.path.basename(sys.argv[-1])]\n"
+        "sys.stdout.write(out)\nsys.exit(code)\n"
     )
-    eps = scan_source_targets([repo])
+    # Error-only target beside a good one: persisted as a row.
+    eps = scan_source_targets([repo, good])
     (row,) = [e for e in eps if e.scan_error]
     assert repo not in row.scan_error
     assert str(tmp_path) not in row.scan_error
     assert not _re.search(r"(^|\s)/\w", row.scan_error)
     assert not _re.search(r"[A-Za-z]:\\", row.scan_error)
-    assert str(tmp_path) not in row.host
-    # Also on the raising path.
-    exe.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({json.dumps(body)!r})\nsys.exit(2)\n"
-    )
+    assert row.host == source_label(repo)
+    # Also on the raising path (error-only now raises, any exit code).
     with pytest.raises(SourceScanError) as ei:
         scan_source_repo(repo)
     assert str(tmp_path) not in str(ei.value)
@@ -520,3 +525,234 @@ def test_wr05_benign_error_text_is_still_shown(fake_semgrep_repos):
     (repo,) = fake_semgrep_repos({"a": (json.dumps(body), 1)})
     (row,) = [e for e in scan_source_targets([repo]) if e.scan_error]
     assert "Syntax error at line 3" in row.scan_error
+
+
+class _RecLogger:
+    def __init__(self):
+        self.lines = []
+
+    def v(self, msg):
+        self.lines.append(str(msg))
+
+
+def test_source_rows_display_target_values_like_other_connectors(fake_semgrep_repos):
+    bad, good = fake_semgrep_repos({
+        "a": (json.dumps({"results": [], "errors": []}), 2),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
+    rejected = "-bad-target-value"
+    eps = scan_source_targets([rejected, bad, good])
+    by_host = {e.host for e in eps}
+    labels = {source_label(t) for t in (rejected, bad, good)}
+    assert labels <= by_host
+    # WR-07: no row carries any host other than a configured target's label.
+    assert by_host <= labels
+
+
+def test_wr01_source_labels_unique_for_colliding_targets(fake_semgrep_repos, tmp_path):
+    prefix = tmp_path / ("p" * 80)
+    a = prefix / "payments-service"
+    b = prefix / "billing-service"
+    c = prefix / "c"
+    d = prefix / "c#lib"
+    for x in (a, b, c, d):
+        x.mkdir(parents=True)
+    targets = [str(x) for x in (a, b, c, d)]
+    labels = [source_label(t) for t in targets]
+    assert len(set(labels)) == 4
+    assert all(len(lbl) <= 64 for lbl in labels)
+    # the old label (redact_target alone) collapsed these pairs
+    assert redact_target(targets[0]) == redact_target(targets[1])
+    assert "payments-service" in labels[0] or "payments-service"[:20] in labels[0]
+    eps = scan_source_targets(targets)
+    assert {e.host for e in eps if e.protocol == "SOURCE"} <= set(labels)
+
+
+def test_source_logs_name_target_values_like_other_connectors(
+    fake_semgrep_repos, caplog, tmp_path
+):
+    import logging
+
+    long_dir = tmp_path / ("d" * 70)
+    long_dir.mkdir()
+    raw = str(long_dir)
+    assert redact_target(raw) != raw
+    (ok_repo,) = fake_semgrep_repos({"a": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0)})
+    rec = _RecLogger()
+    with caplog.at_level(logging.DEBUG):
+        scan_source_repo(ok_repo, logger=rec)
+        with pytest.raises(SourceScanError):
+            scan_source_repo(raw, logger=rec)
+        scan_source_repo("-" + raw, logger=rec)
+    text = "\n".join(rec.lines) + "\n" + caplog.text
+    assert raw not in text
+    assert redact_target(ok_repo) in text
+    assert redact_target("-" + raw) in text
+
+
+def test_semgrep_missing_hint_names_real_install(monkeypatch, tmp_path):
+    rec = _RecLogger()
+    with patch("shutil.which", return_value=None):
+        assert scan_source_repo(str(tmp_path), logger=rec) == []
+    msg = " ".join(rec.lines)
+    assert "pip install semgrep" in msg
+    assert "quirk-scanner[cbom]" not in msg
+
+
+# --------------------------------------------------------------------------
+# 242-03 SRCSCAN-06: an error-only target is a failed target (D-09..D-12)
+# --------------------------------------------------------------------------
+
+_ERROR_ONLY_BODY = {"results": [], "errors": [_err_entry(3, "boom")]}
+
+
+def _phase_reason(thunk):
+    import run_scan
+
+    recorder = run_scan._PhaseRecorder()
+    run_stats = {"timings_sec": {}, "phase_records": recorder}
+    run_scan._wrapped_phase(
+        run_stats, "source_scanning", "source_scanner", thunk, [], MagicMock(),
+    )
+    (row,) = [r for r in recorder.rows() if r["phase_name"] == "source_scanning"]
+    return row["reason"] if row["status"] != "ran" else "ran"
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_error_only_target_raises_source_scan_error(fake_semgrep, rc):
+    repo = fake_semgrep(json.dumps(_ERROR_ONLY_BODY), rc)
+    with pytest.raises(SourceScanError) as ei:
+        scan_source_repo(repo)
+    assert str(ei.value).startswith("source scan failed: semgrep reported 1 error(s):")
+
+
+def test_error_only_targets_all_fail_phase_records_failed(fake_semgrep_repos):
+    repos = fake_semgrep_repos({
+        "a": (json.dumps(_ERROR_ONLY_BODY), 0),
+        "b": (json.dumps(_ERROR_ONLY_BODY), 0),
+    })
+    assert _phase_reason(lambda: scan_source_targets(repos)) == "failed"
+
+
+def test_error_only_target_beside_good_target_is_partial(fake_semgrep_repos):
+    import run_scan
+
+    bad, good = fake_semgrep_repos({
+        "a": (json.dumps(_ERROR_ONLY_BODY), 0),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
+    eps = scan_source_targets([bad, good])
+    errs = [e for e in eps if e.scan_error]
+    assert len([e for e in eps if not e.scan_error]) == 2
+    assert len(errs) == 1
+    assert errs[0].protocol == "SOURCE"
+    assert errs[0].scan_error_category == "exception"
+    assert _phase_reason(lambda: scan_source_targets([bad, good])) == "ran"
+    assert len(run_scan._source_row_partial_failures("source_scanning", eps)) == 1
+
+
+def test_empty_directory_target_runs_with_zero_findings(fake_semgrep):
+    repo = fake_semgrep(json.dumps({"results": [], "errors": []}), 0)
+    assert scan_source_repo(repo) == []
+    assert _phase_reason(lambda: scan_source_targets([repo])) == "ran"
+
+
+def test_warn_level_errors_only_do_not_fail_target(fake_semgrep):
+    body = {"results": [], "errors": [
+        {"level": "warn", "type": ["PartialParsing"], "message": "x"}]}
+    repo = fake_semgrep(json.dumps(body), 0)
+    assert scan_source_repo(repo) == []
+
+
+# --- Phase 242 SRCSCAN-04: normalised bundled rule ids (D-03a) ---
+
+_PREFIXED_MD5 = (
+    "private.tmp.x.Volumes.site-packages.quirk.scanner.rules.crypto."
+    "quirk.python.weak-hash.md5"
+)
+
+
+def _one_result_body(check_id):
+    body = json.loads(json.dumps(SAMPLE_SEMGREP_OUTPUT))
+    body["results"] = body["results"][:1]
+    body["results"][0]["check_id"] = check_id
+    return body
+
+
+def test_path_prefixed_check_id_is_normalised_in_both_fields(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body(_PREFIXED_MD5)), 0)
+    rows = scan_source_repo(repo)
+    assert rows[0].cipher_suite == "quirk.python.weak-hash.md5"
+    assert json.loads(rows[0].source_scan_json)["check_id"] == "quirk.python.weak-hash.md5"
+
+
+def test_exact_bundled_check_id_passes_through(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body("quirk.python.weak-cipher.des")), 0)
+    rows = scan_source_repo(repo)
+    assert rows[0].cipher_suite == "quirk.python.weak-cipher.des"
+
+
+def test_unknown_rule_id_fails_the_target(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body("some.other.rule")), 0)
+    with pytest.raises(SourceScanError) as ei:
+        scan_source_repo(repo)
+    assert repo not in str(ei.value)
+    assert "outside the bundled ruleset" in str(ei.value)
+
+
+def test_unknown_rule_id_beside_good_target_yields_one_error_row(tmp_path, monkeypatch):
+    good = tmp_path / "good"
+    bad = tmp_path / "bad"
+    good.mkdir()
+    bad.mkdir()
+    ok = json.dumps(_one_result_body("quirk.python.weak-hash.md5"))
+    ko = json.dumps(_one_result_body("some.other.rule"))
+    def _run(argv, *a, **kw):
+        out = ok if argv[-1] == str(good) else ko
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr("shutil.which", lambda _n: "/usr/bin/semgrep")
+    monkeypatch.setattr(subprocess, "run", _run)
+    rows = scan_source_targets([str(good), str(bad)])
+    errs = [r for r in rows if r.scan_error]
+    assert len(errs) == 1
+    assert len([r for r in rows if not r.scan_error]) == 1
+
+
+def test_source_rows_store_only_the_semgrep_fields_quirk_uses():
+    """Rows keep check_id, path, positions and extra.message/severity/metadata only."""
+    entry = {
+        "check_id": "rules.crypto.quirk.python.weak-hash.md5",
+        "path": "app/auth.py",
+        "start": {"line": 42, "col": 4, "offset": 900},
+        "end": {"line": 42, "col": 30, "offset": 926},
+        "extra": {
+            "message": "MD5 is a broken hash",
+            "severity": "ERROR",
+            "metadata": {"cwe": "CWE-328"},
+            "lines": "h = hashlib.md5(data)",
+            "metavars": {"$X": {"abstract_content": "data"}},
+            "fingerprint": "abc123",
+            "dataflow_trace": {"taint_source": []},
+            "engine_kind": "OSS",
+        },
+        "unexpected_top_level": "x",
+    }
+    mock_proc = MagicMock()
+    mock_proc.stdout = json.dumps({"results": [entry], "errors": []})
+    mock_proc.returncode = 0
+    with patch("shutil.which", return_value="/usr/bin/semgrep"), \
+         patch("subprocess.run", return_value=mock_proc), \
+         patch("os.path.isdir", return_value=True):
+        (ep,) = scan_source_repo("/path/to/repo", timeout=120)
+    stored = json.loads(ep.source_scan_json)
+    assert stored["check_id"] == "quirk.python.weak-hash.md5"
+    assert stored["path"] == "app/auth.py"
+    assert stored["start"]["line"] == 42 and stored["end"]["line"] == 42
+    assert set(stored["extra"]) == {"message", "severity", "metadata"}
+    assert stored["extra"]["message"] == "MD5 is a broken hash"
+    assert stored["extra"]["metadata"] == {"cwe": "CWE-328"}
+    assert "unexpected_top_level" not in stored
+    blob = ep.source_scan_json
+    for dropped in ("lines", "metavars", "fingerprint", "dataflow_trace", "hashlib.md5(data)"):
+        assert dropped not in blob

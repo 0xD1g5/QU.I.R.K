@@ -642,7 +642,7 @@ def _s3_guard(recorder, enable_s3: bool, boto3_available: bool):
     if not enable_s3:
         return recorder.skip("disabled-by-config", "enable_s3 is false")
     if not boto3_available:
-        return recorder.skip("missing-extra", "boto3 not installed")
+        return recorder.skip("missing-extra", "boto3 failed to import (a core dependency; reinstall quirk-scanner)")
     return None
 
 
@@ -651,7 +651,7 @@ def _vault_guard(recorder, enable_vault: bool, hvac_available: bool, vault_addr)
     if not enable_vault:
         return recorder.skip("disabled-by-config", "enable_vault is false")
     if not hvac_available:
-        return recorder.skip("missing-extra", "hvac not installed (extras: vault)")
+        return recorder.skip("missing-extra", "hvac not installed (extras: cloud)")
     if not vault_addr:
         return recorder.skip(
             "no-eligible-targets", "connectors.vault_addr / VAULT_ADDR is not set",
@@ -664,7 +664,7 @@ def _email_guard(recorder, enable_email: bool, cfg_email_skip: bool, email_hosts
     if not enable_email:
         return recorder.skip("disabled-by-config", "enable_email is false")
     if cfg_email_skip:
-        return recorder.skip("missing-extra", "sslyze not installed (extras: motion)")
+        return recorder.skip("missing-extra", "sslyze failed to import (a core dependency; reinstall quirk-scanner)")
     if not email_hosts:
         return recorder.skip("no-eligible-targets", "no TLS-scanned hosts to derive email hosts from")
     return None
@@ -676,7 +676,8 @@ def _broker_guard(recorder, enable_broker: bool, cfg_broker_skip: bool, broker_h
         return recorder.skip("disabled-by-config", "enable_broker is false")
     if cfg_broker_skip:
         return recorder.skip(
-            "missing-extra", "sslyze/kafka-python/redis not installed (extras: motion)",
+            "missing-extra",
+            "sslyze failed to import (a core dependency; reinstall quirk-scanner); kafka-python not installed (extras: kafka); redis not installed (extras: broker)",
         )
     if not broker_hosts:
         return recorder.skip(
@@ -864,7 +865,7 @@ def _run_vault_phase_mirror(recorder, cfg, logger):
         return recorder.skip("disabled-by-config", "enable_vault is false")
     from quirk.scanner.vault_connector import scan_vault_targets, HVAC_AVAILABLE
     if not HVAC_AVAILABLE:
-        return recorder.skip("missing-extra", "hvac not installed (extras: vault)")
+        return recorder.skip("missing-extra", "hvac not installed (extras: cloud)")
     if not (cfg.connectors.vault_addr or _os.environ.get("VAULT_ADDR")):
         return recorder.skip(
             "no-eligible-targets", "connectors.vault_addr / VAULT_ADDR is not set",
@@ -963,14 +964,17 @@ def _run_db_phase_mirror(recorder, cfg, logger):
     from quirk.scanner.db_connector import (
         scan_pg_targets, scan_mysql_targets, PSYCOPG2_AVAILABLE, PYMYSQL_AVAILABLE,
     )
-    if not (PSYCOPG2_AVAILABLE or PYMYSQL_AVAILABLE):
-        return recorder.skip(
-            "missing-extra", "psycopg2 and PyMySQL not installed (extras: db)",
-        )
     if not (cfg.connectors.pg_targets or cfg.connectors.mysql_targets):
         return recorder.skip(
             "no-eligible-targets",
             "connectors.pg_targets and connectors.mysql_targets are both empty",
+        )
+    if not (
+        (PSYCOPG2_AVAILABLE and cfg.connectors.pg_targets)
+        or (PYMYSQL_AVAILABLE and cfg.connectors.mysql_targets)
+    ):
+        return recorder.skip(
+            "missing-extra", "psycopg2 and PyMySQL not installed (extras: db)",
         )
     result = []
     if cfg.connectors.pg_targets:

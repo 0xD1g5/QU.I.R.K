@@ -111,8 +111,9 @@ def scan_container_image(
     if not exe:
         if logger:
             logger.v(
-                "syft is not installed — pip install 'quirk-scanner[cbom]' and "
-                "`brew install syft` to enable container scanning"
+                "syft is not installed — install it with `brew install syft` or the "
+                "Anchore installer (https://github.com/anchore/syft#installation) "
+                "to enable container scanning"
             )
         _report(OUTCOME_UNREACHABLE, "syft is not installed")
         return []

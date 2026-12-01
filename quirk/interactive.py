@@ -196,7 +196,7 @@ def interactive_config() -> tuple[AppConfig, str]:
     enable_source = _prompt_bool("Enable source code scanning", False)
     source_targets: list[str] = []
     if enable_source:
-        source_targets = _prompt_list("Source code paths or Git URLs")
+        source_targets = _prompt_list("Local source directories (clone remote repositories first)")
 
     # --- 4. Cloud connectors (D-13/D-14) ---
     print("\nCloud Connectors")

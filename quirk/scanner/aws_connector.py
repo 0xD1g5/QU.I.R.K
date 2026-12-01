@@ -294,7 +294,7 @@ def _scan_s3_encryption(
 
     if not BOTO3_AVAILABLE:
         if logger:
-            logger.v("boto3 not installed — S3 scanning unavailable")
+            logger.v("boto3 failed to import (a core dependency; reinstall quirk-scanner) — S3 scanning unavailable")
         return []
 
     results: List[CryptoEndpoint] = []
@@ -562,7 +562,7 @@ def scan_aws_targets(
     """
     if not BOTO3_AVAILABLE:
         if logger:
-            logger.v("boto3 not installed — AWS scanning unavailable")
+            logger.v("boto3 failed to import (a core dependency; reinstall quirk-scanner) — AWS scanning unavailable")
         return []
     notes: list = []
 

@@ -194,6 +194,7 @@ quirk = [
     "compliance/*.json",
     "compliance/*.csv",
     "reports/assets/*",
+    "scanner/rules/crypto/*.yaml",
 ]
 
 [tool.pytest.ini_options]

@@ -51,6 +51,7 @@ RC_PATH_TRAVERSAL: Final[str] = "path_traversal"
 RC_NONEXISTENT_PATH: Final[str] = "nonexistent_path"
 RC_INVALID_IMAGE_REF: Final[str] = "invalid_image_ref"
 RC_LEADING_DASH: Final[str] = "leading_dash"
+RC_URL_NOT_SUPPORTED: Final[str] = "url_not_supported"
 RC_PATH_SHAPED_REF: Final[str] = "path_shaped_ref"  # SSRF-03 / SP-04: path-shaped ref (e.g. etc/passwd) to syft
 RC_IMAGE_REF_NOT_PLAIN: Final[str] = "image_ref_not_plain"  # not a plain registry reference; write host/repository:tag
 
@@ -64,6 +65,10 @@ RC_IMAGE_REF_NOT_PLAIN: Final[str] = "image_ref_not_plain"  # not a plain regist
 # (including newline / carriage return) so that user-supplied paths and image
 # refs cannot be used for command injection in subprocess.run invocations.
 _SHELL_METACHARS: re.Pattern[str] = re.compile(r"[;|&$`<>*?()\\\s]")
+
+# URL-shaped source targets: scheme://... or scp form user@host:path.
+_URL_SCHEME_RE: re.Pattern[str] = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+_SCP_URL_RE: re.Pattern[str] = re.compile(r"^[^/\\\s@]+@[^/\\\s:]+:")
 
 # OCI distribution-spec subset: [registry/]repo[:tag][@digest]
 # Allowed chars: alnum, '.', '-', '_', '/', ':', '@'
@@ -186,11 +191,12 @@ def validate_repo_path(p: str) -> ValidationResult:
 
     Rejects:
     - Paths starting with ``-`` → RC_LEADING_DASH (argv injection guard).
+    - URL-shaped targets (``scheme://`` or ``user@host:path``) → RC_URL_NOT_SUPPORTED.
     - Paths containing ``..`` or empty string → RC_PATH_TRAVERSAL.
     - Paths containing shell metacharacters → RC_SHELL_METACHAR.
     - Paths that do not point to an existing directory → RC_NONEXISTENT_PATH.
 
-    Check order: leading-dash → path-traversal → shell-metachar → existence.
+    Check order: leading-dash → url → path-traversal → shell-metachar → existence.
     An empty string is caught by the ``p == ""`` branch of the path-traversal
     check (documented choice: prefer RC_PATH_TRAVERSAL over RC_SHELL_METACHAR
     since an empty path is semantically a traversal / missing target rather than
@@ -206,6 +212,9 @@ def validate_repo_path(p: str) -> ValidationResult:
     """
     if p.startswith("-"):
         return ValidationResult(False, RC_LEADING_DASH, _truncate_preview(p))
+
+    if _URL_SCHEME_RE.match(p) or _SCP_URL_RE.match(p):
+        return ValidationResult(False, RC_URL_NOT_SUPPORTED, "<url>")
 
     if ".." in p or p == "":
         return ValidationResult(False, RC_PATH_TRAVERSAL, _truncate_preview(p))

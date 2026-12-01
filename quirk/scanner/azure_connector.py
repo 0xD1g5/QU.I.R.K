@@ -219,7 +219,7 @@ def _scan_app_gateways(
         raise
     except ImportError:
         if logger:
-            logger.v("azure-mgmt-network not installed — App Gateway scanning unavailable")
+            logger.v("azure-mgmt-network failed to import (a core dependency; reinstall quirk-scanner) — App Gateway scanning unavailable")
     except Exception as exc:
         if logger:
             logger.v(f"App Gateway scan error: {safe_str(exc)}")
@@ -264,7 +264,7 @@ def _scan_blob_encryption(
     results: List[CryptoEndpoint] = []
     if not AZURE_AVAILABLE:
         if logger:
-            logger.v("azure SDK not installed — Azure Blob scanning unavailable")
+            logger.v("azure SDK failed to import (a core dependency; reinstall quirk-scanner) — Azure Blob scanning unavailable")
         return results
 
     ts = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
@@ -392,7 +392,7 @@ def scan_azure_targets(
     """
     if not AZURE_AVAILABLE:
         if logger:
-            logger.v("azure SDK not installed — Azure scanning unavailable")
+            logger.v("azure SDK failed to import (a core dependency; reinstall quirk-scanner) — Azure scanning unavailable")
         return []
     try:
         credential = DefaultAzureCredential()

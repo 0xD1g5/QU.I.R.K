@@ -1,17 +1,21 @@
 """Source code scanner module (SCAN-05).
 
-Runs semgrep with the p/cryptography ruleset to find insecure cryptographic
-usage in source repositories. Returns one CryptoEndpoint per finding.
+Runs semgrep with QUIRK's bundled crypto ruleset (``quirk/scanner/rules/crypto``)
+offline -- no registry fetch, no metrics, no version check -- to find insecure
+cryptographic usage in source repositories. Returns one CryptoEndpoint per
+finding, with the bundled rule id as ``cipher_suite``.
 
-Known defect (5.28.0): the p/cryptography ruleset is unavailable (the Semgrep
-registry returns HTTP 404), so a run with semgrep present exits 7 with valid
-JSON and ``results: []``. That is reported as "ruleset unavailable" and the
-source domain reads Not assessed, never a clean repo. An absent semgrep binary
-returns an empty list at the scanner level; the engine gate in run_scan.py
-records the missing-binary skip (235.1-01). Per-target failures are in-band
-SOURCE error rows (235.1-03): one failing repo never discards the others, and
-``scan_source_targets`` raises only when every target failed.
+A semgrep that cannot load the ruleset (exit 7) is reported as "ruleset
+unavailable" and the source domain reads Not assessed, never a clean repo. An
+absent semgrep binary returns an empty list at the scanner level; the engine
+gate in run_scan.py records the missing-binary skip (235.1-01). Per-target
+failures are in-band SOURCE error rows (235.1-03): one failing repo never
+discards the others, and ``scan_source_targets`` raises only when every target
+failed.
 """
+import functools
+import hashlib
+import importlib.resources
 import json
 import logging
 import os
@@ -21,13 +25,21 @@ import subprocess
 from datetime import datetime, timezone
 from typing import List, Optional
 
+import yaml
+
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str
-from quirk.util.subprocess_input import validate_repo_path
+from quirk.scanner.target_outcome import redact_target
+from quirk.util.subprocess_input import RC_URL_NOT_SUPPORTED, validate_repo_path
 
 _LOG = logging.getLogger(__name__)
 
 _MAX_DETAIL = 200
+
+URL_NOT_SUPPORTED_DETAIL = (
+    "URLs are not supported; clone the repository and list the local "
+    "directory in source_targets"
+)
 
 
 class SourceScanError(Exception):
@@ -44,8 +56,41 @@ class SourceScanTimeout(SourceScanError):
 
 
 class SourceRulesetUnavailable(SourceScanError):
-    """The semgrep ruleset could not be loaded (404 / invalid configuration).
+    """The bundled semgrep ruleset could not be loaded (invalid configuration).
     Messages are persisted and API-served: no raw stdout, no repo path."""
+
+
+def _rules_dir() -> str:
+    """Filesystem path of the packaged ruleset directory (D-03)."""
+    return str(importlib.resources.files("quirk.scanner").joinpath("rules", "crypto"))
+
+
+@functools.lru_cache(maxsize=1)
+def _bundled_rule_ids() -> frozenset:
+    ids = set()
+    root = importlib.resources.files("quirk.scanner").joinpath("rules", "crypto")
+    for entry in root.iterdir():
+        if not entry.name.endswith(".yaml"):
+            continue
+        doc = yaml.safe_load(entry.read_text(encoding="utf-8")) or {}
+        for rule in doc.get("rules", []):
+            if isinstance(rule, dict) and rule.get("id"):
+                ids.add(rule["id"])
+    return frozenset(ids)
+
+
+def _normalise_check_id(check_id) -> str:
+    """Map semgrep's path-prefixed check_id back to the bundled rule id (D-03a)."""
+    cid = check_id if isinstance(check_id, str) else ""
+    matches = [
+        rid for rid in _bundled_rule_ids()
+        if cid == rid or cid.endswith("." + rid)
+    ]
+    if not matches:
+        raise SourceScanError(
+            "source scan failed: semgrep returned a rule id outside the bundled ruleset"
+        )
+    return max(matches, key=len)
 
 
 # A path character, and a single space that continues a path (WR-03): the next
@@ -106,16 +151,48 @@ def _scrub_credentials(message: str) -> str:
     return message
 
 
-def _repo_label(repo_path: str) -> str:
-    """Redacted host label for an error row: the final path component only."""
-    base = os.path.basename(str(repo_path).rstrip("/\\"))
-    base = "".join(ch for ch in base if ch.isprintable())[:32]
-    return base or "<repo>"
+def source_label(repo_path) -> str:
+    """Display host for a SOURCE row (D-06 + WR-01): unique per target, <= 64 chars.
+
+    ``redact_target`` alone cuts to 64 chars and drops ``?``/``#`` tails, so two
+    repos under a long common prefix collapsed to one label and the findings
+    dedupe merged them. Append the redacted basename and a short digest of the
+    raw value; the digest is one-way, so no raw value is exposed.
+    """
+    raw = str(repo_path)
+    base = redact_target(os.path.basename(raw.rstrip("/\\")) or raw)[:20]
+    digest = hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:8]
+    return f"{redact_target(raw)[:34]}~{base}#{digest}"
+
+
+def _minimal_result(result: dict, rule_id: str) -> dict:
+    """Keep only the semgrep fields QUIRK uses (data minimisation).
+
+    ``extra.lines``, ``extra.metavars``, ``extra.fingerprint``,
+    ``extra.dataflow_trace`` and any other field that can carry matched source
+    text are dropped before the row is persisted or API-served.
+    """
+    def _pos(value):
+        if not isinstance(value, dict):
+            return {}
+        return {k: value[k] for k in ("line", "col") if k in value}
+
+    extra = result.get("extra")
+    extra = extra if isinstance(extra, dict) else {}
+    return {
+        "check_id": rule_id,
+        "path": result.get("path", ""),
+        "start": _pos(result.get("start")),
+        "end": _pos(result.get("end")),
+        "extra": {
+            k: extra[k] for k in ("message", "severity", "metadata") if k in extra
+        },
+    }
 
 
 def _error_row(repo_path: str, message: str, category: str) -> CryptoEndpoint:
     return CryptoEndpoint(
-        host=_repo_label(repo_path),
+        host=source_label(repo_path),
         port=0,
         protocol="SOURCE",
         scan_error=_redact(message, repo_path),
@@ -133,9 +210,12 @@ def scan_source_repo(
 
     Each finding maps to one CryptoEndpoint with:
     - protocol="SOURCE"
-    - cipher_suite = semgrep check_id
+    - cipher_suite = bundled rule id
     - service_detail = "file:line"
     - source_scan_json = full finding JSON
+
+    Output with error-level entries and no results is a failed target: it
+    raises SourceScanError (SRCSCAN-06). Warn-level entries never fail it.
 
     Returns empty list if semgrep is absent (the engine records missing-binary).
     Raises SourceScanError (or SourceRulesetUnavailable) if semgrep runs but
@@ -148,12 +228,18 @@ def scan_source_repo(
     _validation = validate_repo_path(repo_path)
     if not _validation.ok:
         if logger:
-            logger.v(f"SOURCE rejected {_validation.redacted_preview!r}: {_validation.reason}")
+            logger.v(
+                f"SOURCE rejected {redact_target(repo_path)}: {_validation.reason}"
+            )
         return [CryptoEndpoint(
-            host=_validation.redacted_preview,
+            host=source_label(repo_path),
             port=0,
             protocol="SOURCE",
-            scan_error=_validation.reason,
+            scan_error=(
+                URL_NOT_SUPPORTED_DETAIL
+                if _validation.reason == RC_URL_NOT_SUPPORTED
+                else _validation.reason
+            ),
             scan_error_category="invalid_input",
             scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )]
@@ -162,21 +248,26 @@ def scan_source_repo(
     if not exe:
         if logger:
             logger.v(
-                "semgrep is not installed — pip install 'quirk-scanner[cbom]' and "
-                "`pip install semgrep` to enable source code scanning"
+                "semgrep is not installed — run `pip install semgrep` "
+                "to enable source code scanning"
             )
         return []
 
     try:
         proc = subprocess.run(
-            [exe, "--json", "--config", "p/cryptography", "--", repo_path],
+            [
+                exe, "--json", "--metrics=off", "--disable-version-check",
+                "--config", _rules_dir(), "--", repo_path,
+            ],
             capture_output=True,
             text=True,
             timeout=timeout,
         )
         data = json.loads(proc.stdout)
     except subprocess.TimeoutExpired as e:
-        _LOG.warning("semgrep timed out in scan_source_repo for %r", repo_path)
+        _LOG.warning(
+            "semgrep timed out in scan_source_repo for %s", redact_target(repo_path)
+        )
         raise SourceScanTimeout(
             f"source scan failed: TimeoutExpired: timed out after {timeout} s"
         ) from e
@@ -186,7 +277,8 @@ def scan_source_repo(
         json.JSONDecodeError,
     ) as e:
         _LOG.warning(
-            "subprocess failed in scan_source_repo for %r: %s", repo_path, e
+            "subprocess failed in scan_source_repo for %s: %s",
+            redact_target(repo_path), e.__class__.__name__,
         )
         raise SourceScanError(
             f"source scan failed: {e.__class__.__name__}"
@@ -212,7 +304,8 @@ def scan_source_repo(
     if is_ruleset:
         _LOG.warning("semgrep ruleset unavailable (exit %s)", proc.returncode)
         raise SourceRulesetUnavailable(
-            f"ruleset unavailable: semgrep exited {proc.returncode}: {first}"
+            "ruleset unavailable: the bundled ruleset could not be loaded by "
+            f"this semgrep (exit {proc.returncode}): {first}"
         )
     if proc.returncode not in (0, 1):
         _LOG.warning("semgrep failed in scan_source_repo (exit %s)", proc.returncode)
@@ -225,33 +318,39 @@ def scan_source_repo(
         raise SourceScanError("source scan failed: unexpected semgrep results")
     if any(not isinstance(r, dict) for r in results):
         raise SourceScanError("source scan failed: malformed semgrep result entry")
+    if error_entries and not results:
+        # SRCSCAN-06 (D-09): error-only output is a failed target, not a clean one.
+        _LOG.warning("semgrep reported only error entries, count %d", len(error_entries))
+        raise SourceScanError(
+            f"source scan failed: semgrep reported {len(error_entries)} error(s): {first}"
+        )
 
     endpoints: List[CryptoEndpoint] = []
 
     for result in results:
-        check_id = result.get("check_id", "")
+        rule_id = _normalise_check_id(result.get("check_id", ""))
         path = result.get("path", "")
         start = result.get("start", {})
         line = start.get("line", 0) if isinstance(start, dict) else 0
         service_detail = f"{path}:{line}"
 
         ep = CryptoEndpoint(
-            host=repo_path,
+            host=source_label(repo_path),
             port=0,
             protocol="SOURCE",
-            cipher_suite=check_id,
+            cipher_suite=rule_id,
             service_detail=service_detail,
-            source_scan_json=json.dumps(result),
+            source_scan_json=json.dumps(_minimal_result(result, rule_id)),
             scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         endpoints.append(ep)
 
         if logger:
-            logger.v(f"SOURCE {repo_path} {check_id} at {service_detail}")
+            logger.v(f"SOURCE {redact_target(repo_path)} {rule_id} at {service_detail}")
 
     if error_entries:
         # WR-01: partial results are kept; the error is one visible row.
-        _LOG.warning("semgrep reported %d error entries", len(error_entries))
+        _LOG.warning("semgrep reported error entries alongside results, count %d", len(error_entries))
         endpoints.append(_error_row(
             repo_path,
             f"source scan incomplete: semgrep reported "

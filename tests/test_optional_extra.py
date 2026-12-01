@@ -82,6 +82,7 @@ def test_probe_emits_one_advisory_per_missing_extra():
     cfg = _make_cfg(
         enable_kerberos=True,
         enable_db=True,
+        pg_targets=["db.example.test"],
         enable_gcp=False,
         enable_k8s=False,
         enable_vault=False,
@@ -191,8 +192,11 @@ def test_probe_invoked_in_run_scan_main():
     # Call must appear exactly once (not double-wired).
     assert src.count("probe_missing_extras(cfg, error_endpoints)") == 1
     # Existing Phase 41 inline advisories MUST still be present (D-11).
-    assert '_emit_missing_extra_advisory("email_scanner", "motion"' in src
-    assert '_emit_missing_extra_advisory("broker_scanner", "motion"' in src
+    # Phase 242-12 split these calls across lines (keyword message=); match
+    # the call shape, not one line's formatting.
+    import re as _re
+    assert _re.search(r'_emit_missing_extra_advisory\(\s*"email_scanner",\s*"motion"', src)
+    assert _re.search(r'_emit_missing_extra_advisory\(\s*"broker_scanner",\s*"motion"', src)
 
 
 # ---------------------------------------------------------------------------
@@ -410,3 +414,103 @@ def test_cbom_extra_advisory_when_jsonschema_missing():
     assert len(cbom_advisories2) == 0, (
         "Expected no cbom advisory when jsonschema + referencing are present"
     )
+
+
+# ---------------------------------------------------------------------------
+# Plan 242-05 (INSTALL-08 / INSTALL-09): per-scanner, per-driver and hw entries
+# ---------------------------------------------------------------------------
+def _find_spec_missing(*missing):
+    """find_spec stand-in: None for the named modules, a truthy spec otherwise."""
+    return lambda name, *a, **k: None if name in missing else object()
+
+
+def _advisories(cfg, *missing):
+    from quirk.util import optional_extra
+
+    out = []
+    with patch.object(optional_extra, "find_spec", side_effect=_find_spec_missing(*missing)), \
+         patch("shutil.which", return_value="/usr/bin/x"):
+        optional_extra.probe_missing_extras(cfg, out)
+    return out
+
+
+def test_registry_keys_unique_and_split():
+    from quirk.util.optional_extra import REGISTRY
+
+    keys = [e.key for e in REGISTRY]
+    assert len(keys) == len(set(keys))
+    for k in ("gcp", "k8s", "vault", "db-postgresql", "db-mysql",
+              "hw-snmp", "hw-modbus", "hw-bacnet", "identity", "dashboard",
+              "nmap", "cbom", "tickets"):
+        assert k in keys, k
+    assert "cloud_connectors" not in {e.scanner_label for e in REGISTRY}
+    assert "cloud_connectors" not in keys
+
+
+def test_single_missing_cloud_sdk_advises_only_that_scanner():
+    cfg = _make_cfg(enable_gcp=True, enable_k8s=True, enable_vault=True)
+    out = _advisories(cfg, "hvac")
+    assert len(out) == 1
+    assert out[0].host == "vault_connector"
+    assert "quirk-scanner[cloud]" in out[0].scan_error
+
+
+def test_db_advisory_only_for_engine_with_targets_and_missing_driver():
+    cfg = _make_cfg(enable_db=True, pg_targets=["a"])
+    assert _advisories(cfg, "pymysql") == []
+    cfg = _make_cfg(enable_db=True, pg_targets=["a"], mysql_targets=["b"])
+    out = _advisories(cfg, "pymysql")
+    assert len(out) == 1
+    assert "MySQL" in out[0].scan_error
+    cfg = _make_cfg(enable_db=True, mysql_targets=["b"])
+    assert _advisories(cfg, "psycopg2") == []
+
+
+def test_db_enabled_without_targets_is_silent():
+    cfg = _make_cfg(enable_db=True)
+    assert _advisories(cfg, "psycopg2", "pymysql") == []
+
+
+def test_hw_missing_extra_advisories():
+    for flag, mod in (("enable_snmp", "pysnmp"), ("enable_modbus", "pymodbus"),
+                      ("enable_bacnet", "bacpypes3")):
+        out = _advisories(_make_cfg(**{flag: True}), mod)
+        assert len(out) == 1, flag
+        assert "pip install 'quirk-scanner[hw]'" in out[0].scan_error
+        assert _advisories(_make_cfg(**{flag: False}), mod) == []
+
+
+def test_k8s_hint_does_not_claim_skipped():
+    from quirk.util.optional_extra import registry_entry
+
+    assert "skipped" not in registry_entry("k8s").install_hint
+
+
+def test_is_extra_available_aggregates_entries():
+    from quirk.util import optional_extra
+
+    with patch.object(optional_extra, "find_spec", side_effect=_find_spec_missing("hvac")):
+        assert optional_extra.is_extra_available("cloud") is False
+    with patch.object(optional_extra, "find_spec", return_value=object()):
+        assert optional_extra.is_extra_available("cloud") is True
+    assert optional_extra.is_extra_available("no-such-extra") is False
+
+
+def test_probe_reports_module_kubernetes():
+    from quirk.util import optional_extra
+
+    with patch.object(optional_extra, "find_spec", side_effect=_find_spec_missing("kubernetes")):
+        assert optional_extra.probe_reports_module(_make_cfg(enable_k8s=True), "kubernetes") is True
+        assert optional_extra.probe_reports_module(_make_cfg(enable_k8s=False), "kubernetes") is False
+
+
+def test_scope_signature_extras_present_deduplicated():
+    from tests.test_scan_scope_signature import _cfg
+    from quirk.intelligence.scope_signature import build_scope_signature
+    from quirk.util import optional_extra
+
+    with patch.object(optional_extra, "find_spec", return_value=object()), \
+         patch("shutil.which", return_value="/usr/bin/x"):
+        extras = build_scope_signature(_cfg())["extras_present"]
+    assert len(extras) == len(set(extras))
+    assert extras.count("cloud") == 1 and extras.count("db") == 1

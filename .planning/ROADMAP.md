@@ -153,7 +153,19 @@ Plans:
   3. A source target whose output is only error entries makes the source phase read failed, not ran.
   4. Every install hint and skip reason, enumerated from source at test time, names a command that installs the missing tool; `[hw]` shows a missing-extra advisory and a dashboard install hint when its modules are absent.
   5. With only one database driver installed, or only one cloud SDK, the missing-extra advisory fires only for the scanner that did not run.
-**Plans**: TBD
+**Plans**: 12 plans
+- [ ] 242-01-PLAN.md — bundled crypto ruleset, semgrep --test fixtures, package data, pinned-semgrep CI (SRCSCAN-04)
+- [ ] 242-02-PLAN.md — URL targets refused, target values handled like other connectors, wizard prompt, semgrep hint (SRCSCAN-05, INSTALL-08)
+- [ ] 242-05-PLAN.md — per-scanner/per-driver REGISTRY, [hw] advisory and dashboard hints, in_all gate (INSTALL-08, INSTALL-09)
+- [ ] 242-03-PLAN.md — an error-only source target reads failed (SRCSCAN-06)
+- [ ] 242-06-PLAN.md — run-level advisories only for scanners that did not run, db targets first, --fuzz advisory (INSTALL-09)
+- [ ] 242-04-PLAN.md — scanner runs the bundled ruleset offline, rule-id normalisation, lab-seed e2e (SRCSCAN-04)
+- [ ] 242-07-PLAN.md — run-time install-hint truth gate, real extras and install commands (INSTALL-08)
+- [ ] 242-12-PLAN.md — core-dependency failures say reinstall quirk-scanner, run-time gate (INSTALL-08)
+- [ ] 242-08-PLAN.md — inverted semgrep doc guard; operators/installation/report/architecture/CBOM/GCP guides (all five)
+- [ ] 242-09-PLAN.md — README, overview, git connector guide, chaos lab and oracles (SRCSCAN-04..06)
+- [ ] 242-10-PLAN.md — UAT Series 242, UAT-5-15 rework, CHANGELOG draft (all five)
+- [ ] 242-11-PLAN.md — LEDGER rows, private ledger, Obsidian vault sync and phase note (all five)
 
 ### Phase 243: Operator Guidance Truth
 **Goal**: Every hint the product prints sends the operator somewhere real and safe, and the compliance mapping gate can no longer grow silently.

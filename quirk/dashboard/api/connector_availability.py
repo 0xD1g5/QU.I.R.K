@@ -63,8 +63,8 @@ module's own optional-import guard, 2026-09-09):
   divergence that fed a hard D-08 *reject*: a PG-only install (psycopg2
   without pymysql) got 422-blocked for a scan the engine would run. The
   ``db`` extra is availability-irrelevant here (``is_extra_available`` ANDs
-  both drivers) and supplies only the verbatim install hint via
-  ``hint_extra``.
+  both drivers) and supplies only the verbatim install hints via
+  ``hint_keys`` (``db-postgresql`` + ``db-mysql``).
 - ``enable_nmap`` -> ``extra="nmap"`` only; ``REGISTRY``'s ``binary="nmap"``
   probe already covers the ``shutil.which`` check.
 - ``enable_kerberos`` -> ``extra="identity"`` (``REGISTRY``'s ``impacket``
@@ -93,13 +93,11 @@ module's own optional-import guard, 2026-09-09):
   scanner module's private ``_PYSNMP_AVAILABLE`` / ``_PYMODBUS_AVAILABLE`` /
   ``_PYBACNET_AVAILABLE`` flags (leading underscore is a module-privacy
   convention only; ``getattr`` reads it exactly the same as a public name).
-  These map to the ``'quirk-scanner[hw]'`` extras group, which is
-  intentionally NOT an ``optional_extra.REGISTRY`` entry (``hw`` is
-  deliberately excluded from ``[all]`` — see ``pyproject.toml``), so
-  ``extra=None`` here. The reason text names only the module flag and
-  ``install_hint`` is empty: the dashboard shows no ``'quirk-scanner[hw]'``
-  hint for these three (Phase 232 review WR-01; follow-up todo
-  ``261027-dashboard-hw-connectors-show-no-install-hint``).
+  Availability still reads each scanner module's private flag
+  (``extra=None``); when unavailable the install hint comes from REGISTRY keys
+  ``hw-snmp`` / ``hw-modbus`` / ``hw-bacnet`` via ``hint_keys``, naming
+  ``pip install 'quirk-scanner[hw]'``. ``hw`` stays out of ``[all]``
+  (``in_all=False``).
 - ``enable_authenticated_mode`` / ``enable_recurring_otics`` ->
   ``always_available=True`` — pure behavior toggles (Phase 93 AUTH-01,
   Phase 156 HWLC-12) with no optional import anywhere. These MUST be
@@ -164,11 +162,10 @@ class AvailabilitySource:
     # `not (PSYCOPG2_AVAILABLE or PYMYSQL_AVAILABLE)` — a PG-only install
     # must not be hard-422-rejected for a scan the engine would run.
     any_module_flags: Tuple[Tuple[str, str], ...] = ()
-    # Install-hint lookup key into ``optional_extra.REGISTRY`` for entries
-    # that must NOT use ``extra`` for availability (the registry's
-    # ``is_extra_available`` ANDs every module in the extra's gate list) but
-    # still want its verbatim install hint when unavailable.
-    hint_extra: Optional[str] = None
+    # Unique ``optional_extra.REGISTRY`` keys whose install hints are shown
+    # (joined by a space) when unavailable, for entries that must NOT use
+    # ``extra`` for availability but still want verbatim install hints.
+    hint_keys: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -183,8 +180,8 @@ class ConnectorAvailability:
     label: str
 
 
-def _registry_entry(extra: str):
-    return next((e for e in REGISTRY if e.extra == extra), None)
+def _registry_entry(key: str):
+    return next((e for e in REGISTRY if e.key == key), None)
 
 
 def _module_flag_value(module: str, flag_name: str) -> Tuple[bool, Optional[str]]:
@@ -271,11 +268,10 @@ def probe_connector(flag: str) -> ConnectorAvailability:
     available = not problems
 
     install_hint = ""
-    hint_key = source.extra or source.hint_extra
-    if not available and hint_key is not None:
-        entry = _registry_entry(hint_key)
-        if entry is not None:
-            install_hint = entry.install_hint
+    hint_keys = (source.extra,) if source.extra else source.hint_keys
+    if not available and hint_keys:
+        entries = [_registry_entry(k) for k in hint_keys]
+        install_hint = " ".join(e.install_hint for e in entries if e is not None)
 
     reason = "; ".join(problems) if not available else ""
 
@@ -310,6 +306,7 @@ CONNECTOR_AVAILABILITY_MAP: Dict[str, AvailabilitySource] = {
     ),
     "enable_gcp": AvailabilitySource(
         extra=None,
+        hint_keys=("gcp",),
         module_flags=(("quirk.scanner.gcp_connector", "GCP_AVAILABLE"),),
         category="Cloud",
         label="GCP Cloud KMS",
@@ -332,12 +329,14 @@ CONNECTOR_AVAILABILITY_MAP: Dict[str, AvailabilitySource] = {
         # Base K8S_AVAILABLE only (GKE_AVAILABLE/AKS_AVAILABLE deliberately
         # excluded per this plan's ruling — see module docstring).
         extra=None,
+        hint_keys=("k8s",),
         module_flags=(("quirk.scanner.k8s_connector", "K8S_AVAILABLE"),),
         category="Cloud",
         label="Kubernetes Secrets",
     ),
     "enable_vault": AvailabilitySource(
         extra=None,
+        hint_keys=("vault",),
         module_flags=(("quirk.scanner.vault_connector", "HVAC_AVAILABLE"),),
         category="Cloud",
         label="HashiCorp Vault",
@@ -348,9 +347,9 @@ CONNECTOR_AVAILABILITY_MAP: Dict[str, AvailabilitySource] = {
         # gate (`not (PSYCOPG2_AVAILABLE or PYMYSQL_AVAILABLE)`). The `db`
         # extra is NOT used for availability (is_extra_available ANDs both
         # drivers and would falsely 422 a PG-only install) — it feeds only
-        # the verbatim install hint via `hint_extra`.
+        # the verbatim install hints via `hint_keys`.
         extra=None,
-        hint_extra="db",
+        hint_keys=("db-postgresql", "db-mysql"),
         module_flags=(),
         any_module_flags=(
             ("quirk.scanner.db_connector", "PSYCOPG2_AVAILABLE"),
@@ -425,18 +424,21 @@ CONNECTOR_AVAILABILITY_MAP: Dict[str, AvailabilitySource] = {
     # -- OT/ICS ------------------------------------------------------------
     "enable_snmp": AvailabilitySource(
         extra=None,
+        hint_keys=("hw-snmp",),
         module_flags=(("quirk.scanner.snmp_scanner", "_PYSNMP_AVAILABLE"),),
         category="OT/ICS",
         label="SNMP Hardware Fingerprinting",
     ),
     "enable_modbus": AvailabilitySource(
         extra=None,
+        hint_keys=("hw-modbus",),
         module_flags=(("quirk.scanner.modbus_scanner", "_PYMODBUS_AVAILABLE"),),
         category="OT/ICS",
         label="Modbus (OT/ICS)",
     ),
     "enable_bacnet": AvailabilitySource(
         extra=None,
+        hint_keys=("hw-bacnet",),
         module_flags=(("quirk.scanner.bacnet_scanner", "_PYBACNET_AVAILABLE"),),
         category="OT/ICS",
         label="BACnet (OT/ICS)",

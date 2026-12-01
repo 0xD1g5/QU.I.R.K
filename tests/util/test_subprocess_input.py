@@ -410,3 +410,29 @@ def test_redaction_when_the_user_part_holds_a_slash(ref, expected):
     assert redact_image_ref_userinfo(ref) == expected
     res = validate_image_ref(ref)
     assert "hunter2" not in res.redacted_preview, res
+
+
+@pytest.mark.parametrize("raw", [
+    "https://example.invalid/org/repo.git",
+    "http://127.0.0.1:20006/x/y",
+    "ssh://git@example.invalid/x.git",
+    "git://example.invalid/x",
+    "git+ssh://example.invalid/x",
+    "file:///tmp/x",
+    "git@example.invalid:org/repo.git",
+    "deploy@build-host:src/app",
+])
+def test_repo_path_url_forms_are_refused(raw):
+    r = validate_repo_path(raw)
+    assert r.ok is False
+    assert r.reason == "url_not_supported"
+    assert r.redacted_preview == "<url>"
+
+
+@pytest.mark.parametrize("raw", ["C:/repo", "/tmp/x@y:z", "./a@b", "src"])
+def test_repo_path_local_shapes_are_not_urls(raw):
+    assert validate_repo_path(raw).reason != "url_not_supported"
+
+
+def test_repo_path_leading_dash_precedes_url_check():
+    assert validate_repo_path("--config=https://evil/rules.yml").reason == "leading_dash"

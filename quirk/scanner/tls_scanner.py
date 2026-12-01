@@ -361,7 +361,7 @@ def _scan_one_sslyze(
     if not SSLYZE_AVAILABLE:
         if not _sslyze_warned:
             if logger:
-                logger.v("sslyze not installed — falling back to ssl+cryptography scanner")
+                logger.v("sslyze failed to import (a core dependency; reinstall quirk-scanner) — falling back to ssl+cryptography scanner")
             _sslyze_warned = True
         return None
 

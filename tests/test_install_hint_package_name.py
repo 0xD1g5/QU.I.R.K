@@ -40,6 +40,7 @@ from __future__ import annotations
 import ast
 import re
 import shutil
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -317,3 +318,160 @@ def test_printed_hint_detector_cases(tmp_path):
     assert len(lits) == 1 and printed_offenders(lits) == []
     assert printed_hint_literals([doc]) == []
     assert printed_hint_literals([helpkw]) == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 242 D-14: run-time hint truth gate
+# ---------------------------------------------------------------------------
+
+TRUTH_ROOTS = ("quirk", "run_scan.py")
+
+# Measured on the git-tracked set at the RED commit (Phase 242-07): 26 named
+# quirk-scanner[...] extras, 13 (extras: ...) tokens, 37 install commands.
+# Floors are rounded down.
+EXTRA_NAME_FLOOR = 15
+EXTRAS_TOKEN_FLOOR = 8
+EXTERNAL_CMD_FLOOR = 6
+
+BRACKET_RE = re.compile(r"quirk-scanner\[([^\]]*)\]")
+EXTRAS_TOKEN_RE = re.compile(r"\(extras:\s*([^)]*)\)")
+INSTALL_CMD_RE = re.compile(
+    r"\b(?:pip3?|pipx|brew|apt|apt-get)\s+install\s+(?:-[\w-]+\s+)*"
+    r"(['\"]?)([\w.\-\[\]<>{}/:]+)"
+)
+
+# Allow-list of install targets that are not quirk-scanner extras. Every entry
+# carries the reason it is allowed.
+EXTERNAL_ALLOW = {
+    "quirk-scanner",  # bare reinstall form for core dependencies
+    "semgrep",  # source scanner's external engine
+    "syft",  # container scanner's external engine (brew install syft)
+    "nmap",  # discovery binary (errors.py: brew/apt)
+    "playwright",  # PDF export browser (errors.py)
+    "ssh-audit",  # SSH scanner's optional external tool
+    ".",  # developer install forms (pip install -e ".[...]")
+}
+ANCHORE_INSTALLER = "https://get.anchore.io/syft"
+
+
+def _is_allowed_target(target: str) -> bool:
+    return target in EXTERNAL_ALLOW or target.startswith("quirk-scanner[")
+
+
+def reachable_literals(files=None) -> list[tuple[str, int, str]]:
+    """Every user-reachable string literal as ``(path, lineno, text)``.
+
+    Scope: tracked ``.py`` under ``quirk/`` and ``run_scan.py``; docstrings and
+    ``help=`` values excluded. f-string constant parts are included.
+    """
+    if files is None:
+        files = [f for f in tracked_files(TRUTH_ROOTS) if f.suffix == ".py"]
+    found: list[tuple[str, int, str]] = []
+    for f in files:
+        f = Path(f)
+        if f.suffix != ".py" or not f.is_file():
+            continue
+        tree = ast.parse(f.read_bytes(), filename=str(f))
+        excluded = _excluded_string_nodes(tree)
+        inner: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.JoinedStr):
+                inner.update(id(n) for n in ast.walk(node) if n is not node)
+        for node in ast.walk(tree):
+            if id(node) in excluded or id(node) in inner:
+                continue
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.append((_rel(f), node.lineno, node.value))
+            elif isinstance(node, ast.JoinedStr):
+                found.append((_rel(f), node.lineno, _literal_text(node)))
+    return found
+
+
+def _pyproject_extras() -> set[str]:
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    return set(data["project"]["optional-dependencies"])
+
+
+def _named_extras(lits, extras_ok):
+    """Return (bad, n_bracket_names, n_extras_tokens) for literals."""
+    bad: list[tuple[str, int, str]] = []
+    n_names = n_tokens = 0
+    for path, n, text in lits:
+        for m in BRACKET_RE.finditer(text):
+            for name in (x.strip() for x in m.group(1).split(",")):
+                if name == "<extra>":
+                    continue
+                n_names += 1
+                if name not in extras_ok:
+                    bad.append((path, n, name))
+        for m in EXTRAS_TOKEN_RE.finditer(text):
+            n_tokens += 1
+            for name in (x.strip() for x in m.group(1).split(",")):
+                if name and name not in extras_ok:
+                    bad.append((path, n, name))
+    return bad, n_names, n_tokens
+
+
+def _external_offenders(lits):
+    bad: list[tuple[str, int, str]] = []
+    n_cmds = 0
+    for path, n, text in lits:
+        for m in INSTALL_CMD_RE.finditer(text):
+            n_cmds += 1
+            if not _is_allowed_target(m.group(2).rstrip(".,;:)")):
+                bad.append((path, n, m.group(0)))
+    return bad, n_cmds
+
+
+def _tool_plus_extra(lits):
+    bad = []
+    for path, n, text in lits:
+        low = text.lower()
+        if ("syft" in low or "semgrep" in low) and "install" in low and "quirk-scanner[" in text:
+            bad.append((path, n, text))
+    return bad
+
+
+def test_every_named_extra_is_a_pyproject_extra():
+    lits = reachable_literals()
+    bad, n_names, n_tokens = _named_extras(lits, _pyproject_extras())
+    assert bad == [], f"hints name extras absent from pyproject: {bad}"
+    assert n_names >= EXTRA_NAME_FLOOR, n_names
+    assert n_tokens >= EXTRAS_TOKEN_FLOOR, n_tokens
+
+
+def test_external_install_commands_are_allow_listed():
+    lits = reachable_literals()
+    bad, n_cmds = _external_offenders(lits)
+    assert bad == [], f"install commands not on the allow-list: {bad}"
+    assert n_cmds >= EXTERNAL_CMD_FLOOR, n_cmds
+
+
+def test_external_tool_hints_name_no_extra():
+    assert _tool_plus_extra(reachable_literals()) == []
+
+
+def test_reachable_literals_scope_is_non_vacuous():
+    lits = reachable_literals()
+    roots = {p.split("/")[0] for p, _, _ in lits}
+    assert {"quirk", "run_scan.py"} <= roots
+    assert len(lits) > 1000
+
+
+def test_detector_truth_gate_cases(tmp_path):
+    extras = _pyproject_extras()
+
+    def lits_for(name, text):
+        f = _write(tmp_path, name, f"msg = {text!r}")
+        return reachable_literals([f])
+
+    assert _named_extras(lits_for("a.py", "skip (extras: aws)"), extras)[0]
+    assert _named_extras(lits_for("b.py", "pip install 'quirk-scanner[vault]'"), extras)[0]
+    assert _named_extras(lits_for("c.py", "skip (extras: kafka, broker)"), extras)[0] == []
+    assert _external_offenders(lits_for("d.py", "pip install 'sslyze'"))[0]
+    assert _external_offenders(lits_for("e.py", "brew install syft"))[0] == []
+    both = lits_for(
+        "f.py", "syft is not installed \u2014 pip install 'quirk-scanner[cbom]' and brew install syft"
+    )
+    assert _tool_plus_extra(both)
+    assert _tool_plus_extra(lits_for("g.py", "brew install syft")) == []

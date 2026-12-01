@@ -109,7 +109,7 @@ def test_unavailable_entries_with_an_extra_carry_the_registry_install_hint() -> 
     `optional_extra.REGISTRY` entry's `install_hint` string -- verbatim, not
     paraphrased."""
     results = probe_all_connectors()
-    registry_hints = {entry.extra: entry.install_hint for entry in REGISTRY}
+    registry_hints = {entry.key: entry.install_hint for entry in REGISTRY}
 
     checked_any_unavailable_with_extra = False
     for flag, source in CONNECTOR_AVAILABILITY_MAP.items():
@@ -178,5 +178,29 @@ def test_enable_db_or_semantics_matches_run_scan_gate(monkeypatch):
     record = probe_connector("enable_db")
     assert not record.available
     assert "none of the alternatives is available" in record.reason
-    db_hint = next(e.install_hint for e in REGISTRY if e.extra == "db")
-    assert record.install_hint == db_hint
+    assert "PostgreSQL" in record.install_hint
+    assert "MySQL" in record.install_hint
+
+
+def test_hw_and_cloud_flags_carry_per_scanner_install_hints(monkeypatch) -> None:
+    """Plan 242-05: SNMP/Modbus/BACnet show the [hw] hint; GCP/K8s/Vault show
+    their own per-scanner hints when their SDK flag is False."""
+    import importlib
+
+    from quirk.dashboard.api.connector_availability import probe_connector
+
+    cases = {
+        "enable_snmp": ("quirk.scanner.snmp_scanner", "_PYSNMP_AVAILABLE", "quirk-scanner[hw]"),
+        "enable_modbus": ("quirk.scanner.modbus_scanner", "_PYMODBUS_AVAILABLE", "quirk-scanner[hw]"),
+        "enable_bacnet": ("quirk.scanner.bacnet_scanner", "_PYBACNET_AVAILABLE", "quirk-scanner[hw]"),
+        "enable_gcp": ("quirk.scanner.gcp_connector", "GCP_AVAILABLE", "quirk-scanner[cloud]"),
+        "enable_k8s": ("quirk.scanner.k8s_connector", "K8S_AVAILABLE", "quirk-scanner[cloud]"),
+        "enable_vault": ("quirk.scanner.vault_connector", "HVAC_AVAILABLE", "quirk-scanner[cloud]"),
+    }
+    for flag, (mod, attr, expect) in cases.items():
+        monkeypatch.setattr(importlib.import_module(mod), attr, False)
+        record = probe_connector(flag)
+        assert not record.available, flag
+        assert expect in record.install_hint, (flag, record.install_hint)
+    monkeypatch.setattr(importlib.import_module("quirk.scanner.k8s_connector"), "K8S_AVAILABLE", False)
+    assert "Kubernetes" in probe_connector("enable_k8s").install_hint

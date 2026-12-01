@@ -51,7 +51,13 @@ contain the `assessment`, `scan` and `output` blocks; `targets`, `connectors`, `
 `connectors.enable_*` flags need an optional extra. Enabling one whose extra is missing does
 **not** fail the run. Most such connectors (for example Kerberos, database, GCP/Kubernetes/Vault,
 AD CS, S/MIME, email and broker) then emit a `missing_extra` advisory finding (Phase 45
-INSTALL-02). The `[hw]` connectors (SNMP, Modbus and BACnet) emit no advisory finding.
+INSTALL-02). The advisory is per scanner: a missing Google client library advises only GCP,
+a missing `kubernetes` SDK only Kubernetes and a missing `hvac` only Vault. Database
+advisories are per driver (PostgreSQL `psycopg2`, MySQL `PyMySQL`) and appear only when that
+engine has targets configured and its driver is absent. The `[hw]` connectors (SNMP, Modbus
+and BACnet) emit an advisory too, when their `enable_*` flag is on and the module is absent:
+it says to run `pip install 'quirk-scanner[hw]'`. The dashboard's New Scan page shows the same
+install hint beside the SNMP, Modbus and BACnet toggles when the server lacks the module.
 
 ### 2.0 What a stock install scans out of the box (v5.19 — Phase 184.2)
 
@@ -966,7 +972,9 @@ quirk errors --dump-md > docs/error-codes.md
   (`pip install 'quirk-scanner[motion]'` for the broker's Kafka/Redis clients,
   `'quirk-scanner[adcs]'` for smime/adcs; a missing `sslyze` means a broken install —
   it is a core dependency, so reinstall `quirk-scanner` rather than adding an extra)
-  or leave the connector disabled.
+  or leave the connector disabled. A core dependency that fails to import now says so in
+  its skip reason, for example `boto3 failed to import (a core dependency; reinstall
+  quirk-scanner)`, instead of "not installed".
 - **`[QRK-CONFIG-001]` on startup — invalid `scan.ports_tls` / `scan.tls_designated_ports`
   entry** — as of 5.21.0 (Phase 189, TRIAGE-04), a port-list value that isn't a valid TCP port is
   now rejected loudly at config-load time instead of being silently ignored: a non-numeric value
@@ -1231,7 +1239,7 @@ the connector rows.
 | SSH | SSH banner + KEX/host-key/cipher audit | `timeouts.ssh_seconds` | `ssh-audit` | "SSH quantum planning advisory" |
 | JWT/API | JWKS key discovery (algorithm and key size per key) at each base URL | `connectors.enable_jwt`, `jwt_targets`, `timeouts.jwt_seconds` | (none, core) | `JWKS fetched with TLS certificate verification disabled` HIGH finding when `allow_insecure_jwks` is on |
 | Container | Crypto libraries in Docker images via Syft SBOM | `connectors.enable_container`, `container_targets` | `syft` binary | "Container image uses quantum-vulnerable crypto library" |
-| Source code | semgrep (registry pack `p/cryptography`, ruleset unavailable since 5.28.0: known defect: with Semgrep installed the domain reads Not assessed, and with Semgrep missing (5.28.1) the phase is skipped with reason `missing-binary` and the domain also reads Not assessed; see [`docs/connectors/git.md`](connectors/git.md)) on local repository directories | `connectors.enable_source`, `source_targets` | `semgrep` | (semgrep rule id plus `file:line`) |
+| Source code | semgrep with the bundled offline crypto ruleset (`quirk/scanner/rules/crypto`) on local repository directories; with Semgrep missing the phase is skipped with reason `missing-binary` and the domain reads Not assessed; see [`docs/connectors/git.md`](connectors/git.md) | `connectors.enable_source`, `source_targets` | `semgrep` | (semgrep rule id plus `file:line`) |
 | DNSSEC | DNSKEY / DS records | `connectors.enable_dnssec`, `dnssec_targets`, `timeouts.dnssec_seconds` | (none, core: `dnspython`) | `ds-chain-broken`, `sha1-ds-digest` |
 | Kerberos | KDC enctype enumeration (port 88) | `connectors.enable_kerberos`, `kerberos_targets`, `kerberos_probe_principal`, `timeouts.kerberos_seconds` | `quirk-scanner[identity]` (`impacket`) | (DES / RC4 / AES-128 etype findings) |
 | SAML | SAML IdP metadata: signing certificates and SHA-1 algorithm URIs | `connectors.enable_saml`, `saml_targets`, `timeouts.saml_seconds` | (none, core: `lxml`) | "SHA-1 algorithm URI detected in SAML metadata" |
@@ -1245,7 +1253,7 @@ the connector rows.
 | Kubernetes | EKS/GKE/AKS encryption + secret type enumeration | `connectors.enable_k8s`, `k8s_provider`, `k8s_cluster_name`, `k8s_kubeconfig`, `k8s_context` | `quirk-scanner[cloud]` | [connector-field-reference.md](connector-field-reference.md#kubernetes--enable_k8s--gcp--enable_gcp) |
 | Vault | Transit keys + PKI + auth methods | `connectors.enable_vault`, `vault_addr`, `vault_token`, `vault_transit_mount` | `quirk-scanner[cloud]` (`hvac`) | [connector-field-reference.md](connector-field-reference.md#hashicorp-vault--enable_vault) |
 | Docker (image SBOM) | (uses container scanner) | (see Container row) | `syft` | [`docs/connectors/docker.md`](connectors/docker.md) |
-| Git (semgrep) | (uses source scanner; known defect, ruleset unavailable since 5.28.0) | (see Source row) | `semgrep` | [`docs/connectors/git.md`](connectors/git.md) |
+| Git (semgrep) | (uses source scanner and its bundled offline ruleset) | (see Source row) | `semgrep` | [`docs/connectors/git.md`](connectors/git.md) |
 | PQC probe | Negotiates `X25519MLKEM768` against every TLS target (post-quantum hybrid key exchange) | none: runs with the TLS phase | host `openssl` with ML-KEM support (advisory fallback without it) | `pqc-hybrid-detected` |
 | S/MIME | S/MIME signing certificates in AD `userCertificate` / `userSMIMECertificate` over anonymous LDAP | `connectors.enable_smime`, `smime_targets`, `smime_search_base`, `smime_timeout` | `quirk-scanner[adcs]` (`ldap3`) | (weak-signing-alg / weak-rsa-key / expired certificate rows, protocol `SMIME`) |
 | AD CS | Read-only LDAP enumeration of AD CS certificate authorities and templates (ESC1, ESC2, ESC3, ESC6) | `connectors.enable_adcs`, `adcs_targets`, `adcs_search_base`, `adcs_user`, `adcs_password` or `QUIRK_ADCS_PASSWORD`, `adcs_timeout` | `quirk-scanner[adcs]` (`ldap3`) | `coverage-gap\|ESC4\|reason=not-ldap-observable` |
@@ -1371,15 +1379,35 @@ findings. Requires `syft` on `PATH` and `connectors.enable_container=true`.
 
 #### Source-code scanner
 
-**Known defect (5.28.0):** source code scanning does not currently work. The scanner is
-built to run semgrep with the registry pack `p/cryptography` against each directory in
-`source_targets`, but as of 2026-10-12 the Semgrep registry answers HTTP 404 for that pack
-name, so a scan records a "ruleset unavailable" error, Scan Coverage shows `skipped: failed`,
-with Semgrep installed the source domain reads Not assessed and no source findings are produced; with Semgrep missing (5.28.1) the phase is skipped with reason `missing-binary`, Scan Coverage shows Source code as Not assessed, the missing tool is counted as a scan error, and `quirk doctor` warns that semgrep is configured but missing (details in [`docs/connectors/git.md`](connectors/git.md)). Each entry must be a
-path to an existing local directory (for example a clone); remote URLs are not fetched,
-and a path that is missing or contains `..` or shell metacharacters is rejected with an
-`invalid_input` row. Once a working ruleset is configured, findings carry the semgrep rule id and `file:line`. Requires
-`semgrep` on `PATH` and `connectors.enable_source=true` (known defect: ruleset unavailable).
+Source scanning runs semgrep against each directory in `source_targets` with the crypto
+ruleset bundled in the package (`quirk/scanner/rules/crypto`). It needs no network: semgrep is
+invoked with `--metrics=off --disable-version-check` and never downloads a rule pack. The
+ruleset covers Python, Go and Java and these families: weak hash, DES/3DES/RC4, ECB mode,
+weak RSA key size, hard-coded key, non-cryptographic random and legacy TLS. QUIRK is tested
+with semgrep 1.187.0; install it with `pip install semgrep`, or with `pipx install semgrep`
+so that it lives in its own environment.
+
+Targets are local directories only; URLs are refused. A URL-shaped entry is rejected with an
+`invalid_input` row reading "URLs are not supported; clone the repository and list the local
+directory in source_targets". Clone the repository first and list the clone. A path that is
+missing or contains `..` or shell metacharacters is rejected the same way. Target values are
+handled like every other connector's.
+
+Things to know when reading the results:
+
+- semgrep scans only git-tracked files inside a git repository, and it honours `.gitignore`,
+  `.semgrepignore` and its own 1 MB file limit. Untracked or ignored files are not scanned.
+- semgrep writes its own state under `~/.semgrep` on the scanning host.
+- The random and hard-coded-key rules are heuristics and can match code that is not
+  security-sensitive. Review the `file:line` before acting on a finding.
+- A target that produced only error entries counts as a failed target. If every target
+  failed, Scan Coverage reads `skipped: failed`; if only some did, the phase reads `ran` with
+  partial failures. A semgrep that cannot load the bundled ruleset (exit 7) also fails the
+  phase.
+- Source rows feed the CBOM algorithm list and Scan Coverage; they are not report findings
+  tables entries. Each row carries the bundled rule id and `file:line`.
+
+Requires `semgrep` on `PATH` and `connectors.enable_source=true`.
 
 #### DNSSEC scanner
 
@@ -2471,7 +2499,7 @@ Set in `config.yaml` under the `scan.timeouts` block. All values are in seconds.
 | `scan.timeouts.ssh_seconds` | 6 | SSH |
 | `scan.timeouts.jwt_seconds` | 10 | JWT / API |
 | `scan.timeouts.container_seconds` | 120 | Container (Syft) |
-| `scan.timeouts.source_seconds` | 300 | Source code (Semgrep; known defect, ruleset unavailable since 5.28.0) |
+| `scan.timeouts.source_seconds` | 300 | Source code (Semgrep) |
 | `scan.timeouts.dnssec_seconds` | 10 | DNSSEC |
 | `scan.timeouts.saml_seconds` | 10 | SAML |
 | `scan.timeouts.kerberos_seconds` | 10 | Kerberos |

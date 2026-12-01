@@ -1,0 +1,114 @@
+# QUIRK-authored crypto rules for Go (Phase 242, SRCSCAN-04).
+# Authored from scratch; not derived from any registry ruleset.
+# Rule ids: quirk.<lang>.<family>[.<algo>]. Tests: tests/fixtures/semgrep_rules/go-crypto.go
+rules:
+  - id: quirk.go.weak-hash.md5
+    languages: [go]
+    severity: ERROR
+    message: MD5 is a broken hash; do not use it for integrity or authentication.
+    metadata: {quirk_category: weak_hash, algorithm: MD5, cwe: "CWE-328"}
+    pattern-either:
+      - pattern: md5.New()
+      - pattern: md5.Sum(...)
+  - id: quirk.go.weak-hash.sha1
+    languages: [go]
+    severity: ERROR
+    message: SHA-1 is collision-prone; use SHA-256 or stronger.
+    metadata: {quirk_category: weak_hash, algorithm: SHA-1, cwe: "CWE-328"}
+    pattern-either:
+      - pattern: sha1.New()
+      - pattern: sha1.Sum(...)
+  - id: quirk.go.weak-cipher.des
+    languages: [go]
+    severity: ERROR
+    message: Single DES has a 56-bit key and is broken.
+    metadata: {quirk_category: weak_cipher, algorithm: DES, cwe: "CWE-327"}
+    pattern: des.NewCipher(...)
+  - id: quirk.go.weak-cipher.3des
+    languages: [go]
+    severity: ERROR
+    message: Triple DES is deprecated (64-bit block, Sweet32).
+    metadata: {quirk_category: weak_cipher, algorithm: 3DES, cwe: "CWE-327"}
+    pattern: des.NewTripleDESCipher(...)
+  - id: quirk.go.weak-cipher.rc4
+    languages: [go]
+    severity: ERROR
+    message: RC4 is a broken stream cipher.
+    metadata: {quirk_category: weak_cipher, algorithm: RC4, cwe: "CWE-327"}
+    pattern: rc4.NewCipher(...)
+  - id: quirk.go.ecb-mode
+    languages: [go]
+    severity: WARNING
+    message: Calling Encrypt or Decrypt directly on a block cipher is ECB mode.
+    metadata: {quirk_category: weak_mode, algorithm: "", cwe: "CWE-327"}
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $B, $ERR := aes.NewCipher(...)
+              ...
+          - pattern-inside: |
+              $B, $ERR := des.NewCipher(...)
+              ...
+      - pattern-either:
+          - pattern: $B.Encrypt(...)
+          - pattern: $B.Decrypt(...)
+  - id: quirk.go.weak-key-size.rsa
+    languages: [go]
+    severity: ERROR
+    message: RSA key smaller than 2048 bits.
+    metadata: {quirk_category: weak_key_size, algorithm: RSA, cwe: "CWE-326"}
+    patterns:
+      - pattern: rsa.GenerateKey($R, $N)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 2048
+  - id: quirk.go.hardcoded-key
+    languages: [go]
+    severity: WARNING
+    message: Key, secret or token material is hard-coded in source.
+    metadata: {quirk_category: hardcoded_key, algorithm: "", cwe: "CWE-798"}
+    patterns:
+      - pattern-either:
+          - pattern: const $NAME = "$VAL"
+          - pattern: var $NAME = "$VAL"
+          - pattern: var $NAME = []byte("$VAL")
+          - pattern: $NAME := "$VAL"
+          - pattern: $NAME := []byte("$VAL")
+      # WR-03: whole identifier tokens only (MONKEY / KEYBOARD_LAYOUT do not fire),
+      # in SNAKE_CASE or camelCase, and not label-style names (KEY_PREFIX, passwordField).
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '^(?:.*_)?(?:KEY|SECRET|TOKEN|PASSWORD|key|secret|token|password)(?:_.*)?$|^(?:.*[a-z0-9])?(?:Key|Secret|Token|Password)(?:[A-Z0-9_].*)?$|^(?:key|secret|token|password)(?:[A-Z0-9_].*)?$'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '^(?!.*(?:_(?:FIELD|NAME|HEADER|ENV|VAR|TYPE|PREFIX|PATH|FILE|HINT|field|name|header|env|var|type|prefix|path|file|hint)|[a-z0-9](?:Field|Name|Header|Env|Var|Type|Prefix|Path|File|Hint))$)'
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^.{8,}$
+  - id: quirk.go.insecure-random
+    languages: [go]
+    severity: WARNING
+    message: non-cryptographic random generator; do not use for keys, tokens or nonces
+    metadata: {quirk_category: weak_random, algorithm: "", cwe: "CWE-338"}
+    pattern-either:
+      - pattern: rand.Intn(...)
+      - pattern: rand.Int63(...)
+      - pattern: rand.Int31(...)
+      - pattern: rand.Int63n(...)
+      - pattern: rand.Int31n(...)
+      - pattern: rand.Float64()
+      - pattern: rand.Uint32()
+      - pattern: rand.Uint64()
+      - pattern: rand.Seed(...)
+      - pattern: rand.Perm(...)
+  - id: quirk.go.legacy-tls
+    languages: [go]
+    severity: ERROR
+    message: Legacy SSL/TLS protocol version selected.
+    metadata: {quirk_category: legacy_tls, algorithm: "", cwe: "CWE-327"}
+    pattern-either:
+      - pattern: "tls.Config{..., MinVersion: tls.VersionTLS10, ...}"
+      - pattern: "tls.Config{..., MinVersion: tls.VersionTLS11, ...}"
+      - pattern: "tls.Config{..., MinVersion: tls.VersionSSL30, ...}"
+      - pattern: "tls.Config{..., MaxVersion: tls.VersionTLS10, ...}"
+      - pattern: "tls.Config{..., MaxVersion: tls.VersionTLS11, ...}"
