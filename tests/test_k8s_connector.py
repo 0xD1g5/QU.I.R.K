@@ -815,3 +815,110 @@ def test_k8s_aks_rows_survive_secret_enumeration_api_error():
         )
     assert aks_row in res
     assert sink.resolved()[0].kind == "answered"
+
+
+# ---------------------------------------------------------------------------
+# Phase 241 CONN-03: per-entry GKE/AKS guard (one bad entry never stops the rest)
+# ---------------------------------------------------------------------------
+
+def _gke_run(configs, outcomes=None):
+    with patch("quirk.scanner.k8s_connector.GKE_AVAILABLE", True):
+        from quirk.scanner.k8s_connector import _scan_gke_encryption
+        with patch(
+            "google.cloud.container_v1.ClusterManagerClient", create=True
+        ) as mock_cls:
+            client = MagicMock()
+            cluster = MagicMock()
+            cluster.database_encryption.current_state = 2
+            cluster.database_encryption.key_name = "k"
+            client.get_cluster.return_value = cluster
+            mock_cls.return_value = client
+            kwargs = {"outcomes": outcomes} if outcomes is not None else {}
+            results = _scan_gke_encryption(
+                project_id="p", cluster_configs=configs, logger=None, **kwargs
+            )
+    return results, client
+
+
+def _aks_run(configs, outcomes=None):
+    with patch("quirk.scanner.k8s_connector.AKS_AVAILABLE", True):
+        from quirk.scanner.k8s_connector import _scan_aks_encryption
+        with patch(
+            "azure.mgmt.containerservice.ContainerServiceClient", create=True
+        ) as mock_cls:
+            client = MagicMock()
+            cluster = MagicMock()
+            cluster.security_profile.azure_key_vault_kms.enabled = True
+            client.managed_clusters.get.return_value = cluster
+            mock_cls.return_value = client
+            kwargs = {"outcomes": outcomes} if outcomes is not None else {}
+            results = _scan_aks_encryption(
+                credential=MagicMock(), subscription_id="s",
+                cluster_configs=configs, logger=None, **kwargs
+            )
+    return results, client
+
+
+_GOOD_GKE = {"name": "good", "location": "us-central1"}
+_GOOD_AKS = {"name": "good", "resource_group": "rg"}
+
+
+def _extras(sink):
+    return [o for o in sink.resolved() if o.target not in sink.expected]
+
+
+def test_gke_bare_string_entry_refused_good_scanned():
+    from quirk.scanner.target_outcome import TargetOutcomes
+    sink = TargetOutcomes(["k8s:gke:x"])
+    results, client = _gke_run(["bare", _GOOD_GKE], sink)
+    assert len(results) == 1 and "good" in results[0].host
+    extras = _extras(sink)
+    assert len(extras) == 1
+    assert extras[0].kind == "unreachable"
+    assert extras[0].detail == "not-probed: cluster entry is not a mapping"
+    assert client.get_cluster.call_count == 1
+
+
+def test_gke_missing_location_named():
+    from quirk.scanner.target_outcome import TargetOutcomes
+    sink = TargetOutcomes(["k8s:gke:x"])
+    results, _ = _gke_run([{"name": "nolocation"}, _GOOD_GKE], sink)
+    assert len(results) == 1
+    assert _extras(sink)[0].detail == "not-probed: cluster entry is missing location"
+
+
+def test_aks_bare_string_entry_refused_good_scanned():
+    from quirk.scanner.target_outcome import TargetOutcomes
+    sink = TargetOutcomes(["k8s:aks:x"])
+    results, client = _aks_run(["bare", _GOOD_AKS], sink)
+    assert len(results) == 1
+    extras = _extras(sink)
+    assert len(extras) == 1
+    assert extras[0].detail == "not-probed: cluster entry is not a mapping"
+    assert client.managed_clusters.get.call_count == 1
+
+
+def test_aks_missing_resource_group_named():
+    from quirk.scanner.target_outcome import TargetOutcomes
+    sink = TargetOutcomes(["k8s:aks:x"])
+    results, _ = _aks_run([{"name": "x"}, _GOOD_AKS], sink)
+    assert len(results) == 1
+    assert _extras(sink)[0].detail == "not-probed: cluster entry is missing resource_group"
+
+
+def test_guard_without_outcomes_sink_still_scans_good():
+    assert len(_gke_run(["bare", _GOOD_GKE])[0]) == 1
+    assert len(_aks_run(["bare", _GOOD_AKS])[0]) == 1
+
+
+def test_bad_entry_outcome_survives_via_classifier():
+    import run_scan
+    from quirk.scanner.target_outcome import OUTCOME_ANSWERED, TargetOutcomes
+    sink = TargetOutcomes(["k8s:gke:x"])
+    results, _ = _gke_run(["bare", _GOOD_GKE], sink)
+    sink.record(sink.sole_target(), OUTCOME_ANSWERED)
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    run_scan._classify_connector_outcomes("k8s_scanner", sink, results, eps, rec)
+    errs = [e for e in eps if "not-probed: cluster entry is not a mapping" in str(e.scan_error)]
+    assert errs, [str(getattr(e, "scan_error", "")) for e in eps]
