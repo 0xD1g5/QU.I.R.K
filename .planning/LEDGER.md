@@ -43,12 +43,14 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (318)
+## Open (320)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
 | 261201-validate-repo-path-rejects-spaces-and-backslashes | OPEN | P3 | scanner | validate_repo_path refuses every source path containing a space or a backslash, so Windows C:\repo paths read shell_metachar | Phase 242 research (D-19) | out of Phase 242 scope; quirk/util/subprocess_input.py _SHELL_METACHARS |
 | 261201-uat-substitute-gate-error-regex-matches-captured-logs | OPEN | P3 | tests | UAT substitute-node gate counts any '<N> error' text in captured output as a pytest error | Phase 242 plan 242-10 deviation (3fcbc9f9) | tests/test_uat_disposition_integrity.py:521 `(\d+) error` is unanchored and scans captured log output; 242-10 reworded two source_scanner warnings to avoid it; anchor the pattern to pytest's summary line |
+| 261201-ci-semgrep-step-pins-no-transitive-deps | OPEN | P3 | ci | The CI semgrep step pins semgrep==1.187.0 but not its dependencies, so a new transitive release can turn the required Linux Full Suite job red | Phase 242 code review WR-06 (242-REVIEW.md) | .github/workflows/python-ci.yml semgrep step installs into an isolated venv without hashes or a constraints file; the syft step beside it checks a SHA-256 |
+| 261201-source-rules-dir-breaks-zip-installs | OPEN | P3 | scanner | The bundled semgrep rules directory is resolved with str() on an importlib.resources path, which fails for zip/zipimport installs | Phase 242 code review info (242-REVIEW.md) | quirk/scanner/source_scanner.py _rules_dir; importlib.resources.as_file on a directory needs Python 3.12, CI is 3.11 |
 | 261201-fuzz-api-advisory-always-fires | OPEN | P3 | scanner | --fuzz always emits an [api] missing-extra advisory because is_extra_available("schemathesis") names no registry extra | Phase 242 research (D-17) | fix planned in 242-06 on branch v530-phase-242; fixed on branch v530-phase-242 at 4f0ef12c (plan 242-06), closes DONE when merged to main |
 | 261012-doc224-error-hints-recommend-cmvp-refresh | OPEN | P1 | cli | Error hints and CMVP gate tell operators to run forbidden 'cmvp refresh' | .planning/todos/pending/261012-doc224-error-hints-recommend-cmvp-refresh.md | verified open: main quirk/errors.py:191,206 still recommend quirk compliance cmvp refresh |
 | 999.126 | OPEN | P1 | connector | Cloud and infrastructure connectors defect cluster | .planning/backlog/999.126-cloud-and-infrastructure-connectors/ | unverified: cluster of 6 member todos, HORIZON row P1 OPEN; members not individually re-checked — Members carry owner: 999.126 in todo frontmatter |
