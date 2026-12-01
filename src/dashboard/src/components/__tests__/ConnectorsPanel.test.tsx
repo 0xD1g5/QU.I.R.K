@@ -231,7 +231,7 @@ describe("ConnectorsPanel", () => {
     )
   })
 
-  it("241-05 (CONN-05): PostgreSQL Database field writes and clears pg_scanner_database", async () => {
+  it("241-05 CONN-05: PostgreSQL Database field writes and clears pg_scanner_database", async () => {
     mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
     const onConnectorsChange = vi.fn()
     const { unmount } = render(
@@ -261,7 +261,7 @@ describe("ConnectorsPanel", () => {
     expect("pg_scanner_database" in next).toBe(false)
   })
 
-  it("241-05 (CONN-06): Key Vault URLs field sits under Azure with an azure.net placeholder", async () => {
+  it("241-05 CONN-06: Key Vault URLs field sits under Azure with an azure.net placeholder", async () => {
     mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
     render(<ConnectorsPanel {...defaultProps({ connectors: { enable_azure: true } })} />)
     fireEvent.click(screen.getByText("Connectors"))
@@ -270,7 +270,7 @@ describe("ConnectorsPanel", () => {
     expect(field.getAttribute("placeholder")).not.toContain("vault.example.com")
   })
 
-  it("241-05 (CONN-06): Key Vault URLs field is absent under Azure Blob alone", async () => {
+  it("241-05 CONN-06: Key Vault URLs field is absent under Azure Blob alone", async () => {
     mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
     render(<ConnectorsPanel {...defaultProps({ connectors: { enable_blob: true } })} />)
     fireEvent.click(screen.getByText("Connectors"))

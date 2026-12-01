@@ -131,17 +131,12 @@ def test_heading_dated_and_above_5282() -> None:
     assert text.index("## [Unreleased]") < m.start()
 
 
-def test_unreleased_does_not_hold_5290_notes() -> None:
-    # Was "stays empty" at the 5.29.0 cut. Later phases (241) legitimately add
-    # [Unreleased] entries, so this now only guards that the 5.29.0 notes were
-    # not left under [Unreleased].
+def test_unreleased_stays_empty() -> None:
     text = _text()
     i = text.index("## [Unreleased]") + len("## [Unreleased]")
     nxt = re.search(r"^## \[", text[i:], re.M)
     assert nxt, "no release heading after [Unreleased]"
-    unreleased = text[i:i + nxt.start()]
-    assert "5.29.0" not in unreleased
-    assert "scoring_version" not in unreleased
+    assert text[i:i + nxt.start()].strip() == ""
 
 
 def test_no_internal_or_advisory_ids() -> None:

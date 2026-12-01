@@ -36125,7 +36125,7 @@ see .planning/phases/238-identity-and-certificate-findings/238-evidence/human-ve
 
 **Pass Criteria:** The file reports 22 passed.
 
-**Result:** - [x] PASS (2026-11-30 22 vitest cases passed -- covered by `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 (CONN-05): PostgreSQL Database field writes and clears pg_scanner_database"` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 (CONN-06): Key Vault URLs field sits under Azure with an azure.net placeholder"` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 (CONN-06): Key Vault URLs field is absent under Azure Blob alone"`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-11-30 22 vitest cases passed -- covered by `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 CONN-05: PostgreSQL Database field writes and clears pg_scanner_database"` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 CONN-06: Key Vault URLs field sits under Azure with an azure.net placeholder"` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"241-05 CONN-06: Key Vault URLs field is absent under Azure Blob alone"`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-11-30  **Tester:** Automated (Phase 241)
 **Notes:** Plan 241-05.
 
