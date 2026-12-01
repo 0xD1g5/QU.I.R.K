@@ -163,3 +163,36 @@ def test_semgrep_test_gate_has_no_missing_or_failing_tests(tmp_path):
         for rule_id, check in entry.get("checks", {}).items():
             assert check.get("passed") is True, (fname, rule_id, check)
     assert proc.returncode == 0, proc.stderr[-2000:]
+
+
+def _ci_steps():
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["linux-full-suite"]["steps"]
+
+
+def test_ci_installs_the_semgrep_version_the_tests_cite():
+    steps = _ci_steps()
+    names = [st.get("name") for st in steps]
+    assert "Run full test suite" in names
+    run_at = names.index("Run full test suite")
+    installs = [
+        i for i, st in enumerate(steps)
+        if f"semgrep=={SEMGREP_MODEL_VERSION}" in st.get("run", "")
+        and "python -m venv" in st.get("run", "")
+    ]
+    assert installs and installs[0] < run_at, installs
+    tests = [
+        i for i, st in enumerate(steps)
+        if 'semgrep" --test --json' in st.get("run", "")
+        and "--metrics=off" in st.get("run", "")
+        and "config_missing_tests" in st.get("run", "")
+    ]
+    assert tests and tests[0] < run_at, tests
+
+
+def test_ci_semgrep_venv_bin_is_not_on_path():
+    for step in _ci_steps():
+        run = step.get("run", "")
+        assert "semgrep-venv/bin\" >> \"$GITHUB_PATH" not in run, step.get("name")
+        for line in run.splitlines():
+            if "GITHUB_PATH" in line:
+                assert "semgrep-venv" not in line, (step.get("name"), line)

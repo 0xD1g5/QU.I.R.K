@@ -460,6 +460,30 @@ jobs:
           echo "$RUNNER_TEMP/syft-bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/syft-bin/syft" version
 
+      # Phase 242 SRCSCAN-04: the bundled crypto ruleset is exercised by the real semgrep.
+      # semgrep hard-pins click, jsonschema, mcp and opentelemetry, so it is installed into an
+      # isolated venv and only a symlink directory is put on PATH (the venv bin/ would shadow
+      # setup-python's python/pip/pytest). The version is pinned literally and must match
+      # SEMGREP_MODEL_VERSION in tests/test_source_rules_bundled.py (enforced by
+      # test_ci_installs_the_semgrep_version_the_tests_cite).
+      - name: Install pinned semgrep (bundled ruleset gate, Phase 242 SRCSCAN-04)
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/semgrep-venv"
+          "$RUNNER_TEMP/semgrep-venv/bin/pip" install "semgrep==1.187.0"
+          mkdir -p "$RUNNER_TEMP/semgrep-bin"
+          ln -s "$RUNNER_TEMP/semgrep-venv/bin/semgrep" "$RUNNER_TEMP/semgrep-bin/semgrep"
+          echo "$RUNNER_TEMP/semgrep-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/semgrep-bin/semgrep" --version
+
+      # D-04a: `semgrep --test` exits 0 for a rule that has no fixture, so the exit code alone
+      # is not trusted; the JSON must show no missing tests, no config errors and every check passed.
+      - name: Bundled ruleset semgrep --test (Phase 242 D-04)
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/semgrep-bin/semgrep" --test --json --metrics=off --disable-version-check --config quirk/scanner/rules/crypto tests/fixtures/semgrep_rules > "$RUNNER_TEMP/semgrep-test.json"
+          python -c "import json,os,sys; r=json.load(open(os.path.join(os.environ['RUNNER_TEMP'],'semgrep-test.json'))); bad=[(f,k) for f,e in r.get('results',{}).items() for k,c in e.get('checks',{}).items() if not c.get('passed')]; ok=bool(r.get('results')) and not r.get('config_missing_tests') and not r.get('config_with_errors') and not bad; print('semgrep --test:', 'ok' if ok else r.get('config_missing_tests'), bad); sys.exit(0 if ok else 1)"
+
       - name: Run full test suite
         run: pytest -q -m "" -rs --junitxml=pytest-junit.xml
 
