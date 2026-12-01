@@ -642,7 +642,7 @@ def _s3_guard(recorder, enable_s3: bool, boto3_available: bool):
     if not enable_s3:
         return recorder.skip("disabled-by-config", "enable_s3 is false")
     if not boto3_available:
-        return recorder.skip("missing-extra", "boto3 not installed")
+        return recorder.skip("missing-extra", "boto3 failed to import (a core dependency; reinstall quirk-scanner)")
     return None
 
 
@@ -664,7 +664,7 @@ def _email_guard(recorder, enable_email: bool, cfg_email_skip: bool, email_hosts
     if not enable_email:
         return recorder.skip("disabled-by-config", "enable_email is false")
     if cfg_email_skip:
-        return recorder.skip("missing-extra", "sslyze not installed (extras: motion)")
+        return recorder.skip("missing-extra", "sslyze failed to import (a core dependency; reinstall quirk-scanner)")
     if not email_hosts:
         return recorder.skip("no-eligible-targets", "no TLS-scanned hosts to derive email hosts from")
     return None
@@ -676,7 +676,8 @@ def _broker_guard(recorder, enable_broker: bool, cfg_broker_skip: bool, broker_h
         return recorder.skip("disabled-by-config", "enable_broker is false")
     if cfg_broker_skip:
         return recorder.skip(
-            "missing-extra", "sslyze/kafka-python/redis not installed (extras: motion)",
+            "missing-extra",
+            "sslyze failed to import (a core dependency; reinstall quirk-scanner); kafka-python not installed (extras: kafka); redis not installed (extras: broker)",
         )
     if not broker_hosts:
         return recorder.skip(

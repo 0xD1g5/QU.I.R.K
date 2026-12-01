@@ -555,7 +555,7 @@ def scan_saml_targets(
     """
     if not LXML_AVAILABLE:
         if logger:
-            logger.warning("lxml not installed — SAML scanning disabled")
+            logger.warning("lxml failed to import (a core dependency; reinstall quirk-scanner) — SAML scanning disabled")
         return []
 
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)

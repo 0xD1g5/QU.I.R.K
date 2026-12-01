@@ -560,6 +560,23 @@ def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints,
     return recorder.skip(reason, detail)
 
 
+def _broker_missing_detail() -> str:
+    """Name only the broker dependencies that are actually missing.
+
+    sslyze is a core dependency (broken install -> reinstall quirk-scanner);
+    kafka-python and redis are real optional extras (INSTALL-08, D-13).
+    """
+    from quirk.scanner import broker_scanner as _broker_mod
+    parts = []
+    if not getattr(_broker_mod, "SSLYZE_AVAILABLE", True):
+        parts.append("sslyze failed to import (a core dependency; reinstall quirk-scanner)")
+    if not getattr(_broker_mod, "KAFKA_AVAILABLE", True):
+        parts.append("kafka-python not installed (extras: kafka)")
+    if not getattr(_broker_mod, "REDIS_AVAILABLE", True):
+        parts.append("redis not installed (extras: broker)")
+    return "; ".join(parts)
+
+
 def _broker_missing_extra(enable_broker: bool, error_endpoints) -> bool:
     """Phase 173 D-03 / WR-02: broker's missing-extra gate, extracted to a
     standalone importable predicate so tests can exercise the real gate
@@ -580,7 +597,10 @@ def _broker_missing_extra(enable_broker: bool, error_endpoints) -> bool:
     if not (getattr(_broker_mod, "SSLYZE_AVAILABLE", True)
             and getattr(_broker_mod, "KAFKA_AVAILABLE", True)
             and getattr(_broker_mod, "REDIS_AVAILABLE", True)):
-        _emit_missing_extra_advisory("broker_scanner", "motion", error_endpoints)
+        _emit_missing_extra_advisory(
+            "broker_scanner", "motion", error_endpoints,
+            message=_broker_missing_detail(),
+        )
         return True
     return False
 
@@ -3721,7 +3741,7 @@ def main():
                 return _recorder.skip("disabled-by-config", "enable_azure is false")
             from quirk.scanner.azure_connector import AZURE_AVAILABLE
             if not AZURE_AVAILABLE:
-                return _recorder.skip("missing-extra", "azure SDK not installed")
+                return _recorder.skip("missing-extra", "azure SDK failed to import (a core dependency; reinstall quirk-scanner)")
             if not (cfg.connectors.azure_subscription_id or cfg.connectors.azure_keyvault_urls):
                 return _recorder.skip(
                     "no-eligible-targets",
@@ -3930,8 +3950,8 @@ def main():
                 return _recorder.skip("disabled-by-config", "enable_s3 is false")
             from quirk.scanner.aws_connector import _scan_s3_encryption, BOTO3_AVAILABLE, aws_target_label
             if not BOTO3_AVAILABLE:
-                logger.v("boto3 not installed — S3 scanning skipped")
-                return _recorder.skip("missing-extra", "boto3 not installed")
+                logger.v("boto3 failed to import (a core dependency; reinstall quirk-scanner) — S3 scanning skipped")
+                return _recorder.skip("missing-extra", "boto3 failed to import (a core dependency; reinstall quirk-scanner)")
             import boto3
             _s3_endpoint = cfg.connectors.aws_endpoint_url or None
             _outcomes = TargetOutcomes(
@@ -3977,8 +3997,8 @@ def main():
                 return _recorder.skip("disabled-by-config", "enable_blob is false")
             from quirk.scanner.azure_connector import _scan_blob_encryption, AZURE_AVAILABLE, DefaultAzureCredential
             if not AZURE_AVAILABLE:
-                logger.v("azure SDK not installed — Azure Blob scanning skipped")
-                return _recorder.skip("missing-extra", "azure SDK not installed")
+                logger.v("azure SDK failed to import (a core dependency; reinstall quirk-scanner) — Azure Blob scanning skipped")
+                return _recorder.skip("missing-extra", "azure SDK failed to import (a core dependency; reinstall quirk-scanner)")
             if not _module_available("azure.mgmt.storage"):
                 # Review A-WR-03: _scan_blob_encryption returns [] and records
                 # nothing without azure-mgmt-storage ("did not answer").
@@ -4459,7 +4479,10 @@ def main():
         if cfg.connectors.enable_email:
             from quirk.scanner import email_scanner as _email_mod
             if not getattr(_email_mod, "SSLYZE_AVAILABLE", True):
-                _emit_missing_extra_advisory("email_scanner", "motion", error_endpoints)
+                _emit_missing_extra_advisory(
+                    "email_scanner", "motion", error_endpoints,
+                    message="sslyze failed to import (a core dependency; reinstall quirk-scanner)",
+                )
                 cfg_email_skip = True
             else:
                 cfg_email_skip = False
@@ -4475,7 +4498,7 @@ def main():
             if not cfg.connectors.enable_email:
                 return _recorder.skip("disabled-by-config", "enable_email is false")
             if cfg_email_skip:
-                return _recorder.skip("missing-extra", "sslyze not installed (extras: motion)")
+                return _recorder.skip("missing-extra", "sslyze failed to import (a core dependency; reinstall quirk-scanner)")
             email_hosts = list(dict.fromkeys(h for h, _ in tls_targets))
             if not email_hosts:
                 return _recorder.skip("no-eligible-targets", "no TLS-scanned hosts to derive email hosts from")
@@ -4515,7 +4538,7 @@ def main():
             if cfg_broker_skip:
                 return _recorder.skip(
                     "missing-extra",
-                    "sslyze/kafka-python/redis not installed (extras: motion)",
+                    _broker_missing_detail(),
                 )
             # Phase 190 / TRIAGE-06 / RQ-1: union tls_targets-derived hosts with
             # explicit connectors.broker_targets hosts, so a host declared ONLY in

@@ -490,7 +490,7 @@ def scan_dnssec_targets(
     """
     if not DNSPYTHON_AVAILABLE:
         if logger:
-            logger.warning("dnspython not installed — DNSSEC scanning disabled")
+            logger.warning("dnspython failed to import (a core dependency; reinstall quirk-scanner) — DNSSEC scanning disabled")
         return []
 
     results = []

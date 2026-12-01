@@ -619,7 +619,7 @@ def refresh_cache(dry_run: bool = False) -> dict:
     try:
         import httpx
     except ImportError as e:  # pragma: no cover
-        raise CMVPRefreshNetworkError(f"httpx not installed: {e}") from e
+        raise CMVPRefreshNetworkError(f"httpx failed to import (a core dependency; reinstall quirk-scanner): {e}") from e
 
     curated = _read_curated_cert_numbers()
     if not curated:
