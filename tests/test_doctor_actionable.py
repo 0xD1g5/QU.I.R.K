@@ -92,6 +92,29 @@ def test_check_db_quirk_db_path_unusable_fails(tmp_path, monkeypatch):
     assert "QUIRK_DB_PATH" in result["detail"] or "QUIRK_DB_PATH" in result["remediation"]
 
 
+def test_check_db_unreachable_existing_file_hint_is_about_that_file(tmp_path, monkeypatch):
+    """243-REVIEW IN-04: when the DB file exists but SQLite cannot open it
+    (locked, corrupt or not a database), the remediation must address that
+    file, not say the first scan creates the database (a scan hits the same
+    error)."""
+    import sqlite3
+
+    db_file = tmp_path / "quirk.db"
+    db_file.write_bytes(b"")
+    monkeypatch.setenv("QUIRK_DB_PATH", str(db_file))
+
+    def _locked(*_a, **_kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("quirk.cli.doctor_cmd.sqlite3.connect", _locked)
+    result = _check_db()
+    assert result["ok"] is False
+    assert "not reachable" in result["detail"]
+    rem = result["remediation"]
+    assert "first scan" not in rem, rem
+    assert "QUIRK_DB_PATH" in rem and "locked" in rem, rem
+
+
 # ---------------------------------------------------------------------------
 # D-03 (WR-03) — _default_db_path single canonical + fail-loud multi-DB
 # ---------------------------------------------------------------------------

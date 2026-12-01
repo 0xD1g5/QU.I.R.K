@@ -213,7 +213,7 @@ def _check_db() -> dict:
             return {
                 "ok": False,
                 "detail": f"DB at {resolved} not reachable: {safe_str(exc)}",
-                "remediation": "Verify QUIRK_DB_PATH; the database is created by the first scan.",
+                "remediation": "Verify QUIRK_DB_PATH points at a readable QUIRK SQLite database (not a corrupt or non-database file) and that no other process holds it locked.",
             }
 
     # Not created yet: walk up to the first existing ancestor (read-only).
