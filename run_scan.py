@@ -1405,17 +1405,19 @@ def _handle_list_resumable(args) -> None:
     except Exception as exc:
         # Phase 244 D-03a: the resolver now raises on an unloadable --config
         # or several legacy DBs; report it instead of a traceback.
+        # 244-REVIEW WR-06 (D-04): exit non-zero, like db migrate; the caller
+        # exits 0 after a normal return, which read as success with no table.
         print(_db_resolution_error(exc, args), file=sys.stderr)
-        return
+        sys.exit(2)
     if not db_path:
         print(format_error("INSTALL-003"), file=sys.stderr)
-        return
+        sys.exit(2)
 
     try:
         init_db(db_path)
     except Exception:
         print(format_error("INSTALL-003"), file=sys.stderr)
-        return
+        sys.exit(2)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     STALE_HOURS = 72

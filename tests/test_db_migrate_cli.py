@@ -465,16 +465,19 @@ def test_list_resumable_with_unloadable_config_does_not_traceback(
     tmp_path: Path, monkeypatch, capsys, repo_root_guard
 ) -> None:
     """D-01/D-03a: list-resumable with an unloadable --config prints an error
-    instead of a traceback and never creates a default database."""
+    instead of a traceback and never creates a default database.
+
+    244-REVIEW WR-06: D-04 says a --config that cannot be loaded exits
+    non-zero; the caller used to sys.exit(0) unconditionally, so a script
+    read success with no table. It must exit 2, like db migrate."""
     monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
     cfg = _write_unloadable_config(tmp_path)
 
-    try:
+    with pytest.raises(SystemExit) as exc_info:
         _run_main_in(
             tmp_path, monkeypatch, ["--list-resumable", "--config", str(cfg)]
         )
-    except SystemExit:
-        pass
+    assert exc_info.value.code == 2
 
     err = capsys.readouterr().err
     assert "assessment" in err, err
