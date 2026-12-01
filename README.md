@@ -160,7 +160,7 @@ Four sample CBOMs live in [`examples/cbom/`](https://github.com/0xD1g5/QU.I.R.K/
 - **Confidence ceiling.** A scan with more than 50% of its probes failing now reads a confidence of at most 59; older report files keep their number.
 - **Known defects.** With Semgrep installed, source code scanning reports "ruleset unavailable" because the upstream Semgrep ruleset it used is gone, and a scan that sets `source_targets` scores lower.
 - **Known defects, scores.** The dashboard and the report can still differ in the score they give one scan; known cases are Kerberos weak-encryption findings, DNSSEC findings, an HTTP service beside an mTLS-required TLS endpoint, TLS-designated ports in merged and notification scores, and below-HIGH findings (for example the dashboard's MEDIUM finding for non-RSA certificate keys, which does not move the score), and other findings may also differ.
-- **Known defects, Azure.** In this release, Key Vault key scanning recorded no keys. Keys are recorded again in the next release.
+- **Known defects, Azure.** In this release, Key Vault key scanning recorded no keys. The next release records them.
 - **Known defects, Windows sensor.** The installer does not yet write a sensor identity.
 
 ## What's New in v5.28
