@@ -41,3 +41,7 @@ extra SDK call per key, new fixtures, and a decision on certificates. Unknown: a
 
 v5.28.0 ships the **disclosure**, not the fix: the README (`README.md:107`, `:156`) and the CHANGELOG state that Key Vault key scanning
 has a known defect and currently records no keys (D-02). The defect and the fix list above stay open with owner **999.126**.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in 50702fcf (plan 241-01), with code-review fixes 7d024d23 and a3ece77c. Key Vault keys are read through `KeyClient.get_key`, giving one endpoint per enabled key with key type and size; disabled keys are listed; per-key failures emit scan_error rows; a vault where every key read is denied records auth_failed. Tests build real `azure.keyvault.keys` model objects and failed on the pre-fix code. Certificate scanning stays deferred (LEDGER 261130-azure-keyvault-certificate-scanning).

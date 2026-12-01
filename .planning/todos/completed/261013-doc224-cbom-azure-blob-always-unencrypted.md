@@ -31,3 +31,7 @@ Probe (`work/probes/gc3-rest3-cbom-dar-probe.py` in the phase directory, build_c
   `quirk/scanner/azure_connector.py:205-262`.
 - Effort **S**: a mapping change plus a test. Unknown: whether the Blob scoring path (`quirk/intelligence/evidence.py`
   data-at-rest counting) reads the same strings correctly; check it in the same change.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in 996df0c6 (plan 241-02). The CBOM builder has its own Azure Blob branch: `BLOB/cmk` and `BLOB/platform-managed` register AES-256, any other Blob detail adds a "key source unknown" note, never "unencrypted". S3 is unchanged; the scoring path already read these strings. docs/cbom-guide.md updated in 241-06.
