@@ -42,7 +42,7 @@ def test_is_extra_available_literals_name_registry_extras():
     valid = {e.extra for e in REGISTRY}
     sites = []
     for path in _tracked_py():
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

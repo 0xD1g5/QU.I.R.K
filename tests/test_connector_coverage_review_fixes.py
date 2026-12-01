@@ -422,8 +422,18 @@ def _patch_db_drivers(monkeypatch, pg, mysql):
         present=tuple(m for m, ok in (("psycopg2", pg), ("pymysql", mysql)) if ok),
         absent=tuple(m for m, ok in (("psycopg2", pg), ("pymysql", mysql)) if not ok),
     )
-    monkeypatch.setattr(db, "scan_pg_targets", lambda **kw: [])
-    monkeypatch.setattr(db, "scan_mysql_targets", lambda **kw: [])
+    def _stub(available):
+        # Mirrors the real scanners: a missing driver returns [] and records
+        # no outcome; an installed driver answers its targets.
+        def _scan(**kw):
+            if available:
+                for t in kw["targets"]:
+                    kw["outcomes"].answered(t)
+            return []
+        return _scan
+
+    monkeypatch.setattr(db, "scan_pg_targets", _stub(pg))
+    monkeypatch.setattr(db, "scan_mysql_targets", _stub(mysql))
 
 
 def test_db_pg_only_driver_with_pg_targets_has_no_advisory(tmp_path, monkeypatch):
@@ -441,7 +451,7 @@ def test_db_missing_mysql_driver_advises_only_mysql(tmp_path, monkeypatch):
         "enable_db": True, "pg_targets": ["127.0.0.1:1"], "mysql_targets": ["127.0.0.1:2"],
     }})
     assert phases["db_scanning"]["reason"] != "missing-extra"
-    assert phases["db_scanning"]["status"] != "skipped"
+    assert phases["db_scanning"]["status"] != "skipped", phases["db_scanning"]
     rows = _missing_extra(eps)
     assert len(rows) == 1, rows
     assert "MySQL" in rows[0]["error"], rows

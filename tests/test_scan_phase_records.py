@@ -963,14 +963,17 @@ def _run_db_phase_mirror(recorder, cfg, logger):
     from quirk.scanner.db_connector import (
         scan_pg_targets, scan_mysql_targets, PSYCOPG2_AVAILABLE, PYMYSQL_AVAILABLE,
     )
-    if not (PSYCOPG2_AVAILABLE or PYMYSQL_AVAILABLE):
-        return recorder.skip(
-            "missing-extra", "psycopg2 and PyMySQL not installed (extras: db)",
-        )
     if not (cfg.connectors.pg_targets or cfg.connectors.mysql_targets):
         return recorder.skip(
             "no-eligible-targets",
             "connectors.pg_targets and connectors.mysql_targets are both empty",
+        )
+    if not (
+        (PSYCOPG2_AVAILABLE and cfg.connectors.pg_targets)
+        or (PYMYSQL_AVAILABLE and cfg.connectors.mysql_targets)
+    ):
+        return recorder.skip(
+            "missing-extra", "psycopg2 and PyMySQL not installed (extras: db)",
         )
     result = []
     if cfg.connectors.pg_targets:

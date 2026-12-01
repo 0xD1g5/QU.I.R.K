@@ -395,6 +395,11 @@ def _module_available(name: str) -> bool:
         return False
 
 
+def _fuzz_extra_missing() -> bool:
+    """242-06 / D-17: True when schemathesis (the [api] extra) is not importable."""
+    return not _module_available("schemathesis")
+
+
 def _missing_extra_skip(
     cfg, recorder, scanner_label: str, module: str, extra_group: str,
     detail: str, error_endpoints, message: Optional[str] = None,
@@ -2852,7 +2857,7 @@ def main():
     probe_missing_extras(cfg, error_endpoints)
 
     # Phase 96 FUZZ-01: emit advisory when --fuzz is set but schemathesis [api] extra is absent.
-    if getattr(args, "fuzz", False) and not is_extra_available("schemathesis"):
+    if getattr(args, "fuzz", False) and _fuzz_extra_missing():
         _emit_missing_extra_advisory("rest_fuzzer", "api", error_endpoints)
 
     tls_targets: List[Tuple[str, int]] = []
@@ -3796,10 +3801,8 @@ def main():
                 scan_pg_targets, scan_mysql_targets,
                 PSYCOPG2_AVAILABLE, PYMYSQL_AVAILABLE,
             )
-            if not (PSYCOPG2_AVAILABLE or PYMYSQL_AVAILABLE):
-                return _recorder.skip(
-                    "missing-extra", "psycopg2 and PyMySQL not installed (extras: db)",
-                )
+            # 242-06 D-16b: targets are checked before drivers, so an enabled
+            # engine with nothing configured never reads as a missing extra.
             if not (cfg.connectors.pg_targets or cfg.connectors.mysql_targets):
                 return _recorder.skip(
                     "no-eligible-targets",
