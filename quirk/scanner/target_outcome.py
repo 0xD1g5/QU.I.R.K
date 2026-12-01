@@ -27,6 +27,7 @@ configured value (``str()``-coerced); ``redact_target`` is display-only.
 from __future__ import annotations
 
 import re
+import struct
 from dataclasses import dataclass
 from typing import Dict, Final, Iterable, List, Optional, Tuple
 
@@ -227,6 +228,12 @@ def outcome_for_url_guard(reason_code: str) -> Tuple[str, str]:
     return OUTCOME_UNREACHABLE, str(reason_code)
 
 
+# Phase 241 D-11/D-13: client-library-internal DB errors (the library broke, not
+# the network). Matched by class name so the module never imports a driver.
+_DB_LIBRARY_INTERNAL_CLASSES: Final[frozenset] = frozenset({
+    "InternalError", "InterfaceError",
+})
+
 _MISSING_CREDENTIAL_CLASSES: Final[frozenset] = frozenset({
     "NoCredentialsError", "PartialCredentialsError", "ProfileNotFound",
     "TokenRetrievalError", "SSOTokenLoadError", "UnauthorizedSSOTokenError",
@@ -361,6 +368,12 @@ def outcome_for_db_exception(exc: BaseException) -> Tuple[str, str]:
         return OUTCOME_AUTH_FAILED, detail
     if "authentication failed" in low or "access denied" in low:
         return OUTCOME_AUTH_FAILED, detail
+    # D-11/D-13: the client library broke (e.g. PyMySQL 1.2.1-1.2.3 caching_sha2
+    # AttributeError), which says nothing about reachability.
+    if isinstance(exc, (AttributeError, struct.error)) or any(
+        n in _DB_LIBRARY_INTERNAL_CLASSES for n in _mro_names(exc)
+    ):
+        return OUTCOME_UNEXPECTED_RESPONSE, detail
     return OUTCOME_UNREACHABLE, detail
 
 
