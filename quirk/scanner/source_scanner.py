@@ -165,6 +165,31 @@ def source_label(repo_path) -> str:
     return f"{redact_target(raw)[:34]}~{base}#{digest}"
 
 
+def _minimal_result(result: dict, rule_id: str) -> dict:
+    """Keep only the semgrep fields QUIRK uses (data minimisation).
+
+    ``extra.lines``, ``extra.metavars``, ``extra.fingerprint``,
+    ``extra.dataflow_trace`` and any other field that can carry matched source
+    text are dropped before the row is persisted or API-served.
+    """
+    def _pos(value):
+        if not isinstance(value, dict):
+            return {}
+        return {k: value[k] for k in ("line", "col") if k in value}
+
+    extra = result.get("extra")
+    extra = extra if isinstance(extra, dict) else {}
+    return {
+        "check_id": rule_id,
+        "path": result.get("path", ""),
+        "start": _pos(result.get("start")),
+        "end": _pos(result.get("end")),
+        "extra": {
+            k: extra[k] for k in ("message", "severity", "metadata") if k in extra
+        },
+    }
+
+
 def _error_row(repo_path: str, message: str, category: str) -> CryptoEndpoint:
     return CryptoEndpoint(
         host=source_label(repo_path),
@@ -315,7 +340,7 @@ def scan_source_repo(
             protocol="SOURCE",
             cipher_suite=rule_id,
             service_detail=service_detail,
-            source_scan_json=json.dumps({**result, "check_id": rule_id}),
+            source_scan_json=json.dumps(_minimal_result(result, rule_id)),
             scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         endpoints.append(ep)

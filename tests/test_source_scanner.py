@@ -717,3 +717,42 @@ def test_unknown_rule_id_beside_good_target_yields_one_error_row(tmp_path, monke
     errs = [r for r in rows if r.scan_error]
     assert len(errs) == 1
     assert len([r for r in rows if not r.scan_error]) == 1
+
+
+def test_source_rows_store_only_the_semgrep_fields_quirk_uses():
+    """Rows keep check_id, path, positions and extra.message/severity/metadata only."""
+    entry = {
+        "check_id": "rules.crypto.quirk.python.weak-hash.md5",
+        "path": "app/auth.py",
+        "start": {"line": 42, "col": 4, "offset": 900},
+        "end": {"line": 42, "col": 30, "offset": 926},
+        "extra": {
+            "message": "MD5 is a broken hash",
+            "severity": "ERROR",
+            "metadata": {"cwe": "CWE-328"},
+            "lines": "h = hashlib.md5(data)",
+            "metavars": {"$X": {"abstract_content": "data"}},
+            "fingerprint": "abc123",
+            "dataflow_trace": {"taint_source": []},
+            "engine_kind": "OSS",
+        },
+        "unexpected_top_level": "x",
+    }
+    mock_proc = MagicMock()
+    mock_proc.stdout = json.dumps({"results": [entry], "errors": []})
+    mock_proc.returncode = 0
+    with patch("shutil.which", return_value="/usr/bin/semgrep"), \
+         patch("subprocess.run", return_value=mock_proc), \
+         patch("os.path.isdir", return_value=True):
+        (ep,) = scan_source_repo("/path/to/repo", timeout=120)
+    stored = json.loads(ep.source_scan_json)
+    assert stored["check_id"] == "quirk.python.weak-hash.md5"
+    assert stored["path"] == "app/auth.py"
+    assert stored["start"]["line"] == 42 and stored["end"]["line"] == 42
+    assert set(stored["extra"]) == {"message", "severity", "metadata"}
+    assert stored["extra"]["message"] == "MD5 is a broken hash"
+    assert stored["extra"]["metadata"] == {"cwe": "CWE-328"}
+    assert "unexpected_top_level" not in stored
+    blob = ep.source_scan_json
+    for dropped in ("lines", "metavars", "fingerprint", "dataflow_trace", "hashlib.md5(data)"):
+        assert dropped not in blob
