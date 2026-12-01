@@ -3840,6 +3840,7 @@ def main():
                 result.extend(scan_pg_targets(
                     targets=cfg.connectors.pg_targets,
                     user=cfg.connectors.pg_scanner_user,
+                    database=cfg.connectors.pg_scanner_database,
                     password=(
                         cfg.connectors.pg_scanner_password
                         or os.environ.get("QUIRK_PG_SCANNER_PASSWORD", None)

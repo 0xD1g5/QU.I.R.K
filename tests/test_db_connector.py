@@ -340,6 +340,43 @@ def _capture_my_kwargs(captured):
     return _fake_connect
 
 
+def _pg_dbname_for(**kw):
+    captured = {}
+    mock_pg = MagicMock()
+    mock_pg.connect.side_effect = _capture_pg_kwargs(captured)
+    with patch("quirk.scanner.db_connector.PSYCOPG2_AVAILABLE", True), \
+         patch("quirk.scanner.db_connector.psycopg2", mock_pg):
+        from quirk.scanner.db_connector import scan_pg_targets
+        scan_pg_targets(targets=["localhost:5432"], user="u", password="p", **kw)
+    return captured
+
+
+def test_pg_connect_dbname_defaults_to_postgres():
+    assert _pg_dbname_for().get("dbname") == "postgres"
+
+
+def test_pg_connect_dbname_uses_configured_database():
+    assert _pg_dbname_for(database="quirk_db").get("dbname") == "quirk_db"
+
+
+def test_pg_connect_dbname_whitespace_treated_as_unset():
+    assert _pg_dbname_for(database="   ").get("dbname") == "postgres"
+
+
+def test_pg_connect_dbname_is_stripped():
+    assert _pg_dbname_for(database=" quirk_db ").get("dbname") == "quirk_db"
+
+
+def test_pg_connect_dbname_blank_treated_as_unset():
+    assert _pg_dbname_for(database="").get("dbname") == "postgres"
+
+
+def test_connectors_cfg_pg_scanner_database_field():
+    from quirk.config import ConnectorsCfg
+    assert ConnectorsCfg().pg_scanner_database is None
+    assert ConnectorsCfg(pg_scanner_database="quirk_db").pg_scanner_database == "quirk_db"
+
+
 def test_pg_connect_password_none_omits_kwarg():
     """password=None must omit the password kwarg entirely (libpq reads .pgpass)."""
     captured = {}

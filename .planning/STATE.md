@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v5.30
 milestone_name: Operator Path Truth
 status: planning
-last_updated: "2026-11-30T21:00:00.000Z"
-last_activity: "2026-11-30 -- v5.30 Operator Path Truth opened (Phases 241-246, 29 requirements); next /gsd-discuss-phase 241"
+last_updated: "2026-11-30T23:59:00.000Z"
+last_activity: "2026-11-30 -- Phase 241 Connector Truth planned (9 plans, 6 waves); next /gsd-execute-phase 241"
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 0
+  total_plans: 9
   completed_plans: 0
   percent: 0
 ---
@@ -1556,10 +1556,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: Not started (v5.30 roadmap defined, Phases 241–246)
-Plan: —
-Status: Ready to plan. 29 requirements mapped to 6 phases; every item re-verified against `main` at `da5fc57f` before scoping. Phases 241–245 are independent; 246 (release 5.30.0) depends on all five. Human date: `hw_cve` re-verification before 2026-12-19.
-Last activity: 2026-11-30 — Milestone v5.30 started. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
+Phase: 241 of 241–246 (Connector Truth) — planned, ready to execute (branch `v530-phase-241`)
+Plan: 0 of 9
+Status: Phase 241 planned 2026-11-30 via /gsd-autonomous: smart discuss (4 areas, all recommended), UI-SPEC approved 6/6, research, pattern map, 9 plans in 6 waves; plan-checker 2 blockers -> 0 (iteration 2 warnings applied by the orchestrator). 241-08 runs the live chaos-lab MySQL leg (Docker Desktop started by the operator). Earlier: Ready to plan. 29 requirements mapped to 6 phases; every item re-verified against `main` at `da5fc57f` before scoping. Phases 241–245 are independent; 246 (release 5.30.0) depends on all five. Human date: `hw_cve` re-verification before 2026-12-19.
+Last activity: 2026-11-30 — Phase 241 planned; STATE and ROADMAP hand-edited from pre-images, no state.* or roadmap.* write verb used. Previous: 2026-11-30 — Milestone v5.30 started. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
 
 ## v5.29 Close Record — superseded as Current Position 2026-11-30 (v5.30 opened)
 

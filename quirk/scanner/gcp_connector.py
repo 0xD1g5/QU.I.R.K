@@ -7,7 +7,7 @@ Degrades gracefully when google-api-python-client is not installed.
 Minimum required GCP IAM roles for scanner:
   - roles/cloudkms.viewer (or cloudkms.cryptoKeys.list)
   - roles/cloudsql.viewer (or cloudsql.instances.list)
-  - roles/storage.objectViewer (or storage.buckets.list)
+  - roles/storage.viewer (or storage.buckets.list)
 """
 from __future__ import annotations
 

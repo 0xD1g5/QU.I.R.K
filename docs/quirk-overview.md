@@ -79,7 +79,7 @@ When the `semgrep` tool is installed (it is not installed with QU.I.R.K.), QU.I.
 Native connectors for **AWS**, **Azure** and **GCP** enumerate the cryptographic configuration of cloud-managed key infrastructure (the GCP connector needs the `[cloud]` extra):
 
 - **AWS**: ACM certificates, KMS keys, CloudFront distributions and ELB listeners
-- **Azure**: Application Gateway TLS policies. Key Vault key enumeration is implemented but currently records no keys; see the [Azure connector page](connectors/azure.md)
+- **Azure**: Application Gateway TLS policies and Key Vault keys (type and size); see the [Azure connector page](connectors/azure.md)
 - **GCP**: Cloud KMS keys, Cloud SQL TLS enforcement and Cloud Storage bucket encryption
 
 In the CBOM, AWS KMS and GCP Cloud KMS key specifications are normalized to algorithm names (for example `RSA_2048` to RSA) and classified by the same classifier table as every other algorithm.

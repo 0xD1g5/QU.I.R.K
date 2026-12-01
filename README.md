@@ -110,7 +110,7 @@ The dashboard has no login by default and is meant for local use. To require one
 | **Source code** | Known defect: the Semgrep `p/cryptography` ruleset is unavailable, so with Semgrep installed the source domain reads Not assessed (see Known defects). Without Semgrep it also reads Not assessed (skipped: missing-binary) and counts as a scan error (5.28.1) | `enable_source`, `semgrep` |
 | **Databases** | PostgreSQL / MySQL TLS enforcement | `enable_db` |
 | **AWS** | ACM, KMS, CloudFront, ELB listeners, RDS and S3 encryption (EKS is under Kubernetes) | `enable_aws` / `enable_s3` |
-| **Azure** | Application Gateway TLS policy and Blob encryption. Key Vault key scanning has a known defect and currently records no keys | `enable_azure` / `enable_blob` |
+| **Azure** | Application Gateway TLS policy, Key Vault keys (type and size) and Blob encryption | `enable_azure` / `enable_blob` |
 | **GCP** | Cloud KMS (including PQC algorithms), Cloud SQL TLS, GCS encryption | `enable_gcp` |
 | **HashiCorp Vault** | Transit key types (including ML-DSA / SLH-DSA), PKI mounts, auth methods | `enable_vault` |
 | **Kubernetes** | EKS / GKE / AKS secrets-encryption configuration; lists secret types but never reads secret data | `enable_k8s` with `k8s_provider` (`eks`, `gke` or `aks`) |
@@ -159,8 +159,8 @@ Four sample CBOMs live in [`examples/cbom/`](https://github.com/0xD1g5/QU.I.R.K/
 - **Stricter connector target checks.** Each connector target field takes one shape and is checked by host the way the connectors read it, IP literals with non-ASCII characters are refused, the AD CS, S/MIME and code-signing connectors no longer follow LDAP referrals, container image scans pull from a registry only and accept plain registry image references, and registry user information is redacted from container scan log and error text.
 - **Confidence ceiling.** A scan with more than 50% of its probes failing now reads a confidence of at most 59; older report files keep their number.
 - **Known defects.** With Semgrep installed, source code scanning reports "ruleset unavailable" because the upstream Semgrep ruleset it used is gone, and a scan that sets `source_targets` scores lower.
-- **Known defects, Azure.** Key Vault key scanning has a known defect and currently records no keys.
 - **Known defects, scores.** The dashboard and the report can still differ in the score they give one scan; known cases are Kerberos weak-encryption findings, DNSSEC findings, an HTTP service beside an mTLS-required TLS endpoint, TLS-designated ports in merged and notification scores, and below-HIGH findings (for example the dashboard's MEDIUM finding for non-RSA certificate keys, which does not move the score), and other findings may also differ.
+- **Known defects, Azure.** In this release, Key Vault key scanning recorded no keys. The next release records them.
 - **Known defects, Windows sensor.** The installer does not yet write a sensor identity.
 
 ## What's New in v5.28

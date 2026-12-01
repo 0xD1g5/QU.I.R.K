@@ -132,7 +132,7 @@ cloud = [
 ]
 db = [
     "psycopg2-binary>=2.9.0",
-    "PyMySQL>=1.1.0",
+    "PyMySQL>=1.2.4",  # 1.2.1-1.2.3 crash on caching_sha2 full auth (PyMySQL PR #1275); 1.2.4 is also a security release
 ]
 motion = ["quirk-scanner[email]", "quirk-scanner[broker]", "quirk-scanner[kafka]"]
 # Intentionally empty as of v5.22: the email scanner's only third-party dependency

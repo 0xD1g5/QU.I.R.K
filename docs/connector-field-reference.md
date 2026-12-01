@@ -127,6 +127,7 @@ Both need `ldap3`, which `quirk-scanner[adcs]` installs (`[all]` includes `[adcs
 |---|---|---|---|
 | PostgreSQL Targets | **required** | `10.80.0.30` | `localhost:25432` |
 | PostgreSQL Username | optional (defaults to `postgres`) | `finance` | `quirk_scanner` |
+| PostgreSQL Database | optional (`pg_scanner_database`; defaults to `postgres`) | `finance` | `quirk_db` |
 | MySQL Targets | **required for MySQL** | `10.80.0.111` | `localhost:23306` |
 | MySQL Username | optional (defaults to `root`) | `root` | `quirk_scanner` |
 
@@ -177,7 +178,7 @@ The token is a credential; the lab's dev root token is `root`. Requires `quirk-s
 | Field | | Value |
 |---|---|---|
 | Azure Subscription ID | needed for App Gateway and Blob | subscription GUID |
-| Azure Key Vault URLs | needed for Key Vault | e.g. `https://myvault.vault.azure.net` |
+| Azure Key Vault URLs | needed for Key Vault | e.g. `https://myvault.vault.azure.net`; in the New Scan form this field sits under the Azure connector (`enable_azure`), not Azure Blob |
 
 At least one of the two must be set or the Azure phase is skipped.
 

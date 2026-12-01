@@ -332,6 +332,7 @@ CONNECTOR_NON_HOST_FIELDS: Final[dict] = {
     "smime_timeout": _TIMEOUT, "adcs_timeout": _TIMEOUT, "codesign_timeout": _TIMEOUT,
     "adcs_user": _CRED, "adcs_password": _CRED,
     "pg_scanner_user": _CRED, "pg_scanner_password": _CRED,
+    "pg_scanner_database": "database name inside a checked pg_targets server; names no host",
     "mysql_scanner_user": _CRED, "mysql_scanner_password": _CRED,
     "vault_token": _CRED, "snmp_community": _CRED,
     "snmp_v3_credentials": (

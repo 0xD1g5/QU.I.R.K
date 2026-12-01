@@ -45,7 +45,9 @@ export QUIRK_MYSQL_SCANNER_PASSWORD="<password>"
 
 When a PostgreSQL password is not set at all, libpq supplies one (`PGPASSWORD` or `.pgpass`); when
 a MySQL password is not set, PyMySQL sends an empty password. When a username is not set the scans
-connect as `postgres` and `root` respectively.
+connect as `postgres` and `root` respectively. The PostgreSQL database defaults to `postgres`; set
+`pg_scanner_database` (the New Scan form's "PostgreSQL Database" field) to scan a different one.
+The `[db]` extra requires PyMySQL>=1.2.4.
 
 ## config.yaml Snippet
 
@@ -55,6 +57,7 @@ connectors:
   pg_targets:
     - "db1.example.com"                 # host or host:port — port defaults to 5432
   pg_scanner_user: "quirk_scanner"      # optional — defaults to "postgres"
+  pg_scanner_database: "quirk_db"       # optional — defaults to "postgres"
   mysql_targets:
     - "db2.example.com:3306"            # host or host:port — port defaults to 3306
   mysql_scanner_user: "quirk_scanner"   # optional — defaults to "root"
@@ -99,5 +102,7 @@ scanners continue to run normally.
 |---------|--------------|-----|
 | `connection-error:` scan error on a target | Wrong host/port, bad credentials, or a server that refuses the plaintext probe | Check the target and the scanner user and password |
 | `insufficient-privilege` advisory on PostgreSQL | The scanner account is not a `pg_read_all_stats` member | `GRANT pg_read_all_stats TO <scanner_user>;` |
+| `connection-error: ... database "<name>" does not exist` on PostgreSQL | The default `postgres` database is absent on that server | Set `pg_scanner_database` to a database that exists |
+| A `connection-error:` row whose coverage outcome reads `unexpected-response` | The client library itself failed (for example the PyMySQL 1.2.1-1.2.3 caching_sha2 auth crash) while the server did answer | Upgrade to PyMySQL>=1.2.4 (the `[db]` extra now requires it) |
 | Database phase skipped as `no-eligible-targets` | Both `pg_targets` and `mysql_targets` are empty | Add targets for the engine you want scanned |
 | MySQL not scanned although `enable_db` is on | `mysql_targets` is empty | Add `mysql_targets`; each engine has its own list |

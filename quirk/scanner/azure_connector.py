@@ -12,6 +12,7 @@ from typing import List, Optional
 
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
+    OUTCOME_AUTH_FAILED,
     TargetOutcomeContractError,
     outcome_for_cloud_exception,
 )
@@ -24,13 +25,11 @@ from quirk.util.safe_exc import safe_str
 try:
     from azure.identity import DefaultAzureCredential
     from azure.keyvault.keys import KeyClient
-    from azure.keyvault.certificates import CertificateClient
     AZURE_AVAILABLE = True
 except ImportError:
     AZURE_AVAILABLE = False
     DefaultAzureCredential = None  # type: ignore[assignment,misc]
     KeyClient = None  # type: ignore[assignment,misc]
-    CertificateClient = None  # type: ignore[assignment,misc]
 
 # ---------------------------------------------------------------------------
 # Azure Key Type -> (algorithm, key_size_hint) mapping
@@ -51,75 +50,126 @@ _AZURE_EC_CURVE_SIZES = {
     "P-384": 384,
     "P-521": 521,
     "secp256k1": 256,
+    "P-256K": 256,
 }
 
 
-def _note_failure(outcomes, target, exc) -> None:
+def _note_failure(outcomes, target, exc, *, row_emitted: bool = False) -> None:
     """Record a swallowed Azure failure against ``target`` (no-op without a sink)."""
     if outcomes is not None:
         kind, detail = outcome_for_cloud_exception(exc)
-        outcomes.record(target, kind, detail)
+        outcomes.record(target, kind, detail, row_emitted=row_emitted)
+
+
+def _jwk_value(v) -> str:
+    """Plain string for an SDK enum (or str). ``str()`` of the SDK's str-mixin
+    enums is "JsonWebKeyType.RSA" on Python 3.11+, so read ``.value``."""
+    if v is None:
+        return ""
+    return str(getattr(v, "value", v))
 
 
 def _scan_keyvault_keys(
     credential, vault_url: str, logger, *, outcomes=None
 ) -> List[CryptoEndpoint]:
-    """Enumerate Key Vault keys and map to CryptoEndpoint instances."""
+    """Enumerate Key Vault keys and map to CryptoEndpoint instances.
+
+    The listing returns ``KeyProperties`` (no key type or material), so each
+    enabled key is read through ``get_key`` (Phase 241 CONN-01).
+    """
     results: List[CryptoEndpoint] = []
     try:
         client = KeyClient(vault_url, credential)
-        for key in client.list_properties_of_keys():
-            try:
-                key_type_str = str(key.key_type) if key.key_type is not None else ""
-                alg_name, _ = AZURE_KEY_TYPE_MAP.get(key_type_str, (key_type_str, None))
-                # Phase 72 D-12 (WR-03): populate key_size per-key-type. Previous
-                # code read getattr(key, "key_size", None) unconditionally, which
-                # returned None for RSA/EC keys because KeyProperties does not
-                # expose key material; key_size is only meaningful for OCT.
-                key_size = None
-                kt = key_type_str.lower()
-                if "rsa" in kt:
-                    n_val = getattr(key, "n", None)
-                    if n_val is not None:
-                        try:
-                            key_size = n_val.bit_length()
-                        except AttributeError:
-                            key_size = getattr(key, "key_size", None)
-                    else:
-                        key_size = getattr(key, "key_size", None)
-                elif "ec" in kt:
-                    crv = getattr(key, "crv", None) or getattr(key, "curve", None)
-                    if crv is not None:
-                        key_size = _AZURE_EC_CURVE_SIZES.get(str(crv), None)
-                elif "oct" in kt:
-                    key_size = getattr(key, "key_size", None)
-                else:
-                    if logger:
-                        logger.v(
-                            f"Azure KeyVault key type {key_type_str!r} — "
-                            "key_size left as None"
-                        )
-                host = key.id if key.id else vault_url
-                cloud_data = {
-                    "name": key.name,
-                    "key_type": key_type_str,
-                    "key_size": key_size,
-                    "vault_url": vault_url,
-                }
-                ep = CryptoEndpoint(
-                    host=host,
-                    port=0,
-                    protocol="AZURE",
-                    cert_pubkey_alg=alg_name,
-                    cert_pubkey_size=key_size,
-                    cloud_scan_json=json.dumps(cloud_data, default=str),
-                    service_detail="KeyVault",
+        attempted = 0
+        succeeded = 0
+        all_auth = True
+        last_exc = None
+        for props in client.list_properties_of_keys():
+            host = props.id if props.id else vault_url
+            if props.enabled is False:
+                results.append(
+                    CryptoEndpoint(
+                        host=host,
+                        port=0,
+                        protocol="AZURE",
+                        service_detail="KeyVault",
+                        cloud_scan_json=json.dumps(
+                            {
+                                "name": props.name,
+                                "vault_url": vault_url,
+                                "enabled": False,
+                                "note": "disabled",
+                            },
+                            default=str,
+                        ),
+                    )
                 )
-                results.append(ep)
+                continue
+            attempted += 1
+            try:
+                key = client.get_key(props.name)
+                kty = _jwk_value(key.key_type)
+                alg_name, _ = AZURE_KEY_TYPE_MAP.get(kty, (kty, None))
+                jwk = key.key
+                key_size = None
+                if "rsa" in kty.lower():
+                    n_val = getattr(jwk, "n", None)
+                    if n_val:
+                        key_size = int.from_bytes(n_val, "big").bit_length()
+                elif kty.lower().startswith("ec"):
+                    key_size = _AZURE_EC_CURVE_SIZES.get(
+                        _jwk_value(getattr(jwk, "crv", None))
+                    )
+                # oct: the service never returns k, so size stays None.
+                results.append(
+                    CryptoEndpoint(
+                        host=host,  # props.id: stable across rotations and states
+                        port=0,
+                        protocol="AZURE",
+                        cert_pubkey_alg=alg_name,
+                        cert_pubkey_size=key_size,
+                        cloud_scan_json=json.dumps(
+                            {
+                                "name": key.name,
+                                "key_type": kty,
+                                "key_size": key_size,
+                                "vault_url": vault_url,
+                                "version": getattr(key.properties, "version", None),
+                            },
+                            default=str,
+                        ),
+                        service_detail="KeyVault",
+                    )
+                )
+                succeeded += 1
+            except TargetOutcomeContractError:
+                raise
             except Exception as exc:
                 if logger:
-                    logger.v(f"KeyVault key scan error for key in {vault_url}: {safe_str(exc)}")
-        if outcomes is not None:
+                    logger.v(
+                        f"KeyVault get_key error for {props.name} in "
+                        f"{vault_url}: {safe_str(exc)}"
+                    )
+                last_exc = exc
+                if outcome_for_cloud_exception(exc)[0] != OUTCOME_AUTH_FAILED:
+                    all_auth = False
+                results.append(
+                    CryptoEndpoint(
+                        host=host,
+                        port=0,
+                        protocol="AZURE",
+                        service_detail="KeyVault",
+                        scan_error=f"keyvault-get-key-error: {safe_str(exc)}",
+                        cloud_scan_json=json.dumps(
+                            {"name": props.name, "vault_url": vault_url},
+                            default=str,
+                        ),
+                    )
+                )
+        if attempted and not succeeded and all_auth and last_exc is not None:
+            # Per-key error rows already carry this failure (WR-02).
+            _note_failure(outcomes, vault_url, last_exc, row_emitted=True)
+        elif outcomes is not None:
             outcomes.answered(vault_url)
     except TargetOutcomeContractError:
         raise

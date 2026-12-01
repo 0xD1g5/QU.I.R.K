@@ -130,7 +130,17 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
   3. A Kubernetes config with one bare-string cluster entry and one valid entry scans the valid cluster and records a named refusal for the bad one.
   4. The chaos-lab MySQL scan completes without the client-library crash, and an injected client-library error is recorded with a named outcome, not `unreachable`.
   5. A PostgreSQL target with a configured database name connects to that database from both a YAML config and the dashboard's New Scan form; the connector comments and the Azure Key Vault placeholder match the code.
-**Plans**: TBD
+**Plans**: 9 plans
+Plans:
+- [ ] 241-01-PLAN.md — Key Vault keys read through get_key on real SDK models (CONN-01)
+- [ ] 241-02-PLAN.md — Azure Blob CBOM mapping and per-entry K8s cluster refusal (CONN-02, CONN-03)
+- [ ] 241-03-PLAN.md — DB client-library errors named unexpected_response; PyMySQL>=1.2.4 floor (CONN-04)
+- [ ] 241-04-PLAN.md — pg_scanner_database backend wiring and connector comment fixes (CONN-05, CONN-06)
+- [ ] 241-05-PLAN.md — .venv PyMySQL upgrade; New Scan PostgreSQL Database field, Key Vault field moved to Azure with an Azure placeholder, panel/schema mirror gate (CONN-04..06)
+- [ ] 241-06-PLAN.md — Azure/CBOM/GCP docs, README gate inversion, CHANGELOG (CONN-01, CONN-02, CONN-06)
+- [ ] 241-07-PLAN.md — config/DB/K8s docs and lab oracles, UAT Series 241 (CONN-03..05)
+- [ ] 241-09-PLAN.md — LEDGER rows, Obsidian vault sync and phase note (CONN-01..06)
+- [ ] 241-08-PLAN.md — live chaos-lab MySQL reproduction or D-12 deferral (CONN-04)
 **UI hint**: yes
 
 ### Phase 242: Source and Container Scanning Truth

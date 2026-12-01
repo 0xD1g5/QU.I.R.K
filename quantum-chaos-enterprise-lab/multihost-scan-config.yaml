@@ -47,6 +47,7 @@
 #   pg_targets: 10.80.0.30, the multihost subnet's PostgreSQL host (template ships none)
 #   pg_scanner_user: lab fixture credential for mh-db-finance; the template ships none because there is no default database to scan
 #   pg_scanner_password: as above — a throwaway chaos-lab value, not a secret
+#   pg_scanner_database: mh-db-finance's POSTGRES_DB; the template ships none (default postgres)
 #   enable_s3: true — mh-storage-archive holds one SSE-S3 and one deliberately UNENCRYPTED bucket so the at-rest contrast is real; the template ships it false
 #   aws_endpoint_url: http://10.80.0.50:9000, the profile's S3 endpoint (moto since Phase 220; MinIO before); the template ships none so the real AWS endpoint is used
 #   aws_region: us-east-1, required by the S3 client against the lab's S3 server; the template ships none
@@ -221,6 +222,9 @@ connectors:
     - "10.80.0.30"
   pg_scanner_user: finance
   pg_scanner_password: finance
+  # mh-db-finance has POSTGRES_DB=finance; set explicitly to keep scanning the database libpq
+  # used to pick by default (the quirk default is now `postgres`).
+  pg_scanner_database: finance
 
   # mh-db-hr at 10.80.0.111 (mysql:8.0.40, MYSQL_ROOT_PASSWORD=hr, MYSQL_DATABASE=hr).
   # Added 2026-09-17: the host was already in targets.cidrs and already had a container in the

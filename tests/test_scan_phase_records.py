@@ -933,7 +933,7 @@ def test_vault_guard_env_only_token_does_not_skip(monkeypatch) -> None:
 
 
 def _db_cfg(pg_targets=None, mysql_targets=None, pg_user=None, pg_password=None,
-            mysql_user=None, mysql_password=None):
+            mysql_user=None, mysql_password=None, pg_database=None):
     from types import SimpleNamespace
 
     connectors = SimpleNamespace(
@@ -942,6 +942,7 @@ def _db_cfg(pg_targets=None, mysql_targets=None, pg_user=None, pg_password=None,
         mysql_targets=mysql_targets or [],
         pg_scanner_user=pg_user,
         pg_scanner_password=pg_password,
+        pg_scanner_database=pg_database,
         mysql_scanner_user=mysql_user,
         mysql_scanner_password=mysql_password,
     )
@@ -977,6 +978,7 @@ def _run_db_phase_mirror(recorder, cfg, logger):
             targets=cfg.connectors.pg_targets, user=cfg.connectors.pg_scanner_user,
             password=cfg.connectors.pg_scanner_password, logger=logger,
             session_start=None, cfg=cfg,
+            database=cfg.connectors.pg_scanner_database,
         ))
     if cfg.connectors.mysql_targets:
         result.extend(scan_mysql_targets(
@@ -1012,7 +1014,7 @@ def test_db_guard_pg_uncredentialed_no_mysql_still_runs_pg_via_libpq_fallbacks()
 
     mock_pg.assert_called_once_with(
         targets=["db.example.com:5432"], user=None, password=None,
-        logger=None, session_start=None, cfg=cfg,
+        logger=None, session_start=None, cfg=cfg, database=None,
     )
     mock_mysql.assert_not_called()
     assert result == ["pg-ep"]
@@ -1087,3 +1089,11 @@ def test_missing_credentials_reason_is_reachable_in_a_real_guard_path(monkeypatc
     assert result is _PHASE_SKIPPED
     recorder.record_skipped("vault_scanning")
     assert recorder.rows()[0]["reason"] == "missing-credentials"
+
+
+def test_db_phase_mirror_passes_pg_database_through() -> None:
+    from unittest.mock import patch
+    cfg = _db_cfg(pg_targets=["h:5432"], pg_database="quirk_db")
+    with patch("quirk.scanner.db_connector.scan_pg_targets", return_value=[]) as m:
+        _run_db_phase_mirror(None, cfg, None)
+    assert m.call_args.kwargs["database"] == "quirk_db"

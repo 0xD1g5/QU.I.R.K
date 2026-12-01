@@ -336,3 +336,64 @@ def test_outcome_db_real_psycopg2_no_password():
     psycopg2 = pytest.importorskip("psycopg2")
     exc = psycopg2.OperationalError("fe_sendauth: no password supplied\n")
     assert to.outcome_for_db_exception(exc)[0] == OUTCOME_MISSING_CREDENTIALS
+
+
+# --- Phase 241 CONN-04 (D-11, D-13): client-library-internal DB errors ---------
+
+def test_outcome_db_attributeerror_is_unexpected_response():
+    exc = AttributeError("'NoneType' object has no attribute 'is_auth_switch_request'")
+    kind, detail = to.outcome_for_db_exception(exc)
+    assert kind == to.OUTCOME_UNEXPECTED_RESPONSE
+    assert "is_auth_switch_request" in detail
+
+
+def test_outcome_db_struct_error_is_unexpected_response():
+    import struct
+    exc = struct.error("unpack requires a buffer of 4 bytes")
+    assert to.outcome_for_db_exception(exc)[0] == to.OUTCOME_UNEXPECTED_RESPONSE
+
+
+@pytest.mark.parametrize("name", ["InternalError", "InterfaceError"])
+def test_outcome_db_library_stub_classes_are_unexpected_response(name):
+    assert to.outcome_for_db_exception(_stub(name))[0] == to.OUTCOME_UNEXPECTED_RESPONSE
+
+
+def test_outcome_db_real_pymysql_internal_error():
+    pymysql = pytest.importorskip("pymysql")
+    exc = pymysql.err.InternalError("Packet sequence number wrong")
+    assert to.outcome_for_db_exception(exc)[0] == to.OUTCOME_UNEXPECTED_RESPONSE
+
+
+def test_outcome_db_real_psycopg2_interface_error():
+    psycopg2 = pytest.importorskip("psycopg2")
+    exc = psycopg2.InterfaceError("connection already closed")
+    assert to.outcome_for_db_exception(exc)[0] == to.OUTCOME_UNEXPECTED_RESPONSE
+
+
+def test_outcome_db_mysql_2003_stays_unreachable():
+    exc = _stub("OperationalError")
+    exc.args = (2003, "Can't connect to MySQL server")
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_UNREACHABLE
+
+
+def test_outcome_db_mysql_1045_stays_auth_failed():
+    exc = _stub("OperationalError")
+    exc.args = (1045, "Access denied for user")
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_AUTH_FAILED
+
+
+def test_outcome_db_pg_database_does_not_exist_stays_unreachable():
+    psycopg2 = pytest.importorskip("psycopg2")
+    exc = psycopg2.OperationalError('FATAL:  database "nope" does not exist')
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_UNREACHABLE
+
+
+def test_outcome_db_pg_permission_denied_for_database_is_auth_failed():
+    psycopg2 = pytest.importorskip("psycopg2")
+    exc = psycopg2.OperationalError('FATAL:  permission denied for database "postgres"')
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_AUTH_FAILED
+
+
+def test_outcome_db_no_password_stays_missing_credentials():
+    exc = Exception("fe_sendauth: no password supplied")
+    assert to.outcome_for_db_exception(exc)[0] == OUTCOME_MISSING_CREDENTIALS

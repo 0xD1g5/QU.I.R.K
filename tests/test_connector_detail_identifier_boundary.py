@@ -1,6 +1,6 @@
 """Phase 197 / Plan 03 / Task 1 — PARITY-07 D-04 identifier/secret boundary.
 
-RESEARCH verified live that all 37 widened `connectors.*` detail fields
+RESEARCH verified live that all 38 widened `connectors.*` detail fields
 (`quirk/dashboard/api/schemas.py::_CONNECTOR_DETAIL_KEY_TYPES`) are
 NON-SECRET — zero of them appear in
 `quirk/config_redaction.py::CREDENTIAL_REGISTRY`. PARITY-07 is therefore not
@@ -8,7 +8,7 @@ NON-SECRET — zero of them appear in
 proofs that the widened overlay never blurs the identifier/secret boundary
 (D-04):
 
-  - Test 1 (disjointness): the 37 detail keys and the registry's
+  - Test 1 (disjointness): the 38 detail keys and the registry's
     `connectors`-section secret names never overlap, derived live from both
     sources so a future field added to either side that collides is caught
     automatically.
@@ -105,7 +105,7 @@ def test_widened_detail_keys_disjoint_from_credential_registry():
 def test_identifier_detail_fields_never_reach_credential_env_path():
     """Test 2b: `_build_credential_env` is called in isolation with a
     credentials payload covering every real `CREDENTIAL_REGISTRY` connectors
-    secret. None of the 37 widened detail key NAMES may appear as a key in
+    secret. None of the 38 widened detail key NAMES may appear as a key in
     its returned `injected_env` mapping or its returned YAML fragment — the
     detail fields never enter this function's input at all in real traffic
     (they ride `payload.connectors`, not `payload.credentials`), so this
@@ -202,9 +202,46 @@ def test_detail_identifiers_land_in_config_yaml_cleartext_never_in_credential_en
     assert "pg-secret-value" not in config_text
     assert "mysql-secret-value" not in config_text
 
-    # (b) None of the 37 detail key names is present in the credential env
+    # (b) None of the 38 detail key names is present in the credential env
     # path's own output surface for this same credentials payload.
     injected_env, yaml_fragment = _build_credential_env(secret_credentials)
     detail_keys = set(_CONNECTOR_DETAIL_KEY_TYPES)
     assert not (detail_keys & set(injected_env))
     assert not (detail_keys & set(yaml_fragment))
+
+
+def test_pg_scanner_database_overlay_lands_in_job_config(monkeypatch):
+    """CONN-05: connectors.pg_scanner_database is accepted by the overlay
+    schema, written to the job config.yaml, and loads into ConnectorsCfg."""
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    fake_map = _all_available_probe_map()
+    monkeypatch.setattr(
+        "quirk.dashboard.api.connector_availability.probe_all_connectors",
+        lambda: fake_map,
+    )
+    _app, tc = _app_with_db()
+    response = tc.post(
+        "/api/jobs",
+        json={
+            "targets": "example.com",
+            "profile": "quick",
+            "connectors": {
+                "enable_db": True,
+                "pg_targets": ["localhost:25432"],
+                "pg_scanner_database": "quirk_db",
+            },
+        },
+        headers={"X-Quirk-Request": "1"},
+    )
+    assert response.status_code == 201, response.text
+    job_id = response.json()["job_id"]
+
+    import quirk.dashboard.api.routes.jobs as jobs_module
+
+    config_path = jobs_module._job_output_dir(job_id) / "config.yaml"
+    assert yaml.safe_load(config_path.read_text())["connectors"]["pg_scanner_database"] == "quirk_db"
+
+    from quirk.config import load_config
+
+    cfg = load_config(str(config_path))
+    assert cfg.connectors.pg_scanner_database == "quirk_db"

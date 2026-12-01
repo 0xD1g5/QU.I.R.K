@@ -132,3 +132,32 @@ def test_dar_storage_unencrypted_ratio_applied():
     baseline = compute_readiness_score(baseline_evidence, profile="balanced")
     bad = compute_readiness_score(bad_evidence, profile="balanced")
     assert bad["subscores"]["data_at_rest"] < baseline["subscores"]["data_at_rest"]
+
+
+@pytest.mark.parametrize(
+    "detail,aes,managed",
+    [
+        ("BLOB/cmk", True, 0),
+        ("BLOB/platform-managed", True, 1),
+        ("BLOB/unknown", False, 1),
+    ],
+)
+def test_blob_builder_and_scoring_agree(detail, aes, managed):
+    """Pin (241-02 CONN-02): CBOM verdict and evidence counters agree per posture."""
+    from quirk.cbom.builder import build_cbom
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.models import CryptoEndpoint
+
+    ep = CryptoEndpoint(
+        host="acct", port=443, protocol="AZURE_BLOB", service_detail=detail,
+    )
+    bom = build_cbom([ep])
+    names = [
+        c.name for c in bom.components
+        if getattr(c, "crypto_properties", None)
+        and c.crypto_properties.asset_type.name == "ALGORITHM"
+    ]
+    assert bool(any("AES-256" in n for n in names)) is aes
+    result = build_evidence_summary([_ep("AZURE_BLOB", detail)])
+    assert result["dar_storage_aws_managed_count"] == managed
+    assert result["dar_storage_unencrypted_count"] == 0

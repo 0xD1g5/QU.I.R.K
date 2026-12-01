@@ -768,14 +768,13 @@ def build_cbom(
                     " no cryptographic material observed"
                 )
 
-        elif ep.protocol in ("S3", "AZURE_BLOB"):
-            # D-05: S3/Azure Blob: service_detail encodes encryption posture
+        elif ep.protocol == "S3":
+            # D-05: S3: service_detail encodes encryption posture
             # ("S3/sse-s3", "S3/sse-kms-aws", "S3/sse-kms-cmk", "S3/unencrypted")
             # Only register AES-256 when posture is positively confirmed as encrypted;
             # None/"" means "unknown" — do not emit a false-positive algorithm entry.
             _S3_ENCRYPTED_POSTURES = frozenset({
-                "sse-s3", "sse-kms-aws", "sse-kms-cmk",      # S3
-                "sse-cmek", "sse-microsoft-storage",           # Azure Blob
+                "sse-s3", "sse-kms-aws", "sse-kms-cmk",
             })
             detail = ep.service_detail or ""
             detail_lower = detail.lower()
@@ -786,7 +785,20 @@ def build_cbom(
             )):
                 # D-06 / T-88-03: unencrypted bucket — affirmative no-crypto marker (hardcoded literal)
                 coverage_notes.append(
-                    "unencrypted S3/Blob endpoint — no server-side encryption observed;"
+                    "unencrypted S3 endpoint — no server-side encryption observed;"
+                    " no algorithm material to catalog"
+                )
+
+        elif ep.protocol == "AZURE_BLOB":
+            # CONN-02: exact match on the connector's real strings
+            # (azure_connector.py): BLOB/cmk, BLOB/platform-managed, BLOB/unknown.
+            # Blob is always encrypted at rest by Azure; "unknown" means the key
+            # source could not be read, so it is never reported as unencrypted.
+            if ep.service_detail in ("BLOB/cmk", "BLOB/platform-managed"):
+                _register_algorithm("AES-256", algo_registry)
+            else:
+                coverage_notes.append(
+                    "Azure Blob endpoint — encryption key source unknown;"
                     " no algorithm material to catalog"
                 )
 

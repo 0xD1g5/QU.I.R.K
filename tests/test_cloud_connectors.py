@@ -77,26 +77,29 @@ def test_aws_boto3_unavailable():
 # ---- Azure Tests (SCAN-07) ----
 
 def test_azure_keyvault():
-    """Azure Key Vault key type must produce CryptoEndpoint with protocol='AZURE'."""
-    mock_key = MagicMock()
-    mock_key.name = "my-rsa-key"
-    mock_key.key_type = "RSA"
-    mock_key.key_size = 2048
-    mock_key.id = "https://myvault.vault.azure.net/keys/my-rsa-key/abc123"
+    """Azure Key Vault key must produce one AZURE row with real RSA type and size
+    (Phase 241 CONN-01: keys built with the real SDK model classes)."""
+    pytest.importorskip("azure.keyvault.keys")
+    from tests.test_azure_keyvault import _bundle, _item, _modulus
 
+    vault = "https://vault.azure.net"
     mock_key_client = MagicMock()
-    mock_key_client.list_properties_of_keys.return_value = [mock_key]
+    mock_key_client.list_properties_of_keys.return_value = iter([_item("my-rsa-key")])
+    mock_key_client.get_key.return_value = _bundle(
+        "my-rsa-key", kty="RSA", n=_modulus(2048), e=b"\x01\x00\x01"
+    )
 
     with patch("quirk.scanner.azure_connector.AZURE_AVAILABLE", True), \
          patch("quirk.scanner.azure_connector.KeyClient", return_value=mock_key_client), \
          patch("quirk.scanner.azure_connector.DefaultAzureCredential"):
         endpoints = scan_azure_targets(
             subscription_id="sub-123",
-            keyvault_urls=["https://myvault.vault.azure.net"]
+            keyvault_urls=[vault]
         )
         azure_eps = [ep for ep in endpoints if ep.protocol == "AZURE"]
-        assert len(azure_eps) >= 1
-        assert azure_eps[0].host is not None
+        assert len(azure_eps) == 1
+        assert azure_eps[0].cert_pubkey_alg == "RSA"
+        assert azure_eps[0].cert_pubkey_size == 2048
 
 
 def test_azure_sdk_unavailable():

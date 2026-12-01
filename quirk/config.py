@@ -340,6 +340,8 @@ class ConnectorsCfg:
     pg_targets: list = field(default_factory=list)
     pg_scanner_user: Optional[str] = None
     pg_scanner_password: Optional[str] = None
+    # PostgreSQL database to connect to; None -> postgres (D-15)
+    pg_scanner_database: Optional[str] = None
     mysql_targets: list = field(default_factory=list)
     mysql_scanner_user: Optional[str] = None
     mysql_scanner_password: Optional[str] = None
