@@ -148,8 +148,10 @@ if (-not $ResolvedSensorId) {
 
 $ResolvedScanConfig = $null
 if ($ScanConfig) {
-    $resolved = Resolve-Path -Path $ScanConfig -ErrorAction SilentlyContinue
-    if (-not $resolved -or -not (Test-Path $resolved -PathType Leaf)) {
+    # -LiteralPath: [ ] and * in the operator's path are literal characters, not
+    # wildcards, so the result is at most one path (244-REVIEW IN-01).
+    $resolved = Resolve-Path -LiteralPath $ScanConfig -ErrorAction SilentlyContinue
+    if (-not $resolved -or -not (Test-Path -LiteralPath $resolved.Path -PathType Leaf)) {
         Write-Error "Scan config not found: '$ScanConfig'"
         exit 1
     }
@@ -254,7 +256,7 @@ if ($ResolvedScanConfig) {
             # A previous install's copy is read-only to us after icacls; reset it first.
             icacls $ScanConfigPath /reset | Out-Null
         }
-        Copy-Item -Path $ResolvedScanConfig -Destination $ScanConfigPath -Force
+        Copy-Item -LiteralPath $ResolvedScanConfig -Destination $ScanConfigPath -Force
     }
 } else {
     Write-Host "Reusing kept scan config: $ScanConfigPath"

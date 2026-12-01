@@ -91,6 +91,17 @@ def test_install_ps1_kept_sensor_id_regex_is_uuid_shaped():
     assert not re.fullmatch(inner, "4591c0de12344abc8def0123456789ab----")
 
 
+def test_install_ps1_resolves_scan_config_literally():
+    """244-REVIEW IN-01: Resolve-Path -Path treats [ ] and * as wildcards, so
+    C:\\scans\\[lab]\\scan.yaml read as missing and .\\*.yaml resolved to an
+    array. -LiteralPath takes the operator's path as written."""
+    src = _install_src()
+    assert re.search(r"Resolve-Path\s+-LiteralPath\s+\$ScanConfig\b", src), (
+        "install.ps1 resolves -ScanConfig with wildcard expansion"
+    )
+    assert not re.search(r"Resolve-Path\s+-Path\s+\$ScanConfig\b", src)
+
+
 def test_install_ps1_declares_scan_config():
     src = _install_src()
     assert ".PARAMETER ScanConfig" in src, "install.ps1 help has no .PARAMETER ScanConfig"
