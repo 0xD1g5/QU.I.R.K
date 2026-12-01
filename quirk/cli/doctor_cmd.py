@@ -129,7 +129,7 @@ def _check_qramm_present() -> Tuple[bool, str]:
         importlib.import_module("quirk.qramm")
         return True, "[green][✓][/green] QRAMM module available"
     except Exception:
-        return True, "[yellow][!] QRAMM module not installed — run Phase 51 first[/yellow]"
+        return True, "[yellow][!] QRAMM module not installed — reinstall quirk-scanner (QRAMM ships with it)[/yellow]"
 
 
 def _no_db_yet(resolved: str) -> dict:
@@ -213,7 +213,7 @@ def _check_db() -> dict:
             return {
                 "ok": False,
                 "detail": f"DB at {resolved} not reachable: {safe_str(exc)}",
-                "remediation": "Verify QUIRK_DB_PATH or run `quirk init` to create the database.",
+                "remediation": "Verify QUIRK_DB_PATH; the database is created by the first scan.",
             }
 
     # Not created yet: walk up to the first existing ancestor (read-only).
@@ -269,7 +269,7 @@ def _check_network() -> dict:
         return {
             "ok": False,
             "detail": f"DNS lookup failed for {_NETWORK_PROBE_HOST}: {safe_str(exc)}",
-            "remediation": "Verify /etc/resolv.conf or run `quirk config --dns ...`.",
+            "remediation": "Check this host's DNS resolver settings and network reachability.",
         }
 
 
@@ -298,13 +298,13 @@ def _check_dashboard() -> dict:
         return {
             "ok": False,
             "detail": f"Dashboard returned unexpected HTTP {status}",
-            "remediation": "Start the dashboard with `quirk dashboard up` and retry.",
+            "remediation": "Start the dashboard with `quirk serve` and retry.",
         }
     except (URLError, HTTPError, socket.timeout, OSError) as exc:
         return {
             "ok": False,
             "detail": f"Dashboard unreachable at {_DASHBOARD_URL}: {safe_str(exc)}",
-            "remediation": "Start the dashboard with `quirk dashboard up` and retry.",
+            "remediation": "Start the dashboard with `quirk serve` and retry.",
         }
 
 
