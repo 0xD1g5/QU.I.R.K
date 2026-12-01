@@ -443,9 +443,10 @@ the submitted overlay back to the caller.
 these two are `list[dict]`. Each GKE element requires exactly `{"name": str, "location": str}`;
 each AKS element requires exactly `{"name": str, "resource_group": str}` — a bare string element
 is rejected with an HTTP 422 when it arrives through the dashboard or `POST /api/jobs`.
-`config.yaml` does not check this shape when it loads. A bare string there loads without error and
-fails at scan time inside `quirk/scanner/k8s_connector.py`: that cluster and every cluster listed
-after it are not checked (GKE and AKS alike), and the error is logged only in verbose runs.
+`config.yaml` does not check this shape when it loads. A bare string, or a cluster dict missing
+`name`/`location` (GKE) or `name`/`resource_group` (AKS), loads without error and is refused at
+scan time for that entry only (detail `not-probed: cluster entry is not a mapping` or
+`not-probed: cluster entry is missing <key>`); every other configured cluster is still scanned.
 The dashboard's free-text list input accepts the more compact `name@location` /
 `name@resource-group` pairlist syntax and parses it into this object shape client-side before
 submission — see the operators guide for the exact textarea convention.
@@ -489,6 +490,7 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `vault_tls_verify` | bool | `true` | `enable_vault` | Verify the Vault server's TLS certificate |
 | `pg_targets` | list[str] | `[]` | `enable_db` | PostgreSQL hosts for the database-encryption scanner |
 | `pg_scanner_user` | str | `null` | `enable_db` | PostgreSQL bind username (identifier, not a secret — D-04) |
+| `pg_scanner_database` | str | `null` | `enable_db` | PostgreSQL database to connect to; unset uses `postgres` (identifier, not a secret) |
 | `mysql_targets` | list[str] | `[]` | `enable_db` | MySQL hosts for the database-encryption scanner |
 | `mysql_scanner_user` | str | `null` | `enable_db` | MySQL bind username (identifier, not a secret — D-04) |
 | `broker_targets` | list[str] | `[]` | `enable_broker` | Explicit broker host/port entries (see the existing `broker_targets` subsection below) |

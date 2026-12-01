@@ -110,6 +110,18 @@ The `encryption-config-inaccessible` finding is mandatory whenever the cluster's
 state cannot be determined — the scanner never silently skips a configured cluster (Phase 29
 Plan 02 enforces this invariant).
 
+### Malformed cluster entries (Phase 241, CONN-03)
+
+A bare-string `gke_clusters` / `aks_clusters` entry records outcome `unreachable` with detail
+`not-probed: cluster entry is not a mapping`. A dict missing a required key records
+`not-probed: cluster entry is missing <key>` (GKE: `name`, `location`; AKS: `name`,
+`resource_group`). Nothing is dialled for that entry and the other configured clusters are still
+scanned. When another cluster answers, the bad entry appears as a `target_unanswered` ERROR row
+whose scan_error reads `<scanner label>: unreachable: not-probed: ...`. Covered by
+`tests/test_k8s_connector.py::test_gke_bare_string_entry_refused_good_scanned`,
+`::test_gke_missing_location_named`, `::test_aks_bare_string_entry_refused_good_scanned`,
+`::test_aks_missing_resource_group_named` and `::test_bad_entry_outcome_survives_via_classifier`.
+
 ## Expected Evidence/Scoring Impact
 
 Evidence summary additions:
