@@ -27,11 +27,23 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SEMGREP_DETAIL = "semgrep is not installed (QRK-INSTALL-008)"
 
 
-def _which_without(*missing):
-    """shutil.which stand-in: None for ``missing``, a fake path for everything else."""
+_real_which = shutil.which
+
+
+def _which_without(*missing, present=()):
+    """shutil.which stand-in: None for ``missing``, a fake path for ``present``.
+
+    Every other name gets a real lookup (Phase 244 IN-08(b)): the patch is
+    global for the whole in-process scan, so faking a path for every binary
+    the scan asks about would hand it executables that do not exist.
+    """
 
     def _which(name, *a, **k):
-        return None if name in missing else f"/fake/bin/{name}"
+        if name in missing:
+            return None
+        if name in present:
+            return f"/fake/bin/{name}"
+        return _real_which(name, *a, **k)
 
     return _which
 
@@ -56,7 +68,8 @@ def test_semgrep_absent_returns_detail_and_emits_advisory(monkeypatch, capsys):
 
 def test_syft_absent_independent_of_semgrep(monkeypatch, capsys):
     # Patch BOTH explicitly: this machine has syft but not semgrep (Pitfall 8).
-    monkeypatch.setattr(run_scan.shutil, "which", _which_without("syft"))
+    monkeypatch.setattr(run_scan.shutil, "which",
+                        _which_without("syft", present=("semgrep",)))
     eps: list = []
     assert run_scan._missing_binary_detail("semgrep", eps) is None
     assert eps == []
@@ -67,7 +80,8 @@ def test_syft_absent_independent_of_semgrep(monkeypatch, capsys):
 
 
 def test_binary_present_returns_none_and_appends_nothing(monkeypatch):
-    monkeypatch.setattr(run_scan.shutil, "which", _which_without())
+    monkeypatch.setattr(run_scan.shutil, "which",
+                        _which_without(present=("semgrep", "syft")))
     eps: list = []
     assert run_scan._missing_binary_detail("semgrep", eps) is None
     assert run_scan._missing_binary_detail("syft", eps) is None

@@ -13,14 +13,35 @@ from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
 _DIST_NAME = "quirk-scanner"
 
-try:
-    __version__ = _pkg_version(_DIST_NAME)
-except PackageNotFoundError:
-    # Unpackaged dev run — parse pyproject.toml at the repo root. ``tomllib``
-    # only exists from 3.11 and a bare 3.10 clone may lack the ``tomli``
-    # backport, so fall back to a strict regex on the [project] table
-    # (Phase 235.1 D-04) rather than failing the import.
-    import re as _re
+
+def _version_from_text(text):
+    """Return ``[project].version`` from pyproject text without tomllib.
+
+    A strict regex on the ``[project]`` table (Phase 235.1 D-04); a trailing
+    ``# comment`` after the quoted value is allowed (Phase 244 IN-09).
+    """
+    import re
+
+    m = re.search(r"^\[project\]\s*$", text, re.M)
+    if not m:
+        raise KeyError("project")
+    body = text[m.end():]
+    nxt = re.search(r"^\[", body, re.M)
+    table = body[: nxt.start()] if nxt else body
+    v = re.search(r'^version\s*=\s*"([^"]+)"\s*(?:#.*)?$', table, re.M)
+    if not v:
+        raise KeyError("version")
+    return v.group(1)
+
+
+def _read_pyproject_version():
+    """Unpackaged dev run: parse pyproject.toml at the repo root.
+
+    ``tomllib`` only exists from 3.11 and a bare 3.10 clone may lack the
+    ``tomli`` backport, so fall back to ``_version_from_text`` rather than
+    failing the import. Every helper stays local to this function so the
+    fallback leaves the same package namespace as packaged mode (IN-09).
+    """
     from pathlib import Path
 
     try:
@@ -31,29 +52,22 @@ except PackageNotFoundError:
         except ModuleNotFoundError:
             tomllib = None  # type: ignore[assignment]
 
-    _TOML_ERRORS = (OSError, KeyError, ValueError)
+    errors = (OSError, KeyError, ValueError)
     if tomllib is not None:
-        _TOML_ERRORS = (OSError, KeyError, tomllib.TOMLDecodeError)
+        errors = (OSError, KeyError, tomllib.TOMLDecodeError)
 
-    def _version_from_text(text):
-        m = _re.search(r"^\[project\]\s*$", text, _re.M)
-        if not m:
-            raise KeyError("project")
-        body = text[m.end():]
-        nxt = _re.search(r"^\[", body, _re.M)
-        table = body[: nxt.start()] if nxt else body
-        v = _re.search(r'^version\s*=\s*"([^"]+)"\s*$', table, _re.M)
-        if not v:
-            raise KeyError("version")
-        return v.group(1)
-
-    _pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    path = Path(__file__).resolve().parent.parent / "pyproject.toml"
     try:
-        _text = _pyproject_path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
         if tomllib is not None:
-            __version__ = tomllib.loads(_text)["project"]["version"]
-        else:
-            __version__ = _version_from_text(_text)
-    except _TOML_ERRORS:
+            return tomllib.loads(text)["project"]["version"]
+        return _version_from_text(text)
+    except errors:
         # Last-resort sentinel — keeps imports safe even in pathological envs.
-        __version__ = "0.0.0+unknown"
+        return "0.0.0+unknown"
+
+
+try:
+    __version__ = _pkg_version(_DIST_NAME)
+except PackageNotFoundError:
+    __version__ = _read_pyproject_version()

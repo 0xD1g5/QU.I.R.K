@@ -72,7 +72,7 @@ def _load_connectors(config_path: str = _CONFIG_DEFAULT_PATH) -> Dict[str, Any]:
     try:
         import yaml
 
-        with open(config_path, "r") as fh:
+        with open(config_path, "r", encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
     except Exception:
         return {}
@@ -245,7 +245,7 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     except ImportError:
         return False, "info", "[yellow][!] PyYAML failed to import (a core dependency; reinstall quirk-scanner) — config validation skipped[/yellow]"
     try:
-        with open(config_path, "r") as fh:
+        with open(config_path, "r", encoding="utf-8") as fh:
             yaml.safe_load(fh)
         return False, None, f"[green][✓][/green] {config_path} parses cleanly"
     except Exception:
