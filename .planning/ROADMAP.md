@@ -113,7 +113,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 
 - [x] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes (completed 2026-12-01, PR #101 f747e8a4)
 - [x] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true (completed 2026-12-01, PR #103 3411bf1f)
-- [ ] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict
+- [x] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict (completed 2026-12-01, PR #105 9859f572)
 - [ ] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say
 - [ ] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression
 - [ ] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published
@@ -178,14 +178,14 @@ Plans:
   4. The `--targets-file` help describes exactly what it replaces, matching the behaviour a test pins.
 **Plans**: 8 plans
 Plans:
-- [ ] 243-01-PLAN.md — operator hint resolver test; every false error-registry and doctor hint fixed; D-10 ledger rows (GUIDE-01)
-- [ ] 243-02-PLAN.md — strict compliance title-join gate: crypto titles mapped via existing controls, operational titles listed, xfail removed (GUIDE-02)
-- [ ] 243-03-PLAN.md — --targets-file help states exactly what it replaces, pinned to behaviour (GUIDE-04)
-- [ ] 243-04-PLAN.md — cmvp errors print their fix text; CMVP hints point at hand re-verification (GUIDE-01)
-- [ ] 243-05-PLAN.md — shared staleness override helper; compliance status parity across catalog commands (GUIDE-03)
-- [ ] 243-06-PLAN.md — configuration and operators guides, master guide, doc-claim ledger (all four)
-- [ ] 243-07-PLAN.md — UAT Series 243, UAT-47-03 wording, CHANGELOG draft (all four)
-- [ ] 243-08-PLAN.md — LEDGER evidence, Obsidian vault sync (all four)
+- [x] 243-01-PLAN.md — operator hint resolver test; every false error-registry and doctor hint fixed; D-10 ledger rows (GUIDE-01)
+- [x] 243-02-PLAN.md — strict compliance title-join gate: crypto titles mapped via existing controls, operational titles listed, xfail removed (GUIDE-02)
+- [x] 243-03-PLAN.md — --targets-file help states exactly what it replaces, pinned to behaviour (GUIDE-04)
+- [x] 243-04-PLAN.md — cmvp errors print their fix text; CMVP hints point at hand re-verification (GUIDE-01)
+- [x] 243-05-PLAN.md — shared staleness override helper; compliance status parity across catalog commands (GUIDE-03)
+- [x] 243-06-PLAN.md — configuration and operators guides, master guide, doc-claim ledger (all four)
+- [x] 243-07-PLAN.md — UAT Series 243, UAT-47-03 wording, CHANGELOG draft (all four)
+- [x] 243-08-PLAN.md — LEDGER evidence, Obsidian vault sync (all four)
 
 ### Phase 244: Packaging, Install and Release Tooling
 **Goal**: The install, upgrade, deployment and release paths an operator or contributor follows do what the docs say, and the release tooling cannot report a false pass.

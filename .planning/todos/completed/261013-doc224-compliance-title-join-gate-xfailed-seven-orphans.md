@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork A4); ledger row DCL-OPS-A-1326 (docs/operators-guide.md §7.3 compliance CI gates)
 priority: medium
 area: quirk/compliance/__init__.py (COMPLIANCE_MAP / UNMAPPED_TITLES), tests/test_compliance_title_join.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -40,3 +41,7 @@ not in COMPLIANCE_MAP or UNMAPPED_TITLES"; it now says the check is xfailed and 
   OIDC findings is a compliance-content decision that must be re-verified against sources (and re-dates
   `last_verified` only if actually re-read). **UNKNOWN**: whether SAML/OIDC titles were intentionally left unmapped.
   No spike needed.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in 6ea2ae18, 654ab2ad: 10 orphans re-measured; 7 crypto titles mapped through TITLE_PREFIX_ALIASES reusing existing controls (RSA-only for weak SAML certificates, operator-accepted) and proven to attach at run time; 3 operational titles listed in UNMAPPED_TITLES with reasons; the gate runs strict, xfail and skip_registry row removed (GUIDE-02). Each fix has a test that failed on the pre-fix code.

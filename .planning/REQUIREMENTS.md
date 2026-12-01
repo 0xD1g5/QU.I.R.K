@@ -88,18 +88,18 @@ copied into a tracked file.
 
 ### Operator guidance (GUIDE)
 
-- [ ] **GUIDE-01**: Every error-registry hint and `quirk doctor` remediation names a header, command,
+- [x] **GUIDE-01**: Every error-registry hint and `quirk doctor` remediation names a header, command,
   config block or document that exists, and none recommends `quirk compliance cmvp refresh`;
   `docs/error-codes.md` is regenerated. Sources: `261012-doc224-error-hints-recommend-cmvp-refresh`
   (P1), `261012-doc224-error-hints-reference-things-that-do-not-exist`,
   `261012-doc224-dashboard-001-hint-names-nonexistent-header`,
   `261012-doc224-doctor-suggests-nonexistent-dashboard-up`.
-- [ ] **GUIDE-02**: The compliance title-join gate runs strict: every finding title is mapped or
+- [x] **GUIDE-02**: The compliance title-join gate runs strict: every finding title is mapped or
   explicitly dispositioned (10 orphans at 2026-11-30), and the xfail is removed. Source:
   `261013-doc224-compliance-title-join-gate-xfailed-seven-orphans`.
-- [ ] **GUIDE-03**: `quirk compliance status` honours the staleness override date like the other
+- [x] **GUIDE-03**: `quirk compliance status` honours the staleness override date like the other
   catalog commands. Source: `261013-doc224-compliance-status-ignores-staleness-override`.
-- [ ] **GUIDE-04**: The `--targets-file` help states exactly which config targets it replaces. Source:
+- [x] **GUIDE-04**: The `--targets-file` help states exactly which config targets it replaces. Source:
   `261013-doc224-targets-file-help-says-replaces-entirely`.
 
 ### Packaging, install and release tooling (PKG)
@@ -189,10 +189,10 @@ copied into a tracked file.
 | SRCSCAN-06 | Phase 242 | Complete |
 | INSTALL-08 | Phase 242 | Complete |
 | INSTALL-09 | Phase 242 | Complete |
-| GUIDE-01 | Phase 243 | Pending |
-| GUIDE-02 | Phase 243 | Pending |
-| GUIDE-03 | Phase 243 | Pending |
-| GUIDE-04 | Phase 243 | Pending |
+| GUIDE-01 | Phase 243 | Complete |
+| GUIDE-02 | Phase 243 | Complete |
+| GUIDE-03 | Phase 243 | Complete |
+| GUIDE-04 | Phase 243 | Complete |
 | PKG-02 | Phase 244 | Pending |
 | PKG-03 | Phase 244 | Pending |
 | PKG-04 | Phase 244 | Pending |

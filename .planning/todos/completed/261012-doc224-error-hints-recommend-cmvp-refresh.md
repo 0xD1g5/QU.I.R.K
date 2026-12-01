@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-02, D-10); generated-doc source review in plan 224-11
 priority: high
 area: quirk/errors.py, tests/test_cmvp_freshness.py, docs/error-codes.md (generated)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 243
 owner: "999.128"
 ---
@@ -41,3 +42,7 @@ The same instruction is pinned in the freshness gate's failure message: `tests/t
 `status`). Effort **S** for the wording change plus regeneration. The decision about whether `refresh` is safe is the
 only unknown and needs a read-only dry run against a copy of the cache. **Spike optional** (copy
 `quirk/compliance/cmvp_cache.json` to a scratch dir and diff after a refresh).
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 243, merged to main via PR #105, merge 9859f572). Fixed in 3aea185a, 125b7d9f: CMVP-REFRESH-NETWORK and CMVP-STALE hints and the CMVP gate message now say to re-verify by hand against the catalog source_url (docs/operators-guide.md §7.5) and never recommend `cmvp refresh`; `_emit_error` prints the registry fix via error_for(). Pinned by tests/test_operator_hint_resolver.py::test_no_hint_recommends_cmvp_refresh and the tests/test_cmvp_freshness.py gate-message test (GUIDE-01). Each fix has a test that failed on the pre-fix code.
