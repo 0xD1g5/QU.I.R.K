@@ -5,8 +5,16 @@ but exit-code semantics MUST remain identical to Phase 52 DOCS-05.
 """
 from __future__ import annotations
 
+import os
+import sys
+from pathlib import Path
+
 import pytest
 from unittest import mock
+
+from tests.cli_helpers import run_fork_safe
+
+_REPO = Path(__file__).resolve().parent.parent
 
 
 def _ok_dashboard(*_args, **_kwargs):
@@ -428,3 +436,41 @@ def test_check_db_existing_chmod_0444_file_fails(monkeypatch, tmp_path):
         os.chmod(db, stat.S_IRUSR | stat.S_IWUSR)
     assert r["ok"] is False
     assert "not writable" in r["detail"]
+
+
+_UTF8_SNIPPET = """
+import sys
+from quirk.cli.doctor_cmd import _check_config, _load_connectors
+path = sys.argv[1]
+print(sorted(_load_connectors(path)))
+print(_check_config(path)[2])
+"""
+
+
+def test_doctor_reads_config_as_utf8(tmp_path):
+    """Phase 244 IN-06: doctor reads config.yaml as UTF-8, not the locale default.
+
+    ``-X warn_default_encoding`` raises EncodingWarning for every ``open()``
+    without ``encoding=`` and ``-W error::...`` turns it into an exception
+    inside doctor_cmd, which its blanket ``except`` would report as an empty
+    connector map and INSTALL-010 (what a cp1252 host does to a UTF-8 file).
+    """
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        "# Konfiguration \u2014 caf\u00e9\nconnectors:\n  enable_source: true\n"
+        "  source_targets: ['/src']\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(_REPO)
+    proc = run_fork_safe(
+        [sys.executable, "-X", "warn_default_encoding",
+         "-W", "error::EncodingWarning:quirk.cli.doctor_cmd",
+         "-c", _UTF8_SNIPPET, str(cfg)],
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    connectors_line, config_line = proc.stdout.strip().splitlines()[-2:]
+    assert connectors_line == "['enable_source', 'source_targets']", proc.stdout
+    assert "INSTALL-010" not in config_line, proc.stdout
+    assert "parses cleanly" in config_line, proc.stdout
