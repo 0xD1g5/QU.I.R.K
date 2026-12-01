@@ -176,7 +176,16 @@ Plans:
   2. The compliance title-join test runs without xfail, and every finding title is either mapped or listed with a reason; adding an unmapped title turns it red.
   3. `quirk compliance status` reports the same staleness verdict as the other catalog commands under `QUIRK_CI_STALENESS_OVERRIDE_DATE`.
   4. The `--targets-file` help describes exactly what it replaces, matching the behaviour a test pins.
-**Plans**: TBD
+**Plans**: 8 plans
+Plans:
+- [ ] 243-01-PLAN.md — operator hint resolver test; every false error-registry and doctor hint fixed; D-10 ledger rows (GUIDE-01)
+- [ ] 243-02-PLAN.md — strict compliance title-join gate: crypto titles mapped via existing controls, operational titles listed, xfail removed (GUIDE-02)
+- [ ] 243-03-PLAN.md — --targets-file help states exactly what it replaces, pinned to behaviour (GUIDE-04)
+- [ ] 243-04-PLAN.md — cmvp errors print their fix text; CMVP hints point at hand re-verification (GUIDE-01)
+- [ ] 243-05-PLAN.md — shared staleness override helper; compliance status parity across catalog commands (GUIDE-03)
+- [ ] 243-06-PLAN.md — configuration and operators guides, master guide, doc-claim ledger (all four)
+- [ ] 243-07-PLAN.md — UAT Series 243, UAT-47-03 wording, CHANGELOG draft (all four)
+- [ ] 243-08-PLAN.md — LEDGER evidence, Obsidian vault sync (all four)
 
 ### Phase 244: Packaging, Install and Release Tooling
 **Goal**: The install, upgrade, deployment and release paths an operator or contributor follows do what the docs say, and the release tooling cannot report a false pass.
