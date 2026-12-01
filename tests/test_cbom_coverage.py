@@ -179,5 +179,5 @@ def test_s3_unencrypted_note_unchanged():
     bom = build_cbom([_make_endpoint(protocol="S3", service_detail="S3/unencrypted")])
     assert not _algo_names(bom)
     assert any(
-        "unencrypted S3/Blob endpoint" in n for n in _coverage_notes(bom)
+        "unencrypted S3 endpoint" in n for n in _coverage_notes(bom)
     )

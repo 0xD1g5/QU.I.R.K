@@ -785,7 +785,7 @@ def build_cbom(
             )):
                 # D-06 / T-88-03: unencrypted bucket — affirmative no-crypto marker (hardcoded literal)
                 coverage_notes.append(
-                    "unencrypted S3/Blob endpoint — no server-side encryption observed;"
+                    "unencrypted S3 endpoint — no server-side encryption observed;"
                     " no algorithm material to catalog"
                 )
 

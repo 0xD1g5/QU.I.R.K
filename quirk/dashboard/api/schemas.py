@@ -883,7 +883,7 @@ class TrendTimelineResponse(BaseModel):
     sessions: List[TrendSessionPoint] = []
 
 
-# Phase 197 / PARITY-05 / PARITY-06 / D-09: 37-entry hand-written type map for
+# Phase 197 / PARITY-05 / PARITY-06 / D-09: 38-entry hand-written type map for
 # the connectors overlay's non-toggle "detail" fields (target lists,
 # endpoint/identifier strings, two timeouts, one boolean). Hand-written per
 # RESEARCH Pitfall 2 -- `dataclasses.fields(ConnectorsCfg)`'s `field.type`
@@ -995,7 +995,7 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
     `GET /api/config/effective`'s `connectors` query param (preview,
     enforcement point c) -- Phase 197 / PARITY-05 / PARITY-06 / D-09/D-10/D-11.
 
-    Widens the pre-Phase-197 enable_*-boolean-only gate to also accept the 37
+    Widens the pre-Phase-197 enable_*-boolean-only gate to also accept the 38
     residual `connectors.*` detail fields (target lists, endpoint/identifier
     strings, two timeouts, one boolean), while preserving every existing
     guarantee: the DoS length bound, the unknown-key rejection message shape,
@@ -1030,7 +1030,7 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
         # pg_scanner_password, mysql_scanner_password, snmp_community) and
         # out-of-phase-scope fields (codesign_*, snmp_v3_credentials,
         # _user_set_fields) are real ConnectorsCfg fields but are NOT among
-        # the 37 detail fields this phase widens the overlay to carry --
+        # the 38 detail fields this phase widens the overlay to carry --
         # secrets ride the Phase-193 env-var path only, never this overlay.
         if key not in _CONNECTOR_DETAIL_KEY_TYPES:
             raise ValueError(
@@ -1247,7 +1247,7 @@ class ScanSubmitRequest(BaseModel):
 
     # Phase 193 / PARITY-02 (D-13): delta-only connector toggle overlay, key
     # = enable_* flag name. Phase 197 / PARITY-05 / PARITY-06 / D-09: widened
-    # to also carry the 37 residual connectors.* detail fields (target lists,
+    # to also carry the 38 residual connectors.* detail fields (target lists,
     # endpoint/identifier strings, two timeouts, one boolean) -- see
     # `validate_connectors_overlay` for the shared type-check body.
     connectors: Optional[
