@@ -43,10 +43,13 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (326)
+## Open (329)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261201-exclude-ips-ignores-cidr-entries | OPEN | P2 | scanner | targets.exclude_ips drops only exact single IP addresses; a CIDR entry there excludes nothing, silently | Phase 243 code review fix WR-03 (243-REVIEW.md) | measured while fixing WR-03: expand_targets compares each expanded address against exclude_ips as exact strings; tests pin the current behaviour and the TLS-002/SSH-002 hints now say "single IP addresses" (3986ba0e) |
+| 261201-unmapped-titles-raw-template-entry-matches-nothing | OPEN | P3 | tests | UNMAPPED_TITLES holds "Source scan incomplete for " in AST template form with no prefix alias, so the real interpolated title matches neither table; the raw-template guard checks only COMPLIANCE_MAP | Phase 243 code review IN-02 (243-REVIEW.md) | quirk/compliance/__init__.py UNMAPPED_TITLES; tests/test_compliance_title_join.py test_no_compliance_map_key_is_a_raw_template |
+| 261201-reused-compliance-mappings-carry-older-verified-date | OPEN | P3 | compliance | The Phase 243 crypto-title mappings reuse existing controls and so carry the 2026-05-05 last_verified date, which predates the mappings | Phase 243 code review IN-03 (243-REVIEW.md) | by design (243-CONTEXT D-05: no new claims, no date bump); re-verify these mappings at the next compliance catalog re-verification |
 | 999.127 | OPEN | P1 | scanner | Source/container scanning and extras advisories defect cluster | .planning/backlog/999.127-source-container-scanning-and-extras-advisories/ | six Phase 242 children DONE on main 2026-12-01 (PR #103 merge 3411bf1f); the three 261030 members completed in Phase 235.1; one child still open: 261104-phase-2351-review-deferred-warnings-and-info (DEFERRED; its WR-02 residual fixed at e56c04b2, WR-07/WR-08/IN-03..IN-09 remain) |
 | 261201-source-url-check-scp-form-edge-cases | OPEN | P3 | scanner | The source URL check misses scp form without a user (host:path) and refuses a relative directory named like a@b:c; neither choice is tested | Phase 242 code review info (242-REVIEW.md) | quirk/util/subprocess_input.py URL check; D-05 names only user@host:path, so git-style host:path targets are reported nonexistent_path |
 | 261201-optional-extra-duplicate-registry-lookup | OPEN | P3 | scanner | connector_availability._registry_entry duplicates optional_extra.registry_entry, in_all has no production reader, and a hint_keys typo silently gives an empty hint | Phase 242 code review info (242-REVIEW.md) | quirk/dashboard/api/connector_availability.py, quirk/util/optional_extra.py; fix: one lookup, plus a test that every hint_keys value resolves |
