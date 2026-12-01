@@ -197,8 +197,8 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     ),
     "CMVP-REFRESH-NO-CHANGES": ErrorEntry(
         code="CMVP-REFRESH-NO-CHANGES",
-        cause="CMVP cache already current; no modules changed.",
-        fix="No action needed. Bump `last_verified` only if re-verifying without content change.",
+        cause="CMVP refresh produced no modules; nothing was written and the existing cache file is unchanged.",
+        fix="Offline scans keep using the existing bundled cache. Check that the curated certificate list is not empty; to re-verify the cache, check the catalog by hand against its source_url and edit `last_verified` only after that check (docs/operators-guide.md#75-cmvp-validated-modules-cache).",
     ),
     "CMVP-STALE": ErrorEntry(
         code="CMVP-STALE",

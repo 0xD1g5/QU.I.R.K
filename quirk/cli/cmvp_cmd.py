@@ -52,6 +52,7 @@ def _emit_error(code: str, detail: str) -> None:
 def _run_refresh(comp_args) -> None:
     from quirk.compliance.cmvp import (
         refresh_cache,
+        CMVPRefreshEmptyError,
         CMVPRefreshNetworkError,
         CMVPRefreshParseError,
     )
@@ -62,6 +63,10 @@ def _run_refresh(comp_args) -> None:
         sys.exit(1)
     except CMVPRefreshParseError as e:
         _emit_error("CMVP-REFRESH-PARSE", str(e))
+        sys.exit(1)
+    except CMVPRefreshEmptyError as e:
+        # Phase 243 CR-01: refresh_cache refused to write an empty cache.
+        _emit_error("CMVP-REFRESH-NO-CHANGES", str(e))
         sys.exit(1)
 
     if getattr(comp_args, "dry_run", False):
@@ -78,12 +83,6 @@ def _run_refresh(comp_args) -> None:
     # result is the new cache dict
     mod_count = len(result.get("modules", []))
     last_verified = result.get("last_verified", "?")
-    if mod_count == 0:
-        _emit_error(
-            "CMVP-REFRESH-NO-CHANGES",
-            "CMVP cache refresh produced 0 modules — bundled cache retained.",
-        )
-        sys.exit(0)
     print(f"CMVP cache refreshed: {mod_count} modules, last_verified={last_verified}")
     sys.exit(0)
 

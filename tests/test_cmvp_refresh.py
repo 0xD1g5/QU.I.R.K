@@ -231,6 +231,101 @@ def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys) -> N
 
 
 # ---------------------------------------------------------------------------
+# Phase 243 CR-01: a refresh that yields zero modules writes nothing, and the
+# CLI says so truthfully. Fakes only: the cache path is redirected to tmp_path,
+# httpx is a stub, and the real shipped cmvp_cache.json is checked byte-for-byte.
+# ---------------------------------------------------------------------------
+
+def _seed_prior_cache(path) -> bytes:
+    prior = {
+        "schema_version": "1.0",
+        "last_verified": "2026-01-01",
+        "source_url": "https://csrc.nist.gov/projects/cryptographic-module-validation-program/validated-modules/search",
+        "modules": [
+            {
+                "certificate_number": "9999",
+                "vendor": "Old Vendor",
+                "name": "Old Module",
+                "module_version": "",
+                "fips_level": "140-3",
+                "overall_level": "1",
+                "algorithms": ["AES"],
+            }
+        ],
+    }
+    path.write_text(json.dumps(prior))
+    return path.read_bytes()
+
+
+def _empty_refresh_fakes(monkeypatch, tmp_path):
+    """Redirect every side effect of a zero-module refresh to fakes.
+
+    Returns (cmvp_mod, tmp cache path, tmp cache bytes, real cache path, real
+    cache bytes)."""
+    import sys
+    from pathlib import Path
+
+    import quirk.compliance.cmvp as cmvp_mod
+
+    real_cache = Path(cmvp_mod.__file__).parent / "cmvp_cache.json"
+    real_bytes = real_cache.read_bytes()
+
+    cache_path = tmp_path / "cmvp_cache.json"
+    seeded = _seed_prior_cache(cache_path)
+    monkeypatch.setattr(cmvp_mod, "_CACHE_PATH", cache_path)
+    monkeypatch.setattr(cmvp_mod, "_CACHE", None)
+    monkeypatch.setattr(cmvp_mod, "_read_curated_cert_numbers", lambda: [])
+    monkeypatch.setattr(cmvp_mod, "time", SimpleNamespace(sleep=lambda *_: None))
+
+    fake_httpx = MagicMock()
+    fake_httpx.Timeout = lambda *a, **kw: None
+    fake_httpx.HTTPError = Exception
+    fake_httpx.Client = MagicMock(
+        return_value=_stub_client([(SEARCH_PAGE_HTML, 200)])
+    )
+    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
+    return cmvp_mod, cache_path, seeded, real_cache, real_bytes
+
+
+def test_refresh_zero_modules_refuses_to_write(monkeypatch, tmp_path) -> None:
+    """CR-01: ``refresh_cache(dry_run=False)`` with no modules raises a named
+    error and leaves the existing cache (and its ``last_verified``) untouched."""
+    cmvp_mod, cache_path, seeded, real_cache, real_bytes = _empty_refresh_fakes(
+        monkeypatch, tmp_path
+    )
+
+    with pytest.raises(cmvp_mod.CMVPRefreshEmptyError):
+        cmvp_mod.refresh_cache(dry_run=False)
+
+    assert cache_path.read_bytes() == seeded, "zero-module refresh overwrote the cache"
+    assert real_cache.read_bytes() == real_bytes, "shipped cmvp_cache.json changed"
+
+
+def test_cli_refresh_zero_modules_prints_true_text(monkeypatch, tmp_path, capsys) -> None:
+    """CR-01: the CLI's zero-module path never says the cache is current or was
+    retained when it was not, and never invites a bare ``last_verified`` bump.
+    It points at the operators-guide hand re-verification section."""
+    from quirk.cli import cmvp_cmd
+
+    _cmvp_mod, cache_path, seeded, real_cache, real_bytes = _empty_refresh_fakes(
+        monkeypatch, tmp_path
+    )
+
+    args = SimpleNamespace(cmvp_action="refresh", dry_run=False)
+    with pytest.raises(SystemExit) as exc:
+        cmvp_cmd.run_cmvp(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "CMVP-REFRESH-NO-CHANGES" in err, err
+    lowered = err.lower()
+    for banned in ("already current", "no action needed", "bump", "retained"):
+        assert banned not in lowered, (banned, err)
+    assert "#75-cmvp-validated-modules-cache" in err, err
+    assert cache_path.read_bytes() == seeded, "zero-module refresh overwrote the cache"
+    assert real_cache.read_bytes() == real_bytes, "shipped cmvp_cache.json changed"
+
+
+# ---------------------------------------------------------------------------
 # Parse failure: searchResultsTable absent → CMVPRefreshParseError; CLI exits 1.
 # ---------------------------------------------------------------------------
 

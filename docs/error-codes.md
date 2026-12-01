@@ -22,7 +22,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | Code | Cause | Fix |
 |------|-------|-----|
 | QRK-CMVP-REFRESH-NETWORK | Could not fetch CMVP search page (network error). | Verify connectivity to csrc.nist.gov. Offline scans keep using the bundled cache; to re-verify it, check the catalog by hand against its source_url and edit `last_verified` (docs/operators-guide.md#75-cmvp-validated-modules-cache). |
-| QRK-CMVP-REFRESH-NO-CHANGES | CMVP cache already current; no modules changed. | No action needed. Bump `last_verified` only if re-verifying without content change. |
+| QRK-CMVP-REFRESH-NO-CHANGES | CMVP refresh produced no modules; nothing was written and the existing cache file is unchanged. | Offline scans keep using the existing bundled cache. Check that the curated certificate list is not empty; to re-verify the cache, check the catalog by hand against its source_url and edit `last_verified` only after that check (docs/operators-guide.md#75-cmvp-validated-modules-cache). |
 | QRK-CMVP-REFRESH-PARSE | CMVP search page HTML did not match expected selectors. | NIST page structure may have changed. File an issue and pin to the bundled cache until parser updated. |
 | QRK-CMVP-STALE | CMVP cache is older than 90 days. | Offline scans keep using the bundled cache. Re-verify the catalog by hand against its source_url and edit `last_verified`; see docs/operators-guide.md#75-cmvp-validated-modules-cache. |
 
