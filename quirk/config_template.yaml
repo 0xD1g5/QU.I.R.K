@@ -142,7 +142,7 @@ connectors:
   #   - "localhost:3306"       # host:port of MySQL/MariaDB instance
   # mysql_scanner_user: "quirk_scanner"
   # mysql_scanner_password: ""
-  # -- Object storage connectors (optional, requires: pip install 'quirk-scanner[cloud]') --
+  # -- Object storage connectors (S3 needs only core boto3; Azure Blob needs: pip install 'quirk-scanner[cloud]') --
   enable_s3: false  # off: requires-credentials - needs AWS credentials; boto3 ships with quirk-scanner itself
   # aws_endpoint_url: null            # override for MinIO/LocalStack testing
   enable_blob: false  # off: requires-credentials - needs Azure storage credentials; requires 'quirk-scanner[cloud]'
