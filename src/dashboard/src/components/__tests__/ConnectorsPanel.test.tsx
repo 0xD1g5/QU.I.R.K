@@ -44,6 +44,15 @@ const FIXTURE = {
   unavailable_count: 1,
 }
 
+const AVAILABLE_FIXTURE = {
+  connectors: [
+    { flag: "enable_db", label: "Database TLS (PostgreSQL/MySQL)", category: "Database", available: true, reason: "", install_hint: "" },
+    { flag: "enable_azure", label: "Azure", category: "Cloud", available: true, reason: "", install_hint: "" },
+    { flag: "enable_blob", label: "Azure Blob", category: "Cloud", available: true, reason: "", install_hint: "" },
+  ],
+  unavailable_count: 0,
+}
+
 function defaultProps(overrides: Partial<Parameters<typeof ConnectorsPanel>[0]> = {}) {
   return {
     connectors: {},
@@ -220,6 +229,53 @@ describe("ConnectorsPanel", () => {
         jwt_targets: ["a.example.com", "b.example.com", "c.example.com"],
       }),
     )
+  })
+
+  it("241-05 (CONN-05): PostgreSQL Database field writes and clears pg_scanner_database", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
+    const onConnectorsChange = vi.fn()
+    const { unmount } = render(
+      <ConnectorsPanel {...defaultProps({ onConnectorsChange, connectors: { enable_db: true } })} />,
+    )
+    fireEvent.click(screen.getByText("Connectors"))
+    const field = await screen.findByLabelText("PostgreSQL Database")
+    fireEvent.change(field, { target: { value: "quirk_db" } })
+    expect(onConnectorsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pg_scanner_database: "quirk_db" }),
+    )
+    unmount()
+
+    const onClear = vi.fn()
+    render(
+      <ConnectorsPanel
+        {...defaultProps({
+          onConnectorsChange: onClear,
+          connectors: { enable_db: true, pg_scanner_database: "quirk_db" },
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByText("Connectors"))
+    const set = await screen.findByLabelText(/^PostgreSQL Database/)
+    fireEvent.change(set, { target: { value: "" } })
+    const next = onClear.mock.calls[onClear.mock.calls.length - 1][0]
+    expect("pg_scanner_database" in next).toBe(false)
+  })
+
+  it("241-05 (CONN-06): Key Vault URLs field sits under Azure with an azure.net placeholder", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
+    render(<ConnectorsPanel {...defaultProps({ connectors: { enable_azure: true } })} />)
+    fireEvent.click(screen.getByText("Connectors"))
+    const field = await screen.findByLabelText("Azure Key Vault URLs")
+    expect(field.getAttribute("placeholder")).toMatch(/\.vault\.azure\.net/)
+    expect(field.getAttribute("placeholder")).not.toContain("vault.example.com")
+  })
+
+  it("241-05 (CONN-06): Key Vault URLs field is absent under Azure Blob alone", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(AVAILABLE_FIXTURE))
+    render(<ConnectorsPanel {...defaultProps({ connectors: { enable_blob: true } })} />)
+    fireEvent.click(screen.getByText("Connectors"))
+    await screen.findByText("Azure Blob")
+    expect(screen.queryByLabelText("Azure Key Vault URLs")).toBeNull()
   })
 
   it("Test C (D-08 delete-on-blank): clearing a list field deletes its key from the delta rather than sending []", async () => {

@@ -143,9 +143,7 @@ const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
   ],
   enable_azure: [
     { key: "azure_subscription_id", label: "Azure Subscription ID", kind: "text" },
-  ],
-  enable_blob: [
-    { key: "azure_keyvault_urls", label: "Azure Key Vault URLs", kind: "list", placeholder: "https://vault.example.com/v1/kv", helper: LIST_HELPER },
+    { key: "azure_keyvault_urls", label: "Azure Key Vault URLs", kind: "list", placeholder: "https://prod-kv.vault.azure.net, https://dev-kv.vault.azure.net", helper: LIST_HELPER },
   ],
   enable_gcp: [
     { key: "gcp_project_id", label: "GCP Project ID", kind: "text" },
@@ -189,6 +187,7 @@ const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
   enable_db: [
     { key: "pg_targets", label: "PostgreSQL Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
     { key: "pg_scanner_user", label: "PostgreSQL Username", kind: "text" },
+    { key: "pg_scanner_database", label: "PostgreSQL Database", kind: "text", helper: "Database to connect to. Leave blank to use postgres." },
     { key: "mysql_targets", label: "MySQL Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
     { key: "mysql_scanner_user", label: "MySQL Username", kind: "text" },
   ],
