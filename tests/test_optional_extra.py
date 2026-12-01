@@ -192,8 +192,11 @@ def test_probe_invoked_in_run_scan_main():
     # Call must appear exactly once (not double-wired).
     assert src.count("probe_missing_extras(cfg, error_endpoints)") == 1
     # Existing Phase 41 inline advisories MUST still be present (D-11).
-    assert '_emit_missing_extra_advisory("email_scanner", "motion"' in src
-    assert '_emit_missing_extra_advisory("broker_scanner", "motion"' in src
+    # Phase 242-12 split these calls across lines (keyword message=); match
+    # the call shape, not one line's formatting.
+    import re as _re
+    assert _re.search(r'_emit_missing_extra_advisory\(\s*"email_scanner",\s*"motion"', src)
+    assert _re.search(r'_emit_missing_extra_advisory\(\s*"broker_scanner",\s*"motion"', src)
 
 
 # ---------------------------------------------------------------------------

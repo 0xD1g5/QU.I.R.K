@@ -7,11 +7,12 @@ directly, and a literal gate stops another unregistered name sneaking in.
 from __future__ import annotations
 
 import ast
-import subprocess
+import shutil
 from pathlib import Path
 
 import run_scan
 from quirk.util.optional_extra import REGISTRY
+from tests.cli_helpers import run_fork_safe
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,9 +32,9 @@ def test_fuzz_advisory_fires_once_when_schemathesis_missing(monkeypatch):
 
 
 def _tracked_py():
-    out = subprocess.run(
-        ["git", "ls-files", "quirk/*.py", "run_scan.py"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
+    git = shutil.which("git") or "git"
+    out = run_fork_safe(
+        [git, "-C", str(ROOT), "ls-files", "quirk/*.py", "run_scan.py"], check=True,
     ).stdout.split()
     return [ROOT / p for p in out if (ROOT / p).exists()]
 
