@@ -8,8 +8,13 @@
 # hook entirely -- that is git's own designed escape hatch, not a bug here.
 #
 # All real logic lives in scripts/verify_phase_gates.py (tested); this
-# wrapper is intentionally near-zero-logic.
+# wrapper is intentionally near-zero-logic. It prefers the repository's
+# .venv python and falls back to python3. An ordinary commit needs no
+# PyYAML (a fresh public clone commits cleanly); only a phase-close commit
+# does, and without it that commit is blocked with one line (PKG-03).
 set -eu
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-python3 "$REPO_ROOT/scripts/verify_phase_gates.py"
+PY="$REPO_ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+"$PY" "$REPO_ROOT/scripts/verify_phase_gates.py"
 exit $?
