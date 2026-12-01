@@ -202,6 +202,34 @@ def test_cli_refresh_emits_network_error_code(monkeypatch, capsys) -> None:
     assert "CMVP-REFRESH-NETWORK" in captured.err
 
 
+def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys) -> None:
+    """Phase 243 GUIDE-01 / D-02a: the network-error path prints the
+    registry's Fix line, which points at the operators-guide CMVP section and
+    never tells the operator to run ``cmvp refresh`` again. ``refresh_cache``
+    is monkeypatched, so nothing touches the network or the cache file."""
+    from quirk.compliance.cmvp import CMVPRefreshNetworkError
+    from quirk.cli import cmvp_cmd
+
+    def _boom(**_kw):
+        raise CMVPRefreshNetworkError("unreachable")
+
+    monkeypatch.setattr(
+        "quirk.compliance.cmvp.refresh_cache", _boom
+    )
+
+    args = SimpleNamespace(cmvp_action="refresh", dry_run=False)
+    with pytest.raises(SystemExit) as exc:
+        cmvp_cmd.run_cmvp(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Fix:" in err, err
+    assert "#75-cmvp-validated-modules-cache" in err, err
+    fix_lines = [ln for ln in err.splitlines() if "Fix:" in ln]
+    assert fix_lines, err
+    for ln in fix_lines:
+        assert "cmvp refresh" not in ln, ln
+
+
 # ---------------------------------------------------------------------------
 # Parse failure: searchResultsTable absent → CMVPRefreshParseError; CLI exits 1.
 # ---------------------------------------------------------------------------
