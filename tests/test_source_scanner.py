@@ -574,3 +574,68 @@ def test_semgrep_missing_hint_names_real_install(monkeypatch, tmp_path):
     msg = " ".join(rec.lines)
     assert "pip install semgrep" in msg
     assert "quirk-scanner[cbom]" not in msg
+
+
+# --------------------------------------------------------------------------
+# 242-03 SRCSCAN-06: an error-only target is a failed target (D-09..D-12)
+# --------------------------------------------------------------------------
+
+_ERROR_ONLY_BODY = {"results": [], "errors": [_err_entry(3, "boom")]}
+
+
+def _phase_reason(thunk):
+    import run_scan
+
+    recorder = run_scan._PhaseRecorder()
+    run_stats = {"timings_sec": {}, "phase_records": recorder}
+    run_scan._wrapped_phase(
+        run_stats, "source_scanning", "source_scanner", thunk, [], MagicMock(),
+    )
+    (row,) = [r for r in recorder.rows() if r["phase_name"] == "source_scanning"]
+    return row["reason"] if row["status"] != "ran" else "ran"
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_error_only_target_raises_source_scan_error(fake_semgrep, rc):
+    repo = fake_semgrep(json.dumps(_ERROR_ONLY_BODY), rc)
+    with pytest.raises(SourceScanError) as ei:
+        scan_source_repo(repo)
+    assert str(ei.value).startswith("source scan failed: semgrep reported 1 error(s):")
+
+
+def test_error_only_targets_all_fail_phase_records_failed(fake_semgrep_repos):
+    repos = fake_semgrep_repos({
+        "a": (json.dumps(_ERROR_ONLY_BODY), 0),
+        "b": (json.dumps(_ERROR_ONLY_BODY), 0),
+    })
+    assert _phase_reason(lambda: scan_source_targets(repos)) == "failed"
+
+
+def test_error_only_target_beside_good_target_is_partial(fake_semgrep_repos):
+    import run_scan
+
+    bad, good = fake_semgrep_repos({
+        "a": (json.dumps(_ERROR_ONLY_BODY), 0),
+        "b": (json.dumps(SAMPLE_SEMGREP_OUTPUT), 0),
+    })
+    eps = scan_source_targets([bad, good])
+    errs = [e for e in eps if e.scan_error]
+    assert len([e for e in eps if not e.scan_error]) == 2
+    assert len(errs) == 1
+    assert errs[0].protocol == "SOURCE"
+    assert errs[0].scan_error_category == "exception"
+    assert _phase_reason(lambda: scan_source_targets([bad, good])) == "ran"
+    assert len(run_scan._source_row_partial_failures("source_scanning", eps)) == 1
+
+
+def test_empty_directory_target_runs_with_zero_findings(fake_semgrep):
+    repo = fake_semgrep(json.dumps({"results": [], "errors": []}), 0)
+    assert scan_source_repo(repo) == []
+    assert _phase_reason(lambda: scan_source_targets([repo])) == "ran"
+
+
+def test_warn_level_errors_only_do_not_fail_target(fake_semgrep):
+    body = {"results": [], "errors": [
+        {"level": "warn", "type": ["PartialParsing"], "message": "x"}]}
+    repo = fake_semgrep(json.dumps(body), 0)
+    assert scan_source_repo(repo) == []
