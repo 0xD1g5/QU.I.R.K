@@ -5,9 +5,11 @@ the lazy ``quirk.compliance.cmvp._load_cache()`` accessor.
 
 Boundary: strict greater-than 90 days = STALE (exactly 90 days = FRESH).
 The CI fail message format is locked by CONTEXT Area 4:
-``CMVP cache STALE: last_verified=YYYY-MM-DD ({N} days old). Re-verify against
-{source_url}, then run ``quirk compliance cmvp refresh`` and commit with
-message "chore: re-verify CMVP catalog (YYYY-MM-DD)".``
+``CMVP cache STALE: last_verified=YYYY-MM-DD ({N} days old). Re-verify by hand
+against {source_url}, then edit last_verified and commit with message
+"chore: re-verify CMVP catalog (YYYY-MM-DD)". Never run
+`quirk compliance cmvp refresh` to re-verify.`` (Phase 243 D-02: refresh
+corrupted this cache once, RVW-022.)
 
 Honors ``QUIRK_CI_STALENESS_OVERRIDE_DATE`` for CI simulation (matches the
 shared override semantics used by QRAMM / compliance / error-code gates).
@@ -28,6 +30,19 @@ def _staleness_days(today: datetime.date) -> int:
     return (today - last_verified).days
 
 
+def _stale_message(cache: dict, age: int, today: datetime.date) -> str:
+    """Return the CI gate's failure text (shared by the live gate and the
+    reconstructed-message test so the two can never drift apart)."""
+    return (
+        f"CMVP cache STALE: last_verified={cache['last_verified']} "
+        f"({age} days old). Re-verify by hand against "
+        f"{cache['source_url']}, then edit last_verified and commit with "
+        f"message \"chore: re-verify CMVP catalog "
+        f"({today.isoformat()})\". Never run "
+        f"`quirk compliance cmvp refresh` to re-verify."
+    )
+
+
 def test_cmvp_cache_shape() -> None:
     """CMVP cache must expose the keys the staleness gate cites in its message."""
     from quirk.compliance.cmvp import STALENESS_THRESHOLD_DAYS
@@ -46,9 +61,9 @@ def test_cmvp_cache_not_stale() -> None:
 
     If this fails in CI:
         CMVP cache STALE: last_verified=YYYY-MM-DD (N days old).
-        Re-verify against {source_url}, then run
-        `quirk compliance cmvp refresh` and commit with message
-        "chore: re-verify CMVP catalog (YYYY-MM-DD)".
+        Re-verify by hand against {source_url}, then edit last_verified
+        and commit with message "chore: re-verify CMVP catalog (YYYY-MM-DD)".
+        Never run `quirk compliance cmvp refresh` to re-verify.
     """
     from quirk.compliance.cmvp import STALENESS_THRESHOLD_DAYS
 
@@ -60,12 +75,8 @@ def test_cmvp_cache_not_stale() -> None:
         else datetime.date.today()
     )
     age = _staleness_days(today)
-    assert age <= STALENESS_THRESHOLD_DAYS, (
-        f"CMVP cache STALE: last_verified={cache['last_verified']} "
-        f"({age} days old). Re-verify against {cache['source_url']}, "
-        f"then run `quirk compliance cmvp refresh` and commit with "
-        f"message \"chore: re-verify CMVP catalog "
-        f"({datetime.date.today().isoformat()})\"."
+    assert age <= STALENESS_THRESHOLD_DAYS, _stale_message(
+        cache, age, datetime.date.today()
     )
 
 
@@ -100,14 +111,13 @@ def test_cmvp_fail_message_cites_source_url() -> None:
         days=STALENESS_THRESHOLD_DAYS + 5
     )
     age = (fake_today - last_verified).days
-    # Reconstruct the exact message format the gate would emit.
-    msg = (
-        f"CMVP cache STALE: last_verified={cache['last_verified']} "
-        f"({age} days old). Re-verify against {cache['source_url']}, "
-        f"then run `quirk compliance cmvp refresh` and commit with "
-        f"message \"chore: re-verify CMVP catalog (YYYY-MM-DD)\"."
-    )
+    # Build the exact message the gate would emit.
+    msg = _stale_message(cache, age, fake_today)
     assert "STALE" in msg
     assert cache["source_url"] in msg
     assert str(age) in msg
-    assert "quirk compliance cmvp refresh" in msg
+    # Phase 243 D-02: the gate must send maintainers to hand re-verification,
+    # never to `cmvp refresh` (RVW-022 corrupted the cache that way).
+    assert "quirk compliance cmvp refresh" not in msg.split("Never run")[0]
+    assert "by hand" in msg
+    assert "last_verified" in msg

@@ -69,6 +69,14 @@ class CMVPRefreshParseError(RuntimeError):
     Maps to error code CMVP-REFRESH-PARSE."""
 
 
+class CMVPRefreshEmptyError(RuntimeError):
+    """Raised when a non-dry-run refresh produced zero modules.
+
+    Phase 243 CR-01: an empty module list is never written over the cache, so
+    the existing file and its ``last_verified`` attestation stay untouched.
+    Maps to error code CMVP-REFRESH-NO-CHANGES."""
+
+
 # ---------------------------------------------------------------------------
 # Cache loader (runtime assertion validation, per RESEARCH §Cache Schema)
 # ---------------------------------------------------------------------------
@@ -615,6 +623,8 @@ def refresh_cache(dry_run: bool = False) -> dict:
     Raises:
       CMVPRefreshNetworkError: any httpx transport / HTTP error.
       CMVPRefreshParseError:   expected page structure missing.
+      CMVPRefreshEmptyError:   dry_run=False and the refresh produced zero
+                               modules; nothing is written.
     """
     try:
         import httpx
@@ -698,6 +708,15 @@ def refresh_cache(dry_run: bool = False) -> dict:
         except (FileNotFoundError, json.JSONDecodeError, AssertionError):
             old = {"modules": []}
         return _diff_caches(old, new_cache)
+
+    if not modules:
+        # Phase 243 CR-01 (RVW-022 class): writing an empty module list would
+        # replace verified evidence with nothing and stamp a fresh
+        # last_verified on it. Refuse; the existing cache stays untouched.
+        raise CMVPRefreshEmptyError(
+            "CMVP refresh produced 0 modules; nothing was written and the "
+            "existing cache file is unchanged."
+        )
 
     _atomic_write_json(_CACHE_PATH, new_cache)
     # Invalidate the in-memory cache so subsequent calls see the new data.

@@ -23,7 +23,13 @@ function).
 from __future__ import annotations
 
 import datetime
+import logging
+import sys
 from typing import Any, Dict, FrozenSet, List
+
+from quirk.util.staleness import resolve_today
+
+logger = logging.getLogger(__name__)
 
 # Phase 49 D-04 / COMPLY-08: configurable freshness threshold.
 STALENESS_THRESHOLD_DAYS: int = 365
@@ -136,6 +142,37 @@ TITLE_PREFIX_ALIASES: Dict[str, str] = {
     # alias cannot merge two findings on one host:port.
     "Only legacy TLS versions offered (no TLS 1.2+)":
         "Legacy TLS versions allowed (TLS 1.0/1.1)",
+    # Phase 243 GUIDE-02 (D-05a): interpolated crypto titles. Each prefix is
+    # also in _IDENTITY_BEARING_PREFIXES so ticket fingerprints keep the
+    # interpolated certificate / algorithm / key segment.
+    # findings_evaluator.py:1283
+    "Code-signing certificate expired: ":
+        "Code-signing certificate expired",
+    # findings_evaluator.py:1302
+    "Code-signing certificate expiring within 90 days: ":
+        "Code-signing certificate expiring within 90 days",
+    # findings_evaluator.py:1337
+    "Code-signing certificate uses weak algorithm: ":
+        "Code-signing certificate uses weak algorithm",
+    # findings_evaluator.py:1573
+    "OIDC RS-family algorithm: ":
+        "OIDC RS-family algorithm",
+    # findings_evaluator.py:1631 / :1648 — 243-REVIEW WR-02: only RSA-keyed
+    # titles reach the mapped canonical keys. The weak-certificate branch
+    # fires on size < 2048 for EVERY algorithm, so an ECDSA P-256 IdP
+    # certificate is a known false positive (LEDGER
+    # 261201-saml-p256-certificate-reported-weak-critical). Every other key
+    # type falls through to the shorter prefix and an UNMAPPED_TITLES key, so
+    # it attaches no compliance controls until the evaluator judges EC keys by
+    # curve size. Longest-prefix-first matching makes the RSA entry win.
+    "Weak SAML encryption certificate: RSA-":
+        "Weak SAML encryption certificate",
+    "Weak SAML signing certificate: RSA-":
+        "Weak SAML signing certificate",
+    "Weak SAML encryption certificate: ":
+        "Weak SAML encryption certificate (non-RSA key)",
+    "Weak SAML signing certificate: ":
+        "Weak SAML signing certificate (non-RSA key)",
 }
 
 
@@ -188,9 +225,24 @@ def normalize_finding_title(
 # same two prefixes — compliance framework mapping only cares "is this
 # finding class present", not "which library" — so the two policies
 # genuinely diverge here, on purpose.
+#
+# Phase 243 GUIDE-02 (D-05a): the eight crypto prefixes below follow the same
+# rule. Their interpolated segment names a distinct certificate subject,
+# algorithm or key (all six templates are PRESERVE_IDENTITY in
+# TITLE_IDENTITY_CLASS), so compliance collapses them but identity must not.
+# The two "...: RSA-" SAML prefixes (243-REVIEW WR-02) are listed for the same
+# reason: the key size after them is part of the identity.
 _IDENTITY_BEARING_PREFIXES: FrozenSet[str] = frozenset({
     "Container image uses quantum-vulnerable crypto library (",
     "Container image contains crypto library (",
+    "Code-signing certificate expired: ",
+    "Code-signing certificate expiring within 90 days: ",
+    "Code-signing certificate uses weak algorithm: ",
+    "OIDC RS-family algorithm: ",
+    "Weak SAML encryption certificate: ",
+    "Weak SAML signing certificate: ",
+    "Weak SAML encryption certificate: RSA-",
+    "Weak SAML signing certificate: RSA-",
 })
 
 
@@ -416,6 +468,51 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
     ],
     "Outdated pyOpenSSL package in container image": [_pci("6.3.3"), _soc2("CC6.7"), _iso("8.26")],
     "Outdated libgcrypt in container image": [_pci("6.3.3"), _soc2("CC6.7"), _iso("8.26")],
+    # ── Phase 243 GUIDE-02 (D-05): crypto orphans. Every entry copies builder
+    # calls verbatim from the named mirror title above; no new control text,
+    # no new verified date. Interpolated titles reach these canonical keys
+    # through TITLE_PREFIX_ALIASES.
+    # Mirror: "TLS certificate expired".
+    "Code-signing certificate expired": [
+        _pci("4.2.1.1"), _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate expiring within 30 days".
+    "Code-signing certificate expiring within 90 days": [
+        _pci("4.2.1.1"), _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: controls shared by "TLS certificate uses undersized RSA key",
+    # "TLS certificate uses undersized ECDSA key" and "TLS certificate uses a
+    # weak signature hash" (the finding covers weak-rsa-key, weak-ec-key and
+    # weak-signing-alg, so no single PCI/FIPS line holds for all three).
+    "Code-signing certificate uses weak algorithm": [
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate uses quantum-vulnerable RSA key".
+    "OIDC RS-family algorithm": [
+        _pci("6.3.3"),
+        _fips("Approved with Deprecation 2030/2035 (NIST IR 8547)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: "TLS certificate uses a weak signature hash".
+    "SHA-1 algorithm URI detected in SAML metadata": [
+        _pci("4.2.1.1"),
+        _fips("Not-Approved (SP 800-131A R2: SHA-1 signatures)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: controls shared by "TLS certificate uses undersized RSA key" and
+    # "TLS certificate uses undersized ECDSA key" (no FIPS line kept). Since
+    # 243-REVIEW WR-02 only RSA-keyed titles reach this key (see the
+    # "...: RSA-" prefix in TITLE_PREFIX_ALIASES); non-RSA titles resolve to
+    # the "(non-RSA key)" entry in UNMAPPED_TITLES.
+    "Weak SAML encryption certificate": [
+        _pci("6.3.3"), _hipaa("§164.312(a)(2)(iv)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
+    # Mirror: same as "Weak SAML encryption certificate".
+    "Weak SAML signing certificate": [
+        _pci("6.3.3"), _hipaa("§164.312(a)(2)(iv)"),
+        _soc2("CC6.6"), _iso("8.24"),
+    ],
 }
 
 
@@ -450,6 +547,23 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "JWKS publishes secret key material",
     "JWKS key uses a symmetric (HMAC) algorithm",
     "JWKS key uses undersized RSA key",
+    # Phase 243 GUIDE-02 (D-06): coverage-gap advisory — no endpoint answered,
+    # so this is scanner state, not a control violation.
+    "Connector skipped — no target answered",
+    # Phase 243 GUIDE-02 (D-06): sibling of the optional-extra advisory; a
+    # missing external tool is scanner state, not a control violation.
+    "Scanner skipped — required tool not installed",
+    # 243-REVIEW WR-02: non-RSA weak SAML certificate titles. The evaluator's
+    # size < 2048 branch also fires on ECDSA P-256/P-384, a known false
+    # positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical), so
+    # no undersized-key control is attached until EC keys are judged by curve
+    # size. RSA-keyed titles still map (see TITLE_PREFIX_ALIASES).
+    "Weak SAML encryption certificate (non-RSA key)",
+    "Weak SAML signing certificate (non-RSA key)",
+    # Phase 243 GUIDE-02 (D-06): AST template form (trailing space) of
+    # f"Source scan incomplete for {host}"; incomplete coverage of one
+    # repository is scanner state, not a control violation.
+    "Source scan incomplete for ",
 })
 
 
@@ -536,10 +650,17 @@ def status_report(format: str = "text") -> None:
     # QC-05: surface staleness in the production CLI path.  Exceptions are
     # caught and printed as warnings rather than aborting the status display,
     # so operators still see the full table alongside the staleness alert.
+    # Phase 243 GUIDE-03 (D-08): the reference date honours
+    # QUIRK_CI_STALENESS_OVERRIDE_DATE like the other catalog status commands.
+    # check_compliance_staleness()'s own default (the CI gate) does not.
+    # D-08a: in JSON mode the warning goes to stderr so stdout stays JSON.
     try:
-        check_compliance_staleness()
+        check_compliance_staleness(
+            today=resolve_today("Compliance status", logger)
+        )
     except RuntimeError as exc:
-        print(f"WARNING: {exc}\n")
+        stream = sys.stderr if format == "json" else sys.stdout
+        print(f"WARNING: {exc}\n", file=stream)
 
     seen: Dict[str, Dict[str, Any]] = {}
     for entries in COMPLIANCE_MAP.values():

@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import datetime
 import logging
-import os
 import sys
 
 from quirk.qramm.model_meta import QRAMM_MODEL, STALENESS_THRESHOLD_DAYS
+from quirk.util.staleness import resolve_today
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +32,7 @@ def _resolve_today() -> datetime.date:
     Phase 75 / WR-14 / D-15: malformed override values are logged and the
     function falls back to datetime.date.today() rather than raising.
     """
-    override = os.environ.get("QUIRK_CI_STALENESS_OVERRIDE_DATE")
-    if override:
-        try:
-            return datetime.date.fromisoformat(override)
-        except (ValueError, KeyError) as e:
-            logger.warning("QRAMM cmd env override invalid: %s", e)
-    return datetime.date.today()
+    return resolve_today("QRAMM cmd", logger)
 
 
 def run_qramm_status() -> None:

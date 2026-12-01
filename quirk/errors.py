@@ -70,7 +70,7 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "INSTALL-009": ErrorEntry(
         code="INSTALL-009",
         cause="Compliance mapping entries are stale.",
-        fix="Re-verify the compliance catalog and bump `last_verified` (see CLAUDE.md Staleness Review Cadence).",
+        fix="Re-verify each mapping against its source_url and only then update `last_verified`; see docs/operators-guide.md#7-compliance-map-maintenance.",
     ),
     "INSTALL-010": ErrorEntry(
         code="INSTALL-010",
@@ -82,7 +82,7 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "DASHBOARD-001": ErrorEntry(
         code="DASHBOARD-001",
         cause="Authentication required.",
-        fix="Send the dashboard auth token in the X-Quirk-Auth header.",
+        fix="Send the dashboard API token in the `X-API-Key` header, or as `Authorization: Bearer <token>`.",
     ),
     "DASHBOARD-002": ErrorEntry(
         code="DASHBOARD-002",
@@ -117,7 +117,7 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "DASHBOARD-008": ErrorEntry(
         code="DASHBOARD-008",
         cause="Job not found.",
-        fix="List jobs via GET /api/jobs and use a job_id from the response.",
+        fix="Use the job_id returned by POST /api/jobs when the scan was submitted.",
     ),
     "DASHBOARD-009": ErrorEntry(
         code="DASHBOARD-009",
@@ -188,7 +188,7 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "CMVP-REFRESH-NETWORK": ErrorEntry(
         code="CMVP-REFRESH-NETWORK",
         cause="Could not fetch CMVP search page (network error).",
-        fix="Verify connectivity to csrc.nist.gov; retry `quirk compliance cmvp refresh`. Offline scans still use the bundled cache.",
+        fix="Verify connectivity to csrc.nist.gov. Offline scans keep using the bundled cache; to re-verify it, check the catalog by hand against its source_url and edit `last_verified` (docs/operators-guide.md#75-cmvp-validated-modules-cache).",
     ),
     "CMVP-REFRESH-PARSE": ErrorEntry(
         code="CMVP-REFRESH-PARSE",
@@ -197,13 +197,13 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     ),
     "CMVP-REFRESH-NO-CHANGES": ErrorEntry(
         code="CMVP-REFRESH-NO-CHANGES",
-        cause="CMVP cache already current; no modules changed.",
-        fix="No action needed. Bump `last_verified` only if re-verifying without content change.",
+        cause="CMVP refresh produced no modules; nothing was written and the existing cache file is unchanged.",
+        fix="Offline scans keep using the existing bundled cache. Check that the curated certificate list is not empty; to re-verify the cache, check the catalog by hand against its source_url and edit `last_verified` only after that check (docs/operators-guide.md#75-cmvp-validated-modules-cache).",
     ),
     "CMVP-STALE": ErrorEntry(
         code="CMVP-STALE",
         cause="CMVP cache is older than 90 days.",
-        fix="Run `quirk compliance cmvp refresh` and commit with message `chore: re-verify CMVP catalog (YYYY-MM-DD)`.",
+        fix="Offline scans keep using the bundled cache. Re-verify the catalog by hand against its source_url and edit `last_verified`; see docs/operators-guide.md#75-cmvp-validated-modules-cache.",
     ),
 
     # --- TARGET domain (scan target input errors, Phase 164) ---
@@ -271,8 +271,9 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     ),
 
     # --- Reserved per-domain exception fallback codes (NNN-099) ---
-    # Used by render-time CATEGORY_TO_CODE dispatch when scan_error_category == "exception"
-    # and the host/scanner_label is one of these domains.
+    # Reserved for explicit callers (none raise them today). There is no render-time
+    # dispatch to these codes: CATEGORY_TO_CODE below maps only "missing_extra" and
+    # "coverage_gap".
     "TLS-099": ErrorEntry(
         code="TLS-099",
         cause="Unexpected error in TLS scanner.",
@@ -303,24 +304,24 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "JWT-001": ErrorEntry(
         code="JWT-001",
         cause="JWT scanner configuration is invalid.",
-        fix="Check `jwt_scanner` block in your config.yaml; see docs/configuration.md.",
+        fix="Check `connectors.enable_jwt` and `connectors.jwt_targets` in your config.yaml; see docs/configuration.md#connectors-block.",
     ),
     "SSH-001": ErrorEntry(
         code="SSH-001",
         cause="SSH/SAML scanner configuration is invalid.",
-        fix="Check `ssh_scanner` block in your config.yaml; see docs/configuration.md.",
+        fix="Check `connectors.enable_saml` and `connectors.saml_targets` (SAML) and `scan.timeouts.ssh_seconds` (SSH) in your config.yaml; see docs/configuration.md#connectors-block.",
     ),
 
     # --- Reserved per-domain timeout codes (dormant; not actively written today) ---
     "TLS-002": ErrorEntry(
         code="TLS-002",
         cause="TLS scanner timed out for a target.",
-        fix="Increase the per-host timeout in config.yaml or exclude unreachable hosts.",
+        fix="Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
     ),
     "SSH-002": ErrorEntry(
         code="SSH-002",
         cause="SSH scanner timed out for a target.",
-        fix="Increase the per-host timeout in config.yaml or exclude unreachable hosts.",
+        fix="Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
     ),
 }
 
@@ -328,8 +329,9 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
 CATEGORY_TO_CODE: dict[str, str] = {
     "missing_extra": "INSTALL-001",
     "coverage_gap": "CBOM-001",
-    # "exception", "config", "invalid_input", "timeout" are dispatched at render time
-    # using the scanner host/label — see callers in CLI/dashboard render code.
+    # "exception", "config", "invalid_input" and "timeout" have no mapping and no
+    # render-time dispatch; the reserved NNN-099/-001/-002 codes are never chosen
+    # from a category.
 }
 
 

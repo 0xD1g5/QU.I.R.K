@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import datetime
 import logging
-import os
 import sys
 
 from quirk.scanner.hw_cve import (
@@ -22,6 +21,7 @@ from quirk.scanner.hw_cve import (
     STALENESS_THRESHOLD_DAYS,
     status_report,
 )
+from quirk.util.staleness import resolve_today
 
 logger = logging.getLogger(__name__)
 
@@ -38,13 +38,7 @@ def _resolve_today() -> datetime.date:
     datetime.date.today() rather than raising (mirrors qramm_cmd._resolve_today,
     T-142-05).
     """
-    override = os.environ.get("QUIRK_CI_STALENESS_OVERRIDE_DATE")
-    if override:
-        try:
-            return datetime.date.fromisoformat(override)
-        except (ValueError, KeyError) as e:
-            logger.warning("CVE cmd env override invalid: %s", e)
-    return datetime.date.today()
+    return resolve_today("CVE cmd", logger)
 
 
 def run_cve_status(fmt: str = "text") -> None:

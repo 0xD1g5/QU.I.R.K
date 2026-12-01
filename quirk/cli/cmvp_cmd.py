@@ -13,8 +13,10 @@ from __future__ import annotations
 import datetime
 import json
 import logging
-import os
 import sys
+
+from quirk.errors import error_for
+from quirk.util.staleness import resolve_today
 
 logger = logging.getLogger(__name__)
 
@@ -26,35 +28,31 @@ def _resolve_today() -> datetime.date:
     Override semantics mirror quirk/cli/qramm_cmd.py:_resolve_today so the CLI
     and pytest gate agree on the verdict.
     """
-    override = os.environ.get("QUIRK_CI_STALENESS_OVERRIDE_DATE")
-    if override:
-        try:
-            return datetime.date.fromisoformat(override)
-        except (ValueError, KeyError) as e:
-            logger.warning("CMVP cmd env override invalid: %s", e)
-    return datetime.date.today()
+    return resolve_today("CMVP cmd", logger)
 
 
 def _emit_error(code: str, detail: str) -> None:
-    """Print a formatted error line to stderr using quirk.errors registry."""
-    try:
-        from quirk.errors import ERROR_CODES
-        entry = ERROR_CODES.get(code)
-        if entry is not None:
-            sys.stderr.write(
-                f"[{entry.code}] {entry.cause}\n"
-                f"  Detail: {detail}\n"
-                f"  Fix: {entry.fix}\n"
-            )
-            return
-    except (ImportError, AttributeError):
-        pass
+    """Print a formatted error line to stderr using quirk.errors registry.
+
+    Phase 243 D-02a: looks the code up with ``error_for``. The previous body
+    imported a registry name that does not exist and swallowed the ImportError, so
+    the registry's Fix text was never printed.
+    """
+    entry = error_for(code)
+    if entry is not None:
+        sys.stderr.write(
+            f"[{entry.code}] {entry.cause}\n"
+            f"  Detail: {detail}\n"
+            f"  Fix: {entry.fix}\n"
+        )
+        return
     sys.stderr.write(f"[{code}] {detail}\n")
 
 
 def _run_refresh(comp_args) -> None:
     from quirk.compliance.cmvp import (
         refresh_cache,
+        CMVPRefreshEmptyError,
         CMVPRefreshNetworkError,
         CMVPRefreshParseError,
     )
@@ -65,6 +63,10 @@ def _run_refresh(comp_args) -> None:
         sys.exit(1)
     except CMVPRefreshParseError as e:
         _emit_error("CMVP-REFRESH-PARSE", str(e))
+        sys.exit(1)
+    except CMVPRefreshEmptyError as e:
+        # Phase 243 CR-01: refresh_cache refused to write an empty cache.
+        _emit_error("CMVP-REFRESH-NO-CHANGES", str(e))
         sys.exit(1)
 
     if getattr(comp_args, "dry_run", False):
@@ -81,12 +83,6 @@ def _run_refresh(comp_args) -> None:
     # result is the new cache dict
     mod_count = len(result.get("modules", []))
     last_verified = result.get("last_verified", "?")
-    if mod_count == 0:
-        _emit_error(
-            "CMVP-REFRESH-NO-CHANGES",
-            "CMVP cache refresh produced 0 modules — bundled cache retained.",
-        )
-        sys.exit(0)
     print(f"CMVP cache refreshed: {mod_count} modules, last_verified={last_verified}")
     sys.exit(0)
 

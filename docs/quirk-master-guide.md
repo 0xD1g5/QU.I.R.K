@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 7,970 lines, in reading order.
+Five guides, 7,984 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2493,7 +2493,7 @@ All protected `/api/*` endpoints except `POST /api/sensor/push` accept a token v
 | `X-API-Key` | `X-API-Key: <token>` | Preferred for API clients |
 | `Authorization` | `Authorization: Bearer <token>` | Fallback; supported for compatibility |
 
-Both paths use `hmac.compare_digest` for timing-safe comparison. An invalid or absent token on a protected route returns HTTP 401 with error code `DASHBOARD-001`. Despite the hint text in that error ("Send the dashboard auth token in the X-Quirk-Auth header"), no `X-Quirk-Auth` header exists: send `X-API-Key` or `Authorization: Bearer` as shown below.
+Both paths use `hmac.compare_digest` for timing-safe comparison. An invalid or absent token on a protected route returns HTTP 401 with error code `DASHBOARD-001`.
 
 ```bash
 # Using X-API-Key (preferred)
@@ -3321,8 +3321,16 @@ sqlite3 "$QUIRK_DB_PATH" \
 
 ### Compliance Frameworks
 
-QUIRK's `COMPLIANCE_MAP` (in `quirk/compliance/__init__.py`) maps 24 of the finding titles QUIRK
-emits to one or more of the following frameworks; the other titles carry no compliance mapping.
+QUIRK's `COMPLIANCE_MAP` (in `quirk/compliance/__init__.py`) maps finding titles QUIRK emits
+to one or more of the following frameworks. Every finding title emitted by the scan-time findings
+engine (`quirk/engine/findings_evaluator.py`) is either mapped in `COMPLIANCE_MAP` or listed in
+`UNMAPPED_TITLES` with a reason; `tests/test_compliance_title_join.py` fails on any such title that
+is neither. Findings the dashboard derives itself (for example its legacy TLS version, certificate
+expiry, Kerberos etype, DNSSEC and cloud storage rows) are not covered by that check.
+Titles listed in `UNMAPPED_TITLES` carry no compliance mapping.
+Titles with an interpolated suffix (code-signing certificate, OIDC RS-family algorithm, weak SAML
+certificate) map through `TITLE_PREFIX_ALIASES`. A weak SAML certificate title maps only when its
+key is RSA; a title for any other key type carries no compliance mapping.
 Since Phase 52, all
 frameworks are kept fresh by the `STALENESS_THRESHOLD_DAYS` gate (a CI test) and can be
 checked at any time with `quirk doctor` or `quirk compliance status`.
@@ -3700,7 +3708,9 @@ Run `quirk` with no arguments to launch the interactive wizard (recommended for 
 `quirk --config config.yaml` to run non-interactively against a pre-authored config
 (recommended for CI and customer engagements). Targets accept a comma-separated list,
 `@filepath` indirection (the file must sit under the current directory),
-`--targets-file <path>` (which replaces the config's targets), and CIDR ranges (Phase 47).
+`--targets-file <path>`, and CIDR ranges (Phase 47). `--targets-file` replaces `targets.fqdns` and
+`targets.cidrs` from the config (it does not merge); `targets.include_ips`, `targets.exclude_ips`
+and connector target lists are kept.
 Outputs land in `output.directory` (`./quirk-output` in the starter config): an HTML report, a
 DOCX report, a PDF (when Playwright's Chromium is installed), `executive-summary-<ts>.md`,
 `technical-findings-<ts>.md`, `scorecard-<ts>.md`, `roadmap-<ts>.md`, `findings-<ts>.json`,
@@ -5221,10 +5231,9 @@ customer:
   `quirk/compliance/__init__.py`). This is the 12-month staleness gate (COMPLY-08).
 - **`tests/test_compliance_schema.py`** — fails when any entry is missing `framework`,
   `control`, `version`, `last_verified`, or `source_url`.
-- **`tests/test_compliance_title_join.py`** — is meant to fail when an emitted finding
-  title is not in `COMPLIANCE_MAP` or `UNMAPPED_TITLES`. That check is currently marked
-  as an expected failure (non-strict `xfail`) because emitted titles are unmapped (seven
-  today: three code-signing, three SAML and one OIDC), so it does not block the build.
+- **`tests/test_compliance_title_join.py`** — fails when an emitted finding title is not
+  in `COMPLIANCE_MAP` or `UNMAPPED_TITLES`. The check runs strict: a new finding title that
+  is neither mapped nor listed with a reason fails the build.
 - **`tests/test_compliance_cli.py`** — smoke for `quirk compliance status` (text +
   JSON).
 - **`tests/test_compliance_report_section.py`** — verifies the HTML report's "Compliance
@@ -6295,13 +6304,18 @@ days remaining before the 30-day staleness threshold, and a FRESH/STALE status. 
 `--format json` it prints the source, `last_verified`, a `verdict` and the catalog entries
 (vendor, model, CVE id, severity, `affected_before`, source URL). Exit code `0` when fresh,
 `1` when stale — the same 0/1 convention used by `quirk qramm status` (§7) so CI and
-pre-engagement scripts can gate on it. As with `quirk qramm status` (but not
-`quirk compliance status`, which always uses the real date),
-`QUIRK_CI_STALENESS_OVERRIDE_DATE` overrides "today" for staleness-gate testing; a malformed
+pre-engagement scripts can gate on it. All four catalog status commands (`quirk qramm status`,
+`quirk cve status`, `quirk compliance cmvp status` and `quirk compliance status`) honour
+`QUIRK_CI_STALENESS_OVERRIDE_DATE`, which overrides "today" for staleness-gate testing. The
+compliance map's own CI gate (`tests/test_compliance_freshness.py`) and the Compliance freshness
+row of `quirk doctor` do not read it; they always use the real date. A malformed
 override value is logged as a warning and ignored, falling back to the real system date
-rather than crashing the command. The override moves the text output and the exit code, but
+rather than crashing the command. For `quirk cve status` the override moves the text output and
+the exit code, but
 the `verdict` printed by `--format json` always uses the real date, so read the exit code when
-you use the override.
+you use the override. `quirk compliance status` always exits `0`; when a mapping is stale (under
+the real date or the override) it prints a `WARNING:` line, above the table in text mode and on
+stderr with `--format json`, so stdout stays valid JSON.
 
 **The CVE advisory scanner signal.** During report/dashboard generation, QUIRK calls
 `correlate_device(vendor, model, firmware)` for every device with a known (non-"Unknown")

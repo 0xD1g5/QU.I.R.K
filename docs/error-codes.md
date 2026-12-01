@@ -21,10 +21,10 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-CMVP-REFRESH-NETWORK | Could not fetch CMVP search page (network error). | Verify connectivity to csrc.nist.gov; retry `quirk compliance cmvp refresh`. Offline scans still use the bundled cache. |
-| QRK-CMVP-REFRESH-NO-CHANGES | CMVP cache already current; no modules changed. | No action needed. Bump `last_verified` only if re-verifying without content change. |
+| QRK-CMVP-REFRESH-NETWORK | Could not fetch CMVP search page (network error). | Verify connectivity to csrc.nist.gov. Offline scans keep using the bundled cache; to re-verify it, check the catalog by hand against its source_url and edit `last_verified` (docs/operators-guide.md#75-cmvp-validated-modules-cache). |
+| QRK-CMVP-REFRESH-NO-CHANGES | CMVP refresh produced no modules; nothing was written and the existing cache file is unchanged. | Offline scans keep using the existing bundled cache. Check that the curated certificate list is not empty; to re-verify the cache, check the catalog by hand against its source_url and edit `last_verified` only after that check (docs/operators-guide.md#75-cmvp-validated-modules-cache). |
 | QRK-CMVP-REFRESH-PARSE | CMVP search page HTML did not match expected selectors. | NIST page structure may have changed. File an issue and pin to the bundled cache until parser updated. |
-| QRK-CMVP-STALE | CMVP cache is older than 90 days. | Run `quirk compliance cmvp refresh` and commit with message `chore: re-verify CMVP catalog (YYYY-MM-DD)`. |
+| QRK-CMVP-STALE | CMVP cache is older than 90 days. | Offline scans keep using the bundled cache. Re-verify the catalog by hand against its source_url and edit `last_verified`; see docs/operators-guide.md#75-cmvp-validated-modules-cache. |
 
 ## CONFIG
 
@@ -39,14 +39,14 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-DASHBOARD-001 | Authentication required. | Send the dashboard auth token in the X-Quirk-Auth header. |
+| QRK-DASHBOARD-001 | Authentication required. | Send the dashboard API token in the `X-API-Key` header, or as `Authorization: Bearer <token>`. |
 | QRK-DASHBOARD-002 | Missing CSRF header on mutating request. | Add header `X-Quirk-Request: 1` to POST/PUT/PATCH/DELETE requests. |
 | QRK-DASHBOARD-003 | Rate limit exceeded. | Honor the Retry-After response header before retrying. |
 | QRK-DASHBOARD-004 | Invalid scan_id format. | Provide a UUID-shaped scan_id from `/api/scans` or `quirk` CLI output. |
 | QRK-DASHBOARD-005 | No scan found with the requested scan_id. | List scans via GET /api/scans and use a scan_id from the response. |
 | QRK-DASHBOARD-006 | No scan results available yet. | Run your first scan: `quirk --config config.yaml`. |
 | QRK-DASHBOARD-007 | Cannot compare a scan to itself. | Choose two distinct scan_ids for the compare request. |
-| QRK-DASHBOARD-008 | Job not found. | List jobs via GET /api/jobs and use a job_id from the response. |
+| QRK-DASHBOARD-008 | Job not found. | Use the job_id returned by POST /api/jobs when the scan was submitted. |
 | QRK-DASHBOARD-009 | QRAMM session not found. | List sessions via GET /api/qramm/sessions and use a session_id from the response. |
 | QRK-DASHBOARD-010 | QRAMM profile_multiplier is out of range. | profile_multiplier must be in [0.8, 1.5]. |
 | QRK-DASHBOARD-011 | Cannot score a QRAMM session with no answered questions. | Answer at least one question before requesting a score. |
@@ -79,14 +79,14 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | QRK-INSTALL-006 | `nmap` binary not found in PATH. | Install nmap (`brew install nmap` / `apt install nmap`) and ensure it is on PATH. |
 | QRK-INSTALL-007 | `syft` binary not found in PATH. | Install Anchore syft from https://github.com/anchore/syft#installation. |
 | QRK-INSTALL-008 | `semgrep` binary not found in PATH. | Run `pip install semgrep` or follow https://semgrep.dev/docs/getting-started. |
-| QRK-INSTALL-009 | Compliance mapping entries are stale. | Re-verify the compliance catalog and bump `last_verified` (see CLAUDE.md Staleness Review Cadence). |
+| QRK-INSTALL-009 | Compliance mapping entries are stale. | Re-verify each mapping against its source_url and only then update `last_verified`; see docs/operators-guide.md#7-compliance-map-maintenance. |
 | QRK-INSTALL-010 | Configuration file is malformed. | Run `quirk doctor` to see the parser error; validate YAML syntax. |
 
 ## JWT
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-JWT-001 | JWT scanner configuration is invalid. | Check `jwt_scanner` block in your config.yaml; see docs/configuration.md. |
+| QRK-JWT-001 | JWT scanner configuration is invalid. | Check `connectors.enable_jwt` and `connectors.jwt_targets` in your config.yaml; see docs/configuration.md#connectors-block. |
 | QRK-JWT-099 | Unexpected error in JWT/API scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 
 ## SCHED
@@ -103,8 +103,8 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-SSH-001 | SSH/SAML scanner configuration is invalid. | Check `ssh_scanner` block in your config.yaml; see docs/configuration.md. |
-| QRK-SSH-002 | SSH scanner timed out for a target. | Increase the per-host timeout in config.yaml or exclude unreachable hosts. |
+| QRK-SSH-001 | SSH/SAML scanner configuration is invalid. | Check `connectors.enable_saml` and `connectors.saml_targets` (SAML) and `scan.timeouts.ssh_seconds` (SSH) in your config.yaml; see docs/configuration.md#connectors-block. |
+| QRK-SSH-002 | SSH scanner timed out for a target. | Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
 | QRK-SSH-099 | Unexpected error in SSH scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 
 ## TARGET
@@ -119,6 +119,6 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-TLS-002 | TLS scanner timed out for a target. | Increase the per-host timeout in config.yaml or exclude unreachable hosts. |
+| QRK-TLS-002 | TLS scanner timed out for a target. | Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
 | QRK-TLS-099 | Unexpected error in TLS scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 

@@ -125,7 +125,7 @@ A scan writes an HTML report, a Markdown executive summary, scorecard and roadma
 
 ### Compliance Mapping and QRAMM
 
-Most finding types carry control references for five frameworks — FIPS 140-3, HIPAA 45 CFR, ISO 27001:2022, PCI-DSS 4.0.1 and SOC 2 CC — and `quirk compliance status` lists each framework's version and last-verified date. Code-signing, SAML and OIDC findings carry none yet.
+Most finding types carry control references for five frameworks — FIPS 140-3, HIPAA 45 CFR, ISO 27001:2022, PCI-DSS 4.0.1 and SOC 2 CC — and `quirk compliance status` lists each framework's version and last-verified date. A finding whose title maps to no framework, such as a skipped-scanner row or several JWKS key checks, carries none; each such title that the scan-time findings engine emits is listed with its reason in `UNMAPPED_TITLES`. Findings the dashboard derives itself are not covered by that list.
 
 QU.I.R.K. also includes the QRAMM (Quantum Readiness Assurance Maturity Model) governance layer: a 120-question catalog, weakest-link scoring, and an evidence bridge that suggests answers for the CVI dimension from the latest scan's results. Its coverage map covers eight frameworks: NIST PQC Standards, NSM-10, CNSA 2.0, ISO 27001:2022, ETSI Quantum-Safe, PCI-DSS v4.0, Common Criteria and BSI TR-02102. *(QRAMM is a framework by CSNP — https://github.com/csnp/qramm. Used with attribution.)*
 
