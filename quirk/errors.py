@@ -316,12 +316,12 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "TLS-002": ErrorEntry(
         code="TLS-002",
         cause="TLS scanner timed out for a target.",
-        fix="Increase `scan.timeouts.tls_seconds` in config.yaml, or list unreachable hosts in `targets.exclude_ips`.",
+        fix="Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
     ),
     "SSH-002": ErrorEntry(
         code="SSH-002",
         cause="SSH scanner timed out for a target.",
-        fix="Increase `scan.timeouts.ssh_seconds` in config.yaml, or list unreachable hosts in `targets.exclude_ips`.",
+        fix="Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
     ),
 }
 

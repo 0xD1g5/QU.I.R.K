@@ -800,3 +800,37 @@ def test_timeout_hints_name_real_config_keys():
         assert keys, f"{code} names no config key: {ERROR_REGISTRY[code].fix!r}"
         bad = [k for k in keys if not config_path_ok(k)]
         assert not bad, f"{code} names unknown config key(s): {bad}"
+
+
+def test_timeout_hints_match_exclude_ips_behaviour():
+    """243-REVIEW WR-03: ``targets.exclude_ips`` drops exact IP addresses from
+    ``targets.cidrs`` / ``targets.include_ips`` expansion but never filters
+    ``targets.fqdns`` (nor does a CIDR string in it exclude a range). The
+    TLS-002 / SSH-002 hints must say a hostname is removed from
+    ``targets.fqdns`` and must not tell the operator to list hosts in
+    ``exclude_ips``."""
+    from types import SimpleNamespace
+
+    from quirk.errors import ERROR_REGISTRY
+    from quirk.scanner.target_expander import expand_targets
+
+    cfg = SimpleNamespace(
+        targets=SimpleNamespace(
+            fqdns=["slow.example.test"],
+            cidrs=["192.0.2.0/30"],
+            include_ips=[],
+            exclude_ips=["slow.example.test", "192.0.2.1", "192.0.2.2/32"],
+        ),
+        scan=SimpleNamespace(ports_tls=[443]),
+        connectors=SimpleNamespace(enable_modbus=False),
+    )
+    hosts = {h for h, _ in expand_targets(cfg)}
+    assert "slow.example.test" in hosts, "exclude_ips now filters FQDNs: update the hints"
+    assert "192.0.2.1" not in hosts
+    assert "192.0.2.2" in hosts, "a CIDR in exclude_ips now excludes a range: update the hints"
+
+    for code in ("TLS-002", "SSH-002"):
+        fix = ERROR_REGISTRY[code].fix
+        assert "`targets.fqdns`" in fix, (code, fix)
+        assert "unreachable hosts in `targets.exclude_ips`" not in fix, (code, fix)
+        assert re.search(r"IP address\w* in `targets\.exclude_ips`", fix), (code, fix)
