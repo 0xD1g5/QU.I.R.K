@@ -327,7 +327,7 @@ connectors:
     - "./crypto-antipatterns-java"
 ```
 
-**Expected result (5.28.0, known defect):** the Semgrep `p/cryptography` ruleset is unavailable (HTTP 404, semgrep exit 7), so this scan produces an ERROR row for the source phase (`ruleset unavailable`), Scan Coverage reads `Not assessed — skipped: failed (SourceRulesetUnavailable: ruleset unavailable ...)`, there are zero SOURCE findings and the readiness score is lower than a scan without `source_targets`. This describes a scan with Semgrep installed; without Semgrep (5.28.1) the source phase is skipped with reason `missing-binary` and reads Not assessed, with one `missing_binary` advisory row counted as a scan error. The weaknesses listed above are what the repositories contain, not what the scanner currently reports.
+**Expected result:** the scan runs QU.I.R.K.'s bundled crypto ruleset offline and records one SOURCE row per match, with the rule id as the cipher suite and `file:line` as the location. Per seeded file: `crypto/weak_algorithms.py` -> `quirk.python.weak-hash.md5`, `quirk.python.weak-hash.sha1`, `quirk.python.weak-cipher.des`, `quirk.python.weak-cipher.rc4`, `quirk.python.ecb-mode`; `secrets/hardcoded_keys.py` -> `quirk.python.hardcoded-key`; `crypto/weak_random.py` -> `quirk.python.insecure-random`; `crypto/deprecated_protocols.py` -> `quirk.python.legacy-tls`; Go `main.go` -> `quirk.go.weak-hash.md5`, `quirk.go.weak-cipher.des`, `quirk.go.weak-cipher.rc4`, `quirk.go.ecb-mode`; Java `src/CryptoAntiPatterns.java` -> `quirk.java.weak-hash.md5`, `quirk.java.weak-cipher.des`, `quirk.java.ecb-mode`, `quirk.java.hardcoded-key`. The CBOM gains MD5, SHA-1, DES and RC4 algorithm components. A URL in `source_targets` is refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Without Semgrep the source phase is skipped with reason `missing-binary` and reads Not assessed, with one `missing_binary` advisory row counted as a scan error. The full per-file list is in the oracle, `expected_results_v4.md`.
 
 ---
 
@@ -1645,7 +1645,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 20003     | jwt-rsa1024                | jwt              | HIGH "JWKS key uses undersized RSA key"                                                      |
 | 20004     | jwt-algnone                | jwt              | CRITICAL "JWKS key declares alg:none"                                                        |
 | 20005     | registry                   | registry         | OUTDATED_CRYPTO_LIB                                                                           |
-| 20006     | gitea                      | source           | ERROR row, ruleset unavailable (known defect, Semgrep installed), zero SOURCE findings, domain Not assessed |
+| 20006     | gitea                      | source           | SOURCE rows with bundled rule ids (quirk.python.weak-hash.md5, quirk.go.weak-cipher.des, quirk.java.ecb-mode, ...) |
 | 20022     | ssh-weak                   | ssh-weak         | SSH_WEAK_ALGORITHMS                                                                           |
 | 20100     | fuzz-target                | fuzz-target      | hsts_missing HIGH / alg_confusion CRITICAL                                                    |
 | 20221     | hwcompat-ssh               | hwcompat         | vendor=Unknown (SSH banner)                                                                   |

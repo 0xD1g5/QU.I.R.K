@@ -153,20 +153,20 @@ quirk scan --container localhost:20005/image-old-pycrypto localhost:20005/image-
 
 ## Phase 4 — Source Profile (profile: source)
 
-| Repo | File | Anti-Pattern Category | semgrep Rule Match | Notes |
-|------|------|-----------------------|-------------------|-------|
-| crypto-antipatterns-python | crypto/weak_algorithms.py | Weak algorithm (MD5/DES/RC4/ECB) | python.cryptography.security.insecure-cipher* | MD5, DES, RC4, ECB mode |
-| crypto-antipatterns-python | secrets/hardcoded_keys.py | Hardcoded keys/secrets | secrets.* | RSA key + AES key + API secret literal |
-| crypto-antipatterns-python | crypto/weak_random.py | Weak random / custom crypto | python.lang.security.insecure-random | random.random() for security |
-| crypto-antipatterns-python | crypto/deprecated_protocols.py | Deprecated protocol usage | python.cryptography.security.ssl* | TLS 1.0 pinning |
-| crypto-antipatterns-go | main.go | Weak algorithm (MD5/DES/RC4) | go.crypto.security.* | crypto/md5, crypto/des, crypto/rc4, math/rand |
-| crypto-antipatterns-java | src/CryptoAntiPatterns.java | Weak algorithm + hardcoded | java.security.* | MessageDigest MD5, DES cipher, hardcoded key |
+| Repo | File | Anti-Pattern Category | Bundled rule ids expected | Notes |
+|------|------|-----------------------|---------------------------|-------|
+| crypto-antipatterns-python | crypto/weak_algorithms.py | Weak algorithm (MD5/SHA-1/DES/RC4/ECB) | quirk.python.weak-hash.md5, quirk.python.weak-hash.sha1, quirk.python.weak-cipher.des, quirk.python.weak-cipher.rc4, quirk.python.ecb-mode | MD5, SHA-1, DES, RC4, ECB mode |
+| crypto-antipatterns-python | secrets/hardcoded_keys.py | Hardcoded keys/secrets | quirk.python.hardcoded-key | RSA key + AES key + API secret literal |
+| crypto-antipatterns-python | crypto/weak_random.py | Weak random / custom crypto | quirk.python.insecure-random, quirk.python.weak-hash.md5 | random.random() for security |
+| crypto-antipatterns-python | crypto/deprecated_protocols.py | Deprecated protocol usage | quirk.python.legacy-tls, quirk.python.weak-hash.md5 | TLS 1.0 pinning |
+| crypto-antipatterns-go | main.go | Weak algorithm (MD5/SHA-1/DES/RC4/ECB) | quirk.go.weak-hash.md5, quirk.go.weak-hash.sha1, quirk.go.weak-cipher.des, quirk.go.weak-cipher.rc4, quirk.go.insecure-random, quirk.go.ecb-mode | crypto/md5, crypto/des, crypto/rc4, math/rand |
+| crypto-antipatterns-java | src/CryptoAntiPatterns.java | Weak algorithm + hardcoded | quirk.java.weak-hash.md5, quirk.java.weak-cipher.des, quirk.java.ecb-mode, quirk.java.insecure-random, quirk.java.hardcoded-key | MessageDigest MD5, DES cipher, hardcoded key |
 
-**Manual semgrep validation command (currently fails with HTTP 404, exit 7: known defect, ruleset unavailable):**
+**Manual validation (offline, bundled ruleset):** clone a seeded repo, then scan it with QU.I.R.K. using the clone's directory in `source_targets` (a URL is refused; clone first). Or run semgrep directly against the installed rules directory:
 ```
-git clone http://localhost:20006/admin/crypto-antipatterns-python && cd crypto-antipatterns-python && semgrep --config p/cryptography .
+git clone http://localhost:20006/admin/crypto-antipatterns-python && semgrep --metrics=off --disable-version-check --config <site-packages>/quirk/scanner/rules/crypto crypto-antipatterns-python
 ```
-**Expected (5.28.0, known defect):** the `p/cryptography` ruleset is unavailable (HTTP 404, semgrep exit 7), so a QU.I.R.K. scan with `enable_source` and these clones in `source_targets` does **not** produce source findings. The `source_scanner` phase records an ERROR row whose scan error starts `ruleset unavailable` (phase detail `SourceRulesetUnavailable: ruleset unavailable: semgrep exited 7: ...`); Scan Coverage reads `Not assessed — skipped: failed (SourceRulesetUnavailable: ruleset unavailable ...)`; there are zero SOURCE findings; and the readiness score is lower than the same scan without `source_targets`, because scan errors feed the hygiene and modern-TLS error-rate inputs. The seeded anti-pattern table above describes the lab's seeded repositories, not current scanner output.
+**Expected:** a QU.I.R.K. scan with `enable_source` and the three clones in `source_targets` records one SOURCE row per match, with the bundled rule id as the cipher suite and `file:line` as the location. Each seeded file yields at least the rule ids in the table above, and the CBOM gains MD5, SHA-1, DES and RC4 algorithm components. The scan runs offline with semgrep's metrics off. A URL listed in `source_targets` is refused with "URLs are not supported; clone the repository and list the local directory in source_targets".
 
 **Semgrep not installed (5.28.1):** a scan with `enable_source` and these clones in `source_targets` records the `source_scanner` phase as `skipped: missing-binary` (Scan Coverage reads `Not assessed`), emits one ADVISORY `missing_binary` row counted as a scan error, prints `QRK-INSTALL-008` on stderr, and produces zero SOURCE findings.
 

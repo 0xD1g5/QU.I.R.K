@@ -72,8 +72,8 @@ in `config.yaml` to change it. semgrep may also create `~/.semgrep` for its own 
 
 A target for which semgrep produced only errors reads as failed, not as a clean scan. If every
 target fails, the source phase is recorded as failed. If some targets fail, the phase is recorded
-as ran with partial failures. If semgrep cannot load the bundled ruleset, the scan records a
-"ruleset unavailable" error for the target.
+as ran with partial failures. If semgrep cannot load the bundled ruleset, the target is recorded as
+failed with an error saying the bundled ruleset could not be loaded.
 
 ## Graceful Degradation
 
@@ -91,6 +91,6 @@ re-run to include source code results.
 |---------|--------------|-----|
 | Source coverage reads Not assessed (skipped: missing-binary) | semgrep not on PATH | Run `which semgrep`; if not found, run `pip install semgrep` |
 | `invalid_input` / `nonexistent_path` error for a target | The entry is a URL or a path that is not an existing directory | Clone the repository first and list the local directory in `source_targets` |
-| "ruleset unavailable" error | semgrep could not load the bundled ruleset | Check the semgrep version (tested with 1.187.0) and reinstall quirk-scanner |
+| Failed target: the bundled ruleset could not be loaded | semgrep could not load the bundled ruleset | Check the semgrep version (tested with 1.187.0) and reinstall quirk-scanner |
 | A file you expected is not reported | semgrep scans git-tracked files only, honours `.gitignore` / `.semgrepignore`, and skips files over 1 MB | Track the file, adjust the ignore files, or split the file |
 | Scan times out | Large monorepo exceeding 300s | Raise `scan.timeouts.source_seconds`, or point `source_targets` at a specific subdirectory instead of the repo root |
