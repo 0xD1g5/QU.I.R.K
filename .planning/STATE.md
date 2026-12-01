@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.30
 milestone_name: Operator Path Truth
 status: planning
-last_updated: "2026-11-30T23:59:00.000Z"
-last_activity: "2026-11-30 -- Phase 241 Connector Truth planned (9 plans, 6 waves); next /gsd-execute-phase 241"
+last_updated: "2026-12-01T02:30:00.000Z"
+last_activity: "2026-12-01 -- Phase 241 Connector Truth closed (PR #101 merged f747e8a4); next Phase 242"
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 9
-  completed_plans: 0
-  percent: 0
+  completed_plans: 9
+  percent: 17
 ---
 
 # Project State
@@ -1556,10 +1556,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 241 of 241–246 (Connector Truth) — planned, ready to execute (branch `v530-phase-241`)
-Plan: 0 of 9
-Status: Phase 241 planned 2026-11-30 via /gsd-autonomous: smart discuss (4 areas, all recommended), UI-SPEC approved 6/6, research, pattern map, 9 plans in 6 waves; plan-checker 2 blockers -> 0 (iteration 2 warnings applied by the orchestrator). 241-08 runs the live chaos-lab MySQL leg (Docker Desktop started by the operator). Earlier: Ready to plan. 29 requirements mapped to 6 phases; every item re-verified against `main` at `da5fc57f` before scoping. Phases 241–245 are independent; 246 (release 5.30.0) depends on all five. Human date: `hw_cve` re-verification before 2026-12-19.
-Last activity: 2026-11-30 — Phase 241 planned; STATE and ROADMAP hand-edited from pre-images, no state.* or roadmap.* write verb used. Previous: 2026-11-30 — Milestone v5.30 started. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
+Phase: 241 of 241–246 (Connector Truth) — CLOSED 2026-12-01. Next: Phase 242 (Source and Container Scanning Truth); 242–245 are independent, 246 (release 5.30.0) goes last.
+Plan: 9 of 9 complete
+Status: Phase 241 CLOSED 2026-12-01. Verification passed 5/5 (241-VERIFICATION.md) with branch CI green at 26f9a7cc (Python CI 46551135411, Dashboard Quality 46551135477); merged to main as f747e8a4 (PR #101); closure applied on 26f9a7cc. Live chaos-lab MySQL leg: PyMySQL 1.2.3 crash reproduced 3/3 and fixed on 1.2.4 (241-LAB-EVIDENCE.md). Code review 4 warnings fixed; IN-01/IN-02 filed as OPEN ledger rows. The full local suite found three CI-visible defects the executors missed (CHANGELOG [Unreleased] pinned empty by seven tests, eight unregistered importorskip sites, a non-canonical UAT Result line), fixed in 26f9a7cc. Release-note text for 5.30.0 lives in 241-CHANGELOG-DRAFT.md for Phase 246. The local .venv now has PyMySQL 1.2.4. Earlier: Phase 241 planned 2026-11-30 via /gsd-autonomous.
+Last activity: 2026-12-01 — Phase 241 closed; ROADMAP, REQUIREMENTS, LEDGER (8 rows DONE, Open 323 -> 315, Closed 432 -> 440, recounted from the file) and STATE hand-edited from pre-images, no state.*, roadmap.* or phase.complete verb used. Previous: 2026-11-30 — Phase 241 planned; STATE and ROADMAP hand-edited from pre-images, no state.* or roadmap.* write verb used. Previous: 2026-11-30 — Milestone v5.30 started. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
 
 ## v5.29 Close Record — superseded as Current Position 2026-11-30 (v5.30 opened)
 

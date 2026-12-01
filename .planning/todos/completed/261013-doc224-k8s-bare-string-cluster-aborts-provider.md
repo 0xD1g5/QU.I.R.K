@@ -24,3 +24,7 @@ GKE and AKS alike. docs/configuration.md now says this.
 - **Effort: S.**
 - **Unknowns:** none.
 - **Spike:** no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in 823380e2 (plan 241-02). GKE and AKS check each cluster entry before use; a bare string or a dict missing a required key records an extra outcome (`not-probed: cluster entry is not a mapping` / `... is missing <key>`) and the loop continues. EKS paginates and takes no configured list, so it needed no change.

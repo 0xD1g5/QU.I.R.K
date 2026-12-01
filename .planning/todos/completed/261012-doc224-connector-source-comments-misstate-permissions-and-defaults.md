@@ -33,3 +33,7 @@ docs now state the verified behaviour; the comments below should be corrected so
 
 **CONFIRMED** (each claim checked against the provider's published role/endpoint reference or the installed library on
 2026-10-12). Effort **S**: comment edits only; the MySQL item is a one-line decision. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in 2ebf93c7 (plan 241-04): the GCP role, Vault CA endpoint and DB credential comments now describe what the code does.

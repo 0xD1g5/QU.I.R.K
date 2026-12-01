@@ -47,21 +47,21 @@ copied into a tracked file.
 
 ### Connectors (CONN)
 
-- [ ] **CONN-01**: An Azure Key Vault scan emits one endpoint per key with its key type and size (read
+- [x] **CONN-01**: An Azure Key Vault scan emits one endpoint per key with its key type and size (read
   through `get_key`, not `list_properties_of_keys`), proven by tests built on the real SDK model
   classes. Source: `261012-doc224-azure-keyvault-keys-never-emit-endpoints` (P1).
-- [ ] **CONN-02**: The CBOM records Azure Blob containers with customer-managed or platform-managed keys
+- [x] **CONN-02**: The CBOM records Azure Blob containers with customer-managed or platform-managed keys
   as AES-256 encrypted, and an unknown posture as unknown, from the strings the connector actually
   writes. Source: `261013-doc224-cbom-azure-blob-always-unencrypted`.
-- [ ] **CONN-03**: A malformed Kubernetes cluster entry (for example a bare string) is refused for that
+- [x] **CONN-03**: A malformed Kubernetes cluster entry (for example a bare string) is refused for that
   entry with a named reason, and every other configured cluster is still scanned. Source:
   `261013-doc224-k8s-bare-string-cluster-aborts-provider`.
-- [ ] **CONN-04**: The MySQL client-library crash is reproduced against the chaos-lab MySQL and fixed,
+- [x] **CONN-04**: The MySQL client-library crash is reproduced against the chaos-lab MySQL and fixed,
   and a client-library error is recorded as a named outcome, never as "unreachable". Source:
   `261107-mysql-auth-switch-crash`.
-- [ ] **CONN-05**: An operator can set the PostgreSQL database name in config and in the dashboard, and
+- [x] **CONN-05**: An operator can set the PostgreSQL database name in config and in the dashboard, and
   the connector connects to that database. Source: `261110-db-connector-cannot-set-pg-dbname`.
-- [ ] **CONN-06**: Connector source comments (GCP role, Vault CA endpoints, MySQL credentials) and the
+- [x] **CONN-06**: Connector source comments (GCP role, Vault CA endpoints, MySQL credentials) and the
   dashboard's Azure Key Vault placeholder describe what the code does. Sources:
   `261012-doc224-connector-source-comments-misstate-permissions-and-defaults`,
   `261013-doc224-mysql-connector-no-defaults-file-fallback`,
@@ -178,12 +178,12 @@ copied into a tracked file.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CONN-01 | Phase 241 | Pending |
-| CONN-02 | Phase 241 | Pending |
-| CONN-03 | Phase 241 | Pending |
-| CONN-04 | Phase 241 | Pending |
-| CONN-05 | Phase 241 | Pending |
-| CONN-06 | Phase 241 | Pending |
+| CONN-01 | Phase 241 | Complete |
+| CONN-02 | Phase 241 | Complete |
+| CONN-03 | Phase 241 | Complete |
+| CONN-04 | Phase 241 | Complete |
+| CONN-05 | Phase 241 | Complete |
+| CONN-06 | Phase 241 | Complete |
 | SRCSCAN-04 | Phase 242 | Pending |
 | SRCSCAN-05 | Phase 242 | Pending |
 | SRCSCAN-06 | Phase 242 | Pending |

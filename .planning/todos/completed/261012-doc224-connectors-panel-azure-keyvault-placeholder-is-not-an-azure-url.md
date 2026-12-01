@@ -26,3 +26,7 @@ verbose runs (`KeyVault scan error for <vault_url>`).
 
 **CONFIRMED** (placeholder read at the cited entry on 2026-10-12). Effort **S**: a one-string change plus a committed
 statics rebuild. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in b1e68c8e (plan 241-05): the Key Vault URLs field moved from the Azure Blob toggle to the Azure toggle (where Key Vault scanning runs) with the placeholder `https://prod-kv.vault.azure.net, https://dev-kv.vault.azure.net`.

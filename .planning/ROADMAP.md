@@ -111,7 +111,7 @@ Requirements are in `.planning/REQUIREMENTS.md` (29, all mapped). Every item was
 `main` at `da5fc57f` before scoping. Phases 241–245 are independent of each other and can run in any
 order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 
-- [ ] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes
+- [x] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes (completed 2026-12-01, PR #101 f747e8a4)
 - [ ] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true
 - [ ] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict
 - [ ] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say
@@ -132,15 +132,15 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
   5. A PostgreSQL target with a configured database name connects to that database from both a YAML config and the dashboard's New Scan form; the connector comments and the Azure Key Vault placeholder match the code.
 **Plans**: 9 plans
 Plans:
-- [ ] 241-01-PLAN.md — Key Vault keys read through get_key on real SDK models (CONN-01)
-- [ ] 241-02-PLAN.md — Azure Blob CBOM mapping and per-entry K8s cluster refusal (CONN-02, CONN-03)
-- [ ] 241-03-PLAN.md — DB client-library errors named unexpected_response; PyMySQL>=1.2.4 floor (CONN-04)
-- [ ] 241-04-PLAN.md — pg_scanner_database backend wiring and connector comment fixes (CONN-05, CONN-06)
-- [ ] 241-05-PLAN.md — .venv PyMySQL upgrade; New Scan PostgreSQL Database field, Key Vault field moved to Azure with an Azure placeholder, panel/schema mirror gate (CONN-04..06)
-- [ ] 241-06-PLAN.md — Azure/CBOM/GCP docs, README gate inversion, CHANGELOG (CONN-01, CONN-02, CONN-06)
-- [ ] 241-07-PLAN.md — config/DB/K8s docs and lab oracles, UAT Series 241 (CONN-03..05)
-- [ ] 241-09-PLAN.md — LEDGER rows, Obsidian vault sync and phase note (CONN-01..06)
-- [ ] 241-08-PLAN.md — live chaos-lab MySQL reproduction or D-12 deferral (CONN-04)
+- [x] 241-01-PLAN.md — Key Vault keys read through get_key on real SDK models (CONN-01)
+- [x] 241-02-PLAN.md — Azure Blob CBOM mapping and per-entry K8s cluster refusal (CONN-02, CONN-03)
+- [x] 241-03-PLAN.md — DB client-library errors named unexpected_response; PyMySQL>=1.2.4 floor (CONN-04)
+- [x] 241-04-PLAN.md — pg_scanner_database backend wiring and connector comment fixes (CONN-05, CONN-06)
+- [x] 241-05-PLAN.md — .venv PyMySQL upgrade; New Scan PostgreSQL Database field, Key Vault field moved to Azure with an Azure placeholder, panel/schema mirror gate (CONN-04..06)
+- [x] 241-06-PLAN.md — Azure/CBOM/GCP docs, README gate inversion, CHANGELOG (CONN-01, CONN-02, CONN-06)
+- [x] 241-07-PLAN.md — config/DB/K8s docs and lab oracles, UAT Series 241 (CONN-03..05)
+- [x] 241-09-PLAN.md — LEDGER rows, Obsidian vault sync and phase note (CONN-01..06)
+- [x] 241-08-PLAN.md — live chaos-lab MySQL reproduction or D-12 deferral (CONN-04)
 **UI hint**: yes
 
 ### Phase 242: Source and Container Scanning Truth

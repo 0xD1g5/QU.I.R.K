@@ -36,3 +36,7 @@ The doc now states the real behaviour.
   `pymysql/connections.py:244` `if read_default_file:` gates the cnf read; `db_connector.py:238-239` passes nothing.
 - Effort **S** (one kwarg, or two comment lines). Unknowns: whether reading `~/.my.cnf` silently is desirable for a
   scanner (it could pick up an operator's personal credentials); that is a product decision, not a spike.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 241, merged to main via PR #101, merge f747e8a4). Fixed in 2ebf93c7 (plan 241-04): the MySQL connector comments now say a None password is sent as empty and there is no defaults-file or environment fallback. Per the v5.30 locked default, no `~/.my.cnf` fallback was added.
