@@ -5,12 +5,6 @@ keys and Application Gateway TLS policies. Storage Account / Blob encryption pos
 — CMK vs. platform-managed) is switched on separately with `enable_blob`. Key Vault certificates
 are not scanned.
 
-> **Known limitation:** Key Vault key scanning currently emits no endpoints against a real
-> vault. The connector reads `key_type` from each listed key, and the Azure SDK's `KeyProperties`
-> objects that listing returns do not carry that attribute, so every key raises an error that is
-> logged (verbose runs only) as `KeyVault key scan error for key in <vault_url>`. This is tracked
-> as a product bug; App Gateway and Blob scanning are unaffected.
-
 ## RBAC Role Assignment
 
 Assign the following built-in roles to the QU.I.R.K. service principal at the subscription
@@ -19,7 +13,7 @@ Assign the following built-in roles to the QU.I.R.K. service principal at the su
 | Role | Scope | Purpose |
 |------|-------|---------|
 | `Reader` | Subscription | Enumerate resources including App Gateways and storage accounts |
-| `Key Vault Reader` | Subscription or per-vault | Read Key Vault key metadata (QUIRK lists keys only, not certificates) |
+| `Key Vault Reader` | Subscription or per-vault | List Key Vault keys and read each enabled key's public material through `get_key` (data action `Microsoft.KeyVault/vaults/keys/read`); certificates are not scanned. A key the identity cannot read yields a `keyvault-get-key-error:` row, and a vault where every read is denied records `auth_failed` |
 
 > **Note:** `Key Vault Reader` grants the `Microsoft.KeyVault/vaults/*/read` data action, and
 > Microsoft documents that it only works for key vaults that use the "Azure role-based access
@@ -83,7 +77,7 @@ scanning and scan only App Gateways. The Azure phase is skipped when both are em
 
 | Service | Resource Type | Data Collected |
 |---------|---------------|----------------|
-| Key Vault | Keys | Key type (RSA, EC, oct/AES) and key size where the SDK exposes them (see the known limitation above) |
+| Key Vault | Keys | Key type (RSA, EC, oct/AES) and size: RSA from the modulus, EC from the curve (P-256, P-384, P-521, P-256K); oct size is not returned by the service; disabled keys are listed with a disabled note and no algorithm |
 | Key Vault | Key metadata | Key ID, name, vault URL |
 | App Gateway | TLS policies | Minimum TLS version, cipher suites, named policy |
 | Storage Account / Blob (needs `enable_blob`) | Encryption posture | `encryption.keySource` per storage account; one CryptoEndpoint per container with parent account setting. `Microsoft.Keyvault` → BLOB/cmk (no finding), `Microsoft.Storage` → BLOB/platform-managed (MEDIUM), absent/null → BLOB/unknown (MEDIUM). Feeds the `data_at_rest` subscore. |

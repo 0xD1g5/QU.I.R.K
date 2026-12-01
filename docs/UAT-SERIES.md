@@ -34512,24 +34512,24 @@ grep -n 'requires-python' pyproject.toml
 **Date:** 2026-10-29  **Tester:** automated
 **Notes:** Plan 235-03. Other mixed-clock fixtures remain owned by a pending todo.
 
-### UAT-235-07: No doc presents Semgrep source scanning as working, and the Key Vault defect is disclosed
+### UAT-235-07: No doc presents Semgrep source scanning as working, and the Key Vault defect sentence is gone now that keys are recorded (Phase 241 CONN-01)
 
 **ID:** UAT-235-07
-**Title:** No doc presents Semgrep source scanning as working, and the Key Vault defect is disclosed
+**Title:** No doc presents Semgrep source scanning as working, and the Key Vault defect sentence is gone now that keys are recorded (Phase 241 CONN-01)
 **Maps to:** LAUNCH-01, plan 235-05
 
-**What to test:** The semgrep-claim gate passes over README and docs, and the README keeps the Key Vault known-defect sentence.
+**What to test:** The semgrep-claim gate passes over README and docs, and the README no longer carries the Key Vault known-defect sentence (Phase 241 CONN-01 fix).
 
 **Steps:**
 ```
-.venv/bin/python -m pytest -q -m "" tests/test_no_semgrep_working_claim.py::test_no_doc_presents_p_cryptography_as_working tests/test_no_semgrep_working_claim.py::test_readme_discloses_key_vault_defect
+.venv/bin/python -m pytest -q -m "" tests/test_no_semgrep_working_claim.py::test_no_doc_presents_p_cryptography_as_working tests/test_no_semgrep_working_claim.py::test_readme_no_longer_claims_key_vault_defect
 ```
 
 **Pass Criteria:** The run reports 2 passed.
 
-**Result:** - [x] PASS (2026-10-29 2 passed — covered by `tests/test_no_semgrep_working_claim.py::test_no_doc_presents_p_cryptography_as_working` and `tests/test_no_semgrep_working_claim.py::test_readme_discloses_key_vault_defect`)  - [ ] FAIL  - [ ] SKIP
-**Date:** 2026-10-29  **Tester:** automated
-**Notes:** Plan 235-05.
+**Result:** - [x] PASS (2026-11-30 2 passed — covered by `tests/test_no_semgrep_working_claim.py::test_no_doc_presents_p_cryptography_as_working` and `tests/test_no_semgrep_working_claim.py::test_readme_no_longer_claims_key_vault_defect`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-11-30  **Tester:** automated
+**Notes:** Plan 235-05. Phase 241: disclosure leg inverted after the CONN-01 fix.
 
 ### UAT-235-08: The CHANGELOG 5.28.0 section discloses the score-divergence set
 

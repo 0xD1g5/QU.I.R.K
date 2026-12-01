@@ -110,9 +110,9 @@ protocol. The CBOM builder has a dedicated branch for these record types:
 - **JWT** and **bearer token** — the declared JWT algorithm
 - **Container** — cryptographic library names found by Syft (recorded as a coverage note)
 - **Source code** — an algorithm hint taken from the semgrep rule ID (known defect since 5.28.0: ruleset unavailable, so no source records are produced)
-- **Cloud** (AWS, Azure, GCP) — KMS and Key Vault key specs and certificate algorithms
+- **Cloud** (AWS, Azure, GCP) — KMS and Key Vault key specs (Key Vault certificates are not scanned)
 - **Identity** (Kerberos, SAML, DNSSEC, S/MIME, AD CS) and **code signing** — the algorithm named by the finding
-- **Data at rest** (Vault, MySQL, PostgreSQL/RDS, S3 / Azure Blob) — an algorithm only when the record names one; plaintext and unencrypted endpoints produce a coverage note instead. Azure Blob rows currently never register an algorithm: every Blob container, including one encrypted with a customer-managed or platform-managed key, gets the `unencrypted S3/Blob endpoint` coverage note (a known defect)
+- **Data at rest** (Vault, MySQL, PostgreSQL/RDS, S3 / Azure Blob) — an algorithm only when the record names one; plaintext and unencrypted endpoints produce a coverage note instead. Azure Blob containers with `BLOB/cmk` or `BLOB/platform-managed` register AES-256; a `BLOB/unknown` container adds a note that the key source is unknown and registers no algorithm
 
 #### Step 2: Algorithm Extraction
 

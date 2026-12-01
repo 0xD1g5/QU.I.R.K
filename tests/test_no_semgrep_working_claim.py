@@ -109,8 +109,19 @@ def test_no_doc_presents_p_cryptography_as_working():
     )
 
 
-def test_readme_discloses_key_vault_defect():
-    assert KV_SENTENCE in (REPO / "README.md").read_text(encoding="utf-8")
+def test_readme_no_longer_claims_key_vault_defect():
+    """CONN-01 (Phase 241): Key Vault keys are recorded, so the defect text must not return."""
+    assert KV_SENTENCE not in (REPO / "README.md").read_text(encoding="utf-8")
+    stale = ("currently records no keys", "currently emits no endpoints")
+    for rel in (
+        "README.md",
+        "docs/connectors/azure.md",
+        "docs/quirk-overview.md",
+        "docs/operators-guide.md",
+    ):
+        text = (REPO / rel).read_text(encoding="utf-8")
+        for s in stale:
+            assert s not in text, f"{rel} still says {s!r}"
 
 
 def test_guard_scan_is_not_vacuous():

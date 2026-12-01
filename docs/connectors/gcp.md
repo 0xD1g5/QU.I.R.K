@@ -15,7 +15,7 @@ on the project:
 | Cloud SQL | `cloudsql.instances.list` | `roles/cloudsql.viewer` |
 | Cloud Storage | `storage.buckets.list` | `roles/storage.viewer` |
 
-> **Note:** `roles/storage.objectViewer`, which the connector's source docstring names, does not
+> **Note:** `roles/storage.objectViewer` does not
 > include `storage.buckets.list`; the Cloud Storage scan would be denied with only that role.
 
 ## Prerequisites
