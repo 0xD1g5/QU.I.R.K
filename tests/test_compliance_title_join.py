@@ -82,7 +82,7 @@ def test_injected_unmapped_title_turns_gate_red(tmp_path, monkeypatch):
         "Code-signing certificate uses weak algorithm: weak-rsa-key",
         "OIDC RS-family algorithm: RS256",
         "Weak SAML encryption certificate: RSA-1024",
-        "Weak SAML signing certificate: ECDSA-160",
+        "Weak SAML signing certificate: RSA-1024",
     ],
 )
 def test_interpolated_crypto_titles_attach_compliance_at_runtime(title):
@@ -115,6 +115,54 @@ def test_weak_saml_certificate_finding_carries_compliance():
     (finding,) = findings
     assert finding["title"] == "Weak SAML signing certificate: RSA-1024"
     assert finding["compliance"], finding
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Weak SAML encryption certificate: ECDSA-256",
+        "Weak SAML signing certificate: ECDSA-256",
+        "Weak SAML signing certificate: ECDSA-384",
+        "Weak SAML signing certificate: UNKNOWN-1024",
+    ],
+)
+def test_non_rsa_weak_saml_titles_attach_no_compliance(title):
+    """243-REVIEW WR-02: the weak-certificate branch fires on ``size < 2048``
+    for every algorithm, so an EC P-256 IdP certificate is a known false
+    positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical). Only
+    RSA-keyed titles attach the undersized-key controls; a non-RSA title
+    attaches none, and its fingerprint still keeps the full title."""
+    from quirk.compliance import (
+        COMPLIANCE_MAP,
+        FINGERPRINT_TITLE_ALIASES,
+        UNMAPPED_TITLES,
+        normalize_finding_title,
+    )
+
+    key = normalize_finding_title(title)
+    assert COMPLIANCE_MAP.get(key, []) == [], (title, key)
+    assert key in UNMAPPED_TITLES, (title, key)
+    assert normalize_finding_title(title, FINGERPRINT_TITLE_ALIASES) == title
+
+
+def test_p256_saml_certificate_finding_carries_no_compliance():
+    """243-REVIEW WR-02: a real evaluator finding for an ECDSA P-256 SAML
+    certificate carries no compliance controls (the finding itself is the
+    D-10 false positive, tracked separately)."""
+    from types import SimpleNamespace
+
+    from quirk.engine.findings_evaluator import evaluate_identity_endpoints
+
+    for use, word in (("signing", "signing"), ("encryption", "encryption")):
+        ep = SimpleNamespace(
+            protocol="SAML", host="idp", port=443, cert_pubkey_alg="ECDSA",
+            cert_pubkey_size=256, service_detail=f"use={use}",
+        )
+        findings = evaluate_identity_endpoints([ep])
+        assert len(findings) == 1, findings
+        (finding,) = findings
+        assert finding["title"] == f"Weak SAML {word} certificate: ECDSA-256"
+        assert finding["compliance"] == [], finding
 
 
 def test_no_compliance_map_key_is_a_raw_template():

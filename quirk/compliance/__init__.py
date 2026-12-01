@@ -157,12 +157,22 @@ TITLE_PREFIX_ALIASES: Dict[str, str] = {
     # findings_evaluator.py:1573
     "OIDC RS-family algorithm: ":
         "OIDC RS-family algorithm",
-    # findings_evaluator.py:1631
-    "Weak SAML encryption certificate: ":
+    # findings_evaluator.py:1631 / :1648 — 243-REVIEW WR-02: only RSA-keyed
+    # titles reach the mapped canonical keys. The weak-certificate branch
+    # fires on size < 2048 for EVERY algorithm, so an ECDSA P-256 IdP
+    # certificate is a known false positive (LEDGER
+    # 261201-saml-p256-certificate-reported-weak-critical). Every other key
+    # type falls through to the shorter prefix and an UNMAPPED_TITLES key, so
+    # it attaches no compliance controls until the evaluator judges EC keys by
+    # curve size. Longest-prefix-first matching makes the RSA entry win.
+    "Weak SAML encryption certificate: RSA-":
         "Weak SAML encryption certificate",
-    # findings_evaluator.py:1648
-    "Weak SAML signing certificate: ":
+    "Weak SAML signing certificate: RSA-":
         "Weak SAML signing certificate",
+    "Weak SAML encryption certificate: ":
+        "Weak SAML encryption certificate (non-RSA key)",
+    "Weak SAML signing certificate: ":
+        "Weak SAML signing certificate (non-RSA key)",
 }
 
 
@@ -216,10 +226,12 @@ def normalize_finding_title(
 # finding class present", not "which library" — so the two policies
 # genuinely diverge here, on purpose.
 #
-# Phase 243 GUIDE-02 (D-05a): the six crypto prefixes below follow the same
+# Phase 243 GUIDE-02 (D-05a): the eight crypto prefixes below follow the same
 # rule. Their interpolated segment names a distinct certificate subject,
 # algorithm or key (all six templates are PRESERVE_IDENTITY in
 # TITLE_IDENTITY_CLASS), so compliance collapses them but identity must not.
+# The two "...: RSA-" SAML prefixes (243-REVIEW WR-02) are listed for the same
+# reason: the key size after them is part of the identity.
 _IDENTITY_BEARING_PREFIXES: FrozenSet[str] = frozenset({
     "Container image uses quantum-vulnerable crypto library (",
     "Container image contains crypto library (",
@@ -229,6 +241,8 @@ _IDENTITY_BEARING_PREFIXES: FrozenSet[str] = frozenset({
     "OIDC RS-family algorithm: ",
     "Weak SAML encryption certificate: ",
     "Weak SAML signing certificate: ",
+    "Weak SAML encryption certificate: RSA-",
+    "Weak SAML signing certificate: RSA-",
 })
 
 
@@ -486,8 +500,10 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
         _soc2("CC6.6"), _iso("8.24"),
     ],
     # Mirror: controls shared by "TLS certificate uses undersized RSA key" and
-    # "TLS certificate uses undersized ECDSA key" (no FIPS line: the branch
-    # fires on RSA and EC keys, and each FIPS line names one key type).
+    # "TLS certificate uses undersized ECDSA key" (no FIPS line kept). Since
+    # 243-REVIEW WR-02 only RSA-keyed titles reach this key (see the
+    # "...: RSA-" prefix in TITLE_PREFIX_ALIASES); non-RSA titles resolve to
+    # the "(non-RSA key)" entry in UNMAPPED_TITLES.
     "Weak SAML encryption certificate": [
         _pci("6.3.3"), _hipaa("§164.312(a)(2)(iv)"),
         _soc2("CC6.6"), _iso("8.24"),
@@ -537,6 +553,13 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 243 GUIDE-02 (D-06): sibling of the optional-extra advisory; a
     # missing external tool is scanner state, not a control violation.
     "Scanner skipped — required tool not installed",
+    # 243-REVIEW WR-02: non-RSA weak SAML certificate titles. The evaluator's
+    # size < 2048 branch also fires on ECDSA P-256/P-384, a known false
+    # positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical), so
+    # no undersized-key control is attached until EC keys are judged by curve
+    # size. RSA-keyed titles still map (see TITLE_PREFIX_ALIASES).
+    "Weak SAML encryption certificate (non-RSA key)",
+    "Weak SAML signing certificate (non-RSA key)",
     # Phase 243 GUIDE-02 (D-06): AST template form (trailing space) of
     # f"Source scan incomplete for {host}"; incomplete coverage of one
     # repository is scanner state, not a control violation.
