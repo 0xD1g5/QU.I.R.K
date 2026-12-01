@@ -50,13 +50,13 @@
     omitted, a kept scan-config.yaml is reused; with neither, the installer refuses.
 
 .EXAMPLE
-    .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token>
+    .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token>  # reinstall after uninstall.ps1 -KeepConfig: reuses the kept sensor id and scan config
 
 .EXAMPLE
     .\install.ps1 -ConsoleUrl https://quirk.example.com -EnrollmentToken <token> -SensorId 4591c0de-1234-4abc-8def-0123456789ab -ScanConfig .\scan.yaml
 
 .EXAMPLE
-    .\install.ps1 -ConsoleUrl https://10.0.0.5 -EnrollmentToken <token> -AllowInternalConsole -Time 02:00
+    .\install.ps1 -ConsoleUrl https://10.0.0.5 -EnrollmentToken <token> -SensorId <sensor-id> -ScanConfig .\scan.yaml -AllowInternalConsole -Time 02:00
 #>
 
 [CmdletBinding()]
