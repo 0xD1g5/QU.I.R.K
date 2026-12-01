@@ -64,7 +64,7 @@ def fake_semgrep(tmp_path, monkeypatch):
 SAMPLE_SEMGREP_OUTPUT = {
     "results": [
         {
-            "check_id": "python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithms-md5",
+            "check_id": "quirk.python.weak-hash.md5",
             "path": "app/auth.py",
             "start": {"line": 42, "col": 4},
             "end": {"line": 42, "col": 30},
@@ -75,7 +75,7 @@ SAMPLE_SEMGREP_OUTPUT = {
             }
         },
         {
-            "check_id": "python.cryptography.security.insecure-cipher-algorithm.insecure-cipher-algorithm-des",
+            "check_id": "quirk.python.weak-cipher.des",
             "path": "app/encrypt.py",
             "start": {"line": 10, "col": 1},
             "end": {"line": 10, "col": 45},
@@ -141,7 +141,7 @@ def test_semgrep_cipher_suite_is_rule_id():
          patch("subprocess.run", return_value=mock_proc), \
          patch("os.path.isdir", return_value=True):
         endpoints = scan_source_repo("/path/to/repo", timeout=120)
-        assert "insecure-hash-algorithms-md5" in endpoints[0].cipher_suite
+        assert endpoints[0].cipher_suite == "quirk.python.weak-hash.md5"
 
 
 def test_semgrep_json_parse_error(fake_semgrep):
@@ -642,3 +642,61 @@ def test_warn_level_errors_only_do_not_fail_target(fake_semgrep):
         {"level": "warn", "type": ["PartialParsing"], "message": "x"}]}
     repo = fake_semgrep(json.dumps(body), 0)
     assert scan_source_repo(repo) == []
+
+
+# --- Phase 242 SRCSCAN-04: normalised bundled rule ids (D-03a) ---
+
+_PREFIXED_MD5 = (
+    "private.tmp.x.Volumes.site-packages.quirk.scanner.rules.crypto."
+    "quirk.python.weak-hash.md5"
+)
+
+
+def _one_result_body(check_id):
+    body = json.loads(json.dumps(SAMPLE_SEMGREP_OUTPUT))
+    body["results"] = body["results"][:1]
+    body["results"][0]["check_id"] = check_id
+    return body
+
+
+def test_path_prefixed_check_id_is_normalised_in_both_fields(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body(_PREFIXED_MD5)), 0)
+    rows = scan_source_repo(repo)
+    assert rows[0].cipher_suite == "quirk.python.weak-hash.md5"
+    assert json.loads(rows[0].source_scan_json)["check_id"] == "quirk.python.weak-hash.md5"
+
+
+def test_exact_bundled_check_id_passes_through(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body("quirk.python.weak-cipher.des")), 0)
+    rows = scan_source_repo(repo)
+    assert rows[0].cipher_suite == "quirk.python.weak-cipher.des"
+
+
+def test_unknown_rule_id_fails_the_target(fake_semgrep):
+    repo = fake_semgrep(json.dumps(_one_result_body("some.other.rule")), 0)
+    with pytest.raises(SourceScanError) as ei:
+        scan_source_repo(repo)
+    assert repo not in str(ei.value)
+    assert "outside the bundled ruleset" in str(ei.value)
+
+
+def test_unknown_rule_id_beside_good_target_yields_one_error_row(tmp_path, monkeypatch):
+    good = tmp_path / "good"
+    bad = tmp_path / "bad"
+    good.mkdir()
+    bad.mkdir()
+    ok = json.dumps(_one_result_body("quirk.python.weak-hash.md5"))
+    ko = json.dumps(_one_result_body("some.other.rule"))
+    real_run = subprocess.run
+
+    def _run(argv, *a, **kw):
+        out = ok if argv[-1] == str(good) else ko
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr("shutil.which", lambda _n: "/usr/bin/semgrep")
+    monkeypatch.setattr(subprocess, "run", _run)
+    rows = scan_source_targets([str(good), str(bad)])
+    errs = [r for r in rows if r.scan_error]
+    assert len(errs) == 1
+    assert len([r for r in rows if not r.scan_error]) == 1
+    assert real_run is not None

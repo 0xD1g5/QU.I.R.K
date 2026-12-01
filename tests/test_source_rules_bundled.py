@@ -196,3 +196,98 @@ def test_ci_semgrep_venv_bin_is_not_on_path():
         for line in run.splitlines():
             if "GITHUB_PATH" in line:
                 assert "semgrep-venv" not in line, (step.get("name"), line)
+
+
+# --- Phase 242 SRCSCAN-04: end-to-end scan of the lab-seed fixtures (D-04) ---
+
+LAB_SEED_DIR = REPO_ROOT / "tests" / "fixtures" / "semgrep_lab_seed"
+
+# Per-file expected bundled rule ids (subset assertion). Lines searched in the
+# decoded seed files: every expectation below has a matching construct present.
+_LAB_SEED_EXPECTED = {
+    "python": {
+        "secrets/hardcoded_keys.py": {"quirk.python.hardcoded-key"},
+        "crypto/weak_algorithms.py": {
+            "quirk.python.weak-hash.md5", "quirk.python.weak-hash.sha1",
+            "quirk.python.weak-cipher.des", "quirk.python.weak-cipher.rc4",
+            "quirk.python.ecb-mode",
+        },
+        "crypto/weak_random.py": {
+            "quirk.python.insecure-random", "quirk.python.weak-hash.md5",
+        },
+        "crypto/deprecated_protocols.py": {
+            "quirk.python.legacy-tls", "quirk.python.weak-hash.md5",
+        },
+    },
+    "go": {
+        "main.go": {
+            "quirk.go.weak-hash.md5", "quirk.go.weak-hash.sha1",
+            "quirk.go.weak-cipher.des", "quirk.go.weak-cipher.rc4",
+            "quirk.go.insecure-random", "quirk.go.ecb-mode",
+        },
+    },
+    "java": {
+        "src/CryptoAntiPatterns.java": {
+            "quirk.java.weak-hash.md5", "quirk.java.weak-cipher.des",
+            "quirk.java.ecb-mode", "quirk.java.insecure-random",
+            "quirk.java.hardcoded-key",
+        },
+    },
+}
+
+
+def _bundled_ids():
+    return {rule["id"] for _b, rule in _load_rules()}
+
+
+def _scan_lab_seed(tmp_path):
+    from quirk.scanner.source_scanner import scan_source_repo
+
+    rows = {}
+    for lang in _LAB_SEED_EXPECTED:
+        dest = tmp_path / lang
+        shutil.copytree(LAB_SEED_DIR / lang, dest)
+        rows[lang] = (dest, scan_source_repo(str(dest), timeout=300))
+    return rows
+
+
+def test_lab_seed_scan_finds_every_seeded_family(tmp_path):
+    _semgrep_exe_or_skip()
+    ids = _bundled_ids()
+    for lang, (dest, eps) in _scan_lab_seed(tmp_path).items():
+        assert eps, lang
+        found = {}
+        for ep in eps:
+            assert ep.protocol == "SOURCE"
+            assert not ep.scan_error, (lang, ep.scan_error)
+            assert ep.cipher_suite in ids, ep.cipher_suite
+            rel = ep.service_detail.rsplit(":", 1)[0]
+            rel = os.path.relpath(rel, str(dest)).replace(os.sep, "/")
+            found.setdefault(rel, set()).add(ep.cipher_suite)
+        for rel, expected in _LAB_SEED_EXPECTED[lang].items():
+            assert expected <= found.get(rel, set()), (rel, expected - found.get(rel, set()))
+
+
+def test_lab_seed_rows_register_cbom_algorithms(tmp_path):
+    _semgrep_exe_or_skip()
+    from cyclonedx.model.component import ComponentType
+    from cyclonedx.model.crypto import CryptoAssetType
+
+    from quirk.cbom.builder import build_cbom
+
+    endpoints = []
+    for _lang, (_dest, eps) in _scan_lab_seed(tmp_path).items():
+        endpoints.extend(eps)
+    bom = build_cbom(endpoints)
+    names = [
+        c.name for c in bom.components
+        if c.type == ComponentType.CRYPTOGRAPHIC_ASSET
+        and c.crypto_properties is not None
+        and c.crypto_properties.asset_type == CryptoAssetType.ALGORITHM
+    ]
+    joined = " ".join(names).upper()
+    for algo in ("MD5", "SHA-1", "DES", "RC4"):
+        assert algo in joined, (algo, names)
+    for name in names:
+        assert "/" not in name and "\\" not in name, name
+        assert "rules.crypto" not in name, name

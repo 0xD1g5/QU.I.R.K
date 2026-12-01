@@ -63,3 +63,37 @@ def test_valid_path_uses_argv_terminator(tmp_path):
         # `--` must appear immediately before the repo_path (last positional)
         assert argv[-2] == "--"
         assert argv[-1] == str(tmp_path)
+
+
+def _argv_for(tmp_path):
+    proc = MagicMock()
+    proc.returncode = 0
+    proc.stdout = '{"results": []}'
+    proc.stderr = ""
+    with patch("shutil.which", return_value="/usr/bin/semgrep"), \
+         patch("subprocess.run", return_value=proc) as mock_run:
+        scan_source_repo(str(tmp_path), timeout=120)
+        return mock_run.call_args.args[0]
+
+
+def test_argv_is_offline_and_uses_the_bundled_rules_dir(tmp_path):
+    import os
+    argv = _argv_for(tmp_path)
+    assert "--json" in argv
+    assert "--metrics=off" in argv
+    assert "--disable-version-check" in argv
+    cfg = argv[argv.index("--config") + 1]
+    norm = os.path.normpath(cfg).replace(os.sep, "/")
+    assert norm.endswith("rules/crypto")
+    assert os.path.isdir(cfg)
+    assert any(f.endswith(".yaml") for f in os.listdir(cfg))
+    assert argv[-2] == "--" and argv[-1] == str(tmp_path)
+    assert not any(a.startswith("p/") for a in argv)
+
+
+def test_source_scanner_names_no_registry_ruleset():
+    from pathlib import Path
+    import quirk.scanner.source_scanner as mod
+    text = Path(mod.__file__).read_text(encoding="utf-8")
+    assert "p/cryptography" not in text
+    assert '"p/' not in text
