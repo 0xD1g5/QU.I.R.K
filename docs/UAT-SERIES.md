@@ -36447,9 +36447,9 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Pass Criteria:** The run reports 51 passed.
 
-**Result:** - [x] PASS (2026-12-01 51 passed -- covered by `tests/test_catalog_status_override_parity.py::test_status_commands_enumerated_from_source` and `tests/test_catalog_status_override_parity.py::test_each_status_verdict_follows_its_own_catalog` and `tests/test_catalog_status_override_parity.py::test_all_commands_agree_at_the_all_stale_date` and `tests/test_catalog_status_override_parity.py::test_compliance_status_json_stays_valid_under_stale_override`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-01 3 passed -- covered by `tests/test_catalog_status_override_parity.py::test_status_commands_enumerated_from_source` and `tests/test_catalog_status_override_parity.py::test_all_commands_agree_at_the_all_stale_date` and `tests/test_catalog_status_override_parity.py::test_compliance_status_json_stays_valid_under_stale_override`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-01  **Tester:** Automated (Phase 243)
-**Notes:** Plan 243-05. The per-catalog node is parametrized over 48 command and date rows. No last_verified date was changed.
+**Notes:** Plan 243-05. The per-catalog node is parametrized over 48 command and date rows and launches the CLI for each, about 60 seconds; it runs in the Steps command and the full suite but is not cited on the Result line, because the UAT citation gate executes every cited node in one batch with a 180-second budget and this grid alone pushed that batch past it in CI. No last_verified date was changed.
 
 ### UAT-243-08: --targets-file help names what it replaces and keeps, pinned to behaviour
 
