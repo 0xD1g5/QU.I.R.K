@@ -82,9 +82,14 @@ rules:
       - pattern-either:
           - pattern: $NAME = "$VAL"
           - pattern: $NAME = b"$VAL"
+      # WR-03: whole identifier tokens only (MONKEY / KEYBOARD_LAYOUT do not fire),
+      # in SNAKE_CASE or camelCase, and not label-style names (KEY_PREFIX, passwordField).
       - metavariable-regex:
           metavariable: $NAME
-          regex: (?i)^.*(KEY|SECRET|TOKEN|PASSWORD).*$
+          regex: '^(?:.*_)?(?:KEY|SECRET|TOKEN|PASSWORD|key|secret|token|password)(?:_.*)?$|^(?:.*[a-z0-9])?(?:Key|Secret|Token|Password)(?:[A-Z0-9_].*)?$|^(?:key|secret|token|password)(?:[A-Z0-9_].*)?$'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '^(?!.*(?:_(?:FIELD|NAME|HEADER|ENV|VAR|TYPE|PREFIX|PATH|FILE|HINT|field|name|header|env|var|type|prefix|path|file|hint)|[a-z0-9](?:Field|Name|Header|Env|Var|Type|Prefix|Path|File|Hint))$)'
       - metavariable-regex:
           metavariable: $VAL
           regex: ^.{8,}$

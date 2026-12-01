@@ -14,6 +14,12 @@ public class CryptoFixture {
     private static final String API_TOKEN = "Bearer eyJhbGciOiJub25lIn0.";
     // ok: quirk.java.hardcoded-key
     private static final String SERVICE_NAME = "inventory";
+    // ok: quirk.java.hardcoded-key
+    private static final String MONKEY_BREED = "capuchin-monkey";
+    // ok: quirk.java.hardcoded-key
+    private static final String KEYBOARD_LAYOUT = "dvorak-simplified";
+    // ok: quirk.java.hardcoded-key
+    private static final String KEY_PREFIX = "user:settings:";
 
     void hashes() throws Exception {
         // ruleid: quirk.java.weak-hash.md5

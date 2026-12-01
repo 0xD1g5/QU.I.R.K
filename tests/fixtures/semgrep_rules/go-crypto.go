@@ -22,6 +22,15 @@ var aesKey = []byte("mysecretkey12345")
 // ok: quirk.go.hardcoded-key
 const serviceName = "inventory"
 
+// ok: quirk.go.hardcoded-key
+const monkeyBreed = "capuchin-monkey"
+
+// ok: quirk.go.hardcoded-key
+const keyboardLayout = "dvorak-simplified"
+
+// ok: quirk.go.hardcoded-key
+const passwordField = "password_hash"
+
 func hashes(data []byte) {
 	// ruleid: quirk.go.weak-hash.md5
 	h1 := md5.New()

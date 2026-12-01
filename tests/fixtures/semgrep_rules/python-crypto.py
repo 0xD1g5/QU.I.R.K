@@ -80,6 +80,14 @@ MIIEowIBAAKCAQEA2a2rwplBQLF29amygykEMmYz0+Kcj3bKBp29T2rFOvkGpC4H
 SERVICE_NAME = "inventory"
 # ok: quirk.python.hardcoded-key
 KEY_FILE_HINT = ""
+# ok: quirk.python.hardcoded-key
+MONKEY_BREED = "capuchin-monkey"
+# ok: quirk.python.hardcoded-key
+KEYBOARD_LAYOUT = "dvorak-simplified"
+# ok: quirk.python.hardcoded-key
+KEY_PREFIX = "user:settings:"
+# ok: quirk.python.hardcoded-key
+PASSWORD_FIELD = "password_hash"
 
 
 def randomness():
