@@ -258,6 +258,57 @@ def test_enroll_idempotent_sensor_yaml(tmp_path, monkeypatch, capsys):
     assert second_cfg["hmac_key"] == first_hmac
 
 
+def test_enroll_same_id_refuses_to_silently_drop_changed_settings(tmp_path, monkeypatch, capsys):
+    """244-REVIEW WR-01: a re-enroll with the kept sensor_id used to exit 0 with
+    'sensor.yaml unchanged' even when the operator supplied a NEW console URL,
+    token, segment or allow flag -- so install.ps1 -KeepConfig reported success
+    while every push still went to the old console with the old token. A changed
+    setting must refuse (exit 1), name the setting, never print the token, and
+    leave sensor.yaml untouched."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    sid = str(uuid.uuid4())
+
+    class First:
+        console_url = "https://old-console.example"
+        segment = "dmz"
+        engagement = None
+        config = str(sensor_yaml)
+        api_token = "old-token-value"
+        sensor_id = sid
+        allow_internal_console = False
+        allow_insecure_console = False
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(First())
+    assert exc_info.value.code == 0
+    before = sensor_yaml.read_text()
+    capsys.readouterr()
+
+    class Second(First):
+        console_url = "https://new-console.example"
+        api_token = "new-token-value"
+        segment = "lab"
+        allow_internal_console = True
+
+    with pytest.raises(SystemExit) as exc_info2:
+        _cmd_enroll(Second())
+    assert exc_info2.value.code == 1
+
+    captured = capsys.readouterr()
+    for name in ("console_url", "console_api_token", "segment", "allow_internal_console"):
+        assert name in captured.err
+    assert "allow_insecure_console" not in captured.err
+    assert "new-token-value" not in captured.out + captured.err
+    assert "old-token-value" not in captured.out + captured.err
+    assert sensor_yaml.read_text() == before
+
+
 def test_enroll_ssrf_guard_exits_nonzero(monkeypatch, capsys):
     """SENSOR-01: enroll exits non-zero with a stderr message when URL is blocked."""
     mock_result = MagicMock()

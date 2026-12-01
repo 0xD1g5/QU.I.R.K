@@ -40,7 +40,10 @@
     prints it).  Must be a UUID.  Passed to 'quirk.exe sensor enroll --sensor-id' so the
     console recognises this sensor's pushes.  When omitted, the id in a kept sensor.yaml
     (a reinstall after 'uninstall.ps1 -KeepConfig') is reused; with neither, the installer
-    refuses, because a randomly generated id is rejected (403) on every push.
+    refuses, because a randomly generated id is rejected (403) on every push.  A kept
+    sensor.yaml with the same id is reused unchanged, so -ConsoleUrl, -EnrollmentToken,
+    -Segment and the -Allow* switches must match it; if any differs the installer
+    refuses and names it.  Delete the kept sensor.yaml to re-enroll with new settings.
 
 .PARAMETER ScanConfig
     Path to the scan config (a QUIRK config.yaml with assessment, scan, targets and
@@ -212,9 +215,15 @@ if ($AllowInsecureConsole) {
     $EnrollArgs += "--allow-insecure-console"
 }
 
+# A kept sensor.yaml with the same sensor id is reused as-is.  If -ConsoleUrl,
+# -EnrollmentToken, -Segment or an -Allow* switch differs from it, sensor enroll
+# refuses (exit 1) and names the settings rather than silently dropping them
+# (244-REVIEW WR-01).
 & $ExePath @EnrollArgs
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "Sensor enroll failed (exit $LASTEXITCODE). Check the console URL and token."
+    Write-Error ("Sensor enroll failed (exit $LASTEXITCODE). Check the console URL and token. " +
+        "If the error above says the kept sensor.yaml has different settings, delete " +
+        "'$ConfigPath' and re-run with -SensorId to re-enroll.")
     exit 1
 }
 

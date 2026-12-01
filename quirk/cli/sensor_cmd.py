@@ -233,6 +233,37 @@ def _console_scheme_allowed(console_url: str, allow_insecure: bool) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _changed_enroll_settings(
+    existing: dict,
+    console_url: str,
+    api_token: str,
+    args: argparse.Namespace,
+    allow_internal: bool,
+    allow_insecure: bool,
+) -> list[str]:
+    """Names of supplied enroll settings that differ from a kept sensor.yaml.
+
+    The token is compared in constant time and only its field name is ever
+    returned.  Optional settings (token, engagement) count only when supplied."""
+    changed: list[str] = []
+    if existing.get("console_url") != console_url:
+        changed.append("console_url")
+    if api_token and not _hmac.compare_digest(
+        str(existing.get("console_api_token") or "").encode(), api_token.encode()
+    ):
+        changed.append("console_api_token")
+    if existing.get("segment") != args.segment:
+        changed.append("segment")
+    engagement = getattr(args, "engagement", None)
+    if engagement is not None and existing.get("engagement") != engagement:
+        changed.append("engagement")
+    if bool(existing.get("allow_internal_console", False)) != allow_internal:
+        changed.append("allow_internal_console")
+    if bool(existing.get("allow_insecure_console", False)) != allow_insecure:
+        changed.append("allow_insecure_console")
+    return changed
+
+
 def _cmd_enroll(args: argparse.Namespace) -> None:
     """Enroll sensor: write bound sensor.yaml + print one-time token."""
     console_url: str = args.console_url
@@ -298,6 +329,24 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
         try:
             _existing_cfg = yaml.safe_load(Path(config_path).read_text()) or {}
             if _existing_cfg.get("sensor_id") == sensor_id:
+                # 244-REVIEW WR-01: the kept file wins, so a setting the operator
+                # supplied that differs from it would be silently dropped (an
+                # install.ps1 -KeepConfig reinstall with a new console URL or a
+                # re-minted token reported success and kept pushing to the old
+                # console).  Refuse instead, naming the settings but never a token.
+                _ignored = _changed_enroll_settings(
+                    _existing_cfg, console_url, api_token, args, allow_internal, allow_insecure
+                )
+                if _ignored:
+                    print(
+                        f"ERROR: {config_path} is already enrolled as sensor_id {sensor_id} "
+                        f"with different settings; these were NOT applied: "
+                        f"{', '.join(_ignored)}. To re-enroll, remove that sensor.yaml "
+                        "(or uninstall without -KeepConfig) and enroll again; that "
+                        "issues a new hmac_key.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
                 print(
                     f"INFO: sensor already enrolled — sensor.yaml unchanged ({config_path})",
                     file=sys.stderr,

@@ -2352,6 +2352,11 @@ pwsh -File uninstall.ps1 -KeepConfig
 (`sensor.yaml` and `scan-config.yaml`) intact. A later `install.ps1` run without `-SensorId`
 or `-ScanConfig` reuses the kept `sensor_id` and scan config, and `sensor enroll` keeps the
 existing `sensor.yaml` (token and HMAC key included) because its `sensor_id` matches.
+Pass the same `-ConsoleUrl`, `-EnrollmentToken`, `-Segment` and `-Allow*` switches as the
+original install: if any of them differs from the kept `sensor.yaml`, `sensor enroll`
+refuses (exit 1), names the settings that were not applied, and the install stops. To
+move the sensor to a new console or a new token, delete the kept
+`config\sensor.yaml` and re-run `install.ps1` with `-SensorId`.
 
 #### Security note — sensor config at rest
 
