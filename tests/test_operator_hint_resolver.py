@@ -264,18 +264,22 @@ def _template(path: str) -> str:
     return re.sub(r"\{[^}]*\}", "{}", path.rstrip("/")) or "/"
 
 
-@functools.lru_cache(maxsize=None)
-def api_routes() -> frozenset[tuple[str, str]]:
+def collect_routes(routes) -> set[tuple[str, str]]:
     from fastapi.routing import APIRoute
 
-    from quirk.dashboard.api.app import create_app
-
     out = set()
-    for route in create_app().routes:
+    for route in routes:
         if isinstance(route, APIRoute):
             for method in route.methods or ():
                 out.add((method, _template(route.path)))
-    return frozenset(out)
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def api_routes() -> frozenset[tuple[str, str]]:
+    from quirk.dashboard.api.app import create_app
+
+    return frozenset(collect_routes(create_app().routes))
 
 
 def _app_config():
@@ -737,6 +741,24 @@ def test_parse_choices_fails_loudly_on_unparsable_subcommand_help():
     assert parse_choices(
         "usage: quirk compliance status [-h] [--format {text,json}]\n\noptions:\n  -h\n"
     ) == frozenset()
+
+
+def test_route_walk_descends_into_included_routers():
+    """fastapi>=0.141 keeps include_router() routes under an ``_IncludedRouter``
+    wrapper (``original_router.routes``, prefix on ``include_context.prefix``)
+    instead of flattening them onto ``app.routes``. The local pin may predate
+    that, so build the wrapped shape by hand: the walk must find the nested
+    route with its prefix, or CI resolves zero routes."""
+    from types import SimpleNamespace
+
+    from fastapi.routing import APIRoute
+
+    inner = APIRoute("/scans", endpoint=lambda: None, methods=["GET"])
+    wrapper_cls = type("_IncludedRouter", (), {})
+    wrapped = wrapper_cls()
+    wrapped.original_router = SimpleNamespace(routes=[inner])
+    wrapped.include_context = SimpleNamespace(prefix="/api")
+    assert ("GET", "/api/scans") in collect_routes([wrapped])
 
 
 def test_help_choices_is_not_vacuous():
