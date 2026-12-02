@@ -114,7 +114,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 - [x] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes (completed 2026-12-01, PR #101 f747e8a4)
 - [x] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true (completed 2026-12-01, PR #103 3411bf1f)
 - [x] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict (completed 2026-12-01, PR #105 9859f572)
-- [ ] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say
+- [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
 - [ ] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression
 - [ ] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published
 
@@ -199,17 +199,17 @@ Plans:
   5. The tag-hygiene guard flags a tag backed only by a dispatch dry run, the build stamp ignores a parent repository's `.git`, and the release-smoke harness bounds every command it runs.
 **Plans**: 11 plans
 Plans:
-- [ ] 244-01-PLAN.md — db migrate: canonical default, refuse a missing path, dry-run on an older DB, loud --config failure; WR-08 split row (PKG-02)
-- [ ] 244-02-PLAN.md — a commit succeeds in a fresh public clone; hook fails open without PyYAML except on a phase close (PKG-03)
-- [ ] 244-03-PLAN.md — sensor push/export exit 5 on a failed local scan; frozen-aware scan command (PKG-04)
-- [ ] 244-04-PLAN.md — install.ps1 -SensorId/-ScanConfig; Windows Sensor E2E installs through it and proves a non-empty push (PKG-04)
-- [ ] 244-05-PLAN.md — cloud-init installs into /opt/quirk/venv; service and deployment guide match (PKG-05)
-- [ ] 244-06-PLAN.md — tag hygiene counts tag pushes only; build stamp reads only its own repo; brand guidelines cite shipped evidence (PKG-06)
-- [ ] 244-07-PLAN.md — release-smoke harness bounds every command; in-shell state survives (PKG-06)
-- [ ] 244-08-PLAN.md — remaining 261104 leftovers IN-04, IN-06, IN-08, IN-09 (PKG-06)
-- [ ] 244-09-PLAN.md — operators, deployment and contributor docs, master guide, doc-claim ledger (all five)
-- [ ] 244-10-PLAN.md — UAT Series 244, UAT-85-11 step 7, CHANGELOG draft (all five)
-- [ ] 244-11-PLAN.md — LEDGER evidence, Obsidian vault sync (all five)
+- [x] 244-01-PLAN.md — db migrate: canonical default, refuse a missing path, dry-run on an older DB, loud --config failure; WR-08 split row (PKG-02)
+- [x] 244-02-PLAN.md — a commit succeeds in a fresh public clone; hook fails open without PyYAML except on a phase close (PKG-03)
+- [x] 244-03-PLAN.md — sensor push/export exit 5 on a failed local scan; frozen-aware scan command (PKG-04)
+- [x] 244-04-PLAN.md — install.ps1 -SensorId/-ScanConfig; Windows Sensor E2E installs through it and proves a non-empty push (PKG-04)
+- [x] 244-05-PLAN.md — cloud-init installs into /opt/quirk/venv; service and deployment guide match (PKG-05)
+- [x] 244-06-PLAN.md — tag hygiene counts tag pushes only; build stamp reads only its own repo; brand guidelines cite shipped evidence (PKG-06)
+- [x] 244-07-PLAN.md — release-smoke harness bounds every command; in-shell state survives (PKG-06)
+- [x] 244-08-PLAN.md — remaining 261104 leftovers IN-04, IN-06, IN-08, IN-09 (PKG-06)
+- [x] 244-09-PLAN.md — operators, deployment and contributor docs, master guide, doc-claim ledger (all five)
+- [x] 244-10-PLAN.md — UAT Series 244, UAT-85-11 step 7, CHANGELOG draft (all five)
+- [x] 244-11-PLAN.md — LEDGER evidence, Obsidian vault sync (all five)
 
 ### Phase 245: v5.29 Audit Carry-Forward
 **Goal**: The two partial integrations the v5.29 audit carried forward are closed, and the chaos-lab idempotency test tells an infrastructure outage from a lab regression.

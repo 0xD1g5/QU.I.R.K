@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 plan 08 (docs/upgrade-guide.md audit)
 priority: medium
 area: quirk/db.py (run_additive_migration)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -47,3 +48,7 @@ documents the crash as a known limitation and should be updated when this is fix
 - Effort: S — one guarded branch plus a test that builds a database lacking a late table.
 - Unknowns: whether the report should treat a missing table as one `added` line per column or a single line.
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in d79c1c98: `quirk db migrate --dry-run` on an older DB reports the columns a real run adds, with no NoSuchTableError, and a real run reports its real additions. Pinned by tests/test_db_migrate_cli.py (PKG-02).
