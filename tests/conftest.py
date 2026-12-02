@@ -252,3 +252,20 @@ def dashboard_client():
             engine.dispose()
     except ImportError as exc:
         pytest.fail("quirk.dashboard import failed unexpectedly: " + repr(exc))
+
+
+# ---------------------------------------------------------------------------
+# CI sharding (ledger 261202-ci-linux-full-suite-48-min-blocks-every-pr).
+# A no-op unless QUIRK_CI_SHARD=<i>/<N> is set; see tests/ci_shard.py.
+# trylast so marker/keyword deselection has already run on `items`.
+# ---------------------------------------------------------------------------
+from tests import ci_shard as _ci_shard  # noqa: E402
+
+# Claimed at import: the variables leave os.environ before any test module (or a pytest child a
+# test starts) can see them.
+_CI_SHARD, _CI_SHARD_MANIFEST = _ci_shard.claim_env()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    _ci_shard.apply(config, items, _CI_SHARD, _CI_SHARD_MANIFEST)
