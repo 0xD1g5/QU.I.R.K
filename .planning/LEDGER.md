@@ -43,10 +43,13 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (313)
+## Open (316)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261202-ticket-fingerprint-collapses-multi-key-findings | OPEN | P3 | ticketing | Ticket fingerprint sha256(host:port::title) still merges several weak JWKS keys / SAML certs on one endpoint into one ticket | .planning/todos/pending/261202-ticket-fingerprint-collapses-multi-key-findings.md | found by Phase 245 research; changing it duplicates existing tickets, so it needs a migration decision first |
+| 261202-saml-oidc-sha1-per-row-findings-collapse-in-trends | OPEN | P3 | intelligence | SAML "OIDC RS-family algorithm" and "SHA-1 algorithm URI" findings are emitted per row with no instance, so several rows on one host:port count N in History and 1 in Trends | .planning/todos/pending/261202-saml-oidc-sha1-per-row-findings-collapse-in-trends.md | found by Phase 245 research; outside COUNT-08's D-01 scope |
+| 261202-compare-finding-lacks-instance | OPEN | P3 | dashboard | Compare's CompareFinding model carries host, protocol, severity, description, port and title but no instance, so several weak keys added on one JWKS URL show as identical rows in the Compare Added table (the count is right after COUNT-08) | .planning/todos/pending/261202-compare-finding-lacks-instance.md | found by the Phase 245 plan check; quirk/dashboard/api/schemas.py CompareFinding ~:832, built at routes/scan.py ~:1786; outside COUNT-08's count scope |
 | 261201-wr08-zero-evidence-domain-counted-assessed | OPEN | P3 | scoring | A scan whose only source output is a failed repo still scores 3 domains "assessed"; tests/test_source_error_rows_score.py pins it | .planning/todos/pending/261201-wr08-zero-evidence-domain-counted-assessed.md | split from 261104 (WR-08) by Phase 244 D-09; needs a scoring decision first; no cluster owner |
 | 261201-exclude-ips-ignores-cidr-entries | OPEN | P2 | scanner | targets.exclude_ips drops only exact single IP addresses; a CIDR entry there excludes nothing, silently | Phase 243 code review fix WR-03 (243-REVIEW.md) | measured while fixing WR-03: expand_targets compares each expanded address against exclude_ips as exact strings; tests pin the current behaviour and the TLS-002/SSH-002 hints now say "single IP addresses" (3986ba0e) |
 | 261201-unmapped-titles-raw-template-entry-matches-nothing | OPEN | P3 | tests | UNMAPPED_TITLES holds "Source scan incomplete for " in AST template form with no prefix alias, so the real interpolated title matches neither table; the raw-template guard checks only COMPLIANCE_MAP | Phase 243 code review IN-02 (243-REVIEW.md) | quirk/compliance/__init__.py UNMAPPED_TITLES; tests/test_compliance_title_join.py test_no_compliance_map_key_is_a_raw_template |
