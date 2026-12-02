@@ -814,9 +814,19 @@ def scan_one(
     """
     outcome = SslyzeOutcome()
     if SSLYZE_AVAILABLE:
+        # Phase 246 code review WR-03: only the sslyze call is classified as an
+        # sslyze API error. The merge below is QUIRK code (plus a fallback
+        # call); an error there is not a broken sslyze install.
+        ep = None
         try:
             ep = _scan_one_sslyze(host, port, timeout, include_sni, logger, outcome=outcome)
-            if ep is not None:
+        except Exception as e:
+            if logger:
+                logger.v(f"sslyze failed for {host}:{port}, falling back: {e}")
+            outcome.reason = classify_sslyze_exception(e)
+            outcome.exc_type = type(e).__name__
+        if ep is not None:
+            try:
                 # Phase 46 D-01: validation gate — half-populated ep => merge with fallback.
                 # If sslyze omitted critical certificate metadata, run the fallback and
                 # merge any missing fields (chain_verified included) so the row that
@@ -847,12 +857,20 @@ def scan_one(
                         and fb.tls_blocker_reason == "MTLS_REQUIRED"
                     ):
                         ep.tls_blocker_reason = "MTLS_REQUIRED"
-                return ep
-        except Exception as e:
-            if logger:
-                logger.v(f"sslyze failed for {host}:{port}, falling back: {e}")
-            outcome.reason = classify_sslyze_exception(e)
-            outcome.exc_type = type(e).__name__
+            except Exception as e:
+                # Keep the real sslyze result; do not run the fallback again
+                # or blame sslyze ("Reinstall quirk-scanner") for a QUIRK bug.
+                if logger:
+                    logger.v(
+                        f"internal error merging fallback certificate metadata "
+                        f"for {host}:{port}: {e}"
+                    )
+                    logger.warning(
+                        f"Internal error while completing a TLS endpoint's "
+                        f"certificate metadata ({type(e).__name__}); the sslyze "
+                        f"result was kept as-is. Please report this."
+                    )
+            return ep
     else:
         outcome.reason = _SSLYZE_IMPORT_REASON
         outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE

@@ -151,6 +151,32 @@ class TestTlsScanner:
             ep = tls_mod.scan_one("h", 443, 5, True, None)
         assert ep.sslyze_fallback is None
 
+    def test_merge_path_error_is_not_an_sslyze_api_error(self, tls_env):
+        """Phase 246 code review WR-03: a QUIRK-side error while merging the
+        fallback into a half-populated sslyze row keeps the sslyze row, runs
+        the fallback once, and does not blame sslyze."""
+        tls_mod, _, _, _ = tls_env
+        half = CryptoEndpoint(host="h", port=443, protocol="TLS", tls_version="TLSv1.3")
+        fb = MagicMock(side_effect=TypeError("merge bug"))
+        logger = MagicMock()
+        with patch.object(tls_mod, "_scan_one_sslyze", return_value=half), patch.object(
+            tls_mod, "_scan_one_fallback", fb
+        ):
+            ep = tls_mod.scan_one("h", 443, 5, True, logger)
+        assert ep is half
+        assert ep.sslyze_fallback is None
+        assert fb.call_count == 1
+        assert logger.warning.call_count == 1
+        msg = logger.warning.call_args[0][0]
+        assert "Internal error" in msg and "TypeError" in msg
+        assert "Reinstall" not in msg and "sslyze API error" not in msg
+
+    def test_sslyze_call_error_still_api_error(self, tls_env):
+        tls_mod, _, _, _ = tls_env
+        with patch.object(tls_mod, "_scan_one_sslyze", side_effect=AttributeError("x")):
+            ep = tls_mod.scan_one("h", 443, 5, True, None)
+        assert ep.sslyze_fallback == "api_error"
+
     def test_logger_none_never_raises(self, tls_env):
         tls_mod, sslyze_mod, _, _ = tls_env
         _scanner_raising(sslyze_mod, TypeError("x"))
