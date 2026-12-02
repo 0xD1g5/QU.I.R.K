@@ -36660,7 +36660,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Title:** Several weak keys on one JWKS URL count separately in Trends, Compare and notifications
 **Maps to:** COUNT-08, plan 245-01, ledger 261130-trends-collapse-weak-jwks-keys-on-one-url
 
-**What to test:** Three weak keys on one JWKS URL count three in Scan History, Trends, Compare and the notify new-finding set; a fourth weak key added later is exactly one new finding; an HMAC key next to an RSA key is its own finding; the same key listed twice is one finding. The key's instance is a stable sha256-derived digest, identical across reads, and survives the API's pydantic models. A finding with no instance keeps its old identity, so rows stored before 5.30 cause no Trends churn.
+**What to test:** Three weak keys on one JWKS URL count three in Scan History, Trends, Compare and the notify new-finding set; a fourth weak key added later is exactly one new finding; an HMAC key next to an RSA key is its own finding; the same key listed twice is one finding. The key's instance is a stable sha256-derived digest of the key material only (not the host or the JWKS location), identical across reads, and survives the API's pydantic models. A finding with no instance keeps its old identity, so rows stored before 5.30 cause no Trends churn.
 
 **Steps:**
 ```
@@ -36671,7 +36671,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Result:** - [x] PASS (2026-12-02 8 passed -- covered by `tests/test_multi_key_finding_identity.py::test_jwks_three_weak_keys_count_three_everywhere` and `tests/test_multi_key_finding_identity.py::test_jwks_fourth_key_is_exactly_one_new` and `tests/test_multi_key_finding_identity.py::test_jwks_hmac_key_alongside_rsa` and `tests/test_multi_key_finding_identity.py::test_jwks_same_key_twice_is_one` and `tests/test_multi_key_finding_identity.py::test_jwks_instance_is_stable_across_calls` and `tests/test_multi_key_finding_identity.py::test_instance_survives_pydantic_adapters` and `tests/test_multi_key_finding_identity.py::test_finding_key_without_instance_is_unchanged` and `tests/test_multi_key_finding_identity.py::test_old_stored_rows_no_churn`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-02  **Tester:** Automated (Phase 245)
-**Notes:** Plan 245-01. The instance is the first 16 hex characters of a sha256 over the key's identity fields, never Python's per-process hash(). The ticket fingerprint and the Compare Added table rows still lack the instance; both are tracked as separate ledger rows (261202-ticket-fingerprint-collapses-multi-key-findings, 261202-compare-finding-lacks-instance).
+**Notes:** Plan 245-01. The instance is the first 16 hex characters of a sha256 over the key-material fields (kid, kty, alg, n or x, size), never Python's per-process hash(). Code review WR-02 removed the JWKS location from the digest, so the same key reached through another discovery route is not churn (`tests/test_multi_key_finding_identity.py::test_jwks_same_keys_via_other_discovery_route_no_churn`). The ticket fingerprint and the Compare Added table rows still lack the instance; both are tracked as separate ledger rows (261202-ticket-fingerprint-collapses-multi-key-findings, 261202-compare-finding-lacks-instance).
 
 ### UAT-245-02: Weak SAML certificates with distinct serials count separately
 
@@ -36698,7 +36698,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Title:** Connectors skipped on purpose no longer cap scan confidence; real probe failures still do
 **Maps to:** SCORE-12, plan 245-02, ledger 261130-confidence-ceiling-counts-connector-skip-rows-as-errors
 
-**What to test:** A scan whose only errors are connectors skipped on purpose (a refused internal target, a missing extra or binary) is not capped at LOW confidence: the ceiling reads the probe error rate, which leaves those advisory rows out. A scan whose probes mostly failed because targets were unreachable is still capped below 60. The scan_error block and the readiness score do not change, and mixed rows pin the denominator. The UAT-8-02 runner check passes refused skips with a zero probe rate and fails a high probe rate with high confidence.
+**What to test:** A scan whose only errors are connectors skipped on purpose (a refused internal target, a missing extra or binary) or limits of the scanning host (`coverage_gap`, `privilege_fallback`) is not capped at LOW confidence: the ceiling reads the probe error rate, which leaves those advisory rows out. A scan whose probes mostly failed because targets were unreachable is still capped below 60. The scan_error block and the readiness score do not change, and mixed rows pin the denominator. The UAT-8-02 runner check passes refused skips with a zero probe rate and fails a high probe rate with high confidence.
 
 **Steps:**
 ```
@@ -36709,7 +36709,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Result:** - [x] PASS (2026-12-02 7 passed -- covered by `tests/test_confidence_probe_error_rate.py::test_refused_skip_rows_do_not_cap` and `tests/test_confidence_probe_error_rate.py::test_unreachable_outages_still_cap` and `tests/test_confidence_probe_error_rate.py::test_scan_error_block_and_score_unchanged` and `tests/test_confidence_probe_error_rate.py::test_mixed_rows_pin_the_denominator` and `tests/test_confidence_probe_error_rate.py::test_advisory_set_is_one_object` and `tests/test_uat_runner_confidence_check.py::test_refused_skips_with_zero_probe_rate_pass` and `tests/test_uat_runner_confidence_check.py::test_high_probe_rate_high_confidence_fails`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-02  **Tester:** Automated (Phase 245)
-**Notes:** Plan 245-02. Ledger row 261119-confidence-error-rate-diluted-by-unanswered-email-rows is a different defect and stays open: the probe rate equals the scan_error rate on those rows, so it is unchanged, not worsened.
+**Notes:** Plan 245-02. Code review WR-01 added `coverage_gap` and `privilege_fallback` to the shared advisory set (`tests/test_confidence_probe_error_rate.py::test_scanning_host_limit_rows_do_not_cap`). Ledger row 261119-confidence-error-rate-diluted-by-unanswered-email-rows is a different defect and stays open: the probe rate equals the scan_error rate on those rows, so it is unchanged, not worsened.
 
 ### UAT-245-04: Confidence formula 2.2.0 and evidence schema 1.5.0 carry probe_error, with a fallback for older reports
 

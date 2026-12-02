@@ -1275,8 +1275,11 @@ for it.
 **Several findings on one endpoint (5.30, Phase 245, COUNT-08).** Two kinds of finding can repeat on
 one host, port and title: the findings for each key a JWKS URL publishes, and the weak-certificate
 findings for each certificate in one SAML metadata document. These carry an `instance`: for a JWKS
-key, the first 16 hex characters of a SHA-256 digest of the key's identity (never the raw key
-material); for a SAML certificate, its serial number. The key is then host, port, canonical title
+key, the first 16 hex characters of a SHA-256 digest of the key material (key ID, key type,
+algorithm, modulus or curve point, and key size; the raw key material never appears); for a SAML
+certificate, its serial number. The digest leaves out the host, which is already part of the key,
+and the JWKS location that answered, so a key fetched through the base path on one scan and
+through OIDC discovery on the next stays the same finding. The key is then host, port, canonical title
 and instance, so three weak keys on one JWKS URL are three findings in Trends, Compare and notify,
 matching Scan History and the report, and publishing a fourth weak key reports exactly one new
 finding. Every other finding has no instance and keys exactly as before, as does a SAML certificate
@@ -1286,8 +1289,9 @@ sample entries and the Compare finding entries do not show the instance, so two 
 appear as two entries with the same host, port and title.
 
 **Scan-error counts and the category split.** The scan-error figure is a net count of error rows
-that weighs outages. The categories `missing_extra`, `missing_binary` and `internal_target_refused`
-stay advisory: they describe your environment and never count. `targets_unreachable`, `auth_failed`,
+that weighs outages. The categories `missing_extra`, `missing_binary`, `internal_target_refused`
+and (5.30) `coverage_gap` and `privilege_fallback` stay advisory: they describe your environment and
+never count. `targets_unreachable`, `auth_failed`,
 `missing_credentials` and (5.29) `unexpected_response` count as scan-error regressions. A connector that failed against all of
 its targets ("4 of 4 targets unreachable") counts as N failed targets, so a full JWT, SAML or DNSSEC
 outage reads as N, not 1. Database, Kubernetes and cloud connectors also forward their in-band
@@ -1580,10 +1584,12 @@ reads 59; that cliff is intended, not a rounding artifact.
 
 Since formula 2.2.0 (5.30, Phase 245, SCORE-12) the rate the ceiling reads is the evidence's
 `probe_error.rate`: the share of probe rows whose probe failed. A row with a `scan_error` counts as
-a probe failure unless its `scan_error_category` is `missing_extra`, `missing_binary` or
-`internal_target_refused`. Those three are coverage skips (an optional extra or binary was not
-installed, or a connector refused an internal target), the same advisory-only set the Trends
-scan-error count leaves out. They are left out of the denominator too: probe rows are all rows
+a probe failure unless its `scan_error_category` is `missing_extra`, `missing_binary`,
+`internal_target_refused`, `coverage_gap` or `privilege_fallback`. Those five are coverage skips or
+limits of the scanning host, not probes that failed: an optional extra or binary was not installed,
+a connector refused an internal target, the host's OpenSSL is older than 3.5 and cannot confirm
+PQC-hybrid key exchange, or a non-root liveness pre-pass fell back from SYN to TCP connect. They are
+the same advisory-only set the Trends scan-error count leaves out. They are left out of the denominator too: probe rows are all rows
 minus the advisory-only error rows, and a row counts once. A scan-error row with no category counts
 as a probe failure. Worked example: one assessed TLS endpoint, two unreachable targets and three
 refused-connector skip rows give `probe_error.rate` 2 of 3 = 0.6667, so the ceiling applies. Two

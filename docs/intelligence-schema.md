@@ -20,7 +20,7 @@ Each scan writes `intelligence-<timestamp>.json` in the configured output direct
 - `evidence_summary`: normalized evidence from endpoints + findings
   - protocol counts, plaintext HTTP counts, mTLS signals
   - certificate observation counts (expired/expiring/self-signed, key type counts)
-  - scan error and TLS enum coverage metrics, and (evidence schema 1.5.0, 5.30) `probe_error` `{count, rate}`: the scan-error rows that are not advisory-only coverage skips (`missing_extra`, `missing_binary`, `internal_target_refused`), over all rows minus those skip rows. `scan_error` is unchanged and still counts every error row.
+  - scan error and TLS enum coverage metrics, and (evidence schema 1.5.0, 5.30) `probe_error` `{count, rate}`: the scan-error rows that are not advisory-only coverage skips or scanning-host limits (`missing_extra`, `missing_binary`, `internal_target_refused`, `coverage_gap`, `privilege_fallback`), over all rows minus those skip rows. `scan_error` is unchanged and still counts every error row.
   - `finding_severity_counts` (every finding by severity) and `scored_finding_severity_counts` (the same counts without score-neutral configuration advisories, such as the JWKS verify-disabled finding; scoring, the roadmap and score-lift estimates read this one)
 - `score`: readiness score output
   - `total`, `subscores`, `drivers` (a list of reason strings), `rating_cap_reason`, `domains_assessed`, `domains_total`, `score_divisor`, `coverage_disclosure`, `scoring_version`
@@ -127,7 +127,8 @@ When exactly one distinct session exists, `GET /api/trends` returns HTTP 200 wit
 **Current key (5.30, Phase 245, COUNT-08):** `(host, port, canonical finding title, instance or "")`
 (`quirk/intelligence/trends.py::finding_key`, the one index Trends, Compare and notify share).
 `instance` is set only where one host, port and title can repeat: on each JWKS key finding (the
-first 16 hex characters of a SHA-256 digest of the key's identity) and on each weak SAML
+first 16 hex characters of a SHA-256 digest of the key material: key ID, key type, algorithm,
+modulus or curve point, and size, but not the host or the JWKS location) and on each weak SAML
 certificate finding that recorded a serial (the certificate serial). Every other finding has an
 empty instance and keys as it did in 5.29. The instance is part of the key only; the sample and
 transition entries do not carry it.
@@ -163,7 +164,7 @@ see `docs/report-interpretation.md` §15 for the client-facing explanation.
 
 ### Excluded rows
 
-- Rows with `scan_error IS NOT NULL` (D-04) — reported separately as `scan_errors_new_count` / `scan_errors_resolved_count`, NOT in the severity buckets. These two are a net change in the number of error rows, not a per-host match: `scan_errors_new_count` is `max(0, current errors - previous errors)` and `scan_errors_resolved_count` is `max(0, previous errors - current errors)`; rows whose `scan_error_category` is `missing_extra` are not counted (as of 5.29 `missing_binary` and `internal_target_refused` are advisory and not counted either). As of 5.29 a connector outage row of the form "N of M targets ..." (`targets_unreachable`, `auth_failed`, `missing_credentials`, and from Phase 238 `unexpected_response`) counts M failed targets, so a full JWT, SAML or DNSSEC outage adds M; for database, Kubernetes and cloud connectors the forwarded in-band error rows also count, so a full outage may read up to 2M. Additionally, if a `(host, port)` pair has a scan_error in the current session, findings on that host and port are excluded from both sessions (as of 5.29; it was a `(host, port, protocol)` triplet in 5.19.0) to prevent phantom "resolved" findings for temporarily unreachable hosts.
+- Rows with `scan_error IS NOT NULL` (D-04) — reported separately as `scan_errors_new_count` / `scan_errors_resolved_count`, NOT in the severity buckets. These two are a net change in the number of error rows, not a per-host match: `scan_errors_new_count` is `max(0, current errors - previous errors)` and `scan_errors_resolved_count` is `max(0, previous errors - current errors)`; rows whose `scan_error_category` is `missing_extra` are not counted (as of 5.29 `missing_binary` and `internal_target_refused` are advisory and not counted either, and from 5.30 `coverage_gap` and `privilege_fallback` too). As of 5.29 a connector outage row of the form "N of M targets ..." (`targets_unreachable`, `auth_failed`, `missing_credentials`, and from Phase 238 `unexpected_response`) counts M failed targets, so a full JWT, SAML or DNSSEC outage adds M; for database, Kubernetes and cloud connectors the forwarded in-band error rows also count, so a full outage may read up to 2M. Additionally, if a `(host, port)` pair has a scan_error in the current session, findings on that host and port are excluded from both sessions (as of 5.29; it was a `(host, port, protocol)` triplet in 5.19.0) to prevent phantom "resolved" findings for temporarily unreachable hosts.
 - Rows with `scanned_at IS NULL` (D-13) — older data without a scan timestamp is ignored entirely; does not count toward session total.
 
 ### Sample arrays (D-08)
