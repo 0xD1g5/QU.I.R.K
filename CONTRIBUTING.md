@@ -38,11 +38,12 @@ CI also sets up Node 24 and runs `npm ci` in `src/dashboard/` before the suite. 
 
 This hook is for maintainers; contributors should leave it alone. `.githooks/pre-commit`
 runs `scripts/verify_phase_gates.py` on every commit. Its phase-close checks only run when
-a commit closes a phase, but its archive check runs on every commit and compares the
-tracked roadmap state with the maintainers' unpublished planning records. A fresh clone
-does not contain those records, so with the hook installed it rejects every commit there,
-even one that touches no planning file, and under a Python without PyYAML it exits with a
-`ModuleNotFoundError` traceback instead. CI does not run it, so a contribution never
+a commit closes a phase. Its archive check compares the tracked roadmap state with the
+maintainers' planning records; when `.planning/phases/` is absent, as in a fresh public
+clone, that check is skipped with one line on stderr, so an ordinary commit passes there
+and needs no PyYAML. A phase-close commit made without PyYAML is blocked with a one-line
+message telling you to install it. The hook uses the repository's `.venv/bin/python` when
+it exists and `python3` otherwise. CI does not run it, so a contribution never
 needs it.
 
 Maintainers install it once per clone:

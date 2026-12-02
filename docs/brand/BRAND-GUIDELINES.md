@@ -48,7 +48,7 @@ The logo is **responsive**: the larger it is shown, the more detail it carries.
 - Is it a large surface seen from a distance? Use **display** or **hero**.
 - Otherwise, use the **primary logo**.
 
-The narrow-sidebar rule follows sketch 002 variant A: the favicon-tier glyph (ring, tail, error point) at 24 px in the unchanged 48 px rail.
+The narrow sidebar uses the favicon-tier glyph (ring, tail, error point) at 24 px in the unchanged 48 px rail.
 
 ---
 
@@ -122,7 +122,7 @@ Use this section to brief anyone who will present the brand. In a pitch, mention
 
 The logo palette above is not the product palette. These rules govern dashboard colour, and are written as rules so a future change can be judged against them rather than against a hex list.
 
-**One accent per theme, at Ink's hue (~261 deg).** Lightness is tuned per theme until no accent pair is worse than the accent it replaces. Chosen from sketch 001 variant B: variant A, the old teal, measured 3.16-3.51:1 for the light accent and failed AA, while variant B passed every accent row on the current grounds. The sketch's dark start `#ac84f5` was raised one lightness step because it measured slightly worse than the teal on the current dark grounds.
+**One accent per theme, at Ink's hue (~261 deg).** Lightness is tuned per theme until no accent pair is worse than the accent it replaces. The violet replaced the old teal accent, which measured 3.16-3.51:1 for the light accent and failed AA; the violet passes every accent row on the current grounds (table below). The dark accent sits one lightness step above `#ac84f5`, which measured slightly worse than the teal on the current dark grounds.
 
 | Theme | Hex | HSL | On page | On base | On surface | On elevated | Label on accent |
 |---|---|---|---|---|---|---|---|

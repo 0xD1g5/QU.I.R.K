@@ -233,6 +233,37 @@ def _console_scheme_allowed(console_url: str, allow_insecure: bool) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _changed_enroll_settings(
+    existing: dict,
+    console_url: str,
+    api_token: str,
+    args: argparse.Namespace,
+    allow_internal: bool,
+    allow_insecure: bool,
+) -> list[str]:
+    """Names of supplied enroll settings that differ from a kept sensor.yaml.
+
+    The token is compared in constant time and only its field name is ever
+    returned.  Optional settings (token, engagement) count only when supplied."""
+    changed: list[str] = []
+    if existing.get("console_url") != console_url:
+        changed.append("console_url")
+    if api_token and not _hmac.compare_digest(
+        str(existing.get("console_api_token") or "").encode(), api_token.encode()
+    ):
+        changed.append("console_api_token")
+    if existing.get("segment") != args.segment:
+        changed.append("segment")
+    engagement = getattr(args, "engagement", None)
+    if engagement is not None and existing.get("engagement") != engagement:
+        changed.append("engagement")
+    if bool(existing.get("allow_internal_console", False)) != allow_internal:
+        changed.append("allow_internal_console")
+    if bool(existing.get("allow_insecure_console", False)) != allow_insecure:
+        changed.append("allow_insecure_console")
+    return changed
+
+
 def _cmd_enroll(args: argparse.Namespace) -> None:
     """Enroll sensor: write bound sensor.yaml + print one-time token."""
     console_url: str = args.console_url
@@ -286,6 +317,11 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
     # so the console recognizes pushes from this sensor. If omitted, generate a
     # random UUID (operator must then enroll that UUID console-side).
     sensor_id = getattr(args, "sensor_id", None) or str(uuid.uuid4())
+    # 244-REVIEW WR-03: push refuses a non-UUID sensor_id (_UUID_RE), so an
+    # enroll that wrote one would "succeed" and then fail every push.
+    if not _UUID_RE.match(sensor_id):
+        print("ERROR: --sensor-id must be a UUID (8-4-4-4-12 hex digits)", file=sys.stderr)
+        sys.exit(1)
     if not getattr(args, "sensor_id", None):
         print(f"Generated sensor_id: {sensor_id}", file=sys.stderr)
 
@@ -298,6 +334,24 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
         try:
             _existing_cfg = yaml.safe_load(Path(config_path).read_text()) or {}
             if _existing_cfg.get("sensor_id") == sensor_id:
+                # 244-REVIEW WR-01: the kept file wins, so a setting the operator
+                # supplied that differs from it would be silently dropped (an
+                # install.ps1 -KeepConfig reinstall with a new console URL or a
+                # re-minted token reported success and kept pushing to the old
+                # console).  Refuse instead, naming the settings but never a token.
+                _ignored = _changed_enroll_settings(
+                    _existing_cfg, console_url, api_token, args, allow_internal, allow_insecure
+                )
+                if _ignored:
+                    print(
+                        f"ERROR: {config_path} is already enrolled as sensor_id {sensor_id} "
+                        f"with different settings; these were NOT applied: "
+                        f"{', '.join(_ignored)}. To re-enroll, remove that sensor.yaml "
+                        "(or uninstall without -KeepConfig) and enroll again; that "
+                        "issues a new hmac_key.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
                 print(
                     f"INFO: sensor already enrolled — sensor.yaml unchanged ({config_path})",
                     file=sys.stderr,
@@ -553,21 +607,74 @@ def _run_local_scan(
     ``allow_internal`` (sourced from the sensor's persisted ``allow_internal_console``)
     forwards ``--allow-internal-targets`` so on-prem / lab sensors can scan private
     RFC1918 segment targets.  Cloud metadata IPs remain blocked by run_scan regardless.
+
+    PKG-04 (Phase 244 D-06, D-06a): ``scan_config`` is made absolute first, because
+    the scan runs with ``cwd=output_dir`` (a temp dir) and a relative path would
+    otherwise resolve against that temp dir and fail to load.  In a frozen
+    (PyInstaller) build ``sys.executable`` is ``quirk.exe``, whose entry script IS
+    run_scan, so the module form ``-m run_scan`` is rejected with exit 2; frozen,
+    the exe is invoked with the scan arguments directly.
     """
-    cmd = [
-        sys.executable,
-        "-m",
-        "run_scan",
-        "--config",
-        scan_config,
-    ]
+    scan_config = os.path.abspath(scan_config)
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--config", scan_config]
+    else:
+        cmd = [sys.executable, "-m", "run_scan", "--config", scan_config]
     if allow_internal:
         cmd.append("--allow-internal-targets")
     proc = subprocess.Popen(
         cmd, cwd=str(output_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-    _stdout, _stderr = proc.communicate()
+    stdout, stderr = proc.communicate()
+    if proc.returncode != 0:
+        _print_scan_output_tail(stdout, stderr)
     return proc.returncode
+
+
+_SCAN_OUTPUT_TAIL_LINES = 20
+
+
+def _print_scan_output_tail(stdout: bytes | None, stderr: bytes | None) -> None:
+    """Write the last lines of a failed scan's output to stderr.
+
+    244-REVIEW WR-04: a failed local scan ends the push with exit 5, and under
+    Task Scheduler there is no console, so the reason has to reach stderr.
+    stderr is preferred (tracebacks, config errors, SSRF refusals); stdout is
+    used only when stderr is empty.  Bounded so a chatty scan cannot flood it.
+    """
+    text = (stderr or b"").decode("utf-8", errors="replace").strip()
+    label = "stderr"
+    if not text:
+        text = (stdout or b"").decode("utf-8", errors="replace").strip()
+        label = "stdout"
+    if not text:
+        return
+    tail = text.splitlines()[-_SCAN_OUTPUT_TAIL_LINES:]
+    print(f"--- local scan {label} (last {len(tail)} lines) ---", file=sys.stderr)
+    for line in tail:
+        print(line, file=sys.stderr)
+    print("--- end of local scan output ---", file=sys.stderr)
+
+
+def _scan_db_or_exit(output_dir: Path, verb: str) -> str:
+    """Return the scan DB the local scan wrote under ``output_dir``, or exit 5.
+
+    244-REVIEW WR-02: run_scan writes to ``output.db_path`` relative to its cwd
+    (``output_dir``).  An absolute ``output.db_path`` sends the DB elsewhere,
+    and a DB outside the temp dir is not read on purpose: it may hold earlier
+    scans, and ``_read_scan_endpoints`` reads every row.  Shipping an empty
+    envelope instead is the false-healthy sensor D-06 forbids, so exit 5.
+    """
+    db_files = sorted(output_dir.rglob("*.db"))
+    if not db_files:
+        print(
+            "ERROR: local scan wrote no database under its output directory "
+            "(is output.db_path in the scan config absolute? it must be relative); "
+            f"nothing was {verb}",
+            file=sys.stderr,
+        )
+        sys.exit(5)
+    return str(db_files[0])
 
 
 def _read_scan_endpoints(db_path: str) -> list:
@@ -812,16 +919,17 @@ def _cmd_push(args: argparse.Namespace) -> None:
         scan_config: str = args.scan_config
         rc = _run_local_scan(scan_config, output_dir, allow_internal=allow_internal)
         if rc != 0:
-            print(f"WARNING: local scan exited with code {rc}", file=sys.stderr)
+            # PKG-04 (D-06): never ship an empty envelope for a failed scan.
+            print(
+                f"ERROR: local scan exited with code {rc}; nothing was pushed",
+                file=sys.stderr,
+            )
+            sys.exit(5)
 
-        # Find the scan DB file in output_dir
-        db_files = list(output_dir.rglob("*.db"))
-        if db_files:
-            endpoints = _read_scan_endpoints(str(db_files[0]))
-            hw_devices = _read_scan_hardware_devices(str(db_files[0]))
-        else:
-            endpoints = []
-            hw_devices = []
+        # Find the scan DB file in output_dir (exit 5 if the scan left none)
+        db_file = _scan_db_or_exit(output_dir, "pushed")
+        endpoints = _read_scan_endpoints(db_file)
+        hw_devices = _read_scan_hardware_devices(db_file)
 
         # Build canonical wire envelope
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
@@ -950,16 +1058,17 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
             allow_internal=bool(sensor_cfg.get("allow_internal_console", False)),
         )
         if rc != 0:
-            print(f"WARNING: local scan exited with code {rc}", file=sys.stderr)
+            # PKG-04 (D-06): never export an empty envelope for a failed scan.
+            print(
+                f"ERROR: local scan exited with code {rc}; nothing was exported",
+                file=sys.stderr,
+            )
+            sys.exit(5)
 
-        # Read scan endpoints from DB
-        db_files = list(output_dir_path.rglob("*.db"))
-        if db_files:
-            endpoints = _read_scan_endpoints(str(db_files[0]))
-            hw_devices = _read_scan_hardware_devices(str(db_files[0]))
-        else:
-            endpoints = []
-            hw_devices = []
+        # Read scan endpoints from DB (exit 5 if the scan left none)
+        db_file = _scan_db_or_exit(output_dir_path, "exported")
+        endpoints = _read_scan_endpoints(db_file)
+        hw_devices = _read_scan_hardware_devices(db_file)
 
         # Build canonical wire envelope — SAME helpers as push (byte-identity invariant)
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)

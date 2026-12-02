@@ -90,16 +90,20 @@ verdict_line() {
 }
 
 # needs_inshell TEXT : 0 when the command changes shell state (cd/source/./
-# export) and therefore must run via in-shell eval, not under a watchdog.
+# export) and therefore must hand its state back to this shell (see
+# run_inshell_bounded). The words match only as a command word: at the start
+# or after `&&`, `;` or `|`, never inside another word (`abcd x`, WR-07(1)).
 needs_inshell() {
   case "$1" in
-    *"cd "*|*"source "*|". "*|*"&& . "*|*"; . "*|*"export "*) return 0 ;;
+    "cd "*|*"&& cd "*|*"; cd "*|*"| cd "*|"source "*|*"&& source "*|*"; source "*|*"| source "*|". "*|*"&& . "*|*"; . "*|*"| . "*|"export "*|*"&& export "*|*"; export "*|*"| export "*) return 0 ;;
   esac
   return 1
 }
 
 # run_bounded SECS TEXT : run TEXT in a child shell with a watchdog.
 # Returns the command's rc, or 124 on expiry. stdout/stderr are the caller's.
+# Fallback (no `timeout` binary): `set -m` puts the child in its own process
+# group, so the watchdog kills the whole tree, grandchildren included (WR-07(2)).
 run_bounded() {
   local secs="$1" text="$2" pid wd rc mark
   if [ -z "${Q_NO_TIMEOUT_BIN:-}" ] && command -v timeout >/dev/null 2>&1; then
@@ -107,19 +111,50 @@ run_bounded() {
     return $?
   fi
   mark="$(mktemp "${TMPDIR:-/tmp}/qwd.XXXXXX")"; rm -f "${mark}"
+  set -m
   ( eval "${text}" ) </dev/null &
   pid=$!
-  ( sleep "${secs}"; : >"${mark}"; kill -TERM "${pid}" 2>/dev/null; sleep 2; kill -KILL "${pid}" 2>/dev/null ) &
+  ( sleep "${secs}"; : >"${mark}"; kill -TERM -- "-${pid}" 2>/dev/null; sleep 2; kill -KILL -- "-${pid}" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
   wd=$!
+  set +m
   wait "${pid}"; rc=$?
-  kill "${wd}" 2>/dev/null; wait "${wd}" 2>/dev/null
+  kill -- "-${wd}" 2>/dev/null; wait "${wd}" 2>/dev/null
   if [ -f "${mark}" ]; then rm -f "${mark}"; return 124; fi
+  return "${rc}"
+}
+
+# run_inshell_bounded SECS TEXT : run a state-changing command (cd/source/
+# export) bounded in a child, then hand its working directory and exported
+# environment back to THIS shell. `set -o posix` makes `export -p` print
+# `export NAME=...`, which stays global when eval'd here; plain `declare -x`
+# would make every restored variable local to this function (checker B3).
+# Unexported shell functions (a venv's `deactivate`) are not carried back.
+run_inshell_bounded() {
+  local secs="$1" text="$2" st rc
+  st="$(mktemp -d "${TMPDIR:-/tmp}/qinsh.XXXXXX")"
+  run_bounded "${secs}" "${text}
+__q_rc=\$?; pwd >'${st}/pwd'; set -o posix; export -p >'${st}/env'; exit \${__q_rc}"
+  rc=$?
+  if [ -s "${st}/pwd" ] && [ -f "${st}/env" ]; then
+    grep -v -e '^export SHLVL=' -e '^export _=' "${st}/env" >"${st}/env.keep"
+    mv "${st}/env.keep" "${st}/env"
+    cd "$(cat "${st}/pwd")" || rc=1
+    eval "$(cat "${st}/env")"
+  fi
+  rm -rf "${st}"
   return "${rc}"
 }
 
 # timed_out RC : 0 when RC is a run_bounded watchdog expiry (124, or 137 once -k
 # escalates to SIGKILL). A killed command's partial output must never be judged.
 timed_out() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }
+
+# timeout_note RC : prints a "timed out" note for a watchdog expiry (124 or
+# 137), nothing otherwise (IN-03).
+timeout_note() {
+  if timed_out "$1"; then echo "timed out (rc $1)"; fi
+  return 0
+}
 
 # port_in_use PORT : 0 when something already answers on 127.0.0.1:PORT
 port_in_use() {
@@ -156,6 +191,28 @@ fi
 if [ "${1:-}" = "--probe-port" ]; then
   if port_in_use "${2:?port}"; then echo "port ${2} already in use"; exit 1; fi
   echo "port ${2} free"; exit 0
+fi
+
+# 244-07 test hooks (PKG-06): each runs one pure helper and exits.
+if [ "${1:-}" = "--bounded-inshell" ]; then
+  set +u
+  run_inshell_bounded "${2:?secs}" "${3:?text}"; brc=$?
+  echo "rc=${brc}"; echo "pwd=$(pwd)"; echo "FOO=${FOO-unset}"; echo "PATH=${PATH}"
+  exit "${brc}"
+fi
+
+if [ "${1:-}" = "--run-bounded" ]; then
+  run_bounded "${2:?secs}" "${3:?text}"; brc=$?
+  echo "rc=${brc}"; exit "${brc}"
+fi
+
+if [ "${1:-}" = "--needs-inshell" ]; then
+  if needs_inshell "${2:?text}"; then echo "inshell"; else echo "bounded"; fi
+  exit 0
+fi
+
+if [ "${1:-}" = "--timeout-note" ]; then
+  timeout_note "${2:?rc}"; exit 0
 fi
 
 if [ "${1:-}" = "--self-check" ]; then
@@ -205,6 +262,25 @@ if [ "${1:-}" = "--self-check" ]; then
   run_bounded 5 'exit 0' >/dev/null 2>&1 && echo "  ok   run_bounded passes a quick command" || { echo "  FAIL run_bounded failed a quick command"; bad=1; }
   needs_inshell 'python3.12 -m venv .venv && source .venv/bin/activate' && echo "  ok   needs_inshell keeps source in-shell" || { echo "  FAIL needs_inshell on source"; bad=1; }
   needs_inshell 'pip install x' && { echo "  FAIL needs_inshell flagged pip"; bad=1; } || echo "  ok   needs_inshell lets pip run bounded"
+  # 244-07 (PKG-06, D-09): anchored needs_inshell, group kill, 137 note, in-shell state
+  if needs_inshell 'abcd x' || ! needs_inshell 'cd x'; then echo "  FAIL needs_inshell is not anchored to a command word"; bad=1; else echo "  ok   needs_inshell matches cd only as a command word"; fi
+  Q_NO_TIMEOUT_BIN=1 run_bounded 1 "bash -c 'sleep 30 >/dev/null 2>&1 & echo \$! >${d}/gc; wait'" >/dev/null 2>&1
+  gpid="$(cat "${d}/gc" 2>/dev/null)"; galive=1
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if [ -n "${gpid}" ] && ! kill -0 "${gpid}" 2>/dev/null; then galive=0; break; fi
+    sleep 0.3
+  done
+  if [ -n "${gpid}" ] && [ "${galive}" -eq 0 ]; then echo "  ok   run_bounded fallback kills the grandchild"; else echo "  FAIL run_bounded fallback left grandchild ${gpid:-?} alive"; bad=1; [ -n "${gpid}" ] && kill -KILL "${gpid}" 2>/dev/null; fi
+  if [ -n "$(timeout_note 124)" ] && [ -n "$(timeout_note 137)" ] && [ -z "$(timeout_note 1)" ] && [ -z "$(timeout_note 0)" ]; then echo "  ok   timeout_note labels 124 and 137 only"; else echo "  FAIL timeout_note mislabels a watchdog exit"; bad=1; fi
+  mkdir -p "${d}/insh"; ihere="$(pwd)"
+  run_inshell_bounded 10 "cd '${d}/insh' && export Q_SELFCHECK_FOO=bar" >/dev/null 2>&1
+  if [ "$(pwd)" = "$(cd "${d}/insh" && pwd)" ] && [ "${Q_SELFCHECK_FOO:-}" = "bar" ]; then echo "  ok   run_inshell_bounded hands cwd and exports back"; else echo "  FAIL run_inshell_bounded lost cwd or exports"; bad=1; fi
+  cd "${ihere}" || bad=1; unset Q_SELFCHECK_FOO
+  t0="$(date +%s)"
+  run_inshell_bounded 1 "cd '${d}/insh' && sleep 12" >/dev/null 2>&1; irc=$?
+  t1="$(date +%s)"
+  if timed_out "${irc}" && [ $((t1 - t0)) -le 8 ]; then echo "  ok   run_inshell_bounded times out a hung command (rc ${irc})"; else echo "  FAIL run_inshell_bounded did not stop a hung command (rc ${irc}, $((t1 - t0))s)"; bad=1; fi
+  cd "${ihere}" || bad=1
   # port collision: a live listener must be seen (WR-09)
   python3 -c "
 import socket, sys, time
@@ -290,7 +366,7 @@ run_readme_cmd() {
   say "RUN: $1"
   set +u
   if needs_inshell "$1"; then
-    eval "$1" >>"${CMDLOG}" 2>&1 </dev/null
+    run_inshell_bounded "${Q_CMD_TIMEOUT:-900}" "$1" >>"${CMDLOG}" 2>&1 </dev/null
     rc=$?
   else
     run_bounded "${Q_CMD_TIMEOUT:-900}" "$1" >>"${CMDLOG}" 2>&1 </dev/null
@@ -299,11 +375,24 @@ run_readme_cmd() {
   set -u
   after="$(wc -l <"${CMDLOG}")"
   tail -n $((after - before)) "${CMDLOG}" | sed 's/^/    | /' >>"${LOG}"
-  if [ "${rc}" -eq 124 ]; then
-    fail "timed out after ${Q_CMD_TIMEOUT:-900}s: $1" "a README command hung; see commands.log"
+  if timed_out "${rc}"; then
+    fail "$(timeout_note "${rc}") after ${Q_CMD_TIMEOUT:-900}s: $1" "a README command hung; see commands.log"
   fi
   return "${rc}"
 }
+
+# Test hook (244-07): run each CMD through the real run_readme_cmd, in order,
+# then report the state the parent shell ended with. It sits here, after the
+# required-env gate, because run_readme_cmd needs say/fail/LOG/CMDLOG; it exits
+# before the main body runs.
+if [ "${1:-}" = "--readme-cmd-seq" ]; then
+  Q_CMD_TIMEOUT="${2:?secs}"; shift 2
+  set +u
+  for c in "$@"; do run_readme_cmd "${c}"; echo "rc=$?"; done
+  cat "${CMDLOG}"
+  echo "FOO=${FOO-unset}"; echo "VE=${VIRTUAL_ENV-unset}"
+  exit 0
+fi
 
 # --------------------------------------------------------------------------
 # Header
@@ -551,22 +640,30 @@ if [ "${NEG}" -eq 1 ] || [ "${ABORT}" -eq 1 ]; then finish; fi
 # Outcome checks
 # --------------------------------------------------------------------------
 check "1. quirk --version"
-VER_OUT="$(quirk --version 2>&1)"
-if [ -n "${Q_EXPECTED_VERSION:-}" ] && printf '%s' "${VER_OUT}" | grep -qF "${Q_EXPECTED_VERSION}"; then
+run_bounded "${Q_CMD_TIMEOUT:-900}" "quirk --version" >"${Q_OUT}/version.txt" 2>&1; VER_RC=$?
+VER_OUT="$(cat "${Q_OUT}/version.txt")"
+if timed_out "${VER_RC}"; then
+  fail "quirk --version $(timeout_note "${VER_RC}") after ${Q_CMD_TIMEOUT:-900}s" "the installed CLI hangs on its version banner"
+elif [ -n "${Q_EXPECTED_VERSION:-}" ] && printf '%s' "${VER_OUT}" | grep -qF "${Q_EXPECTED_VERSION}"; then
   pass "${VER_OUT}"
 else
   fail "version output '${VER_OUT}' does not contain '${Q_EXPECTED_VERSION:-?}'" "install resolved a different version than the artifact under test"
 fi
 
 check "2. quirk doctor exits 0"
-quirk doctor >"${Q_OUT}/doctor.txt" 2>&1; DOC_RC=$?
+run_bounded "${Q_CMD_TIMEOUT:-900}" "quirk doctor" >"${Q_OUT}/doctor.txt" 2>&1; DOC_RC=$?
 sed 's/^/    | /' "${Q_OUT}/doctor.txt" >>"${LOG}"
-[ "${DOC_RC}" -eq 0 ] && pass "doctor exit 0" || fail "doctor exit ${DOC_RC}" "a fresh install must not fail its own health check"
+if timed_out "${DOC_RC}"; then
+  fail "quirk doctor $(timeout_note "${DOC_RC}") after ${Q_CMD_TIMEOUT:-900}s" "a fresh install's health check must not hang"
+else
+  [ "${DOC_RC}" -eq 0 ] && pass "doctor exit 0" || fail "doctor exit ${DOC_RC}" "a fresh install must not fail its own health check"
+fi
 
 check "3. chaos-lab scan"
 if [ ! -f config.yaml ]; then
   say "harness-run (not in this block): quirk init"
-  quirk init >>"${CMDLOG}" 2>&1 || fail "quirk init failed"
+  run_bounded "${Q_CMD_TIMEOUT:-900}" "quirk init" >>"${CMDLOG}" 2>&1; INIT_RC=$?
+  [ "${INIT_RC}" -eq 0 ] || fail "quirk init failed (rc ${INIT_RC}) $(timeout_note "${INIT_RC}")"
 fi
 [ "${REWRITTEN}" -eq 0 ] && [ -f config.yaml ] && rewrite_targets "harness"
 if [ "${SCAN_DONE}" -eq 0 ]; then
@@ -596,14 +693,18 @@ else
 fi
 
 check "5. PDF report (chromium launch probe first)"
-if python - <<'PY' >"${Q_OUT}/chromium-probe.txt" 2>&1
+cat >"${Q_OUT}/chromium-probe.py" <<'PY'
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.launch()
     b.close()
 PY
-then
+run_bounded "${Q_CMD_TIMEOUT:-900}" "python \"${Q_OUT}/chromium-probe.py\"" >"${Q_OUT}/chromium-probe.txt" 2>&1; CHR_RC=$?
+if [ "${CHR_RC}" -eq 0 ]; then
   pass "chromium launches"
+elif timed_out "${CHR_RC}"; then
+  fail "chromium launch probe $(timeout_note "${CHR_RC}") after ${Q_CMD_TIMEOUT:-900}s" "a hung browser launch means PDF export hangs too (probe output: chromium-probe.txt)"
+  diverge "the chromium launch probe hung on ${Q_LEG}"
 else
   grep -E "Error|doesn't exist|not found" "${Q_OUT}/chromium-probe.txt" | head -3 | cut -c1-240 | sed 's/^/    | /' >>"${LOG}"
   fail "chromium will not launch" "PDF export silently produces nothing (full probe output: chromium-probe.txt)"

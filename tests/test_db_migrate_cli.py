@@ -52,21 +52,6 @@ def _create_legacy_schema(engine) -> None:
         conn.execute(text("CREATE TABLE qramm_answers (id INTEGER PRIMARY KEY)"))
 
 
-@pytest.mark.xfail(
-    reason=(
-        "TRIAGE-149: stale fixture, not a run_additive_migration regression. "
-        "_create_legacy_schema() only creates crypto_endpoints and qramm_answers "
-        "(the two tables that existed when this fixture was written), but "
-        "_ADDITIVE_MIGRATIONS (quirk/db.py) has since grown a 'sensor_tokens' entry "
-        "(Phase 113 AUTH-02, per-sensor auth). run_additive_migration ALTERs "
-        "existing tables' columns, so walking a table absent entirely from the "
-        "fixture's legacy schema raises sqlalchemy.exc.NoSuchTableError: "
-        "sensor_tokens rather than reporting it 'added'. The fixture needs a third "
-        "empty CREATE TABLE sensor_tokens statement; see "
-        "docs/test-triage-149.md#db-migrate-sensor-tokens-stale-fixture"
-    ),
-    strict=False,
-)
 def test_fresh_db_reports_every_column_added(tmp_path: Path) -> None:
     """First migrate run against a legacy (pre-additive-columns) DB reports
     every additive column as `added`."""
@@ -113,17 +98,6 @@ def test_second_run_reports_already_present(tmp_path: Path) -> None:
     assert before == after, "Re-running migrate against a current DB modified columns"
 
 
-@pytest.mark.xfail(
-    reason=(
-        "TRIAGE-149: same stale-fixture cause as test_fresh_db_reports_every_"
-        "column_added — _create_legacy_schema() predates the 'sensor_tokens' entry "
-        "Phase 113 AUTH-02 added to _ADDITIVE_MIGRATIONS, so run_additive_migration "
-        "raises sqlalchemy.exc.NoSuchTableError: sensor_tokens instead of a clean "
-        "dry-run diagnostic list; see "
-        "docs/test-triage-149.md#db-migrate-sensor-tokens-stale-fixture"
-    ),
-    strict=False,
-)
 def test_dry_run_does_not_write(tmp_path: Path) -> None:
     """`dry_run=True` returns the same diagnostic shape as a real run but
     issues zero ALTER TABLE statements."""
@@ -144,17 +118,6 @@ def test_dry_run_does_not_write(tmp_path: Path) -> None:
     assert all(r.status == "added" for r in results)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "TRIAGE-149: same stale-fixture cause as test_fresh_db_reports_every_"
-        "column_added — _create_legacy_schema() predates the 'sensor_tokens' entry "
-        "Phase 113 AUTH-02 added to _ADDITIVE_MIGRATIONS, so run_additive_migration "
-        "raises sqlalchemy.exc.NoSuchTableError: sensor_tokens before results[0] can "
-        "even be inspected; see "
-        "docs/test-triage-149.md#db-migrate-sensor-tokens-stale-fixture"
-    ),
-    strict=False,
-)
 def test_result_shape(tmp_path: Path) -> None:
     """ColumnMigrationResult exposes table, column, status."""
     from quirk.db import get_engine, run_additive_migration
@@ -226,6 +189,10 @@ def test_cli_migrate_fresh_db_exit_zero(tmp_path: Path) -> None:
     status lines + a summary footer."""
     _ensure_run_scan_importable()
     db_path = tmp_path / "cli_fresh.db"
+    # Phase 244 D-03a: a nonexistent --db is now refused; seed it first.
+    from quirk.db import init_db
+
+    init_db(str(db_path))
     proc = run_cli(["db", "migrate", "--db", str(db_path)], timeout=60)
     assert proc.returncode == 0, f"stderr: {proc.stderr}\nstdout: {proc.stdout}"
     # Status lines: `table.column: status`
@@ -264,6 +231,10 @@ def test_cli_migrate_idempotent_double_run(tmp_path: Path) -> None:
     `already-present` status lines on the second run."""
     _ensure_run_scan_importable()
     db_path = tmp_path / "cli_idemp.db"
+    # Phase 244 D-03a: a nonexistent --db is now refused; seed it first.
+    from quirk.db import init_db
+
+    init_db(str(db_path))
     first = run_cli(["db", "migrate", "--db", str(db_path)], timeout=60)
     assert first.returncode == 0, first.stderr
 
@@ -279,3 +250,248 @@ def test_cli_migrate_idempotent_double_run(tmp_path: Path) -> None:
     assert all(": already-present" in ln for ln in column_lines), (
         f"Found non-already-present lines on second run: {column_lines}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 244 PKG-02 (D-01..D-04, D-02a, D-03): database resolution, refusal of a
+# missing path, dry-run on an older database, real additions, loud --config.
+#
+# Nodes that rely on the DEFAULT resolution run main() in-process under
+# monkeypatch.chdir(tmp_path): run_cli has no cwd, so a no-`--db` subprocess
+# would resolve against (and could write into) the repository root.
+# ---------------------------------------------------------------------------
+
+
+_ADDITIVE_PROBE = ("crypto_endpoints", "kerberos_scan_json")
+
+
+@pytest.fixture
+def repo_root_guard():
+    """Fail if the node created ./quirk.db in the repository root."""
+    root_db = REPO_ROOT / "quirk.db"
+    existed = root_db.exists()
+    yield
+    assert root_db.exists() == existed, "node created ./quirk.db in the repo root"
+
+
+def _seed_legacy(db_path: Path) -> None:
+    from quirk.db import get_engine
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    engine = get_engine(str(db_path))
+    _create_legacy_schema(engine)
+    engine.dispose()
+
+
+def _columns(db_path: Path, table: str) -> set[str]:
+    from quirk.db import get_engine
+
+    engine = get_engine(str(db_path))
+    try:
+        insp = sa_inspect(engine)
+        if not insp.has_table(table):
+            return set()
+        return {c["name"] for c in insp.get_columns(table)}
+    finally:
+        engine.dispose()
+
+
+def _run_main_in(tmp_path: Path, monkeypatch, argv: list[str]) -> None:
+    import run_scan
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_scan.py", *argv])
+    run_scan.main()
+
+
+def _write_unloadable_config(tmp_path: Path) -> Path:
+    cfg = tmp_path / "bad.yaml"
+    # Partial YAML that load_config rejects (no `assessment` section).
+    cfg.write_text("scan:\n  timeout: 5\n", encoding="utf-8")
+    return cfg
+
+
+def test_default_resolves_canonical_db(tmp_path: Path, monkeypatch, repo_root_guard) -> None:
+    """D-01: no --db, no --config -> the canonical ./quirk-output/quirk.db is
+    migrated and ./quirk.db is never created."""
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    canonical = tmp_path / "quirk-output" / "quirk.db"
+    _seed_legacy(canonical)
+    assert _ADDITIVE_PROBE[1] not in _columns(canonical, _ADDITIVE_PROBE[0])
+
+    _run_main_in(tmp_path, monkeypatch, ["db", "migrate"])
+
+    assert _ADDITIVE_PROBE[1] in _columns(canonical, _ADDITIVE_PROBE[0]), (
+        "canonical database was not migrated"
+    )
+    assert not (tmp_path / "quirk.db").exists(), "db migrate created ./quirk.db"
+
+
+def test_default_honours_quirk_db_path(tmp_path: Path, monkeypatch, repo_root_guard) -> None:
+    """D-01: QUIRK_DB_PATH wins over every on-disk default."""
+    target = tmp_path / "elsewhere" / "custom.db"
+    _seed_legacy(target)
+    monkeypatch.setenv("QUIRK_DB_PATH", str(target))
+
+    _run_main_in(tmp_path, monkeypatch, ["db", "migrate"])
+
+    assert _ADDITIVE_PROBE[1] in _columns(target, _ADDITIVE_PROBE[0]), (
+        "QUIRK_DB_PATH database was not migrated"
+    )
+    assert not (tmp_path / "quirk.db").exists(), "db migrate created ./quirk.db"
+
+
+def test_default_with_several_legacy_dbs_exits_nonzero(
+    tmp_path: Path, monkeypatch, capsys, repo_root_guard
+) -> None:
+    """D-01: several legacy databases and no QUIRK_DB_PATH -> non-zero exit
+    with the resolver's message, never a silent pick."""
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    _seed_legacy(tmp_path / "quirk.db")
+    _seed_legacy(tmp_path / "output" / "quirk.db")
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main_in(tmp_path, monkeypatch, ["db", "migrate"])
+
+    assert exc_info.value.code not in (0, None)
+    err = capsys.readouterr().err
+    assert "Multiple QU.I.R.K. DBs" in err
+    assert "Traceback" not in err
+
+
+def test_missing_db_path_is_refused(tmp_path: Path) -> None:
+    """D-02/D-02a: a --db path that does not exist is refused with exit 2,
+    nothing is created, and the message names what creates a database."""
+    _ensure_run_scan_importable()
+    db_path = tmp_path / "nope" / "missing.db"
+    proc = run_cli(["db", "migrate", "--db", str(db_path)], timeout=60)
+    assert proc.returncode == 2, f"stderr: {proc.stderr}\nstdout: {proc.stdout}"
+    assert not db_path.exists(), "db migrate created the missing database"
+    assert not db_path.parent.exists(), "db migrate created the parent directory"
+    err = proc.stderr
+    assert "quirk serve" in err or "scan" in err, err
+    assert "quirk init" not in err, err
+    assert "Traceback" not in err
+
+
+def test_missing_default_db_is_refused(
+    tmp_path: Path, monkeypatch, capsys, repo_root_guard
+) -> None:
+    """D-02: the resolved default that does not exist is refused, nothing
+    is created anywhere under the working directory."""
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main_in(tmp_path, monkeypatch, ["db", "migrate"])
+
+    assert exc_info.value.code == 2
+    assert list(tmp_path.rglob("*")) == [], "db migrate created files"
+    assert "quirk init" not in capsys.readouterr().err
+
+
+def test_dry_run_on_older_db_reports_added_without_traceback(tmp_path: Path) -> None:
+    """D-03: --dry-run on an older database that lacks whole tables reports
+    their columns as added, prints no traceback and writes nothing."""
+    _ensure_run_scan_importable()
+    db_path = tmp_path / "older.db"
+    _seed_legacy(db_path)
+    before = db_path.read_bytes()
+
+    proc = run_cli(["db", "migrate", "--db", str(db_path), "--dry-run"], timeout=60)
+
+    assert proc.returncode == 0, f"stderr: {proc.stderr}\nstdout: {proc.stdout}"
+    combined = proc.stdout + proc.stderr
+    assert "Traceback" not in combined
+    assert "NoSuchTableError" not in combined
+    assert any(ln.endswith(": added") for ln in proc.stdout.splitlines())
+    assert "sensor_tokens." in proc.stdout
+    assert db_path.read_bytes() == before, "dry-run modified the database"
+
+
+def _summary_added(stdout: str) -> int:
+    import re
+
+    m = re.search(r"Summary: (\d+) added, (\d+) already-present, (\d+) total", stdout)
+    assert m, f"no Summary footer in {stdout!r}"
+    return int(m.group(1))
+
+
+def test_real_run_on_older_db_reports_real_additions(tmp_path: Path) -> None:
+    """D-03: a real run reports the columns it actually added (N>0), and a
+    second run reports every column already-present."""
+    _ensure_run_scan_importable()
+    db_path = tmp_path / "older_real.db"
+    _seed_legacy(db_path)
+
+    dry = run_cli(["db", "migrate", "--db", str(db_path), "--dry-run"], timeout=60)
+    first = run_cli(["db", "migrate", "--db", str(db_path)], timeout=60)
+    assert first.returncode == 0, f"stderr: {first.stderr}\nstdout: {first.stdout}"
+    added = _summary_added(first.stdout)
+    assert added > 0, f"real run reported 0 added: {first.stdout[-400:]}"
+    assert dry.returncode == 0 and _summary_added(dry.stdout) == added, (
+        "dry-run and real run disagree on the number of additions"
+    )
+
+    second = run_cli(["db", "migrate", "--db", str(db_path)], timeout=60)
+    assert second.returncode == 0, second.stderr
+    assert _summary_added(second.stdout) == 0
+    column_lines = [
+        ln for ln in second.stdout.splitlines() if ": " in ln and "." in ln.split(": ")[0]
+    ]
+    assert column_lines
+    assert all(ln.endswith(": already-present") for ln in column_lines)
+
+
+def test_unloadable_config_exits_nonzero_and_writes_no_db(
+    tmp_path: Path, monkeypatch, capsys, repo_root_guard
+) -> None:
+    """D-04: a --config that cannot be loaded exits non-zero with the load
+    error and never falls back to a default database."""
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    cfg = _write_unloadable_config(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main_in(tmp_path, monkeypatch, ["db", "migrate", "--config", str(cfg)])
+
+    assert exc_info.value.code not in (0, None)
+    err = capsys.readouterr().err
+    assert "assessment" in err, err
+    assert "Traceback" not in err
+    assert not (tmp_path / "quirk.db").exists()
+    assert not (tmp_path / "quirk-output" / "quirk.db").exists()
+
+
+def test_list_resumable_with_unloadable_config_does_not_traceback(
+    tmp_path: Path, monkeypatch, capsys, repo_root_guard
+) -> None:
+    """D-01/D-03a: list-resumable with an unloadable --config prints an error
+    instead of a traceback and never creates a default database.
+
+    244-REVIEW WR-06: D-04 says a --config that cannot be loaded exits
+    non-zero; the caller used to sys.exit(0) unconditionally, so a script
+    read success with no table. It must exit 2, like db migrate."""
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    cfg = _write_unloadable_config(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main_in(
+            tmp_path, monkeypatch, ["--list-resumable", "--config", str(cfg)]
+        )
+    assert exc_info.value.code == 2
+
+    err = capsys.readouterr().err
+    assert "assessment" in err, err
+    assert "Traceback" not in err
+    assert not (tmp_path / "quirk.db").exists(), "list-resumable created ./quirk.db"
+    assert not (tmp_path / "quirk-output" / "quirk.db").exists()
+
+
+def test_migrate_help_names_canonical_resolution() -> None:
+    """D-01: the --db help names the canonical resolution order."""
+    _ensure_run_scan_importable()
+    proc = run_cli(["db", "migrate", "--help"], timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    flat = " ".join(proc.stdout.split())
+    assert "QUIRK_DB_PATH" in flat
+    assert "quirk-output/quirk.db" in flat
+    assert "otherwise ./quirk.db" not in flat

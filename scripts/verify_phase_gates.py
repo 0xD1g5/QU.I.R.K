@@ -62,7 +62,10 @@ import subprocess
 import sys
 from typing import Callable
 
-import yaml
+# 244-02 PKG-03 (D-05/D-05a): PyYAML is imported lazily, only on the
+# phase-close path (the two frontmatter loaders below). An ordinary commit in
+# a fresh public clone must not need it; main() blocks a phase close with one
+# stderr line when it is missing.
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 # NOTE: no PHASES_ROOT/MILESTONES_ROOT/STATE_PATH/ROADMAP_PATH/UAT_SERIES_PATH
@@ -518,6 +521,8 @@ def load_validation_frontmatter(path: pathlib.Path) -> dict | None:
     parts = text.split("---", 2)
     if len(parts) < 3:
         return None
+    import yaml
+
     try:
         data = yaml.safe_load(parts[1])
     except yaml.YAMLError:
@@ -537,6 +542,8 @@ def load_phase_plan_files_modified(phase_dir: pathlib.Path) -> list[list[str]]:
     """
     if not phase_dir.exists() or not phase_dir.is_dir():
         return []
+
+    import yaml
 
     result: list[list[str]] = []
     for plan_path in sorted(phase_dir.glob("*-PLAN.md")):
@@ -857,7 +864,28 @@ def _run_phase_close_check(
 def _run_destructive_archive_check(repo_root: pathlib.Path) -> int:
     """Disk-reading wrapper around check_destructive_archive(). Runs
     unconditionally (not diff-gated) — must catch damage with no
-    git-visible trigger event."""
+    git-visible trigger event.
+
+    244-02 PKG-03 (D-05): a public clone has no .planning/phases/ (it is
+    gitignored) but does carry the tracked STATE.md, so every Complete row
+    would read as a destroyed phase. An ABSENT phases/ dir is therefore a
+    no-op with one stderr line. A present-but-empty one is the
+    ARCHIVE-MANIFEST.md incident shape and stays strict.
+
+    244-REVIEW WR-05: absence alone cannot tell a public clone from a
+    maintainer clone whose phases/ was moved or deleted wholesale, the most
+    destructive form of that incident. A maintainer clone keeps its untracked
+    GSD config (.planning/config.json); a public clone never has it (all of
+    .planning/ is gitignored, only some files are force-tracked, and
+    config.json is not one of them). With that marker present the check stays
+    strict even when phases/ is gone."""
+    planning = repo_root / ".planning"
+    if not (planning / "phases").exists() and not (planning / "config.json").exists():
+        sys.stderr.write(
+            "verify_phase_gates: ARTIFACT-04 skipped: .planning/phases/ "
+            "absent (public clone)\n"
+        )
+        return 0
     state_path = repo_root / ".planning" / "STATE.md"
     state_text = (
         state_path.read_text(encoding="utf-8") if state_path.exists() else ""
@@ -936,6 +964,20 @@ def main(
     ) + _extract_state_phase_close_triggers(git_result.stdout):
         if phase_num not in phase_nums:
             phase_nums.append(phase_num)
+
+    # 244-02 D-05a: a phase close needs PyYAML to read VALIDATION/VERIFICATION
+    # and PLAN frontmatter. Missing PyYAML blocks it (1, never 2, which is the
+    # git-failure code); an ordinary commit never reaches this probe.
+    if phase_nums:
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            sys.stderr.write(
+                "verify_phase_gates: PyYAML is required to check a phase-close "
+                "commit; install it (pip install pyyaml, or use the project "
+                ".venv) and commit again\n"
+            )
+            return 1
 
     if head_sha_resolver is None:
 

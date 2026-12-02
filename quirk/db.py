@@ -340,11 +340,24 @@ def run_additive_migration(
 
     Returns:
         One ``ColumnMigrationResult`` per (table, column) pair in
-        ``_ADDITIVE_MIGRATIONS``, in declaration order.
+        ``_ADDITIVE_MIGRATIONS``, in declaration order. A table that does not
+        exist yet (an older database) reports every listed column as
+        ``"added"``; unless ``dry_run`` is True the table is created from the
+        ORM metadata (Phase 244 D-03).
     """
     results: list[ColumnMigrationResult] = []
     insp = sa_inspect(engine)
+    missing_tables: set[str] = set()
     for table, columns in _ADDITIVE_MIGRATIONS:
+        if table in missing_tables or not insp.has_table(table):
+            for col, _col_type in columns:
+                results.append(
+                    ColumnMigrationResult(table=table, column=col, status="added")
+                )
+            if table not in missing_tables and not dry_run:
+                Base.metadata.tables[table].create(engine, checkfirst=True)
+            missing_tables.add(table)
+            continue
         existing = {c["name"] for c in insp.get_columns(table)}
         missing: list[tuple[str, str]] = []
         for col, col_type in columns:

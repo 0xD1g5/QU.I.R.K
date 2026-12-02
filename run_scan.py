@@ -1280,19 +1280,36 @@ def _source_row_partial_failures(stage: str, endpoints: list) -> list:
 
 
 def _resolve_db_path(args) -> str | None:
-    """Phase 67 RESUME-01: resolve db_path for pre-scan commands (list-resumable)."""
+    """Resolve db_path for pre-scan commands (list-resumable, db migrate).
+
+    Phase 67 RESUME-01, Phase 244 D-01/D-04. Order: an explicit ``db_path``;
+    then ``output.db_path`` from ``--config``; then the dashboard's own
+    resolver (``QUIRK_DB_PATH``, ``./quirk-output/quirk.db``, a single legacy
+    DB). A ``--config`` that cannot be loaded raises its load error instead
+    of falling back to a default database, and several legacy DBs raise
+    ``ValueError``. Callers turn both into a one-line error.
+    """
     if getattr(args, "db_path", None):
         return args.db_path
     config_path = getattr(args, "config", None)
     if config_path:
-        try:
-            from quirk.config import load_config
-            cfg = load_config(config_path)
-            return cfg.output.db_path
-        except Exception:
-            pass
-    # Fall back to default path used by config wizard
-    return "./quirk.db"
+        from quirk.config import load_config
+        cfg = load_config(config_path)
+        return cfg.output.db_path
+    # Shared with the dashboard (never copied): quirk/dashboard/api/deps.py.
+    from quirk.dashboard.api.deps import _default_db_path
+    return _default_db_path()
+
+
+def _db_resolution_error(exc: BaseException, args) -> str:
+    """Phase 244 D-04: one-line message for a failed db path resolution."""
+    config_path = getattr(args, "config", None)
+    if config_path and not getattr(args, "db_path", None):
+        return (
+            f"error: could not load --config {config_path}: "
+            f"{type(exc).__name__}: {exc}"
+        )
+    return f"error: {exc}"
 
 
 def _derive_target_summary(hosts: list, max_shown: int = 2) -> str:
@@ -1383,16 +1400,24 @@ def _handle_list_resumable(args) -> None:
     from quirk.db import get_session, init_db
     from datetime import datetime, timezone
 
-    db_path = getattr(args, "db_path", None) or _resolve_db_path(args)
+    try:
+        db_path = getattr(args, "db_path", None) or _resolve_db_path(args)
+    except Exception as exc:
+        # Phase 244 D-03a: the resolver now raises on an unloadable --config
+        # or several legacy DBs; report it instead of a traceback.
+        # 244-REVIEW WR-06 (D-04): exit non-zero, like db migrate; the caller
+        # exits 0 after a normal return, which read as success with no table.
+        print(_db_resolution_error(exc, args), file=sys.stderr)
+        sys.exit(2)
     if not db_path:
         print(format_error("INSTALL-003"), file=sys.stderr)
-        return
+        sys.exit(2)
 
     try:
         init_db(db_path)
     except Exception:
         print(format_error("INSTALL-003"), file=sys.stderr)
-        return
+        sys.exit(2)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     STALE_HOURS = 72
@@ -1798,7 +1823,9 @@ def main():
             default=None,
             help=(
                 "Path to quirk.db. Defaults to cfg.output.db_path from --config "
-                "if provided, otherwise ./quirk.db."
+                "if provided, otherwise QUIRK_DB_PATH, otherwise "
+                "./quirk-output/quirk.db (or a single legacy ./quirk.db / "
+                "./output/quirk.db). A path that does not exist is refused."
             ),
         )
         migrate_parser.add_argument(
@@ -1815,20 +1842,42 @@ def main():
         if db_args.action == "migrate":
             from quirk.db import get_engine, run_additive_migration
 
-            db_path = db_args.db_path or _resolve_db_path(db_args)
-            if not db_args.dry_run:
-                # Ensure file + base tables exist before introspecting —
-                # init_db is itself idempotent and only adds (never destroys).
-                init_db(db_path)
-            elif not os.path.exists(db_path):
-                # Dry-run against a non-existent DB has no schema to report on.
+            # Phase 244 D-01/D-04: the dashboard's resolver; an unloadable
+            # --config or several legacy DBs exit non-zero, never a fallback.
+            try:
+                db_path = _resolve_db_path(db_args)
+            except Exception as exc:
+                print(_db_resolution_error(exc, db_args), file=_sys.stderr)
+                _sys.exit(2)
+            # Phase 244 D-02/D-02a: migrate an existing database only; never
+            # create a fresh empty one in the wrong place.
+            if not os.path.exists(db_path):
                 print(
-                    f"error: --dry-run requires an existing database at {db_path}",
+                    f"error: no database at {db_path}; a database is created "
+                    "by the first scan or by starting quirk serve. Pass --db "
+                    "or set QUIRK_DB_PATH to migrate an existing one.",
                     file=_sys.stderr,
                 )
                 _sys.exit(2)
             engine = get_engine(db_path)
-            results = run_additive_migration(engine, dry_run=db_args.dry_run)
+            # Phase 244 D-03: build the report BEFORE init_db, which adds
+            # the same columns itself and would leave "0 added" behind.
+            results = run_additive_migration(engine, dry_run=True)
+            if not db_args.dry_run:
+                # init_db is idempotent and only adds (never destroys).
+                init_db(db_path)
+                after = run_additive_migration(engine, dry_run=True)
+                pending = [
+                    f"{r.table}.{r.column}" for r in after
+                    if r.status != "already-present"
+                ]
+                if pending:
+                    print(
+                        "error: migration left columns missing: "
+                        + ", ".join(pending),
+                        file=_sys.stderr,
+                    )
+                    _sys.exit(1)
             for r in results:
                 print(f"{r.table}.{r.column}: {r.status}")
             added = sum(1 for r in results if r.status == "added")

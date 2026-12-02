@@ -102,7 +102,7 @@ def test_enroll_binds_provided_sensor_id(tmp_path, monkeypatch):
     class Args:
         console_url = "https://console.example"
         segment = "segment-a"
-        sensor_id = "sensor-a"
+        sensor_id = "4591c0de-1234-4abc-8def-0123456789ab"
         engagement = None
         config = str(sensor_yaml)
         api_token = "token"
@@ -111,7 +111,7 @@ def test_enroll_binds_provided_sensor_id(tmp_path, monkeypatch):
         _cmd_enroll(Args())
 
     data = yaml.safe_load(sensor_yaml.read_text())
-    assert data["sensor_id"] == "sensor-a"
+    assert data["sensor_id"] == "4591c0de-1234-4abc-8def-0123456789ab"
 
 
 def test_enroll_hmac_key_is_64_hex_chars(tmp_path, monkeypatch):
@@ -258,6 +258,88 @@ def test_enroll_idempotent_sensor_yaml(tmp_path, monkeypatch, capsys):
     assert second_cfg["hmac_key"] == first_hmac
 
 
+@pytest.mark.parametrize(
+    "bad_id",
+    ["-" * 36, "4591c0de12344abc8def0123456789ab----", "4591c0de12344abc8def0123456789ab", "evil/path"],
+)
+def test_enroll_rejects_a_sensor_id_that_is_not_a_uuid(tmp_path, monkeypatch, capsys, bad_id):
+    """244-REVIEW WR-03: enroll used to accept any --sensor-id and write it, so
+    the install succeeded and every push then exited 1 with 'invalid sensor_id
+    (must be UUID)'. Enroll must refuse with exit 1 and write nothing."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    class Args:
+        console_url = "https://console.example"
+        segment = "dmz"
+        engagement = None
+        config = str(sensor_yaml)
+        api_token = "tok"
+        sensor_id = bad_id
+        allow_internal_console = False
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(Args())
+    assert exc_info.value.code == 1
+    assert "UUID" in capsys.readouterr().err
+    assert not sensor_yaml.exists()
+
+
+def test_enroll_same_id_refuses_to_silently_drop_changed_settings(tmp_path, monkeypatch, capsys):
+    """244-REVIEW WR-01: a re-enroll with the kept sensor_id used to exit 0 with
+    'sensor.yaml unchanged' even when the operator supplied a NEW console URL,
+    token, segment or allow flag -- so install.ps1 -KeepConfig reported success
+    while every push still went to the old console with the old token. A changed
+    setting must refuse (exit 1), name the setting, never print the token, and
+    leave sensor.yaml untouched."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    sid = str(uuid.uuid4())
+
+    class First:
+        console_url = "https://old-console.example"
+        segment = "dmz"
+        engagement = None
+        config = str(sensor_yaml)
+        api_token = "old-token-value"
+        sensor_id = sid
+        allow_internal_console = False
+        allow_insecure_console = False
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(First())
+    assert exc_info.value.code == 0
+    before = sensor_yaml.read_text()
+    capsys.readouterr()
+
+    class Second(First):
+        console_url = "https://new-console.example"
+        api_token = "new-token-value"
+        segment = "lab"
+        allow_internal_console = True
+
+    with pytest.raises(SystemExit) as exc_info2:
+        _cmd_enroll(Second())
+    assert exc_info2.value.code == 1
+
+    captured = capsys.readouterr()
+    for name in ("console_url", "console_api_token", "segment", "allow_internal_console"):
+        assert name in captured.err
+    assert "allow_insecure_console" not in captured.err
+    assert "new-token-value" not in captured.out + captured.err
+    assert "old-token-value" not in captured.out + captured.err
+    assert sensor_yaml.read_text() == before
+
+
 def test_enroll_ssrf_guard_exits_nonzero(monkeypatch, capsys):
     """SENSOR-01: enroll exits non-zero with a stderr message when URL is blocked."""
     mock_result = MagicMock()
@@ -375,7 +457,7 @@ def test_enroll_allow_internal_console_persisted_for_push(tmp_path, monkeypatch)
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_flush_spool", lambda *a, **kw: None)
 
@@ -698,7 +780,7 @@ def test_push_retry_on_5xx(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient5xx)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
     # Prevent spool write on failure
@@ -767,7 +849,7 @@ def test_push_no_retry_on_4xx(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient4xx)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -826,7 +908,7 @@ def test_push_connect_error_retries(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
     # Prevent writing to spool dir
@@ -896,7 +978,7 @@ def test_push_409_treated_as_success(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient409)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -967,7 +1049,7 @@ def test_spool_on_connect_failure(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -1059,7 +1141,7 @@ def test_spool_flush_delivers_and_unlinks(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient200)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
 
     import quirk.cli.sensor_cmd as sensor_cmd_mod
@@ -1160,7 +1242,7 @@ def test_spool_409_unlinks_file(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient409)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
 
     import quirk.cli.sensor_cmd as sensor_cmd_mod
@@ -1222,7 +1304,7 @@ def test_spool_filename_is_uuid_pattern(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClientConnectError)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr("quirk.cli.sensor_cmd._read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr("quirk.cli.sensor_cmd._flush_spool", lambda *a, **kw: None)
 
@@ -1292,7 +1374,7 @@ def test_export_writes_qpush_file(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1325,7 +1407,7 @@ def test_export_filename_contains_payload_id(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1388,7 +1470,7 @@ def test_export_body_byte_identical_to_push_body(tmp_path, monkeypatch):
     monkeypatch.setattr(sensor_cmd_mod, "_build_envelope", patched_build_envelope)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_hardware_devices", lambda db_path: [])
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
 
     from quirk.cli.sensor_cmd import _cmd_export_results, _build_compressed_payload
 
@@ -1441,7 +1523,7 @@ def test_export_decompresses_to_canonical_envelope_keys(tmp_path, monkeypatch):
     output_dir = tmp_path / "out"
     output_dir.mkdir()
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1489,7 +1571,7 @@ def test_export_no_network_call(tmp_path, monkeypatch):
     def _fail_if_httpx_called(*a, **kw):
         raise AssertionError("export-results must not make any httpx network calls")
 
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     import quirk.cli.sensor_cmd as sensor_cmd_mod
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
 
@@ -1525,6 +1607,17 @@ def _make_mock_proc():
     mock_proc.returncode = 0
     mock_proc.communicate.return_value = (b"", b"")
     return mock_proc
+
+
+def _fake_scan_popen(*a, **kw):
+    """Popen stand-in for a clean local scan: like run_scan with a relative
+    ``output.db_path``, it leaves a real scan DB in its cwd (244-REVIEW WR-02:
+    push/export exit 5 when a clean scan leaves no DB)."""
+    from quirk.db import init_db
+
+    if kw.get("cwd"):
+        init_db(os.path.join(kw["cwd"], "quirk.db"))
+    return _make_mock_proc()
 
 
 # ---------------------------------------------------------------------------
@@ -1577,7 +1670,7 @@ def _run_push(monkeypatch, tmp_path, sensor_yaml):
             pass
 
     monkeypatch.setattr("httpx.Client", FakeClient)
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: _make_mock_proc())
+    monkeypatch.setattr("subprocess.Popen", _fake_scan_popen)
     monkeypatch.setattr(sensor_cmd_mod, "_read_scan_endpoints", lambda db_path: [])
     monkeypatch.setattr(sensor_cmd_mod, "_flush_spool", lambda *a, **kw: None)
 

@@ -70,6 +70,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -523,6 +524,17 @@ SUMMARY_COUNT_PATTERNS = {
 }
 
 
+# 244-REVIEW CR-01: outcomes that account for a node without being one of the
+# gate's four counted outcomes. A cited node that pytest deselects (the child
+# run inherits addopts' ``-m 'not slow'``), xfails or xpasses was still handled
+# by the run; only a node that no outcome accounts for means the child died.
+ACCOUNTING_ONLY_PATTERNS = {
+    "xfailed": re.compile(r"(\d+) xfailed"),
+    "xpassed": re.compile(r"(\d+) xpassed"),
+    "deselected": re.compile(r"(\d+) deselected"),
+}
+
+
 def parse_pytest_summary(output: str) -> dict:
     """Parse pytest's -q terminal summary line into counts. Does NOT trust
     the return code -- a run containing only passes and skips exits 0, so
@@ -549,7 +561,7 @@ def _absolutize_node_id(node_id: str) -> str:
     return f"{path}{sep}{rest}"
 
 
-def _run_pytest_nodes(node_ids) -> tuple[int, str]:
+def _run_pytest_nodes(node_ids, *, timeout: int = 180) -> tuple[int, str]:
     """Run the given node IDs in ONE subprocess. Returns (returncode,
     combined stdout+stderr). Empty input is a no-op (rc=0, no output).
 
@@ -564,9 +576,89 @@ def _run_pytest_nodes(node_ids) -> tuple[int, str]:
     abs_node_ids = [_absolutize_node_id(n) for n in node_ids]
     proc = run_fork_safe(
         [sys.executable, "-m", "pytest", "-q", "-rA", *abs_node_ids],
-        timeout=180,
+        timeout=timeout,
     )
     return proc.returncode, proc.stdout + "\n" + proc.stderr
+
+
+# 261201-uat-citation-batch-near-fixed-timeout (Phase 244): the citation gate
+# used to run every cited node in ONE subprocess under a fixed 180 s timeout.
+# That timeout is a hang guard, but the corpus grows with every UAT series, so
+# it had quietly become a wall-clock budget: 181.9 s in CI on Phase 243, then
+# over it on every run from 2026-12-01 with no code change. Chunks keep the hang
+# guard per subprocess while letting the total grow with the corpus.
+CITATION_CHUNK_SIZE = 500
+CITATION_CHUNK_TIMEOUT = 180
+
+
+def _run_pytest_node_chunks(
+    node_ids, *, chunk_size: int = CITATION_CHUNK_SIZE, timeout: int = CITATION_CHUNK_TIMEOUT
+) -> dict:
+    """Run node IDs in sorted chunks of at most ``chunk_size``, one subprocess
+    per chunk, each bounded by ``timeout``. Sorting keeps a file's nodes
+    together, so a chunk boundary rarely re-imports a module.
+
+    Returns ``{"chunks": n, "totals": {passed, failed, errors, skipped},
+    "output": combined, "timed_out": [chunk node lists], "incomplete":
+    [(chunk index, returncode, accounted, chunk node list)]}``. A chunk that
+    hits its hang guard is recorded in ``timed_out`` by its node IDs rather
+    than raising, so the caller can name exactly which citations hung while
+    the other chunks still run and count.
+
+    244-REVIEW CR-01: a chunk is ``incomplete`` when its returncode is not 0
+    or 1, or when its summary does not account for every node it was sent.
+    A subprocess that dies without a summary (os._exit, SIGSEGV, OOM-kill,
+    INTERNALERROR) adds nothing to ``totals``, so without this check the
+    chunks that passed would hide it."""
+    nodes = sorted(node_ids)
+    totals = {key: 0 for key in SUMMARY_COUNT_PATTERNS}
+    outputs: list[str] = []
+    timed_out: list[list[str]] = []
+    incomplete: list[tuple[int, int, int, list[str]]] = []
+    chunks = 0
+    for index, start in enumerate(range(0, len(nodes), chunk_size)):
+        chunk = nodes[start : start + chunk_size]
+        chunks += 1
+        try:
+            rc, output = _run_pytest_nodes(chunk, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out.append(chunk)
+            continue
+        counts = parse_pytest_summary(output)
+        accounted = sum(counts.values()) + sum(
+            int(m.group(1)) for pat in ACCOUNTING_ONLY_PATTERNS.values() if (m := pat.search(output))
+        )
+        if rc not in (0, 1) or accounted != len(chunk):
+            incomplete.append((index, rc, accounted, chunk))
+        for key, value in counts.items():
+            totals[key] += value
+        outputs.append(output)
+    return {
+        "chunks": chunks,
+        "totals": totals,
+        "output": "\n".join(outputs),
+        "timed_out": timed_out,
+        "incomplete": incomplete,
+    }
+
+
+def _incomplete_message(incomplete: list[tuple[int, int, int, list[str]]]) -> str:
+    return "\n".join(
+        f"chunk {index} exited {rc} and accounted for {accounted} of "
+        f"{len(chunk)} node(s) -- its citations were not all verified: "
+        + ", ".join(chunk[:5])
+        + (" ..." if len(chunk) > 5 else "")
+        for index, rc, accounted, chunk in incomplete
+    )
+
+
+def _timed_out_message(timed_out: list[list[str]], timeout: int = CITATION_CHUNK_TIMEOUT) -> str:
+    return "\n".join(
+        f"chunk of {len(chunk)} node(s) exceeded its {timeout} s hang guard: "
+        + ", ".join(chunk[:5])
+        + (" ..." if len(chunk) > 5 else "")
+        for chunk in timed_out
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1513,8 +1605,11 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
     assert enforced or exempt, f"no nodes expanded from refs {sorted(enforced_refs | exempt_refs)}"
 
     if enforced:
-        _rc, output = _run_pytest_nodes(enforced)
-        summary = parse_pytest_summary(output)
+        result = _run_pytest_node_chunks(enforced)
+        assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        assert not result["incomplete"], _incomplete_message(result["incomplete"])
+        output = result["output"]
+        summary = result["totals"]
         tail = output[-4000:]
         skipped_lines = _skipped_report_lines(output)
 
@@ -1534,14 +1629,90 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
         # Declared CI-exempt: a skip is permitted and expected HERE, and only
         # here. Failures and errors are not, so a declaration cannot hide a
         # broken substitute -- it only records that CI does not prove this one.
-        _rc, output = _run_pytest_nodes(exempt)
-        summary = parse_pytest_summary(output)
+        result = _run_pytest_node_chunks(exempt)
+        assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        assert not result["incomplete"], _incomplete_message(result["incomplete"])
+        output = result["output"]
+        summary = result["totals"]
         tail = output[-4000:]
         assert summary["failed"] == 0, f"CI-exempt substitute node(s) FAILED:\n{tail}"
         assert summary["errors"] == 0, f"CI-exempt substitute node(s) ERRORED:\n{tail}"
         assert summary["passed"] + summary["skipped"] >= 1, (
             f"CI-exempt substitute run collected nothing:\n{tail}"
         )
+
+
+def _write_scratch_tests(tmp_path, name, bodies):
+    path = tmp_path / name
+    path.write_text(
+        "import time\n\n"
+        + "".join(f"def test_{i}():\n    {body}\n\n" for i, body in enumerate(bodies))
+    )
+    return [f"{path}::test_{i}" for i in range(len(bodies))]
+
+
+def test_citation_runner_splits_nodes_into_bounded_chunks_and_sums(tmp_path):
+    """261201-uat-citation-batch-near-fixed-timeout: the citation gate must not
+    run the whole corpus under ONE fixed timeout. Nodes are split into chunks of
+    at most ``chunk_size``, each chunk is its own subprocess with its own hang
+    guard, and the counts are summed across chunks."""
+    nodes = []
+    for name in ("test_a_scratch.py", "test_b_scratch.py", "test_c_scratch.py"):
+        nodes += _write_scratch_tests(tmp_path, name, ["assert True", "assert True"])
+    result = _run_pytest_node_chunks(nodes, chunk_size=2, timeout=120)
+    assert result["chunks"] == 3
+    assert result["totals"]["passed"] == 6
+    assert result["totals"]["failed"] == 0
+    assert result["timed_out"] == []
+
+
+def test_citation_runner_names_the_nodes_of_a_chunk_that_hangs(tmp_path):
+    """A chunk that exceeds its hang guard is reported by its node IDs instead
+    of raising TimeoutExpired, and the other chunks still run and count."""
+    slow = _write_scratch_tests(tmp_path, "test_slow_scratch.py", ["time.sleep(30)"])
+    fast = _write_scratch_tests(tmp_path, "test_fast_scratch.py", ["assert True"])
+    result = _run_pytest_node_chunks(slow + fast, chunk_size=1, timeout=8)
+    assert result["timed_out"] == [sorted(slow)]
+    assert result["totals"]["passed"] == 1
+
+
+def test_citation_runner_flags_a_chunk_that_dies_without_a_summary(tmp_path):
+    """244-REVIEW CR-01: a chunk whose subprocess dies before printing a pytest
+    summary (os._exit, SIGSEGV, OOM-kill, INTERNALERROR) must not be hidden by
+    the chunks that passed. Every chunk has to account for every node it was
+    sent, and the report names the chunk index and its first nodes."""
+    ok_a = _write_scratch_tests(tmp_path, "test_a_scratch.py", ["assert True"])
+    dies = _write_scratch_tests(
+        tmp_path, "test_b_scratch.py", ["__import__('os')._exit(0)"]
+    )
+    ok_c = _write_scratch_tests(tmp_path, "test_c_scratch.py", ["assert True"])
+    result = _run_pytest_node_chunks(ok_a + dies + ok_c, chunk_size=2, timeout=120)
+    assert result["chunks"] == 2
+    assert result["timed_out"] == []
+    assert len(result["incomplete"]) == 1
+    message = _incomplete_message(result["incomplete"])
+    assert "chunk 0" in message
+    assert ok_a[0] in message
+    assert dies[0] in message
+
+
+def test_substitute_gate_asserts_every_chunk_is_complete():
+    """Both legs of the gate must refuse an incomplete chunk, not just a hung one."""
+    import inspect
+
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count('assert not result["incomplete"]') == 2
+
+
+def test_substitute_gate_uses_the_chunked_runner():
+    """The enforced and CI-exempt legs both go through the chunked runner, so
+    the corpus can grow without hitting a single fixed wall-clock budget."""
+    import inspect
+
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count("_run_pytest_node_chunks(") == 2
+    assert "_run_pytest_nodes(enforced)" not in src
+    assert "_run_pytest_nodes(exempt)" not in src
 
 
 def test_non_vacuity_demonstration_existence_vs_execution(tmp_path):

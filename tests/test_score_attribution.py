@@ -38,6 +38,14 @@ def test_missing_dashboard_score_hard_fails():
     assert "SCORE-PARITY: FAIL dashboard score missing" in lines
 
 
+def test_missing_report_score_hard_fails():
+    """Phase 244 IN-04: a missing report/HTML score is a FAIL line, not a TypeError."""
+    lines, ok = sa.evaluate(80, None, 75, [LEGACY_DASH], [], _bridge(), [],
+                            sa._STUB_CONSTANTS)
+    assert ok is False
+    assert "SCORE-PARITY: FAIL report score missing" in lines
+
+
 def test_81_point_gap_attributed_to_one_severity_difference_fails():
     lines, ok = sa.evaluate(84, 84, 3, [LEGACY_DASH], [(LEGACY, "LOW")],
                             _bridge(), [], sa._STUB_CONSTANTS)

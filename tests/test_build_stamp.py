@@ -11,7 +11,9 @@ tests/test_cli_helper_usage.py's spawn gate entirely.
 """
 from __future__ import annotations
 
+import importlib.util
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -133,6 +135,82 @@ def test_real_repo_resolves_to_a_sha(monkeypatch):
         f"unexpected build stamp shape: {stamp!r}"
     )
 
+
+# ---------------------------------------------------------------------------
+# Phase 244 D-08 / D-08a: the stamp reads only QU.I.R.K.'s own repository
+# (todo 261013-doc224-build-stamp-reads-unrelated-parent-git).
+# ---------------------------------------------------------------------------
+
+FOREIGN_SHA = "deadbeefcafe0123456789abcdef0123456789ab"
+_MODULE_SRC = Path(__file__).resolve().parents[1] / "quirk" / "build_stamp.py"
+
+
+def _load_copy(pkg_dir: Path):
+    """Copy quirk/build_stamp.py into ``pkg_dir`` and import that copy, so
+    ``__file__`` points where an installed wheel would put it."""
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    target = pkg_dir / "build_stamp.py"
+    shutil.copyfile(_MODULE_SRC, target)
+    spec = importlib.util.spec_from_file_location(
+        f"build_stamp_copy_{abs(hash(str(target)))}", target
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _make_git(root: Path, sha: str = FOREIGN_SHA) -> None:
+    g = root / ".git"
+    (g / "refs" / "heads").mkdir(parents=True)
+    (g / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (g / "refs" / "heads" / "main").write_text(sha + "\n", encoding="utf-8")
+
+
+def _write_pyproject(root: Path, name: str) -> None:
+    (root / "pyproject.toml").write_text(
+        f'[build-system]\nrequires = ["setuptools"]\n\n'
+        f'[project]\nname = "{name}"\nversion = "0.0.1"\n',
+        encoding="utf-8",
+    )
+
+
+def test_installed_copy_inside_foreign_checkout_is_unknown(tmp_path, monkeypatch):
+    """A wheel installed in a venv inside someone else's checkout must not
+    stamp reports with that checkout's commit."""
+    project = tmp_path / "myproject"
+    project.mkdir()
+    _make_git(project)
+    _write_pyproject(project, "myproject")
+    pkg = project / ".venv" / "lib" / "python3.11" / "site-packages" / "quirk"
+    mod = _load_copy(pkg)
+    monkeypatch.delenv(BUILD_SHA_ENV, raising=False)
+    assert mod.scanner_build_stamp() == UNKNOWN
+
+
+def test_foreign_pyproject_beside_package_is_unknown(tmp_path, monkeypatch):
+    """A `.git` directly beside the package dir is still foreign when the
+    pyproject.toml there names another project."""
+    root = tmp_path / "other"
+    root.mkdir()
+    _make_git(root)
+    _write_pyproject(root, "other")
+    mod = _load_copy(root / "quirk")
+    monkeypatch.delenv(BUILD_SHA_ENV, raising=False)
+    assert mod.scanner_build_stamp() == UNKNOWN
+
+
+def test_own_pyproject_beside_package_resolves(tmp_path, monkeypatch):
+    """Guard: QU.I.R.K.'s own checkout (pyproject name quirk-scanner) still
+    resolves its sha, so the own-repo check cannot pass by returning
+    unknown everywhere."""
+    root = tmp_path / "quirk-checkout"
+    root.mkdir()
+    _make_git(root, SHA)
+    _write_pyproject(root, "quirk-scanner")
+    mod = _load_copy(root / "quirk")
+    monkeypatch.delenv(BUILD_SHA_ENV, raising=False)
+    assert mod.scanner_build_stamp() == SHA[:12]
 
 def test_summary_table_carries_both_identifying_rows():
     """The rows must actually be wired into the scan summary -- a correct

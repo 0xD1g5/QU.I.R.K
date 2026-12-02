@@ -61,12 +61,17 @@ def collect_backed_tags(
     Release object.
 
     A run backs a tag when the tag equals its `headBranch` or appears in its
-    `displayTitle` (containment). Pure: no subprocess, no network — every
-    branch is unit-testable.
+    `displayTitle` (containment). Only tag-push runs count (Phase 244 D-08):
+    a `workflow_dispatch` dry run can carry a tag name in either field
+    without releasing anything, and a record with no `event` backs nothing
+    (fail closed). Pure: no subprocess, no network — every branch is
+    unit-testable.
     """
     backed: set[str] = set()
 
     for record in run_records:
+        if record.get("event") != "push":
+            continue
         head_branch = record.get("headBranch") or ""
         display_title = record.get("displayTitle") or ""
         if head_branch:
@@ -198,10 +203,12 @@ def main(argv: list[str] | None = None) -> int:
                 "release.yml",
                 "--status",
                 "success",
+                "--event",
+                "push",
                 "--limit",
                 "200",
                 "--json",
-                "displayTitle,headBranch",
+                "displayTitle,event,headBranch",
             ]
         )
         release_records = _run_gh_json(

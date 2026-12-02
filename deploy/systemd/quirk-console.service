@@ -18,8 +18,8 @@ EnvironmentFile=/etc/quirk/console.env
 
 # Loopback bind — never expose 8512 directly; the reverse proxy is the only
 # public listener. --no-open suppresses the browser launch on a headless host.
-# Installed via `pip install "quirk-scanner[all]"` (entry point: quirk).
-ExecStart=/usr/local/bin/quirk serve --host 127.0.0.1 --port 8512 --no-open
+# Installed into the /opt/quirk/venv virtual environment (entry point: quirk).
+ExecStart=/opt/quirk/venv/bin/quirk serve --host 127.0.0.1 --port 8512 --no-open
 
 Restart=on-failure
 RestartSec=3

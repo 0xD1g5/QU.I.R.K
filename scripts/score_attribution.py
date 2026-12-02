@@ -206,6 +206,10 @@ def evaluate(intel, html, dash_score, dash_items, report_items, bridge,
         out.append("SCORE-PARITY: FAIL dashboard score missing")
         return out, False
 
+    if _num(html) is None:
+        out.append("SCORE-PARITY: FAIL report score missing")
+        return out, False
+
     if _num(dash_score) == _num(html):
         out.append("SCORE-PARITY: equal dashboard=%s report=%s"
                    % (_fmt(dash_score), _fmt(html)))

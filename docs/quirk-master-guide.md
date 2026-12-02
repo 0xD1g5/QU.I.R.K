@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 7,984 lines, in reading order.
+Five guides, 7,996 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5495,7 +5495,10 @@ The push is retried up to 5 attempts with exponential backoff on connection erro
 timeouts and HTTP 5xx responses. Its exit code tells a scheduler what happened: `0`
 delivered (HTTP 200) or already accepted (HTTP 409), `1` `sensor.yaml` missing or invalid,
 `2` rejected by the console with a 4xx status, `3` console unreachable, `4` any other
-push failure. In the `2`, `3` and `4` cases the payload is spooled. The console also
+push failure, `5` the local scan failed and nothing was pushed. In the `2`, `3` and `4`
+cases the payload is spooled. In the `5` case the push stops before it sends, spools or
+re-sends anything, and prints an `ERROR` line with the scan's exit code that ends
+`nothing was pushed`, so a failed scan never shows on the console as a current push. The console also
 rejects a push whose `pushed_at` differs from its own clock by more than 15 minutes
 (HTTP 422, `replay_window_exceeded`), so keep sensor clocks in sync.
 
@@ -5612,6 +5615,9 @@ quirk sensor export-results
 # → writes <sensor_id>-<payload_id>.qpush to the current directory (or the --output directory)
 ```
 
+`export-results` takes the same `--scan-config` as `push`. If the local scan fails it exits
+`5`, prints an `ERROR` line that ends `nothing was exported`, and writes no `.qpush` file.
+
 Transfer the `.qpush` file to the console host via USB, secure file share, or any
 out-of-band channel, then import:
 
@@ -5657,6 +5663,8 @@ binaries should build from source until Authenticode signing is implemented.
 - An enrollment token and `sensor_id` issued by `quirk console enroll` on the console host.
   See §8.1.1 for how to provision per-sensor push credentials via
   `quirk console enroll --segment <label>`.
+- A scan config for the sensor: a QUIRK `config.yaml` with `assessment`, `scan`, `targets`
+  and `output` that names the targets this sensor scans.
 - Network access from the Windows host to the QUIRK console on its listen port
   (default 8512).
 
@@ -5672,9 +5680,11 @@ binaries should build from source until Authenticode signing is implemented.
 2. Run `install.ps1`. The installer copies the bundle to
    `%LOCALAPPDATA%\Programs\QUIRK` (**no admin elevation required**), runs
    `quirk.exe sensor enroll` to write the sensor config (this does not contact the
-   console), tightens the sensor config ACL to the current user,
-   and registers a daily Scheduled Task named **"QUIRK Sensor Push"** that runs
-   `quirk.exe sensor push` on the chosen cadence.
+   console), tightens the sensor config ACL to the current user, copies your scan config
+   next to it as `config\scan-config.yaml` (same ACL), and registers a daily Scheduled Task
+   named **"QUIRK Sensor Push"** that runs
+   `quirk.exe sensor push --config "<sensor.yaml>" --scan-config "<scan-config.yaml>"`
+   with both paths absolute, on the chosen cadence.
 
    Mandatory parameters:
 
@@ -5682,6 +5692,14 @@ binaries should build from source until Authenticode signing is implemented.
    |-----------|-------------|
    | `-ConsoleUrl` | Base URL of the QUIRK console (e.g. `https://quirk.example.com` or `https://10.0.0.5:8512`). |
    | `-EnrollmentToken` | Per-sensor opaque Bearer token from `quirk console enroll`. Passed directly to `quirk.exe sensor enroll --api-token`; never echoed to console or logs. |
+
+   Required on a first install (a reinstall after `uninstall.ps1 -KeepConfig` reuses the kept
+   values when you omit them):
+
+   | Parameter | Description |
+   |-----------|-------------|
+   | `-SensorId` | The `sensor_id` that `quirk console enroll` printed with the token (a UUID). Passed to `quirk.exe sensor enroll --sensor-id`, so the console accepts this sensor's pushes. Omitted, the installer reuses the `sensor_id` in a kept `sensor.yaml`; with neither it refuses (`No sensor id: pass -SensorId ...`) rather than write a random id the console would reject with HTTP 403. |
+   | `-ScanConfig` | Path to the scan config the scheduled push scans with. Copied to `%LOCALAPPDATA%\Programs\QUIRK\config\scan-config.yaml`, and the task passes that absolute path as `--scan-config`. Omitted, a kept `scan-config.yaml` is reused; with neither the installer refuses (`No scan config: pass -ScanConfig ...`). Its `output.db_path` must be relative: the push reads the scan DB from its temp output directory, and a scan that leaves none there exits 5 without pushing. |
 
    Optional parameters:
 
@@ -5697,7 +5715,9 @@ binaries should build from source until Authenticode signing is implemented.
    ```powershell
    pwsh -File install.ps1 `
      -ConsoleUrl https://quirk.example.com `
-     -EnrollmentToken <per-sensor-token>
+     -EnrollmentToken <per-sensor-token> `
+     -SensorId <sensor-id-from-console-enroll> `
+     -ScanConfig C:\quirk\sensor-scan.yaml
    ```
 
    Example — on-prem lab console on a private IP, custom cadence and segment:
@@ -5706,6 +5726,8 @@ binaries should build from source until Authenticode signing is implemented.
    pwsh -File install.ps1 `
      -ConsoleUrl https://10.0.0.5:8512 `
      -EnrollmentToken <per-sensor-token> `
+     -SensorId <sensor-id-from-console-enroll> `
+     -ScanConfig C:\quirk\sensor-scan.yaml `
      -AllowInternalConsole `
      -Time 02:00 `
      -Segment corp-windows
@@ -5716,25 +5738,12 @@ binaries should build from source until Authenticode signing is implemented.
    `%LOCALAPPDATA%\Programs\QUIRK\config\sensor.yaml`. The config file is ACL-restricted
    to the current user immediately after enrollment.
 
-   Two things the installer does not do for you. First, `install.ps1` has no `-SensorId`
-   parameter, so the `sensor.yaml` it writes holds a random `sensor_id` that the token does
-   not belong to, and every push is rejected with HTTP 403 until they match. Open
-   `sensor.yaml` in an editor and replace the value of `sensor_id:` with the UUID that
-   `quirk console enroll` printed (editing the file in place keeps the ACL it was given).
-   Second, it does not give the Scheduled Task a scan config. The task runs
-   `quirk.exe sensor push --config "<sensor.yaml>"` with no `--scan-config`, and the default
-   is a relative `config.yaml`, which will not normally exist in the task's working
-   directory: the local scan then fails with a warning and an empty result set is pushed,
-   so the console shows the sensor as current while nothing was scanned. Point the task
-   at a scan config by its full path:
-
-   ```powershell
-   $cfg = "$env:LOCALAPPDATA\Programs\QUIRK\config\sensor.yaml"
-   $exe = "$env:LOCALAPPDATA\Programs\QUIRK\quirk\quirk.exe"
-   $action = New-ScheduledTaskAction -Execute $exe `
-       -Argument "sensor push --config `"$cfg`" --scan-config `"C:\quirk\sensor-scan.yaml`""
-   Set-ScheduledTask -TaskName "QUIRK Sensor Push" -Action $action
-   ```
+   A sensor installed by an older `install.ps1` (one without `-SensorId` and `-ScanConfig`)
+   may hold a random `sensor_id` and a task with no `--scan-config`. Its pushes are then
+   rejected with HTTP 403, or, from this release on, stop with exit code `5` because the
+   local scan has no config. Re-run the current `install.ps1` with `-SensorId` and
+   `-ScanConfig` to repair it; pass `-SensorId` even after `uninstall.ps1 -KeepConfig` if the
+   kept `sensor_id` is not the one the console issued.
 
 ##### Scheduled Task
 
@@ -5752,7 +5761,7 @@ Disable-ScheduledTask -TaskName "QUIRK Sensor Push"
 # Run the push immediately (outside the schedule)
 & "$env:LOCALAPPDATA\Programs\QUIRK\quirk\quirk.exe" sensor push `
     --config "$env:LOCALAPPDATA\Programs\QUIRK\config\sensor.yaml" `
-    --scan-config C:\quirk\sensor-scan.yaml
+    --scan-config "$env:LOCALAPPDATA\Programs\QUIRK\config\scan-config.yaml"
 ```
 
 ##### Uninstall
@@ -5769,11 +5778,14 @@ pwsh -File uninstall.ps1 -KeepConfig
 ```
 
 `-KeepConfig` removes the binary bundle but leaves `%LOCALAPPDATA%\Programs\QUIRK\config\`
-intact. A later `install.ps1` run does not reuse that identity, though: it always runs
-`sensor enroll` without `--sensor-id`, and enroll keeps an existing `sensor.yaml` only
-when its `sensor_id` matches the one being enrolled, so a reinstall writes a fresh random
-`sensor_id` and HMAC key. Restore the console's `sensor_id` in `sensor.yaml` afterwards
-(or keep a copy of the file and put it back).
+(`sensor.yaml` and `scan-config.yaml`) intact. A later `install.ps1` run without `-SensorId`
+or `-ScanConfig` reuses the kept `sensor_id` and scan config, and `sensor enroll` keeps the
+existing `sensor.yaml` (token and HMAC key included) because its `sensor_id` matches.
+Pass the same `-ConsoleUrl`, `-EnrollmentToken`, `-Segment` and `-Allow*` switches as the
+original install: if any of them differs from the kept `sensor.yaml`, `sensor enroll`
+refuses (exit 1), names the settings that were not applied, and the install stops. To
+move the sensor to a new console or a new token, delete the kept
+`config\sensor.yaml` and re-run `install.ps1` with `-SensorId`.
 
 ##### Security note — sensor config at rest
 
@@ -5789,7 +5801,7 @@ quirk console revoke-sensor <sensor_id>
 quirk console enroll --segment <label>
 ```
 
-Then re-run `install.ps1` on the Windows host with the new enrollment token and set `sensor_id` in `sensor.yaml` to the new UUID, as above.
+Then re-run `install.ps1` on the Windows host with the new enrollment token and pass the new `sensor_id` as `-SensorId`.
 
 ---
 
@@ -7738,7 +7750,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk report profile save` | Save the current config's report branding/template settings as a named profile | `name`, `--config` | CLI only |
 | `quirk report profile list` | List saved report profile names | none | CLI only |
 | `quirk db` | Database maintenance subcommands (action `migrate`) | `migrate` | CLI only |
-| `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; see the warning below the table | `--db`, `--config`, `--dry-run` | CLI only |
+| `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | `--db`, `--config`, `--dry-run` | CLI only |
 
 **`doctor`, `qramm` and `cve` parse their arguments (Phase 231, QRAMM-20).** All three now parse arguments like the other subcommands. `--help` works at both levels (`quirk qramm --help`, `quirk qramm status --help`, `quirk cve status --help`) and prints usage without running anything. An unknown action or an extra argument is a usage error with exit status 2. `quirk cve status --format=json` now emits JSON (before Phase 231 it printed the text table), and an invalid `--format` value exits 2. Scripts that passed extra arguments to `quirk doctor` now fail with exit status 2; no script in this repository did.
 
@@ -7746,7 +7758,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 
 **Scheduling needs the dispatcher.** There is no `quirk schedule run`; the long-running dispatch loop is `quirk scheduler run`. The dashboard stores, toggles and deletes schedules but never dispatches them, so a stored schedule fires only while `quirk scheduler run` is running.
 
-**`quirk db migrate` needs an explicit `--db`.** Without `--db` or `--config` it falls back to `./quirk.db`, not the dashboard's `./quirk-output/quirk.db`, and creates an empty database there; pass `--db quirk-output/quirk.db`. `--dry-run` can stop with `NoSuchTableError` on a database created by an older release (see the upgrade guide).
+**Which database `quirk db migrate` migrates.** `--db` wins; otherwise `output.db_path` from `--config`; otherwise the same resolution the dashboard uses: `QUIRK_DB_PATH`, then `./quirk-output/quirk.db`, or a single legacy `./quirk.db` / `./output/quirk.db`. More than one of those files is an error (exit 2) until you set `QUIRK_DB_PATH` or pass `--db`. A path that does not exist is refused with exit 2 (`error: no database at <path>; a database is created by the first scan or by starting quirk serve`); `quirk init` does not create one. A `--config` that cannot be loaded exits 2 with the load error (`error: could not load --config <path>: ...`) instead of falling back to a default database. `--dry-run` works on a database created by an older release and lists the columns a real run would add, and a real run reports the columns it actually added.
 
 **Flag and path gotchas.** `quirk export` and `quirk ticket create` search `./output` for the latest `findings-*.json` unless `--input` or `--output-dir` is given; `quirk sensor enroll` needs the `--sensor-id` that `quirk console enroll` printed; `quirk sensor merge` has no `--output-dir` option.
 
