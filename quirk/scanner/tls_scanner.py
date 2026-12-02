@@ -38,6 +38,8 @@ try:
 except ImportError:
     SSLYZE_AVAILABLE = False
 
+from quirk.scanner.sslyze_compat import extract_groups, groups_scan_command
+
 # Warn once per process when sslyze is absent
 _sslyze_warned = False
 
@@ -379,6 +381,9 @@ def _scan_one_sslyze(
         # For IP targets / include_sni=False, pass host as placeholder; ep.sni_used tracks intent.
         sni_hostname = host if (include_sni and not is_ip) else host
 
+        # D-09: SUPPORTED_GROUPS (sslyze 7) vs ELLIPTIC_CURVES (6.x), by feature.
+        groups_cmd, groups_attr = groups_scan_command(ScanCommand)
+
         scan_request = ServerScanRequest(
             server_location=ServerNetworkLocation(hostname=host, port=port),
             network_configuration=ServerNetworkConfiguration(
@@ -393,7 +398,7 @@ def _scan_one_sslyze(
                 ScanCommand.TLS_1_1_CIPHER_SUITES,
                 ScanCommand.TLS_1_2_CIPHER_SUITES,
                 ScanCommand.TLS_1_3_CIPHER_SUITES,
-                ScanCommand.ELLIPTIC_CURVES,
+                groups_cmd,
             },
         )
 
@@ -560,11 +565,13 @@ def _scan_one_sslyze(
         # Elliptic curves
         # ----------------------------------------------------------------
         curve_names: List[str] = []
-        ec_attempt = getattr(scan, "elliptic_curves", None)
+        supported_groups: List[str] = []
+        ec_attempt = getattr(scan, groups_attr, None)
         if ec_attempt is not None and ec_attempt.status == ScanCommandAttemptStatusEnum.COMPLETED:
             # Phase 238 D-32: sslyze reports supported_curves=None against a TLS 1.2
             # server that requires a client certificate; guard so the row survives.
-            curve_names = [c.name for c in (ec_attempt.result.supported_curves or [])]
+            # sslyze 7 reports None lists likewise; extract_groups guards each.
+            curve_names, supported_groups = extract_groups(ec_attempt.result, groups_attr)
 
         # ----------------------------------------------------------------
         # tls_capabilities_json
@@ -589,6 +596,8 @@ def _scan_one_sslyze(
             "chain_depth": chain_depth,
             "chain_verified": chain_verified,
             "elliptic_curves": curve_names,
+            # D-10: evidence only (incl. post-quantum groups on sslyze 7); no scoring reads it.
+            "supported_groups": supported_groups,
         }
         ep.tls_capabilities_json = json.dumps(caps)
 
