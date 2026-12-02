@@ -40,7 +40,9 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Severity bucketing
 # ---------------------------------------------------------------------------
 
-# Phase 237 D-10: trends keeps its OWN advisory-only set. Environment facts
+# Phase 237 D-10: trends keeps an advisory-only set separate from scoring's (since
+# Phase 245 it is ADVISORY_ONLY_ERROR_CATEGORIES in quirk/scanner/target_outcome.py,
+# shared with evidence.py's probe_error). Environment facts
 # (extra/binary not installed, internal-target guard) stay advisory; run-to-run
 # outcomes (targets_unreachable, auth_failed, missing_credentials) are scan-error
 # regressions, otherwise a FULL connector outage collapses to one advisory row
@@ -423,7 +425,8 @@ def compute_trend_report(
     D-06: When previous_ts is None, returns null-delta single-session response.
     D-13: NULL scanned_at rows are excluded from all session fetches.
 
-    Match key for finding delta: (host, port, canonical title) over DERIVED findings
+    Match key for finding delta: (host, port, canonical title, instance or "") over DERIVED
+    findings (instance added in Phase 245 COUNT-08)
     (see _finding_key; the legacy endpoint-severity rationale follows). Severity is NOT part
     of the key — it is carried alongside as a per-key map instead. Severity is
     populated only by the three cloud connectors; measured against

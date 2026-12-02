@@ -1774,7 +1774,8 @@ def compare_scans(
     )
 
     # Finding diff (237 D-03/D-04): keyed by trends.finding_key (host, port,
-    # canonical title) via the shared trends.index_findings; severity is not
+    # canonical title, instance or ""; instance added in 245 COUNT-08) via the
+    # shared trends.index_findings; severity is not
     # part of identity. A (host, port) that errored in scan a is excluded from
     # BOTH sides, so it is neither a phantom removal nor a phantom addition
     # (review CR-01/WR-05).
