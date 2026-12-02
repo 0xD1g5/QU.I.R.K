@@ -714,7 +714,10 @@ From 5.29 the dashboard's count surfaces agree with the Findings page:
   (for example "TLS certificate uses quantum-vulnerable RSA key" and "Legacy TLS cipher suites
   accepted") than the dashboard derives (ledger 999.132); Critical and High agree on the lab scans measured.
 - **Trends** keys findings by host, port and canonical title, so a severity change is one transition and a
-  certificate-expiry day count is not churn. See `docs/report-interpretation.md` §15.
+  certificate-expiry day count is not churn. From 5.30 (Phase 245, COUNT-08) the key also carries an
+  instance for JWKS key findings (a digest of the key) and weak SAML certificates (the certificate
+  serial), so several weak keys on one JWKS URL count separately in Trends, Compare and notify, the
+  same as in Scan History and the report. See `docs/report-interpretation.md` §15.
 - **Compare** shows **Finding** and **Port** columns on its Added and Removed tables.
 - **Trends scan errors:** `targets_unreachable`, `auth_failed`, `missing_credentials` and (Phase 238) `unexpected_response` are regressions;
   `missing_extra`, `missing_binary` and `internal_target_refused` stay advisory. A connector that failed
