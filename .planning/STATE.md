@@ -2,9 +2,9 @@
 gsd_state_version: 1.0
 milestone: v5.30
 milestone_name: Operator Path Truth
-status: planning
+status: ready_to_execute
 last_updated: "2026-12-02T18:00:00.000Z"
-last_activity: "2026-12-02 -- Phase 245 v5.29 Audit Carry-Forward closed (PR #110, main 3598770c); next /gsd-discuss-phase 246"
+last_activity: "2026-12-02 -- Phase 246 planned: 15 plans / 10 waves (checker passed after 3 revisions); next /gsd-execute-phase 246"
 progress:
   total_phases: 6
   completed_phases: 5
