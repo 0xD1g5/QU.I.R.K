@@ -289,13 +289,22 @@ def _count_by_bucket(keys: Iterable[tuple], sev_map: dict) -> dict:
 
 
 def finding_key(f: Mapping[str, Any]) -> tuple:
-    """The ONE finding identity: (host, port, canonical title).
+    """The ONE finding identity: (host, port, canonical title, instance).
 
     Severity and the finding id are never part of the key (D-03).
     canonical_cli_title folds bridged titles; unbridged titles pass through.
+    The 4th element is the optional instance discriminator (Phase 245 COUNT-08
+    D-02): only weak JWKS keys and SAML weak certificates set it, so several
+    on one (host, port, title) stay distinct. It is "" for every finding that
+    does not set it, so those key exactly as before.
     """
     t = f.get("title") or ""
-    return (str(f.get("host") or ""), f.get("port"), canonical_cli_title(t) or t)
+    return (
+        str(f.get("host") or ""),
+        f.get("port"),
+        canonical_cli_title(t) or t,
+        str(f.get("instance") or ""),
+    )
 
 
 _finding_key = finding_key

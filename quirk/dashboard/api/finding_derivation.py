@@ -474,6 +474,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             remediation=idf.remediation,
             quantum_risk=idf.quantum_risk,
             source=idf.source,
+            instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
         ))
     for d in evaluate_protocol_service_endpoints(eps):
         findings.append(FindingItem(
@@ -572,6 +573,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             quantum_risk=d.get("quantum_risk"),
             source=d.get("source"),
             algorithm=d.get("algorithm") or "",  # required field, no default
+            instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
         ))
 
     for ep in endpoints:

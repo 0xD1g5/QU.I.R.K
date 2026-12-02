@@ -5,6 +5,7 @@ handles per-finding evaluation and deduplication only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -1391,6 +1392,19 @@ def _saml_cert_serial(service_detail: str) -> Optional[str]:
     return None
 
 
+def _jwks_instance(identity: tuple) -> str:
+    """Phase 245 COUNT-08 (D-01): a short, stable instance id for one JWKS key.
+
+    The first 16 hex chars (64 bits) of the sha256 of the key identity tuple
+    (every member a str, joined with U+001F). Never the built-in ``hash()``:
+    that is salted per process, so the same key would read as a different
+    finding on every read and Trends would report phantom new/resolved
+    findings. Hashing also keeps raw key material (``n``/``x``) out of the
+    field (T-245-01).
+    """
+    return hashlib.sha256("\x1f".join(identity).encode("utf-8")).hexdigest()[:16]
+
+
 def _evaluate_jwks_key(e, seen: set) -> List[Dict[str, Any]]:
     """Phase 238 IDENT-05 (D-01, D-02, D-33): findings for one published JWKS key.
 
@@ -1437,7 +1451,13 @@ def _evaluate_jwks_key(e, seen: set) -> List[Dict[str, Any]]:
 
     label = alg or kty or "unknown"
     kid_text = f" (kid {kid})" if kid else ""
-    extra = dict(protocol="JWT", source="jwt", algorithm=alg or kty)
+    # Phase 245 COUNT-08 (D-01): several weak keys on one JWKS URL share host,
+    # port and title; ``instance`` keeps each its own finding on Trends,
+    # Compare and notify (trends.finding_key).
+    extra = dict(
+        protocol="JWT", source="jwt", algorithm=alg or kty,
+        instance=_jwks_instance(identity),
+    )
 
     if alg.lower() == "none":
         return [dict(
@@ -1612,6 +1632,13 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                 seen.add(dedupe_key)
 
             algorithm = f"{alg}-{size}" if size else alg
+            # Phase 245 COUNT-08 (D-01): distinct certificates on one host:port
+            # share a title; the serial keeps each its own finding in
+            # trends.finding_key. A serial-less row carries no instance and
+            # keys exactly as before.
+            _trailing = dict(protocol="SAML", source="saml", algorithm=algorithm)
+            if serial is not None:
+                _trailing["instance"] = serial
             _shared = dict(
                 severity="CRITICAL",
                 host=host,
@@ -1635,9 +1662,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                         ),
                         **_shared,
                     ),
-                    protocol="SAML",
-                    source="saml",
-                    algorithm=algorithm,
+                    **_trailing,
                 ))
             else:
                 # Absent `use` means the key is valid for BOTH purposes per
@@ -1652,9 +1677,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                         ),
                         **_shared,
                     ),
-                    protocol="SAML",
-                    source="saml",
-                    algorithm=algorithm,
+                    **_trailing,
                 ))
 
     return findings
