@@ -1140,6 +1140,30 @@ findings tables; a liveness row becomes an ordinary INFO finding (see above).
 See §13 below for the aggregate "Hosts undetermined" count that these per-host rows
 feed into the executive summary.
 
+## 12a. The `sslyze_fallback` field and sslyze API error rows (5.30)
+
+TLS, email and broker endpoints carry an `sslyze_fallback` field recording why sslyze did not
+produce the row. `NULL` (absent) means sslyze produced it. Otherwise the endpoint was scanned by the
+built-in check and the value says why:
+
+| `sslyze_fallback` | Meaning |
+|-------------------|---------|
+| `api_error` | sslyze raised an internal error (a programming or version mismatch). The scan also prints one WARNING per scanner family. Reinstall `quirk-scanner` or report it. |
+| `error` | sslyze returned no usable result for the endpoint. |
+| `no_connectivity` | sslyze could not connect or complete the handshake. Common on non-TLS service ports and, on the sslyze 6.x line, on post-quantum-only endpoints. |
+| `unavailable` | sslyze is not importable in this environment. |
+
+A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
+row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `exception`,
+rather than being dropped. It counts as an ordinary errored probe for confidence. Other broker
+failures (such as a refused connection) behave as before.
+
+On sslyze 7 the TLS row's capabilities also hold `supported_groups` (classical curves, FFDHE and
+post-quantum hybrids such as `X25519MLKEM768`). It is stored evidence only and does not change the
+score in 5.30.
+
+---
+
 ## 13. Undetermined-Host Disclosure (Phase 146)
 
 As of Phase 146 (DISC-07), four report surfaces — the CLI markdown executive summary,
