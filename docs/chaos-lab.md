@@ -48,10 +48,14 @@ PROFILE_ARGS="--profile jwt --profile registry --profile source --profile ssh-we
 ./lab.sh down
 ```
 
-`./lab.sh up`, `./lab.sh all` and `./lab.sh reset` generate the top-level mTLS
-CA/client pair and the `email`/`grpc-tls` profiles' certs before starting
-containers, when they are missing. Run `./lab.sh certs` to generate the same set
-without starting any containers. `lab.sh` does not generate the `broker`,
+`./lab.sh up`, `./lab.sh all` and `./lab.sh reset` run `scripts/gen_lab_certs.sh`
+before starting containers. It generates every chaos-lab certificate (no lab key
+or cert is committed since Phase 246): the `ChaosLab-RootCA`, the
+modern/legacy/keycloak/mtls/client leaves, the expired and self-signed fixtures,
+the RSA-1024 / SHA-1 / untrusted-CA / missing-intermediate scenarios, the
+simpleSAMLphp RSA-1024 IdP cert and a self-signed step-ca gateway placeholder,
+plus the `email`/`grpc-tls` profile pairs. Run `./lab.sh certs` to generate the
+same set without starting any containers. `lab.sh` does not generate the `broker`,
 `postgres-tls`, `redis-tls` or `kafka-tls` certs; run `make -C labs/<profile> certs`
 from the repository root before those profiles' first `up` (see each profile's
 section).
@@ -202,7 +206,7 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
-> **Note:** The pki gateway proxies to the `whoami` service, which only the identity and phaseA profiles define (its certificates are static files under `certs/stepca/`, so it does not call the `step-ca` service at runtime). Start identity first, or start both together:
+> **Note:** The pki gateway proxies to the `whoami` service, which only the identity and phaseA profiles define (its certificates under `certs/stepca/` are a generated self-signed placeholder until `./scripts/phaseC_stepca_issue.sh` issues step-ca-signed ones, so it does not call the `step-ca` service at runtime). Start identity first, or start both together:
 > ```bash
 > PROFILE_ARGS="--profile identity --profile pki" ./lab.sh up
 > ```

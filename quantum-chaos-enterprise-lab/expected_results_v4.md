@@ -1002,7 +1002,7 @@ quirk --targets-file targets.txt --config config.yaml --output report.html
 - `tls-cert-rsa1024` requires `OPENSSL_CONF=/etc/nginx/openssl-legacy.cnf` (Pitfall 3) — modern OpenSSL 3 refuses RSA-1024 without the legacy provider.
 - `lab.sh` auto-discovers this profile via `_derive_all_profiles()` reading docker-compose.yml at runtime — no manual `ALL_PROFILES` edit was needed.
 
-**Reference:** Risk-engine branches in `quirk/engine/risk_engine.py:343–423`. Cert generation in `scripts/gen_phaseA_certs.sh` (`issue_leaf "untrusted-ca" ...`).
+**Reference:** Risk-engine branches in `quirk/engine/risk_engine.py:343–423`. Certs are generated at bring-up by `scripts/gen_lab_certs.sh` (the untrusted-CA scenario); none is committed.
 
 ---
 
