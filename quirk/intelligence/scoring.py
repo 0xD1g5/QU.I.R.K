@@ -457,8 +457,35 @@ def _dar_assessed(protocol_counts: Mapping[str, Any]) -> bool:
     return sum(_as_int(protocol_counts.get(k, 0)) for k in _DAR_PROTOCOL_KEYS) > 0
 
 
-def _motion_assessed(protocol_counts: Mapping[str, Any]) -> bool:
-    return sum(_as_int(protocol_counts.get(k, 0)) for k in _MOTION_PROTOCOL_KEYS) > 0
+# Phase 246 code review CR-01: the broker TLS subset of _MOTION_PROTOCOL_KEYS,
+# the only keys a D-20 sslyze API-error row can tick.
+_MOTION_BROKER_TLS_KEYS: Tuple[str, ...] = (
+    "KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS", "HTTPS/AWS-SQS", "REDIS-TLS",
+)
+
+
+def _motion_assessed(
+    protocol_counts: Mapping[str, Any], *, broker_errors: int = 0
+) -> bool:
+    """data_in_motion was assessed iff an email/broker motion protocol
+    produced real evidence.
+
+    Phase 246 code review CR-01: broker TLS rows that carry a scan_error and
+    no tls_version (the D-20 sslyze API-error row) are not motion evidence.
+    `broker_errors` is evidence's `motion_broker_scan_error_count`; it is
+    subtracted from the broker TLS subtotal only, floored at 0, mirroring the
+    Kerberos D-30 subtraction in _identity_assessed. `protocol_counts` itself
+    is never edited.
+    """
+    broker_tls = sum(
+        max(0, _as_int(protocol_counts.get(k, 0))) for k in _MOTION_BROKER_TLS_KEYS
+    )
+    other = sum(
+        max(0, _as_int(protocol_counts.get(k, 0)))
+        for k in _MOTION_PROTOCOL_KEYS
+        if k not in _MOTION_BROKER_TLS_KEYS
+    )
+    return other + max(0, broker_tls - max(0, _as_int(broker_errors))) > 0
 
 
 def compute_readiness_score(
@@ -754,7 +781,10 @@ def compute_readiness_score(
         kerberos_errors=max(0, _as_int(evidence.get("kerberos_scan_error_count", 0))),
     )
     dar_assessed = _dar_assessed(protocol_counts)
-    motion_assessed = _motion_assessed(protocol_counts)
+    motion_assessed = _motion_assessed(
+        protocol_counts,
+        broker_errors=max(0, _as_int(evidence.get("motion_broker_scan_error_count", 0))),
+    )
 
     # 999.115 P5c — each domain's DRIVERS travel in this same table, alongside
     # its score and its assessed flag. They used to be assembled separately, a

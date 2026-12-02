@@ -334,3 +334,56 @@ def test_email_probe_protocols_match_scanner_table():
     from quirk.intelligence.evidence import _EMAIL_PROBE_PROTOCOLS
     from quirk.scanner.email_scanner import EMAIL_PORTS
     assert _EMAIL_PROBE_PROTOCOLS == {row[1] for row in EMAIL_PORTS}
+
+
+# ---------- Phase 246 code review CR-01: broker sslyze API-error rows ----------
+
+def _broker_api_error_row(protocol="KAFKA-TLS", port=9093):
+    from quirk.scanner.broker_scanner import _sslyze_api_error_row
+    return _sslyze_api_error_row("broker.example", port, protocol,
+                                 "AttributeError", _FIXED_SCAN_TIME)
+
+
+def test_broker_api_error_row_leaves_data_in_motion_unassessed():
+    """CR-01: a D-20 error row assessed no TLS, so it must not turn
+    data_in_motion from 'not assessed' into a clean 25/25 domain."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    tls_only = build_evidence_summary([_tls_row("a.example")])
+    with_err = build_evidence_summary([_tls_row("a.example"), _broker_api_error_row()])
+    assert compute_readiness_score(tls_only)["subscores"]["data_in_motion"] is None
+    assert with_err["motion_broker_scan_error_count"] == 1
+    # protocol_counts is never edited (reports, CBOM and dashboard read it).
+    assert with_err["protocol_counts"]["KAFKA-TLS"] == 1
+    assert compute_readiness_score(with_err)["subscores"]["data_in_motion"] is None
+
+
+def test_broker_api_error_row_does_not_hide_a_real_broker_row():
+    """The subtraction is floored per row: a real KAFKA-TLS row beside an
+    error row still makes data_in_motion assessed."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    from quirk.models import CryptoEndpoint
+    real = CryptoEndpoint(
+        host="broker.example", port=9094, protocol="KAFKA-TLS",
+        scanned_at=_FIXED_SCAN_TIME, tls_version="TLSv1.3",
+        cipher_suite="TLS_AES_256_GCM_SHA384")
+    ev = build_evidence_summary([_tls_row("a.example"), real, _broker_api_error_row()])
+    assert ev["motion_broker_scan_error_count"] == 1
+    assert compute_readiness_score(ev)["subscores"]["data_in_motion"] is not None
+
+
+def test_broker_api_error_row_emits_no_motion_finding():
+    """CR-01: the dashboard must not say an unassessed port 'is using TLS'."""
+    from quirk.dashboard.api.routes.scan import _derive_motion_findings
+    for proto, port in (("KAFKA-TLS", 9093), ("AMQPS", 5671)):
+        assert _derive_motion_findings([_broker_api_error_row(proto, port)]) == []
+
+
+def test_closed_form_matches_scorer_on_broker_api_error_row():
+    """The written closed-form spec subtracts the same rows the scorer does."""
+    import importlib
+    from quirk.intelligence.evidence import build_evidence_summary
+    cf = importlib.import_module("scripts.p2b_closed_form")
+    ev = build_evidence_summary([_tls_row("a.example"), _broker_api_error_row()])
+    assert cf._motion_protocol_sum(ev) == 0

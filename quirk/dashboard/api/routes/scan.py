@@ -153,6 +153,12 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             continue
         port = getattr(ep, "port", 0) or 0
         tls_version = getattr(ep, "tls_version", None) or None
+        # Phase 246 code review CR-01: a broker TLS row with a scan_error and
+        # no tls_version (the D-20 sslyze API-error row) assessed no TLS, so it
+        # must not read as "<proto> is using TLS". The row and its
+        # sslyze_fallback marker are still persisted and warned about.
+        if proto in BROKER_TLS and getattr(ep, "scan_error", None) and not tls_version:
+            continue
         cipher_suite = getattr(ep, "cipher_suite", None) or None
         cert_dt = getattr(ep, "cert_not_after", None)
         cert_iso = stamp_utc_iso(cert_dt)

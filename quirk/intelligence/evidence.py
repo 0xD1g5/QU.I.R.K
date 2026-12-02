@@ -32,7 +32,8 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # 1.4.0 (Phase 234 code review, additive): kerberos_scan_error_count (D-30).
 # 1.5.0 (Phase 245 SCORE-12, additive): probe_error {count, rate} - scan_error
 # rows whose category is not advisory-only, over non-advisory rows.
-EVIDENCE_SCHEMA_VERSION = "1.5.0"
+# 1.6.0 (Phase 246 code review CR-01, additive): motion_broker_scan_error_count.
+EVIDENCE_SCHEMA_VERSION = "1.6.0"
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -63,6 +64,12 @@ NON_ASSET_PROTOCOLS = _NON_ASSET_PROTOCOLS
 _EMAIL_PROBE_PROTOCOLS = frozenset({"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS",
                                     "POP3-STARTTLS", "POP3S"})
 _NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT"})
+
+# Phase 246 code review CR-01: broker TLS protocol literals (upper-cased, as
+# `proto` is below). A row here with a scan_error and no tls_version is the
+# D-20 sslyze API-error row: TLS was never assessed on that port.
+_BROKER_TLS_PROTOCOLS = frozenset({"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
+                                   "HTTPS/AWS-SQS", "REDIS-TLS"})
 
 
 def _is_unanswered_email_probe(ep) -> bool:
@@ -211,6 +218,8 @@ def build_evidence_summary(
     kerberos_placeholder_count = 0
     # Phase 234 review D-30: Kerberos rows that carry a scan_error.
     kerberos_scan_error_count = 0
+    # Phase 246 review CR-01: broker TLS rows with a scan_error and no TLS data.
+    motion_broker_scan_error_count = 0
 
     identity_weak_etype_count = 0
     saml_weak_signing_count = 0
@@ -335,6 +344,14 @@ def build_evidence_summary(
         # edited, because reports, the CBOM and the dashboard read it.
         if proto == "KERBEROS" and scan_error:
             kerberos_scan_error_count += 1
+        # Phase 246 review CR-01: a broker TLS row with a scan_error and no
+        # tls_version (the D-20 sslyze API-error row) assessed no TLS. Counted
+        # here so the scorer's data_in_motion gate subtracts it, the same way
+        # the identity gate subtracts Kerberos error rows (D-30). Without it a
+        # broken sslyze made data_in_motion assessed at a clean 25/25.
+        if (proto in _BROKER_TLS_PROTOCOLS and scan_error
+                and not (getattr(ep, "tls_version", "") or "")):
+            motion_broker_scan_error_count += 1
 
         # Phase 184.1 SCORE-01 D-01/D-02/D-05/D-06/D-07/D-09 — coverage counters.
         if proto not in _NON_ASSET_PROTOCOLS:
@@ -673,6 +690,7 @@ def build_evidence_summary(
         "assessable_endpoint_count": assessable_endpoint_count,
         "kerberos_placeholder_count": kerberos_placeholder_count,
         "kerberos_scan_error_count": kerberos_scan_error_count,
+        "motion_broker_scan_error_count": motion_broker_scan_error_count,
         "plaintext_http_count": len(plaintext_http_targets),
         "http_on_tls_port_count": len(http_on_tls_port_targets),
         "mtls_present_count": len(mtls_targets),
