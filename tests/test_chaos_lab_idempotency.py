@@ -160,7 +160,9 @@ def test_profile_re_up_is_idempotent(profile: str) -> None:
                     if retry is not None
                     else ""
                 )
-                assert False, (
+                # 245 code review IN-05: pytest.fail, not `assert False`,
+                # so `python -O` cannot strip the hard failure.
+                pytest.fail(
                     f"{profile} first up failed (rc={r1.returncode}); "
                     f"registry_refusal={refusal!r} control_probe={probe!r}; "
                     f"infra_policy={outcome.reason}:\n"
