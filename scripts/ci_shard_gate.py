@@ -85,7 +85,11 @@ def check(shards: int, directory: Path, merged_junit: Path | None) -> list[str]:
             problems.append(f"shard {i}/{shards}: JUnit report {jp.name} is missing")
             continue
         root = ET.parse(jp).getroot()
-        cases = list(root.iter("testcase"))
+        # A module skipped at collection time (pytest.skip(allow_module_level=True)) appears as a
+        # skipped pseudo case with an empty classname and no collected item; every shard collects
+        # it. A collection ERROR also has an empty classname but is not skipped, so it still counts.
+        cases = [c for c in root.iter("testcase")
+                 if not (not c.get("classname") and c.find("skipped") is not None)]
         if len(cases) != len(m["kept"]):
             problems.append(f"shard {i}/{shards}: JUnit has {len(cases)} test cases but the "
                             f"shard kept {len(m['kept'])} (did the run stop early?)")

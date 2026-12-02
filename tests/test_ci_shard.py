@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import random
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -20,6 +19,7 @@ import yaml
 
 from scripts import ci_shard_gate
 from tests import ci_shard
+from tests.cli_helpers import run_fork_safe
 
 REPO = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO / ".github" / "workflows" / "python-ci.yml"
@@ -83,10 +83,10 @@ def test_committed_weights_balance_four_shards():
 def _collect(env_extra, files):
     env = {**os.environ, **env_extra}
     env.pop("PYTEST_ADDOPTS", None)
-    cp = subprocess.run(
+    cp = run_fork_safe(
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "", "-p", "no:cacheprovider",
-         *files],
-        cwd=REPO, env=env, capture_output=True, text=True, timeout=300,
+         "--rootdir", str(REPO), *(str(REPO / f) for f in files)],
+        env=env, timeout=300,
     )
     assert cp.returncode == 0, cp.stdout[-2000:] + cp.stderr[-2000:]
     return [ln for ln in cp.stdout.splitlines() if "::" in ln]
@@ -128,9 +128,10 @@ def test_child_pytest_runs_do_not_inherit_the_shard(tmp_path):
         env = {**os.environ, ci_shard.SHARD_ENV: "1/1",
                ci_shard.MANIFEST_ENV: str(tmp_path / "m.json")}
         env.pop("PYTEST_ADDOPTS", None)
-        cp = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(dest)],
-            cwd=REPO, env=env, capture_output=True, text=True, timeout=300,
+        cp = run_fork_safe(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+             "--rootdir", str(REPO), str(dest)],
+            env=env, timeout=300,
         )
         assert cp.returncode == 0, cp.stdout[-2000:] + cp.stderr[-2000:]
     finally:
@@ -207,6 +208,32 @@ def test_gate_fails_when_a_shard_stopped_early(tmp_path):
     counts[3] -= 5
     _write_shards(tmp_path, ids, 4, junit_counts=counts)
     assert any("did the run stop early" in p for p in ci_shard_gate.check(4, tmp_path, None))
+
+
+def _add_module_level_entry(junit: Path, child: str) -> None:
+    # pytest's JUnit writes a module that calls pytest.skip(allow_module_level=True) (or fails to
+    # import) as a pseudo test case with an empty classname; it has no collected item. Every shard
+    # collects that module, so every shard carries it. Seen live on PR #109's first sharded run
+    # (tests.test_gsd_verifier_ci_patch skips in CI): +1 case per shard.
+    tree = ET.parse(junit)
+    suite = next(tree.getroot().iter("testsuite"))
+    case = ET.SubElement(suite, "testcase", classname="", name="tests.test_module_skipped",
+                         time="0.0")
+    ET.SubElement(case, child, message="skipped" if child == "skipped" else "boom")
+    tree.write(junit)
+
+
+def test_gate_ignores_a_module_level_skip_entry_in_every_shard(tmp_path):
+    _write_shards(tmp_path, _ids(), 4)
+    for i in range(1, 5):
+        _add_module_level_entry(tmp_path / f"pytest-junit-{i}.xml", "skipped")
+    assert ci_shard_gate.check(4, tmp_path, None) == []
+
+
+def test_gate_still_counts_a_collection_error_entry(tmp_path):
+    _write_shards(tmp_path, _ids(), 4)
+    _add_module_level_entry(tmp_path / "pytest-junit-2.xml", "error")
+    assert any("shard 2/4" in p for p in ci_shard_gate.check(4, tmp_path, None))
 
 
 def test_gate_fails_on_an_empty_collection(tmp_path):
