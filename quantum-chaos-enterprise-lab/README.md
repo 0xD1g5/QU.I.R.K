@@ -7,7 +7,10 @@ A Docker-Compose-based crypto-misconfiguration playground used by QU.I.R.K. for 
 No lab private key or certificate is committed to the repository (Phase 246,
 SECH-06; earlier Phase 120-02 for `ca`/`client`). `./lab.sh up`, `./lab.sh all`,
 `./lab.sh reset` and `./lab.sh certs` run `scripts/gen_lab_certs.sh`, which
-generates, idempotently (a leaf that does not verify against its CA is reissued):
+generates, idempotently (a leaf whose key does not match its certificate, or
+that does not verify against its CA, is reissued; new pairs are moved into place
+only after signing succeeds). It runs on stock macOS LibreSSL and on OpenSSL 3/4,
+and an openssl failure prints openssl's own error and exits non-zero:
 
 - the `ChaosLab-RootCA` and the `modern`, `legacy`, `keycloak`, `mtls` and
   `client` leaves;

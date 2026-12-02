@@ -12,6 +12,7 @@ import hashlib
 import os
 import shlex
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,9 +28,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LAB_DIR = REPO_ROOT / "quantum-chaos-enterprise-lab"
 GENERATOR = LAB_DIR / "scripts" / "gen_lab_certs.sh"
 
+class GeneratorSignalCrash(RuntimeError):
+    """The generator subprocess died on a signal (returncode < 0)."""
+
+
 pytestmark = [
     pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl not on PATH"),
+    # Phase 246 code review WR-07: tolerate ONLY the documented crash, and only
+    # where it happens. Any assertion failure, and any non-signal generator
+    # failure, stays a failure on every platform (including Linux CI).
     pytest.mark.xfail(
+        sys.platform == "darwin",
+        raises=GeneratorSignalCrash,
         strict=False,
         reason="Phase 150 D-05x: same macOS fork()-under-full-suite-load SIGSEGV cluster "
         "documented in docs/test-triage-149.md (D-03) — the `openssl` subprocess spawned "
@@ -39,14 +49,24 @@ pytestmark = [
 ]
 
 
-def _generate(workdir: Path, cert_root: Path, saml_dir: Path):
+def _generate(workdir: Path, cert_root: Path, saml_dir: Path, *, path_prefix: str = "",
+              expect_ok: bool = True):
     env = dict(os.environ)
     env["LAB_CERT_ROOT"] = str(cert_root)
     env["LAB_SAML_CERT_DIR"] = str(saml_dir)
+    if path_prefix:
+        env["PATH"] = path_prefix + os.pathsep + env.get("PATH", "")
     bash = shutil.which("bash")
     assert bash is not None
     cmd = f"cd {shlex.quote(str(workdir))} && exec {shlex.quote(bash)} {shlex.quote(str(GENERATOR))}"
-    return run_fork_safe([bash, "-c", cmd], timeout=120, env=env, check=True)
+    proc = run_fork_safe([bash, "-c", cmd], timeout=120, env=env, check=False)
+    if proc.returncode < 0:
+        raise GeneratorSignalCrash(f"generator died on signal {-proc.returncode}")
+    if expect_ok:
+        assert proc.returncode == 0, (
+            f"generator exited {proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        )
+    return proc
 
 
 def _hashes(*roots: Path) -> dict[str, str]:
@@ -172,3 +192,105 @@ def test_second_run_is_noop_and_partial_reissue(generated):
     after = _hashes(certs, saml)
     changed = {k for k in before if before[k] != after.get(k)}
     assert changed == {str(certs / "modern.crt"), str(certs / "modern.key")}
+
+
+def _key_matches(key: Path, crt: Path) -> bool:
+    from cryptography.hazmat.primitives import serialization
+
+    priv = serialization.load_pem_private_key(key.read_bytes(), password=None)
+    fmt = serialization.PublicFormat.SubjectPublicKeyInfo
+    enc = serialization.Encoding.DER
+    return priv.public_key().public_bytes(enc, fmt) == _cert(crt).public_key().public_bytes(enc, fmt)
+
+
+def _openssl_flavours() -> list[tuple[str, str]]:
+    """(id, PATH prefix) for each distinct openssl to run the generator with.
+
+    Always the one on PATH. Phase 246 code review CR-02: also stock macOS
+    /usr/bin/openssl when it is LibreSSL and is not already first on PATH,
+    since D-21 requires LibreSSL portability and CI only has OpenSSL.
+    """
+    out = [("path", "")]
+    libre = Path("/usr/bin/openssl")
+    on_path = shutil.which("openssl")
+    if libre.is_file() and on_path and Path(on_path).resolve() != libre.resolve():
+        ver = run_fork_safe([str(libre), "version"], timeout=30).stdout
+        if "LibreSSL" in ver:
+            out.append(("usr-bin-libressl", "/usr/bin"))
+    return out
+
+
+@pytest.mark.parametrize("prefix", [p for _i, p in _openssl_flavours()],
+                         ids=[i for i, _p in _openssl_flavours()])
+def test_generator_portable_and_idempotent_per_openssl(tmp_path, prefix):
+    """CR-02 / WR-05: every available openssl flavour produces the oracle
+    properties, and a second run changes no file (the expired cert used to
+    be reissued on every LibreSSL run)."""
+    work, certs, saml = tmp_path / "cwd", tmp_path / "certs", tmp_path / "saml"
+    work.mkdir()
+    _generate(work, certs, saml, path_prefix=prefix)
+    before = _hashes(certs, saml)
+    _generate(work, certs, saml, path_prefix=prefix)
+    assert _hashes(certs, saml) == before
+    ca = _cert(certs / "ca.crt")
+    assert _cn(ca.subject) == "ChaosLab-RootCA"
+    exp = _cert(certs / "expired.crt")
+    assert _cn(exp.subject) == "expired.chaos.local"
+    assert exp.not_valid_after_utc < datetime.now(timezone.utc)
+    exp.verify_directly_issued_by(ca)
+    assert _cert(certs / "scenarios" / "rsa1024" / "leaf.crt").public_key().key_size == 1024
+    assert isinstance(_cert(certs / "scenarios" / "sha1" / "leaf.crt").signature_hash_algorithm,
+                      hashes.SHA1)
+
+
+def test_key_cert_mismatch_is_reissued(generated, tmp_path):
+    """WR-04: a key that no longer matches its cert is reissued, not kept."""
+    certs, saml = tmp_path / "certs", tmp_path / "saml"
+    shutil.copytree(generated["certs"], certs)
+    shutil.copytree(generated["saml"], saml)
+    shutil.copyfile(certs / "legacy.key", certs / "modern.key")
+    assert not _key_matches(certs / "modern.key", certs / "modern.crt")
+    _generate(generated["work"], certs, saml)
+    assert _key_matches(certs / "modern.key", certs / "modern.crt")
+    assert _key_matches(certs / "legacy.key", certs / "legacy.crt")
+
+
+def test_ca_key_mismatch_reissues_ca_and_leaves(generated, tmp_path):
+    """WR-04: a CA key that no longer matches ca.crt reissues the CA and the
+    leaves it signed, instead of aborting on every run."""
+    certs, saml = tmp_path / "certs", tmp_path / "saml"
+    shutil.copytree(generated["certs"], certs)
+    shutil.copytree(generated["saml"], saml)
+    old_ca = (certs / "ca.crt").read_bytes()
+    shutil.copyfile(certs / "legacy.key", certs / "ca.key")
+    _generate(generated["work"], certs, saml)
+    assert (certs / "ca.crt").read_bytes() != old_ca
+    assert _key_matches(certs / "ca.key", certs / "ca.crt")
+    ca = _cert(certs / "ca.crt")
+    for name in ("modern", "legacy", "keycloak", "mtls", "client", "expired"):
+        _cert(certs / f"{name}.crt").verify_directly_issued_by(ca)
+        assert _key_matches(certs / f"{name}.key", certs / f"{name}.crt")
+
+
+def test_openssl_failure_is_reported_and_leaves_no_half_pair(tmp_path):
+    """CR-02: an openssl failure prints openssl's own error and exits
+    non-zero; nothing is half-written (the key used to be written first)."""
+    real = shutil.which("openssl")
+    fake_dir = tmp_path / "fakebin"
+    fake_dir.mkdir()
+    fake = fake_dir / "openssl"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = req ]; then echo "simulated: problems making Certificate Request" >&2; '
+        "exit 1; fi\n"
+        f'exec {shlex.quote(real)} "$@"\n'
+    )
+    fake.chmod(0o755)
+    work, certs, saml = tmp_path / "cwd", tmp_path / "certs", tmp_path / "saml"
+    work.mkdir()
+    proc = _generate(work, certs, saml, path_prefix=str(fake_dir), expect_ok=False)
+    assert proc.returncode == 1
+    assert "FATAL: openssl req failed" in proc.stderr
+    assert "simulated: problems making Certificate Request" in proc.stderr
+    assert not (certs / "ca.key").exists()
+    assert not (certs / "ca.crt").exists()
