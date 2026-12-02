@@ -42,6 +42,11 @@ PY_JOBS = (
     "Windows Sensor E2E (frozen -> Linux-built console)",
     "Linux Full Suite",
     "Browser E2E",
+    # Appended, not interleaved: tests address jobs by their index-derived databaseId.
+    "Linux Full Suite (shard 1/4)",
+    "Linux Full Suite (shard 2/4)",
+    "Linux Full Suite (shard 3/4)",
+    "Linux Full Suite (shard 4/4)",
 )
 DQ_JOBS = (
     "Axe + Console Gate",
@@ -542,6 +547,36 @@ def _is_dispatch_only(job):
     return "workflow_dispatch" in cond and "==" in cond
 
 
+def _job_names(key, job):
+    """The job names GitHub reports: a matrix job yields one name per matrix value."""
+    name = job.get("name", key)
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    for axis, values in matrix.items():
+        token = "${{ matrix.%s }}" % axis
+        if token in name:
+            return [name.replace(token, str(v)) for v in values]
+    assert "${{" not in name, f"unexpanded expression in job name {name!r}"
+    return [name]
+
+
+def test_branch_main_resolves_origin_main_not_a_stale_local_main(bcs, tmp_path):
+    # A phase close recorded on main's post-merge run: local main lags origin/main (OLD vs HEAD)
+    # and CI ran at HEAD. Reading the local ref would call that run unobserved.
+    git = _git(branch="main", head=OLD, remote=HEAD, main_head=HEAD)
+    gh = _gh(
+        [_run(11, HEAD, event="push")],
+        [_run(22, HEAD, workflow="Dashboard Quality", event="push")],
+        {11: _jobs(PY_JOBS)},
+        {22: _jobs(DQ_JOBS, base_id=2000)},
+        branch="main",
+    )
+    out = tmp_path / "ci.json"
+    rc = bcs.main(["--branch", "main", "--json-out", str(out)], gh_runner=gh, git_runner=git)
+    report = json.loads(out.read_text())
+    assert report["head_sha"] == HEAD
+    assert rc == 0, report["reasons"]
+
+
 def test_required_set_matches_workflow_yaml_drift_guard(bcs):
     workflows = _load_workflows()
     assert set(workflows) == set(bcs.REQUIRED_WORKFLOWS)
@@ -550,11 +585,12 @@ def test_required_set_matches_workflow_yaml_drift_guard(bcs):
     gating, non_gating = set(), set()
     for wf_name, doc in workflows.items():
         for _key, job in doc["jobs"].items():
-            pair = (wf_name, job.get("name", _key))
-            if job.get("continue-on-error") is True or _is_dispatch_only(job):
-                non_gating.add(pair)
-            else:
-                gating.add(pair)
+            for name in _job_names(_key, job):
+                pair = (wf_name, name)
+                if job.get("continue-on-error") is True or _is_dispatch_only(job):
+                    non_gating.add(pair)
+                else:
+                    gating.add(pair)
 
     required = {(wf, j) for wf, jobs in bcs.REQUIRED_JOBS.items() for j in jobs}
     assert gating == required, (

@@ -61,9 +61,15 @@ Runner = Callable[[list], subprocess.CompletedProcess]
 
 REQUIRED_WORKFLOWS: tuple[str, ...] = ("Python CI", "Dashboard Quality")
 
+# `Linux Full Suite` is the shard gate job; the four matrix shards it checks are required too, so a
+# red shard names its own failing nodes (ledger 261202-ci-linux-full-suite-48-min-blocks-every-pr).
+LINUX_SUITE_SHARDS = 4
+
 REQUIRED_JOBS: dict[str, tuple[str, ...]] = {
     "Python CI": (
         "Linux Full Suite",
+        *(f"Linux Full Suite (shard {i}/{LINUX_SUITE_SHARDS})"
+          for i in range(1, LINUX_SUITE_SHARDS + 1)),
         "Windows Sensor Smoke",
         "Windows Sensor Build",
         "Windows Sensor E2E (frozen -> Linux-built console)",
@@ -221,6 +227,10 @@ def collect(branch: str, *, gh_runner: Runner, git_runner: Runner,
     if auth.returncode != 0:
         raise CIStateError("gh is not authenticated (`gh auth status` failed)")
     head_sha = _git_sha(git_runner, branch)
+    if branch == "main":
+        # A local `main` is routinely stale; CI ran on what origin has, so prefer that (as
+        # --compare-main does). Used when a phase close records main's post-merge run.
+        head_sha = _git_sha(git_runner, "refs/remotes/origin/main") or head_sha
     if head_sha is None:
         raise CIStateError(f"git cannot resolve branch {branch!r}")
     raw = {
