@@ -105,12 +105,30 @@ class TestTlsScanner:
         assert eps[0].sslyze_fallback == "error"
 
     def test_unavailable(self, tls_env):
+        """sslyze not installed at all (no recorded import error): marker
+        "unavailable", no warning."""
         tls_mod, _, _, _ = tls_env
         tls_mod.SSLYZE_AVAILABLE = False
+        assert tls_mod._SSLYZE_IMPORT_REASON == "unavailable"
         logger = MagicMock()
         eps = tls_mod.scan_tls_targets(_cfg(), TARGETS, logger)
         assert all(e.sslyze_fallback == "unavailable" for e in eps)
         logger.warning.assert_not_called()
+
+    def test_broken_import_warns(self, tls_env):
+        """Phase 246 code review WR-02: sslyze installed but failing to import
+        is api_error and warns once, naming the exception class."""
+        tls_mod, _, _, _ = tls_env
+        tls_mod.SSLYZE_AVAILABLE = False
+        logger = MagicMock()
+        with patch.object(tls_mod, "_SSLYZE_IMPORT_REASON", "api_error"), patch.object(
+            tls_mod, "_SSLYZE_IMPORT_EXC_TYPE", "ImportError"
+        ):
+            eps = tls_mod.scan_tls_targets(_cfg(), TARGETS, logger)
+        assert all(e.sslyze_fallback == "api_error" for e in eps)
+        assert logger.warning.call_count == 1
+        msg = logger.warning.call_args[0][0]
+        assert "2" in msg and "ImportError" in msg
 
     def test_success_row_is_null(self, tls_env):
         tls_mod, sslyze_mod, attempt_enum, server_enum = tls_env
@@ -187,10 +205,31 @@ class TestEmailScanner:
         assert all(p["sslyze_fallback"] == "api_error" for p in payload["ports"])
 
     def test_unavailable_no_warning(self):
+        """sslyze not installed at all: marker "unavailable", no warning."""
+        import quirk.scanner.email_scanner as em
+
         logger = MagicMock()
-        eps = self._run(None, logger)
+        with patch.object(em, "_SSLYZE_IMPORT_REASON", "unavailable"), patch.object(
+            em, "_SSLYZE_IMPORT_EXC_TYPE", None
+        ):
+            eps = self._run(None, logger)
         assert all(e.sslyze_fallback == "unavailable" for e in eps)
         logger.warning.assert_not_called()
+
+    def test_broken_import_warns(self):
+        """Phase 246 code review WR-02: an installed-but-unimportable sslyze
+        is api_error and warns once."""
+        import quirk.scanner.email_scanner as em
+
+        logger = MagicMock()
+        with patch.object(em, "_SSLYZE_IMPORT_REASON", "api_error"), patch.object(
+            em, "_SSLYZE_IMPORT_EXC_TYPE", "ImportError"
+        ):
+            eps = self._run(None, logger)
+        assert len(eps) == 7
+        assert all(e.sslyze_fallback == "api_error" for e in eps)
+        assert logger.warning.call_count == 1
+        assert "ImportError" in logger.warning.call_args[0][0]
 
     def test_other_error_no_warning(self):
         logger = MagicMock()
@@ -346,3 +385,58 @@ class TestBrokerErrorRowProbeHealth:
         ok = CryptoEndpoint(host="h", port=9092, protocol="KAFKA-PLAIN")
         assert self._health([err, ok]) == "healthy"
         assert ok.broker_scan_json and getattr(err, "broker_scan_json", None) is None
+
+
+class TestSslyzeImportClassification:
+    """Phase 246 code review WR-02: "not installed" is silent, "installed but
+    import breaks" is api_error (D-12 lists ImportError)."""
+
+    def test_classifier(self):
+        from quirk.scanner.sslyze_compat import classify_sslyze_import_error
+
+        assert classify_sslyze_import_error(None) == ("unavailable", None)
+        absent = ModuleNotFoundError("No module named 'sslyze'", name="sslyze")
+        assert classify_sslyze_import_error(absent) == ("unavailable", None)
+        no_nassl = ModuleNotFoundError("No module named 'nassl'", name="nassl")
+        assert classify_sslyze_import_error(no_nassl) == ("api_error", "ModuleNotFoundError")
+        renamed = ImportError("cannot import name 'Scanner' from 'sslyze'")
+        assert classify_sslyze_import_error(renamed) == ("api_error", "ImportError")
+
+    @pytest.mark.parametrize(
+        "module_name",
+        ["quirk.scanner.tls_scanner", "quirk.scanner.email_scanner",
+         "quirk.scanner.broker_scanner"],
+    )
+    def test_real_import_paths(self, module_name):
+        import types
+
+        mod = importlib.import_module(module_name)
+        try:
+            # An sslyze package that imports but lacks the names the scanner needs.
+            with patch.dict(sys.modules, {"sslyze": types.ModuleType("sslyze")}):
+                importlib.reload(mod)
+                assert mod.SSLYZE_AVAILABLE is False
+                assert (mod._SSLYZE_IMPORT_REASON, mod._SSLYZE_IMPORT_EXC_TYPE) == (
+                    "api_error", "ImportError")
+            # sslyze not installed at all.
+            with patch.dict(sys.modules, {"sslyze": None}):
+                importlib.reload(mod)
+                assert mod.SSLYZE_AVAILABLE is False
+                assert mod._SSLYZE_IMPORT_REASON == "unavailable"
+        finally:
+            importlib.reload(mod)
+        assert mod.SSLYZE_AVAILABLE is True
+
+    def test_broker_broken_import_emits_error_rows_and_warns(self):
+        import quirk.scanner.broker_scanner as br
+
+        logger = MagicMock()
+        with patch.object(br, "SSLYZE_AVAILABLE", False), patch.object(
+            br, "_SSLYZE_IMPORT_REASON", "api_error"
+        ), patch.object(br, "_SSLYZE_IMPORT_EXC_TYPE", "ImportError"), patch.object(
+            br, "_detect_kafka_plaintext", return_value=False
+        ):
+            eps = br.scan_kafka_targets(["a"], 5, "quick", logger)
+        errs = [e for e in eps if e.sslyze_fallback == "api_error"]
+        assert errs and all(e.scan_error == "sslyze API error: ImportError" for e in errs)
+        assert logger.warning.call_count == 1

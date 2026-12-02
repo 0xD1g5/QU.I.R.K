@@ -30,9 +30,9 @@ from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
     FALLBACK_ERROR,
     FALLBACK_NO_CONNECTIVITY,
-    FALLBACK_UNAVAILABLE,
     SslyzeOutcome,
     classify_sslyze_exception,
+    classify_sslyze_import_error,
 )
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
@@ -43,6 +43,7 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # sslyze optional import (mirrors tls_scanner.py guard, plus
 # ProtocolWithOpportunisticTlsEnum for STARTTLS port negotiation)
 # ---------------------------------------------------------------------------
+_SSLYZE_IMPORT_ERROR: Optional[ImportError] = None
 try:
     from sslyze import (
         Scanner as SslyzeScanner,
@@ -55,8 +56,9 @@ try:
         ProtocolWithOpportunisticTlsEnum,
     )
     SSLYZE_AVAILABLE = True
-except ImportError:
+except ImportError as _exc:
     SSLYZE_AVAILABLE = False
+    _SSLYZE_IMPORT_ERROR = _exc  # Phase 246 review WR-02: classified below
     # Provide module-level names so tests can `patch("...email_scanner.SslyzeScanner")`
     # and so the EMAIL_PORTS table can reference ProtocolWithOpportunisticTlsEnum
     # without raising NameError when sslyze is absent.
@@ -80,6 +82,12 @@ except ImportError:
         POP3 = "POP3"
 
 _sslyze_warned = False
+# Phase 246 code review WR-02: an sslyze that is installed but fails to
+# import is api_error (marker + once-per-scan warning), not a silent
+# "unavailable".
+_SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
+    _SSLYZE_IMPORT_ERROR
+)
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +147,8 @@ def _scan_one_sslyze_email(
                 )
             _sslyze_warned = True
         if outcome is not None:
-            outcome.reason = FALLBACK_UNAVAILABLE
+            outcome.reason = _SSLYZE_IMPORT_REASON
+            outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
     try:

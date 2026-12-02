@@ -23,6 +23,7 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # ---------------------------------------------------------------------------
 # sslyze optional import
 # ---------------------------------------------------------------------------
+_SSLYZE_IMPORT_ERROR: Optional[ImportError] = None
 try:
     from sslyze import (
         Scanner as SslyzeScanner,
@@ -35,14 +36,15 @@ try:
     )
     import sslyze as _sslyze_module
     SSLYZE_AVAILABLE = True
-except ImportError:
+except ImportError as _exc:
     SSLYZE_AVAILABLE = False
+    _SSLYZE_IMPORT_ERROR = _exc  # Phase 246 review WR-02: classified below
 
 from quirk.scanner.sslyze_compat import (
     FALLBACK_ERROR,
     FALLBACK_NO_CONNECTIVITY,
-    FALLBACK_UNAVAILABLE,
     FALLBACK_API_ERROR,
+    classify_sslyze_import_error,
     SslyzeOutcome,
     classify_sslyze_exception,
     extract_groups,
@@ -51,6 +53,12 @@ from quirk.scanner.sslyze_compat import (
 
 # Warn once per process when sslyze is absent
 _sslyze_warned = False
+# Phase 246 code review WR-02: an sslyze that is installed but fails to
+# import is api_error (marker + once-per-scan warning), not a silent
+# "unavailable".
+_SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
+    _SSLYZE_IMPORT_ERROR
+)
 
 
 def _pubkey_info(pubkey):
@@ -377,7 +385,8 @@ def _scan_one_sslyze(
                 logger.v("sslyze failed to import (a core dependency; reinstall quirk-scanner) — falling back to ssl+cryptography scanner")
             _sslyze_warned = True
         if outcome is not None:
-            outcome.reason = FALLBACK_UNAVAILABLE
+            outcome.reason = _SSLYZE_IMPORT_REASON
+            outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
     try:
@@ -845,7 +854,8 @@ def scan_one(
             outcome.reason = classify_sslyze_exception(e)
             outcome.exc_type = type(e).__name__
     else:
-        outcome.reason = FALLBACK_UNAVAILABLE
+        outcome.reason = _SSLYZE_IMPORT_REASON
+        outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
     fb_ep = _scan_one_fallback(host, port, timeout, include_sni, logger, tls_enum_mode)
     # Phase 246 TLSENG-02 D-12/D-19: persist why the built-in check ran. Own column;
     # never written into tls_capabilities_json.

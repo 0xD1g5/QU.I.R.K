@@ -19,6 +19,7 @@ Public surface:
   groups_scan_command(scan_command_enum) -> (command, result_attr)
   extract_groups(result, attr) -> (classical_curves, supported_groups)
   classify_sslyze_exception(exc) -> "api_error" | "error"
+  classify_sslyze_import_error(exc) -> (reason, exc_type)
   SslyzeOutcome  (reason, exc_type)
   FALLBACK_API_ERROR / FALLBACK_ERROR / FALLBACK_NO_CONNECTIVITY / FALLBACK_UNAVAILABLE
 """
@@ -91,3 +92,23 @@ def extract_groups(result, attr: str) -> tuple[list[str], list[str]]:
 def classify_sslyze_exception(exc: BaseException) -> str:
     """Programming errors -> api_error; everything else -> error."""
     return FALLBACK_API_ERROR if isinstance(exc, _PROGRAMMING_ERRORS) else FALLBACK_ERROR
+
+
+def classify_sslyze_import_error(
+    exc: ImportError | None,
+) -> tuple[str, str | None]:
+    """(reason, exc_type) for a scanner's failed ``from sslyze import ...``.
+
+    Phase 246 code review WR-02 (D-12 lists ImportError as a programming
+    error). sslyze itself not installed (a ModuleNotFoundError naming the
+    ``sslyze`` package), or no recorded import error, is ``unavailable``.
+    Anything else means sslyze is installed but cannot be imported: a missing
+    nassl wheel, a renamed top-level name, an ABI break. That is
+    ``api_error``, which writes the marker and warns once per scan, because
+    sslyze is a core dependency and this is the silent 5.29.x class.
+    """
+    if exc is None:
+        return FALLBACK_UNAVAILABLE, None
+    if isinstance(exc, ModuleNotFoundError) and exc.name == "sslyze":
+        return FALLBACK_UNAVAILABLE, None
+    return FALLBACK_API_ERROR, type(exc).__name__
