@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR cancels the older, now-superseded PR run. Pushes to main and
+# workflow_dispatch runs are never cancelled (ledger 261202-ci-linux-full-suite-48-min-blocks-every-pr).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   windows-sensor-smoke:
     name: Windows Sensor Smoke
@@ -537,11 +543,21 @@ jobs:
           # step's exit code and fail the job even though the security check passed.
           exit 0
 
+  # Sharded (ledger 261202-ci-linux-full-suite-48-min-blocks-every-pr): the suite was one
+  # 46-minute process. Each shard collects the full set and keeps its part (tests/ci_shard.py);
+  # the `linux-full-suite-gate` job below, named `Linux Full Suite`, is the required check and
+  # proves the shards together ran every collected test exactly once. Changing the shard count
+  # means editing the matrix, the `/4` in the job name and QUIRK_CI_SHARD, and the gate's
+  # `--shards 4`; tests/test_ci_shard.py fails until all four agree.
   linux-full-suite:
-    name: Linux Full Suite
+    name: Linux Full Suite (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     # No continue-on-error — this job must gate (SUITE-03: a newly
     # introduced failing test must fail the build)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
@@ -621,11 +637,56 @@ jobs:
           python -c "import json,os,sys; r=json.load(open(os.path.join(os.environ['RUNNER_TEMP'],'semgrep-test.json'))); bad=[(f,k) for f,e in r.get('results',{}).items() for k,c in e.get('checks',{}).items() if not c.get('passed')]; ok=bool(r.get('results')) and not r.get('config_missing_tests') and not r.get('config_with_errors') and not bad; print('semgrep --test:', 'ok' if ok else r.get('config_missing_tests'), bad); sys.exit(0 if ok else 1)"
 
       - name: Run full test suite
-        run: pytest -q -m "" -rs --junitxml=pytest-junit.xml
+        env:
+          QUIRK_CI_SHARD: ${{ matrix.shard }}/4
+          QUIRK_CI_SHARD_MANIFEST: shard-out/shard-${{ matrix.shard }}.json
+        run: |
+          mkdir -p shard-out
+          pytest -q -m "" -rs --junitxml=shard-out/pytest-junit-${{ matrix.shard }}.xml
+
+      - name: Upload shard manifest and JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: linux-full-suite-shard-${{ matrix.shard }}
+          path: shard-out/
+          retention-days: 14
+
+  linux-full-suite-gate:
+    name: Linux Full Suite
+    runs-on: ubuntu-latest
+    needs: linux-full-suite
+    if: always()
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.11'
+
+      - name: Download shard reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: linux-full-suite-shard-*
+          merge-multiple: true
+          path: shard-out
+
+      # Fails unless every shard collected the same set and together ran all of it exactly once.
+      - name: Check the shards ran every collected test
+        run: python -m scripts.ci_shard_gate check --shards 4 --dir shard-out --merged-junit pytest-junit.xml
+
+      - name: Check every shard passed
+        if: always()
+        run: |
+          echo "shard matrix result: ${{ needs.linux-full-suite.result }}"
+          test "${{ needs.linux-full-suite.result }}" = "success"
 
       # 220-01 (D-10 CI leg, consumed by 220-08): per-node JUnit evidence so
       # a later CI run can prove test_vitest_substitute_nodes_pass PASSED
       # rather than skipped, read from the artifact rather than inferred.
+      # Merged from the shards so the artifact keeps its name and shape.
       - name: Upload JUnit report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2

@@ -11,6 +11,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to the same PR cancels the older, now-superseded PR run. Pushes to main and
+# workflow_dispatch runs are never cancelled (ledger 261202-ci-linux-full-suite-48-min-blocks-every-pr).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   a11y:
     name: Axe + Console Gate

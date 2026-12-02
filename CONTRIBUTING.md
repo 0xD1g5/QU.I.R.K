@@ -123,9 +123,15 @@ unrelated.
 
 ## CI
 
-The `Linux Full Suite` job in `.github/workflows/python-ci.yml` runs the command above
+The `Linux Full Suite` check in `.github/workflows/python-ci.yml` runs the command above
 on `ubuntu-latest` with Python 3.11 on every pull request and every push to `main`. It
-has no `continue-on-error` — a newly introduced failing test fails the build. There is
+runs as four parallel shards, `Linux Full Suite (shard 1/4)` to `(shard 4/4)`. Each one
+collects the whole suite and runs its share (`QUIRK_CI_SHARD`, see `tests/ci_shard.py`).
+The `Linux Full Suite` job then fails unless every shard passed and the shards together ran
+every collected test exactly once (`scripts/ci_shard_gate.py`).
+Neither job has `continue-on-error` — a newly introduced failing test fails the build. A
+newer push to the same pull request cancels the older run. To run one shard locally,
+prefix the command with `QUIRK_CI_SHARD=2/4`. There is
 no separate opt-in step; if your PR breaks the suite, the check goes red and we expect it
 fixed before merge. (GitHub branch protection on `main` currently requires only the
 `Windows Sensor Smoke` check, so the merge button does not enforce this by itself.)
