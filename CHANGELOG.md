@@ -8,6 +8,124 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.30.0] - 2026-12-02
+
+Operator Path Truth. This release makes the connectors, source and container scanning, install and error hints,
+packaging and the release tooling do what they say, adds sslyze 7 support, and removes every private key from the
+chaos lab. A scan on an install that already worked keeps its readiness score. The confidence ceiling changes (see
+Fixed), and a one-time scope-signature change applies to installs with the `[hw]` extra.
+
+### Security
+
+- The chaos lab no longer ships any private key. Every key and certificate the lab needs is generated at bring-up by
+  one generator (`./lab.sh certs`, run automatically by `./lab.sh up` and `./lab.sh all`), and a test now fails the
+  build if a parseable private key is ever tracked under the lab again. Keys that were published in earlier
+  releases are not trusted by a freshly generated lab; treat them as public. The lab Certificate Authority is now
+  named `ChaosLab-RootCA`.
+- Dashboard dependencies are refreshed (react-router, lodash, vite and others), the test runner moves to vitest 4,
+  and `npm audit --omit=dev` reports no vulnerabilities. Three advisories that only reach a development-only
+  accessibility test harness, and have no compatible fix, were reviewed and dismissed as tolerable risk.
+- The gRPC chaos-lab service is built on gRPC v1.83.1.
+- The hardware firmware CVE catalog was re-verified against NVD on 2026-12-02.
+
+### Added
+
+- `connectors.pg_scanner_database` (YAML and the New Scan form; default `postgres`) sets the PostgreSQL database
+  the scanner connects to.
+- A missing `[hw]` extra is advised for SNMP, Modbus and BACnet, and the dashboard shows the matching install hint.
+- On sslyze 7 the TLS scan also records the server's supported key-exchange groups, including post-quantum hybrids
+  such as `X25519MLKEM768`, as stored evidence. The score does not change in this release.
+- Source scanning runs a bundled crypto ruleset for Python, Go and Java offline. Source rows carry bundled rule ids
+  of the form `quirk.<lang>.<family>[.<algo>]`.
+
+### Changed
+
+- sslyze 7 is now supported alongside 6.x (`sslyze>=6.2,<8`). On Python 3.11 and later pip resolves sslyze 7 with
+  cryptography 50; on Python 3.10 it resolves sslyze 6.3.1. The classical curve list is identical on 6.x and 7.x.
+- Chaos lab: `./lab.sh certs` also generates the broker, postgres-tls, redis-tls and kafka-tls certificate pairs, and
+  the generated postgres-tls key is mode 0600 so PostgreSQL accepts it.
+- The `[db]` extra requires `PyMySQL>=1.2.4`. semgrep 1.187.0 is the tested version, pinned in CI.
+- `scope_signature.extras_present` now lists `hw` for installs that have the `[hw]` extra. This is a one-time
+  scope-signature change for those installs.
+- The database phase checks for targets before drivers.
+- `install.ps1` enrols with the console-issued id, copies the scan config next to `sensor.yaml`, and registers the
+  scheduled task with `--scan-config`. A `-KeepConfig` reinstall reuses the kept id and scan config, and a first
+  install without them is refused.
+- cloud-init installs the console into `/opt/quirk/venv` with no `--break-system-packages`, and the systemd unit
+  starts `/opt/quirk/venv/bin/quirk serve`. This works on Ubuntu 22.04. Consoles installed the old way: see the
+  deployment guide before copying the new unit.
+- `docs/error-codes.md` is regenerated from the corrected error registry, and the brand guidelines cite only
+  shipped evidence.
+
+### Fixed
+
+- An internal sslyze error no longer makes the TLS, email and broker scanners fall back silently. The endpoint
+  records why in a new `sslyze_fallback` field (`api_error`, `error`, `no_connectivity` or `unavailable`; empty when
+  sslyze produced the row) and the scan prints one WARNING per scanner family naming the count and the exception
+  classes. A Kafka or RabbitMQ endpoint whose sslyze call raised an internal error now shows as an error row instead
+  of disappearing. Databases from earlier releases gain the nullable `crypto_endpoints.sslyze_fallback` column on
+  first open.
+- Scan confidence is no longer capped at LOW by connectors that were skipped on purpose, such as a refused internal
+  target or a missing optional extra or binary. The confidence ceiling now reads the probe error rate, which leaves
+  those skips out; scans whose probes really failed (unreachable or timed-out targets) are still capped. Confidence
+  formula 2.2.0; the evidence summary schema is 1.5.0 and adds `probe_error` (count and rate). Reports written
+  before 5.30 have no `probe_error` and keep using `scan_error.rate`. Readiness scores do not change.
+- Several weak keys published on one JWKS URL, and weak SAML certificates with distinct serials on one host and
+  port, now count separately in Trends, Compare and notifications. Scan History and the report already counted them
+  separately, so the numbers now agree on every surface. One certificate used for both signing and encryption still
+  counts once, and findings stored by earlier releases do not show up as new. API: JWKS-key and SAML
+  weak-certificate findings gain an optional `instance` field.
+- Azure Key Vault scans now record one endpoint per key with its type and size. Keys are read through `get_key`,
+  disabled keys are listed with a note, and per-key and vault-wide authorization failures are recorded. The New Scan
+  Key Vault URLs field moved from the Azure Blob toggle to the Azure toggle, where Key Vault scanning actually runs.
+- The CBOM records Azure Blob customer-managed and platform-managed keys as AES-256 and an unknown key source as
+  unknown, instead of an unencrypted endpoint.
+- One malformed GKE or AKS cluster entry is refused by name and the other clusters are still scanned.
+- MySQL scans no longer fail with the PyMySQL 1.2.1 to 1.2.3 `is_auth_switch_request` crash, and a database
+  client-library error is reported as `unexpected-response`, not unreachable.
+- A scan no longer fails because the upstream source ruleset was withdrawn. A URL in `source_targets` is refused with
+  "URLs are not supported; clone the repository and list the local directory in source_targets", and the interactive
+  wizard asks for local directories. A source target whose semgrep output is only error entries now reads failed, not
+  clean; one good target beside a failing one is partial, and an empty directory runs with zero findings.
+- Install hints and skip reasons name real commands (`syft`, `pip install semgrep`, real extras), and a failure of a
+  core dependency says to reinstall quirk-scanner instead of naming an extra. Missing-extra advisories fire only for
+  the scanner that did not run, per cloud SDK and per database driver, and `--fuzz` no longer warns about the `[api]`
+  extra when schemathesis is installed.
+- Error hints and `quirk doctor` remediations name real headers, commands, config keys, routes and documents, and a
+  test resolves every reference in every hint against the thing it names. The dashboard hint names `X-API-Key` or
+  `Authorization: Bearer <token>`, doctor says `quirk serve` to start the dashboard, and the doctor database hint no
+  longer says `quirk init` creates the database.
+- No hint recommends `quirk compliance cmvp refresh` any more. CMVP refresh errors print their cause, detail and fix
+  text, and a refresh that returns no modules no longer overwrites the bundled cache with an empty list and a fresh
+  `last_verified` date: it writes nothing, exits 1, and says so.
+- Code-signing, OIDC RS-family, SAML SHA-1 and RSA-keyed weak SAML certificate findings now carry compliance
+  mappings, reused from the matching TLS certificate findings. The compliance title-join check runs strict.
+- `quirk compliance status` honours `QUIRK_CI_STALENESS_OVERRIDE_DATE` like `quirk qramm status`, `quirk cve status`
+  and `quirk compliance cmvp status`. With `--format json`, stdout stays valid JSON and the staleness warning goes to
+  stderr.
+- `--targets-file` help says the file replaces `targets.fqdns` and `targets.cidrs`, and keeps `targets.include_ips`,
+  `targets.exclude_ips` and connector target lists.
+- `quirk db migrate` with no `--db` now migrates the database the dashboard uses: `QUIRK_DB_PATH`, then
+  `./quirk-output/quirk.db`, and an error when several legacy databases are found. It no longer creates an empty
+  `./quirk.db`. A path that does not exist is refused with exit 2. `--dry-run` on an older database reports what would
+  change without a traceback, a real run reports the columns it actually added, and a `--config` that cannot be
+  loaded exits non-zero with the load error.
+- A commit succeeds in a fresh public clone: the pre-commit gate skips its phase-archive check when the planning
+  directory is absent and needs no PyYAML for an ordinary commit.
+- `quirk sensor push` and `quirk sensor export-results` exit 5 and send, spool or write nothing when the local scan
+  fails. The frozen Windows sensor's local scan now runs; it used to exit 2 on every run.
+- The release tag-hygiene guard counts only tag-push release runs, the build stamp reads only QU.I.R.K.'s own
+  checkout, and the release smoke harness bounds every command it runs. Score attribution reports a missing report
+  score as FAIL instead of crashing, and `quirk doctor` reads config.yaml as UTF-8.
+- The operator and installation guides no longer say sslyze caps cryptography below 47 for every install; the cap
+  belongs to the sslyze 6.x line only.
+
+### Internal / tests
+
+- New content-scan gate for tracked private keys under the chaos lab, generator property tests, an sslyze 6/7 shim
+  with tests for both result shapes, never-silent scanner tests, a retry for container-registry throttles in the
+  chaos-lab idempotency test, vitest 4 test fixes, and UAT Series 246.
+
 ## [5.29.3] - 2026-11-30
 
 This release carries two hardening fixes. It changes no score. It changes only the wording of skip reasons and scan
