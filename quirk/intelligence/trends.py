@@ -28,7 +28,10 @@ from quirk.models import CryptoEndpoint
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
-from quirk.scanner.target_outcome import failed_target_count
+from quirk.scanner.target_outcome import (
+    ADVISORY_ONLY_ERROR_CATEGORIES,
+    failed_target_count,
+)
 
 FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 
@@ -47,9 +50,8 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Phase 238 D-10: unexpected_response (a target answered with the wrong
 # document) is a run-to-run outcome too, so a full outage of it weighs N.
 # target_unanswered is NOT in either set.
-_ADVISORY_ONLY_CATEGORIES: frozenset = frozenset(
-    {"missing_extra", "missing_binary", "internal_target_refused"}
-)
+# Phase 245 SCORE-12: the set now lives in target_outcome, shared with evidence.
+_ADVISORY_ONLY_CATEGORIES: frozenset = ADVISORY_ONLY_ERROR_CATEGORIES
 _OUTAGE_CATEGORIES: frozenset = frozenset(
     {
         "targets_unreachable",

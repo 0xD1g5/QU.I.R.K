@@ -80,6 +80,16 @@ COVERAGE_SKIP_ADVISORY_CATEGORIES: Final[frozenset] = frozenset({
     *SKIP_REASON_TO_ADVISORY_CATEGORY.values(),
 })
 
+# Phase 245 SCORE-12 (D-06): the scan_error categories whose rows are coverage
+# skips (an environment fact or the internal-target guard), not probe failures.
+# Shared by Trends (_error_weight) and evidence (probe_error, which feeds the
+# confidence ceiling); locked, do not copy it into either module (an identity
+# test asserts both read this one object). Deliberately distinct from
+# COVERAGE_SKIP_ADVISORY_CATEGORIES above, which also holds outage categories.
+ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
+    {"missing_extra", "missing_binary", "internal_target_refused"}
+)
+
 _FAILED_TARGETS_RE: Final = re.compile(r"^\d+ of (\d+) targets ")
 
 
