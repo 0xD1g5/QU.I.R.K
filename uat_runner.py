@@ -947,21 +947,33 @@ def run_series_7_api():
 def uat_8_02_verdict(d):
     """UAT-8-02 verdict (Phase 240 D-24): range check plus rate > 0.5 => confidence < 60.
 
-    Builtins only so tests can exec it in isolation. Returns (status, notes, actual).
+    Phase 245 SCORE-12: the rate is probe_error.rate (probe failures, not
+    coverage-skip rows), the same input as the confidence ceiling; evidence
+    written before schema 1.5.0 has no probe_error and falls back to
+    scan_error.rate. Builtins only so tests can exec it in isolation.
+    Returns (status, notes, actual).
     """
+    def _num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
     conf_raw = d.get('confidence')
     conf = conf_raw.get('confidence') if isinstance(conf_raw, dict) else conf_raw
     ev = d.get('evidence_summary')
+    pe = ev.get('probe_error') if isinstance(ev, dict) else None
     se = ev.get('scan_error') if isinstance(ev, dict) else None
-    rate = se.get('rate') if isinstance(se, dict) else None
-    actual = f"rate={rate} conf={conf}"
-    in_range = isinstance(conf, (int, float)) and not isinstance(conf, bool) and 0 <= conf <= 100
+    if isinstance(pe, dict) and _num(pe.get('rate')):
+        source, rate = 'probe_error', pe.get('rate')
+    else:
+        source = 'scan_error'
+        rate = se.get('rate') if isinstance(se, dict) else None
+    actual = f"{source} rate={rate} conf={conf}"
+    in_range = _num(conf) and 0 <= conf <= 100
     if not in_range:
         return 'FAIL', f'confidence={conf} out of range', actual
-    if not isinstance(rate, (int, float)) or isinstance(rate, bool):
-        return 'PASS', 'scan_error rate absent; range check only', actual
+    if not _num(rate):
+        return 'PASS', 'probe_error and scan_error rate absent; range check only', actual
     if rate > 0.5 and conf >= 60:
-        return 'FAIL', f'scan_error rate {rate} > 0.5 but confidence {conf} >= 60', actual
+        return 'FAIL', f'{source} rate {rate} > 0.5 but confidence {conf} >= 60', actual
     return 'PASS', '', actual
 
 
