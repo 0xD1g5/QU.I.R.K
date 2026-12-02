@@ -142,7 +142,8 @@ KDC row has no etype data, so it cannot make identity assessed); data_at_rest if
 > 0; data_in_motion iff the sum over MOTION_KEYS is > 0, where the broker TLS
 keys (MOTION_BROKER_TLS_KEYS) are first reduced by
 ``motion_broker_scan_error_count``, floored at 0 (Phase 246 code review CR-01:
-a broker TLS row with a scan error and no TLS version assessed nothing). n is the number
+a broker TLS row marked sslyze_fallback "api_error" with no TLS version
+assessed nothing). n is the number
 assessed; n == 0 raises ``UncoveredBranch``. Unassessed subscores are
 reported as None.
 

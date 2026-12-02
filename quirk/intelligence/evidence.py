@@ -66,8 +66,11 @@ _EMAIL_PROBE_PROTOCOLS = frozenset({"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "
 _NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT"})
 
 # Phase 246 code review CR-01: broker TLS protocol literals (upper-cased, as
-# `proto` is below). A row here with a scan_error and no tls_version is the
-# D-20 sslyze API-error row: TLS was never assessed on that port.
+# `proto` is below). A row here stamped sslyze_fallback == "api_error" with no
+# tls_version is the D-20 sslyze API-error row: TLS was never assessed on that
+# port. The marker, not scan_error, is the key (review iteration 2 CR-01): a
+# REDIS-TLS row with a scan_error (Redis does not use sslyze) is pre-existing
+# behaviour and must keep scoring exactly as it did before Phase 246.
 _BROKER_TLS_PROTOCOLS = frozenset({"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
                                    "HTTPS/AWS-SQS", "REDIS-TLS"})
 
@@ -344,13 +347,20 @@ def build_evidence_summary(
         # edited, because reports, the CBOM and the dashboard read it.
         if proto == "KERBEROS" and scan_error:
             kerberos_scan_error_count += 1
-        # Phase 246 review CR-01: a broker TLS row with a scan_error and no
-        # tls_version (the D-20 sslyze API-error row) assessed no TLS. Counted
-        # here so the scorer's data_in_motion gate subtracts it, the same way
-        # the identity gate subtracts Kerberos error rows (D-30). Without it a
-        # broken sslyze made data_in_motion assessed at a clean 25/25.
-        if (proto in _BROKER_TLS_PROTOCOLS and scan_error
-                and not (getattr(ep, "tls_version", "") or "")):
+        # Phase 246 review CR-01: a broker TLS row stamped
+        # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
+        # API-error row) assessed no TLS. Counted here so the scorer's
+        # data_in_motion gate subtracts it, the same way the identity gate
+        # subtracts Kerberos error rows (D-30). Without it a broken sslyze made
+        # data_in_motion assessed at a clean 25/25. Keyed on the marker only:
+        # any other broker error row (e.g. a REDIS-TLS timeout) keeps its
+        # pre-Phase-246 effect on the score. `==` on a str is MagicMock-safe.
+        is_sslyze_api_error_row = (
+            proto in _BROKER_TLS_PROTOCOLS
+            and getattr(ep, "sslyze_fallback", None) == "api_error"
+            and not (getattr(ep, "tls_version", "") or "")
+        )
+        if is_sslyze_api_error_row:
             motion_broker_scan_error_count += 1
 
         # Phase 184.1 SCORE-01 D-01/D-02/D-05/D-06/D-07/D-09 — coverage counters.

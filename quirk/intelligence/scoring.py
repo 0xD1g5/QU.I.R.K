@@ -470,8 +470,10 @@ def _motion_assessed(
     """data_in_motion was assessed iff an email/broker motion protocol
     produced real evidence.
 
-    Phase 246 code review CR-01: broker TLS rows that carry a scan_error and
-    no tls_version (the D-20 sslyze API-error row) are not motion evidence.
+    Phase 246 code review CR-01: broker TLS rows stamped
+    sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
+    API-error row) are not motion evidence. Other broker error rows (a
+    REDIS-TLS timeout, say) are not counted and score as before Phase 246.
     `broker_errors` is evidence's `motion_broker_scan_error_count`; it is
     subtracted from the broker TLS subtotal only, floored at 0, mirroring the
     Kerberos D-30 subtraction in _identity_assessed. `protocol_counts` itself

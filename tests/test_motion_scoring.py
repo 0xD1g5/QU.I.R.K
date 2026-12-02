@@ -387,3 +387,46 @@ def test_closed_form_matches_scorer_on_broker_api_error_row():
     cf = importlib.import_module("scripts.p2b_closed_form")
     ev = build_evidence_summary([_tls_row("a.example"), _broker_api_error_row()])
     assert cf._motion_protocol_sum(ev) == 0
+
+
+def _redis_tls_timeout_row():
+    """A pre-Phase-246 REDIS-TLS error row (broker_scanner._probe_redis_tls on
+    a dropped-packet port): scan_error, no tls_version, NO sslyze marker."""
+    from quirk.models import CryptoEndpoint
+    return CryptoEndpoint(
+        host="cache.example", port=6380, protocol="REDIS-TLS",
+        service_detail="REDIS-TLS:6380", scan_error="timed out",
+        scanned_at=_FIXED_SCAN_TIME)
+
+
+def test_redis_tls_error_row_scores_as_before_phase_246():
+    """Review iteration 2 CR-01: only the D-20 sslyze_fallback == "api_error"
+    marker un-assesses data_in_motion. A REDIS-TLS timeout row (Redis does not
+    use sslyze) must score exactly what base 4be74882 scored on this input:
+    82, 4 domains, data_in_motion 25 (measured by running this input against
+    `git archive 4be74882`; at eb655c97 it gave data_in_motion None). The
+    review quoted 76 for its own TLS row fixture; the property locked here is
+    "identical to base", on this file's _tls_row."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    ev = build_evidence_summary([_tls_row("a.example"), _redis_tls_timeout_row()])
+    assert ev["motion_broker_scan_error_count"] == 0
+    result = compute_readiness_score(ev)
+    assert result["score"] == 82
+    assert sum(1 for v in result["subscores"].values() if v is not None) == 4
+    assert result["subscores"]["data_in_motion"] == 25
+
+
+def test_redis_tls_error_row_keeps_its_motion_finding():
+    """Review iteration 2 CR-01: the dashboard finding for a non-sslyze broker
+    error row is unchanged from base 4be74882."""
+    from quirk.dashboard.api.routes.scan import _derive_motion_findings
+    assert len(_derive_motion_findings([_redis_tls_timeout_row()])) == 1
+
+
+def test_broker_marker_check_is_magicmock_safe():
+    """A MagicMock endpoint auto-vivifies sslyze_fallback; it must not count."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    ep = _ep("KAFKA-TLS")
+    ep.scan_error = "boom"
+    assert build_evidence_summary([ep])["motion_broker_scan_error_count"] == 0
