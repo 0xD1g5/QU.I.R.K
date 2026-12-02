@@ -1,0 +1,20 @@
+# source: PR #109, gh run 46816757417, attempt 1, job "Linux Full Suite (shard 1/4)", node tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[smime]
+# source: first `./lab.sh up` output as echoed by the assertion; log prefix, timestamp and pytest "E" indent stripped
+# extracted: 2026-12-02
+ Container chaoslab-tls-legacy-1 Starting
+ Container chaoslab-tls-selfsigned-1 Starting
+ Container chaoslab-legacy-http-1 Starting
+ Container chaoslab-unknown-port-1 Starting
+ Container chaoslab-http-on-8444-1 Starting
+ Container chaoslab-tls-expired-1 Started
+ Container chaoslab-ssh-alt-1 Started
+ Container chaoslab-legacy-http-1 Started
+ Container chaoslab-tls-modern-1 Started
+ Container chaoslab-tls-slow-proxy-1 Starting
+ Container chaoslab-tls-mtls-required-1 Started
+ Container chaoslab-tls-legacy-1 Started
+ Container chaoslab-unknown-port-1 Started
+ Container chaoslab-http-on-8444-1 Started
+ Container chaoslab-tls-selfsigned-1 Started
+ Container chaoslab-tls-slow-proxy-1 Started
+Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint chaoslab-smime-openldap-1 (8a9ef67cc40180957cf5840b0a31d40ffbf0c8c329bd65eab3c4b5e3c2903a0c): failed to bind host port 0.0.0.0:38900/tcp: address already in use

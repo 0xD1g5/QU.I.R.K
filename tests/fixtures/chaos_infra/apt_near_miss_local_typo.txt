@@ -1,0 +1,32 @@
+# source: local near-miss recording (healthy mirror, misspelled package "opensssh-server"), not CI
+# source: Docker 29.10.1 (Docker Desktop, desktop-linux builder), `docker build --progress=plain --no-cache` of a throwaway Dockerfile:
+#   FROM ubuntu:22.04 / RUN apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*
+# extracted: 2026-12-02
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/2] FROM docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+#5 resolve docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb 0.0s done
+#5 CACHED
+
+#6 [2/2] RUN apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*
+#6 3.910 Reading package lists...
+#6 4.371 Building dependency tree...
+#6 4.486 Reading state information...
+#6 4.495 E: Unable to locate package opensssh-server
+#6 ERROR: process "/bin/sh -c apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*" did not complete successfully: exit code: 100
+------
+ > [2/2] RUN apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*:
+
+4.371 Building dependency tree...
+4.486 Reading state information...
+4.495 E: Unable to locate package opensssh-server
+------
+Dockerfile:2
+--------------------
+   1 |     FROM ubuntu:22.04
+   2 | >>> RUN apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*
+   3 |     
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c apt-get update -qq && apt-get install -y --no-install-recommends opensssh-server && rm -rf /var/lib/apt/lists/*" did not complete successfully: exit code: 100

@@ -1,0 +1,31 @@
+# source: PR #95, gh run 46320741596, attempt 1, job "Linux Full Suite", node tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[adcs]
+# source: first `./lab.sh up` STDOUT as echoed by the assertion; log prefix, timestamp and pytest "E" indent stripped
+# extracted: 2026-12-02
+ Image nginx:1.28.0 Pulling
+ Image httpd:2.4.63 Pulling
+ Image lscr.io/linuxserver/openssh-server:10.2_p1-r0-ls225 Pulling
+ Image haproxy:3.0.5 Pulling
+ Image nginx:1.28.0 Pulling
+ Image bitnamilegacy/openldap:2.6.10-debian-12-r4 Pulling
+ Image nginx:1.28.0 Pulling
+ Image nginx:1.28.0 Pulling
+ Image bitnamilegacy/openldap:2.6.10-debian-12-r4 Pulling
+ Image nginx:1.28.0 Pulling
+ Image alpine:3.20 Pulling
+ Image nginx:1.28.0 Pulling
+ 19553f9761d3 Pulling fs layer 0B
+ 816d153af128 Pulling fs layer 0B
+ 3da95a905ed5 Pulling fs layer 0B
+ 365277d54dac Pulling fs layer 0B
+# [... layer download progress lines elided ...]
+ ae4ce04d0e1c Downloading 28.23MB
+ 049fab013ee9 Downloading 44.15MB
+ 19553f9761d3 Downloading 57.06MB
+ 049fab013ee9 Downloading 44.15MB
+ 19553f9761d3 Downloading 57.06MB
+ ae4ce04d0e1c Downloading 28.23MB
+ ae4ce04d0e1c Downloading 28.23MB
+ 049fab013ee9 Downloading 44.15MB
+ 049fab013ee9 Downloading 44.15MB
+ ae4ce04d0e1c Downloading 28.23MB
+error from registry: retry-after: 245.332µs, allowed: 44000/minute
