@@ -15,7 +15,10 @@ CONFIDENCE_WEIGHTS: Dict[str, float] = {
 # Phase 184.1 (the old tls_count-plus-ssh_count coverage formula). Deliberately
 # separate from the three drifting intelligence_version values in config.py,
 # jobs.py, and reports/writer.py — none of those answer "which formula" (D-12).
-CONFIDENCE_FORMULA_VERSION = "2.1.0"
+# 2.2.0 (Phase 245 SCORE-12): the high-error-rate ceiling reads
+# evidence probe_error.rate (probe failures, not coverage-skip rows) and falls
+# back to scan_error.rate for evidence written before schema 1.5.0.
+CONFIDENCE_FORMULA_VERSION = "2.2.0"
 
 # Phase 240 SCORE-11: CLOSED rows leave the coverage denominator, so a scan whose
 # probes mostly failed (scan_error rate above 0.5) kept full coverage points and
@@ -56,12 +59,18 @@ def _rating(score: int) -> str:
     return "VERY_LOW"
 
 
-def _ceiling_entry(applied: bool, uncapped_score: int) -> Dict[str, Any]:
+def _ceiling_entry(
+    applied: bool, uncapped_score: int, rate: float, rate_source: str
+) -> Dict[str, Any]:
+    # Phase 245 SCORE-12: rate and rate_source keep a capped score explainable
+    # from the report itself.
     return {
         "applied": applied,
         "threshold": HIGH_ERROR_RATE_THRESHOLD,
         "ceiling": HIGH_ERROR_RATE_CEILING,
         "uncapped_score": uncapped_score,
+        "rate": round(rate, 4),
+        "rate_source": rate_source,
     }
 
 
@@ -100,6 +109,18 @@ def compute_confidence(
 
     scan_error_ratio = _clamp(_as_float(scan_error.get("rate", 0.0)), 0.0, 1.0)
 
+    # Phase 245 SCORE-12 (D-05/D-07): the ceiling counts probe failures, not
+    # coverage-skip rows. Evidence without probe_error (schema < 1.5.0) falls
+    # back to scan_error.rate, so old scans read exactly as 2.1.0 did. The
+    # scan_error_ratio factor below is unchanged.
+    probe = evidence.get("probe_error")
+    if isinstance(probe, Mapping) and "rate" in probe:
+        ceiling_rate = _clamp(_as_float(probe.get("rate")), 0.0, 1.0)
+        rate_source = "probe_error"
+    else:
+        ceiling_rate = scan_error_ratio
+        rate_source = "scan_error"
+
     if endpoints == 0:
         return {
             "confidence_score": 0,
@@ -110,7 +131,7 @@ def compute_confidence(
                 "scan_error_ratio": {"value": 0.0, "weight": w["scan_error_ratio"], "points": 0.0},
                 "unknown_ratio": {"value": 0.0, "weight": w["unknown_ratio"], "points": 0.0},
                 "tls_enum_coverage_ratio": {"value": 0.0, "weight": w["tls_enum_coverage_ratio"], "points": 0.0},
-                "high_error_rate_ceiling": _ceiling_entry(False, 0),
+                "high_error_rate_ceiling": _ceiling_entry(False, 0, 0.0, rate_source),
             },
         }
 
@@ -131,7 +152,7 @@ def compute_confidence(
                 "scan_error_ratio": {"value": 0.0, "weight": w["scan_error_ratio"], "points": 0.0},
                 "unknown_ratio": {"value": 0.0, "weight": w["unknown_ratio"], "points": 0.0},
                 "tls_enum_coverage_ratio": {"value": 0.0, "weight": w["tls_enum_coverage_ratio"], "points": 0.0},
-                "high_error_rate_ceiling": _ceiling_entry(False, 0),
+                "high_error_rate_ceiling": _ceiling_entry(False, 0, 0.0, rate_source),
             },
         }
 
@@ -172,7 +193,7 @@ def compute_confidence(
 
     raw_score = int(round(_clamp(points_coverage + points_scan_error + points_unknown + points_tls_enum, 0.0, 100.0)))
     # Phase 240 SCORE-11: strict > on both comparisons; applied means the cap lowered the score.
-    ceiling_applied = scan_error_ratio > HIGH_ERROR_RATE_THRESHOLD and raw_score > HIGH_ERROR_RATE_CEILING
+    ceiling_applied = ceiling_rate > HIGH_ERROR_RATE_THRESHOLD and raw_score > HIGH_ERROR_RATE_CEILING
     score = HIGH_ERROR_RATE_CEILING if ceiling_applied else raw_score
     rating = _rating(score)
 
@@ -201,6 +222,6 @@ def compute_confidence(
                 "weight": round(w["tls_enum_coverage_ratio"], 4),
                 "points": round(points_tls_enum, 2),
             },
-            "high_error_rate_ceiling": _ceiling_entry(ceiling_applied, raw_score),
+            "high_error_rate_ceiling": _ceiling_entry(ceiling_applied, raw_score, ceiling_rate, rate_source),
         },
     }

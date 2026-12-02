@@ -28,7 +28,10 @@ from quirk.models import CryptoEndpoint
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
-from quirk.scanner.target_outcome import failed_target_count
+from quirk.scanner.target_outcome import (
+    ADVISORY_ONLY_ERROR_CATEGORIES,
+    failed_target_count,
+)
 
 FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 
@@ -37,8 +40,12 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Severity bucketing
 # ---------------------------------------------------------------------------
 
-# Phase 237 D-10: trends keeps its OWN advisory-only set. Environment facts
-# (extra/binary not installed, internal-target guard) stay advisory; run-to-run
+# Phase 237 D-10: trends keeps an advisory-only set separate from scoring's (since
+# Phase 245 it is ADVISORY_ONLY_ERROR_CATEGORIES in quirk/scanner/target_outcome.py,
+# shared with evidence.py's probe_error). Environment facts
+# (extra/binary not installed, internal-target guard, and since 245 code review
+# WR-01 the scanning-host limits: old host OpenSSL, non-root SYN fallback) stay
+# advisory; run-to-run
 # outcomes (targets_unreachable, auth_failed, missing_credentials) are scan-error
 # regressions, otherwise a FULL connector outage collapses to one advisory row
 # and reads as zero while a partial outage shows. The shared
@@ -47,9 +54,8 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Phase 238 D-10: unexpected_response (a target answered with the wrong
 # document) is a run-to-run outcome too, so a full outage of it weighs N.
 # target_unanswered is NOT in either set.
-_ADVISORY_ONLY_CATEGORIES: frozenset = frozenset(
-    {"missing_extra", "missing_binary", "internal_target_refused"}
-)
+# Phase 245 SCORE-12: the set now lives in target_outcome, shared with evidence.
+_ADVISORY_ONLY_CATEGORIES: frozenset = ADVISORY_ONLY_ERROR_CATEGORIES
 _OUTAGE_CATEGORIES: frozenset = frozenset(
     {
         "targets_unreachable",
@@ -289,13 +295,22 @@ def _count_by_bucket(keys: Iterable[tuple], sev_map: dict) -> dict:
 
 
 def finding_key(f: Mapping[str, Any]) -> tuple:
-    """The ONE finding identity: (host, port, canonical title).
+    """The ONE finding identity: (host, port, canonical title, instance).
 
     Severity and the finding id are never part of the key (D-03).
     canonical_cli_title folds bridged titles; unbridged titles pass through.
+    The 4th element is the optional instance discriminator (Phase 245 COUNT-08
+    D-02): only weak JWKS keys and SAML weak certificates set it, so several
+    on one (host, port, title) stay distinct. It is "" for every finding that
+    does not set it, so those key exactly as before.
     """
     t = f.get("title") or ""
-    return (str(f.get("host") or ""), f.get("port"), canonical_cli_title(t) or t)
+    return (
+        str(f.get("host") or ""),
+        f.get("port"),
+        canonical_cli_title(t) or t,
+        str(f.get("instance") or ""),
+    )
 
 
 _finding_key = finding_key
@@ -412,7 +427,8 @@ def compute_trend_report(
     D-06: When previous_ts is None, returns null-delta single-session response.
     D-13: NULL scanned_at rows are excluded from all session fetches.
 
-    Match key for finding delta: (host, port, canonical title) over DERIVED findings
+    Match key for finding delta: (host, port, canonical title, instance or "") over DERIVED
+    findings (instance added in Phase 245 COUNT-08)
     (see _finding_key; the legacy endpoint-severity rationale follows). Severity is NOT part
     of the key — it is carried alongside as a per-key map instead. Severity is
     populated only by the three cloud connectors; measured against

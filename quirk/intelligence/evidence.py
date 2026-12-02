@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
 
 from quirk.engine.findings_evaluator import _saml_cert_serial
+from quirk.scanner.target_outcome import ADVISORY_ONLY_ERROR_CATEGORIES
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_legacy_tls_version,
@@ -29,7 +30,9 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # 1.3.0 (Phase 234, additive): cert_key_type_counts.PQC and
 # kerberos_placeholder_count.
 # 1.4.0 (Phase 234 code review, additive): kerberos_scan_error_count (D-30).
-EVIDENCE_SCHEMA_VERSION = "1.4.0"
+# 1.5.0 (Phase 245 SCORE-12, additive): probe_error {count, rate} - scan_error
+# rows whose category is not advisory-only, over non-advisory rows.
+EVIDENCE_SCHEMA_VERSION = "1.5.0"
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -192,6 +195,10 @@ def build_evidence_summary(
     cert_self_signed_count = 0
 
     scan_error_count = 0
+    # Phase 245 SCORE-12 (D-06): scan_error rows split into probe failures and
+    # advisory-only coverage skips; a NULL category is a probe failure.
+    probe_error_count = 0
+    advisory_only_error_rows = 0
     mtls_targets: Set[Tuple[str, int]] = set()
 
     # Phase 184.1 SCORE-01 D-01/D-02 — coverage-ratio inputs. Denominator is real scan
@@ -300,6 +307,10 @@ def build_evidence_summary(
         scan_error = getattr(ep, "scan_error", None)
         if scan_error:
             scan_error_count += 1
+            if getattr(ep, "scan_error_category", None) in ADVISORY_ONLY_ERROR_CATEGORIES:
+                advisory_only_error_rows += 1
+            else:
+                probe_error_count += 1
 
         # Phase 234 D-11: a KERBEROS row with no scan_error and no `etype:`
         # service_detail is a placeholder (kerberos-no-preauth,
@@ -642,6 +653,10 @@ def build_evidence_summary(
 
     total_endpoints = len(endpoint_list)
     scan_error_rate = round((scan_error_count / total_endpoints), 4) if total_endpoints else 0.0
+    # D-06 (amended): probe rows = all rows minus advisory-only error rows, so the
+    # rate is a share of rows that were probed; one row counts once.
+    probe_rows = total_endpoints - advisory_only_error_rows
+    probe_error_rate = round((probe_error_count / probe_rows), 4) if probe_rows else 0.0
     tls_total = protocol_counts["TLS"]
     tls_enum_coverage_ratio = round((tls_enum_success_count / tls_total), 4) if tls_total else 1.0
 
@@ -672,6 +687,10 @@ def build_evidence_summary(
         "scan_error": {
             "count": scan_error_count,
             "rate": scan_error_rate,
+        },
+        "probe_error": {
+            "count": probe_error_count,
+            "rate": probe_error_rate,
         },
         "tls_enum_coverage_ratio": tls_enum_coverage_ratio,
         "tls_enum_coverage_pct": round(tls_enum_coverage_ratio * 100.0, 2),

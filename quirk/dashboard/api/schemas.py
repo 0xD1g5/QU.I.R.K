@@ -169,6 +169,8 @@ class FindingItem(BaseModel):
     # backward compat — NULL-sensor local scans are unaffected).
     sensor_id: Optional[str] = None
     segment: Optional[str] = None
+    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
+    instance: Optional[str] = None
 
 
 # Phase 202 (STORY-01, D-06): response payload for GET
@@ -272,6 +274,8 @@ class IdentityFinding(BaseModel):
     quantum_risk: Optional[str] = None
     source: Optional[str] = None
     algorithm: str           # e.g. "rc4-hmac", "RSA-1024", "RSASHA1"
+    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
+    instance: Optional[str] = None
 
 
 # ---- Motion Findings (Phase 36 DASH-05) ----

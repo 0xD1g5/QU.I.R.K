@@ -64,7 +64,7 @@ def test_boundary_half_not_capped_and_just_above_capped():
     above = compute_confidence(_evidence(0.5001))
     assert above["confidence_score"] == HIGH_ERROR_RATE_CEILING == 59
     br = above["factor_breakdown"]["high_error_rate_ceiling"]
-    assert br == {"applied": True, "threshold": 0.5, "ceiling": 59, "uncapped_score": 85}
+    assert br == {"applied": True, "threshold": 0.5, "ceiling": 59, "uncapped_score": 85, "rate": 0.5001, "rate_source": "scan_error"}
 
 
 def test_lowcov_shape_scores_59_with_uncapped_79():
@@ -97,8 +97,8 @@ def test_no_data_paths_carry_key_and_version():
     for out in (zero, nonassess):
         assert out["confidence_rating"] == "NO_DATA"
         assert out["factor_breakdown"]["high_error_rate_ceiling"]["applied"] is False
-        assert out["confidence_formula_version"] == "2.1.0"
+        assert out["confidence_formula_version"] == "2.2.0"
 
 
 def test_formula_version_literal_on_main_path():
-    assert compute_confidence(_evidence(0.1))["confidence_formula_version"] == "2.1.0"
+    assert compute_confidence(_evidence(0.1))["confidence_formula_version"] == "2.2.0"

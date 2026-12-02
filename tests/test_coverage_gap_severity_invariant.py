@@ -269,6 +269,12 @@ _COVERAGE_GAP_SITE_DISPOSITIONS: Dict[str, str] = {
         "row; findings_evaluator (above) is what turns that into an INFO "
         "finding. Sets no severity itself."
     ),
+    "quirk/scanner/target_outcome.py": (
+        "CATEGORY SET ONLY — lists the scan_error_category 'coverage_gap' in "
+        "ADVISORY_ONLY_ERROR_CATEGORIES (245 code review WR-01) so those rows "
+        "do not count as probe failures (evidence probe_error) or Trends scan "
+        "errors. A row-category membership test; sets no finding severity."
+    ),
     "quirk/intelligence/scoring.py": (
         "FALSE POSITIVE / DIFFERENT CONCEPT — matches only as a substring of "
         "`adcs_coverage_gap_count`, the AD CS ESC4/5/7/8 misconfiguration "

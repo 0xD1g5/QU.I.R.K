@@ -23,10 +23,15 @@ def _load():
     pytest.fail("uat_runner.py has no module-level def uat_8_02_verdict")
 
 
-def _d(conf, rate="absent"):
+def _d(conf, rate="absent", probe_rate="absent"):
     d = {"confidence": {"confidence": conf}}
+    ev = {}
     if rate != "absent":
-        d["evidence_summary"] = {"scan_error": {"rate": rate}}
+        ev["scan_error"] = {"rate": rate}
+    if probe_rate != "absent":
+        ev["probe_error"] = {"rate": probe_rate}
+    if ev:
+        d["evidence_summary"] = ev
     return d
 
 
@@ -53,3 +58,24 @@ def test_missing_rate_uses_range_only_and_says_so():
 def test_actual_string_has_rate_and_conf():
     actual = _load()(_d(59, 0.7))[2]
     assert "rate=" in actual and "conf=" in actual
+
+
+# Phase 245 SCORE-12: the verdict reads probe_error.rate, falling back to
+# scan_error.rate for evidence written before schema 1.5.0.
+
+def test_refused_skips_with_zero_probe_rate_pass():
+    status, _, actual = _load()(_d(80, 0.67, probe_rate=0.0))
+    assert status == "PASS"
+    assert "probe_error" in actual
+
+
+def test_high_probe_rate_high_confidence_fails():
+    status, notes, _ = _load()(_d(80, 0.1, probe_rate=0.67))
+    assert status == "FAIL"
+    assert "probe_error" in notes
+
+
+def test_no_probe_error_falls_back_to_scan_error():
+    status, notes, _ = _load()(_d(80, 0.67))
+    assert status == "FAIL"
+    assert "scan_error" in notes

@@ -1,0 +1,260 @@
+"""Phase 245 SCORE-12: the confidence high-error-rate ceiling counts probe failures.
+
+Audit W2 (v5.29): one assessed TLS endpoint plus two refused-connector skip rows
+(ADVISORY, scan_error_category "internal_target_refused") read scan_error.rate
+0.6667 and were capped at 59 LOW, although nothing failed to answer. D-05..D-08:
+
+- evidence gains ``probe_error {count, rate}``: scan_error rows whose category is
+  not in the advisory-only set Trends already uses, over the probe rows (all rows
+  minus advisory-only error rows, D-06 amended).
+- the ceiling reads ``probe_error.rate`` and falls back to ``scan_error.rate``
+  for evidence stored before schema 1.5.0 (D-07).
+- ``scan_error.count`` / ``scan_error.rate`` and the readiness score do not move.
+- CONFIDENCE_FORMULA_VERSION 2.2.0, EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08).
+
+Every fixture except the D-07 fallback node is built from real CryptoEndpoint
+rows through build_evidence_summary. Constants are imported inside test bodies so
+a missing name fails one node instead of hiding the file behind a collection error.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from quirk.intelligence.confidence import compute_confidence
+from quirk.intelligence.evidence import build_evidence_summary
+from quirk.intelligence.scoring import compute_readiness_score
+from quirk.models import CryptoEndpoint
+
+REFUSED = "internal_target_refused"
+UNREACHABLE = "targets_unreachable"
+
+
+def _tls_row(host: str = "assessed.example.com") -> CryptoEndpoint:
+    return CryptoEndpoint(
+        host=host, port=443, protocol="TLS",
+        tls_version="TLSv1.3", tls_supported_versions="TLSv1.2,TLSv1.3",
+        cert_pubkey_alg="RSA", cert_pubkey_size=2048,
+    )
+
+
+def _advisory_row(category, i: int, detail: str = "1 of 1 targets did not answer") -> CryptoEndpoint:
+    return CryptoEndpoint(
+        host=f"connector-{i}", port=0, protocol="ADVISORY",
+        scan_error=detail, scan_error_category=category,
+    )
+
+
+def _rows(category, n: int = 2):
+    return [_tls_row()] + [_advisory_row(category, i) for i in range(n)]
+
+
+def _evidence(rows):
+    return build_evidence_summary(rows, [])
+
+
+def _ceiling(conf):
+    return conf["factor_breakdown"]["high_error_rate_ceiling"]
+
+
+# ---------------------------------------------------------------------------
+# Criterion 2: skip rows no longer cap, outages still do
+# ---------------------------------------------------------------------------
+
+def test_refused_skip_rows_do_not_cap():
+    conf = compute_confidence(_evidence(_rows(REFUSED)))
+    assert conf["confidence_score"] == 80, conf
+    assert conf["confidence_rating"] == "MEDIUM"
+    assert _ceiling(conf)["applied"] is False
+
+
+def test_unreachable_outages_still_cap():
+    conf = compute_confidence(_evidence(_rows(UNREACHABLE)))
+    assert conf["confidence_score"] == 59
+    assert conf["confidence_rating"] == "LOW"
+    ceiling = _ceiling(conf)
+    assert ceiling["applied"] is True
+    assert ceiling["uncapped_score"] == 80
+
+
+def test_scan_error_block_and_score_unchanged():
+    ev = _evidence(_rows(REFUSED))
+    # D-05: scoring 4.0 reads the count and the roadmap reads the rate; both stay.
+    assert ev["scan_error"] == {"count": 2, "rate": 0.6667}
+    without_probe = {k: v for k, v in ev.items() if k != "probe_error"}
+    assert compute_readiness_score(ev) == compute_readiness_score(without_probe)
+
+
+def test_probe_error_block_shape():
+    assert _evidence(_rows(REFUSED))["probe_error"] == {"count": 0, "rate": 0.0}
+    assert _evidence(_rows(UNREACHABLE))["probe_error"] == {"count": 2, "rate": 0.6667}
+    # A NULL category is a probe failure (matches Trends' _error_weight).
+    null_cat = [_tls_row(), _advisory_row(None, 0)]
+    assert _evidence(null_cat)["probe_error"] == {"count": 1, "rate": 0.5}
+
+
+def test_probe_error_equals_scan_error_without_advisory_rows():
+    # Ledger 261119 (unanswered-email dilution) must not get worse: with no
+    # advisory-only rows the two blocks are identical.
+    rows = [
+        _tls_row("a.example.com"),
+        _tls_row("b.example.com"),
+        CryptoEndpoint(host="mail.example.com", port=25, protocol="SMTP",
+                       scan_error="target did not answer", scan_error_category="target_unanswered"),
+        CryptoEndpoint(host="c.example.com", port=443, protocol="TLS",
+                       scan_error="TIMEOUT: handshake", scan_error_category="timeout"),
+        _advisory_row(UNREACHABLE, 9),
+    ]
+    ev = _evidence(rows)
+    assert ev["probe_error"] == ev["scan_error"]
+    assert ev["probe_error"] == {"count": 3, "rate": 0.6}
+
+
+def test_advisory_set_is_one_object():
+    from quirk.intelligence import evidence, trends
+    from quirk.scanner import target_outcome
+
+    shared = target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES
+    assert trends._ADVISORY_ONLY_CATEGORIES is shared
+    assert evidence.ADVISORY_ONLY_ERROR_CATEGORIES is shared
+    assert shared == frozenset(
+        {"missing_extra", "missing_binary", REFUSED, "coverage_gap", "privilege_fallback"}
+    )
+
+
+def test_old_evidence_falls_back_to_scan_error():
+    # D-07: evidence stored before schema 1.5.0 has no probe_error. Hand-built on
+    # purpose: no current build_evidence_summary call can produce this shape.
+    ev = _evidence(_rows(REFUSED))
+    old = {k: v for k, v in ev.items() if k != "probe_error"}
+    old["evidence_schema_version"] = "1.4.0"
+    conf = compute_confidence(old)
+    assert conf["confidence_score"] == 59
+    assert conf["confidence_rating"] == "LOW"
+    ceiling = _ceiling(conf)
+    assert ceiling["applied"] is True
+    assert ceiling["rate_source"] == "scan_error"
+    assert ceiling["rate"] == 0.6667
+
+
+def test_ceiling_block_explains_its_rate():
+    ceiling = _ceiling(compute_confidence(_evidence(_rows(REFUSED))))
+    assert ceiling["rate"] == 0.0
+    assert ceiling["rate_source"] == "probe_error"
+
+
+def test_mixed_rows_pin_the_denominator():
+    # D-06 amended: denominator = all rows minus advisory-only error rows
+    # (6 - 3 = 3), so 2 outages read 2/3, not 2/6.
+    rows = (
+        [_tls_row()]
+        + [_advisory_row(UNREACHABLE, i) for i in range(2)]
+        + [_advisory_row(REFUSED, 10 + i) for i in range(3)]
+    )
+    ev = _evidence(rows)
+    assert ev["probe_error"] == {"count": 2, "rate": 0.6667}
+    assert ev["scan_error"] == {"count": 5, "rate": 0.8333}
+    ceiling = _ceiling(compute_confidence(ev))
+    assert ceiling["applied"] is True
+    assert ceiling["rate_source"] == "probe_error"
+    assert ceiling["rate"] == 0.6667
+
+
+def test_scanning_host_limit_rows_do_not_cap():
+    """Code review WR-01: rows that record a limit of the scanning host, not a
+    failed probe, must not cap confidence.
+
+    A non-root scan of one modern TLS host on a machine with OpenSSL < 3.5
+    emits one ``coverage_gap`` ADVISORY row per TLS target (run_scan.py PQC
+    advisory fallback) and one ``privilege_fallback`` row (liveness SYN
+    pre-pass degraded to TCP connect). Every probe answered, so probe_error is
+    0 and the ceiling stays off; scan_error and the score do not move.
+    """
+    host_limit_rows = [
+        CryptoEndpoint(
+            host="assessed.example.com", port=443, protocol="ADVISORY",
+            scan_error="PQC-hybrid detection requires host OpenSSL >= 3.5",
+            scan_error_category="coverage_gap",
+            service_detail="pqc-hybrid-detected|advisory=openssl-too-old",
+        ),
+        CryptoEndpoint(
+            host="liveness-prepass", port=0, protocol="ADVISORY",
+            scan_error="liveness pre-pass SYN probe may have degraded to TCP connect",
+            scan_error_category="privilege_fallback",
+        ),
+    ]
+    ev = _evidence([_tls_row()] + host_limit_rows)
+    assert ev["probe_error"] == {"count": 0, "rate": 0.0}
+    assert ev["scan_error"] == {"count": 2, "rate": 0.6667}
+    without_probe = {k: v for k, v in ev.items() if k != "probe_error"}
+    assert compute_readiness_score(ev) == compute_readiness_score(without_probe)
+    conf = compute_confidence(ev)
+    assert _ceiling(conf)["applied"] is False, conf
+    assert conf["confidence_rating"] != "LOW", conf
+
+
+def test_versions():
+    from quirk.intelligence.confidence import CONFIDENCE_FORMULA_VERSION
+
+    assert CONFIDENCE_FORMULA_VERSION == "2.2.0"
+    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.5.0"
+
+
+def _api_client():
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+    from quirk.models import Base
+
+    engine = create_engine(
+        f"sqlite:///file:test_probe_error_{uuid.uuid4().hex}?mode=memory&cache=shared&uri=true",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override_get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override_get_db
+    return TestClient(app), Session
+
+
+def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
+    """/api/scan/latest carries the 2.2.0 confidence on the refused fixture.
+
+    Narrowed (plan 245-02 allowance): the /api/scan response has no evidence
+    summary and no evidence_schema_version field (ScanResponse never exposes
+    the evidence dict), so the 1.5.0 evidence-version truth is asserted on
+    build_evidence_summary in test_versions, and this node asserts the field is
+    absent so a future exposure is noticed rather than assumed.
+    """
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    client, Session = _api_client()
+    ts = datetime.now(timezone.utc).replace(tzinfo=None)
+    db = Session()
+    try:
+        for row in _rows(REFUSED):
+            row.scanned_at = ts
+            db.add(row)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get("/api/scan/latest")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    conf = body["confidence"]
+    assert conf["confidence_formula_version"] == "2.2.0"
+    assert conf["confidence_score"] == 80
+    assert conf["confidence_rating"] == "MEDIUM"
+    assert conf["factor_breakdown"]["high_error_rate_ceiling"]["rate_source"] == "probe_error"
+    assert "evidence_schema_version" not in body

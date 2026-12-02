@@ -147,6 +147,8 @@ def test_trends_excludes_missing_extra_from_error_counts() -> None:
 
 @pytest.mark.parametrize("category", [
     "missing_extra", "missing_binary", "internal_target_refused",
+    # 245 code review WR-01: scanning-host limits, not probe failures.
+    "coverage_gap", "privilege_fallback",
 ])
 def test_trends_advisory_category_not_a_scan_error_regression(tmp_path, category) -> None:
     """235.1 D-06: advisory-only categories never register as scan-error regressions.

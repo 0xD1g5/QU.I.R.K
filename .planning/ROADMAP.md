@@ -219,7 +219,14 @@ Plans:
   1. A scan with three weak keys on one JWKS URL shows three findings in Trends, Compare and notify, and adding a fourth weak key to an existing URL reports one new finding; the same holds for weak SAML certificates with distinct serials.
   2. One assessed endpoint plus two refused-connector skip rows no longer caps confidence at LOW, while two unreachable-target outages still lower it; the confidence formula version is bumped and documented.
   3. The chaos idempotency test retries once and then skips with a named reason on output from the recorded registry-throttle and apt-mirror-outage runs, fails on a near-miss (a misspelled package with a healthy mirror), and never classifies a second-`up` failure.
-**Plans**: TBD
+**Plans**: 6 plans
+Plans:
+- [ ] 245-01-PLAN.md — instance discriminator for weak JWKS keys and SAML certs; 4-element finding_key across Trends, Compare and notify (COUNT-08)
+- [ ] 245-02-PLAN.md — probe_error evidence and confidence ceiling input, shared advisory-only constant, formula 2.2.0, UAT-8-02 verdict (SCORE-12)
+- [ ] 245-03-PLAN.md — chaos idempotency infra classifier, one-retry policy, never-classify-second-up guard, real-log fixtures (SUITE-04)
+- [ ] 245-04-PLAN.md — report-interpretation, intelligence-schema, operators guide, master guide, doc-claim ledger (COUNT-08, SCORE-12)
+- [ ] 245-05-PLAN.md — UAT Series 245, formula 2.2.0 wording, coverage gaps, CHANGELOG draft (all three)
+- [ ] 245-06-PLAN.md — LEDGER branch evidence and post-merge close-out, vault sync, Obsidian phase note (all three)
 
 ### Phase 246: Security, Dependencies and Release 5.30.0
 **Goal**: The public repository holds no lab private keys, the shipped dashboard has no open Dependabot alert with a fix available, the TLS scanner works with current sslyze and never degrades silently, and 5.30.0 ships the milestone's fixes.

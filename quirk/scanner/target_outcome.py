@@ -80,6 +80,26 @@ COVERAGE_SKIP_ADVISORY_CATEGORIES: Final[frozenset] = frozenset({
     *SKIP_REASON_TO_ADVISORY_CATEGORY.values(),
 })
 
+# Phase 245 SCORE-12 (D-06): the scan_error categories whose rows are coverage
+# skips (an environment fact or the internal-target guard), not probe failures.
+# Shared by Trends (_error_weight) and evidence (probe_error, which feeds the
+# confidence ceiling); locked, do not copy it into either module (an identity
+# test asserts both read this one object). Deliberately distinct from
+# COVERAGE_SKIP_ADVISORY_CATEGORIES above, which also holds outage categories.
+# Code review WR-01 (2026-12-02): coverage_gap (host OpenSSL < 3.5 cannot
+# confirm PQC-hybrid; CBOM schema advisory) and privilege_fallback (liveness
+# SYN pre-pass degraded to TCP connect on a non-root run) record a limit of
+# the scanning host, not a target that failed to answer, so they join the set.
+ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
+    {
+        "missing_extra",
+        "missing_binary",
+        "internal_target_refused",
+        "coverage_gap",
+        "privilege_fallback",
+    }
+)
+
 _FAILED_TARGETS_RE: Final = re.compile(r"^\d+ of (\d+) targets ")
 
 

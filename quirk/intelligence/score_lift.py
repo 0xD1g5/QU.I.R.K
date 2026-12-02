@@ -78,6 +78,12 @@ def _resolve_scan_reliability(evidence: Dict[str, Any]) -> None:
     # Phase 234 D-03: scoring 4.0 reads scan_error.count, not rate, so the
     # count must be zeroed too or the "Increase scan coverage" lift is 0.
     scan_error["count"] = 0
+    # Phase 245 SCORE-12: the confidence ceiling reads probe_error; zero it only
+    # when present, so pre-1.5.0 evidence keeps the scan_error fallback (D-07).
+    probe_error = evidence.get("probe_error")
+    if isinstance(probe_error, dict):
+        probe_error["rate"] = 0.0
+        probe_error["count"] = 0
 
 
 def _resolve_unknown_open_services(evidence: Dict[str, Any]) -> None:

@@ -20,13 +20,14 @@ Each scan writes `intelligence-<timestamp>.json` in the configured output direct
 - `evidence_summary`: normalized evidence from endpoints + findings
   - protocol counts, plaintext HTTP counts, mTLS signals
   - certificate observation counts (expired/expiring/self-signed, key type counts)
-  - scan error and TLS enum coverage metrics
+  - scan error and TLS enum coverage metrics, and (evidence schema 1.5.0, 5.30) `probe_error` `{count, rate}`: the scan-error rows that are not advisory-only coverage skips or scanning-host limits (`missing_extra`, `missing_binary`, `internal_target_refused`, `coverage_gap`, `privilege_fallback`), over all rows minus those skip rows. `scan_error` is unchanged and still counts every error row.
   - `finding_severity_counts` (every finding by severity) and `scored_finding_severity_counts` (the same counts without score-neutral configuration advisories, such as the JWKS verify-disabled finding; scoring, the roadmap and score-lift estimates read this one)
 - `score`: readiness score output
   - `total`, `subscores`, `drivers` (a list of reason strings), `rating_cap_reason`, `domains_assessed`, `domains_total`, `score_divisor`, `coverage_disclosure`, `scoring_version`
   - `subscores` contains six entries: `hygiene`, `modern_tls`, `identity_trust`, `agility_signals`, `data_at_rest`, `data_in_motion` (each 0–25, or `null` for a domain that was not assessed)
 - `confidence`: confidence output
   - `confidence` (a number), `confidence_factors` (an object with `coverage_ratio`, `scan_error_ratio`, `tls_enum_coverage_ratio`, `unknown_ratio`, `high_error_rate_ceiling`), `confidence_formula_version`
+  - `high_error_rate_ceiling` holds `applied`, `threshold`, `ceiling`, `uncapped_score` and, from formula 2.2.0, `rate` and `rate_source` (`probe_error`, or `scan_error` when the evidence has no `probe_error`); see `docs/report-interpretation.md` §17
 - `roadmap`: phased roadmap output (an object)
   - `roadmap_version`, `item_count`, `phase_counts`, `items`
 - `calibration`: the scoring calibration in effect
@@ -82,14 +83,15 @@ backward-compatible defaults (`[]` / `0` / `0`) on the single-session response b
 
 | Field | Type | Added | Meaning |
 |-------|------|-------|---------|
-| `severity_transitions` | `SeverityTransitionResponse[]` | 5.19.0 | One entry per `(host, port, protocol)` present in both sessions whose severity changed. Each entry has `host`, `port`, `protocol`, `previous_severity`, `current_severity`. An endpoint listed here is excluded from `new_findings_sample`/`resolved_findings_sample` — it did not appear or disappear, it changed. |
-| `new_total` | `int` | 5.19.0 | Severity-agnostic count of newly appeared `(host, port, protocol)` keys (`len(new_keys)`). Stays non-zero even when every row's severity is `NULL`, unlike the `new_high`/`new_medium`/`new_low` buckets. |
-| `resolved_total` | `int` | 5.19.0 | Severity-agnostic count of `(host, port, protocol)` keys present in the previous session but not the current one (`len(resolved_keys)`). Same non-zero-even-without-severity guarantee as `new_total`. |
+| `severity_transitions` | `SeverityTransitionResponse[]` | 5.19.0 | One entry per finding key (see "Match key" below; `(host, port, protocol)` in 5.19.0) present in both sessions whose severity changed. Each entry has `host`, `port`, `protocol`, `previous_severity`, `current_severity`, and from 5.29 `title`. An endpoint listed here is excluded from `new_findings_sample`/`resolved_findings_sample` — it did not appear or disappear, it changed. |
+| `new_total` | `int` | 5.19.0 | Severity-agnostic count of newly appeared finding keys (`len(new_keys)`; `(host, port, protocol)` keys in 5.19.0, see "Match key"). Stays non-zero even when every row's severity is `NULL`, unlike the `new_high`/`new_medium`/`new_low` buckets. |
+| `resolved_total` | `int` | 5.19.0 | Severity-agnostic count of finding keys present in the previous session but not the current one (`len(resolved_keys)`; `(host, port, protocol)` keys in 5.19.0). Same non-zero-even-without-severity guarantee as `new_total`. |
 
 **Finding-level semantics (5.29, Phase 237, COUNT-02).** `new_total`, `resolved_total`, the severity buckets, the sample arrays and
 `severity_transitions` now count derived findings (derived once per session with the Findings page's deriver), keyed by
 `(host, port, canonical finding title)`. The `protocol` field on a sample or transition entry is nullable, and both gain an additive
 `title` field. A severity change at an unchanged key is one transition; certificate-expiry day counts in a title are not churn.
+From 5.30 (Phase 245, COUNT-08) the key also carries an optional instance; see "Match key" below.
 
 ### Single-session response (D-06)
 
@@ -122,6 +124,19 @@ When exactly one distinct session exists, `GET /api/trends` returns HTTP 200 wit
 
 ### Match key (D-03, re-keyed in Phase 178 / IDENT-02)
 
+**Current key (5.30, Phase 245, COUNT-08):** `(host, port, canonical finding title, instance or "")`
+(`quirk/intelligence/trends.py::finding_key`, the one index Trends, Compare and notify share).
+`instance` is set only where one host, port and title can repeat: on each JWKS key finding (the
+first 16 hex characters of a SHA-256 digest of the key material: key ID, key type, algorithm,
+modulus or curve point, and size, but not the host or the JWKS location) and on each weak SAML
+certificate finding that recorded a serial (the certificate serial). Every other finding has an
+empty instance and keys as it did in 5.29. The instance is part of the key only; the sample and
+transition entries do not carry it.
+
+**History:** 5.19.0 keyed endpoint rows by `(host, port, protocol)`; 5.29 (Phase 237, COUNT-02)
+keyed derived findings by `(host, port, canonical finding title)`; 5.30 added the instance. The
+rest of this section describes the 5.19.0 change.
+
 **As of 5.19.0**, findings are matched across sessions by the tuple `(host, port, protocol)` —
 severity is NOT part of the match key. A finding is "new" if its key appears in the current
 session but not the previous. A finding is "resolved" if its key appears in the previous session
@@ -149,7 +164,7 @@ see `docs/report-interpretation.md` §15 for the client-facing explanation.
 
 ### Excluded rows
 
-- Rows with `scan_error IS NOT NULL` (D-04) — reported separately as `scan_errors_new_count` / `scan_errors_resolved_count`, NOT in the severity buckets. These two are a net change in the number of error rows, not a per-host match: `scan_errors_new_count` is `max(0, current errors - previous errors)` and `scan_errors_resolved_count` is `max(0, previous errors - current errors)`; rows whose `scan_error_category` is `missing_extra` are not counted (as of 5.29 `missing_binary` and `internal_target_refused` are advisory and not counted either). As of 5.29 a connector outage row of the form "N of M targets ..." (`targets_unreachable`, `auth_failed`, `missing_credentials`, and from Phase 238 `unexpected_response`) counts M failed targets, so a full JWT, SAML or DNSSEC outage adds M; for database, Kubernetes and cloud connectors the forwarded in-band error rows also count, so a full outage may read up to 2M. Additionally, if a `(host, port, protocol)` triplet has a scan_error in the current session, its matching previous-session entries are also excluded to prevent phantom "resolved" findings for temporarily unreachable hosts.
+- Rows with `scan_error IS NOT NULL` (D-04) — reported separately as `scan_errors_new_count` / `scan_errors_resolved_count`, NOT in the severity buckets. These two are a net change in the number of error rows, not a per-host match: `scan_errors_new_count` is `max(0, current errors - previous errors)` and `scan_errors_resolved_count` is `max(0, previous errors - current errors)`; rows whose `scan_error_category` is `missing_extra` are not counted (as of 5.29 `missing_binary` and `internal_target_refused` are advisory and not counted either, and from 5.30 `coverage_gap` and `privilege_fallback` too). As of 5.29 a connector outage row of the form "N of M targets ..." (`targets_unreachable`, `auth_failed`, `missing_credentials`, and from Phase 238 `unexpected_response`) counts M failed targets, so a full JWT, SAML or DNSSEC outage adds M; for database, Kubernetes and cloud connectors the forwarded in-band error rows also count, so a full outage may read up to 2M. Additionally, if a `(host, port)` pair has a scan_error in the current session, findings on that host and port are excluded from both sessions (as of 5.29; it was a `(host, port, protocol)` triplet in 5.19.0) to prevent phantom "resolved" findings for temporarily unreachable hosts.
 - Rows with `scanned_at IS NULL` (D-13) — older data without a scan timestamp is ignored entirely; does not count toward session total.
 
 ### Sample arrays (D-08)

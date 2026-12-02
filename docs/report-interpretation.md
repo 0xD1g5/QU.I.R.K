@@ -1225,7 +1225,9 @@ two most recent distinct scan sessions and reports which findings are new, which
 and — as of Phase 178 — which changed severity without opening or closing. See
 `docs/intelligence-schema.md` §TrendReport for the full field table.
 
-**Findings are matched on `(host, port, protocol)`, not on severity.** Before Phase 178 the match
+**Phase 178 matched findings on `(host, port, protocol)`, not on severity.** That endpoint-level
+key is historical: 5.29 replaced it for counting (see "Finding-level counts" below), and 5.30 added
+an instance qualifier to it. Before Phase 178 the match
 key also included severity, and a filter dropped every row whose severity was `NULL` before the
 comparison ever ran. Severity is populated only by some scanners and connectors (for example the
 cloud, database and Vault connectors and the JWT, SAML, S/MIME, AD CS, code-signing, broker,
@@ -1270,9 +1272,26 @@ protocol serialises with a null protocol and a `title`. `new_total` and `resolve
 findings, not endpoints, and a scan that errored on a host contributes no phantom resolved findings
 for it.
 
+**Several findings on one endpoint (5.30, Phase 245, COUNT-08).** Two kinds of finding can repeat on
+one host, port and title: the findings for each key a JWKS URL publishes, and the weak-certificate
+findings for each certificate in one SAML metadata document. These carry an `instance`: for a JWKS
+key, the first 16 hex characters of a SHA-256 digest of the key material (key ID, key type,
+algorithm, modulus or curve point, and key size; the raw key material never appears); for a SAML
+certificate, its serial number. The digest leaves out the host, which is already part of the key,
+and the JWKS location that answered, so a key fetched through the base path on one scan and
+through OIDC discovery on the next stays the same finding. The key is then host, port, canonical title
+and instance, so three weak keys on one JWKS URL are three findings in Trends, Compare and notify,
+matching Scan History and the report, and publishing a fourth weak key reports exactly one new
+finding. Every other finding has no instance and keys exactly as before, as does a SAML certificate
+row that recorded no serial. Scans stored before 5.30 do not churn: findings are derived again from
+the stored endpoints on every read, so both sides of a comparison carry the instance. The trend
+sample entries and the Compare finding entries do not show the instance, so two such findings can
+appear as two entries with the same host, port and title.
+
 **Scan-error counts and the category split.** The scan-error figure is a net count of error rows
-that weighs outages. The categories `missing_extra`, `missing_binary` and `internal_target_refused`
-stay advisory: they describe your environment and never count. `targets_unreachable`, `auth_failed`,
+that weighs outages. The categories `missing_extra`, `missing_binary`, `internal_target_refused`
+and (5.30) `coverage_gap` and `privilege_fallback` stay advisory: they describe your environment and
+never count. `targets_unreachable`, `auth_failed`,
 `missing_credentials` and (5.29) `unexpected_response` count as scan-error regressions. A connector that failed against all of
 its targets ("4 of 4 targets unreachable") counts as N failed targets, so a full JWT, SAML or DNSSEC
 outage reads as N, not 1. Database, Kubernetes and cloud connectors also forward their in-band
@@ -1520,7 +1539,9 @@ them) and would silently under-count any protocol missing from that list. The ru
 
 **`scan_error_ratio` (weight 0.30).** Numerator: endpoints whose probe raised a scan error, as a
 fraction of all endpoints. Points awarded scale with `(1 - scan_error_ratio)` — fewer errors,
-more points.
+more points. This factor still reads `scan_error.rate`, which counts every error row, including
+coverage skips; only the high error-rate ceiling below reads the narrower `probe_error.rate`
+(formula 2.2.0).
 
 **`unknown_ratio` (weight 0.15).** Numerator: endpoints classified `UNKNOWN`, as a fraction of all
 endpoints. Points awarded scale with `(1 - unknown_ratio)`.
@@ -1555,21 +1576,48 @@ computed value.
 | 40 and above | LOW |
 | below 40 | VERY_LOW |
 
-### High error-rate ceiling (formula 2.1.0)
+### High error-rate ceiling (formula 2.2.0)
 
-When more than half of all probed rows errored (the existing `scan_error.rate`, which counts closed
-and timed-out ports), the confidence score is capped at 59 (`LOW`). Exactly 50% is not capped. With
-every other factor at its best, a 50% scan reads 85 and a 51% scan reads 59; that cliff is
-intended, not a rounding artifact. The block `confidence_factors.high_error_rate_ceiling` reports
-`applied`, `threshold`, `ceiling` and `uncapped_score` (the number the scan would have scored
-without the cap), so a capped score is always explainable from the report itself.
+When more than half of all probed rows errored, the confidence score is capped at 59 (`LOW`).
+Exactly 50% is not capped. With every other factor at its best, a 50% scan reads 85 and a 51% scan
+reads 59; that cliff is intended, not a rounding artifact.
+
+Since formula 2.2.0 (5.30, Phase 245, SCORE-12) the rate the ceiling reads is the evidence's
+`probe_error.rate`: the share of probe rows whose probe failed. A row with a `scan_error` counts as
+a probe failure unless its `scan_error_category` is `missing_extra`, `missing_binary`,
+`internal_target_refused`, `coverage_gap` or `privilege_fallback`. Those five are coverage skips or
+limits of the scanning host, not probes that failed: an optional extra or binary was not installed,
+a connector refused an internal target, the host's OpenSSL is older than 3.5 and cannot confirm
+PQC-hybrid key exchange, or a non-root liveness pre-pass fell back from SYN to TCP connect. They are
+the same advisory-only set the Trends scan-error count leaves out. They are left out of the denominator too: probe rows are all rows
+minus the advisory-only error rows, and a row counts once. A scan-error row with no category counts
+as a probe failure. Worked example: one assessed TLS endpoint, two unreachable targets and three
+refused-connector skip rows give `probe_error.rate` 2 of 3 = 0.6667, so the ceiling applies. Two
+unreachable targets still cap a scan, but one assessed endpoint plus two refused-connector skip rows
+does not: that scan reads 80 (`MEDIUM`), where formula 2.1.0 capped it at 59 because it read
+`scan_error.rate` (0.6667, every error row over all rows).
+
+Nothing else moves. `scan_error.rate` still drives the 30-point `scan_error_ratio` factor and the
+roadmap's "Increase scan coverage" item, `scan_error.count` still drives the readiness score, and
+the readiness score does not change. With no advisory-only error rows, `probe_error` equals
+`scan_error` exactly.
+
+The block `confidence_factors.high_error_rate_ceiling` reports `applied`, `threshold`, `ceiling`,
+`uncapped_score` (the number the scan would have scored without the cap), `rate` (the rate the
+ceiling compared, to 4 decimal places) and `rate_source` (`probe_error`, or `scan_error` for the
+fallback below), so a capped score is always explainable from the report itself. Evidence that
+carries no `probe_error` block (evidence schema older than 1.5.0, such as an `evidence_summary`
+written before 5.30) falls back to `scan_error.rate`, which is exactly the 2.1.0 rule, and
+`rate_source` then reads `scan_error`.
 
 Unanswered mail probes count in the rate's denominator without counting as errors, so a scan
 dominated by refused mail ports can stay under the threshold and escape the ceiling.
 
 Confidence is not stored. After upgrading to 5.29.0 the dashboard shows the capped number for
 older scans, because it recomputes from the stored endpoints, while report files already written
-keep their 2.0.0 number.
+keep their 2.0.0 number. The same holds for 5.30: the dashboard rebuilds the evidence, including
+`probe_error`, from an older scan's stored endpoints and shows its 2.2.0 number, while report files
+written by 5.29.x keep their 2.1.0 number.
 
 ### `NO_DATA`
 
@@ -1587,7 +1635,7 @@ which awards a partial score:
 ### D-15: absence of the formula-version marker means the report predates Phase 184.1
 
 Every `compute_confidence()` result produced from Phase 184.1 onward carries a
-`confidence_formula_version` field, currently `"2.1.0"` (reports written by 5.28.x read `"2.0.0"`). **A report or API response carrying no
+`confidence_formula_version` field, currently `"2.2.0"` (reports written by 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`). **A report or API response carrying no
 `confidence_formula_version` field predates Phase 184.1 and was produced under the older formula**,
 in which `coverage_ratio` counted only TLS and SSH endpoints (`protocol_counts["TLS"] +
 protocol_counts["SSH"]`) against every endpoint in the scan, including advisories and closed
@@ -1623,7 +1671,7 @@ the dashboard view of an old scan shows the new-formula number
 immediately — no backfill, no migration. Report files already written are not changed. When a client
 asks why a confidence rating moved between two report files of the same estate, the answer is
 readable from the files themselves: the older one has no `confidence_formula_version` field in
-its intelligence JSON or executive summary, the newer one reads `"2.1.0"` in both (reports from 5.28.x read `"2.0.0"`), and this section names
+its intelligence JSON or executive summary, the newer one reads `"2.2.0"` in both (reports written by 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`), and this section names
 exactly what changed between them.
 
 ---
