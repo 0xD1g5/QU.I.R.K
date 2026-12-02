@@ -17,6 +17,24 @@ recognized skip construct. A helper module with none of those constructs
 introduces no new registry key — the actual skip call lives inside
 ``test_profile_re_up_is_idempotent`` itself (Task 2), which is the only
 qualname that needs one.
+
+Phase 245 SUITE-04 (D-09..D-13) adds a second, independent classifier for
+three first-`up` infra failures recorded in CI: a registry throttle (PR #95,
+``error from registry: retry-after: ..., allowed: 44000/minute``), an apt
+mirror outage (PR #97 twice, ``W: Failed to fetch <url>  <network error>``)
+and a host port bind (PR #109, ``failed to bind host port ...: address
+already in use``). ``first_up_with_infra_retry`` is a pure policy with
+injected up/down/sleep callables: an infra failure gets one `down`, a wait
+and one retried `up`; a second skippable failure returns a "skip" outcome
+naming both classes. A port bind is retried but never skippable, and a
+first-up port bind never ends in a skip whatever the retry's class (a retry
+that failed on a pull or build never re-tested the port). The apt matcher
+keys ONLY on ``W: Failed to fetch`` lines carrying a network error, never on
+``E: Unable to locate package`` or ``exit code: 100``, which a misspelled
+package on a healthy mirror also prints. The policy only ever covers the
+FIRST `up`; the caller's second `up` stays a bare assertion, and the skip
+call still lives in the test function. The Phase 220 D-04 functions below
+are unchanged and are still checked first by the caller.
 """
 from __future__ import annotations
 
@@ -24,6 +42,7 @@ import json
 import re
 import urllib.request
 from dataclasses import dataclass
+from typing import Any, Callable
 
 # Anonymous-pull control images, one known-public repo per registry this
 # project's chaos lab currently pulls from. Verified live against the
@@ -213,4 +232,167 @@ def skip_reason(
         f"({refusal.kind}); control probe {refusal.registry}/{control_ref} -> "
         f"HTTP {status} (registry reachable, refusal is image-specific) — "
         "see todo 260930 / Phase 220 D-04"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 245 SUITE-04: first-up infra-failure classifier + one-retry policy.
+# ---------------------------------------------------------------------------
+
+# Matched lines go into a skip reason; cap them so a 1 KB apt line (nine
+# "Could not connect" clauses) cannot flood the report.
+INFRA_LINE_CAP = 240
+_TRUNCATION_MARKER = "..."
+
+# Checked in this order (research Pitfall 7): a port bind anywhere in the
+# output wins, because it is the one class that must never be skipped.
+_PORT_BIND = re.compile(
+    r"failed to bind host port \S+: address already in use"
+    r"|port is already allocated",
+    re.IGNORECASE,
+)
+_REGISTRY_THROTTLE = re.compile(
+    r"error from registry: retry-after: \S+, allowed: \d+/\w+"
+    r"|toomanyrequests",
+    re.IGNORECASE,
+)
+# Outage-only: a fetch warning that names a network-level failure. A 404
+# ("W: Failed to fetch ...  404  Not Found") is a real repository change,
+# not an outage, and is deliberately not matched.
+_APT_MIRROR_OUTAGE = re.compile(
+    r"W: Failed to fetch \S+\s+(?:Could not connect to|Unable to connect to"
+    r"|Connection failed|Temporary failure resolving|Could not resolve)"
+)
+
+_INFRA_MATCHERS: tuple[tuple[str, re.Pattern[str], bool], ...] = (
+    ("port_bind", _PORT_BIND, False),
+    ("registry_throttle", _REGISTRY_THROTTLE, True),
+    ("apt_mirror_outage", _APT_MIRROR_OUTAGE, True),
+)
+
+DEFAULT_INFRA_RETRY_WAIT_S = 25
+
+
+@dataclass(frozen=True)
+class InfraFailure:
+    kind: str  # "registry_throttle" | "apt_mirror_outage" | "port_bind"
+    line: str  # matched line, stripped, truncated to INFRA_LINE_CAP
+    skippable: bool  # False only for port_bind (D-12)
+
+
+@dataclass(frozen=True)
+class FirstUpOutcome:
+    action: str  # "proceed" | "skip" | "fail"
+    result: Any  # the retried `up` result, or None when no retry ran
+    reason: str
+
+
+def _cap(line: str, pattern: re.Pattern[str]) -> str:
+    """Strip and cap a matched line, never cutting the matched evidence off.
+
+    A long line whose match sits near the start is cut at the tail; a long
+    line whose match sits past the cap (e.g. a port bind at the end of a
+    daemon error naming a 64-hex endpoint id) is shown from the match on,
+    with a leading marker.
+    """
+    line = line.strip()
+    if len(line) <= INFRA_LINE_CAP:
+        return line
+    budget = INFRA_LINE_CAP - len(_TRUNCATION_MARKER)
+    match = pattern.search(line)
+    if match is None or match.end() <= budget:
+        return line[:budget] + _TRUNCATION_MARKER
+    tail = line[match.start():]
+    if len(tail) <= budget:
+        return _TRUNCATION_MARKER + tail
+    return _TRUNCATION_MARKER + tail[: budget - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER
+
+
+def classify_infra_failure(output: str) -> InfraFailure | None:
+    """Classify a failed `up`'s combined output as a named infra class, or None.
+
+    Port bind is checked across the whole output first, then the registry
+    throttle, then the apt mirror outage. Anything else, including a
+    misspelled package on a healthy mirror, returns None.
+    """
+    lines = output.splitlines()
+    for kind, pattern, skippable in _INFRA_MATCHERS:
+        for line in lines:
+            if pattern.search(line):
+                return InfraFailure(
+                    kind=kind, line=_cap(line, pattern), skippable=skippable
+                )
+    return None
+
+
+def _output_of(result: Any) -> str:
+    return f"{result.stdout or ''}\n{result.stderr or ''}"
+
+
+def first_up_with_infra_retry(
+    first: Any,
+    up: Callable[[], Any],
+    down: Callable[[], Any],
+    sleep: Callable[[float], Any],
+    *,
+    wait_s: int = DEFAULT_INFRA_RETRY_WAIT_S,
+) -> FirstUpOutcome:
+    """Decide what a failed FIRST `up` means (Phase 245 D-10..D-12).
+
+    Unclassified -> "fail" with no further calls. An infra class -> one
+    ``down()``, ``sleep(wait_s)``, ``up()``. A successful retry -> "proceed"
+    with the retry result. A failed retry after a first-up port bind ->
+    "fail" whatever the retry's class. A failed retry after a skippable
+    first failure -> "skip" only if the retry is itself skippable,
+    otherwise "fail". Never called for, and never classifies, a second `up`.
+    """
+    first_failure = classify_infra_failure(_output_of(first))
+    if first_failure is None:
+        return FirstUpOutcome(
+            action="fail",
+            result=None,
+            reason="first up failed with no recognised infra class",
+        )
+
+    down()
+    sleep(wait_s)
+    retry = up()
+    if retry.returncode == 0:
+        return FirstUpOutcome(
+            action="proceed",
+            result=retry,
+            reason=f"first up hit {first_failure.kind}; retry succeeded",
+        )
+
+    retry_failure = classify_infra_failure(_output_of(retry))
+    retry_kind = retry_failure.kind if retry_failure else "unclassified"
+
+    if not first_failure.skippable:
+        return FirstUpOutcome(
+            action="fail",
+            result=retry,
+            reason=(
+                f"first up hit {first_failure.kind} (never skipped); retry "
+                f"failed with {retry_kind} (rc={retry.returncode})"
+            ),
+        )
+
+    if retry_failure is not None and retry_failure.skippable:
+        return FirstUpOutcome(
+            action="skip",
+            result=retry,
+            reason=(
+                f"infra outage on first up: {first_failure.kind}, recurred on "
+                f"one retry as {retry_failure.kind}: {retry_failure.line} "
+                "— see ledger 261108 / Phase 245 D-10"
+            ),
+        )
+
+    return FirstUpOutcome(
+        action="fail",
+        result=retry,
+        reason=(
+            f"first up hit {first_failure.kind}; retry failed with "
+            f"{retry_kind} (rc={retry.returncode}), which is not skippable"
+        ),
     )
