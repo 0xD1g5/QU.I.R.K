@@ -4710,6 +4710,7 @@ def main():
                     "cert_pubkey_alg": getattr(ep, "cert_pubkey_alg", None),
                     "cert_subject": getattr(ep, "cert_subject", None),
                     "scan_error": getattr(ep, "scan_error", None),
+                    "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
                 }
             azure_eps = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "AMQPS/Azure-ServiceBus"]
             sqs_eps   = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "HTTPS/AWS-SQS"]

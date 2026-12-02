@@ -7,6 +7,7 @@ enters ``tls_capabilities_json``.
 from __future__ import annotations
 
 import importlib
+from contextlib import ExitStack
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -137,3 +138,167 @@ class TestTlsScanner:
         _scanner_raising(sslyze_mod, TypeError("x"))
         eps = tls_mod.scan_tls_targets(_cfg(), TARGETS, None)
         assert all(e.sslyze_fallback == "api_error" for e in eps)
+
+
+# ---------------------------------------------------------------------------
+# Email and broker scanners (246-08, D-12 / D-20)
+# ---------------------------------------------------------------------------
+
+def _scanner_cls(exc=None, results=None):
+    inst = MagicMock()
+    if exc is not None:
+        inst.queue_scans.side_effect = exc
+    if results is not None:
+        inst.get_results.return_value = results
+    return MagicMock(return_value=inst)
+
+
+def _email_fallback(host, port, label, *a, **k):
+    return CryptoEndpoint(host=host, port=port, protocol=label)
+
+
+class TestEmailScanner:
+    def _run(self, cls, logger):
+        import quirk.scanner.email_scanner as em
+
+        with patch.object(em, "SslyzeScanner", cls), patch.object(
+            em, "ServerNetworkLocation", MagicMock()
+        ), patch.object(em, "_scan_one_fallback_email", side_effect=_email_fallback):
+            return em.scan_email_targets(["h1"], 5, logger)
+
+    def test_api_error_marks_and_warns_once(self):
+        logger = MagicMock()
+        eps = self._run(_scanner_cls(exc=TypeError("x")), logger)
+        assert len(eps) == 7
+        assert all(e.sslyze_fallback == "api_error" for e in eps)
+        assert logger.warning.call_count == 1
+        msg = logger.warning.call_args[0][0]
+        assert "7" in msg and "TypeError" in msg and "email" in msg
+        assert "h1" not in msg
+
+    def test_payload_carries_marker(self):
+        import json
+
+        eps = self._run(_scanner_cls(exc=TypeError("x")), MagicMock())
+        payload = json.loads(
+            next(e.email_scan_json for e in eps if getattr(e, "email_scan_json", None))
+        )
+        assert len(payload["ports"]) == 7
+        assert all(p["sslyze_fallback"] == "api_error" for p in payload["ports"])
+
+    def test_unavailable_no_warning(self):
+        logger = MagicMock()
+        eps = self._run(None, logger)
+        assert all(e.sslyze_fallback == "unavailable" for e in eps)
+        logger.warning.assert_not_called()
+
+    def test_other_error_no_warning(self):
+        logger = MagicMock()
+        eps = self._run(_scanner_cls(exc=OSError("boom")), logger)
+        assert all(e.sslyze_fallback == "error" for e in eps)
+        logger.warning.assert_not_called()
+
+    def test_success_is_null(self):
+        import quirk.scanner.email_scanner as em
+
+        good = CryptoEndpoint(host="h1", port=25, protocol="")
+        with patch.object(em, "_scan_one_sslyze_email", return_value=good):
+            ep = em.scan_one_email("h1", 25, "SMTP", None, 5, None)
+        assert ep.sslyze_fallback is None
+
+
+class TestBrokerScanner:
+    def _api_error_env(self, exc=AttributeError("secret-detail")):
+        import quirk.scanner.broker_scanner as br
+
+        # ServerNetworkLocation is mocked: the real one resolves DNS at construction.
+        stack = ExitStack()
+        stack.enter_context(patch.object(br, "SslyzeScanner", _scanner_cls(exc=exc)))
+        stack.enter_context(patch.object(br, "ServerNetworkLocation", MagicMock()))
+        return stack, patch.object(br, "SSLYZE_AVAILABLE", True)
+
+    def test_kafka_api_error_row(self):
+        import quirk.scanner.broker_scanner as br
+
+        p1, p2 = self._api_error_env()
+        with p1, p2:
+            ep = br.scan_one_kafka("h", 9093, 5, None, None)
+        assert ep is not None
+        assert ep.protocol == "KAFKA-TLS"
+        assert ep.scan_error == "sslyze API error: AttributeError"
+        assert ep.scan_error_category == "exception"
+        assert ep.sslyze_fallback == "api_error"
+        assert "secret-detail" not in ep.scan_error
+
+    def test_rabbitmq_api_error_row(self):
+        import quirk.scanner.broker_scanner as br
+
+        p1, p2 = self._api_error_env(TypeError("x"))
+        with p1, p2:
+            ep = br.scan_one_rabbitmq("h", 5671, 5, protocol_label="AMQPS/Azure-ServiceBus")
+        assert ep.protocol == "AMQPS/Azure-ServiceBus"
+        assert ep.scan_error == "sslyze API error: TypeError"
+        assert ep.scan_error_category == "exception"
+        assert ep.sslyze_fallback == "api_error"
+
+    def test_connection_refused_still_silent(self):
+        import quirk.scanner.broker_scanner as br
+
+        p1, p2 = self._api_error_env(ConnectionRefusedError())
+        with p1, p2:
+            assert br.scan_one_kafka("h", 9093, 5, None, None) is None
+            assert br.scan_one_rabbitmq("h", 5671, 5) is None
+
+    def test_other_error_still_returns_none(self):
+        import quirk.scanner.broker_scanner as br
+
+        p1, p2 = self._api_error_env(OSError("boom"))
+        with p1, p2:
+            assert br.scan_one_kafka("h", 9093, 5, None, None) is None
+
+    def test_patched_probe_returning_none_yields_no_row(self):
+        import quirk.scanner.broker_scanner as br
+
+        with patch.object(br, "_scan_one_sslyze_kafka", return_value=None):
+            assert br.scan_one_kafka("h", 9093, 5, None, None) is None
+        with patch.object(br, "_scan_one_sslyze_broker", return_value=None):
+            assert br.scan_one_rabbitmq("h", 5671, 5) is None
+
+    def test_kafka_driver_warns_once(self):
+        import quirk.scanner.broker_scanner as br
+
+        logger = MagicMock()
+        p1, p2 = self._api_error_env()
+        with p1, p2, patch.object(br, "_detect_kafka_plaintext", return_value=False):
+            eps = br.scan_kafka_targets(["a", "b"], 5, "quick", logger)
+        assert len([e for e in eps if e.sslyze_fallback == "api_error"]) == 2
+        assert logger.warning.call_count == 1
+        msg = logger.warning.call_args[0][0]
+        assert "2" in msg and "Kafka" in msg and "AttributeError" in msg
+
+    def test_rabbitmq_driver_warns_once(self):
+        import quirk.scanner.broker_scanner as br
+
+        logger = MagicMock()
+        p1, p2 = self._api_error_env()
+        with p1, p2, patch.object(br, "_detect_amqp_plaintext", return_value=False), patch.object(
+            br, "_enrich_rabbitmq_mgmt", return_value=None
+        ):
+            eps = br.scan_rabbitmq_targets(["a", "b"], timeout=5, logger=logger)
+        assert len([e for e in eps if e.sslyze_fallback == "api_error"]) == 2
+        assert logger.warning.call_count == 1
+        msg = logger.warning.call_args[0][0]
+        assert "2" in msg and "RabbitMQ" in msg and "AMQP" in msg
+
+    def test_error_row_does_not_count_as_reached(self):
+        import quirk.scanner.broker_scanner as br
+
+        row = br._sslyze_api_error_row("h", 9093, "KAFKA-TLS", "TypeError", None)
+        adv = br.build_unreached_target_advisories([("h", 9093)], [row])
+        assert len(adv) == 1  # target still reported unreached; error row is not evidence
+
+    def test_ep_dict_key_present_in_run_scan(self):
+        from pathlib import Path
+
+        src = (Path(__file__).resolve().parents[1] / "run_scan.py").read_text(encoding="utf-8")
+        assert '"sslyze_fallback": getattr(ep, "sslyze_fallback", None)' in src
