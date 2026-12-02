@@ -51,7 +51,11 @@ beforeEach(() => {
     json: async () => (url === "/api/reports/latest/manifest" ? { formats: {} } : {}),
     blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
   }))
-  vi.stubGlobal("URL", { createObjectURL: () => "blob:fake", revokeObjectURL: () => {} })
+  // vitest 4 constructs URL internally; keep it constructible (D-05, Pitfall 12)
+  vi.stubGlobal("URL", Object.assign(
+    class extends URL {},
+    { createObjectURL: () => "blob:fake", revokeObjectURL: () => {} },
+  ))
   vi.stubGlobal("ResizeObserver", ResizeObserverStub)
 })
 
