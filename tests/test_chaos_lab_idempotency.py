@@ -22,6 +22,7 @@ import pytest
 from tests.chaos_registry_probe import (
     classify_registry_refusal,
     control_probe,
+    first_up_with_infra_retry,
     should_skip,
     skip_reason,
 )
@@ -139,11 +140,32 @@ def test_profile_re_up_is_idempotent(profile: str) -> None:
             probe = control_probe(refusal.registry) if refusal else (None, None)
             if refusal is not None and should_skip(refusal, probe):
                 pytest.skip(skip_reason(refusal, probe))
-            assert r1.returncode == 0, (
-                f"{profile} first up failed (rc={r1.returncode}); "
-                f"registry_refusal={refusal!r} control_probe={probe!r}:\n"
-                f"STDOUT:\n{r1.stdout}\nSTDERR:\n{r1.stderr}"
+            # Phase 245 D-10..D-12: a first-up registry throttle, apt-mirror
+            # outage or port bind gets one down + wait + retried up. Only a
+            # retry that fails again with a skippable class skips; a port
+            # bind is retried but never skipped, and anything unclassified
+            # fails right here. This covers the FIRST up only: the second up
+            # below is never classified (AST-guarded in
+            # tests/test_chaos_registry_probe.py).
+            outcome = first_up_with_infra_retry(
+                r1, up=lambda: _up(profile), down=_down, sleep=time.sleep
             )
+            if outcome.action == "skip":
+                pytest.skip(outcome.reason)
+            if outcome.action == "fail":
+                retry = outcome.result
+                retry_text = (
+                    f"\nRETRY (rc={retry.returncode}) STDOUT:\n{retry.stdout}"
+                    f"\nRETRY STDERR:\n{retry.stderr}"
+                    if retry is not None
+                    else ""
+                )
+                assert False, (
+                    f"{profile} first up failed (rc={r1.returncode}); "
+                    f"registry_refusal={refusal!r} control_probe={probe!r}; "
+                    f"infra_policy={outcome.reason}:\n"
+                    f"STDOUT:\n{r1.stdout}\nSTDERR:\n{r1.stderr}{retry_text}"
+                )
         # Let seed sidecars settle before re-up.
         time.sleep(15)
         r2 = _up(profile)
