@@ -115,7 +115,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 - [x] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true (completed 2026-12-01, PR #103 3411bf1f)
 - [x] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict (completed 2026-12-01, PR #105 9859f572)
 - [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
-- [ ] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression
+- [x] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression (completed 2026-12-02, PR #110 3598770c)
 - [ ] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published
 
 ## Phase Details
@@ -221,12 +221,12 @@ Plans:
   3. The chaos idempotency test retries once and then skips with a named reason on output from the recorded registry-throttle and apt-mirror-outage runs, fails on a near-miss (a misspelled package with a healthy mirror), and never classifies a second-`up` failure.
 **Plans**: 6 plans
 Plans:
-- [ ] 245-01-PLAN.md — instance discriminator for weak JWKS keys and SAML certs; 4-element finding_key across Trends, Compare and notify (COUNT-08)
-- [ ] 245-02-PLAN.md — probe_error evidence and confidence ceiling input, shared advisory-only constant, formula 2.2.0, UAT-8-02 verdict (SCORE-12)
-- [ ] 245-03-PLAN.md — chaos idempotency infra classifier, one-retry policy, never-classify-second-up guard, real-log fixtures (SUITE-04)
-- [ ] 245-04-PLAN.md — report-interpretation, intelligence-schema, operators guide, master guide, doc-claim ledger (COUNT-08, SCORE-12)
-- [ ] 245-05-PLAN.md — UAT Series 245, formula 2.2.0 wording, coverage gaps, CHANGELOG draft (all three)
-- [ ] 245-06-PLAN.md — LEDGER branch evidence and post-merge close-out, vault sync, Obsidian phase note (all three)
+- [x] 245-01-PLAN.md — instance discriminator for weak JWKS keys and SAML certs; 4-element finding_key across Trends, Compare and notify (COUNT-08)
+- [x] 245-02-PLAN.md — probe_error evidence and confidence ceiling input, shared advisory-only constant, formula 2.2.0, UAT-8-02 verdict (SCORE-12)
+- [x] 245-03-PLAN.md — chaos idempotency infra classifier, one-retry policy, never-classify-second-up guard, real-log fixtures (SUITE-04)
+- [x] 245-04-PLAN.md — report-interpretation, intelligence-schema, operators guide, master guide, doc-claim ledger (COUNT-08, SCORE-12)
+- [x] 245-05-PLAN.md — UAT Series 245, formula 2.2.0 wording, coverage gaps, CHANGELOG draft (all three)
+- [x] 245-06-PLAN.md — LEDGER branch evidence and post-merge close-out, vault sync, Obsidian phase note (all three)
 
 ### Phase 246: Security, Dependencies and Release 5.30.0
 **Goal**: The public repository holds no lab private keys, the shipped dashboard has no open Dependabot alert with a fix available, the TLS scanner works with current sslyze and never degrades silently, and 5.30.0 ships the milestone's fixes.
