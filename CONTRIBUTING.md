@@ -61,9 +61,9 @@ Expect containers to come up and be torn down again (`./lab.sh down`) as part of
 A bare `pytest -q` (without the `-m ""` override) deselects `slow` tests and never starts
 containers. To pre-generate chaos lab certs ahead of time, run `./lab.sh certs` from
 `quantum-chaos-enterprise-lab/`. It creates the mTLS CA/client pair and the `email` and
-`grpc-tls` profile certs without starting any containers. It does not create the
-`broker`, `postgres-tls`, `redis-tls` or `kafka-tls` certs; run
-`make -C labs/<profile> certs` from the repository root for each of those.
+`grpc-tls` profile certs, plus the `broker`, `postgres-tls`, `redis-tls` and `kafka-tls`
+certs, without starting any containers. `make -C labs/<profile> certs` from the repository
+root regenerates those four by hand.
 
 ## What "green" means
 
