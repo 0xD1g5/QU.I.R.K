@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 plan 08 (docs/upgrade-guide.md audit)
 priority: low
 area: run_scan.py (_resolve_db_path)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -38,3 +39,7 @@ exist unless an explicit flag asks for creation. `docs/upgrade-guide.md` current
 - Effort: S — one function swap plus tests for the three resolution paths.
 - Unknowns: whether any script relies on the bare `./quirk.db` default.
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in d79c1c98: db migrate resolves --db, --config, QUIRK_DB_PATH, the canonical DB and then a single legacy DB. Several candidate DBs exit 2, and a missing path exits 2 without creating an empty DB. Pinned by tests/test_db_migrate_cli.py (PKG-02).

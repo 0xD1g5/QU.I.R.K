@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 gap closure C (docs/release-process.md audit)
 priority: medium
 area: scripts/release_tag_hygiene.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -44,3 +45,7 @@ operators to push the tag again rather than dispatch against it, and says why.
 - Unknowns: whether any historical tag is backed only by a dispatch run (it would newly flag; review
   `gh run list --workflow release.yml --json event,headBranch` before merging).
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in 0a8f0aab: scripts/release_tag_hygiene.py requests the `event` field and only a tag-push (`event: push`) release.yml run backs a tag; a dispatch dry run never does. docs/release-process.md updated in 06f52f85. Pinned by tests/test_release_tag_hygiene.py (PKG-06).

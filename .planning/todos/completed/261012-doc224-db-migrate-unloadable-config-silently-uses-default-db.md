@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 gap closure C (docs/upgrade-guide.md audit)
 priority: low
 area: run_scan.py (_resolve_db_path)
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -38,3 +39,7 @@ silent fallback as a caveat on the `output.db_path` bullet.
 - Effort: S — narrow the `except` and add a test for the failing-config path.
 - Unknowns: whether `list-resumable` (the other caller of `_resolve_db_path`) relies on the swallow.
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in d79c1c98: an unloadable --config exits 2 and writes no DB, instead of falling back to ./quirk.db. Pinned by tests/test_db_migrate_cli.py::test_unloadable_config_exits_nonzero_and_writes_no_db (PKG-02).

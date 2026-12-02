@@ -4,7 +4,8 @@ created: 2026-10-13
 source: Phase 224 gap closure C (docs/deployment-cloud-console.md audit)
 priority: low
 area: deploy/cloud-init.yaml
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -42,3 +43,7 @@ add the flag only when it is accepted. Update the unit file, the cloud-init copy
 - Effort: S — one install line in two files plus the matching doc lines.
 - Unknowns: whether anyone relies on `/usr/local/bin/quirk` from the unit file.
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in a3c21a5b: cloud-init installs the console into /opt/quirk/venv with venv pip (no --break-system-packages), and both unit copies start /opt/quirk/venv/bin/quirk serve. The deployment guide was updated in 06f52f85. Pinned by tests/test_cloud_console_deploy_assets.py (PKG-05). Not verified: a real VM boot under ProtectSystem=strict (manual-only).
