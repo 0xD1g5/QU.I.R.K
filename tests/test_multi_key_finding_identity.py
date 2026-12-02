@@ -192,6 +192,16 @@ def test_jwks_same_key_twice_is_one(monkeypatch):
     _assert_counts(got, new=1, resolved=0, current=1)
 
 
+def test_jwks_same_keys_via_other_discovery_route_no_churn(monkeypatch):
+    """Code review WR-02: the same weak keys reached on scan 1 through the base JWKS
+    path and on scan 2 through OIDC discovery (an absolute jwks_uri, so a different
+    service_detail) are the same findings: 0 new and 0 resolved everywhere."""
+    discovered = "https://idp.example/oauth2/v1/keys"
+    via_discovery = [dict(k, service_detail=discovered) for k in (K1, K2, K3)]
+    got = _surfaces(monkeypatch, [K1, K2, K3], via_discovery)
+    _assert_counts(got, new=0, resolved=0, current=3)
+
+
 # ---------------------------------------------------------------------------
 # SAML weak certificates
 # ---------------------------------------------------------------------------
@@ -253,7 +263,8 @@ def test_instance_survives_pydantic_adapters():
 
 def test_jwks_instance_is_stable_across_calls():
     """Two separate evaluator calls on equal rows give the same instance, and it is the
-    sha256 of the identity tuple (never the process-salted built-in hash())."""
+    sha256 of the key-material tuple (never the process-salted built-in hash()).
+    Code review WR-02: host and the JWKS location (service_detail) are not hashed."""
     a = evaluate_identity_endpoints([CryptoEndpoint(scanned_at=_CUR_TS, **K1)])
     b = evaluate_identity_endpoints([CryptoEndpoint(scanned_at=_CUR_TS, **dict(K1))])
     assert len(a) == 1 and len(b) == 1
@@ -261,7 +272,7 @@ def test_jwks_instance_is_stable_across_calls():
 
     jwk = json.loads(K1["jwt_scan_json"])
     identity = (
-        JWKS_HOST, JWKS_URL, jwk["kid"], jwk["kty"], K1["cert_pubkey_alg"], jwk["n"],
+        jwk["kid"], jwk["kty"], K1["cert_pubkey_alg"], jwk["n"],
         str(K1["cert_pubkey_size"]),
     )
     want = hashlib.sha256("\x1f".join(identity).encode("utf-8")).hexdigest()[:16]
