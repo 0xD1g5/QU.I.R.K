@@ -23087,9 +23087,11 @@ written; Phase 245 SCORE-12 bumped it to 2.2.0.)
 .venv/bin/pytest -q tests/test_confidence_formula_version_surfaces.py -v
 ```
 
-**Pass Criteria:** 3 passed, 0 skipped — one test per surface, each asserting against the emitted
+**Pass Criteria:** 5 passed, 0 skipped — one formula-version test per surface, each asserting against the emitted
 artifact (written JSON file / generated markdown string / HTTP response body), never against
-`compute_confidence()`'s return dict directly.
+`compute_confidence()`'s return dict directly, plus two later tests in the same file (scoring version and
+coverage disclosure in the JSON, the markdown coverage caption). (The file held 3 tests when this case was
+written; the count was corrected to 5 on 2026-12-02, Phase 245.)
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-09-04  **Tester:** Automated (184.1-07 plan execution)
