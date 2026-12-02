@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 gap closure F (DOC-04); ledger rows DCL-CONTRIB-0048..0059 and the new-text rows for CONTRIBUTING.md "Installing the pre-commit artifact gate"
 priority: medium
 area: .githooks/pre-commit, scripts/verify_phase_gates.py, CONTRIBUTING.md
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -47,3 +48,7 @@ temp-clone fixture (`tests/test_verify_phase_gates.py` already runs `git init` p
 the maintainers want ARTIFACT-04 to stay strict when the phases directory is empty but the roadmap lists Complete phases
 (the original archive-manifest incident); the guard should key on the directory being absent versus present-and-incomplete.
 Spike not needed.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in 12f2db68: the archive check skips with one stderr line when .planning/phases/ is absent, an ordinary commit needs no PyYAML, a phase close without PyYAML is blocked with one line, and the hook prefers .venv/bin/python. CONTRIBUTING updated in 06f52f85. Pinned by tests/test_verify_phase_gates.py (PKG-03).

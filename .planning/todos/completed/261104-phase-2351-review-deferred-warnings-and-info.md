@@ -4,7 +4,8 @@ created: 2026-11-04
 source: "Phase 235.1 code review (235.1-REVIEW.md), items deferred by the orchestrator"
 priority: low
 area: scripts/release_smoke_inner.sh, scripts/score_attribution.py, quirk/cli/doctor_cmd.py, quirk/__init__.py, tests/
-status: pending
+status: completed
+completed: 2026-12-01
 owner: "999.127"
 target_release: "5.29"
 ---
@@ -52,3 +53,7 @@ existing stub-docker harness in `tests/test_release_smoke_harness.py`.
 ## Phase 242 update (2026-12-01)
 
 Phase 242 fixed only the WR-02 residual (e56c04b2, on main via PR #103, merge 3411bf1f). WR-07, WR-08 and IN-03..IN-09 remain open and unscheduled, so the `resolves_phase: 242` pointer was removed at the Phase 242 close; the todo stays owned by the open cluster row 999.127.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Item by item. **WR-07:** fixed in 41c86151. In-shell README commands run bounded in a child that hands back cwd and exports, and the no-`timeout` fallback kills the whole process group. **WR-08:** not fixed here; moved to its own unowned row 261201-wr08-zero-evidence-domain-counted-assessed (needs a scoring decision). **WR-02 residual:** fixed in Phase 242 at e56c04b2 (PR #103, merge 3411bf1f). **IN-03:** 41c86151, a 137 from `timeout -k` is labelled timed out (`timeout_note`). **IN-04:** ebecd4e4, a missing report score prints `SCORE-PARITY: FAIL report score missing`. **IN-05:** 41c86151, the host-leg wheel and divergence-set copies are recorded in COPY_FAILED. **IN-06:** ebecd4e4, doctor reads config.yaml as UTF-8. **IN-08(a):** stale premise, no code change. run_scan.py `_stamp_scan_session` (added in fb23b0de) backfills scanned_at for every endpoint, error/advisory rows included, so the test's row shape is the persisted one. **IN-08(b):** ebecd4e4, the fake `which` does a real lookup unless a name is declared missing or present (test-only). **IN-09:** ebecd4e4, the version fallback leaves the package namespace as packaged mode does, and its regex accepts a trailing comment. **Verification-time items:** (1) `quirk --version`, `quirk doctor`, the fallback `quirk init` and the chromium probe now run under `run_bounded` (41c86151). (2) release_smoke.sh passes Q_CMD_TIMEOUT into the container and the `env -i` host leg (41c86151). (3) The hand-run "fake pip hangs on the 3.15 leg" behaviour is now covered by committed behavioural nodes for `run_bounded`: test_fallback_watchdog_kills_grandchild, test_bounded_inshell_hang_is_killed and the mutation self-checks. (4) `run_readme_cmd` labels 137 as timed out (41c86151, test_run_readme_cmd_labels_137_timed_out). Pinned by tests/test_release_smoke_harness.py, tests/test_score_attribution.py, tests/test_doctor_cmd.py, tests/test_quirk_init_version_fallback.py and tests/test_missing_binary_skip.py (PKG-06).

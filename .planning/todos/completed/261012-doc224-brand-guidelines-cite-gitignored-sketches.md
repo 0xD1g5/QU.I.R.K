@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-BRAND-*
 priority: low
 area: docs/brand/BRAND-GUIDELINES.md, tests/test_brand_guidelines_v2.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -31,3 +32,7 @@ asserts `"sketch 001"`, `"sketch 002"` and `"3.16"` are present (D-10: a pinned 
 
 **CONFIRMED** (gitignore rule and the pinned test above). Effort **S**: one sentence in the guidelines and one test
 assertion. **No spike needed.**
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in 0a8f0aab: docs/brand/BRAND-GUIDELINES.md :51 and :125 now cite shipped evidence (sidebar.tsx rail rule, re-run contrast figures) instead of gitignored sketches. Doc-claim rows DCL-BRAND-P244-0001..0003. Pinned by tests/test_brand_guidelines_v2.py (PKG-06).

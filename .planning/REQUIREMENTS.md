@@ -104,22 +104,25 @@ copied into a tracked file.
 
 ### Packaging, install and release tooling (PKG)
 
-- [ ] **PKG-02**: `quirk db migrate` defaults to the canonical database, refuses a path that does not
-  exist unless asked to create it, runs `--dry-run` on an older database without crashing, and fails
-  loudly when a given `--config` cannot be loaded. Sources:
+- [x] **PKG-02**: `quirk db migrate` defaults to the canonical database (the dashboard's resolution),
+  refuses a path that does not exist and says what creates one (a first scan or `quirk serve`; it never
+  creates an empty database), runs `--dry-run` on an older database without crashing, and fails
+  loudly when a given `--config` cannot be loaded. *(Wording corrected 2026-12-01 at the Phase 244 close:
+  it said "unless asked to create it", but locked decision D-02 ruled out a `--create` flag and D-02a
+  keeps database creation out of `quirk init`; see 244-VERIFICATION.md.)* Sources:
   `261012-doc224-db-migrate-default-path-creates-empty-db`,
   `261012-doc224-db-migrate-dry-run-crashes-on-older-database`,
   `261012-doc224-db-migrate-unloadable-config-silently-uses-default-db`.
-- [ ] **PKG-03**: A contributor can commit in a fresh public clone (the phase-close hook is a no-op
+- [x] **PKG-03**: A contributor can commit in a fresh public clone (the phase-close hook is a no-op
   without `.planning/phases/`, and a missing PyYAML does not block). Source:
   `261012-doc224-precommit-hook-rejects-every-commit-in-fresh-clone`.
-- [ ] **PKG-04**: The Windows installer takes a sensor id and a scan config and passes them through, and
+- [x] **PKG-04**: The Windows installer takes a sensor id and a scan config and passes them through, and
   `sensor push` exits non-zero instead of pushing an empty envelope when the local scan fails, proven
   in the Windows CI jobs. Source: `261012-doc224-windows-install-ps1-no-sensor-id-or-scan-config` (P1).
-- [ ] **PKG-05**: The cloud-init deployment installs QU.I.R.K. into a virtual environment, with no
+- [x] **PKG-05**: The cloud-init deployment installs QU.I.R.K. into a virtual environment, with no
   `--break-system-packages`, and the deployment guide matches. Source:
   `261012-doc224-cloud-init-pip-break-system-packages-fails-on-ubuntu-2204`.
-- [ ] **PKG-06**: Release and contributor tooling cannot report a false pass: tag hygiene counts only
+- [x] **PKG-06**: Release and contributor tooling cannot report a false pass: tag hygiene counts only
   tag-push release runs, the build stamp never reads an unrelated parent repository, the brand
   guidelines cite only shipped evidence, UAT-85-11's attestation step uses the working command, and the
   Phase 235.1 release-smoke review leftovers are closed. Sources:
@@ -193,11 +196,11 @@ copied into a tracked file.
 | GUIDE-02 | Phase 243 | Complete |
 | GUIDE-03 | Phase 243 | Complete |
 | GUIDE-04 | Phase 243 | Complete |
-| PKG-02 | Phase 244 | Pending |
-| PKG-03 | Phase 244 | Pending |
-| PKG-04 | Phase 244 | Pending |
-| PKG-05 | Phase 244 | Pending |
-| PKG-06 | Phase 244 | Pending |
+| PKG-02 | Phase 244 | Complete |
+| PKG-03 | Phase 244 | Complete |
+| PKG-04 | Phase 244 | Complete |
+| PKG-05 | Phase 244 | Complete |
+| PKG-06 | Phase 244 | Complete |
 | COUNT-08 | Phase 245 | Pending |
 | SCORE-12 | Phase 245 | Pending |
 | SUITE-04 | Phase 245 | Pending |

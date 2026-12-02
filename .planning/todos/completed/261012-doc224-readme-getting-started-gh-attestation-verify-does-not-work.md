@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 plan 08 (docs/release-process.md audit)
 priority: high
 area: .github/workflows/release.yml (header comment), docs/UAT-SERIES.md
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -60,3 +61,7 @@ edit the workflow comment, and re-disposition the affected UAT cases honestly (S
 - Unknowns: whether the project wants to also publish GitHub-store attestations (`actions/attest-build-provenance`)
   so that `gh attestation verify` becomes true.
 - Spike needed: no.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). The README, getting-started, master guide and release.yml parts were fixed before Phase 244 (release.yml's cosign comment was dropped at 8bfc3466 and it names pypi-attestations). Fixed in 3c8d659d: UAT-85-11 step 7 now runs `pypi-attestations verify pypi`, with its Result line unchanged.

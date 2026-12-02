@@ -4,7 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); plan 224-15 pass over docs/operators-guide.md section 8.8 (Windows zip + Scheduled Task)
 priority: high
 area: packaging/windows/install.ps1, packaging/windows/uninstall.ps1, quirk/cli/sensor_cmd.py
-status: pending
+status: completed
+completed: 2026-12-01
 resolves_phase: 244
 owner: "999.129"
 ---
@@ -44,3 +45,7 @@ against `quirk/cli/sensor_cmd.py` and `quirk/dashboard/api/routes/sensor.py`:
 reproduction of items 2 and 3 on this host. Item 1 is confirmed by the code path and the passing 403 test but not by a Windows run. Effort **S**
 for the script parameters and docs; **M** to add the Windows smoke test. Unknown: whether any deployed Windows sensors were enrolled through
 the installer (they would need their `sensor.yaml` edited). No spike needed beyond one Windows VM run.
+
+## Resolution
+
+**Closed 2026-12-01** (Phase 244, merged to main via PR #107, merge 9aa793c7). Fixed in c93902fd, 0994bcf7, 9c2bf4da (docs bcabd76e, b929fc9a, 06f52f85). install.ps1 takes a UUID-validated -SensorId and -ScanConfig, passes --sensor-id to enroll, and registers `sensor push --config --scan-config`. A -KeepConfig reinstall reuses the kept id. A missing id or scan config is refused. Sensor push/export exit 5 on an empty envelope, and the frozen local scan runs the exe. The required Windows Sensor E2E job installs through install.ps1 (run 46734370873, job 142956110215 success). Pinned by tests/test_windows_installer_contract.py and tests/test_sensor_push_strict_scan.py (PKG-04).
