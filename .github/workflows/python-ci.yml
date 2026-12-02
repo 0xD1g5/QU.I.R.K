@@ -651,6 +651,7 @@ jobs:
           name: linux-full-suite-shard-${{ matrix.shard }}
           path: shard-out/
           retention-days: 14
+          overwrite: true  # "Re-run failed jobs" re-uploads the same name in this run
 
   linux-full-suite-gate:
     name: Linux Full Suite
@@ -694,6 +695,7 @@ jobs:
           name: linux-full-suite-junit
           path: pytest-junit.xml
           retention-days: 14
+          overwrite: true
 
   browser-e2e:
     name: Browser E2E

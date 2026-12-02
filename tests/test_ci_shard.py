@@ -279,3 +279,15 @@ def test_gate_job_keeps_the_required_check_name():
     assert "needs.linux-full-suite.result" in runs
     uploads = [s for s in gate["steps"] if "upload-artifact" in s.get("uses", "")]
     assert uploads and uploads[0]["with"]["name"] == "linux-full-suite-junit"
+
+
+def test_shard_and_gate_uploads_survive_a_rerun_of_failed_jobs():
+    # A flaky shard is recovered with "Re-run failed jobs", which re-runs that shard AND the
+    # gate in the same workflow run. upload-artifact@v4 refuses a name that already exists in
+    # the run unless overwrite is set, so without it the re-run fails at upload, not at a test.
+    jobs = _jobs()
+    for key in ("linux-full-suite", "linux-full-suite-gate"):
+        uploads = [s for s in jobs[key]["steps"] if "upload-artifact" in s.get("uses", "")]
+        assert uploads, key
+        for step in uploads:
+            assert step["with"].get("overwrite") is True, (key, step["with"]["name"])
