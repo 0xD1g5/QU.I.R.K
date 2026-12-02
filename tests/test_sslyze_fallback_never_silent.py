@@ -294,11 +294,55 @@ class TestBrokerScanner:
         import quirk.scanner.broker_scanner as br
 
         row = br._sslyze_api_error_row("h", 9093, "KAFKA-TLS", "TypeError", None)
+        assert row.scan_error and not row.tls_version  # not evidence it answered
+        # Phase 246 code review WR-01: nor evidence it was silent. The error
+        # row is the target's visible record, so no "did not respond to any
+        # probe" advisory is added beside it.
         adv = br.build_unreached_target_advisories([("h", 9093)], [row])
-        assert len(adv) == 1  # target still reported unreached; error row is not evidence
+        assert adv == []
+        # A genuinely silent explicit target is still reported.
+        adv = br.build_unreached_target_advisories([("h", 9093), ("h", 9094)], [row])
+        assert [(a.host, a.port) for a in adv] == [("h", 9094)]
+        assert "did not respond to any probe" in adv[0].scan_error
 
     def test_ep_dict_key_present_in_run_scan(self):
         from pathlib import Path
 
         src = (Path(__file__).resolve().parents[1] / "run_scan.py").read_text(encoding="utf-8")
         assert '"sslyze_fallback": getattr(ep, "sslyze_fallback", None)' in src
+
+
+class TestBrokerErrorRowProbeHealth:
+    """Phase 246 code review WR-01: a broker family whose only rows are D-20
+    sslyze API-error rows must not read healthy in probe health."""
+
+    def _health(self, rows):
+        from quirk.intelligence.scope_signature import assess_probe_health
+        import run_scan
+
+        ev = run_scan._broker_evidence_row(rows)
+        if ev is not None:
+            ev.broker_scan_json = '{"kafka": []}'
+        cfg = SimpleNamespace(
+            scan=SimpleNamespace(tls_enum_mode="fast"),
+            connectors=SimpleNamespace(enable_broker=True),
+        )
+        health = assess_probe_health(
+            cfg, rows, {"timings_sec": {"broker_scanning": 1.0}})
+        return health["broker"]["status"]
+
+    def test_all_error_rows_read_unhealthy(self):
+        import quirk.scanner.broker_scanner as br
+
+        rows = [br._sslyze_api_error_row("h", p, "KAFKA-TLS", "TypeError", None)
+                for p in (9093, 9094)]
+        assert self._health(rows) == "unhealthy"
+        assert all(getattr(r, "broker_scan_json", None) is None for r in rows)
+
+    def test_evidence_goes_on_first_non_error_row(self):
+        import quirk.scanner.broker_scanner as br
+
+        err = br._sslyze_api_error_row("h", 9093, "KAFKA-TLS", "TypeError", None)
+        ok = CryptoEndpoint(host="h", port=9092, protocol="KAFKA-PLAIN")
+        assert self._health([err, ok]) == "healthy"
+        assert ok.broker_scan_json and getattr(err, "broker_scan_json", None) is None

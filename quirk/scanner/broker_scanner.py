@@ -137,10 +137,19 @@ def build_unreached_target_advisories(
         for ep in results
         if not ep.scan_error or ep.tls_version or ep.cipher_suite
     }
+    # Phase 246 code review WR-01: a D-20 sslyze API-error row is not evidence
+    # the broker answered, but it is not evidence it was silent either: sslyze
+    # broke. That row is already the visible record for the target, so no
+    # "did not respond to any probe" advisory is added beside it.
+    api_errored = {
+        (ep.host, ep.port)
+        for ep in results
+        if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+    }
     now_ts = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
     advisories: List[CryptoEndpoint] = []
     for host, port in explicit_targets:
-        if (host, port) in reached:
+        if (host, port) in reached or (host, port) in api_errored:
             continue
         advisories.append(CryptoEndpoint(
             host=host, port=port, protocol="ADVISORY",

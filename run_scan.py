@@ -26,6 +26,7 @@ from quirk.config import load_config, _parse_host_port
 from quirk.config_redaction import credential_is_set  # Phase 192 / OBS-01 / D-05
 from quirk.util.safe_exc import safe_str
 from quirk.util.scanner_binaries import SCANNER_BINARIES  # Phase 235.1 D-05
+from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR  # Phase 246 review WR-01
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
@@ -502,6 +503,17 @@ _COVERAGE_PRIORITY = (
     OUTCOME_UNEXPECTED_RESPONSE,  # Phase 238 D-09: after refused, before unreachable
     OUTCOME_UNREACHABLE,
 )
+
+
+def _broker_evidence_row(broker_eps):
+    """Phase 246 code review WR-01: the row that carries broker_scan_json.
+
+    broker_scan_json is the broker family's probe-health evidence field
+    (scope_signature._FAMILY_SPEC), so it goes on the first row without a
+    scan_error. Returns None when every row is an error row (e.g. all D-20
+    sslyze API-error rows), so the family reads unhealthy, not healthy.
+    """
+    return next((e for e in broker_eps if not getattr(e, "scan_error", None)), None)
 
 
 def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints, recorder):
@@ -4656,12 +4668,26 @@ def main():
                     if ep.protocol != "ADVISORY"
                     and (not ep.scan_error or ep.tls_version or ep.cipher_suite)
                 }
+                # Phase 246 code review WR-01: a D-20 sslyze API-error row
+                # means sslyze broke, not that the broker was silent, so it is
+                # not "did not respond to any probe".
+                _api_error = {
+                    (ep.host, ep.port)
+                    for ep in (k + r + rd)
+                    if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+                }
                 _outcomes = TargetOutcomes(
                     [f"{h}:{p}" for h, p in explicit_reachable_pairs]
                 )
                 for _h, _p in explicit_reachable_pairs:
                     if (_h, _p) in _reached:
                         _outcomes.answered(f"{_h}:{_p}")
+                    elif (_h, _p) in _api_error:
+                        _outcomes.record(
+                            f"{_h}:{_p}", OUTCOME_UNEXPECTED_RESPONSE,
+                            "TLS not assessed: sslyze API error "
+                            "(reinstall quirk-scanner)", row_emitted=True,
+                        )
                     else:
                         _outcomes.record(
                             f"{_h}:{_p}", OUTCOME_UNREACHABLE,
@@ -4723,7 +4749,14 @@ def main():
                 "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
                 "session_start":    session_start.isoformat() if session_start else None,
             }
-            setattr(all_broker_eps[0], "broker_scan_json", json.dumps(payload, default=str))
+            # Phase 246 code review WR-01: broker_scan_json is the broker
+            # family's probe-health evidence field, so it goes on the first
+            # row without a scan_error. When every row is an error row (e.g.
+            # a broken sslyze), nothing carries it and the family reads
+            # unhealthy instead of healthy.
+            _evidence_ep = _broker_evidence_row(all_broker_eps)
+            if _evidence_ep is not None:
+                setattr(_evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
 
         # Phase 67 RESUME-01: flush broker_email stage endpoints
         _broker_email_eps = email_endpoints + kafka_endpoints + rabbit_endpoints + redis_endpoints
