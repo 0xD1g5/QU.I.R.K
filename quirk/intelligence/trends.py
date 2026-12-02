@@ -43,7 +43,9 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Phase 237 D-10: trends keeps an advisory-only set separate from scoring's (since
 # Phase 245 it is ADVISORY_ONLY_ERROR_CATEGORIES in quirk/scanner/target_outcome.py,
 # shared with evidence.py's probe_error). Environment facts
-# (extra/binary not installed, internal-target guard) stay advisory; run-to-run
+# (extra/binary not installed, internal-target guard, and since 245 code review
+# WR-01 the scanning-host limits: old host OpenSSL, non-root SYN fallback) stay
+# advisory; run-to-run
 # outcomes (targets_unreachable, auth_failed, missing_credentials) are scan-error
 # regressions, otherwise a FULL connector outage collapses to one advisory row
 # and reads as zero while a partial outage shows. The shared

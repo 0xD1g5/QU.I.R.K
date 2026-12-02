@@ -127,7 +127,12 @@ def test_vault_missing_token_counts_one(make_db):
 
 
 @pytest.mark.parametrize(
-    "category", ["missing_extra", "missing_binary", "internal_target_refused"]
+    "category",
+    [
+        "missing_extra", "missing_binary", "internal_target_refused",
+        # 245 code review WR-01: scanning-host limits share the advisory set.
+        "coverage_gap", "privilege_fallback",
+    ],
 )
 def test_environment_categories_stay_zero(make_db, category):
     db = make_db

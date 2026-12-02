@@ -117,7 +117,9 @@ def test_advisory_set_is_one_object():
     shared = target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES
     assert trends._ADVISORY_ONLY_CATEGORIES is shared
     assert evidence.ADVISORY_ONLY_ERROR_CATEGORIES is shared
-    assert shared == frozenset({"missing_extra", "missing_binary", REFUSED})
+    assert shared == frozenset(
+        {"missing_extra", "missing_binary", REFUSED, "coverage_gap", "privilege_fallback"}
+    )
 
 
 def test_old_evidence_falls_back_to_scan_error():
@@ -156,6 +158,39 @@ def test_mixed_rows_pin_the_denominator():
     assert ceiling["applied"] is True
     assert ceiling["rate_source"] == "probe_error"
     assert ceiling["rate"] == 0.6667
+
+
+def test_scanning_host_limit_rows_do_not_cap():
+    """Code review WR-01: rows that record a limit of the scanning host, not a
+    failed probe, must not cap confidence.
+
+    A non-root scan of one modern TLS host on a machine with OpenSSL < 3.5
+    emits one ``coverage_gap`` ADVISORY row per TLS target (run_scan.py PQC
+    advisory fallback) and one ``privilege_fallback`` row (liveness SYN
+    pre-pass degraded to TCP connect). Every probe answered, so probe_error is
+    0 and the ceiling stays off; scan_error and the score do not move.
+    """
+    host_limit_rows = [
+        CryptoEndpoint(
+            host="assessed.example.com", port=443, protocol="ADVISORY",
+            scan_error="PQC-hybrid detection requires host OpenSSL >= 3.5",
+            scan_error_category="coverage_gap",
+            service_detail="pqc-hybrid-detected|advisory=openssl-too-old",
+        ),
+        CryptoEndpoint(
+            host="liveness-prepass", port=0, protocol="ADVISORY",
+            scan_error="liveness pre-pass SYN probe may have degraded to TCP connect",
+            scan_error_category="privilege_fallback",
+        ),
+    ]
+    ev = _evidence([_tls_row()] + host_limit_rows)
+    assert ev["probe_error"] == {"count": 0, "rate": 0.0}
+    assert ev["scan_error"] == {"count": 2, "rate": 0.6667}
+    without_probe = {k: v for k, v in ev.items() if k != "probe_error"}
+    assert compute_readiness_score(ev) == compute_readiness_score(without_probe)
+    conf = compute_confidence(ev)
+    assert _ceiling(conf)["applied"] is False, conf
+    assert conf["confidence_rating"] != "LOW", conf
 
 
 def test_versions():
