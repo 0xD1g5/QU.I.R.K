@@ -213,8 +213,13 @@ def test_container_invalid_image_ref_is_invalid_config_skip():
     assert _weight(eps) == 0
 
 
-def test_kerberos_invalid_target_name_is_invalid_config():
+def test_kerberos_invalid_target_name_is_invalid_config(monkeypatch):
+    # impacket is an optional extra absent from CI; without it the scanner
+    # returns early, so pin the availability flag like test_kerberos_scanner.
+    import quirk.scanner.kerberos_scanner as ks
     from quirk.scanner.kerberos_scanner import scan_kerberos_targets
+
+    monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
     sink = TargetOutcomes(["a" * 64 + ".example.com"])
     scan_kerberos_targets(["a" * 64 + ".example.com"], timeout=1, outcomes=sink)
     (res,) = sink.resolved()
@@ -228,6 +233,7 @@ def test_kerberos_request_build_error_is_invalid_config(monkeypatch):
     def boom(*a, **k):
         raise ks.KerberosRequestBuildError("cannot build AS-REQ")
 
+    monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
     monkeypatch.setattr(ks, "_probe_kdc", boom)
     sink = TargetOutcomes(["kdc.example.com"])
     rows = ks.scan_kerberos_targets(["kdc.example.com"], timeout=1, outcomes=sink)
