@@ -512,8 +512,24 @@ def _broker_evidence_row(broker_eps):
     (scope_signature._FAMILY_SPEC), so it goes on the first row without a
     scan_error. Returns None when every row is an error row (e.g. all D-20
     sslyze API-error rows), so the family reads unhealthy, not healthy.
+
+    Review iteration 2 WR-03: only rows whose protocol is in the broker
+    family's probe-health set (_FAMILY_SPEC["broker"].protocols) qualify.
+    Cleartext/credential ADVISORY rows, AMQPS, Azure Service Bus and AWS SQS
+    rows carry no scan_error but are never inspected by the health check, so
+    evidence placed on one of them made a healthy broker read unhealthy.
     """
-    return next((e for e in broker_eps if not getattr(e, "scan_error", None)), None)
+    from quirk.intelligence.scope_signature import _FAMILY_SPEC
+
+    health_protocols = _FAMILY_SPEC["broker"].protocols
+    return next(
+        (
+            e for e in broker_eps
+            if not getattr(e, "scan_error", None)
+            and getattr(e, "protocol", None) in health_protocols
+        ),
+        None,
+    )
 
 
 def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints, recorder):

@@ -412,6 +412,24 @@ class TestBrokerErrorRowProbeHealth:
         assert self._health([err, ok]) == "healthy"
         assert ok.broker_scan_json and getattr(err, "broker_scan_json", None) is None
 
+    def test_evidence_skips_rows_the_health_check_never_inspects(self):
+        """Review iteration 2 WR-03: a cleartext ADVISORY row or an AMQPS row
+        has no scan_error but sits outside _FAMILY_SPEC["broker"].protocols.
+        Evidence must land on the healthy REDIS-TLS row instead."""
+        import quirk.scanner.broker_scanner as br
+
+        err = br._sslyze_api_error_row("h", 9093, "KAFKA-TLS", "TypeError", None)
+        adv = CryptoEndpoint(host="h", port=5672, protocol="ADVISORY",
+                             scan_error_category="cleartext")
+        amqps = CryptoEndpoint(host="h", port=5671, protocol="AMQPS",
+                               tls_version="TLSv1.3")
+        redis = CryptoEndpoint(host="h", port=6380, protocol="REDIS-TLS",
+                               tls_version="TLSv1.3")
+        assert self._health([err, adv, amqps, redis]) == "healthy"
+        assert redis.broker_scan_json
+        assert getattr(adv, "broker_scan_json", None) is None
+        assert getattr(amqps, "broker_scan_json", None) is None
+
 
 class TestSslyzeImportClassification:
     """Phase 246 code review WR-02: "not installed" is silent, "installed but
