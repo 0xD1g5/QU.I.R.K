@@ -642,3 +642,42 @@ def test_materialize_strips_authenticated_mode_flipped_after_startup(tmp_path, m
         data = _gen(tmp_path, scan_config=str(scan))
     assert not data["connectors"].get("enable_authenticated_mode")
     assert "authenticated mode" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# PKG-07 / D-18: the generated scan config carries the scheduler's DB path
+# ---------------------------------------------------------------------------
+
+
+def _db_path_gen(tmp_path, monkeypatch, scan_config=None, **kw):
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(tmp_path / "absent.yaml"))
+    schedule = _add_schedule(_make_db(tmp_path), name="dbp", target="10.0.0.7")
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    path = _materialize_scan_config(schedule, scan_config, out, **kw)
+    with open(path, encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def test_materialize_db_path_overrides_skeleton(tmp_path, monkeypatch):
+    from quirk.cli import scheduler_cmd
+
+    before = scheduler_cmd._MINIMAL_SCAN_CONFIG["output"]["db_path"]
+    data = _db_path_gen(tmp_path, monkeypatch, db_path="/x/quirk-output/quirk.db")
+    assert data["output"]["db_path"] == "/x/quirk-output/quirk.db"
+    assert scheduler_cmd._MINIMAL_SCAN_CONFIG["output"]["db_path"] == before
+
+
+def test_materialize_without_db_path_still_works(tmp_path, monkeypatch):
+    data = _db_path_gen(tmp_path, monkeypatch)
+    assert "10.0.0.7" in data["targets"]["include_ips"]
+
+
+def test_materialize_explicit_scan_config_keeps_own_db_path(tmp_path, monkeypatch):
+    scan = tmp_path / "scan.yaml"
+    scan.write_text(
+        "targets:\n  include_ips: []\noutput:\n  db_path: /own/scan.db\n",
+        encoding="utf-8",
+    )
+    data = _db_path_gen(tmp_path, monkeypatch, scan_config=str(scan), db_path="/x/other.db")
+    assert data["output"]["db_path"] == "/own/scan.db"

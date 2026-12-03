@@ -13,6 +13,7 @@ from rich.table import Table
 from sqlalchemy.exc import IntegrityError
 from croniter import croniter
 
+from quirk.cli._db_path import resolve_cli_db_path
 from quirk.db import get_session, init_db
 from quirk.errors import format_error
 from quirk.models import ScheduledScan
@@ -80,8 +81,10 @@ def _config_has_authenticated_mode(config_path: str | None) -> bool:
 
 
 def _resolve_db_path(config_arg: str | None) -> str:
-    """Resolve DB path in priority order: --config arg > QUIRK_DB_PATH env > ./quirk.db.
+    """Resolve DB path: --config arg > deps._default_db_path().
 
+    The default is QUIRK_DB_PATH, else the single existing legacy DB, else the
+    canonical ./quirk-output/quirk.db; several DBs exit 2 (PKG-07).
     For Phase 63 CLI use, --config accepts a raw .db path or :memory: directly.
     Note (Phase 97 / D-05): the same --config value is also inspected by
     `_config_has_authenticated_mode`, which now attempts a YAML parse of any
@@ -89,12 +92,7 @@ def _resolve_db_path(config_arg: str | None) -> str:
     .db path is detected by header magic there and exempted, so passing the DB
     path here remains valid; this resolver itself does no YAML parsing.
     """
-    if config_arg is not None:
-        return config_arg
-    env_path = os.environ.get("QUIRK_DB_PATH")
-    if env_path:
-        return env_path
-    return "./quirk.db"
+    return resolve_cli_db_path(config_arg)
 
 
 def _cmd_add(args: argparse.Namespace, console: Console) -> None:
@@ -277,26 +275,26 @@ def run_schedule(argv: list[str]) -> None:
         help="Schedule a lightweight check-in re-probe of known hardware "
              "instead of a scored profile scan (no --target needed).",
     )
-    add_parser.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    add_parser.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
 
     # --- list ---
     list_parser = subparsers.add_parser("list", help="List all scheduled scans")
-    list_parser.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    list_parser.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
 
     # --- enable ---
     enable_parser = subparsers.add_parser("enable", help="Enable a scheduled scan")
     enable_parser.add_argument("name", help="Schedule name")
-    enable_parser.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    enable_parser.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
 
     # --- disable ---
     disable_parser = subparsers.add_parser("disable", help="Disable a scheduled scan")
     disable_parser.add_argument("name", help="Schedule name")
-    disable_parser.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    disable_parser.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
 
     # --- remove ---
     remove_parser = subparsers.add_parser("remove", help="Remove a scheduled scan")
     remove_parser.add_argument("name", help="Schedule name")
-    remove_parser.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    remove_parser.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
 
     args = parser.parse_args(argv)
 
