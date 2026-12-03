@@ -626,6 +626,8 @@ def test_closed_form_term_probes(cf):
             ("cert_key_type_counts", "PQC"),
             ("kerberos_placeholder_count",),
             ("kerberos_scan_error_count",),
+            # Phase 246 code review CR-01 / iteration 2 WR-02.
+            ("motion_broker_scan_error_count",),
         )
         if not _resolves(empty, path)
     ]

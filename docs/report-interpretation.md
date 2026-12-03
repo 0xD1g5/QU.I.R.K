@@ -1155,7 +1155,9 @@ built-in check and the value says why:
 
 A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
 row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `exception`,
-rather than being dropped. It counts as an ordinary errored probe for confidence. Other broker
+rather than being dropped. It counts as an ordinary errored probe for confidence, but it does not
+change the readiness score: it is left out of the scan-error count, the assessable-endpoint count
+and the data-in-motion assessed check, as if the endpoint had been dropped as before 5.30. Other broker
 failures (such as a refused connection) behave as before. When such a row is the only record for
 an explicit broker target, that target's coverage outcome is `scanner_error`, and if every explicit
 target ends that way the broker phase is skipped with reason `scanner-error` (§22), not

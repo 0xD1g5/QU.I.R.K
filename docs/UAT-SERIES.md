@@ -36711,13 +36711,13 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Date:** 2026-12-02  **Tester:** Automated (Phase 245)
 **Notes:** Plan 245-02. Code review WR-01 added `coverage_gap` and `privilege_fallback` to the shared advisory set (`tests/test_confidence_probe_error_rate.py::test_scanning_host_limit_rows_do_not_cap`). Ledger row 261119-confidence-error-rate-diluted-by-unanswered-email-rows is a different defect and stays open: the probe rate equals the scan_error rate on those rows, so it is unchanged, not worsened.
 
-### UAT-245-04: Confidence formula 2.2.0 and evidence schema 1.5.0 carry probe_error, with a fallback for older reports
+### UAT-245-04: Confidence formula 2.2.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
 
 **ID:** UAT-245-04
-**Title:** Confidence formula 2.2.0 and evidence schema 1.5.0 carry probe_error, with a fallback for older reports
+**Title:** Confidence formula 2.2.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
 **Maps to:** SCORE-12, plan 245-02
 
-**What to test:** The confidence formula version is 2.2.0 and the evidence schema version is 1.5.0, on the in-memory result and on the /api/scan response. The evidence summary gains probe_error with count and rate; without advisory rows the probe rate equals the scan_error rate. Evidence written before 5.30, which has no probe_error, falls back to scan_error.rate in both the confidence ceiling and the UAT-8-02 runner check, and the ceiling block names the rate it used.
+**What to test:** The confidence formula version is 2.2.0 and the evidence schema version is 1.6.0 (probe_error arrived in 1.5.0; Phase 246 added motion_broker_scan_error_count as 1.6.0 before 5.30 shipped), on the in-memory result and on the /api/scan response. The evidence summary gains probe_error with count and rate; without advisory rows the probe rate equals the scan_error rate. Evidence written before 5.30, which has no probe_error, falls back to scan_error.rate in both the confidence ceiling and the UAT-8-02 runner check, and the ceiling block names the rate it used.
 
 **Steps:**
 ```

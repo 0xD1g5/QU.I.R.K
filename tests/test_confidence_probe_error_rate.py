@@ -10,7 +10,8 @@ Audit W2 (v5.29): one assessed TLS endpoint plus two refused-connector skip rows
 - the ceiling reads ``probe_error.rate`` and falls back to ``scan_error.rate``
   for evidence stored before schema 1.5.0 (D-07).
 - ``scan_error.count`` / ``scan_error.rate`` and the readiness score do not move.
-- CONFIDENCE_FORMULA_VERSION 2.2.0, EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08).
+- CONFIDENCE_FORMULA_VERSION 2.2.0, EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08); 1.6.0
+  since Phase 246 (motion_broker_scan_error_count), before 5.30 shipped.
 
 Every fixture except the D-07 fallback node is built from real CryptoEndpoint
 rows through build_evidence_summary. Constants are imported inside test bodies so
@@ -234,7 +235,7 @@ def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
 
     Narrowed (plan 245-02 allowance): the /api/scan response has no evidence
     summary and no evidence_schema_version field (ScanResponse never exposes
-    the evidence dict), so the 1.5.0 evidence-version truth is asserted on
+    the evidence dict), so the evidence-version truth (1.6.0 since Phase 246) is asserted on
     build_evidence_summary in test_versions, and this node asserts the field is
     absent so a future exposure is noticed rather than assumed.
     """

@@ -63,12 +63,14 @@ Fixed), and a one-time scope-signature change applies to installs with the `[hw]
   records why in a new `sslyze_fallback` field (`api_error`, `error`, `no_connectivity` or `unavailable`; empty when
   sslyze produced the row) and the scan prints one WARNING per scanner family naming the count and the exception
   classes. A Kafka or RabbitMQ endpoint whose sslyze call raised an internal error now shows as an error row instead
-  of disappearing. Databases from earlier releases gain the nullable `crypto_endpoints.sslyze_fallback` column on
+  of disappearing. That row does not change the readiness score, and an explicit broker target whose only record is
+  that row reads `scanner-error` in Scan Coverage (QUIRK's scanner failed, not the target). Databases from earlier releases gain the nullable `crypto_endpoints.sslyze_fallback` column on
   first open.
 - Scan confidence is no longer capped at LOW by connectors that were skipped on purpose, such as a refused internal
   target or a missing optional extra or binary. The confidence ceiling now reads the probe error rate, which leaves
   those skips out; scans whose probes really failed (unreachable or timed-out targets) are still capped. Confidence
-  formula 2.2.0; the evidence summary schema is 1.5.0 and adds `probe_error` (count and rate). Reports written
+  formula 2.2.0; the evidence summary schema is 1.6.0, adding `probe_error` (count and rate, 1.5.0) and
+  `motion_broker_scan_error_count` (1.6.0). Reports written
   before 5.30 have no `probe_error` and keep using `scan_error.rate`. Readiness scores do not change.
 - Several weak keys published on one JWKS URL, and weak SAML certificates with distinct serials on one host and
   port, now count separately in Trends, Compare and notifications. Scan History and the report already counted them
