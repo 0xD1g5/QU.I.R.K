@@ -2181,6 +2181,10 @@ Identity, Motion) state the reason recorded in Scan Coverage rather than a gener
 Coverage Gaps and keep out of the findings tables, the same way as a `missing_extra` row. From 5.29
 its description says none of the targets returned a usable answer, which stays true for
 `unexpected-response` (a target did answer, with the wrong document); the title is unchanged.
+(Phase 247) An `invalid-config` skip adds a different INFO advisory, "Connector skipped —
+configuration entries refused", also category `coverage_gap`. Its description says every entry was
+refused as invalid configuration before any probe and names the entries, and its recommendation is
+to correct those entries in `config.yaml`, not to check the network or credentials.
 
 ### A skipped phase never fabricates a zero
 
