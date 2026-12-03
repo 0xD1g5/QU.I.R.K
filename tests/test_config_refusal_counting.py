@@ -123,3 +123,114 @@ def test_per_target_config_fact_outranks_network_fact():
     o.record("t1", OUTCOME_INVALID_CONFIG, "malformed entry")
     (res,) = o.resolved()
     assert res.kind == OUTCOME_INVALID_CONFIG
+
+
+# ---------------------------------------------------------------------------
+# Plan 247-06: scanner-level nodes (K8s, container, Kerberos, source)
+# ---------------------------------------------------------------------------
+
+def _k8s_scan(configs, sink):
+    from tests.test_k8s_connector import _gke_run
+    results, _ = _gke_run(configs, sink)
+    return results
+
+
+_GOOD_GKE_CFG = {"name": "good", "location": "us-central1"}
+
+
+def _k8s_classified(configs, answer=True, unreachable=False):
+    """Run the real GKE scan + real classifier; return (result, rec, eps)."""
+    sink = TargetOutcomes(["k8s:gke:x"])
+    results = _k8s_scan(configs, sink)
+    if unreachable:
+        sink.record(sink.sole_target(), OUTCOME_UNREACHABLE, "boom")
+    elif answer:
+        sink.record(sink.sole_target(), OUTCOME_ANSWERED)
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    out = run_scan._classify_connector_outcomes("k8s_scanner", sink, results, eps, rec)
+    return out, rec, eps
+
+
+def test_k8s_bad_entry_beside_answered_cluster_is_advisory_only():
+    out, rec, eps = _k8s_classified(["bare", _GOOD_GKE_CFG])
+    assert out is not run_scan._PHASE_SKIPPED
+    errs = _errors(eps)
+    assert len(errs) == 1
+    assert errs[0].scan_error_category == "invalid_input"
+    assert "bare" in errs[0].scan_error
+    # Same scan without the bad entry.
+    out2, _, eps2 = _k8s_classified([_GOOD_GKE_CFG])
+    assert _probe_error(eps) == _probe_error(eps2) == 0
+    assert _weight(eps) == _weight(eps2) == 0
+
+
+def test_k8s_only_bad_entries_are_named_invalid_config_extras():
+    """Every bad entry is an extra invalid_config outcome naming the entry.
+
+    The sole provider target is recorded by the provider path in the live
+    phase (scan_k8s_targets), so the all-refused skip itself is the classifier
+    node ``test_all_invalid_config_is_named_advisory_only_skip``; here the
+    scanner half is pinned and the classifier is run with the sole target
+    carrying the same config-refusal fact.
+    """
+    sink = TargetOutcomes(["k8s:gke:x"])
+    _k8s_scan(["bare", {"name": "nolocation"}], sink)
+    extras = [o for o in sink.resolved() if o.target not in sink.expected]
+    assert [o.kind for o in extras] == [OUTCOME_INVALID_CONFIG] * 2
+    sink.record(sink.sole_target(), OUTCOME_INVALID_CONFIG, "no valid entry")
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    out = run_scan._classify_connector_outcomes("k8s_scanner", sink, [], eps, rec)
+    assert out is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "invalid-config"
+    adv = _advisories(eps)
+    assert len(adv) == 1 and adv[0].scan_error_category == "invalid_input"
+    assert "bare" in adv[0].scan_error
+    assert _probe_error(eps) == 0
+    assert _weight(eps) == 0
+
+
+def test_k8s_unreachable_plus_bad_entry_weighs_one():
+    out, rec, eps = _k8s_classified(["bare"], answer=False, unreachable=True)
+    assert out is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "failed"
+    _, _, eps2 = _k8s_classified([], answer=False, unreachable=True)
+    assert _weight(eps) == _weight(eps2)
+    assert _probe_error(eps) == _probe_error(eps2)
+
+
+def test_container_invalid_image_ref_is_invalid_config_skip():
+    from quirk.scanner.container_scanner import scan_container_targets
+    sink = TargetOutcomes(["--privileged"])
+    rows = scan_container_targets(["--privileged"], outcomes=sink)
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    out = run_scan._classify_connector_outcomes("container_scanner", sink, rows, eps, rec)
+    assert out is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "invalid-config"
+    assert _probe_error(eps + rows) == 0
+    assert _weight(eps) == 0
+
+
+def test_kerberos_invalid_target_name_is_invalid_config():
+    from quirk.scanner.kerberos_scanner import scan_kerberos_targets
+    sink = TargetOutcomes(["a" * 64 + ".example.com"])
+    scan_kerberos_targets(["a" * 64 + ".example.com"], timeout=1, outcomes=sink)
+    (res,) = sink.resolved()
+    assert res.kind == OUTCOME_INVALID_CONFIG
+    assert res.detail == "not-probed"
+
+
+def test_kerberos_request_build_error_is_invalid_config(monkeypatch):
+    import quirk.scanner.kerberos_scanner as ks
+
+    def boom(*a, **k):
+        raise ks.KerberosRequestBuildError("cannot build AS-REQ")
+
+    monkeypatch.setattr(ks, "_probe_kdc", boom)
+    sink = TargetOutcomes(["kdc.example.com"])
+    rows = ks.scan_kerberos_targets(["kdc.example.com"], timeout=1, outcomes=sink)
+    (res,) = sink.resolved()
+    assert res.kind == OUTCOME_INVALID_CONFIG
+    assert rows and rows[0].scan_error_category == "invalid_input"

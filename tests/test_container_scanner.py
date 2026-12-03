@@ -239,7 +239,8 @@ def test_outcome_invalid_input_is_row_emitted():
     rows = scan_container_targets(["--privileged"], outcomes=sink)
     assert len(rows) == 1 and rows[0].scan_error_category == "invalid_input"
     o = sink.resolved()[0]
-    assert o.kind == "unreachable" and o.row_emitted is True
+    # Phase 247 D-20 (SCORE-14): an invalid image ref is a config refusal.
+    assert o.kind == "invalid_config" and o.row_emitted is True
 
 
 def test_outcome_invalid_input_detail_is_not_type_prefixed():

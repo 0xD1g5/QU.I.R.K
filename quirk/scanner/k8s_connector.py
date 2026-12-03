@@ -29,6 +29,7 @@ from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
+    OUTCOME_INVALID_CONFIG,
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
@@ -115,8 +116,9 @@ def _refuse_entry(cfg, problem, label, logger, outcomes) -> None:
     if logger:
         logger.v(f"{label}: {problem}")
     if outcomes is not None:
+        # Phase 247 D-12 (SCORE-14): malformed entry, never probed.
         outcomes.record(
-            str(cfg), OUTCOME_UNREACHABLE, problem, row_emitted=False, extra=True
+            str(cfg), OUTCOME_INVALID_CONFIG, problem, row_emitted=False, extra=True
         )
 
 

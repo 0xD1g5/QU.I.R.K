@@ -54,7 +54,11 @@ from quirk.errors import format_error
 
 from quirk.models import CryptoEndpoint
 from quirk.util.target_trust import CONNECTOR_FIELD_TARGET_SHAPE, AmbiguousTargetError, parse_target  # 230-REVIEW-R15 CR-02
-from quirk.scanner.target_outcome import OUTCOME_ANSWERED, OUTCOME_UNREACHABLE
+from quirk.scanner.target_outcome import (
+    OUTCOME_ANSWERED,
+    OUTCOME_INVALID_CONFIG,
+    OUTCOME_UNREACHABLE,
+)
 from quirk.util.safe_exc import safe_str  # IN-01: sanitize tcp_error onto unreachable endpoint
 
 # Module-level logger
@@ -1092,7 +1096,8 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
 
         invalid = _invalid_target_reason(target)
         if invalid is not None:
-            _rec(OUTCOME_UNREACHABLE, "not-probed", True)
+            # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
+            _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
             # 230-REVIEW-R9 WR-02/WR-03: never probed (no Kerberos, no LDAP).
             results.append(_not_probed_row(
                 target if isinstance(target, str) else repr(target), None, now,
@@ -1156,7 +1161,8 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
         except KerberosRequestBuildError as exc:
             # 230-REVIEW-R10 WR-02/WR-03: nothing was sent; UDP would fail to
             # build the same request.  Not probed: no UDP, no LDAP.
-            _rec(OUTCOME_UNREACHABLE, "not-probed", True)
+            # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
+            _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
             results.append(_not_probed_row(target, realm, now, safe_str(exc)))
             continue
         except KerberosPrincipalUnknown:
@@ -1204,7 +1210,8 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
                 etypes = _probe_kdc_udp(target, realm, timeout, principal=principal)
             except KerberosRequestBuildError as udp_exc:
                 # 230-REVIEW-R11 IN-01: nothing was sent on this leg either.
-                _rec(OUTCOME_UNREACHABLE, "not-probed", True)
+                # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
+                _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
                 results.append(_not_probed_row(target, realm, now,
                                                safe_str(udp_exc)))
                 continue
