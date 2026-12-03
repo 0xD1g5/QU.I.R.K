@@ -225,3 +225,69 @@ def test_predicate_is_one_object():
         is trends.is_advisory_only_error_row
         is target_outcome.is_advisory_only_error_row
     )
+
+
+def _real_broker_drivers_on_9093(port=9093):
+    """Review CR-01: run the REAL Kafka and RabbitMQ drivers against one explicit
+    ``host:<port>`` with sslyze installed-but-broken and the port listening.
+
+    The shared ``port_overrides`` map makes Kafka probe 9093 as its TLS default
+    and RabbitMQ add an AMQPS task for the same non-default port, so each driver
+    emits an sslyze api-error row for the one target.
+    """
+    from unittest.mock import patch
+
+    from quirk.scanner import broker_scanner as b
+    from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR
+
+    target = f"10.9.9.9:{port}"
+    hosts, overrides, explicit = run_scan._build_broker_scan_inputs([], [target])
+    with patch.object(b, "SSLYZE_AVAILABLE", False), \
+         patch.object(b, "_SSLYZE_IMPORT_REASON", FALLBACK_API_ERROR), \
+         patch.object(b, "_tcp_listening",
+                      lambda h, p, timeout=2: (h, p) == ("10.9.9.9", port)), \
+         patch.object(b, "_detect_amqp_plaintext", lambda *a, **k: False), \
+         patch.object(b, "_detect_kafka_plaintext", lambda *a, **k: False):
+        k = b.scan_kafka_targets(
+            hosts=hosts, timeout=1, profile="quick", port_overrides=overrides,
+        )
+        r = b.scan_rabbitmq_targets(
+            hosts=hosts, azure_namespaces=[], sqs_regions=[], timeout=1,
+            port_overrides=overrides,
+        )
+    return explicit, k, r
+
+
+def test_kafka_and_amqps_api_error_rows_on_one_target_count_once(tmp_path):
+    """Review CR-01: explicit host:9093 probed by Kafka AND AMQPS with sslyze
+    broken is one failed target, so probe_error == 1 and Trends weight == 1."""
+    explicit, k, r = _real_broker_drivers_on_9093()
+    # Precondition: both real drivers really did emit a row for the one target.
+    assert {e.protocol for e in k + r if e.scan_error} == {"KAFKA-TLS", "AMQPS"}
+    unreached = build_unreached_target_advisories(explicit, k + r, CUR_TS)
+    errs: list = []
+    result = run_scan._classify_broker_outcomes(
+        explicit, k, r, [], unreached, errs, run_scan._PhaseRecorder()
+    )
+    assert result is run_scan._PHASE_SKIPPED
+    assert _advisory(errs).service_detail == f"{ADVISORY_COUNTED_BY_TARGET_ROWS}=1"
+    assert _probe_error(errs) == 1
+    assert _weight(errs) == 1
+    assert _persisted_new_count(tmp_path, errs) == 1
+
+
+def test_broker_api_error_dedupe_keeps_first_row_per_host_port():
+    """Review CR-01: the phase collapses duplicate api-error rows per (host, port)
+    across all three drivers (ran path too), keeping every other row."""
+    explicit, k, r = _real_broker_drivers_on_9093()
+    other = _api_row("10.9.9.9", 5671)
+    ok = CryptoEndpoint(host="10.9.9.9", port=9093, protocol="AMQPS", tls_version="TLSv1.3")
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, r + [ok], [other])
+    api_9093 = [
+        e for e in k2 + r2 + rd2
+        if e.port == 9093 and e.scan_error and not e.tls_version
+    ]
+    assert [e.protocol for e in api_9093] == ["KAFKA-TLS"]
+    assert ok in r2 and other in rd2
+    # Idempotent.
+    assert run_scan._dedupe_broker_api_error_rows(k2, r2, rd2) == (k2, r2, rd2)

@@ -674,6 +674,35 @@ def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints,
     return recorder.skip(reason, detail)
 
 
+def _dedupe_broker_api_error_rows(k, r, rd):
+    """Phase 247 review CR-01: one sslyze api-error row per (host, port).
+
+    The three broker drivers share one ``port_overrides`` map, so an explicit
+    ``host:9093`` is probed by Kafka (TLS default) AND by RabbitMQ (AMQPS
+    override). With sslyze broken both emit an api-error row for the same
+    target, which would count one failure twice in probe_error and Trends.
+    Keeps the first such row (Kafka, then RabbitMQ, then Redis order) and every
+    other row untouched. Idempotent.
+    """
+    seen = set()
+
+    def _keep(eps):
+        out = []
+        for ep in eps:
+            if (
+                getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+                and not getattr(ep, "tls_version", None)
+            ):
+                key = (ep.host, ep.port)
+                if key in seen:
+                    continue
+                seen.add(key)
+            out.append(ep)
+        return out
+
+    return _keep(k), _keep(r), _keep(rd)
+
+
 def _classify_broker_outcomes(
     explicit_reachable_pairs, k, r, rd, unreached, error_endpoints, recorder,
 ):
@@ -685,6 +714,9 @@ def _classify_broker_outcomes(
     a skip and matched by host:port for the count-once marker (SCORE-13).
     Returns the classifier's result (``_PHASE_SKIPPED`` or the rows).
     """
+    # Review CR-01: collapse duplicate api-error rows (Kafka + AMQPS on one
+    # port) so the forwarded rows carry one counted row per target.
+    k, r, rd = _dedupe_broker_api_error_rows(k, r, rd)
     # Review B-WR-01: config-only ADVISORY rows (cleartext /
     # credential-probe) are emitted whether or not the broker
     # responded, so they are not evidence that it answered.
@@ -4837,6 +4869,9 @@ def main():
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
             )
+            # Review CR-01: one api-error row per (host, port) across the
+            # drivers, on the ran path as well as the skip path.
+            k, r, rd = _dedupe_broker_api_error_rows(k, r, rd)
             # T-190-03: an explicitly named (host, port) target that produced no
             # endpoint anywhere gets an operator-visible advisory; speculative
             # default-port probes finding nothing stay silent (D-03) — these are
