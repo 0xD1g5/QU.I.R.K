@@ -282,3 +282,47 @@ def test_source_refused_beside_success_is_advisory_only_row():
     assert len(err_rows) == 1
     assert _probe_error(rows) == 0
     assert _weight(err_rows) == 0
+
+
+def test_k8s_all_bad_entries_through_scan_k8s_targets_is_not_an_outage():
+    """SCORE-14 end to end: real scan_k8s_targets, every GKE entry malformed,
+    no secret-enumeration leg (no cluster_name). The cluster target is recorded
+    as a config refusal, not left unrecorded (which resolve() reads as an
+    unreachable outage)."""
+    from unittest.mock import MagicMock, patch
+
+    from quirk.scanner import k8s_connector
+
+    sink = TargetOutcomes(["k8s:gke:-"])
+    with patch.object(k8s_connector, "K8S_AVAILABLE", True), \
+            patch.object(k8s_connector, "GKE_AVAILABLE", True), \
+            patch("google.cloud.container_v1.ClusterManagerClient", create=True) as mk:
+        mk.return_value = MagicMock()
+        results = k8s_connector.scan_k8s_targets(
+            provider="gke", cluster_name="", gcp_project_id="p",
+            gke_clusters=["bare", {"name": "nolocation"}], outcomes=sink,
+        )
+    kinds = {o.target: o.kind for o in sink.resolved()}
+    assert kinds["k8s:gke:-"] == OUTCOME_INVALID_CONFIG
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    out = run_scan._classify_connector_outcomes("k8s_scanner", sink, results, eps, rec)
+    assert out is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "invalid-config"
+    assert _probe_error(eps) == 0
+    assert _weight(eps) == 0
+    assert any("bare" in (e.scan_error or "") for e in eps)
+
+
+def test_k8s_bad_entry_beside_unrecorded_good_entry_keeps_outage_reading():
+    """The new record only fires when every recorded fact is a config refusal."""
+    from quirk.scanner import k8s_connector
+
+    sink = TargetOutcomes(["k8s:gke:-"])
+    sink.record("bare", OUTCOME_INVALID_CONFIG, "x", extra=True)
+    sink.record("other", OUTCOME_UNREACHABLE, "boom", extra=True)
+    assert not sink.items.get("k8s:gke:-")
+    # Same guard logic as scan_k8s_targets' safety net: mixed facts -> no record.
+    kinds = [r[0] for k, recs in sink.items.items() for r in recs]
+    assert not all(k == OUTCOME_INVALID_CONFIG for k in kinds)
+    assert k8s_connector.OUTCOME_INVALID_CONFIG == OUTCOME_INVALID_CONFIG

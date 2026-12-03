@@ -669,15 +669,50 @@ def scan_k8s_targets(
     ):
         outcomes.record(target, OUTCOME_ANSWERED)
 
+    all_entries_refused = False
+    # Phase 247 SCORE-14: when every GKE/AKS entry was refused as malformed
+    # and no other leg recorded the cluster target, nothing was probed. Left
+    # unrecorded, resolved() would read the target as unreachable (an outage);
+    # record it as a configuration refusal instead.
+    if outcomes is not None and target is not None and not outcomes.items.get(target):
+        _extra_kinds = [
+            rec[0]
+            for key, recs in outcomes.items.items()
+            if key != target
+            for rec in recs
+        ]
+        if _extra_kinds and all(k == OUTCOME_INVALID_CONFIG for k in _extra_kinds):
+            all_entries_refused = True
+            outcomes.record(
+                target,
+                OUTCOME_INVALID_CONFIG,
+                "every cluster entry is malformed; no cluster was probed",
+            )
+
     if not results:
-        results.append(_emit_inaccessible_finding(
-            provider=provider_norm,
-            cluster_name=cluster_name,
-            reason=(
-                f"No encryption findings produced for provider '{provider_norm}'. "
-                "Verify cluster credentials and IAM permissions."
-            ),
-            session_start=session_start,
-        ))
+        if all_entries_refused:
+            # K8S-03 still needs one row; it names the config refusal and is
+            # advisory-only (invalid_input), not a counted probe failure.
+            ep = _emit_inaccessible_finding(
+                provider=provider_norm,
+                cluster_name=cluster_name,
+                reason=(
+                    f"Every {provider_norm.upper()} cluster entry is malformed, so "
+                    "no cluster was probed. Fix the cluster entries in config."
+                ),
+                session_start=session_start,
+            )
+            ep.scan_error_category = "invalid_input"
+            results.append(ep)
+        else:
+            results.append(_emit_inaccessible_finding(
+                provider=provider_norm,
+                cluster_name=cluster_name,
+                reason=(
+                    f"No encryption findings produced for provider '{provider_norm}'. "
+                    "Verify cluster credentials and IAM permissions."
+                ),
+                session_start=session_start,
+            ))
 
     return results
