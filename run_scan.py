@@ -38,11 +38,14 @@ from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
     PER_TARGET_ERROR_CATEGORY,
+    ADVISORY_COUNTED_BY_TARGET_ROWS,
     SKIP_REASON_TO_ADVISORY_CATEGORY,
     TargetOutcome,
     TargetOutcomeContractError,
     TargetOutcomes,
+    is_advisory_only_error_row,
     outcome_for_cloud_exception,
+    redact_target,
 )
 from quirk.util.jwt_alg import BEARER_ALG_ABSENT_MARKER  # Phase 230 DETECT-05
 from quirk.interactive import interactive_config
@@ -463,12 +466,19 @@ def _missing_binary_detail(binary: str, error_endpoints) -> Optional[str]:
     return f"{binary} is not installed (QRK-{spec.error_code})"
 
 
-def _emit_coverage_skip_advisory(scanner_label: str, reason: str, detail: str, error_endpoints) -> None:
+def _emit_coverage_skip_advisory(
+    scanner_label: str, reason: str, detail: str, error_endpoints,
+    *, counted_by_rows: int = 0,
+) -> None:
     """Phase 235.3 D-07: one counted ADVISORY row for a connector phase that saw nothing.
 
     Mirrors `_emit_missing_binary_advisory`'s row shape. Deliberately prints no
     format_error code: no QRK code applies and a new one would trip the
     docs/error-codes.md generator gate.
+
+    Phase 247 SCORE-13: ``counted_by_rows`` (> 0) persists how many of this
+    advisory's failures are already carried by a forwarded counted per-target
+    row, so evidence and Trends count each failure once.
     """
     error_endpoints.append(CryptoEndpoint(
         host=scanner_label,
@@ -476,6 +486,10 @@ def _emit_coverage_skip_advisory(scanner_label: str, reason: str, detail: str, e
         protocol="ADVISORY",
         scan_error=detail,
         scan_error_category=SKIP_REASON_TO_ADVISORY_CATEGORY[reason],
+        service_detail=(
+            f"{ADVISORY_COUNTED_BY_TARGET_ROWS}={counted_by_rows}"
+            if counted_by_rows > 0 else None
+        ),
     ))
 
 
@@ -617,14 +631,100 @@ def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints,
             "; security.allow_internal_targets is false - it is server policy, "
             "set it in the server's config.yaml"
         )
-    _emit_coverage_skip_advisory(scanner_label, reason, detail, error_endpoints)
     # P-08: a skipped phase's return value is discarded by _wrapped_phase, so
     # its in-band error rows (connection-error, no-ADC, inaccessible, ...) must
     # be forwarded or the skip would delete evidence the scanner emitted.
-    error_endpoints.extend(
-        r for r in (rows or []) if getattr(r, "scan_error", None)
+    forwarded = [r for r in (rows or []) if getattr(r, "scan_error", None)]
+    # Phase 247 SCORE-13 (D-17/D-23): k = failures matched one-to-one (by
+    # host:port label) by a forwarded counted row. Config refusals were never
+    # probed and are excluded. Labels that cannot be matched (db, k8s, cloud,
+    # vault) leave k at 0: fail toward counting, the documented "up to 2N".
+    available = [r for r in forwarded if not is_advisory_only_error_row(r)]
+    k = 0
+    for o in failures:
+        if o.kind == OUTCOME_INVALID_CONFIG or not o.row_emitted:
+            continue
+        for i, r in enumerate(available):
+            if redact_target(f"{r.host}:{r.port}") == o.target:
+                del available[i]
+                k += 1
+                break
+    _emit_coverage_skip_advisory(
+        scanner_label, reason, detail, error_endpoints, counted_by_rows=k,
     )
+    error_endpoints.extend(forwarded)
     return recorder.skip(reason, detail)
+
+
+def _classify_broker_outcomes(
+    explicit_reachable_pairs, k, r, rd, unreached, error_endpoints, recorder,
+):
+    """Phase 247 D-23: classify the broker's explicit (host, port) targets.
+
+    Silent explicit pairs keep row_emitted=True: their
+    build_unreached_target_advisories row is passed in ``unreached`` and handed
+    to the classifier with the driver rows, so it is forwarded exactly once on
+    a skip and matched by host:port for the count-once marker (SCORE-13).
+    Returns the classifier's result (``_PHASE_SKIPPED`` or the rows).
+    """
+    # Review B-WR-01: config-only ADVISORY rows (cleartext /
+    # credential-probe) are emitted whether or not the broker
+    # responded, so they are not evidence that it answered.
+    _reached = {
+        (ep.host, ep.port)
+        for ep in (k + r + rd)
+        if ep.protocol != "ADVISORY"
+        and (not ep.scan_error or ep.tls_version or ep.cipher_suite)
+    }
+    # Phase 246 code review WR-01: a D-20 sslyze API-error row
+    # means sslyze broke, not that the broker was silent, so it is
+    # not "did not respond to any probe".
+    _api_error = {
+        (ep.host, ep.port)
+        for ep in (k + r + rd)
+        if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+    }
+    _outcomes = TargetOutcomes(
+        [f"{h}:{p}" for h, p in explicit_reachable_pairs]
+    )
+    for _h, _p in explicit_reachable_pairs:
+        if (_h, _p) in _reached:
+            _outcomes.answered(f"{_h}:{_p}")
+        elif (_h, _p) in _api_error:
+            # Review iteration 2 WR-04: scanner_error, not
+            # unexpected_response; nothing shows the broker
+            # answered (sslyze can raise before connecting).
+            _outcomes.record(
+                f"{_h}:{_p}", OUTCOME_SCANNER_ERROR,
+                "TLS not assessed: sslyze API error "
+                "(reinstall quirk-scanner)", row_emitted=True,
+            )
+        else:
+            _outcomes.record(
+                f"{_h}:{_p}", OUTCOME_UNREACHABLE,
+                "did not respond to any probe", row_emitted=True,
+            )
+    _explicit = {(h, p) for h, p in explicit_reachable_pairs}
+    if any(key not in _explicit for key in _reached):
+        _outcomes.record("derived-hosts", OUTCOME_ANSWERED, extra=True)
+    # Review B-CR-03: pass the drivers' rows so the classifier's
+    # P-08 forwarding keeps their in-band error rows on skip; a
+    # full failure must never score fewer errors than a partial.
+    _classified = _classify_connector_outcomes(
+        "broker_scanner", _outcomes, k + r + rd + unreached,
+        error_endpoints, recorder,
+    )
+    if _classified is _PHASE_SKIPPED:
+        # Phase 247 D-23: the unreached-target advisories were
+        # passed to the classifier, which forwards them (they carry
+        # a scan_error) exactly once and matches them by host:port.
+        # The config advisories carry no scan_error, so the
+        # classifier does not forward them; keep the findings.
+        error_endpoints.extend(
+            ep for ep in (k + r + rd)
+            if ep.protocol == "ADVISORY" and not ep.scan_error
+        )
+    return _classified
 
 
 def _broker_missing_detail() -> str:
@@ -4714,62 +4814,11 @@ def main():
             # 235.3 P-03: D-03 applies only to explicit broker_targets pairs;
             # with none configured the phase keeps today's behaviour.
             if explicit_reachable_pairs:
-                # Review B-WR-01: config-only ADVISORY rows (cleartext /
-                # credential-probe) are emitted whether or not the broker
-                # responded, so they are not evidence that it answered.
-                _reached = {
-                    (ep.host, ep.port)
-                    for ep in (k + r + rd)
-                    if ep.protocol != "ADVISORY"
-                    and (not ep.scan_error or ep.tls_version or ep.cipher_suite)
-                }
-                # Phase 246 code review WR-01: a D-20 sslyze API-error row
-                # means sslyze broke, not that the broker was silent, so it is
-                # not "did not respond to any probe".
-                _api_error = {
-                    (ep.host, ep.port)
-                    for ep in (k + r + rd)
-                    if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
-                }
-                _outcomes = TargetOutcomes(
-                    [f"{h}:{p}" for h, p in explicit_reachable_pairs]
-                )
-                for _h, _p in explicit_reachable_pairs:
-                    if (_h, _p) in _reached:
-                        _outcomes.answered(f"{_h}:{_p}")
-                    elif (_h, _p) in _api_error:
-                        # Review iteration 2 WR-04: scanner_error, not
-                        # unexpected_response; nothing shows the broker
-                        # answered (sslyze can raise before connecting).
-                        _outcomes.record(
-                            f"{_h}:{_p}", OUTCOME_SCANNER_ERROR,
-                            "TLS not assessed: sslyze API error "
-                            "(reinstall quirk-scanner)", row_emitted=True,
-                        )
-                    else:
-                        _outcomes.record(
-                            f"{_h}:{_p}", OUTCOME_UNREACHABLE,
-                            "did not respond to any probe", row_emitted=True,
-                        )
-                _explicit = {(h, p) for h, p in explicit_reachable_pairs}
-                if any(key not in _explicit for key in _reached):
-                    _outcomes.record("derived-hosts", OUTCOME_ANSWERED, extra=True)
-                # Review B-CR-03: pass the drivers' rows so the classifier's
-                # P-08 forwarding keeps their in-band error rows on skip; a
-                # full failure must never score fewer errors than a partial.
-                _classified = _classify_connector_outcomes(
-                    "broker_scanner", _outcomes, k + r + rd, error_endpoints, _recorder,
+                _classified = _classify_broker_outcomes(
+                    explicit_reachable_pairs, k, r, rd, unreached,
+                    error_endpoints, _recorder,
                 )
                 if _classified is _PHASE_SKIPPED:
-                    # P-08: the unreached-target advisories are in-band rows
-                    # and must still reach error_endpoints / the database.
-                    error_endpoints.extend(unreached)
-                    # Those config advisories carry no scan_error, so the
-                    # classifier does not forward them; keep the findings.
-                    error_endpoints.extend(
-                        ep for ep in (k + r + rd)
-                        if ep.protocol == "ADVISORY" and not ep.scan_error
-                    )
                     return _classified
             r = r + unreached
             return (k, r, rd)

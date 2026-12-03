@@ -5,7 +5,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
 
 from quirk.engine.findings_evaluator import _saml_cert_serial
-from quirk.scanner.target_outcome import ADVISORY_ONLY_ERROR_CATEGORIES
+from quirk.scanner.target_outcome import (
+    ADVISORY_ONLY_ERROR_CATEGORIES,  # noqa: F401 - read via evidence.ADVISORY_ONLY_ERROR_CATEGORIES
+    is_advisory_only_error_row,
+)
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_legacy_tls_version,
@@ -344,7 +347,7 @@ def build_evidence_summary(
         if scan_error:
             if not is_sslyze_api_error_row:
                 scan_error_count += 1
-            if getattr(ep, "scan_error_category", None) in ADVISORY_ONLY_ERROR_CATEGORIES:
+            if is_advisory_only_error_row(ep):
                 advisory_only_error_rows += 1
             else:
                 probe_error_count += 1

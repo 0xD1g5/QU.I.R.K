@@ -123,6 +123,13 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
 
 _FAILED_TARGETS_RE: Final = re.compile(r"^\d+ of (\d+) targets ")
 
+# Phase 247 SCORE-13 (D-17, D-23): persisted marker on a coverage ADVISORY row.
+# The value is ``f"{ADVISORY_COUNTED_BY_TARGET_ROWS}={k}"`` where k is the number
+# of the advisory's failures already carried by a forwarded, counted per-target
+# row. It lives in service_detail (a persisted column) because Trends reads
+# stored rows. Label matching that fills k is implemented for the broker only.
+ADVISORY_COUNTED_BY_TARGET_ROWS: Final[str] = "coverage-advisory:counted-by-target-rows"
+
 
 def failed_target_count(detail: Optional[str]) -> Optional[int]:
     """Total target count N from a coverage-skip detail "<k> of <N> targets ...".
@@ -136,6 +143,42 @@ def failed_target_count(detail: Optional[str]) -> Optional[int]:
         return None
     m = _FAILED_TARGETS_RE.match(detail)
     return int(m.group(1)) if m else None
+
+
+def advisory_rows_counted_elsewhere(ep) -> int:
+    """k from the counted-by-target-rows marker on an ADVISORY row, else 0.
+
+    SCORE-13 / D-17. Defensive: a non-str service_detail (e.g. a MagicMock), a
+    non-ADVISORY row or an unparseable value all read as 0 (fail toward counting).
+    """
+    if getattr(ep, "protocol", None) != "ADVISORY":
+        return 0
+    detail = getattr(ep, "service_detail", None)
+    prefix = ADVISORY_COUNTED_BY_TARGET_ROWS + "="
+    if not isinstance(detail, str) or not detail.startswith(prefix):
+        return 0
+    try:
+        k = int(detail[len(prefix):])
+    except ValueError:
+        return 0
+    return k if k > 0 else 0
+
+
+def is_advisory_only_error_row(ep) -> bool:
+    """True when *ep*'s scan_error must not count as a probe failure.
+
+    SCORE-13 / D-17: an advisory-only category, or a coverage ADVISORY whose
+    every failure is already counted by its own per-target row, so one failure
+    counts once. Read by both evidence.probe_error and trends._error_weight.
+    """
+    if getattr(ep, "scan_error_category", None) in ADVISORY_ONLY_ERROR_CATEGORIES:
+        return True
+    k = advisory_rows_counted_elsewhere(ep)
+    if k <= 0:
+        return False
+    scan_error = getattr(ep, "scan_error", None)
+    n = failed_target_count(scan_error if isinstance(scan_error, str) else None) or 1
+    return k >= n
 
 
 # P-14: a target that did not answer inside an otherwise-ran phase is a real
