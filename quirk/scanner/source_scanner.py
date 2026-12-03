@@ -60,6 +60,20 @@ class SourceRulesetUnavailable(SourceScanError):
     Messages are persisted and API-served: no raw stdout, no repo path."""
 
 
+class SourceTargetsRefused(SourceScanError):
+    """Every target was refused before semgrep ran (a URL or an invalid path).
+
+    Phase 247 D-20 (SCORE-14): run_scan turns this into a named invalid-config
+    skip, not a counted failure.  ``rows`` are the in-band refusal rows.
+    """
+
+    category = "invalid_input"
+
+    def __init__(self, message, rows=None):
+        super().__init__(message)
+        self.rows = list(rows or [])
+
+
 def _rules_dir() -> str:
     """Filesystem path of the packaged ruleset directory (D-03)."""
     return str(importlib.resources.files("quirk.scanner").joinpath("rules", "crypto"))
@@ -383,7 +397,7 @@ def scan_source_targets(
             # raising, but it is not evidence -- it counts as a failure so a mix
             # of rejected + ruleset-unavailable targets cannot read as ``ran``.
             if eps and all(e.scan_error_category == "invalid_input" for e in eps):
-                failures.append(SourceScanError(
+                failures.append(SourceTargetsRefused(
                     f"invalid target rejected: {eps[0].scan_error}"
                 ))
         except SourceScanError as exc:
@@ -398,5 +412,9 @@ def scan_source_targets(
         summary = _redact(
             "; ".join(sorted({safe_str(f) for f in failures})), ""
         )
+        if all(isinstance(f, SourceTargetsRefused) for f in failures):
+            raise SourceTargetsRefused(
+                f"source scan failed for all targets: {summary}", rows=results
+            )
         raise SourceScanError(f"source scan failed for all targets: {summary}")
     return results

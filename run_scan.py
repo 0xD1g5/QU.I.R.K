@@ -80,7 +80,7 @@ from quirk.scanner.hardware_drift import (  # Phase 158 HWLC-15
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED, scan_jwt_targets
 from quirk.scanner.container_scanner import scan_container_targets
-from quirk.scanner.source_scanner import scan_source_targets
+from quirk.scanner.source_scanner import SourceTargetsRefused, scan_source_targets
 from quirk.scanner.aws_connector import scan_aws_targets
 from quirk.scanner.azure_connector import scan_azure_targets
 from quirk.scanner.gcp_connector import scan_gcp_targets
@@ -491,6 +491,24 @@ def _emit_coverage_skip_advisory(
             if counted_by_rows > 0 else None
         ),
     ))
+
+
+def _source_refused_skip(exc, error_endpoints, recorder):
+    """Phase 247 D-20 (SCORE-14): every source target was refused as invalid config.
+
+    Forwards the refusal rows, emits one advisory-only ``invalid_input`` row that
+    names each refused target, and records a named ``invalid-config`` skip, so a
+    URL or bad path in ``source_targets`` is never a counted failure.
+    """
+    rows = list(getattr(exc, "rows", None) or [])
+    error_endpoints.extend(rows)
+    n = len(rows)
+    shown = ", ".join(str(getattr(r, "host", "")) for r in rows[:5])
+    if n > 5:
+        shown += f", and {n - 5} more"
+    detail = f"{n} of {n} targets {_COVERAGE_PHRASE['invalid-config']}: {shown}"
+    _emit_coverage_skip_advisory("source_scanner", "invalid-config", detail, error_endpoints)
+    return recorder.skip("invalid-config", detail)
 
 
 def _per_target_error_row(scanner_label: str, outcome: TargetOutcome) -> CryptoEndpoint:
@@ -3789,7 +3807,7 @@ def main():
         # ==============================
         # Source code scan phase
         # ==============================
-        # 235.3 P-15: source_scanning is exempt — scan_source_targets raises when every target fails (235.1 SRCSCAN-03), so _wrapped_phase records it failed with a counted ERROR row; partial failures already emit one row per target
+        # 235.3 P-15: source_scanning is exempt — scan_source_targets raises when every target fails (235.1 SRCSCAN-03), so _wrapped_phase records it failed with a counted ERROR row, except an all-refused list (Phase 247 D-20): a named invalid-config skip; partial failures already emit one row per target
         def _run_source_phase():
             _recorder = run_stats["phase_records"]
             if not cfg.connectors.enable_source:
@@ -3799,11 +3817,14 @@ def main():
             _missing = _missing_binary_detail("semgrep", error_endpoints)
             if _missing is not None:
                 return _recorder.skip("missing-binary", _missing)
-            return scan_source_targets(
-                cfg.connectors.source_targets,
-                timeout=cfg.scan.timeouts.source_seconds,
-                logger=logger,
-            )
+            try:
+                return scan_source_targets(
+                    cfg.connectors.source_targets,
+                    timeout=cfg.scan.timeouts.source_seconds,
+                    logger=logger,
+                )
+            except SourceTargetsRefused as _refused:
+                return _source_refused_skip(_refused, error_endpoints, _recorder)
         source_endpoints = _wrapped_phase(
             run_stats, "source_scanning", "source_scanner",
             _run_source_phase, error_endpoints, logger,

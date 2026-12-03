@@ -69,7 +69,7 @@ EXEMPT = {
         "P-03", "probes speculative default ports on TLS-derived hosts; nothing configured to answer",
     ),
     "source_scanning": (
-        "P-15", "scan_source_targets raises when every target fails, so _wrapped_phase records it failed",
+        "P-15", "scan_source_targets raises when every target fails, so _wrapped_phase records it failed, except an all-refused list, which is a named invalid-config skip",
     ),
 }
 

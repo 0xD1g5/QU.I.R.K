@@ -234,3 +234,51 @@ def test_kerberos_request_build_error_is_invalid_config(monkeypatch):
     (res,) = sink.resolved()
     assert res.kind == OUTCOME_INVALID_CONFIG
     assert rows and rows[0].scan_error_category == "invalid_input"
+
+
+def test_source_all_refused_is_named_invalid_config_skip():
+    """Phase 247 D-20: drive the real scan_source_targets + _source_refused_skip."""
+    from quirk.scanner.source_scanner import SourceTargetsRefused, scan_source_targets
+    url = "https://github.com/x/y"
+    try:
+        scan_source_targets([url])
+    except SourceTargetsRefused as exc:
+        refused = exc
+    else:  # pragma: no cover
+        raise AssertionError("expected SourceTargetsRefused")
+    rec = run_scan._PhaseRecorder()
+    eps: list = []
+    out = run_scan._source_refused_skip(refused, eps, rec)
+    assert out is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "invalid-config"
+    assert not [e for e in eps if e.scan_error_category == "exception"]
+    adv = _advisories(eps)
+    assert len(adv) == 1 and adv[0].scan_error_category == "invalid_input"
+    assert adv[0].scan_error.startswith(
+        "1 of 1 targets were refused as invalid configuration"
+    )
+    assert "github.com" in adv[0].scan_error  # named in the report
+    assert _probe_error(eps) == 0
+    assert _weight(eps) == 0
+    # The refused row itself stays in the report (per-target row text).
+    assert any(e.protocol == "SOURCE" and "clone the repository" in e.scan_error for e in eps)
+
+
+def test_source_refused_beside_success_is_advisory_only_row():
+    """A refused target beside a target that ran returns rows; no raise."""
+    from unittest.mock import patch
+    from quirk.models import CryptoEndpoint
+    from quirk.scanner import source_scanner as ss
+    good = CryptoEndpoint(host="g", port=0, protocol="SOURCE")
+    with patch.object(ss, "scan_source_repo") as m:
+        m.side_effect = [
+            [CryptoEndpoint(host="u", port=0, protocol="SOURCE",
+                            scan_error="refused", scan_error_category="invalid_input")],
+            [good],
+        ]
+        rows = ss.scan_source_targets(["https://x/y", "/ok"])
+    assert good in rows
+    err_rows = [r for r in rows if r.scan_error]
+    assert len(err_rows) == 1
+    assert _probe_error(rows) == 0
+    assert _weight(err_rows) == 0
