@@ -263,7 +263,7 @@ Plans:
 **Requirements**: PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07
 **Success Criteria** (what must be TRUE):
   1. `quirk schedule`, `scheduler`, `export` and `ticket` resolve the database through the same resolver as `db migrate` and the dashboard; in a directory holding only `quirk-output/quirk.db`, running any of them creates no `./quirk.db`, and `db migrate --dry-run` still succeeds afterwards.
-  2. A broken sslyze install (installed but not importable, and an API error at scan time) gets one documented category in the TLS, email and broker scanners, with the same confidence and Trends effect in each, pinned by a test across all three.
+  2. A broken sslyze install (installed but not importable, and an API error at scan time) follows one documented rule in the TLS, email and broker scanners: a target left unassessed is a `scanner_error` row (counted once in confidence and Trends), a target a stdlib fallback still assessed keeps only the `api_error` marker (no probe error), and import-time and scan-time failures give the same result in each scanner, pinned by a test across all three (D-19).
   3. When every broker target hits an sslyze API error, each failure counts once in `probe_error` and once in the Trends weight; a test pins the count for N rows with and without the connector-level advisory.
   4. A malformed K8s cluster entry and a refused source URL are recorded as configuration refusals, not unreachable targets: they do not lower scan confidence or add a Trends outage, and they still appear by name in the report.
   5. A DB connector row whose outcome is `unexpected_response` says so in its persisted `scan_error` text and in the report; `connection-error` is used only for real connection failures.
@@ -276,7 +276,7 @@ Plans:
 - [ ] 247-05-PLAN.md — one broken-sslyze rule across TLS, email and broker; broker scanner_error rows only for listening ports (TLSENG-03, SCORE-13)
 - [ ] 247-06-PLAN.md — K8s, source, container and Kerberos config refusals recorded as invalid_config (SCORE-14)
 - [ ] 247-07-PLAN.md — guides, master guide, doc-claim ledger, Series 247 UAT, coverage gaps, LEDGER rows (all five)
-- [ ] 247-08-PLAN.md — Obsidian vault sync and phase note; push, dispatch CI, record branch CI state (all five)
+- [ ] 247-08-PLAN.md — Obsidian vault sync and phase note; push the branch and dispatch both CI workflows; the orchestrator records branch CI (all five)
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 
