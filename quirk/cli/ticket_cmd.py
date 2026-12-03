@@ -139,9 +139,9 @@ def run_ticket(argv: list[str]) -> None:
     # --- Construct the backend channel (separate from dispatch — WR-02) ---
     # Channel construction is isolated so that ValueError (SSRF), ImportError, or other
     # init errors produce a clearly-labelled message, not "audit-row persistence failed".
-    import os  # noqa: PLC0415
+    from quirk.cli._db_path import resolve_cli_db_path  # noqa: PLC0415
 
-    db_path = os.environ.get("QUIRK_DB_PATH") or "quirk.db"
+    db_path = resolve_cli_db_path(None)  # PKG-07
     scan_id = Path(findings_path).stem[:64]  # drop .json, cap at String(64) (WR-03)
 
     if args.backend == "servicenow":
