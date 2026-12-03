@@ -116,7 +116,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 - [x] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict (completed 2026-12-01, PR #105 9859f572)
 - [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
 - [x] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression (completed 2026-12-02, PR #110 3598770c)
-- [ ] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published
+- [x] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published (completed 2026-12-03, PR #111 3a7313b2 + PR #112 f876b71c, v5.30.0)
 
 ## Phase Details
 
@@ -240,21 +240,21 @@ Plans:
   5. `v5.30.0` is tagged on a `main` merge commit with `branch_ci_state.py` exit 0, published to PyPI and GitHub Releases, and UAT-1-02 passes on the published wheel.
 **Plans**: 15 plans
 Plans:
-- [ ] 246-01-PLAN.md — hw_cve re-verified on NVD before 2026-12-19; trip dates recomputed (REL-16)
-- [ ] 246-02-PLAN.md — one path-anchored chaos-lab cert generator; generation and keycloak tests (SECH-06)
-- [ ] 246-03-PLAN.md — sslyze_compat shim; TLS scanner on sslyze 6 and 7; supported_groups; sslyze>=6.2,<8 (TLSENG-01)
-- [ ] 246-04-PLAN.md — package legitimacy gate; vitest 4 + in-range audit fix + bundle; grpc-tls grpc v1.83.1 (DEP-04)
-- [ ] 246-05-PLAN.md — untrack every lab key and paired cert; content-scan gate; lab docs and oracle (SECH-06)
-- [ ] 246-06-PLAN.md — sslyze_fallback column; TLS fallback marker and once-per-scan warning (TLSENG-02)
-- [ ] 246-07-PLAN.md — residual Dependabot alerts: operator decision, dismissal or puppeteer-core 26 (DEP-04)
-- [ ] 246-08-PLAN.md — email and broker never-silent; broker API-error row; broker_scan_json key (TLSENG-02)
-- [ ] 246-09-PLAN.md — fresh-clone lab bring-up and oracles; sslyze 6 vs 7 live diff (SECH-06, DEP-04, TLSENG-01)
-- [ ] 246-10-PLAN.md — guides, master guide, UAT Series 246, CHANGELOG draft
-- [ ] 246-11-PLAN.md — release prep 5.30.0: version, CHANGELOG, README pins, UAT-1-02 deferred (REL-16, REL-17)
-- [ ] 246-12-PLAN.md — LEDGER branch evidence, post-merge close-out, vault sync and phase note
-- [ ] 246-13-PLAN.md — operator-approved push and PR; branch CI exit 0; operator merge (REL-17)
-- [ ] 246-14-PLAN.md — main CI, Dependabot classification and operator-approved dismissals, catalogs at merge, approved release dry-run (REL-16, DEP-04)
-- [ ] 246-15-PLAN.md — operator tag push, publish check, UAT-1-02 and attestation on the published wheel (REL-17)
+- [x] 246-01-PLAN.md — hw_cve re-verified on NVD before 2026-12-19; trip dates recomputed (REL-16)
+- [x] 246-02-PLAN.md — one path-anchored chaos-lab cert generator; generation and keycloak tests (SECH-06)
+- [x] 246-03-PLAN.md — sslyze_compat shim; TLS scanner on sslyze 6 and 7; supported_groups; sslyze>=6.2,<8 (TLSENG-01)
+- [x] 246-04-PLAN.md — package legitimacy gate; vitest 4 + in-range audit fix + bundle; grpc-tls grpc v1.83.1 (DEP-04)
+- [x] 246-05-PLAN.md — untrack every lab key and paired cert; content-scan gate; lab docs and oracle (SECH-06)
+- [x] 246-06-PLAN.md — sslyze_fallback column; TLS fallback marker and once-per-scan warning (TLSENG-02)
+- [x] 246-07-PLAN.md — residual Dependabot alerts: operator decision, dismissal or puppeteer-core 26 (DEP-04)
+- [x] 246-08-PLAN.md — email and broker never-silent; broker API-error row; broker_scan_json key (TLSENG-02)
+- [x] 246-09-PLAN.md — fresh-clone lab bring-up and oracles; sslyze 6 vs 7 live diff (SECH-06, DEP-04, TLSENG-01)
+- [x] 246-10-PLAN.md — guides, master guide, UAT Series 246, CHANGELOG draft
+- [x] 246-11-PLAN.md — release prep 5.30.0: version, CHANGELOG, README pins, UAT-1-02 deferred (REL-16, REL-17)
+- [x] 246-12-PLAN.md — LEDGER branch evidence, post-merge close-out, vault sync and phase note
+- [x] 246-13-PLAN.md — operator-approved push and PR; branch CI exit 0; operator merge (REL-17)
+- [x] 246-14-PLAN.md — main CI, Dependabot classification and operator-approved dismissals, catalogs at merge, approved release dry-run (REL-16, DEP-04)
+- [x] 246-15-PLAN.md — operator tag push, publish check, UAT-1-02 and attestation on the published wheel (REL-17)
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 

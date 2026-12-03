@@ -146,21 +146,21 @@ copied into a tracked file.
 
 ### Security, dependencies and release (SECH, DEP, TLSENG, REL)
 
-- [ ] **SECH-06**: No chaos-lab private key is tracked in the repository; the lab generates every key it
+- [x] **SECH-06**: No chaos-lab private key is tracked in the repository; the lab generates every key it
   needs at bring-up, and the lab tests, oracles and README match. Source: `A0527:PUBREPO-LAB-KEYS` (P1).
-- [ ] **DEP-04**: The open Dependabot alerts on the shipped dashboard bundle are cleared (lockfile
+- [x] **DEP-04**: The open Dependabot alerts on the shipped dashboard bundle are cleared (lockfile
   refresh and bundle rebuild), the vitest major bump is done, alerts with no fixed version are dismissed
   with a recorded reason, and the lab Go dependencies are bumped. Source:
   `261106-dashboard-npm-dependabot-alerts` (P1).
-- [ ] **TLSENG-01**: The TLS scanner works with sslyze 6.x and 7.x (`sslyze>=6.2,<8`) and records the
+- [x] **TLSENG-01**: The TLS scanner works with sslyze 6.x and 7.x (`sslyze>=6.2,<8`) and records the
   supported groups sslyze 7 reports, including post-quantum groups. Source:
   `261129-tls-scanner-sslyze-7-supported-groups`.
-- [ ] **TLSENG-02**: An sslyze API error is never silent: the TLS, email and broker scanners warn and
+- [x] **TLSENG-02**: An sslyze API error is never silent: the TLS, email and broker scanners warn and
   record that the endpoint fell back to the built-in check. Source:
   `261129-sslyze-api-error-falls-back-silently`.
-- [ ] **REL-16**: Every date-gated catalog is green at release, each re-verified against its
+- [x] **REL-16**: Every date-gated catalog is green at release, each re-verified against its
   `source_url`, with `hw_cve` re-verified before it goes stale on 2026-12-19.
-- [ ] **REL-17**: `v5.30.0` is tagged and published to PyPI and GitHub Releases, and UAT-1-02 passes on
+- [x] **REL-17**: `v5.30.0` is tagged and published to PyPI and GitHub Releases, and UAT-1-02 passes on
   the published wheel.
 
 ## Future Requirements (v5.31 candidates)
@@ -204,11 +204,11 @@ copied into a tracked file.
 | COUNT-08 | Phase 245 | Complete |
 | SCORE-12 | Phase 245 | Complete |
 | SUITE-04 | Phase 245 | Complete |
-| SECH-06 | Phase 246 | Pending |
-| DEP-04 | Phase 246 | Pending |
-| TLSENG-01 | Phase 246 | Pending |
-| TLSENG-02 | Phase 246 | Pending |
-| REL-16 | Phase 246 | Pending |
-| REL-17 | Phase 246 | Pending |
+| SECH-06 | Phase 246 | Complete |
+| DEP-04 | Phase 246 | Complete |
+| TLSENG-01 | Phase 246 | Complete |
+| TLSENG-02 | Phase 246 | Complete |
+| REL-16 | Phase 246 | Complete |
+| REL-17 | Phase 246 | Complete |
 
 **Coverage:** 29 requirements, 29 mapped, 0 unmapped.
