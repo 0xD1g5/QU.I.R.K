@@ -26,7 +26,7 @@ from quirk.config import load_config, _parse_host_port
 from quirk.config_redaction import credential_is_set  # Phase 192 / OBS-01 / D-05
 from quirk.util.safe_exc import safe_str
 from quirk.util.scanner_binaries import SCANNER_BINARIES  # Phase 235.1 D-05
-from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR  # Phase 246 review WR-01
+from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
@@ -727,6 +727,21 @@ def _classify_broker_outcomes(
     return _classified
 
 
+def _sslyze_absent(mod) -> bool:
+    """Phase 247 D-06/D-19: True only when sslyze is genuinely absent.
+
+    sslyze is a core dependency. Installed-but-broken (import reason
+    api_error) runs the phase and the scanner records the failure per target
+    (TLS/email: fallback marker with no probe error, D-07; broker:
+    scanner_error row, D-06), never missing_extra (the silent 5.29.x class).
+    A renamed flag fails toward today's behaviour (available / not absent).
+    """
+    return (not getattr(mod, "SSLYZE_AVAILABLE", True)) and (
+        getattr(mod, "_SSLYZE_IMPORT_REASON", FALLBACK_UNAVAILABLE)
+        == FALLBACK_UNAVAILABLE
+    )
+
+
 def _broker_missing_detail() -> str:
     """Name only the broker dependencies that are actually missing.
 
@@ -735,7 +750,7 @@ def _broker_missing_detail() -> str:
     """
     from quirk.scanner import broker_scanner as _broker_mod
     parts = []
-    if not getattr(_broker_mod, "SSLYZE_AVAILABLE", True):
+    if _sslyze_absent(_broker_mod):
         parts.append("sslyze failed to import (a core dependency; reinstall quirk-scanner)")
     if not getattr(_broker_mod, "KAFKA_AVAILABLE", True):
         parts.append("kafka-python not installed (extras: kafka)")
@@ -751,7 +766,8 @@ def _broker_missing_extra(enable_broker: bool, error_endpoints) -> bool:
 
     Consults all three of broker's optional-extra availability flags
     (SSLYZE_AVAILABLE / KAFKA_AVAILABLE / REDIS_AVAILABLE) — any one being
-    False means broker cannot do its full job. getattr(..., True) degrades to
+    False means broker cannot do its full job (Phase 247 D-19: the sslyze leg
+    fires only for a genuinely absent sslyze, not an installed-but-broken one). getattr(..., True) degrades to
     "available" if a flag is ever renamed, so a rename fails open (no false
     advisory) rather than crashing. Emits exactly one advisory row per call
     even when multiple flags are missing simultaneously (Phase 173 D-03
@@ -761,7 +777,7 @@ def _broker_missing_extra(enable_broker: bool, error_endpoints) -> bool:
     if not enable_broker:
         return True
     from quirk.scanner import broker_scanner as _broker_mod
-    if not (getattr(_broker_mod, "SSLYZE_AVAILABLE", True)
+    if not (not _sslyze_absent(_broker_mod)
             and getattr(_broker_mod, "KAFKA_AVAILABLE", True)
             and getattr(_broker_mod, "REDIS_AVAILABLE", True)):
         _emit_missing_extra_advisory(
@@ -4695,7 +4711,7 @@ def main():
         # Phase 41 / D-12: probe optional-extra availability and emit advisory if missing.
         if cfg.connectors.enable_email:
             from quirk.scanner import email_scanner as _email_mod
-            if not getattr(_email_mod, "SSLYZE_AVAILABLE", True):
+            if _sslyze_absent(_email_mod):
                 _emit_missing_extra_advisory(
                     "email_scanner", "motion", error_endpoints,
                     message="sslyze failed to import (a core dependency; reinstall quirk-scanner)",
@@ -4744,6 +4760,8 @@ def main():
         # canonical advisory and skips the phase rather than crashing on import.
         # getattr(..., True) degrades to "available" if a flag is ever renamed, so a
         # rename fails open (no false advisory) rather than crashing.
+        # Phase 247 D-19: the sslyze leg fires only for a genuinely absent sslyze
+        # (_sslyze_absent); a broken one runs the phase and records scanner_error rows.
         cfg_broker_skip = _broker_missing_extra(
             cfg.connectors.enable_broker, error_endpoints,
         )
