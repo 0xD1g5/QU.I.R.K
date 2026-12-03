@@ -291,3 +291,24 @@ def test_broker_api_error_dedupe_keeps_first_row_per_host_port():
     assert ok in r2 and other in rd2
     # Idempotent.
     assert run_scan._dedupe_broker_api_error_rows(k2, r2, rd2) == (k2, r2, rd2)
+
+
+def test_count_once_marker_never_renders_in_technical_report():
+    """Review WR-01: the marker stays persisted on the advisory (evidence and
+    Trends read it) but the client-facing Service Inventory shows no marker."""
+    from types import SimpleNamespace
+
+    from quirk.reports.technical import build_tech_markdown
+    from quirk.scanner.target_outcome import advisory_rows_counted_elsewhere
+
+    pairs = [("h0", 9093)]
+    errs = _classify(pairs, [_api_row("h0", 9093)], [OUTCOME_SCANNER_ERROR])
+    adv = _advisory(errs)
+    assert adv.service_detail == f"{ADVISORY_COUNTED_BY_TARGET_ROWS}=1"
+    assert advisory_rows_counted_elsewhere(adv) == 1
+    md = build_tech_markdown(
+        SimpleNamespace(assessment=SimpleNamespace(name="247")), errs, []
+    )
+    assert "| broker_scanner | 0 | ADVISORY |  |" in md.splitlines()
+    assert ADVISORY_COUNTED_BY_TARGET_ROWS not in md
+    assert "counted-by-target-rows" not in md
