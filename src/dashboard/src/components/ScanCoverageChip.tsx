@@ -36,6 +36,8 @@ const STATUS_COLOR_CLASS: Record<string, string> = {
   "auth-failed": "text-[var(--ds-high)]",
   // 238 D-10: the server answered, but not with the expected document — an actionable URL fix.
   "unexpected-response": "text-[var(--ds-high)]",
+  // 246 review WR-04: QUIRK's probe library failed — actionable (reinstall), same token.
+  "scanner-error": "text-[var(--ds-high)]",
   failed: "text-[var(--ds-critical)]",
 }
 

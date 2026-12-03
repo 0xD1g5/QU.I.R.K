@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,024 lines, in reading order.
+Five guides, 8,025 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -3829,13 +3829,14 @@ require the dashboard API token like every other `/api/scans`/`/api/jobs` route.
 Expanding "Show detail" reveals one row per scanner phase — ran rows show duration, skipped rows
 show the reason and detail exactly as described in `docs/report-interpretation.md` §22's skip-reason
 table, colored by severity (`ran` green; `missing-credentials`, `missing-binary`,
-`internal-target-refused`, `auth-failed` and (5.29) `unexpected-response` in the high-severity orange; `failed` red; the other
+`internal-target-refused`, `auth-failed`, (5.29) `unexpected-response` and (5.30) `scanner-error` in the high-severity orange; `failed` red; the other
 three skip reasons `disabled-by-config`, `missing-extra` and `no-eligible-targets` neutral).
 `internal-target-refused` means every target of that connector is an internal address that server
 policy refuses (§3.0 checklist); `auth-failed` means every target answered but rejected the
 credentials (for example an expired SSO session or a rejected Vault token); `unexpected-response`
 (5.29) means every SAML or JWT target that answered sent something other than the expected document
-(§3.1.9). A connector reads `ran`
+(§3.1.9); `scanner-error` (5.30) means QUIRK's own probe library failed on every target (an sslyze
+internal error on each explicit broker target), which says nothing about the target. A connector reads `ran`
 only if at least one target answered, and a source scan where every target fails reads `failed`,
 not `skipped`, as in 5.28.1. Dashboard pages with no data for a domain state the recorded reason
 instead of a generic empty line, and Data at Rest lists a database target that failed to connect as
@@ -4149,7 +4150,7 @@ From 5.29 the dashboard's count surfaces agree with the Findings page:
   serial), so several weak keys on one JWKS URL count separately in Trends, Compare and notify, the
   same as in Scan History and the report. See `docs/report-interpretation.md` §15.
 - **Compare** shows **Finding** and **Port** columns on its Added and Removed tables.
-- **Trends scan errors:** `targets_unreachable`, `auth_failed`, `missing_credentials` and (Phase 238) `unexpected_response` are regressions;
+- **Trends scan errors:** `targets_unreachable`, `auth_failed`, `missing_credentials`, (Phase 238) `unexpected_response` and (5.30) `scanner_error` are regressions;
   `missing_extra`, `missing_binary`, `internal_target_refused` and (5.30) `coverage_gap` and `privilege_fallback` stay advisory. A connector that failed
   against all N of its targets counts N. For database, Kubernetes and cloud connectors, a full outage may read up to 2N because
   the forwarded in-band error rows count as well.

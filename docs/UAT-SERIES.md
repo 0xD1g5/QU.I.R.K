@@ -25560,18 +25560,18 @@ was checked to satisfy the gate without a corresponding real result — the brow
 were auto-mode pre-approved; the live-browser walkthrough was then performed and operator-approved
 on 2026-09-09, flipping UAT-192-07 to PASS (evidence in the phase's 192-HUMAN-UAT.md).
 
-### UAT-192-01: `ScanPhaseRecord` captures exactly nine skip reasons per scanner phase (OBS-01)
+### UAT-192-01: `ScanPhaseRecord` captures exactly ten skip reasons per scanner phase (OBS-01)
 
 **ID:** UAT-192-01
 **Title:** Every eligible scanner phase writes a `ScanPhaseRecord` row (ran or skipped), the
-skip-reason set is exactly the nine frozen values (`disabled-by-config`, `missing-extra`,
+skip-reason set is exactly the ten frozen values (`disabled-by-config`, `missing-extra`,
 `no-eligible-targets`, `missing-credentials`, `missing-binary`, `failed`, `internal-target-refused`,
-`auth-failed`, `unexpected-response`; `missing-binary` added in Phase 235.1, `internal-target-refused` and `auth-failed` in Phase 235.3, `unexpected-response` in Phase 238), and the absence of a row is never itself
+`auth-failed`, `unexpected-response`, `scanner-error`; `missing-binary` added in Phase 235.1, `internal-target-refused` and `auth-failed` in Phase 235.3, `unexpected-response` in Phase 238, `scanner-error` in Phase 246), and the absence of a row is never itself
 a signal
 **Maps to:** OBS-01
 
 **What to test:** the schema/migration correctness in `tests/test_scan_phase_records.py`
-(round-trip persistence, unique-constraint enforcement, exact 9-member reason-set membership,
+(round-trip persistence, unique-constraint enforcement, exact 10-member reason-set membership,
 additive-only migration) plus the precedence-ordered guard tests added across Plans 03-05
 (disabled/missing-extra/no-eligible-targets/missing-credentials/failed classification, and the
 vault/db `missing-credentials` pre-flight guards specifically).

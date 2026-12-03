@@ -16,6 +16,7 @@ export const COVERAGE_SKIP_ADVISORY_CATEGORIES: readonly string[] = [
   "missing_credentials",
   "targets_unreachable",
   "unexpected_response", // 238 D-09; mirror of target_outcome.py
+  "scanner_error", // 246 review WR-04; mirror of target_outcome.py
 ]
 
 const HUMAN_REASON: Record<string, string> = {
@@ -25,6 +26,8 @@ const HUMAN_REASON: Record<string, string> = {
   // C-WR-04: "failed" has two writers, so the bare wording claims no cause.
   failed: "failed or no target answered",
   "unexpected-response": "a target answered with something other than the expected document",
+  // 246 review WR-04: QUIRK's own probe library failed; claims nothing about the target.
+  "scanner-error": "a target could not be assessed (scanner error)",
 }
 
 /**
@@ -52,6 +55,7 @@ export const TARGET_OUTCOME_KINDS: readonly string[] = [
   "missing_credentials",
   "auth_failed",
   "unexpected_response",
+  "scanner_error",
   "unreachable",
 ]
 

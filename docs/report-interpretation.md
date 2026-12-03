@@ -1156,7 +1156,10 @@ built-in check and the value says why:
 A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
 row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `exception`,
 rather than being dropped. It counts as an ordinary errored probe for confidence. Other broker
-failures (such as a refused connection) behave as before.
+failures (such as a refused connection) behave as before. When such a row is the only record for
+an explicit broker target, that target's coverage outcome is `scanner_error`, and if every explicit
+target ends that way the broker phase is skipped with reason `scanner-error` (§22), not
+`unexpected-response`: QUIRK's dependency failed, not the broker.
 
 On sslyze 7 the TLS row's capabilities also hold `supported_groups` (classical curves, FFDHE and
 post-quantum hybrids such as `X25519MLKEM768`). It is stored evidence only and does not change the
@@ -1316,7 +1319,7 @@ appear as two entries with the same host, port and title.
 that weighs outages. The categories `missing_extra`, `missing_binary`, `internal_target_refused`
 and (5.30) `coverage_gap` and `privilege_fallback` stay advisory: they describe your environment and
 never count. `targets_unreachable`, `auth_failed`,
-`missing_credentials` and (5.29) `unexpected_response` count as scan-error regressions. A connector that failed against all of
+`missing_credentials`, (5.29) `unexpected_response` and (5.30) `scanner_error` count as scan-error regressions. A connector that failed against all of
 its targets ("4 of 4 targets unreachable") counts as N failed targets, so a full JWT, SAML or DNSSEC
 outage reads as N, not 1. Database, Kubernetes and cloud connectors also forward their in-band
 error rows, which count too, so a full outage there can read up to 2N. A connector error row that
@@ -2102,7 +2105,7 @@ all, which is what this section discloses.
 The heading is followed by a `{N} ran / {M} skipped` summary line, then one row per phase: ran
 rows show the phase's wall-clock duration; skipped rows show the skip reason plus a short,
 non-secret detail string (e.g. `connectors.vault_token / VAULT_TOKEN not set`). There are exactly
-nine skip reasons, each implying a specific operator action:
+ten skip reasons, each implying a specific operator action:
 
 | Skip reason | What it means | What to do |
 |---|---|---|
@@ -2114,6 +2117,7 @@ nine skip reasons, each implying a specific operator action:
 | `internal-target-refused` | Every target of the connector is an internal address that server policy refuses to scan (for example an internal IdP on a `10.x` address). Nothing was attempted against it. | Run the scan from a host whose policy allows internal targets, or change the server's internal-target policy; the New Scan page warns about this before you submit. |
 | `auth-failed` | Every target answered but rejected the credentials. The domain is Not assessed and the skip counts as a scan error. | Renew or replace the credential (for example after an expired SSO session) and re-scan. |
 | `unexpected-response` | (5.29) Every target that answered sent something other than the expected document: for a SAML target, neither SAML 2.0 metadata nor an OIDC discovery document (an HTML login page, a 404, other XML); for a JWT target, no JWKS (no `keys` list, an HTTP error, a discovery document whose `jwks_uri` gives no JWKS). (Phase 241) For a database target it also means the client library failed while talking to a server that did answer. The detail names each target and what it returned, for example `not SAML metadata (HTML page)`, `HTTP 404` or `not a JWKS (no keys array)`. The domain is Not assessed and the skip counts as a scan error. | Check the configured URL: point the SAML target at the IdP's metadata or discovery URL, and the JWT target at the API base URL that publishes the JWKS. |
+| `scanner-error` | (5.30) QUIRK could not assess any target, because its own probe library failed rather than the target: today, an explicit broker target (`connectors.broker_targets`) whose sslyze call raised an internal error (§12a). It says nothing about whether the target answered. The detail reads `N of N targets could not be assessed (scanner error)` and names each target, for example `h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))`. The domain is Not assessed and the skip counts as a scan error. | Reinstall `quirk-scanner` (`pip install -U quirk-scanner`, then `pip check`) and re-scan; if it persists, report the exception class named in the scan's WARNING line. |
 | `failed` | Either the phase started and aborted with an error, or (5.28.2) none of its targets answered and no more specific reason applies. The detail tells them apart: a no-answer row reads `N of N targets did not answer`, and the dashboard empty state says "no target answered" rather than "the scanner stopped with an error". | For a no-answer row, check that the targets are reachable from the scanning host. For an aborted phase, check the error rows / logs for that phase; that case is a runtime failure, not a configuration gap. |
 
 Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary`, the domain reads *Not assessed*, and the missing tool counts as a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.

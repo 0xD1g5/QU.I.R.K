@@ -144,6 +144,26 @@ describe("humanSkipReason", () => {
     expect(isPhaseError(record)).toBe(false)
   })
 
+  it("explains a scanner-error skip without claiming the target answered", () => {
+    // Phase 246 review WR-04: QUIRK's own probe library (sslyze) failed.
+    expect(humanSkipReason("scanner-error")).toBe(
+      "a target could not be assessed (scanner error)",
+    )
+    const record = {
+      label: "Broker",
+      reason: "scanner-error",
+      detail:
+        "1 of 1 targets could not be assessed (scanner error): h:9093 (scanner_error: TLS not assessed: sslyze API error (reinstall quirk-scanner))",
+    }
+    const text = phaseRecordText(record)
+    expect(text).toBe(
+      "Skipped (Broker) — 1 of 1 targets could not be assessed (scanner error): h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))",
+    )
+    expect(text).not.toContain("scanner_error")
+    expect(text).not.toContain("answered")
+    expect(isPhaseError(record)).toBe(false)
+  })
+
   it("strips every per-target outcome code from a phase record sentence", () => {
     // UI review fix 1/2 (237 lesson 2): `<kind>: ` inside the per-target
     // parentheses is a machine code, so no user-facing sentence shows it.
@@ -165,7 +185,7 @@ describe("humanSkipReason", () => {
 })
 
 describe("COVERAGE_SKIP_ADVISORY_CATEGORIES", () => {
-  it("contains exactly the seven Python categories", () => {
+  it("contains exactly the eight Python categories", () => {
     expect([...COVERAGE_SKIP_ADVISORY_CATEGORIES].sort()).toEqual(
       [
         "auth_failed",
@@ -173,6 +193,7 @@ describe("COVERAGE_SKIP_ADVISORY_CATEGORIES", () => {
         "missing_binary",
         "missing_credentials",
         "missing_extra",
+        "scanner_error",
         "targets_unreachable",
         "unexpected_response",
       ],

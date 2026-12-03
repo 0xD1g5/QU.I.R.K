@@ -34,7 +34,7 @@ class CryptoEndpoint(Base):
     cert_not_after = Column(DateTime, nullable=True)
 
     scan_error = Column(Text, nullable=True)
-    scan_error_category = Column(String(32), nullable=True)  # Phase 41 D-11 + Phase 57 D-06 + Phase 145 D-05: missing_extra|missing_binary|timeout|exception|config|invalid_input|liveness_skip|privilege_fallback|internal_target_refused|auth_failed|missing_credentials|targets_unreachable|target_unanswered (Phase 235.3)|unexpected_response (Phase 238)
+    scan_error_category = Column(String(32), nullable=True)  # Phase 41 D-11 + Phase 57 D-06 + Phase 145 D-05: missing_extra|missing_binary|timeout|exception|config|invalid_input|liveness_skip|privilege_fallback|internal_target_refused|auth_failed|missing_credentials|targets_unreachable|target_unanswered (Phase 235.3)|unexpected_response (Phase 238)|scanner_error (Phase 246)
     sslyze_fallback = Column(String(32), nullable=True)  # Phase 246 TLSENG-02 D-19: api_error|error|no_connectivity|unavailable; NULL = sslyze produced the row or the scanner is not sslyze-based
     tls_blocker_reason = Column(String(64), nullable=True)
     service_detail = Column(Text, nullable=True)
@@ -297,6 +297,8 @@ SCAN_PHASE_SKIP_REASONS = frozenset({
     "auth-failed",
     # Phase 238 D-10: set only by run_scan._classify_connector_outcomes
     "unexpected-response",
+    # Phase 246 code review WR-04: set only by run_scan._classify_connector_outcomes
+    "scanner-error",
 })
 
 

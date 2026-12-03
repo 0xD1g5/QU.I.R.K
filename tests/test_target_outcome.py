@@ -183,14 +183,18 @@ def test_outcome_vault_exception_classification():
 def test_outcome_advisory_categories_and_skip_reasons():
     c = to.COVERAGE_SKIP_ADVISORY_CATEGORIES
     # Phase 238 D-09: 6 -> 7 categories (unexpected_response added).
-    assert {"missing_extra", "missing_binary"} <= c and len(c) == 7
+    # Phase 246 review WR-04: 7 -> 8 (scanner_error added).
+    assert {"missing_extra", "missing_binary"} <= c and len(c) == 8
     assert "unexpected_response" in c
+    assert "scanner_error" in c
     assert all(len(x) <= 32 for x in c)
     assert to.PER_TARGET_ERROR_CATEGORY not in c
     from quirk.models import SCAN_PHASE_SKIP_REASONS as R
     # Phase 238 D-10: 8 -> 9 skip reasons (unexpected-response added).
-    assert len(R) == 9 and {"internal-target-refused", "auth-failed"} <= R
+    # Phase 246 review WR-04: 9 -> 10 (scanner-error added).
+    assert len(R) == 10 and {"internal-target-refused", "auth-failed"} <= R
     assert "unexpected-response" in R
+    assert "scanner-error" in R
 
 
 def test_unexpected_response_kind_maps():
@@ -199,7 +203,7 @@ def test_unexpected_response_kind_maps():
 
     assert OUTCOME_UNEXPECTED_RESPONSE == "unexpected_response"
     assert OUTCOME_UNEXPECTED_RESPONSE in to.OUTCOME_KINDS
-    assert len(to.OUTCOME_KINDS) == 6
+    assert len(to.OUTCOME_KINDS) == 7  # Phase 246 review WR-04 added scanner_error
     assert to.OUTCOME_TO_SKIP_REASON[OUTCOME_UNEXPECTED_RESPONSE] == "unexpected-response"
     assert to.SKIP_REASON_TO_ADVISORY_CATEGORY["unexpected-response"] == "unexpected_response"
 
@@ -221,6 +225,21 @@ def test_unexpected_response_priority():
     assert r.kind == "refused"
     r = _resolve_one([("unexpected_response", "HTTP 404"), (to.OUTCOME_ANSWERED, "")])
     assert r.kind == "answered"
+
+
+def test_scanner_error_kind_maps_and_priority():
+    """Phase 246 review WR-04: QUIRK's own probe library failed. It asserts
+    nothing about the target, so it ranks after unexpected_response (an
+    answer) and before unreachable."""
+    assert to.OUTCOME_SCANNER_ERROR == "scanner_error"
+    assert to.OUTCOME_SCANNER_ERROR in to.OUTCOME_KINDS
+    assert to.OUTCOME_TO_SKIP_REASON[to.OUTCOME_SCANNER_ERROR] == "scanner-error"
+    assert to.SKIP_REASON_TO_ADVISORY_CATEGORY["scanner-error"] == "scanner_error"
+    assert "scanner_error" not in to.ADVISORY_ONLY_ERROR_CATEGORIES
+    r = _resolve_one([(OUTCOME_UNREACHABLE, "timed out"), ("scanner_error", "sslyze")])
+    assert r.kind == "scanner_error"
+    r = _resolve_one([("scanner_error", "sslyze"), ("unexpected_response", "HTTP 404")])
+    assert r.kind == "unexpected_response"
 
 
 # ---------------------------------------------------------------------------

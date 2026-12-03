@@ -471,3 +471,23 @@ def test_answered_empty_api_scan_latest_score_and_coverage(answered_empty_pair, 
     assert latest_jwt["reason"] == jwt_a["reason"] and latest_jwt["detail"] == jwt_a["detail"]
     jwt_b = next(p for p in body_b["coverage"]["phases"] if p["phase_name"] == "jwt_scanning")
     assert jwt_b["status"] == "ran"
+
+
+def test_classifier_all_scanner_error_does_not_claim_an_answer():
+    """Phase 246 review WR-04: when every explicit broker target hit an sslyze
+    API error, the coverage detail says QUIRK could not assess it. It must not
+    say the target answered with something other than the expected document."""
+    from quirk.scanner.target_outcome import OUTCOME_SCANNER_ERROR
+    o = TargetOutcomes(["h:9093"])
+    o.record("h:9093", OUTCOME_SCANNER_ERROR,
+             "TLS not assessed: sslyze API error (reinstall quirk-scanner)",
+             row_emitted=True)
+    result, rec, eps, _ = _run(o)
+    assert result is run_scan._PHASE_SKIPPED
+    assert rec._pending_reason == "scanner-error"
+    d = rec._pending_detail
+    assert d.startswith("1 of 1 targets could not be assessed (scanner error): h:9093")
+    assert "sslyze API error" in d
+    assert "answered" not in d
+    assert "did not answer" not in d
+    assert _advisories(eps)[0].scan_error_category == "scanner_error"

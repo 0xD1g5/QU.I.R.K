@@ -32,6 +32,7 @@ from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_AUTH_FAILED,
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_REFUSED,
+    OUTCOME_SCANNER_ERROR,
     OUTCOME_TO_SKIP_REASON,
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
@@ -495,12 +496,16 @@ _COVERAGE_PHRASE = {
     "failed": "did not answer",
     # Phase 238 D-10: the server answered, but not with the expected document.
     "unexpected-response": "answered with something other than the expected document",
+    # Phase 246 code review WR-04: QUIRK's own probe library failed; says
+    # nothing about whether the target answered.
+    "scanner-error": "could not be assessed (scanner error)",
 }
 _COVERAGE_PRIORITY = (
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_AUTH_FAILED,
     OUTCOME_REFUSED,
     OUTCOME_UNEXPECTED_RESPONSE,  # Phase 238 D-09: after refused, before unreachable
+    OUTCOME_SCANNER_ERROR,  # Phase 246 review WR-04: before unreachable
     OUTCOME_UNREACHABLE,
 )
 
@@ -4699,8 +4704,11 @@ def main():
                     if (_h, _p) in _reached:
                         _outcomes.answered(f"{_h}:{_p}")
                     elif (_h, _p) in _api_error:
+                        # Review iteration 2 WR-04: scanner_error, not
+                        # unexpected_response; nothing shows the broker
+                        # answered (sslyze can raise before connecting).
                         _outcomes.record(
-                            f"{_h}:{_p}", OUTCOME_UNEXPECTED_RESPONSE,
+                            f"{_h}:{_p}", OUTCOME_SCANNER_ERROR,
                             "TLS not assessed: sslyze API error "
                             "(reinstall quirk-scanner)", row_emitted=True,
                         )
