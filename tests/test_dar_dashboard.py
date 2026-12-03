@@ -143,6 +143,21 @@ def test_derive_dar_insufficient_privilege_is_not_a_connection_failure():
     assert f.scan_error == "insufficient-privilege"
 
 
+@pytest.mark.parametrize("proto,err", [
+    ("POSTGRESQL", "unexpected-response: 'NoneType' object has no attribute 'x'"),
+    ("MYSQL", "auth-failed: Access denied"),
+    ("POSTGRESQL", "missing-credentials: no password supplied"),
+])
+def test_derive_dar_classified_outcome_is_posture_incomplete(proto, err):
+    """CONN-07 (Phase 247 D-15): only connection-error reads as a failed connection."""
+    from quirk.dashboard.api.routes.scan import _derive_dar_findings
+    out = _derive_dar_findings([_ep(host="db.test", port=5432, protocol=proto,
+                                    scan_error=err)])
+    assert [f.title for f in out] == [f"{proto} posture incomplete"]
+    assert out[0].scan_error == err
+    assert out[0].remediation is None
+
+
 def test_derive_dar_non_db_scan_error_still_excluded():
     """P-11: non-database DAR protocols with scan_error stay excluded."""
     from quirk.dashboard.api.routes.scan import _derive_dar_findings
