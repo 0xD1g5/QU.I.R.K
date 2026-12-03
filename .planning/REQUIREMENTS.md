@@ -170,8 +170,9 @@ From `.planning/milestones/v5.30-MILESTONE-AUDIT.md` (integration warnings W1-W5
 - [ ] **PKG-07**: `quirk schedule`, `scheduler`, `export` and `ticket` resolve the database like
   `db migrate` and the dashboard, and never create `./quirk.db` beside the canonical DB. Source:
   `261203-cli-commands-default-to-dot-quirk-db` (W1, P2).
-- [ ] **TLSENG-03**: A broken sslyze (unimportable, or an API error at scan time) gets one category in
-  the TLS, email and broker scanners, with one confidence and Trends effect. Source:
+- [ ] **TLSENG-03**: A broken sslyze (unimportable, or an API error at scan time) follows one rule in
+  the TLS, email and broker scanners: unassessed target → `scanner_error` row, fallback-assessed target →
+  `api_error` marker only, and import-time == scan-time per scanner (Phase 247 D-19). Source:
   `261203-broken-sslyze-classified-three-ways` (W2).
 - [ ] **SCORE-13**: A broker sslyze API error counts once in `probe_error` and in the Trends weight, not
   once per row plus once for the connector advisory. Source:
