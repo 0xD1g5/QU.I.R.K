@@ -21,7 +21,7 @@ def test_mysql_library_crash_is_unexpected_response():
             targets=[target], user="u", password="p", outcomes=outcomes
         )
     assert len(rows) == 1
-    assert rows[0].scan_error.startswith("connection-error:")
+    assert rows[0].scan_error.startswith("unexpected-response:")
     resolved = outcomes.resolved()
     assert [r.kind for r in resolved] == [OUTCOME_UNEXPECTED_RESPONSE]
 
@@ -39,6 +39,6 @@ def test_pg_library_crash_is_unexpected_response():
             targets=[target], user="u", password="p", outcomes=outcomes
         )
     assert len(rows) == 1
-    assert rows[0].scan_error.startswith("connection-error:")
+    assert rows[0].scan_error.startswith("unexpected-response:")
     resolved = outcomes.resolved()
     assert [r.kind for r in resolved] == [OUTCOME_UNEXPECTED_RESPONSE]

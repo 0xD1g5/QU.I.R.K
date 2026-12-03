@@ -10,10 +10,13 @@ Module-level None assignments ensure test patching via unittest.mock.patch works
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Dict, Final, List, Optional
 
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
+    OUTCOME_AUTH_FAILED,
+    OUTCOME_MISSING_CREDENTIALS,
+    OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
     outcome_for_db_exception,
@@ -21,6 +24,16 @@ from quirk.scanner.target_outcome import (
 )
 from quirk.util.safe_exc import safe_str
 from quirk.util.target_trust import AmbiguousTargetError, SHAPE_HOST_PORT, parse_target
+
+# CONN-07 / Phase 247 D-15: connection-error only for a real connection failure.
+# Keyed on the four kinds outcome_for_db_exception can return; hyphenated
+# spellings match the skip-reason vocabulary.
+_DB_ERROR_PREFIX: Final[Dict[str, str]] = {
+    OUTCOME_UNREACHABLE: "connection-error",
+    OUTCOME_UNEXPECTED_RESPONSE: "unexpected-response",
+    OUTCOME_AUTH_FAILED: "auth-failed",
+    OUTCOME_MISSING_CREDENTIALS: "missing-credentials",
+}
 
 # ---------------------------------------------------------------------------
 # Optional imports with module-level None (required for test patching)
@@ -210,8 +223,8 @@ def scan_pg_targets(
             raise
         except Exception as exc:
             # Phase 72 D-21 / WR-08: route raw exception through safe_str before logging.
+            _kind, _detail = outcome_for_db_exception(exc)
             if outcomes is not None:
-                _kind, _detail = outcome_for_db_exception(exc)
                 outcomes.record(target, _kind, _detail, row_emitted=True)
             if logger:
                 logger.v(f"PostgreSQL scan error for {ep_host}: {safe_str(exc)}")
@@ -219,7 +232,10 @@ def scan_pg_targets(
                 host=ep_host,
                 port=port,
                 protocol="POSTGRESQL",
-                scan_error=f"connection-error: {safe_str(exc)}",
+                scan_error=(
+                    f"{_DB_ERROR_PREFIX.get(_kind, 'connection-error')}: "
+                    f"{safe_str(exc)}"
+                ),
                 scanned_at=now,
             ))
 
@@ -339,8 +355,8 @@ def scan_mysql_targets(
             raise
         except Exception as exc:
             # Phase 72 D-21 / WR-08: route raw exception through safe_str before logging.
+            _kind, _detail = outcome_for_db_exception(exc)
             if outcomes is not None:
-                _kind, _detail = outcome_for_db_exception(exc)
                 outcomes.record(target, _kind, _detail, row_emitted=True)
             if logger:
                 logger.v(f"MySQL scan error for {ep_host}: {safe_str(exc)}")
@@ -348,7 +364,10 @@ def scan_mysql_targets(
                 host=ep_host,
                 port=port,
                 protocol="MYSQL",
-                scan_error=f"connection-error: {safe_str(exc)}",
+                scan_error=(
+                    f"{_DB_ERROR_PREFIX.get(_kind, 'connection-error')}: "
+                    f"{safe_str(exc)}"
+                ),
                 scanned_at=now,
             ))
 
