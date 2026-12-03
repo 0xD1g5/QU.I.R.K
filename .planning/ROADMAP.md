@@ -267,9 +267,16 @@ Plans:
   3. When every broker target hits an sslyze API error, each failure counts once in `probe_error` and once in the Trends weight; a test pins the count for N rows with and without the connector-level advisory.
   4. A malformed K8s cluster entry and a refused source URL are recorded as configuration refusals, not unreachable targets: they do not lower scan confidence or add a Trends outage, and they still appear by name in the report.
   5. A DB connector row whose outcome is `unexpected_response` says so in its persisted `scan_error` text and in the report; `connection-error` is used only for real connection failures.
-**Plans**: 0 plans
+**Plans**: 8 plans
 Plans:
-- [ ] TBD (run /gsd-plan-phase 247 to break down)
+- [ ] 247-01-PLAN.md — schedule/scheduler/export/ticket resolve the canonical DB; scheduled scans write to the scheduler's DB (PKG-07)
+- [ ] 247-02-PLAN.md — DB rows name their classified outcome in scan_error (CONN-07)
+- [ ] 247-03-PLAN.md — invalid_config outcome kind, invalid-config skip reason, advisory-only invalid_input; dashboard mirrors and bundle (SCORE-14)
+- [ ] 247-04-PLAN.md — count-once marker and shared predicate for probe_error and Trends; sensor push keeps per-target rows (SCORE-13)
+- [ ] 247-05-PLAN.md — one broken-sslyze rule across TLS, email and broker; broker scanner_error rows only for listening ports (TLSENG-03, SCORE-13)
+- [ ] 247-06-PLAN.md — K8s, source, container and Kerberos config refusals recorded as invalid_config (SCORE-14)
+- [ ] 247-07-PLAN.md — guides, master guide, doc-claim ledger, Series 247 UAT, coverage gaps, LEDGER rows (all five)
+- [ ] 247-08-PLAN.md — Obsidian vault sync and phase note; push, dispatch CI, record branch CI state (all five)
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 
