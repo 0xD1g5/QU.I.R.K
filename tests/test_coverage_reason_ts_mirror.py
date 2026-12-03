@@ -33,7 +33,7 @@ def test_ts_advisory_categories_mirror_python():
     )
     assert m, "COVERAGE_SKIP_ADVISORY_CATEGORIES not found in coverage-reason.ts"
     ts_categories = re.findall(r'"([a-z_]+)"', m.group(1))
-    assert len(ts_categories) == 8  # Phase 246 review WR-04 added scanner_error
+    assert len(ts_categories) == 9  # Phase 247 D-11 added invalid_input; Phase 246 review WR-04 added scanner_error
     assert sorted(ts_categories) == sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES)
 
 
@@ -46,7 +46,7 @@ def test_chip_colours_every_skip_reason():
     )
     assert m, "STATUS_COLOR_CLASS not found in ScanCoverageChip.tsx"
     keys = re.findall(r'^\s*"?([a-z-]+)"?\s*:', m.group(1), re.M)
-    assert len(keys) == 11  # "ran" plus the ten skip reasons (246 WR-04: scanner-error)
+    assert len(keys) == 12  # Phase 247 D-11 added invalid-config; "ran" plus the ten skip reasons (246 WR-04: scanner-error)
     assert set(SCAN_PHASE_SKIP_REASONS) <= set(keys)
 
 
@@ -63,5 +63,5 @@ def test_ts_target_outcome_kinds_mirror_python():
     )
     assert m, "TARGET_OUTCOME_KINDS not found in coverage-reason.ts"
     ts_kinds = re.findall(r'"([a-z_]+)"', m.group(1))
-    assert len(ts_kinds) == 7  # Phase 246 review WR-04 added scanner_error
+    assert len(ts_kinds) == 8  # Phase 247 D-11 added invalid_config; Phase 246 review WR-04 added scanner_error
     assert sorted(ts_kinds) == sorted(OUTCOME_KINDS)
