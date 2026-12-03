@@ -36782,14 +36782,14 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Steps:**
 ```
-`.venv/bin/python -m pytest -q -m "" tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key tests/test_lab_no_tracked_private_keys.py::test_allowlisted_blocks_do_not_parse tests/test_lab_no_tracked_private_keys.py::test_scan_is_not_vacuous tests/test_lab_no_tracked_private_keys.py::test_allowlist_entries_exist tests/test_lab_no_tracked_private_keys.py::test_detector_flags_private_key_marker`
+`.venv/bin/python -m pytest -q -m "" tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key tests/test_lab_no_tracked_private_keys.py::test_allowlisted_blocks_are_the_pinned_decoy tests/test_lab_no_tracked_private_keys.py::test_scan_is_not_vacuous tests/test_lab_no_tracked_private_keys.py::test_allowlist_entries_exist tests/test_lab_no_tracked_private_keys.py::test_detector_flags_private_key_marker`
 ```
 
 **Pass Criteria:** The run reports 5 passed.
 
-**Result:** - [x] PASS (2026-12-02 5 passed -- covered by `tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key` and `tests/test_lab_no_tracked_private_keys.py::test_allowlisted_blocks_do_not_parse` and `tests/test_lab_no_tracked_private_keys.py::test_scan_is_not_vacuous` and `tests/test_lab_no_tracked_private_keys.py::test_allowlist_entries_exist` and `tests/test_lab_no_tracked_private_keys.py::test_detector_flags_private_key_marker`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-02 5 passed -- covered by `tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key` and `tests/test_lab_no_tracked_private_keys.py::test_allowlisted_blocks_are_the_pinned_decoy` and `tests/test_lab_no_tracked_private_keys.py::test_scan_is_not_vacuous` and `tests/test_lab_no_tracked_private_keys.py::test_allowlist_entries_exist` and `tests/test_lab_no_tracked_private_keys.py::test_detector_flags_private_key_marker`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-02  **Tester:** Automated (Phase 246)
-**Notes:** Plan 246-05. Untracked 76 key and cert files; the red proof at the pre-untrack HEAD failed on 20 parseable-key files. Already-published history still contains the old keys; a freshly generated lab does not trust them.
+**Notes:** Plan 246-05. 2026-12-02 code review: the decoy node was renamed from `test_allowlisted_blocks_do_not_parse` to `test_allowlisted_blocks_are_the_pinned_decoy` when the gate pinned the decoy by sha256 (review WR-08); the citation was updated and the five nodes re-run (5 passed). Untracked 76 key and cert files; the red proof at the pre-untrack HEAD failed on 20 parseable-key files. Already-published history still contains the old keys; a freshly generated lab does not trust them.
 
 ### UAT-246-02: The lab certificate generator produces every certificate the oracles expect, and is idempotent
 
