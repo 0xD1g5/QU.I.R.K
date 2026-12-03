@@ -163,6 +163,25 @@ copied into a tracked file.
 - [x] **REL-17**: `v5.30.0` is tagged and published to PyPI and GitHub Releases, and UAT-1-02 passes on
   the published wheel.
 
+### v5.30 audit cleanup (Phase 247, added 2026-12-03)
+
+From `.planning/milestones/v5.30-MILESTONE-AUDIT.md` (integration warnings W1-W5).
+
+- [ ] **PKG-07**: `quirk schedule`, `scheduler`, `export` and `ticket` resolve the database like
+  `db migrate` and the dashboard, and never create `./quirk.db` beside the canonical DB. Source:
+  `261203-cli-commands-default-to-dot-quirk-db` (W1, P2).
+- [ ] **TLSENG-03**: A broken sslyze (unimportable, or an API error at scan time) gets one category in
+  the TLS, email and broker scanners, with one confidence and Trends effect. Source:
+  `261203-broken-sslyze-classified-three-ways` (W2).
+- [ ] **SCORE-13**: A broker sslyze API error counts once in `probe_error` and in the Trends weight, not
+  once per row plus once for the connector advisory. Source:
+  `261203-broker-api-error-counted-twice-in-confidence` (W3).
+- [ ] **SCORE-14**: A malformed K8s cluster entry and a refused source URL count as configuration
+  refusals, not unreachable targets, in confidence and Trends. Source:
+  `261203-config-refusals-counted-as-unreachable` (W4).
+- [ ] **CONN-07**: A DB connector row with outcome `unexpected_response` names that outcome in its
+  `scan_error` text, not `connection-error`. Source: `261203-db-row-scan-error-says-connection-error` (W5).
+
 ## Future Requirements (v5.31 candidates)
 
 - `261105-dashboard-parity-for-operator-yaml-settings` (P1) with `999.121` GUI-first transition gaps.
@@ -210,5 +229,10 @@ copied into a tracked file.
 | TLSENG-02 | Phase 246 | Complete |
 | REL-16 | Phase 246 | Complete |
 | REL-17 | Phase 246 | Complete |
+| PKG-07 | Phase 247 | Pending |
+| TLSENG-03 | Phase 247 | Pending |
+| SCORE-13 | Phase 247 | Pending |
+| SCORE-14 | Phase 247 | Pending |
+| CONN-07 | Phase 247 | Pending |
 
-**Coverage:** 29 requirements, 29 mapped, 0 unmapped.
+**Coverage:** 34 requirements, 34 mapped, 0 unmapped (29 original + 5 from the v5.30 audit, Phase 247).

@@ -46,7 +46,7 @@
 - ✅ **v5.28.1 Install & Source-Scan Truth** — Phases 235.1–235.2, 15 plans, patch release (**SHIPPED 2026-11-05 — tag `v5.28.1` on `68bbe62d`, published to PyPI + GitHub Releases**; 16/16 requirements; no milestone audit, each phase verified `passed`; announcement NO-GO; merged to main via PRs #66–#68) → `.planning/milestones/v5.28.1-ROADMAP.md`
 - ✅ **v5.28.2 Connector Coverage Truth** — Phases 235.3–235.4, 30 plans, patch release (**SHIPPED 2026-11-08 — tag `v5.28.2` on `a8c7fc65`, published to PyPI + GitHub Releases**; audit `tech_debt`, 10/10 requirements, phases 2/2, integration 15/17, flows 2/4, Nyquist 2/2; announcement GO; merged to main via PRs #71–#75) → `.planning/milestones/v5.28.2-ROADMAP.md` (requirements for both patch milestones: `v5.28.2-REQUIREMENTS.md`)
 - ✅ **v5.29 Surface Agreement** — Phases 236–240, 59 plans (**SHIPPED 2026-11-19 → 2026-11-30 — tags `v5.29.0`, `v5.29.1`, `v5.29.2`, `v5.29.3`, published to PyPI + GitHub Releases**; audit `tech_debt` after 5.29.3 closed its one blocker, 25/25 requirements, phases 5/5, integration 16/18, flows 5/7, Nyquist 5/5; merged to main via PRs #82–#98) → `.planning/milestones/v5.29-ROADMAP.md`
-- 🚧 **v5.30 Operator Path Truth** — Phases 241–246 (opened 2026-11-30) → Current Milestone below
+- 🚧 **v5.30 Operator Path Truth** — Phases 241–247 (opened 2026-11-30; 247 added 2026-12-03 from the milestone audit) → Current Milestone below
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -103,7 +103,7 @@ is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
 
-## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–246)
+## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–247)
 
 **Goal:** what the docs, hints, installers and connectors tell an operator to do actually works, the
 v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
@@ -117,6 +117,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 - [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
 - [x] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression (completed 2026-12-02, PR #110 3598770c)
 - [x] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published (completed 2026-12-03, PR #111 3a7313b2 + PR #112 f876b71c, v5.30.0)
+- [ ] **Phase 247: v5.30 Audit Cleanup** - The five cross-phase warnings from the v5.30 milestone audit (W1-W5) are fixed: one canonical DB path for every CLI command, one classification per sslyze failure, no double count, config refusals not counted as outages, and DB rows named by their real outcome
 
 ## Phase Details
 
@@ -255,6 +256,20 @@ Plans:
 - [x] 246-13-PLAN.md — operator-approved push and PR; branch CI exit 0; operator merge (REL-17)
 - [x] 246-14-PLAN.md — main CI, Dependabot classification and operator-approved dismissals, catalogs at merge, approved release dry-run (REL-16, DEP-04)
 - [x] 246-15-PLAN.md — operator tag push, publish check, UAT-1-02 and attestation on the published wheel (REL-17)
+
+### Phase 247: v5.30 Audit Cleanup
+**Goal**: The cross-phase warnings the v5.30 milestone audit found (`.planning/milestones/v5.30-MILESTONE-AUDIT.md`, W1-W5) are fixed, so every CLI command uses the canonical database and each scan failure is counted once, under one category, with its real name.
+**Depends on**: Phase 246 (fixes behaviour shipped in 5.30.0)
+**Requirements**: PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07
+**Success Criteria** (what must be TRUE):
+  1. `quirk schedule`, `scheduler`, `export` and `ticket` resolve the database through the same resolver as `db migrate` and the dashboard; in a directory holding only `quirk-output/quirk.db`, running any of them creates no `./quirk.db`, and `db migrate --dry-run` still succeeds afterwards.
+  2. A broken sslyze install (installed but not importable, and an API error at scan time) gets one documented category in the TLS, email and broker scanners, with the same confidence and Trends effect in each, pinned by a test across all three.
+  3. When every broker target hits an sslyze API error, each failure counts once in `probe_error` and once in the Trends weight; a test pins the count for N rows with and without the connector-level advisory.
+  4. A malformed K8s cluster entry and a refused source URL are recorded as configuration refusals, not unreachable targets: they do not lower scan confidence or add a Trends outage, and they still appear by name in the report.
+  5. A DB connector row whose outcome is `unexpected_response` says so in its persisted `scan_error` text and in the report; `connection-error` is used only for real connection failures.
+**Plans**: 0 plans
+Plans:
+- [ ] TBD (run /gsd-plan-phase 247 to break down)
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 

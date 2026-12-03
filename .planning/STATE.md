@@ -1502,6 +1502,12 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Roadmap Evolution
 
+- Phase 247 added at the end of v5.30 (2026-12-03): v5.30 Audit Cleanup, closing the milestone
+  audit's integration warnings W1-W5 as PKG-07, TLSENG-03, SCORE-13, SCORE-14 and CONN-07 (operator:
+  "lets cleanup all findings w1 -w5"). `gsd-sdk query phase.add` appended the entry under
+  `## Backlog` instead of the v5.30 section, so ROADMAP.md was restored from a pre-image and the
+  phase placed by hand. The phase directory it created is kept.
+
 - Phase 186.1 inserted after Phase 186 (URGENT, 2026-09-07) — close v5.19 milestone-audit gap:
   TOOL-01 unsatisfied (verification stale vs the 2026-09-06 reopening) + TOOL-05 orphaned.
   Inserted by hand-edit; `state.patch` / `state.add-roadmap-evolution` deliberately NOT used —
