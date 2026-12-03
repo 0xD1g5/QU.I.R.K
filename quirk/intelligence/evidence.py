@@ -223,6 +223,8 @@ def build_evidence_summary(
     kerberos_scan_error_count = 0
     # Phase 246 review CR-01: broker TLS rows with a scan_error and no TLS data.
     motion_broker_scan_error_count = 0
+    # Phase 246 review WR-01: the same rows, kept out of scan_error's rate.
+    sslyze_api_error_rows = 0
 
     identity_weak_etype_count = 0
     saml_weak_signing_count = 0
@@ -316,9 +318,32 @@ def build_evidence_summary(
         ):
             legacy_tls_count += 1
 
+        # Phase 246 review CR-01: a broker TLS row stamped
+        # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
+        # API-error row) assessed no TLS. Counted here so the scorer's
+        # data_in_motion gate subtracts it, the same way the identity gate
+        # subtracts Kerberos error rows (D-30). Without it a broken sslyze made
+        # data_in_motion assessed at a clean 25/25. Keyed on the marker only:
+        # any other broker error row (e.g. a REDIS-TLS timeout) keeps its
+        # pre-Phase-246 effect on the score. `==` on a str is MagicMock-safe.
+        is_sslyze_api_error_row = (
+            proto in _BROKER_TLS_PROTOCOLS
+            and getattr(ep, "sslyze_fallback", None) == "api_error"
+            and not (getattr(ep, "tls_version", "") or "")
+        )
+        # Phase 246 review WR-01 (D-10): the same row must not move the score
+        # through any other term either. Before Phase 246 the broker dropped
+        # that endpoint, so it is kept out of scan_error {count, rate} (the
+        # hygiene / modern_tls scan-error penalty) and out of
+        # assessable_endpoint_count. It still counts in totals.endpoints,
+        # protocol_counts and probe_error (confidence, not score): the broken
+        # probe stays visible, which is D-12's point.
         scan_error = getattr(ep, "scan_error", None)
+        if is_sslyze_api_error_row:
+            sslyze_api_error_rows += 1
         if scan_error:
-            scan_error_count += 1
+            if not is_sslyze_api_error_row:
+                scan_error_count += 1
             if getattr(ep, "scan_error_category", None) in ADVISORY_ONLY_ERROR_CATEGORIES:
                 advisory_only_error_rows += 1
             else:
@@ -347,24 +372,13 @@ def build_evidence_summary(
         # edited, because reports, the CBOM and the dashboard read it.
         if proto == "KERBEROS" and scan_error:
             kerberos_scan_error_count += 1
-        # Phase 246 review CR-01: a broker TLS row stamped
-        # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
-        # API-error row) assessed no TLS. Counted here so the scorer's
-        # data_in_motion gate subtracts it, the same way the identity gate
-        # subtracts Kerberos error rows (D-30). Without it a broken sslyze made
-        # data_in_motion assessed at a clean 25/25. Keyed on the marker only:
-        # any other broker error row (e.g. a REDIS-TLS timeout) keeps its
-        # pre-Phase-246 effect on the score. `==` on a str is MagicMock-safe.
-        is_sslyze_api_error_row = (
-            proto in _BROKER_TLS_PROTOCOLS
-            and getattr(ep, "sslyze_fallback", None) == "api_error"
-            and not (getattr(ep, "tls_version", "") or "")
-        )
         if is_sslyze_api_error_row:
             motion_broker_scan_error_count += 1
 
         # Phase 184.1 SCORE-01 D-01/D-02/D-05/D-06/D-07/D-09 — coverage counters.
-        if proto not in _NON_ASSET_PROTOCOLS:
+        # Phase 246 review WR-01: a D-20 sslyze API-error row is not counted
+        # (see is_sslyze_api_error_row above).
+        if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
             assessable_endpoint_count += 1
             if proto != "UNKNOWN" and not scan_error and not is_kerberos_placeholder:
                 assessed_crypto_count += 1
@@ -679,7 +693,10 @@ def build_evidence_summary(
     }
 
     total_endpoints = len(endpoint_list)
-    scan_error_rate = round((scan_error_count / total_endpoints), 4) if total_endpoints else 0.0
+    # Phase 246 review WR-01: D-20 sslyze API-error rows are outside both the
+    # scan_error count and its denominator, as if the endpoint were dropped.
+    scan_error_rows = total_endpoints - sslyze_api_error_rows
+    scan_error_rate = round((scan_error_count / scan_error_rows), 4) if scan_error_rows else 0.0
     # D-06 (amended): probe rows = all rows minus advisory-only error rows, so the
     # rate is a share of rows that were probed; one row counts once.
     probe_rows = total_endpoints - advisory_only_error_rows

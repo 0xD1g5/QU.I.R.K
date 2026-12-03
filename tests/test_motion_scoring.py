@@ -430,3 +430,33 @@ def test_broker_marker_check_is_magicmock_safe():
     ep = _ep("KAFKA-TLS")
     ep.scan_error = "boom"
     assert build_evidence_summary([ep])["motion_broker_scan_error_count"] == 0
+
+
+def test_broker_api_error_row_does_not_move_the_score():
+    """Review iteration 2 WR-01 (D-10): before Phase 246 the broker dropped an
+    endpoint whose sslyze call raised, so the D-20 error row must leave the
+    score and every subscore exactly where the healthy rows alone put them.
+    It stays out of assessable_endpoint_count and scan_error {count, rate};
+    it still shows in totals.endpoints, protocol_counts and probe_error."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    healthy = [_tls_row("a.example"), _tls_row("b.example")]
+    base_ev = build_evidence_summary(healthy)
+    err_ev = build_evidence_summary(healthy + [_broker_api_error_row()])
+    base, with_err = compute_readiness_score(base_ev), compute_readiness_score(err_ev)
+    assert with_err["score"] == base["score"] == 84  # measured on this file's _tls_row
+    assert with_err["subscores"] == base["subscores"]
+    assert err_ev["assessable_endpoint_count"] == base_ev["assessable_endpoint_count"] == 2
+    assert err_ev["scan_error"] == base_ev["scan_error"] == {"count": 0, "rate": 0.0}
+    assert err_ev["totals"]["endpoints"] == 3
+    assert err_ev["protocol_counts"]["KAFKA-TLS"] == 1
+    assert err_ev["probe_error"]["count"] == 1
+
+
+def test_redis_tls_error_row_still_counts_as_a_scan_error():
+    """WR-01's exclusion is marker-keyed: a non-sslyze broker error row keeps
+    its pre-Phase-246 scan_error and coverage counts."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    ev = build_evidence_summary([_tls_row("a.example"), _redis_tls_timeout_row()])
+    assert ev["scan_error"]["count"] == 1
+    assert ev["assessable_endpoint_count"] == 2
