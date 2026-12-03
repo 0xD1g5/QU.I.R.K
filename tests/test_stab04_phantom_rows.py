@@ -176,3 +176,48 @@ def test_read_scan_endpoints_excludes_coverage_skip_advisory(tmp_path, category)
     hosts = {r.host for r in _read_scan_endpoints(db_path)}
     assert "jwt_scanner" not in hosts
     assert "repo/app.py" in hosts
+
+
+def test_read_scan_endpoints_drops_only_advisory_sentinels(tmp_path):
+    """Phase 247 D-21: per-target invalid_input / scanner_error rows are pushed;
+    ADVISORY sentinels carrying the same categories are not. Degraded REST_FUZZ
+    missing_extra rows (non-ADVISORY writers) are pushed too."""
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.cli.sensor_cmd import _read_scan_endpoints
+    from quirk.db import init_db
+    from quirk.models import CryptoEndpoint
+
+    db_path = str(tmp_path / "scan.db")
+    engine = init_db(db_path)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with sessionmaker(bind=engine)() as db:
+        for host, cat in (
+            ("source_scanner", "invalid_input"),
+            ("broker_scanner", "scanner_error"),
+            ("jwt_scanner", "missing_extra"),
+        ):
+            db.add(CryptoEndpoint(
+                host=host, port=0, protocol="ADVISORY", scan_error="x",
+                scan_error_category=cat, scanned_at=None,
+            ))
+        db.add(CryptoEndpoint(
+            host="krbtgt@EXAMPLE", port=88, protocol="KERBEROS", scan_error="x",
+            scan_error_category="invalid_input", scanned_at=now,
+        ))
+        db.add(CryptoEndpoint(
+            host="kafka.example", port=9093, protocol="KAFKA-TLS", scan_error="x",
+            scan_error_category="scanner_error", scanned_at=now,
+        ))
+        db.add(CryptoEndpoint(
+            host="api.example", port=443, protocol="REST_FUZZ", scan_error="x",
+            scan_error_category="missing_extra", scanned_at=now,
+        ))
+        db.add(CryptoEndpoint(
+            host="10.0.0.1", port=443, protocol="tls",
+            scan_error_category=None, scanned_at=now,
+        ))
+        db.commit()
+
+    hosts = {r.host for r in _read_scan_endpoints(db_path)}
+    assert hosts == {"krbtgt@EXAMPLE", "kafka.example", "api.example", "10.0.0.1"}

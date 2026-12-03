@@ -688,6 +688,11 @@ def _read_scan_endpoints(db_path: str) -> list:
     scanned_at=None and must NOT enter the push envelope or export payload.
     Advisory rows remain in the local DB so trends.py can track missing-extra incidents.
 
+    Phase 247 D-21: only ADVISORY sentinel rows are dropped. Per-target rows that
+    carry a coverage category (invalid_input from source/container/kerberos,
+    scanner_error from the broker, degraded REST_FUZZ/OPENAPI missing_extra rows)
+    are real endpoint evidence and are pushed.
+
     NULL guard: SQLite's != operator does NOT match NULL (SQL three-valued logic).
     The explicit IS NULL or-clause is MANDATORY to include normal finding rows whose
     scan_error_category is not set (Pitfall 3 / T-115-04).
@@ -703,7 +708,9 @@ def _read_scan_endpoints(db_path: str) -> list:
         return (
             session.query(CryptoEndpoint)
             .filter(
-                (CryptoEndpoint.scan_error_category.notin_(tuple(sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES))))
+                (CryptoEndpoint.protocol != "ADVISORY")
+                | CryptoEndpoint.protocol.is_(None)
+                | (CryptoEndpoint.scan_error_category.notin_(tuple(sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES))))
                 | CryptoEndpoint.scan_error_category.is_(None)
             )
             .all()
