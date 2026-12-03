@@ -576,7 +576,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     "before any probe"
                     + (f" ({scan_err_msg})" if scan_err_msg else "")
                     + ". Nothing was assessed for this connector; the refusal "
-                    "does not count as a scan error."
+                    "does not lower scan confidence or add a Trends outage."
                 ),
                 recommendation=(
                     "Correct the named entries in config.yaml (or the scan's "
