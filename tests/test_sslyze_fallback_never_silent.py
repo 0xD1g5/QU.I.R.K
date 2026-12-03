@@ -153,8 +153,10 @@ class TestTlsScanner:
 
     def test_merge_path_error_is_not_an_sslyze_api_error(self, tls_env):
         """Phase 246 code review WR-03: a QUIRK-side error while merging the
-        fallback into a half-populated sslyze row keeps the sslyze row, runs
-        the fallback once, and does not blame sslyze."""
+        fallback into a half-populated sslyze row does not blame sslyze and
+        does not run the fallback twice. Review iteration 2 WR-05: when the
+        fallback call itself raised there is no full row, so the sslyze row is
+        kept unmarked; the warning is once per scan, not per endpoint."""
         tls_mod, _, _, _ = tls_env
         half = CryptoEndpoint(host="h", port=443, protocol="TLS", tls_version="TLSv1.3")
         fb = MagicMock(side_effect=TypeError("merge bug"))
@@ -165,10 +167,60 @@ class TestTlsScanner:
             ep = tls_mod.scan_one("h", 443, 5, True, logger)
         assert ep is half
         assert ep.sslyze_fallback is None
+        assert ep._sslyze_merge_exc_type == "TypeError"
         assert fb.call_count == 1
+        logger.warning.assert_not_called()  # scan_tls_targets warns, once
+
+    def test_merge_error_returns_full_fallback_row_marked_error(self, tls_env):
+        """Review iteration 2 WR-05 (Phase 46 D-01): a merge that raises part
+        way must not persist the half-populated sslyze row. The full fallback
+        row is returned, marked sslyze_fallback="error"."""
+        tls_mod, _, _, _ = tls_env
+        from datetime import datetime as _dt
+
+        class _FullFallbackRow(SimpleNamespace):
+            """A complete fallback row whose cert_subject read raises, so the
+            merge fails after cert_not_after was already copied over."""
+
+            @property
+            def cert_subject(self):
+                raise TypeError("merge bug")
+
+        full = _FullFallbackRow(
+            cert_not_after=_dt(2030, 1, 1), cert_issuer="CN=ca",
+            tls_blocker_reason=None, scan_error=None, sslyze_fallback=None,
+        )
+        half = CryptoEndpoint(host="h", port=443, protocol="TLS", tls_version="TLSv1.3",
+                              tls_blocker_reason="MTLS_REQUIRED")
+        fb = MagicMock(return_value=full)
+        with patch.object(tls_mod, "_scan_one_sslyze", return_value=half), patch.object(
+            tls_mod, "_scan_one_fallback", fb
+        ):
+            ep = tls_mod.scan_one("h", 443, 5, True, None)
+        assert half.cert_not_after is not None  # the merge really was part way
+        assert ep is full and ep is not half
+        assert ep.sslyze_fallback == "error"
+        assert ep.tls_blocker_reason == "MTLS_REQUIRED"
+        assert ep._sslyze_merge_exc_type == "TypeError"
+        assert fb.call_count == 1
+
+    def test_merge_errors_warn_once_per_scan_with_count(self, tls_env):
+        """Review iteration 2 WR-05: one WARNING per scan, with a count."""
+        tls_mod, _, _, _ = tls_env
+
+        def _half(host, port, *a, **k):
+            return CryptoEndpoint(host=host, port=port, protocol="TLS",
+                                  tls_version="TLSv1.3")
+
+        logger = MagicMock()
+        with patch.object(tls_mod, "_scan_one_sslyze", side_effect=_half), patch.object(
+            tls_mod, "_scan_one_fallback", side_effect=TypeError("merge bug")
+        ):
+            eps = tls_mod.scan_tls_targets(_cfg(), TARGETS, logger)
+        assert len(eps) == 2
         assert logger.warning.call_count == 1
         msg = logger.warning.call_args[0][0]
-        assert "Internal error" in msg and "TypeError" in msg
+        assert "Internal error" in msg and "2 of 2" in msg and "TypeError" in msg
         assert "Reinstall" not in msg and "sslyze API error" not in msg
 
     def test_sslyze_call_error_still_api_error(self, tls_env):

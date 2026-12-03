@@ -826,6 +826,7 @@ def scan_one(
             outcome.reason = classify_sslyze_exception(e)
             outcome.exc_type = type(e).__name__
         if ep is not None:
+            fb = None
             try:
                 # Phase 46 D-01: validation gate — half-populated ep => merge with fallback.
                 # If sslyze omitted critical certificate metadata, run the fallback and
@@ -858,18 +859,32 @@ def scan_one(
                     ):
                         ep.tls_blocker_reason = "MTLS_REQUIRED"
             except Exception as e:
-                # Keep the real sslyze result; do not run the fallback again
-                # or blame sslyze ("Reinstall quirk-scanner") for a QUIRK bug.
+                # Phase 246 code review WR-05 (review iteration 2): never
+                # persist a partly merged row (Phase 46 D-01). When the
+                # fallback row exists, discard the half-populated sslyze row
+                # and return the full fallback row, marked "error" because
+                # sslyze gave no usable result for it. When the fallback call
+                # itself raised there is no full row, so the sslyze row is
+                # kept unmarked (the built-in check did not produce it). Either
+                # way sslyze is not blamed ("Reinstall quirk-scanner") for a
+                # QUIRK bug, the fallback is not run a second time, and
+                # scan_tls_targets warns ONCE per scan with a count.
                 if logger:
                     logger.v(
                         f"internal error merging fallback certificate metadata "
                         f"for {host}:{port}: {e}"
                     )
-                    logger.warning(
-                        f"Internal error while completing a TLS endpoint's "
-                        f"certificate metadata ({type(e).__name__}); the sslyze "
-                        f"result was kept as-is. Please report this."
-                    )
+                row = ep
+                if fb is not None:
+                    fb.sslyze_fallback = FALLBACK_ERROR
+                    # The fallback skipped its own mTLS probe when sslyze had
+                    # already found MTLS_REQUIRED; keep that verdict.
+                    if (ep.tls_blocker_reason == "MTLS_REQUIRED"
+                            and not fb.tls_blocker_reason):
+                        fb.tls_blocker_reason = "MTLS_REQUIRED"
+                    row = fb
+                row._sslyze_merge_exc_type = type(e).__name__  # transient
+                return row
             return ep
     else:
         outcome.reason = _SSLYZE_IMPORT_REASON
@@ -923,6 +938,16 @@ def scan_tls_targets(
                 f"sslyze API error on {len(api_errs)} of {len(results)} TLS endpoints "
                 f"({', '.join(names)}); they were scanned with the built-in check "
                 f"instead. Reinstall quirk-scanner or report this."
+            )
+        # Phase 246 code review WR-05: QUIRK-side merge errors, once per scan.
+        merge_errs = [e for e in results if getattr(e, "_sslyze_merge_exc_type", None)]
+        if merge_errs:
+            names = sorted({str(e._sslyze_merge_exc_type) for e in merge_errs})
+            logger.warning(
+                f"Internal error while completing certificate metadata on "
+                f"{len(merge_errs)} of {len(results)} TLS endpoints "
+                f"({', '.join(names)}); the built-in check's result was used "
+                f"where it was available. Please report this."
             )
         ok = len([e for e in results if not e.scan_error])
         logger.stamp(f"TLS scans complete: {ok}/{len(results)} successful")
