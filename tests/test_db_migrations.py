@@ -36,6 +36,7 @@ from quirk.db import (
     _PHASE191_COLUMNS,
     _PHASE229_COLUMNS,
     _PHASE230_COLUMNS,
+    _PHASE246_COLUMNS,
     _SAFE_COL_TYPE_RE,
     _V43_COLUMNS,
     _ensure_columns,
@@ -563,3 +564,61 @@ def test_phase230_cert_eku_oids_migration_idempotent(tmp_path: Path) -> None:
     ]
     assert len(rows) == 1
     assert rows[0].status == "already-present"
+
+
+# ---------------------------------------------------------------------------
+# Phase 246 TLSENG-02 D-19: sslyze_fallback column on crypto_endpoints.
+# ---------------------------------------------------------------------------
+
+
+def test_phase246_sslyze_fallback_column_registered() -> None:
+    assert _PHASE246_COLUMNS == (("sslyze_fallback", "VARCHAR(32)"),)
+    assert ("crypto_endpoints", _PHASE246_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase246_sslyze_fallback_migration_idempotent(tmp_path: Path) -> None:
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p246.db"
+    init_db(str(db_path))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN sslyze_fallback")
+        conn.commit()
+    finally:
+        conn.close()
+
+    engine = get_engine(str(db_path))
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")}
+    assert "sslyze_fallback" not in cols
+
+    run_additive_migration(engine, dry_run=False)
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")}
+    assert "sslyze_fallback" in cols
+
+    results = run_additive_migration(engine, dry_run=False)
+    rows = [
+        r for r in results
+        if r.table == "crypto_endpoints" and r.column == "sslyze_fallback"
+    ]
+    assert len(rows) == 1
+    assert rows[0].status == "already-present"
+
+
+def test_phase246_sslyze_fallback_roundtrip(tmp_path: Path) -> None:
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.models import CryptoEndpoint
+
+    db_path = tmp_path / "p246rt.db"
+    init_db(str(db_path))
+    engine = get_engine(str(db_path))
+    Session = sessionmaker(bind=engine)
+    with Session() as s:
+        s.add(CryptoEndpoint(host="h", port=1, protocol="TLS", sslyze_fallback="api_error"))
+        s.commit()
+    with Session() as s:
+        ep = s.query(CryptoEndpoint).filter_by(host="h").one()
+        assert ep.sslyze_fallback == "api_error"

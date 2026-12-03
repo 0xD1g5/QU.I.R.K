@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quirk-scanner"
-version = "5.29.3"
+version = "5.30.0"
 description = "QU.I.R.K. -- Quantum Infrastructure Readiness Kit"
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
@@ -43,14 +43,15 @@ dependencies = [
     # Binary dep nassl ships wheels for cp310-cp314 on macOS arm64, manylinux
     # x86_64/aarch64, musllinux and win_amd64 — no toolchain needed on any
     # supported platform.
-    # CAVEAT — sslyze pins `cryptography<47,>=43`, a genuine UPPER cap, so declaring
-    # it here caps `cryptography` at <47 for EVERY install (core floor above is >=44.0,
-    # so the effective window is 44.0 <= cryptography < 47). Measured, not assumed:
+    # CAVEAT — sslyze pins `cryptography` with a genuine UPPER cap (6.x: `<47,>=43`;
+    # 7.x: `<51`), so declaring it here caps `cryptography` for EVERY install (core
+    # floor above is >=44.0, so on the sslyze 6.x line the effective window is
+    # 44.0 <= cryptography < 47). Measured, not assumed:
     # cryptography 46.x enumerates X25519MLKEM768 fine (commit 3775b662, live scan), so
     # the TLS scanner is not degraded.
     #
-    # A CLEAN install stays consistent even with [identity]: `pip install -e ".[all,identity]"`
-    # resolves sslyze 6.3.1 + cryptography 46.0.7 + pyOpenSSL 26.2.0, and 26.2.0 requires
+    # A CLEAN install on the sslyze 6.x line stays consistent even with [identity]:
+    # `pip install -e ".[all,identity]"` resolves sslyze 6.3.1 + cryptography 46.0.7 + pyOpenSSL 26.2.0, and 26.2.0 requires
     # `cryptography<49,>=46.0.0` — satisfied. pip backtracks pyOpenSSL rather than failing.
     # Verified by --report dry-run 2026-09-17.
     #
@@ -63,11 +64,14 @@ dependencies = [
     # and confirm with `pip check` — not to pin around it. QUIRK imports pyOpenSSL nowhere;
     # only impacket-backed Kerberos/AD scanning is at risk while the env is inconsistent.
     #
-    # `<7` (2026-11-29): sslyze 7.0.0 removed ScanCommand.ELLIPTIC_CURVES (replaced by
-    # SUPPORTED_GROUPS). tls_scanner.py requests ELLIPTIC_CURVES, so under 7.x every sslyze
-    # scan raised AttributeError and fell back to the built-in check with no warning. Lift
-    # the cap only after the scanner moves to SUPPORTED_GROUPS and the 7.x results parse.
-    "sslyze>=6.2.0,<7",
+    # `<8` (2026-12): sslyze 7.0.0 removed ScanCommand.ELLIPTIC_CURVES (replaced by
+    # SUPPORTED_GROUPS). The scanner now feature-detects the command via
+    # quirk/scanner/sslyze_compat.py (never by parsing a version string), so both 6.x
+    # and 7.x work. sslyze 7 requires Python >=3.11, so Python 3.10 installs still
+    # resolve 6.3.1. sslyze 7 caps cryptography <51 (6.x capped <47); a clean
+    # Python 3.11 install resolves cryptography 50.0.2 / pyOpenSSL 26.5.1 (pip
+    # dry-run 2026-12-02).
+    "sslyze>=6.2.0,<8",
 ]
 
 [project.urls]

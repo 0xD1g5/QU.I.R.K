@@ -30,9 +30,10 @@ Commands:
                   predates the newest commit touching quirk/.
   all             Start ALL profiles at once — every service, every vulnerability
   profiles        Print all known docker-compose profiles (one per line)
-  certs           Generate the mTLS CA/client, labs/email and labs/grpc-tls
-                  certs without starting containers (broker, postgres-tls,
-                  redis-tls and kafka-tls certs: make -C labs/<profile> certs)
+  certs           Generate every lab key/cert (CA, leaves, scenarios, SAML,
+                  step-ca placeholder), labs/email and labs/grpc-tls certs
+                  and the broker, postgres-tls, redis-tls and kafka-tls certs
+                  without starting containers
   down            Stop the lab (docker compose down)
   reset           Down + remove volumes + start fresh (down -v + up -d)
   status          Show running containers/ports for this lab project
@@ -72,49 +73,20 @@ compose() {
   docker compose -p "${PROJECT_NAME}" -f "${COMPOSE_FILE}" ${PROFILE_ARGS} "$@"
 }
 
-# Idempotently materialize the chaos-lab root CA (ca.key/ca.crt) and the mTLS
-# client cert (client.key/client.crt). These two PEM keys are NOT committed to
-# the repo (Phase 120-02, PUBREPO-LAB-KEYS). On first `up`/`all` invocation
-# they're generated as self-signed fixtures — equivalent to the prior committed
-# pair. The other lab certs (modern/legacy/expired/selfsigned/mtls/keycloak/
-# scenarios/*) remain tracked because the 2026-05-27 posture review flagged
-# only ca.key + client.key as the go-public blocker; those scenario keys carry
-# no real-world trust path and are intentional chaos fixtures (weak RSA,
-# expired validity, SHA-1, etc.).
+# Idempotently materialize EVERY key and certificate the compose services
+# bind-mount from certs/ and simplesamlphp/cert/: the lab root CA
+# (CN=ChaosLab-RootCA), the modern/legacy/keycloak/mtls leaves, the mTLS client,
+# the deliberately defective scenario certs (expired, self-signed, RSA-1024,
+# SHA-1, untrusted CA, missing intermediate), the SAML IdP cert and a step-ca
+# placeholder set. No lab key is tracked in git (Phase 246 SECH-06): all of it is
+# generated at bring-up by scripts/gen_lab_certs.sh. The step-ca set is a
+# placeholder until ./scripts/phaseC_stepca_issue.sh runs against a live
+# identity profile.
 #
-# Idempotent: if both .key files exist, return 0 with no output.
-# Re-entrant: callable from `up` and `all` without side effects on second run.
+# Idempotent: a second run over an intact set changes no file.
+# Re-entrant: callable from `up`, `all`, `certs` and `reset` without side effects.
 ensure_lab_certs() {
-  local CERT_DIR
-  CERT_DIR="$(dirname "$0")/certs"
-  mkdir -p "${CERT_DIR}"
-
-  # CA pair (root of trust for the lab's mTLS scenarios)
-  if [[ ! -f "${CERT_DIR}/ca.key" || ! -f "${CERT_DIR}/ca.crt" ]]; then
-    echo "🔐 Generating chaos-lab root CA (ca.key + ca.crt) — first-run regen"
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
-      -out "${CERT_DIR}/ca.key" >/dev/null 2>&1
-    chmod 600 "${CERT_DIR}/ca.key"
-    openssl req -x509 -new -key "${CERT_DIR}/ca.key" -sha256 -days 3650 \
-      -subj "/CN=QUIRK Chaos Lab Root CA" \
-      -out "${CERT_DIR}/ca.crt" >/dev/null 2>&1
-  fi
-
-  # Client pair (mTLS test client; signed by the CA above)
-  if [[ ! -f "${CERT_DIR}/client.key" || ! -f "${CERT_DIR}/client.crt" ]]; then
-    echo "🔐 Generating chaos-lab mTLS client cert (client.key + client.crt) — first-run regen"
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
-      -out "${CERT_DIR}/client.key" >/dev/null 2>&1
-    chmod 600 "${CERT_DIR}/client.key"
-    openssl req -new -key "${CERT_DIR}/client.key" \
-      -subj "/CN=quirk-lab-client" \
-      -out "${CERT_DIR}/client.csr" >/dev/null 2>&1
-    openssl x509 -req -in "${CERT_DIR}/client.csr" \
-      -CA "${CERT_DIR}/ca.crt" -CAkey "${CERT_DIR}/ca.key" -CAcreateserial \
-      -days 825 -sha256 \
-      -out "${CERT_DIR}/client.crt" >/dev/null 2>&1
-    rm -f "${CERT_DIR}/client.csr"
-  fi
+  bash "$(cd "$(dirname "$0")" && pwd)/scripts/gen_lab_certs.sh"
 }
 
 # Idempotently materialize the per-profile self-signed certs consumed by the
@@ -169,6 +141,35 @@ ensure_profile_certs() {
     chmod 644 "${GRPC_TLS_CERT_DIR}/grpc-tls.crt"
     chmod 640 "${GRPC_TLS_CERT_DIR}/grpc-tls.key"
   fi
+
+  # postgres-tls, redis-tls, kafka-tls and the broker profile's kafka/rabbitmq/redis
+  # certs. Docker turns a missing bind-mount source into a directory, so a fresh
+  # clone without these crashed postgres-tls/redis-tls/redis-broker (246-09).
+  local _spec _dir _name _file
+  for _spec in postgres-tls:postgres-tls redis-tls:redis-tls kafka-tls:kafka-tls \
+               broker:kafka broker:rabbitmq broker:redis; do
+    _dir="${LABS_ROOT}/${_spec%%:*}/certs"
+    _name="${_spec##*:}"
+    if [[ ! -f "${_dir}/${_name}.key" || ! -f "${_dir}/${_name}.crt" ]]; then
+      echo "🔐 Generating labs/${_spec%%:*}/certs/${_name}.{key,crt} — first-run regen"
+      # A previous failed `up` leaves Docker-created empty directories here.
+      for _file in "${_dir}/${_name}.key" "${_dir}/${_name}.crt"; do
+        [[ -d "${_file}" ]] && rmdir "${_file}"
+      done
+      mkdir -p "${_dir}"
+      openssl req -x509 -newkey rsa:2048 -keyout "${_dir}/${_name}.key" \
+        -out "${_dir}/${_name}.crt" -days 3650 -nodes \
+        -subj "/CN=${_name}.chaos.local" >/dev/null 2>&1
+      chmod 644 "${_dir}/${_name}.crt"
+      # PostgreSQL refuses a key with group access when the mount appears owned by
+      # its own user (Docker Desktop), so that one key is 0600.
+      if [[ "${_name}" == "postgres-tls" ]]; then
+        chmod 600 "${_dir}/${_name}.key"
+      else
+        chmod 640 "${_dir}/${_name}.key"
+      fi
+    fi
+  done
 }
 
 # Derive ALL profiles from docker-compose.yml. Output: alphabetized, deduped, one per line.

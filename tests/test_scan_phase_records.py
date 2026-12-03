@@ -104,7 +104,8 @@ def test_scan_phase_skip_reasons_exact_membership() -> None:
 
     # Phase 235.3 D-06: 6 -> 8 (internal-target-refused, auth-failed added).
     # 8 -> 9, Phase 238 D-10 (unexpected-response added).
-    assert len(SCAN_PHASE_SKIP_REASONS) == 9
+    # 9 -> 10, Phase 246 code review WR-04 (scanner-error added).
+    assert len(SCAN_PHASE_SKIP_REASONS) == 10
     assert SCAN_PHASE_SKIP_REASONS == frozenset({
         "disabled-by-config",
         "missing-extra",
@@ -115,6 +116,7 @@ def test_scan_phase_skip_reasons_exact_membership() -> None:
         "internal-target-refused",
         "auth-failed",
         "unexpected-response",
+        "scanner-error",
     })
 
 

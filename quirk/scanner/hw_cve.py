@@ -29,7 +29,7 @@ from typing import Optional
 STALENESS_THRESHOLD_DAYS: int = 30
 
 CVE_TABLE_META = {
-    "last_verified": "2026-11-19",
+    "last_verified": "2026-12-02",
     "source": "NVD",
     "source_url": "https://nvd.nist.gov",
 }
@@ -102,6 +102,9 @@ def _cve(
 # Re-verified 2026-11-19 (240-07) against the live NVD REST API (cveId
 # lookups, all 6 IDs): none REJECTED; baseSeverity and published match for all
 # 6; version ranges unchanged. No new-CVE delta query was run.
+# Re-verified 2026-12-02 (246-01) against the live NVD REST API (cveId lookups,
+# all 6 IDs): none REJECTED; baseSeverity and published match for all 6; version
+# ranges unchanged. No new-CVE delta query was run.
 CVE_TABLE: dict = {
     ("Schneider Electric", "M221"): [
         _cve(

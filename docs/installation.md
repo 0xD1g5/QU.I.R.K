@@ -307,8 +307,9 @@ intentionally **excludes `[identity]`** to keep the default consultant install s
 
 > **The original reason for this exclusion no longer holds.** The exclusion was made because
 > `impacket` pulls in `pyOpenSSL`, which was expected to downgrade `cryptography` and break the
-> TLS scanner (this is recorded in `pyproject.toml`). The `pyOpenSSL` that pip resolves is 26.2.0, because `sslyze` caps `cryptography` below 47 and
-> `pyOpenSSL` 26.3.0 and later require `cryptography` 49 or newer. 26.2.0 requires `cryptography>=46.0.0,<49`, a floor above this project's
+> TLS scanner (this is recorded in `pyproject.toml`). On Python 3.10 the `pyOpenSSL` that pip resolves is 26.2.0, because the sslyze 6.x line (6.3.1, the newest
+> it supports) caps `cryptography` below 47 and `pyOpenSSL` 26.3.0 and later require `cryptography` 49 or newer. On Python 3.11+ pip resolves sslyze 7 (cap `cryptography<51`),
+> `cryptography` 50.0.2 and `pyOpenSSL` 26.5.1. QUIRK supports sslyze `>=6.2,<8`. 26.2.0 requires `cryptography>=46.0.0,<49`, a floor above this project's
 > `>=44.0` base pin. Measured on 2026-10-12 in a fresh virtualenv holding `[all,hw,kafka,api,identity]`:
 > `cryptography` resolved to 46.0.7 and `pip check` reported no broken requirements.
 >

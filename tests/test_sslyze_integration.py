@@ -10,10 +10,11 @@ Tests cover:
 """
 from __future__ import annotations
 
+import enum
 import json
 import sys
 from datetime import datetime, timezone
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Optional
 from unittest.mock import MagicMock, patch, PropertyMock
 
@@ -460,7 +461,7 @@ class TestTlsCapabilitiesJsonStructure:
         assert "elliptic_curves" in caps, "elliptic_curves key required"
         assert caps["source"] == "sslyze"
         assert caps["sslyze_version"] == "6.3.1"
-        assert "x25519" in caps["elliptic_curves"]
+        assert "X25519" in caps["elliptic_curves"]  # D-18: 6.x spelling
         assert "TLSv1.2" in caps["accepted_by_version"]
         assert "ECDHE-RSA-AES128-GCM-SHA256" in caps["accepted_by_version"]["TLSv1.2"]
 
@@ -492,3 +493,95 @@ class TestFallbackFunctionExists:
         importlib.reload(tls_mod)
         assert hasattr(tls_mod, "SSLYZE_AVAILABLE"), "SSLYZE_AVAILABLE must be defined"
         assert isinstance(tls_mod.SSLYZE_AVAILABLE, bool)
+
+
+# ---------------------------------------------------------------------------
+# Phase 246 TLSENG-01: sslyze 6.x and 7.x shapes through _scan_one_sslyze
+# ---------------------------------------------------------------------------
+
+def _make_7x_module():
+    """Fake sslyze 7.x module: SUPPORTED_GROUPS replaces ELLIPTIC_CURVES."""
+    sslyze_mod, _, _ = _make_sslyze_mock_modules()
+
+    class _ScanCommand7(enum.Enum):
+        CERTIFICATE_INFO = "CERTIFICATE_INFO"
+        SSL_2_0_CIPHER_SUITES = "SSL_2_0_CIPHER_SUITES"
+        SSL_3_0_CIPHER_SUITES = "SSL_3_0_CIPHER_SUITES"
+        TLS_1_0_CIPHER_SUITES = "TLS_1_0_CIPHER_SUITES"
+        TLS_1_1_CIPHER_SUITES = "TLS_1_1_CIPHER_SUITES"
+        TLS_1_2_CIPHER_SUITES = "TLS_1_2_CIPHER_SUITES"
+        TLS_1_3_CIPHER_SUITES = "TLS_1_3_CIPHER_SUITES"
+        SUPPORTED_GROUPS = "SUPPORTED_GROUPS"
+
+    sslyze_mod.ScanCommand = _ScanCommand7
+    sslyze_mod.__version__ = "7.0.0"
+    return sslyze_mod
+
+
+def _run_with_groups(shape, curve_names=None, pq=None, none_lists=False):
+    """Run _scan_one_sslyze under a fake 6.x or 7.x module; return (caps, request_cmds)."""
+    import importlib
+    if shape == "7x":
+        sslyze_mod = _make_7x_module()
+    else:
+        sslyze_mod, _, _ = _make_sslyze_mock_modules()
+    status_enum = sslyze_mod.ScanCommandAttemptStatusEnum
+    server_status = sslyze_mod.ServerScanStatusEnum
+    helper = TestSslyzeAvailableSuccess()
+    server_result = helper._make_completed_server_result(sslyze_mod, status_enum, server_status)
+    scan_result = server_result.scan_result
+    attempt = MagicMock()
+    attempt.status = status_enum.COMPLETED
+    if shape == "7x":
+        attempt.result.supported_elliptic_curve_groups = None if none_lists else curve_names
+        attempt.result.supported_finite_field_dh_groups = []
+        attempt.result.supported_post_quantum_groups = None if none_lists else pq
+        scan_result.supported_groups = attempt
+        scan_result.elliptic_curves = None
+    else:
+        attempt.result.supported_curves = None if none_lists else [
+            SimpleNamespace(name=n) for n in curve_names]
+        scan_result.elliptic_curves = attempt
+    scanner_instance = MagicMock()
+    scanner_instance.get_results.return_value = [server_result]
+    sslyze_mod.Scanner.return_value = scanner_instance
+    with patch.dict(sys.modules, {"sslyze": sslyze_mod}):
+        import quirk.scanner.tls_scanner as tls_mod
+        importlib.reload(tls_mod)
+        tls_mod.SSLYZE_AVAILABLE = True
+        ep = tls_mod._scan_one_sslyze("example.com", 443, 10, True, None)
+    # Restore the real-sslyze binding so later test files see the real module.
+    importlib.reload(tls_mod)
+    assert ep is not None
+    cmds = sslyze_mod.ServerScanRequest.call_args.kwargs["scan_commands"]
+    return json.loads(ep.tls_capabilities_json), {c.name for c in cmds}
+
+
+class TestSslyzeGroupsShapes:
+    def test_6x_and_7x_yield_identical_elliptic_curves(self):
+        caps6, cmds6 = _run_with_groups("6x", ["X25519", "secp256r1"])
+        caps7, cmds7 = _run_with_groups(
+            "7x", ["secp256r1", "x25519", "brainpoolP256r1tls13", "curveSM2"],
+            pq=["X25519MLKEM768"])
+        caps6b, _ = _run_with_groups("6x", ["X25519", "brainpoolP256r1", "secp256r1"])
+        assert caps6["elliptic_curves"] == ["X25519", "secp256r1"]
+        assert caps7["elliptic_curves"] == caps6b["elliptic_curves"]
+        assert "SUPPORTED_GROUPS" in cmds7 and "ELLIPTIC_CURVES" not in cmds7
+        assert "ELLIPTIC_CURVES" in cmds6 and "SUPPORTED_GROUPS" not in cmds6
+
+    def test_7x_records_post_quantum_groups(self):
+        caps7, _ = _run_with_groups("7x", ["x25519"], pq=["X25519MLKEM768"])
+        assert "X25519MLKEM768" in caps7["supported_groups"]
+
+    def test_6x_supported_groups_equals_elliptic_curves(self):
+        caps6, _ = _run_with_groups("6x", ["X25519", "secp256r1"])
+        assert caps6["supported_groups"] == caps6["elliptic_curves"]
+
+    def test_6x_real_case_X25519_spelling(self):
+        caps6, _ = _run_with_groups("6x", ["X25519"])
+        assert caps6["elliptic_curves"] == ["X25519"]
+
+    def test_none_lists_keep_the_endpoint(self):
+        caps7, _ = _run_with_groups("7x", none_lists=True)
+        caps6, _ = _run_with_groups("6x", none_lists=True)
+        assert caps7["elliptic_curves"] == [] and caps6["elliptic_curves"] == []

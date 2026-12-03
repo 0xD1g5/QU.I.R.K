@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 7,999 lines, in reading order.
+Five guides, 8,025 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -671,8 +671,9 @@ intentionally **excludes `[identity]`** to keep the default consultant install s
 
 > **The original reason for this exclusion no longer holds.** The exclusion was made because
 > `impacket` pulls in `pyOpenSSL`, which was expected to downgrade `cryptography` and break the
-> TLS scanner (this is recorded in `pyproject.toml`). The `pyOpenSSL` that pip resolves is 26.2.0, because `sslyze` caps `cryptography` below 47 and
-> `pyOpenSSL` 26.3.0 and later require `cryptography` 49 or newer. 26.2.0 requires `cryptography>=46.0.0,<49`, a floor above this project's
+> TLS scanner (this is recorded in `pyproject.toml`). On Python 3.10 the `pyOpenSSL` that pip resolves is 26.2.0, because the sslyze 6.x line (6.3.1, the newest
+> it supports) caps `cryptography` below 47 and `pyOpenSSL` 26.3.0 and later require `cryptography` 49 or newer. On Python 3.11+ pip resolves sslyze 7 (cap `cryptography<51`),
+> `cryptography` 50.0.2 and `pyOpenSSL` 26.5.1. QUIRK supports sslyze `>=6.2,<8`. 26.2.0 requires `cryptography>=46.0.0,<49`, a floor above this project's
 > `>=44.0` base pin. Measured on 2026-10-12 in a fresh virtualenv holding `[all,hw,kafka,api,identity]`:
 > `cryptography` resolved to 46.0.7 and `pip check` reported no broken requirements.
 >
@@ -3550,7 +3551,7 @@ quirk --config config.yaml  # use the generated config
 | Extra | Adds | Typical use |
 |-------|------|-------------|
 | `quirk-scanner[dashboard]` | FastAPI server + Playwright PDF rendering | Local web dashboard, PDF reports |
-| `quirk-scanner[identity]` | impacket, ldap3 | Kerberos scanner (install separately — not in `[all]`). SAML / DNSSEC need no extra: `lxml` and `dnspython` are core dependencies. **Interacts with the core `sslyze` dependency:** sslyze caps `cryptography<47`. A *clean* install is unaffected — `pip install -e ".[all,identity]"` resolves cryptography 46.0.7 with pyOpenSSL 26.2.0, which accepts it. But an *incremental* `pip install sslyze` into an environment already holding a newer pyOpenSSL (26.4.0 requires `cryptography>=49`) downgrades cryptography and leaves pyOpenSSL unsatisfied, because pip's resolver does not reconsider already-installed distributions. If you see that warning, re-run the full install command to re-resolve the environment and confirm with `pip check`. QUIRK imports pyOpenSSL nowhere, so only impacket-backed Kerberos scanning is affected in the meantime. |
+| `quirk-scanner[identity]` | impacket, ldap3 | Kerberos scanner (install separately — not in `[all]`). SAML / DNSSEC need no extra: `lxml` and `dnspython` are core dependencies. **Interacts with the core `sslyze` dependency:** the sslyze 6.x line (the one Python 3.10 gets, 6.3.1) caps `cryptography<47`; the sslyze 7.x line (Python 3.11+) caps it `<51`. On Python 3.11+ a *clean* install resolves sslyze 7, cryptography 50.0.2 and pyOpenSSL 26.5.1, which accept each other; on Python 3.10, `pip install -e ".[all,identity]"` resolves sslyze 6.3.1, cryptography 46.0.7 and pyOpenSSL 26.2.0, which also accept each other. An *incremental* `pip install sslyze` on the 6.x line into an environment already holding a newer pyOpenSSL (26.4.0 requires `cryptography>=49`) downgrades cryptography and leaves pyOpenSSL unsatisfied, because pip's resolver does not reconsider already-installed distributions. If you see that warning, re-run the full install command to re-resolve the environment and confirm with `pip check`. QUIRK imports pyOpenSSL nowhere, so only impacket-backed Kerberos scanning is affected in the meantime. |
 | `quirk-scanner[adcs]` | ldap3 | AD CS and S/MIME scanners (in `[all]`) |
 | `quirk-scanner[cloud]` | google-api-python-client, google-auth, azure-mgmt-storage, kubernetes, google-cloud-container, azure-mgmt-containerservice, hvac | GCP, Azure Blob/AKS, Kubernetes and HashiCorp Vault connectors |
 | `quirk-scanner[db]` | psycopg2-binary, PyMySQL | Postgres / MySQL TLS-mode scanning (RDS encryption is part of the AWS connector) |
@@ -3828,13 +3829,14 @@ require the dashboard API token like every other `/api/scans`/`/api/jobs` route.
 Expanding "Show detail" reveals one row per scanner phase — ran rows show duration, skipped rows
 show the reason and detail exactly as described in `docs/report-interpretation.md` §22's skip-reason
 table, colored by severity (`ran` green; `missing-credentials`, `missing-binary`,
-`internal-target-refused`, `auth-failed` and (5.29) `unexpected-response` in the high-severity orange; `failed` red; the other
+`internal-target-refused`, `auth-failed`, (5.29) `unexpected-response` and (5.30) `scanner-error` in the high-severity orange; `failed` red; the other
 three skip reasons `disabled-by-config`, `missing-extra` and `no-eligible-targets` neutral).
 `internal-target-refused` means every target of that connector is an internal address that server
 policy refuses (§3.0 checklist); `auth-failed` means every target answered but rejected the
 credentials (for example an expired SSO session or a rejected Vault token); `unexpected-response`
 (5.29) means every SAML or JWT target that answered sent something other than the expected document
-(§3.1.9). A connector reads `ran`
+(§3.1.9); `scanner-error` (5.30) means QUIRK's own probe library failed on every target (an sslyze
+internal error on each explicit broker target), which says nothing about the target. A connector reads `ran`
 only if at least one target answered, and a source scan where every target fails reads `failed`,
 not `skipped`, as in 5.28.1. Dashboard pages with no data for a domain state the recorded reason
 instead of a generic empty line, and Data at Rest lists a database target that failed to connect as
@@ -4148,7 +4150,7 @@ From 5.29 the dashboard's count surfaces agree with the Findings page:
   serial), so several weak keys on one JWKS URL count separately in Trends, Compare and notify, the
   same as in Scan History and the report. See `docs/report-interpretation.md` §15.
 - **Compare** shows **Finding** and **Port** columns on its Added and Removed tables.
-- **Trends scan errors:** `targets_unreachable`, `auth_failed`, `missing_credentials` and (Phase 238) `unexpected_response` are regressions;
+- **Trends scan errors:** `targets_unreachable`, `auth_failed`, `missing_credentials`, (Phase 238) `unexpected_response` and (5.30) `scanner_error` are regressions;
   `missing_extra`, `missing_binary`, `internal_target_refused` and (5.30) `coverage_gap` and `privilege_fallback` stay advisory. A connector that failed
   against all N of its targets counts N. For database, Kubernetes and cloud connectors, a full outage may read up to 2N because
   the forwarded in-band error rows count as well.
@@ -4653,6 +4655,30 @@ docs: [`docs/connectors/aws.md`](connectors/aws.md),
 [`docs/connectors/git.md`](connectors/git.md).
 
 ---
+
+#### sslyze versions and the built-in fallback
+
+QUIRK supports sslyze 6.2 and later and the 7.x line (`sslyze>=6.2,<8`). On sslyze 7 the TLS
+scanner also records the server's supported groups, including post-quantum hybrids such as
+`X25519MLKEM768`, in the endpoint's `supported_groups` evidence. That evidence is stored only: it
+does not change the score in 5.30. The classical curve list reads the same on 6.x and 7.x. The
+separate PQC-hybrid probe still runs on every install, because the sslyze 6.x line cannot handshake a
+hybrid-only endpoint.
+
+If sslyze raises an internal error for an endpoint (not a refused connection or a timeout), the TLS,
+email and broker scanners fall back to their built-in check instead of dropping the endpoint. The
+reason is written to the endpoint's `sslyze_fallback` field, and the scan prints one WARNING line per
+scanner family and scan, for example:
+
+```
+sslyze API error on 3 of 40 TLS endpoints (AttributeError); they were scanned with the built-in check instead. Reinstall quirk-scanner or report this.
+```
+
+What to do: re-resolve the environment by re-running the full install command (`pip install -U
+quirk-scanner`, or `pip install -e ".[all]"` for a checkout) and confirm with `pip check`; if the
+WARNING persists, report the exception class names it lists. The full field reference is in
+`docs/report-interpretation.md`.
+
 
 ### 6. Per-Scanner Reference
 

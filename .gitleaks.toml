@@ -18,8 +18,10 @@ description = "Confirmed-safe test fixtures, lab certs, and documentation exampl
 
 # --------------------------------------------------------------------------
 # Category A: Chaos lab self-signed TLS private keys
-# These are self-signed certs generated for Docker Compose lab services.
-# They protect localhost-only containers and are not registered anywhere.
+# Since Phase 246 no lab key or cert is tracked; scripts/gen_lab_certs.sh generates
+# them into the (gitignored) working tree. The entries stay because the pre-246 keys
+# remain in git history by decision (no rewrite) and generated keys sit in the working
+# tree. They protect localhost-only containers and are not registered anywhere.
 # --------------------------------------------------------------------------
 paths = [
   # Current working-tree lab cert files

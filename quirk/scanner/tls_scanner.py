@@ -23,6 +23,7 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # ---------------------------------------------------------------------------
 # sslyze optional import
 # ---------------------------------------------------------------------------
+_SSLYZE_IMPORT_ERROR: Optional[ImportError] = None
 try:
     from sslyze import (
         Scanner as SslyzeScanner,
@@ -35,11 +36,29 @@ try:
     )
     import sslyze as _sslyze_module
     SSLYZE_AVAILABLE = True
-except ImportError:
+except ImportError as _exc:
     SSLYZE_AVAILABLE = False
+    _SSLYZE_IMPORT_ERROR = _exc  # Phase 246 review WR-02: classified below
+
+from quirk.scanner.sslyze_compat import (
+    FALLBACK_ERROR,
+    FALLBACK_NO_CONNECTIVITY,
+    FALLBACK_API_ERROR,
+    classify_sslyze_import_error,
+    SslyzeOutcome,
+    classify_sslyze_exception,
+    extract_groups,
+    groups_scan_command,
+)
 
 # Warn once per process when sslyze is absent
 _sslyze_warned = False
+# Phase 246 code review WR-02: an sslyze that is installed but fails to
+# import is api_error (marker + once-per-scan warning), not a silent
+# "unavailable".
+_SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
+    _SSLYZE_IMPORT_ERROR
+)
 
 
 def _pubkey_info(pubkey):
@@ -351,6 +370,8 @@ def _scan_one_sslyze(
     timeout: int,
     include_sni: bool,
     logger: Optional[Logger] = None,
+    *,
+    outcome: Optional[SslyzeOutcome] = None,
 ) -> Optional[CryptoEndpoint]:
     """
     Attempt TLS scan using sslyze.  Returns a populated CryptoEndpoint on success,
@@ -363,6 +384,9 @@ def _scan_one_sslyze(
             if logger:
                 logger.v("sslyze failed to import (a core dependency; reinstall quirk-scanner) — falling back to ssl+cryptography scanner")
             _sslyze_warned = True
+        if outcome is not None:
+            outcome.reason = _SSLYZE_IMPORT_REASON
+            outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
     try:
@@ -379,6 +403,9 @@ def _scan_one_sslyze(
         # For IP targets / include_sni=False, pass host as placeholder; ep.sni_used tracks intent.
         sni_hostname = host if (include_sni and not is_ip) else host
 
+        # D-09: SUPPORTED_GROUPS (sslyze 7) vs ELLIPTIC_CURVES (6.x), by feature.
+        groups_cmd, groups_attr = groups_scan_command(ScanCommand)
+
         scan_request = ServerScanRequest(
             server_location=ServerNetworkLocation(hostname=host, port=port),
             network_configuration=ServerNetworkConfiguration(
@@ -393,7 +420,7 @@ def _scan_one_sslyze(
                 ScanCommand.TLS_1_1_CIPHER_SUITES,
                 ScanCommand.TLS_1_2_CIPHER_SUITES,
                 ScanCommand.TLS_1_3_CIPHER_SUITES,
-                ScanCommand.ELLIPTIC_CURVES,
+                groups_cmd,
             },
         )
 
@@ -415,12 +442,16 @@ def _scan_one_sslyze(
             import gc
             gc.collect()
         if not results:
+            if outcome is not None:
+                outcome.reason = FALLBACK_ERROR
             return None
 
         server_result = results[0]
         if server_result.scan_status != ServerScanStatusEnum.COMPLETED:
             if logger:
                 logger.v(f"sslyze ERROR_NO_CONNECTIVITY for {host}:{port} — using fallback")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_CONNECTIVITY
             return None
 
         scan = server_result.scan_result
@@ -560,11 +591,13 @@ def _scan_one_sslyze(
         # Elliptic curves
         # ----------------------------------------------------------------
         curve_names: List[str] = []
-        ec_attempt = getattr(scan, "elliptic_curves", None)
+        supported_groups: List[str] = []
+        ec_attempt = getattr(scan, groups_attr, None)
         if ec_attempt is not None and ec_attempt.status == ScanCommandAttemptStatusEnum.COMPLETED:
             # Phase 238 D-32: sslyze reports supported_curves=None against a TLS 1.2
             # server that requires a client certificate; guard so the row survives.
-            curve_names = [c.name for c in (ec_attempt.result.supported_curves or [])]
+            # sslyze 7 reports None lists likewise; extract_groups guards each.
+            curve_names, supported_groups = extract_groups(ec_attempt.result, groups_attr)
 
         # ----------------------------------------------------------------
         # tls_capabilities_json
@@ -589,6 +622,8 @@ def _scan_one_sslyze(
             "chain_depth": chain_depth,
             "chain_verified": chain_verified,
             "elliptic_curves": curve_names,
+            # D-10: evidence only (incl. post-quantum groups on sslyze 7); no scoring reads it.
+            "supported_groups": supported_groups,
         }
         ep.tls_capabilities_json = json.dumps(caps)
 
@@ -604,6 +639,9 @@ def _scan_one_sslyze(
     except Exception as e:
         if logger:
             logger.v(f"sslyze exception for {host}:{port}: {e} — using fallback")
+        if outcome is not None:
+            outcome.reason = classify_sslyze_exception(e)
+            outcome.exc_type = type(e).__name__
         return None
 
 
@@ -774,10 +812,22 @@ def scan_one(
     Tries sslyze first (if installed).  If sslyze is unavailable or fails for
     this target, falls back to the ssl+cryptography scanner (_scan_one_fallback).
     """
+    outcome = SslyzeOutcome()
     if SSLYZE_AVAILABLE:
+        # Phase 246 code review WR-03: only the sslyze call is classified as an
+        # sslyze API error. The merge below is QUIRK code (plus a fallback
+        # call); an error there is not a broken sslyze install.
+        ep = None
         try:
-            ep = _scan_one_sslyze(host, port, timeout, include_sni, logger)
-            if ep is not None:
+            ep = _scan_one_sslyze(host, port, timeout, include_sni, logger, outcome=outcome)
+        except Exception as e:
+            if logger:
+                logger.v(f"sslyze failed for {host}:{port}, falling back: {e}")
+            outcome.reason = classify_sslyze_exception(e)
+            outcome.exc_type = type(e).__name__
+        if ep is not None:
+            fb = None
+            try:
                 # Phase 46 D-01: validation gate — half-populated ep => merge with fallback.
                 # If sslyze omitted critical certificate metadata, run the fallback and
                 # merge any missing fields (chain_verified included) so the row that
@@ -808,11 +858,44 @@ def scan_one(
                         and fb.tls_blocker_reason == "MTLS_REQUIRED"
                     ):
                         ep.tls_blocker_reason = "MTLS_REQUIRED"
-                return ep
-        except Exception as e:
-            if logger:
-                logger.v(f"sslyze failed for {host}:{port}, falling back: {e}")
-    return _scan_one_fallback(host, port, timeout, include_sni, logger, tls_enum_mode)
+            except Exception as e:
+                # Phase 246 code review WR-05 (review iteration 2): never
+                # persist a partly merged row (Phase 46 D-01). When the
+                # fallback row exists, discard the half-populated sslyze row
+                # and return the full fallback row, marked "error" because
+                # sslyze gave no usable result for it. When the fallback call
+                # itself raised there is no full row, so the sslyze row is
+                # kept unmarked (the built-in check did not produce it). Either
+                # way sslyze is not blamed ("Reinstall quirk-scanner") for a
+                # QUIRK bug, the fallback is not run a second time, and
+                # scan_tls_targets warns ONCE per scan with a count.
+                if logger:
+                    logger.v(
+                        f"internal error merging fallback certificate metadata "
+                        f"for {host}:{port}: {e}"
+                    )
+                row = ep
+                if fb is not None:
+                    fb.sslyze_fallback = FALLBACK_ERROR
+                    # The fallback skipped its own mTLS probe when sslyze had
+                    # already found MTLS_REQUIRED; keep that verdict.
+                    if (ep.tls_blocker_reason == "MTLS_REQUIRED"
+                            and not fb.tls_blocker_reason):
+                        fb.tls_blocker_reason = "MTLS_REQUIRED"
+                    row = fb
+                row._sslyze_merge_exc_type = type(e).__name__  # transient
+                return row
+            return ep
+    else:
+        outcome.reason = _SSLYZE_IMPORT_REASON
+        outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
+    fb_ep = _scan_one_fallback(host, port, timeout, include_sni, logger, tls_enum_mode)
+    # Phase 246 TLSENG-02 D-12/D-19: persist why the built-in check ran. Own column;
+    # never written into tls_capabilities_json.
+    fb_ep.sslyze_fallback = outcome.reason or FALLBACK_ERROR
+    if fb_ep.sslyze_fallback == FALLBACK_API_ERROR:
+        fb_ep._sslyze_exc_type = outcome.exc_type  # transient, not a mapped column
+    return fb_ep
 
 
 def scan_tls_targets(
@@ -846,6 +929,26 @@ def scan_tls_targets(
                 progress_cb(1)
 
     if logger:
+        api_errs = [e for e in results if getattr(e, "sslyze_fallback", None) == FALLBACK_API_ERROR]
+        if api_errs:
+            names = sorted({
+                str(getattr(e, "_sslyze_exc_type", None) or "unknown") for e in api_errs
+            })
+            logger.warning(
+                f"sslyze API error on {len(api_errs)} of {len(results)} TLS endpoints "
+                f"({', '.join(names)}); they were scanned with the built-in check "
+                f"instead. Reinstall quirk-scanner or report this."
+            )
+        # Phase 246 code review WR-05: QUIRK-side merge errors, once per scan.
+        merge_errs = [e for e in results if getattr(e, "_sslyze_merge_exc_type", None)]
+        if merge_errs:
+            names = sorted({str(e._sslyze_merge_exc_type) for e in merge_errs})
+            logger.warning(
+                f"Internal error while completing certificate metadata on "
+                f"{len(merge_errs)} of {len(results)} TLS endpoints "
+                f"({', '.join(names)}); the built-in check's result was used "
+                f"where it was available. Please report this."
+            )
         ok = len([e for e in results if not e.scan_error])
         logger.stamp(f"TLS scans complete: {ok}/{len(results)} successful")
     return results

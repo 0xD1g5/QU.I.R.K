@@ -1,8 +1,8 @@
 """Phase 235.3 D-05: the single source for the per-target outcome shape.
 
-Every connector scanner records, per configured target, one of six outcome
+Every connector scanner records, per configured target, one of seven outcome
 kinds (answered / refused / missing_credentials / auth_failed /
-unexpected_response / unreachable) into a ``TargetOutcomes`` sink; ``run_scan._classify_connector_outcomes`` turns
+unexpected_response / scanner_error / unreachable) into a ``TargetOutcomes`` sink; ``run_scan._classify_connector_outcomes`` turns
 the sink into ``ran`` or a named ``skipped`` phase. Keeping the vocabulary, the
 skip-reason mapping and the advisory categories in ONE module follows
 ``quirk/util/scanner_binaries.py``: hand-maintained parallel lists have drifted
@@ -13,6 +13,12 @@ something other than the expected document (an HTTP 404, an HTML login page,
 XML that is not SAML metadata, JSON that is not a JWKS). It is a stronger fact
 than a timeout, hence its priority directly after refused and before
 unreachable.
+
+The scanner_error kind (Phase 246 code review WR-04) is a target QUIRK could
+not assess because its own probe library failed (an sslyze API error: an
+AttributeError/TypeError/ImportError raised possibly before any connection).
+It asserts nothing about the target, so it is not unexpected_response ("the
+target answered"); it sits after unexpected_response and before unreachable.
 
 Import discipline: stdlib plus ``quirk.util`` only. Optional-extra packages
 (botocore, hvac, psycopg2, pymysql, ldap3, azure, google) are NEVER imported
@@ -48,6 +54,7 @@ OUTCOME_REFUSED: Final[str] = "refused"
 OUTCOME_MISSING_CREDENTIALS: Final[str] = "missing_credentials"
 OUTCOME_AUTH_FAILED: Final[str] = "auth_failed"
 OUTCOME_UNEXPECTED_RESPONSE: Final[str] = "unexpected_response"
+OUTCOME_SCANNER_ERROR: Final[str] = "scanner_error"
 OUTCOME_UNREACHABLE: Final[str] = "unreachable"
 OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_ANSWERED,
@@ -55,6 +62,7 @@ OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_AUTH_FAILED,
     OUTCOME_UNEXPECTED_RESPONSE,
+    OUTCOME_SCANNER_ERROR,
     OUTCOME_UNREACHABLE,
 })
 
@@ -63,6 +71,7 @@ OUTCOME_TO_SKIP_REASON: Final[Dict[str, str]] = {
     OUTCOME_MISSING_CREDENTIALS: "missing-credentials",
     OUTCOME_AUTH_FAILED: "auth-failed",
     OUTCOME_UNEXPECTED_RESPONSE: "unexpected-response",
+    OUTCOME_SCANNER_ERROR: "scanner-error",
     OUTCOME_UNREACHABLE: "failed",
 }
 
@@ -72,6 +81,7 @@ SKIP_REASON_TO_ADVISORY_CATEGORY: Final[Dict[str, str]] = {
     "missing-credentials": "missing_credentials",
     "failed": "targets_unreachable",
     "unexpected-response": "unexpected_response",
+    "scanner-error": "scanner_error",
 }
 
 COVERAGE_SKIP_ADVISORY_CATEGORIES: Final[frozenset] = frozenset({
@@ -128,6 +138,7 @@ _FAILURE_PRIORITY: Final[Tuple[str, ...]] = (
     OUTCOME_AUTH_FAILED,
     OUTCOME_REFUSED,
     OUTCOME_UNEXPECTED_RESPONSE,
+    OUTCOME_SCANNER_ERROR,  # Phase 246 review WR-04
     OUTCOME_UNREACHABLE,
 )
 

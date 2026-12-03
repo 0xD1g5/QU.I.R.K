@@ -134,13 +134,13 @@ copied into a tracked file.
 
 ### v5.29 audit carry-forward (COUNT, SCORE, SUITE)
 
-- [ ] **COUNT-08**: Several weak keys on one JWKS URL, and weak SAML certificates with distinct serials on
+- [x] **COUNT-08**: Several weak keys on one JWKS URL, and weak SAML certificates with distinct serials on
   one endpoint, each count as their own finding in Trends, Compare and notify, matching History and the
   report. Source: `261130-trends-collapse-weak-jwks-keys-on-one-url` (audit W1).
-- [ ] **SCORE-12**: The scan-confidence error rate counts probe failures, not coverage skips, using the
+- [x] **SCORE-12**: The scan-confidence error rate counts probe failures, not coverage skips, using the
   locked category set shared with Trends, and the confidence formula version is bumped. Source:
   `261130-confidence-ceiling-counts-connector-skip-rows-as-errors` (audit W2).
-- [ ] **SUITE-04**: The chaos-lab idempotency test recognises a registry throttle and an apt-mirror
+- [x] **SUITE-04**: The chaos-lab idempotency test recognises a registry throttle and an apt-mirror
   outage, retries once, then skips with a named reason, and never classifies a failure on the second
   `up`. Source: `261108-chaos-idempotency-throttle-unclassified`.
 
@@ -201,9 +201,9 @@ copied into a tracked file.
 | PKG-04 | Phase 244 | Complete |
 | PKG-05 | Phase 244 | Complete |
 | PKG-06 | Phase 244 | Complete |
-| COUNT-08 | Phase 245 | Pending |
-| SCORE-12 | Phase 245 | Pending |
-| SUITE-04 | Phase 245 | Pending |
+| COUNT-08 | Phase 245 | Complete |
+| SCORE-12 | Phase 245 | Complete |
+| SUITE-04 | Phase 245 | Complete |
 | SECH-06 | Phase 246 | Pending |
 | DEP-04 | Phase 246 | Pending |
 | TLSENG-01 | Phase 246 | Pending |

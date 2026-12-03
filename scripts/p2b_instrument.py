@@ -223,6 +223,7 @@ _FIXED_PATHS: Tuple[Tuple[str, ...], ...] = (
     ("cert_key_type_counts", "PQC"),
     ("kerberos_placeholder_count",),
     ("kerberos_scan_error_count",),
+    ("motion_broker_scan_error_count",),
 )
 _PROJECTED_PATHS: Tuple[Tuple[str, ...], ...] = tuple(
     list(_FIXED_PATHS) + [p for p in _count_paths() if p not in _FIXED_PATHS]

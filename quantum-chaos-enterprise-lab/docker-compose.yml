@@ -1207,8 +1207,10 @@ services:
       - ../labs/postgres-tls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ../labs/postgres-tls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ../labs/postgres-tls/certs/postgres-tls.crt:/etc/ssl/certs/postgres-tls.crt:ro
-      # Key mounted under /var/lib/postgresql/ (owned by postgres uid 999) to satisfy
-      # PostgreSQL's requirement that the SSL private key is owned by the server user.
+      # A bind mount keeps the host file's owner; the mount path does not change it.
+      # The key is 0600 (lab.sh / labs/postgres-tls Makefile), which PostgreSQL accepts
+      # on Docker Desktop. On native-Linux Docker the host uid owns it and postgres
+      # (uid 999) may not read it: ledger row 261202-lab-postgres-tls-key-0600-linux-uid.
       - ../labs/postgres-tls/certs/postgres-tls.key:/var/lib/postgresql/postgres-tls.key:ro
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     ports:

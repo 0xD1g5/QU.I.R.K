@@ -51,10 +51,11 @@ beforeEach(() => {
   revokeSpy.mockReset()
   createSpy.mockClear()
   scanDataRatingCapReason = undefined
-  vi.stubGlobal("URL", {
-    createObjectURL: createSpy,
-    revokeObjectURL: revokeSpy,
-  })
+  // vitest 4 constructs URL internally; keep it constructible (D-05, Pitfall 12)
+  vi.stubGlobal("URL", Object.assign(
+    class extends URL {},
+    { createObjectURL: createSpy, revokeObjectURL: revokeSpy },
+  ))
   vi.stubGlobal("ResizeObserver", ResizeObserverStub)
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })

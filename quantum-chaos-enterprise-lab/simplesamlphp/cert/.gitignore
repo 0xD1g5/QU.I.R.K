@@ -1,0 +1,3 @@
+# Generated at bring-up by scripts/gen_lab_certs.sh (Phase 246 SECH-06); never commit.
+server.key
+server.crt

@@ -1,0 +1,5 @@
+# Phase 246 D-21 (code review IN-06): the stale pre-246 `scripts/certs/` tree is
+# retired; every lab key and certificate is generated into `certs/` by
+# `scripts/gen_lab_certs.sh`. A working copy that still holds the old tree must
+# not re-stage its private keys with `git add -A`.
+/scripts/certs/

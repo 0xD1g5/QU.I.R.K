@@ -26,6 +26,14 @@ from quirk.models import CryptoEndpoint
 from quirk.logging_util import Logger
 from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans  # D-10: reuse, do NOT duplicate
 from quirk.util.safe_exc import safe_str
+from quirk.scanner.sslyze_compat import (
+    FALLBACK_API_ERROR,
+    FALLBACK_ERROR,
+    FALLBACK_NO_CONNECTIVITY,
+    SslyzeOutcome,
+    classify_sslyze_exception,
+    classify_sslyze_import_error,
+)
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
     is_weak_cipher_classification,
@@ -35,6 +43,7 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # sslyze optional import (mirrors tls_scanner.py guard, plus
 # ProtocolWithOpportunisticTlsEnum for STARTTLS port negotiation)
 # ---------------------------------------------------------------------------
+_SSLYZE_IMPORT_ERROR: Optional[ImportError] = None
 try:
     from sslyze import (
         Scanner as SslyzeScanner,
@@ -47,8 +56,9 @@ try:
         ProtocolWithOpportunisticTlsEnum,
     )
     SSLYZE_AVAILABLE = True
-except ImportError:
+except ImportError as _exc:
     SSLYZE_AVAILABLE = False
+    _SSLYZE_IMPORT_ERROR = _exc  # Phase 246 review WR-02: classified below
     # Provide module-level names so tests can `patch("...email_scanner.SslyzeScanner")`
     # and so the EMAIL_PORTS table can reference ProtocolWithOpportunisticTlsEnum
     # without raising NameError when sslyze is absent.
@@ -72,6 +82,12 @@ except ImportError:
         POP3 = "POP3"
 
 _sslyze_warned = False
+# Phase 246 code review WR-02: an sslyze that is installed but fails to
+# import is api_error (marker + once-per-scan warning), not a silent
+# "unavailable".
+_SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
+    _SSLYZE_IMPORT_ERROR
+)
 
 
 # ---------------------------------------------------------------------------
@@ -110,6 +126,8 @@ def _scan_one_sslyze_email(
     starttls_enum,
     timeout: int,
     logger: Optional[Logger] = None,
+    *,
+    outcome: Optional[SslyzeOutcome] = None,
 ) -> Optional[CryptoEndpoint]:
     """Primary TLS probe via sslyze.
 
@@ -128,6 +146,9 @@ def _scan_one_sslyze_email(
                     "(stdlib fallback in use)"
                 )
             _sslyze_warned = True
+        if outcome is not None:
+            outcome.reason = _SSLYZE_IMPORT_REASON
+            outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
     try:
@@ -154,12 +175,16 @@ def _scan_one_sslyze_email(
         scanner.queue_scans([scan_request])
         results = list(scanner.get_results())
         if not results:
+            if outcome is not None:
+                outcome.reason = FALLBACK_ERROR
             return None
 
         server_result = results[0]
         if server_result.scan_status != ServerScanStatusEnum.COMPLETED:
             if logger:
                 logger.v(f"sslyze ERROR for {host}:{port} — using fallback")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_CONNECTIVITY
             return None
 
         scan = server_result.scan_result
@@ -266,10 +291,15 @@ def _scan_one_sslyze_email(
                 logger.debug(f"Email port {port} CONNECTION_REFUSED on {host} (sslyze)")
             except AttributeError:
                 pass
+        if outcome is not None:
+            outcome.reason = FALLBACK_NO_CONNECTIVITY
         return None
     except Exception as e:
         if logger:
             logger.v(f"sslyze exception for {host}:{port}: {e} — using fallback")
+        if outcome is not None:
+            outcome.reason = classify_sslyze_exception(e)
+            outcome.exc_type = type(e).__name__
         return None
 
 
@@ -491,9 +521,14 @@ def scan_one_email(
     session_start=None,
 ) -> CryptoEndpoint:
     """Try sslyze → stdlib fallback. Sets protocol, service_detail, scanned_at."""
-    ep = _scan_one_sslyze_email(host, port, starttls_enum, timeout, logger)
+    outcome = SslyzeOutcome()
+    ep = _scan_one_sslyze_email(host, port, starttls_enum, timeout, logger, outcome=outcome)
     if ep is None:
         ep = _scan_one_fallback_email(host, port, protocol_label, timeout, logger)
+        # TLSENG-02 (D-12): the fallback is recorded, never silent
+        ep.sslyze_fallback = outcome.reason or FALLBACK_ERROR
+        if ep.sslyze_fallback == FALLBACK_API_ERROR:
+            ep._sslyze_exc_type = outcome.exc_type  # transient, not a mapped column
     ep.protocol = protocol_label
     ep.service_detail = f"{protocol_label}:{port}"
     # STRUCT-01: shared session_start, no bare datetime.now() inside scanner
@@ -592,6 +627,7 @@ def scan_email_targets(
                     "cert_not_after": getattr(ep, "cert_not_after", None),
                     "scan_error": getattr(ep, "scan_error", None),
                     "tls_blocker_reason": getattr(ep, "tls_blocker_reason", None),
+                    "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
                 }
                 for ep in host_endpoints_sorted
             ],
@@ -599,6 +635,19 @@ def scan_email_targets(
         host_endpoints_sorted[0].email_scan_json = json.dumps(payload, default=str)
 
     if logger:
+        api_errs = [
+            e for e in results
+            if getattr(e, "sslyze_fallback", None) == FALLBACK_API_ERROR
+        ]
+        if api_errs:
+            names = sorted({
+                str(getattr(e, "_sslyze_exc_type", None) or "unknown") for e in api_errs
+            })
+            logger.warning(
+                f"sslyze API error on {len(api_errs)} of {len(results)} email endpoints "
+                f"({', '.join(names)}); they were scanned with the built-in check "
+                f"instead. Reinstall quirk-scanner or report this."
+            )
         ok = len([
             e for e in results
             if not getattr(e, "scan_error", None)

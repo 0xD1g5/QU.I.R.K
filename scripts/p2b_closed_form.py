@@ -139,7 +139,11 @@ max(0, KERBEROS - ``kerberos_placeholder_count`` -
 evidence (D-11), and neither are Kerberos rows that carry a scan error
 (Phase 234 review, D-30: an unreachable, never-probed or unrecognised-reply
 KDC row has no etype data, so it cannot make identity assessed); data_at_rest iff the sum over DAR_KEYS is
-> 0; data_in_motion iff the sum over MOTION_KEYS is > 0. n is the number
+> 0; data_in_motion iff the sum over MOTION_KEYS is > 0, where the broker TLS
+keys (MOTION_BROKER_TLS_KEYS) are first reduced by
+``motion_broker_scan_error_count``, floored at 0 (Phase 246 code review CR-01:
+a broker TLS row marked sslyze_fallback "api_error" with no TLS version
+assessed nothing). n is the number
 assessed; n == 0 raises ``UncoveredBranch``. Unassessed subscores are
 reported as None.
 
@@ -201,6 +205,7 @@ PQC_HYBRID_BONUS = 8.0
 
 KERBEROS_PLACEHOLDER_PATH = ("kerberos_placeholder_count",)
 KERBEROS_SCAN_ERROR_PATH = ("kerberos_scan_error_count",)
+MOTION_BROKER_SCAN_ERROR_PATH = ("motion_broker_scan_error_count",)
 PQC_CERT_PATH = ("cert_key_type_counts", "PQC")
 
 DOMAINS = (
@@ -279,6 +284,9 @@ MOTION_KEYS = (
     "SMTP-STARTTLS", "SMTPS", "IMAPS", "IMAP-STARTTLS", "POP3S",
     "POP3-STARTTLS", "KAFKA-PLAIN", "KAFKA-TLS", "AMQP-PLAIN", "AMQPS",
     "AMQPS/AZURE-SERVICEBUS", "HTTPS/AWS-SQS", "REDIS-PLAIN", "REDIS-TLS",
+)
+MOTION_BROKER_TLS_KEYS = (
+    "KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS", "HTTPS/AWS-SQS", "REDIS-TLS",
 )
 
 SUPPORTED_PROFILES = (None, "balanced")
@@ -396,6 +404,16 @@ def _identity_protocol_sum(evidence: Mapping[str, Any]) -> int:
     return total
 
 
+def _motion_protocol_sum(evidence: Mapping[str, Any]) -> int:
+    """MOTION_KEYS sum with broker TLS scan-error rows removed (Phase 246
+    code review CR-01: the D-20 sslyze API-error row assessed no TLS)."""
+    broker_tls = _protocol_sum(evidence, MOTION_BROKER_TLS_KEYS)
+    other = _protocol_sum(
+        evidence, [k for k in MOTION_KEYS if k not in MOTION_BROKER_TLS_KEYS])
+    return other + max(0, broker_tls
+                       - _read(evidence, MOTION_BROKER_SCAN_ERROR_PATH))
+
+
 def _assessed(evidence: Mapping[str, Any], e_count: int,
               c_count: int) -> Dict[str, bool]:
     return {
@@ -404,7 +422,7 @@ def _assessed(evidence: Mapping[str, Any], e_count: int,
         "identity_trust": c_count > 0 or _identity_protocol_sum(evidence) > 0,
         "agility_signals": e_count > 0,
         "data_at_rest": _protocol_sum(evidence, DAR_KEYS) > 0,
-        "data_in_motion": _protocol_sum(evidence, MOTION_KEYS) > 0,
+        "data_in_motion": _motion_protocol_sum(evidence) > 0,
     }
 
 

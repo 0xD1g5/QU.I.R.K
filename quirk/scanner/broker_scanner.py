@@ -26,6 +26,14 @@ from quirk.logging_util import Logger
 from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans
 from quirk.util.no_redirect import _NoRedirectHandler
 from quirk.util.safe_exc import safe_str
+from quirk.scanner.sslyze_compat import (
+    FALLBACK_API_ERROR,
+    FALLBACK_ERROR,
+    FALLBACK_NO_CONNECTIVITY,
+    SslyzeOutcome,
+    classify_sslyze_exception,
+    classify_sslyze_import_error,
+)
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
     is_weak_cipher_classification,
@@ -34,6 +42,7 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # ---------------------------------------------------------------------------
 # sslyze optional import (same guard as email_scanner.py)
 # ---------------------------------------------------------------------------
+_SSLYZE_IMPORT_ERROR: Optional[ImportError] = None
 try:
     from sslyze import (
         Scanner as SslyzeScanner,
@@ -45,7 +54,8 @@ try:
         ServerScanStatusEnum,
     )
     SSLYZE_AVAILABLE = True
-except ImportError:
+except ImportError as _exc:
+    _SSLYZE_IMPORT_ERROR = _exc  # Phase 246 review WR-02: classified below
     SslyzeScanner = None  # type: ignore[assignment]
     ServerScanRequest = None  # type: ignore[assignment]
     ServerNetworkLocation = None  # type: ignore[assignment]
@@ -81,6 +91,12 @@ except ImportError:
     REDIS_AVAILABLE = False
 
 _sslyze_warned = False
+# Phase 246 code review WR-02: an sslyze that is installed but fails to
+# import is api_error (marker + once-per-scan warning), not a silent
+# "unavailable".
+_SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
+    _SSLYZE_IMPORT_ERROR
+)
 
 # ---------------------------------------------------------------------------
 # Phase 57 / D-09: HIGH advisory service_detail constants (CR-05 / CR-06)
@@ -129,10 +145,19 @@ def build_unreached_target_advisories(
         for ep in results
         if not ep.scan_error or ep.tls_version or ep.cipher_suite
     }
+    # Phase 246 code review WR-01: a D-20 sslyze API-error row is not evidence
+    # the broker answered, but it is not evidence it was silent either: sslyze
+    # broke. That row is already the visible record for the target, so no
+    # "did not respond to any probe" advisory is added beside it.
+    api_errored = {
+        (ep.host, ep.port)
+        for ep in results
+        if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+    }
     now_ts = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
     advisories: List[CryptoEndpoint] = []
     for host, port in explicit_targets:
-        if (host, port) in reached:
+        if (host, port) in reached or (host, port) in api_errored:
             continue
         advisories.append(CryptoEndpoint(
             host=host, port=port, protocol="ADVISORY",
@@ -181,6 +206,8 @@ def _scan_one_sslyze_broker(
     port: int,
     timeout: int,
     logger: Optional[Logger] = None,
+    *,
+    outcome: Optional[SslyzeOutcome] = None,
 ) -> Optional[CryptoEndpoint]:
     """Protocol-agnostic sslyze TLS probe (used by Kafka + RabbitMQ/AMQPS + cloud broker probes).
 
@@ -200,6 +227,9 @@ def _scan_one_sslyze_broker(
                     "(TLS probe skipped)"
                 )
             _sslyze_warned = True
+        if outcome is not None:
+            outcome.reason = _SSLYZE_IMPORT_REASON
+            outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
     try:
@@ -222,12 +252,16 @@ def _scan_one_sslyze_broker(
         scanner.queue_scans([scan_request])
         results = list(scanner.get_results())
         if not results:
+            if outcome is not None:
+                outcome.reason = FALLBACK_ERROR
             return None
 
         server_result = results[0]
         if server_result.scan_status != ServerScanStatusEnum.COMPLETED:
             if logger:
                 logger.v(f"sslyze ERROR for broker {host}:{port}")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_CONNECTIVITY
             return None
 
         scan = server_result.scan_result
@@ -330,11 +364,56 @@ def _scan_one_sslyze_broker(
                 logger.debug(f"Broker port {port} CONNECTION_REFUSED on {host} (sslyze)")
             except AttributeError:
                 pass
+        if outcome is not None:
+            outcome.reason = FALLBACK_NO_CONNECTIVITY
         return None
     except Exception as e:
         if logger:
             logger.v(f"sslyze exception for broker {host}:{port}: {e}")
+        if outcome is not None:
+            outcome.reason = classify_sslyze_exception(e)
+            outcome.exc_type = type(e).__name__
         return None
+
+
+def _sslyze_api_error_row(
+    host: str,
+    port: int,
+    protocol: str,
+    exc_type: Optional[str],
+    session_start: Optional[datetime],
+) -> CryptoEndpoint:
+    """TLSENG-02 (D-20): an sslyze programming error is a visible error row,
+    not a dropped endpoint. Class name only; no exception message."""
+    ep = CryptoEndpoint(
+        host=host, port=port, protocol=protocol,
+        service_detail=f"{protocol}:{port}",
+        scan_error=f"sslyze API error: {exc_type or 'unknown'}",
+        scan_error_category="exception",
+        sslyze_fallback=FALLBACK_API_ERROR,
+        scanned_at=(session_start or datetime.now(timezone.utc)).replace(tzinfo=None),
+    )
+    ep._sslyze_exc_type = exc_type  # transient, not a mapped column
+    return ep
+
+
+def _warn_api_errors(logger, results, family: str) -> None:
+    """One warning per driver call when any endpoint hit an sslyze API error."""
+    if not logger:
+        return
+    api_errs = [
+        e for e in results
+        if getattr(e, "sslyze_fallback", None) == FALLBACK_API_ERROR
+    ]
+    if api_errs:
+        names = sorted({
+            str(getattr(e, "_sslyze_exc_type", None) or "unknown") for e in api_errs
+        })
+        logger.warning(
+            f"sslyze API error on {len(api_errs)} of {len(results)} {family} endpoints "
+            f"({', '.join(names)}); the TLS probe produced an error row. "
+            f"Reinstall quirk-scanner or report this."
+        )
 
 
 # Backward-compat alias — Plan 03 tests import _scan_one_sslyze_kafka by name
@@ -505,8 +584,11 @@ def scan_one_kafka(
         return None
 
     # TLS ports 9093 / 9094
-    ep = _scan_one_sslyze_kafka(host, port, timeout, logger)
+    outcome = SslyzeOutcome()
+    ep = _scan_one_sslyze_kafka(host, port, timeout, logger, outcome=outcome)
     if ep is None:
+        if outcome.reason == FALLBACK_API_ERROR:
+            return _sslyze_api_error_row(host, port, "KAFKA-TLS", outcome.exc_type, session_start)
         return None
     ep.protocol = "KAFKA-TLS"
     ep.service_detail = f"KAFKA-TLS:{port}"
@@ -579,6 +661,7 @@ def scan_kafka_targets(
             ep = f.result()
             if ep is not None:
                 results.append(ep)
+    _warn_api_errors(logger, results, "Kafka")
     if logger:
         logger.stamp(f"Kafka scans complete: {len(results)} endpoints")
     return results
@@ -627,8 +710,11 @@ def scan_one_rabbitmq(
             return ep
         return None
 
-    ep = _scan_one_sslyze_broker(host, port, timeout, logger)
+    outcome = SslyzeOutcome()
+    ep = _scan_one_sslyze_broker(host, port, timeout, logger, outcome=outcome)
     if ep is None:
+        if outcome.reason == FALLBACK_API_ERROR:
+            return _sslyze_api_error_row(host, port, protocol_label, outcome.exc_type, session_start)
         return None
     ep.protocol = protocol_label
     ep.service_detail = f"{protocol_label}:{port}"
@@ -719,6 +805,8 @@ def scan_rabbitmq_targets(
             ep = f.result()
             if ep is not None:
                 results.append(ep)
+
+    _warn_api_errors(logger, results, "RabbitMQ/AMQP")
 
     # RABBIT-03 / Phase 57 CR-05, CR-06: management API enrichment per self-hosted host
     # (best-effort, attaches to first AMQPS endpoint for that host)

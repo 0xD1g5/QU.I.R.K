@@ -31,5 +31,9 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* Test files type-check under tsconfig.test.json, which adds Node types.
+     App code must not see Node globals (process, Buffer, __dirname): they
+     compile there and throw ReferenceError in the browser bundle. */
+  "exclude": ["src/**/__tests__"]
 }

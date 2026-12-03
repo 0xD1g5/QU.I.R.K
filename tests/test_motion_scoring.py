@@ -334,3 +334,129 @@ def test_email_probe_protocols_match_scanner_table():
     from quirk.intelligence.evidence import _EMAIL_PROBE_PROTOCOLS
     from quirk.scanner.email_scanner import EMAIL_PORTS
     assert _EMAIL_PROBE_PROTOCOLS == {row[1] for row in EMAIL_PORTS}
+
+
+# ---------- Phase 246 code review CR-01: broker sslyze API-error rows ----------
+
+def _broker_api_error_row(protocol="KAFKA-TLS", port=9093):
+    from quirk.scanner.broker_scanner import _sslyze_api_error_row
+    return _sslyze_api_error_row("broker.example", port, protocol,
+                                 "AttributeError", _FIXED_SCAN_TIME)
+
+
+def test_broker_api_error_row_leaves_data_in_motion_unassessed():
+    """CR-01: a D-20 error row assessed no TLS, so it must not turn
+    data_in_motion from 'not assessed' into a clean 25/25 domain."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    tls_only = build_evidence_summary([_tls_row("a.example")])
+    with_err = build_evidence_summary([_tls_row("a.example"), _broker_api_error_row()])
+    assert compute_readiness_score(tls_only)["subscores"]["data_in_motion"] is None
+    assert with_err["motion_broker_scan_error_count"] == 1
+    # protocol_counts is never edited (reports, CBOM and dashboard read it).
+    assert with_err["protocol_counts"]["KAFKA-TLS"] == 1
+    assert compute_readiness_score(with_err)["subscores"]["data_in_motion"] is None
+
+
+def test_broker_api_error_row_does_not_hide_a_real_broker_row():
+    """The subtraction is floored per row: a real KAFKA-TLS row beside an
+    error row still makes data_in_motion assessed."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    from quirk.models import CryptoEndpoint
+    real = CryptoEndpoint(
+        host="broker.example", port=9094, protocol="KAFKA-TLS",
+        scanned_at=_FIXED_SCAN_TIME, tls_version="TLSv1.3",
+        cipher_suite="TLS_AES_256_GCM_SHA384")
+    ev = build_evidence_summary([_tls_row("a.example"), real, _broker_api_error_row()])
+    assert ev["motion_broker_scan_error_count"] == 1
+    assert compute_readiness_score(ev)["subscores"]["data_in_motion"] is not None
+
+
+def test_broker_api_error_row_emits_no_motion_finding():
+    """CR-01: the dashboard must not say an unassessed port 'is using TLS'."""
+    from quirk.dashboard.api.routes.scan import _derive_motion_findings
+    for proto, port in (("KAFKA-TLS", 9093), ("AMQPS", 5671)):
+        assert _derive_motion_findings([_broker_api_error_row(proto, port)]) == []
+
+
+def test_closed_form_matches_scorer_on_broker_api_error_row():
+    """The written closed-form spec subtracts the same rows the scorer does."""
+    import importlib
+    from quirk.intelligence.evidence import build_evidence_summary
+    cf = importlib.import_module("scripts.p2b_closed_form")
+    ev = build_evidence_summary([_tls_row("a.example"), _broker_api_error_row()])
+    assert cf._motion_protocol_sum(ev) == 0
+
+
+def _redis_tls_timeout_row():
+    """A pre-Phase-246 REDIS-TLS error row (broker_scanner._probe_redis_tls on
+    a dropped-packet port): scan_error, no tls_version, NO sslyze marker."""
+    from quirk.models import CryptoEndpoint
+    return CryptoEndpoint(
+        host="cache.example", port=6380, protocol="REDIS-TLS",
+        service_detail="REDIS-TLS:6380", scan_error="timed out",
+        scanned_at=_FIXED_SCAN_TIME)
+
+
+def test_redis_tls_error_row_scores_as_before_phase_246():
+    """Review iteration 2 CR-01: only the D-20 sslyze_fallback == "api_error"
+    marker un-assesses data_in_motion. A REDIS-TLS timeout row (Redis does not
+    use sslyze) must score exactly what base 4be74882 scored on this input:
+    82, 4 domains, data_in_motion 25 (measured by running this input against
+    `git archive 4be74882`; at eb655c97 it gave data_in_motion None). The
+    review quoted 76 for its own TLS row fixture; the property locked here is
+    "identical to base", on this file's _tls_row."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    ev = build_evidence_summary([_tls_row("a.example"), _redis_tls_timeout_row()])
+    assert ev["motion_broker_scan_error_count"] == 0
+    result = compute_readiness_score(ev)
+    assert result["score"] == 82
+    assert sum(1 for v in result["subscores"].values() if v is not None) == 4
+    assert result["subscores"]["data_in_motion"] == 25
+
+
+def test_redis_tls_error_row_keeps_its_motion_finding():
+    """Review iteration 2 CR-01: the dashboard finding for a non-sslyze broker
+    error row is unchanged from base 4be74882."""
+    from quirk.dashboard.api.routes.scan import _derive_motion_findings
+    assert len(_derive_motion_findings([_redis_tls_timeout_row()])) == 1
+
+
+def test_broker_marker_check_is_magicmock_safe():
+    """A MagicMock endpoint auto-vivifies sslyze_fallback; it must not count."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    ep = _ep("KAFKA-TLS")
+    ep.scan_error = "boom"
+    assert build_evidence_summary([ep])["motion_broker_scan_error_count"] == 0
+
+
+def test_broker_api_error_row_does_not_move_the_score():
+    """Review iteration 2 WR-01 (D-10): before Phase 246 the broker dropped an
+    endpoint whose sslyze call raised, so the D-20 error row must leave the
+    score and every subscore exactly where the healthy rows alone put them.
+    It stays out of assessable_endpoint_count and scan_error {count, rate};
+    it still shows in totals.endpoints, protocol_counts and probe_error."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+    healthy = [_tls_row("a.example"), _tls_row("b.example")]
+    base_ev = build_evidence_summary(healthy)
+    err_ev = build_evidence_summary(healthy + [_broker_api_error_row()])
+    base, with_err = compute_readiness_score(base_ev), compute_readiness_score(err_ev)
+    assert with_err["score"] == base["score"] == 84  # measured on this file's _tls_row
+    assert with_err["subscores"] == base["subscores"]
+    assert err_ev["assessable_endpoint_count"] == base_ev["assessable_endpoint_count"] == 2
+    assert err_ev["scan_error"] == base_ev["scan_error"] == {"count": 0, "rate": 0.0}
+    assert err_ev["totals"]["endpoints"] == 3
+    assert err_ev["protocol_counts"]["KAFKA-TLS"] == 1
+    assert err_ev["probe_error"]["count"] == 1
+
+
+def test_redis_tls_error_row_still_counts_as_a_scan_error():
+    """WR-01's exclusion is marker-keyed: a non-sslyze broker error row keeps
+    its pre-Phase-246 scan_error and coverage counts."""
+    from quirk.intelligence.evidence import build_evidence_summary
+    ev = build_evidence_summary([_tls_row("a.example"), _redis_tls_timeout_row()])
+    assert ev["scan_error"]["count"] == 1
+    assert ev["assessable_endpoint_count"] == 2

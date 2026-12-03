@@ -627,7 +627,9 @@ class PartialFailureEntry(BaseModel):
         the four 235.3 coverage-skip categories (internal_target_refused,
         auth_failed, missing_credentials, targets_unreachable), the 238
         unexpected_response category (a target answered with something other
-        than the expected document) and target_unanswered
+        than the expected document), the 246 scanner_error category (QUIRK's
+        own probe library failed, e.g. an sslyze API error) and
+        target_unanswered
     """
     stage: str
     scanner: str

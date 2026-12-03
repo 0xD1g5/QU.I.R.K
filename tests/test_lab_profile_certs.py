@@ -47,6 +47,36 @@ CERT_TARGETS = [
         LABS_ROOT / "grpc-tls" / "certs" / "grpc-tls.crt",
         "grpc-tls.chaos.local",
     ),
+    (
+        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.key",
+        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.crt",
+        "postgres-tls.chaos.local",
+    ),
+    (
+        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.key",
+        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.crt",
+        "redis-tls.chaos.local",
+    ),
+    (
+        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.key",
+        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.crt",
+        "kafka-tls.chaos.local",
+    ),
+    (
+        LABS_ROOT / "broker" / "certs" / "kafka.key",
+        LABS_ROOT / "broker" / "certs" / "kafka.crt",
+        "kafka.chaos.local",
+    ),
+    (
+        LABS_ROOT / "broker" / "certs" / "rabbitmq.key",
+        LABS_ROOT / "broker" / "certs" / "rabbitmq.crt",
+        "rabbitmq.chaos.local",
+    ),
+    (
+        LABS_ROOT / "broker" / "certs" / "redis.key",
+        LABS_ROOT / "broker" / "certs" / "redis.crt",
+        "redis.chaos.local",
+    ),
 ]
 
 

@@ -53,6 +53,8 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # deliberately unchanged (235.3 P-02) and is not used here.
 # Phase 238 D-10: unexpected_response (a target answered with the wrong
 # document) is a run-to-run outcome too, so a full outage of it weighs N.
+# Phase 246 code review WR-04: scanner_error (QUIRK's probe library failed on
+# every target) is an outage of the same shape, so it weighs N too.
 # target_unanswered is NOT in either set.
 # Phase 245 SCORE-12: the set now lives in target_outcome, shared with evidence.
 _ADVISORY_ONLY_CATEGORIES: frozenset = ADVISORY_ONLY_ERROR_CATEGORIES
@@ -62,6 +64,7 @@ _OUTAGE_CATEGORIES: frozenset = frozenset(
         "auth_failed",
         "missing_credentials",
         "unexpected_response",
+        "scanner_error",
     }
 )
 

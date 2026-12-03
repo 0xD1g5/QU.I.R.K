@@ -57,6 +57,11 @@ def _core_deps_section():
     return "\n".join(data["project"]["dependencies"])
 
 
+def test_sslyze_range_allows_6_and_7():
+    """Phase 246 TLSENG-01: sslyze 6.x and 7.x are both supported (feature-detected)."""
+    assert "sslyze>=6.2.0,<8" in _core_deps_section()
+
+
 def test_dnspython_in_core_deps():
     """dnspython[dnssec] must be in core deps so DNSSEC scanning works without extras."""
     assert "dnspython" in _core_deps_section(), "dnspython not found in core dependencies"

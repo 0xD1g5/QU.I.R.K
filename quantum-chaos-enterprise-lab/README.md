@@ -4,21 +4,30 @@ A Docker-Compose-based crypto-misconfiguration playground used by QU.I.R.K. for 
 
 ## Lab certificates
 
-`ca.key`, `ca.crt`, `client.key`, and `client.crt` are **not committed** to the
-repository (Phase 120-02, PUBREPO-LAB-KEYS). They are generated on first
-`./lab.sh up` (or `./lab.sh all`) by the `ensure_lab_certs` function in
-`lab.sh` as self-signed fixtures — functionally equivalent to the prior
-committed pair. Regeneration is idempotent: subsequent `up` invocations
-re-use the existing files. To force a re-roll, delete the four files (plus
-`ca.srl`) and re-run `./lab.sh up`.
+No lab private key or certificate is committed to the repository (Phase 246,
+SECH-06; earlier Phase 120-02 for `ca`/`client`). `./lab.sh up`, `./lab.sh all`,
+`./lab.sh reset` and `./lab.sh certs` run `scripts/gen_lab_certs.sh`, which
+generates, idempotently (a leaf whose key does not match its certificate, or
+that does not verify against its CA, is reissued; new pairs are moved into place
+only after signing succeeds). It runs on stock macOS LibreSSL and on OpenSSL 3/4,
+and an openssl failure prints openssl's own error and exits non-zero:
 
-These are self-signed lab fixtures only; they have **no production trust
-path** and must never be reused outside the chaos lab.
+- the `ChaosLab-RootCA` and the `modern`, `legacy`, `keycloak`, `mtls` and
+  `client` leaves;
+- the `expired` and `selfsigned` fixtures, expired by construction;
+- the `scenarios/` set: RSA-1024, SHA-1, untrusted-CA and missing-intermediate;
+- the simpleSAMLphp RSA-1024 IdP certificate (`simplesamlphp/cert/server.{key,crt}`).
 
-Other scenario keys (`modern.key`, `legacy.key`, `expired.key`, `mtls.key`,
-`keycloak.key`, `selfsigned.key`, `scenarios/**/*.key`) remain tracked as
-intentional chaos fixtures (weak RSA, expired validity, SHA-1, etc.) with
-no real-world security value.
+Leaf keys are mode 0644 because non-root containers must read them; they are
+throwaway fixtures with **no production trust path** and must never be reused
+outside the chaos lab. The step-ca gateway set under `certs/stepca/` is a
+self-signed placeholder until `./scripts/phaseC_stepca_issue.sh` runs against the
+running `identity` profile and makes it step-ca-issued.
+
+Keys committed before Phase 246 remain in git history by decision (no history
+rewrite). They are retired: no freshly generated lab trusts any of them. To
+re-roll, delete the contents of `certs/` (keep `.gitignore`) and run
+`./lab.sh certs`.
 
 The `email` and `grpc-tls` profiles have the same gitignored-certs shape:
 `labs/email/certs/{postfix,dovecot}.{key,crt}` and

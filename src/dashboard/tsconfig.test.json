@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "types": ["vite/client", "node"]
+  },
+  /* Vitest files only (Phase 246 code review WR-09). They read fixtures with
+     node:fs / node:path / __dirname / process, so they get Node types here;
+     tsconfig.app.json excludes them and keeps Node globals out of app code.
+     App modules the tests import are still type-checked, under these types. */
+  "include": ["src/**/__tests__/**/*", "src/test-setup.ts", "src/**/*.d.ts"],
+  "exclude": []
+}
