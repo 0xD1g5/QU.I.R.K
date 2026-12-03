@@ -119,7 +119,11 @@ def test_advisory_set_is_one_object():
     assert trends._ADVISORY_ONLY_CATEGORIES is shared
     assert evidence.ADVISORY_ONLY_ERROR_CATEGORIES is shared
     assert shared == frozenset(
-        {"missing_extra", "missing_binary", REFUSED, "coverage_gap", "privilege_fallback"}
+        {
+            "missing_extra", "missing_binary", REFUSED, "coverage_gap",
+            "privilege_fallback",
+            "invalid_input",  # Phase 247 D-13
+        }
     )
 
 

@@ -30,6 +30,7 @@ from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR  # Phase 246 review W
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
+    OUTCOME_INVALID_CONFIG,
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_REFUSED,
     OUTCOME_SCANNER_ERROR,
@@ -480,12 +481,20 @@ def _emit_coverage_skip_advisory(scanner_label: str, reason: str, detail: str, e
 
 def _per_target_error_row(scanner_label: str, outcome: TargetOutcome) -> CryptoEndpoint:
     """Phase 235.3 D-03/P-14: a real scan-error row for one target that did not answer."""
+    # Phase 247 D-14: a config refusal row names the refused entry in its text.
+    named = (
+        f"{outcome.target} " if outcome.kind == OUTCOME_INVALID_CONFIG else ""
+    )
     return CryptoEndpoint(
         host=outcome.target,
         port=0,
         protocol="ERROR",
-        scan_error=f"{scanner_label}: {outcome.kind}: {outcome.detail}",
-        scan_error_category=PER_TARGET_ERROR_CATEGORY,
+        scan_error=f"{scanner_label}: {named}{outcome.kind}: {outcome.detail}",
+        scan_error_category=(
+            "invalid_input"  # Phase 247 D-20: advisory-only, never counted
+            if outcome.kind == OUTCOME_INVALID_CONFIG
+            else PER_TARGET_ERROR_CATEGORY
+        ),
     )
 
 
@@ -499,6 +508,8 @@ _COVERAGE_PHRASE = {
     # Phase 246 code review WR-04: QUIRK's own probe library failed; says
     # nothing about whether the target answered.
     "scanner-error": "could not be assessed (scanner error)",
+    # Phase 247 D-11: refused before any probe.
+    "invalid-config": "were refused as invalid configuration (never probed)",
 }
 _COVERAGE_PRIORITY = (
     OUTCOME_MISSING_CREDENTIALS,
@@ -507,6 +518,10 @@ _COVERAGE_PRIORITY = (
     OUTCOME_UNEXPECTED_RESPONSE,  # Phase 238 D-09: after refused, before unreachable
     OUTCOME_SCANNER_ERROR,  # Phase 246 review WR-04: before unreachable
     OUTCOME_UNREACHABLE,
+    # Phase 247 D-20: LAST, unlike _FAILURE_PRIORITY (per target a config fact
+    # outranks a network fact, D-11). Across targets a real outage plus one bad
+    # entry must still read as the outage, not as a config problem.
+    OUTCOME_INVALID_CONFIG,
 )
 
 
@@ -574,10 +589,29 @@ def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints,
     # Review B-WR-02: count only the targets with the chosen kind; the rest
     # are named separately so the phrase never overstates its count.
     n_kind = sum(1 for o in failures if o.kind == kind)
-    detail = f"{n_kind} of {len(resolved)} targets {_COVERAGE_PHRASE[reason]}"
-    if len(failures) > n_kind:
-        detail += f" ({len(failures) - n_kind} more did not answer for other reasons)"
+    # Phase 247 D-14/D-20: config refusals were never probed, so when the chosen
+    # kind is a real failure they leave the "of N" denominator (trends reads N
+    # via failed_target_count) and are named by their own advisory-only row.
+    n_config = sum(1 for o in failures if o.kind == OUTCOME_INVALID_CONFIG)
+    if kind == OUTCOME_INVALID_CONFIG:
+        n_total, n_other = len(resolved), len(failures) - n_kind
+    else:
+        n_total = sum(1 for o in resolved if o.kind != OUTCOME_INVALID_CONFIG)
+        n_other = len(failures) - n_config - n_kind
+    detail = f"{n_kind} of {n_total} targets {_COVERAGE_PHRASE[reason]}"
+    if n_other > 0:
+        detail += f" ({n_other} more did not answer for other reasons)"
+    if n_config and kind != OUTCOME_INVALID_CONFIG:
+        detail += (
+            f" (plus {n_config} "
+            f"{'entry' if n_config == 1 else 'entries'} "
+            "refused as invalid configuration)"
+        )
     detail += f": {names}"
+    if kind != OUTCOME_INVALID_CONFIG:
+        for o in failures:
+            if o.kind == OUTCOME_INVALID_CONFIG and not o.row_emitted:
+                error_endpoints.append(_per_target_error_row(scanner_label, o))
     if reason == "internal-target-refused":
         detail += (
             "; security.allow_internal_targets is false - it is server policy, "

@@ -56,6 +56,10 @@ OUTCOME_AUTH_FAILED: Final[str] = "auth_failed"
 OUTCOME_UNEXPECTED_RESPONSE: Final[str] = "unexpected_response"
 OUTCOME_SCANNER_ERROR: Final[str] = "scanner_error"
 OUTCOME_UNREACHABLE: Final[str] = "unreachable"
+# Phase 247 D-11 (SCORE-14): input refused before any probe (malformed config
+# entry, URL source target, invalid image ref / Kerberos name); a config fact,
+# not a network fact.
+OUTCOME_INVALID_CONFIG: Final[str] = "invalid_config"
 OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_ANSWERED,
     OUTCOME_REFUSED,
@@ -64,6 +68,7 @@ OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_SCANNER_ERROR,
     OUTCOME_UNREACHABLE,
+    OUTCOME_INVALID_CONFIG,
 })
 
 OUTCOME_TO_SKIP_REASON: Final[Dict[str, str]] = {
@@ -73,6 +78,7 @@ OUTCOME_TO_SKIP_REASON: Final[Dict[str, str]] = {
     OUTCOME_UNEXPECTED_RESPONSE: "unexpected-response",
     OUTCOME_SCANNER_ERROR: "scanner-error",
     OUTCOME_UNREACHABLE: "failed",
+    OUTCOME_INVALID_CONFIG: "invalid-config",
 }
 
 SKIP_REASON_TO_ADVISORY_CATEGORY: Final[Dict[str, str]] = {
@@ -82,6 +88,7 @@ SKIP_REASON_TO_ADVISORY_CATEGORY: Final[Dict[str, str]] = {
     "failed": "targets_unreachable",
     "unexpected-response": "unexpected_response",
     "scanner-error": "scanner_error",
+    "invalid-config": "invalid_input",
 }
 
 COVERAGE_SKIP_ADVISORY_CATEGORIES: Final[frozenset] = frozenset({
@@ -107,6 +114,10 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
         "internal_target_refused",
         "coverage_gap",
         "privilege_fallback",
+        # Phase 247 D-13 (SCORE-14): every writer of invalid_input is a
+        # never-probed row (container_scanner, source_scanner,
+        # kerberos_scanner), so it is a config fact, not a probe failure.
+        "invalid_input",
     }
 )
 
@@ -136,6 +147,7 @@ PER_TARGET_ERROR_CATEGORY: Final[str] = "target_unanswered"
 _FAILURE_PRIORITY: Final[Tuple[str, ...]] = (
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_AUTH_FAILED,
+    OUTCOME_INVALID_CONFIG,  # Phase 247 D-11: a config fact outranks a network fact per target
     OUTCOME_REFUSED,
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_SCANNER_ERROR,  # Phase 246 review WR-04
