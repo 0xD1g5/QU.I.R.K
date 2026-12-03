@@ -36930,7 +36930,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Title:** Dashboard and lab dependencies are refreshed and the sslyze range is widened
 **Maps to:** DEP-04, TLSENG-01, plans 246-03, 246-04, 246-07
 
-**What to test:** pyproject.toml allows sslyze 6.2 up to but not including 8. vitest and @vitest/ui move to 4.1.12, in-range npm audit fix leaves npm audit --omit=dev at 0 vulnerabilities, the grpc-tls lab builds on grpc v1.83.1, and three unfixable dev-only alerts in the puppeteer-core chain are dismissed as tolerable risk on operator approval.
+**What to test:** pyproject.toml allows sslyze 6.2 up to but not including 8. vitest and @vitest/ui move to 4.1.12, in-range npm audit fix leaves npm audit --omit=dev at 0 vulnerabilities, the grpc-tls lab builds on grpc v1.83.2, and three unfixable dev-only alerts in the puppeteer-core chain are dismissed as tolerable risk on operator approval.
 
 **Steps:**
 ```
