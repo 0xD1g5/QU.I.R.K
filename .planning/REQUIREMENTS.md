@@ -49,24 +49,24 @@ tracked file.
 
 ### Release 5.30.1 (SENSOR, REL, LEDGER)
 
-- [ ] **SENSOR-07**: A sensor push carries each endpoint's `scan_error`, `scan_error_category`,
+- [x] **SENSOR-07**: A sensor push carries each endpoint's `scan_error`, `scan_error_category`,
   `service_detail` and `sslyze_fallback`; the console stores them; and an error-only pushed row is
   counted as an error, never as a clean endpoint, on every console surface. Older sensors that omit the
   fields still ingest. Source: `261203-sensor-push-drops-error-fields` (N1, P2).
-- [ ] **SENSOR-08**: A sensor push carries every `CryptoEndpoint` data column (protocol JSON payloads,
+- [x] **SENSOR-08**: A sensor push carries every `CryptoEndpoint` data column (protocol JSON payloads,
   `severity`, `chain_verified`, `cert_eku_oids`, `sni_used`, `tls_blocker_reason`, the `tls_supported_*` /
   `tls_enum_*` fields), so a sensor-pushed endpoint reaches the console with the same data a local scan
   stores. Only console-assigned columns (`id`, `push_payload_id`, `scan_run_id`) are excluded, and a
   run-time gate fails if a column is neither pushed nor excluded with a reason. A measured realistic push
   stays inside the console's body and decompress caps. Source: `261204-sensor-push-drops-protocol-data-columns`
   (P2; added to Phase 248 by operator decision 2026-12-04).
-- [ ] **REL-18**: `v5.30.1` is tagged and published to PyPI and GitHub Releases carrying Phase 247 and
+- [x] **REL-18**: `v5.30.1` is tagged and published to PyPI and GitHub Releases carrying Phase 247 and
   SENSOR-07, with CHANGELOG notes for the Trends weight shift, broker sslyze errors as `scanner_error`
   (gray Skipped), the CLI canonical DB default and the sensor push; the confidence formula version is
   either bumped or recorded as unchanged with a written reason; UAT-1-02 passes on the published wheel.
   Sources: `261203-changelog-unreleased-empty-for-247` (P2),
   `261203-confidence-version-not-bumped-for-247` (P3).
-- [ ] **LEDGER-02**: `999.128`'s five open lab-doc members (ledger-only rows today, so no todo carries
+- [x] **LEDGER-02**: `999.128`'s five open lab-doc members (ledger-only rows today, so no todo carries
   `owner: 999.128` and the cluster looks empty) get todo files owned by the cluster, and every ledger row
   v5.31 touches cites evidence on `main`. Closed at kickoff, not scheduled: `999.126`, the resume-checkpoint
   row and the duplicate CVE-status row; the hardware doc-id row was demoted to P2.
@@ -191,10 +191,10 @@ tracked file.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SENSOR-07 | Phase 248 | Pending |
-| SENSOR-08 | Phase 248 | Pending |
-| REL-18 | Phase 248 | Pending |
-| LEDGER-02 | Phase 248 | Pending |
+| SENSOR-07 | Phase 248 | Complete |
+| SENSOR-08 | Phase 248 | Complete |
+| REL-18 | Phase 248 | Complete |
+| LEDGER-02 | Phase 248 | Complete |
 | CFG-01 | Phase 249 | Pending |
 | CFG-02 | Phase 249 | Pending |
 | CFG-03 | Phase 249 | Pending |
