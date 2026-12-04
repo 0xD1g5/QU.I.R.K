@@ -28,7 +28,7 @@ Each scan writes `intelligence-<timestamp>.json` in the configured output direct
   - `subscores` contains six entries: `hygiene`, `modern_tls`, `identity_trust`, `agility_signals`, `data_at_rest`, `data_in_motion` (each 0–25, or `null` for a domain that was not assessed)
 - `confidence`: confidence output
   - `confidence` (a number), `confidence_factors` (an object with `coverage_ratio`, `scan_error_ratio`, `tls_enum_coverage_ratio`, `unknown_ratio`, `high_error_rate_ceiling`), `confidence_formula_version`
-  - `high_error_rate_ceiling` holds `applied`, `threshold`, `ceiling`, `uncapped_score` and, from formula 2.2.0, `rate` and `rate_source` (`probe_error`, or `scan_error` when the evidence has no `probe_error`); see `docs/report-interpretation.md` §17
+  - `high_error_rate_ceiling` holds `applied`, `threshold`, `ceiling`, `uncapped_score` and, from formula 2.2.0, `rate` and `rate_source` (`probe_error`, or `scan_error` when the evidence has no `probe_error`); see `docs/report-interpretation.md` §17. Formula 2.3.0 (5.30.1) keeps these keys and changes only what feeds `probe_error`; the evidence schema stays 1.6.0
 - `roadmap`: phased roadmap output (an object)
   - `roadmap_version`, `item_count`, `phase_counts`, `items`
 - `calibration`: the scoring calibration in effect

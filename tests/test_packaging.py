@@ -62,6 +62,22 @@ def test_sslyze_range_allows_6_and_7():
     assert "sslyze>=6.2.0,<8" in _core_deps_section()
 
 
+def test_dashboard_caps_opentelemetry_api_below_1_46():
+    """Phase 248: fastapi>=0.16x requires opentelemetry-api>=1.44 with no upper bound.
+
+    opentelemetry-api 1.46.0 (2026-12-04) moved the default logger provider to
+    opentelemetry.logs._internal, so fastapi's telemetry no longer sees it as
+    unconfigured and calls the changed get_logger() signature: every request on
+    the dashboard returned HTTP 500. Lift the cap only after a fastapi release that
+    works with 1.46+ is the floor.
+    """
+    root = os.path.join(os.path.dirname(__file__), "..")
+    with open(os.path.join(root, "pyproject.toml"), "rb") as fh:
+        data = tomllib.load(fh)
+    dashboard = data["project"]["optional-dependencies"]["dashboard"]
+    assert "opentelemetry-api<1.46" in dashboard
+
+
 def test_dnspython_in_core_deps():
     """dnspython[dnssec] must be in core deps so DNSSEC scanning works without extras."""
     assert "dnspython" in _core_deps_section(), "dnspython not found in core dependencies"

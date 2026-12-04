@@ -45,6 +45,11 @@ from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 import quirk
+from quirk.sensor_wire import (
+    WIRE_BODY_LIMIT_BYTES,
+    WIRE_DECOMPRESS_LIMIT_BYTES,
+    encode_endpoint,
+)
 from quirk.tokens import mint_token
 from quirk.util.hosts import is_loopback_host
 from quirk.util.no_redirect import _NoRedirectHandler          # STAB-02 prerequisite
@@ -404,45 +409,12 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
 def _endpoint_to_dict(ep) -> dict:
     """Serialize a CryptoEndpoint ORM row to a JSON-safe dict.
 
-    Reads columns explicitly (not __dict__) so no SQLAlchemy internal state
-    leaks into the payload.  Path-like values are normalized to forward slashes.
-    host is always a hostname/IP string — no path separators.
+    Delegates to quirk.sensor_wire.encode_endpoint, which derives the pushed
+    column set from the model (Phase 248 D-04a) so no hand-written key list
+    can drift.  Path-like values are normalized to forward slashes except the
+    verbatim columns (DNs, service_detail, *_json).
     """
-    def _str(v) -> str | None:
-        """Coerce to str; normalize any path-like value to forward slashes."""
-        if v is None:
-            return None
-        s = str(v)
-        # Replace OS-specific path separators (Windows) with forward slashes
-        return s.replace("\\", "/")
-
-    def _dt(v) -> str | None:
-        """Coerce a datetime to ISO-8601 UTC string."""
-        if v is None:
-            return None
-        if hasattr(v, "strftime"):
-            return v.strftime("%Y-%m-%dT%H:%M:%SZ")
-        return str(v)
-
-    return {
-        "host": _str(ep.host),
-        "port": ep.port,
-        "protocol": _str(ep.protocol),
-        "scanned_at": _dt(ep.scanned_at),
-        "tls_version": _str(ep.tls_version),
-        "cipher_suite": _str(ep.cipher_suite),
-        "cert_subject": _str(ep.cert_subject),
-        "cert_issuer": _str(ep.cert_issuer),
-        "cert_sans": _str(ep.cert_sans),
-        "cert_sig_alg": _str(ep.cert_sig_alg),
-        "cert_pubkey_alg": _str(ep.cert_pubkey_alg),
-        "cert_pubkey_size": ep.cert_pubkey_size,
-        "cert_spki_fingerprint": _str(ep.cert_spki_fingerprint),
-        "cert_not_before": _dt(ep.cert_not_before),
-        "cert_not_after": _dt(ep.cert_not_after),
-        "sensor_id": _str(getattr(ep, "sensor_id", None)),
-        "segment": _str(getattr(ep, "segment", None)),
-    }
+    return encode_endpoint(ep)
 
 
 def _hardware_device_to_dict(dev) -> dict:
@@ -531,7 +503,7 @@ def _build_envelope(
     return {
         "payload_id": str(uuid.uuid4()),
         "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "sensor_version": sensor_cfg["sensor_version"],
         "sensor_id": sensor_cfg["sensor_id"],
         "segment": sensor_cfg["segment"],
@@ -542,10 +514,39 @@ def _build_envelope(
     }
 
 
+def _encode_envelope(envelope: dict) -> tuple[bytes, bytes]:
+    """Return (raw JSON bytes, zstd level-3 body) for the envelope."""
+    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+    return raw, zstandard.ZstdCompressor(level=3).compress(raw)
+
+
 def _build_compressed_payload(envelope: dict) -> bytes:
     """Serialize envelope to JSON and compress with zstd level-3."""
-    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
-    return zstandard.ZstdCompressor(level=3).compress(raw)
+    return _encode_envelope(envelope)[1]
+
+
+def _preflight_size_check(raw_len: int, body_len: int) -> None:
+    """D-14: refuse an envelope the console would reject, before any I/O.
+
+    Exit 6 (new; 1-5 are taken). Deliberately does NOT spool: an over-cap
+    payload is rejected on every retry, so spooling it would re-send it forever.
+    """
+    if raw_len > WIRE_DECOMPRESS_LIMIT_BYTES:
+        print(
+            f"ERROR: envelope is {raw_len:,} bytes uncompressed; the console "
+            f"accepts at most {WIRE_DECOMPRESS_LIMIT_BYTES:,} bytes. "
+            "Nothing was pushed or spooled.",
+            file=sys.stderr,
+        )
+        sys.exit(6)
+    if body_len > WIRE_BODY_LIMIT_BYTES:
+        print(
+            f"ERROR: compressed envelope is {body_len:,} bytes; the console "
+            f"accepts at most {WIRE_BODY_LIMIT_BYTES:,} bytes. "
+            "Nothing was pushed or spooled.",
+            file=sys.stderr,
+        )
+        sys.exit(6)
 
 
 def _sign(body: bytes, key: bytes) -> str:
@@ -941,7 +942,8 @@ def _cmd_push(args: argparse.Namespace) -> None:
         # Build canonical wire envelope
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
         payload_id = envelope["payload_id"]
-        body = _build_compressed_payload(envelope)
+        raw_envelope, body = _encode_envelope(envelope)
+        _preflight_size_check(len(raw_envelope), len(body))
 
         def _make_headers(b: bytes) -> dict:
             return {
@@ -1081,8 +1083,9 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
         payload_id = envelope["payload_id"]
 
-        # Compress — SAME helper as push (body byte-identity invariant)
-        body = _build_compressed_payload(envelope)
+        # Compress — SAME encoding as push (body byte-identity invariant)
+        raw_envelope, body = _encode_envelope(envelope)
+        _preflight_size_check(len(raw_envelope), len(body))
 
         # WR-03: embed HMAC signature in a JSON header line prepended to the file.
         # The header is a single newline-terminated JSON object; the compressed body

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,027 lines, in reading order.
+Five guides, 8,048 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -7618,7 +7618,28 @@ TLS scan against that `(host, port)` writes the fingerprint going forward.
 `POST /api/sensor/push` API route. An older sensor build that does not send the field is tolerated
 — `_ingest_envelope` reads it with `.get()`, not a required key, so a missing field ingests as
 `NULL` rather than raising an error. This matches the existing version-skew, warn-only policy for
-sensor pushes.
+sensor pushes. Since 5.30.1 it is one of many columns on that path, not a special case:
+
+A sensor push carries every `CryptoEndpoint` data column except three the console assigns itself:
+`id` (the console's own row number), `push_payload_id` (the console stamps which push a row came
+from) and `scan_run_id` (the console attaches the pushed rows to the fleet scan it creates). That
+includes the scan error and its category, the service detail, the sslyze fallback marker, every
+protocol's JSON payload, the TLS enumeration fields and the certificate fields such as
+`cert_spki_fingerprint`. The set of columns is read from the database model, so a column added in
+a later release is pushed without a separate change. Empty values are left off the wire rather
+than sent as nulls. JSON payloads and certificate subject and issuer text travel unchanged; other
+text has Windows path separators normalised to forward slashes.
+
+An older sensor still ingests: a 5.30.0 sensor's rows arrive without the newer fields and those
+columns stay empty on the console. Upgrade sensors and the console together to get the full
+picture.
+
+`quirk sensor push` and `quirk sensor export-results` check the envelope size before sending. If
+it is over the console's limits of 10 MB compressed or 20 MB uncompressed, the command exits with
+code 6 and a message naming the size and the limit; nothing is sent, written or spooled, because
+the console would reject the same payload on every retry. A container-registry sensor scanning
+several hundred images is the case most likely to approach the limit. Ordinary scans use a small
+fraction of it.
 
 #### Where key reuse appears
 

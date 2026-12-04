@@ -53,6 +53,13 @@ tracked file.
   `service_detail` and `sslyze_fallback`; the console stores them; and an error-only pushed row is
   counted as an error, never as a clean endpoint, on every console surface. Older sensors that omit the
   fields still ingest. Source: `261203-sensor-push-drops-error-fields` (N1, P2).
+- [ ] **SENSOR-08**: A sensor push carries every `CryptoEndpoint` data column (protocol JSON payloads,
+  `severity`, `chain_verified`, `cert_eku_oids`, `sni_used`, `tls_blocker_reason`, the `tls_supported_*` /
+  `tls_enum_*` fields), so a sensor-pushed endpoint reaches the console with the same data a local scan
+  stores. Only console-assigned columns (`id`, `push_payload_id`, `scan_run_id`) are excluded, and a
+  run-time gate fails if a column is neither pushed nor excluded with a reason. A measured realistic push
+  stays inside the console's body and decompress caps. Source: `261204-sensor-push-drops-protocol-data-columns`
+  (P2; added to Phase 248 by operator decision 2026-12-04).
 - [ ] **REL-18**: `v5.30.1` is tagged and published to PyPI and GitHub Releases carrying Phase 247 and
   SENSOR-07, with CHANGELOG notes for the Trends weight shift, broker sslyze errors as `scanner_error`
   (gray Skipped), the CLI canonical DB default and the sensor push; the confidence formula version is
@@ -185,6 +192,7 @@ tracked file.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | SENSOR-07 | Phase 248 | Pending |
+| SENSOR-08 | Phase 248 | Pending |
 | REL-18 | Phase 248 | Pending |
 | LEDGER-02 | Phase 248 | Pending |
 | CFG-01 | Phase 249 | Pending |
@@ -216,4 +224,4 @@ tracked file.
 | REL-19 | Phase 254 | Pending |
 | REL-20 | Phase 254 | Pending |
 
-**Coverage:** 31 requirements, 31 mapped, 0 unmapped.
+**Coverage:** 32 requirements, 32 mapped, 0 unmapped.

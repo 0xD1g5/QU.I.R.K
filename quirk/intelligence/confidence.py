@@ -18,7 +18,12 @@ CONFIDENCE_WEIGHTS: Dict[str, float] = {
 # 2.2.0 (Phase 245 SCORE-12): the high-error-rate ceiling reads
 # evidence probe_error.rate (probe failures, not coverage-skip rows) and falls
 # back to scan_error.rate for evidence written before schema 1.5.0.
-CONFIDENCE_FORMULA_VERSION = "2.2.0"
+# 2.3.0 (5.30.1): Phase 247 changed the ceiling's input for the same stored
+# rows: an invalid_input config refusal no longer counts toward probe_error, and
+# an all-targets broker sslyze API error counts once instead of per row plus the
+# advisory. Post-247 confidences are therefore stamped 2.3.0. EVIDENCE_SCHEMA_VERSION
+# stays 1.6.0 because the evidence summary keeps the same keys and shape.
+CONFIDENCE_FORMULA_VERSION = "2.3.0"
 
 # Phase 240 SCORE-11: CLOSED rows leave the coverage denominator, so a scan whose
 # probes mostly failed (scan_error rate above 0.5) kept full coverage points and
