@@ -118,8 +118,18 @@ def test_advisory_set_is_one_object():
     shared = target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES
     assert trends._ADVISORY_ONLY_CATEGORIES is shared
     assert evidence.ADVISORY_ONLY_ERROR_CATEGORIES is shared
+    # Phase 247 SCORE-13: one predicate decides both counters.
+    assert (
+        evidence.is_advisory_only_error_row
+        is trends.is_advisory_only_error_row
+        is target_outcome.is_advisory_only_error_row
+    )
     assert shared == frozenset(
-        {"missing_extra", "missing_binary", REFUSED, "coverage_gap", "privilege_fallback"}
+        {
+            "missing_extra", "missing_binary", REFUSED, "coverage_gap",
+            "privilege_fallback",
+            "invalid_input",  # Phase 247 D-13
+        }
     )
 
 

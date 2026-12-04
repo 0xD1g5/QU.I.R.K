@@ -16,6 +16,7 @@ from quirk.scanner.target_outcome import redact_target
 from quirk.scanner.source_scanner import (
     SourceRulesetUnavailable,
     SourceScanError,
+    SourceTargetsRefused,
     scan_source_repo,
     source_label,
     scan_source_targets,
@@ -409,6 +410,26 @@ def test_wr02_only_invalid_targets_raises(fake_semgrep_repos):
     fake_semgrep_repos({"a": ("{}", 0)})
     with pytest.raises(SourceScanError):
         scan_source_targets(["-bad"])
+
+
+def test_all_refused_url_raises_source_targets_refused():
+    """Phase 247 D-20: an all-refused list is a SourceTargetsRefused (subclass)."""
+    with pytest.raises(SourceTargetsRefused) as ei:
+        scan_source_targets(["https://github.com/x/y"])
+    exc = ei.value
+    assert isinstance(exc, SourceScanError)
+    assert exc.category == "invalid_input"
+    assert len(exc.rows) == 1
+    assert exc.rows[0].protocol == "SOURCE"
+    assert exc.rows[0].scan_error_category == "invalid_input"
+    assert "clone the repository" in exc.rows[0].scan_error
+
+
+def test_refused_plus_ruleset_unavailable_is_plain_scan_error(fake_semgrep_repos):
+    (repo,) = fake_semgrep_repos({"a": (EXIT7_FIXTURE.read_text(), 7)})
+    with pytest.raises(SourceScanError) as ei:
+        scan_source_targets(["https://github.com/x/y", repo])
+    assert not isinstance(ei.value, SourceTargetsRefused)
 
 
 def test_wr02_invalid_plus_ok_target_still_returns_rows(fake_semgrep_repos):

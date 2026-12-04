@@ -1154,14 +1154,20 @@ built-in check and the value says why:
 | `unavailable` | sslyze is not importable in this environment. |
 
 A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
-row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `exception`,
-rather than being dropped. It counts as an ordinary errored probe for confidence, but it does not
+row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `scanner_error`
+(Phase 247; earlier 5.30 builds wrote `exception`), rather than being dropped. It counts as an ordinary errored probe for confidence, but it does not
 change the readiness score: it is left out of the scan-error count, the assessable-endpoint count
 and the data-in-motion assessed check, as if the endpoint had been dropped as before 5.30. Other broker
 failures (such as a refused connection) behave as before. When such a row is the only record for
 an explicit broker target, that target's coverage outcome is `scanner_error`, and if every explicit
 target ends that way the broker phase is skipped with reason `scanner-error` (§22), not
 `unexpected-response`: QUIRK's dependency failed, not the broker.
+
+**One rule for a broken sslyze (Phase 247).** An installed-but-broken sslyze reads one way per
+scanner. TLS and email fall back to the standard library, mark the rows `sslyze_fallback=api_error`
+and raise no probe error. Broker Kafka-TLS and AMQPS have no fallback, so a broker port that is
+listening gets a `scanner_error` row, which counts once in the probe-error rate and in Trends; a port
+that is not listening gets no sslyze row. A genuinely absent sslyze still reads `missing-extra`.
 
 On sslyze 7 the TLS row's capabilities also hold `supported_groups` (classical curves, FFDHE and
 post-quantum hybrids such as `X25519MLKEM768`). It is stored evidence only and does not change the
@@ -1324,7 +1330,11 @@ never count. `targets_unreachable`, `auth_failed`,
 `missing_credentials`, (5.29) `unexpected_response` and (5.30) `scanner_error` count as scan-error regressions. A connector that failed against all of
 its targets ("4 of 4 targets unreachable") counts as N failed targets, so a full JWT, SAML or DNSSEC
 outage reads as N, not 1. Database, Kubernetes and cloud connectors also forward their in-band
-error rows, which count too, so a full outage there can read up to 2N. A connector error row that
+error rows, which count too, so a full outage there can read up to 2N. A broker failure is the exception
+(Phase 247): its per-target row carries the failure and the connector advisory is discounted by the
+matched rows, so it counts once. Broker sessions written before Phase 247 may move once across the fix.
+`invalid_input` (a configuration refusal, see `invalid-config` in §22) is advisory-only and never counts.
+A connector error row that
 carries no category is treated as a failure, and the Executive page's Skipped badge shows it as
 Failed rather than dropping it.
 
@@ -2107,7 +2117,7 @@ all, which is what this section discloses.
 The heading is followed by a `{N} ran / {M} skipped` summary line, then one row per phase: ran
 rows show the phase's wall-clock duration; skipped rows show the skip reason plus a short,
 non-secret detail string (e.g. `connectors.vault_token / VAULT_TOKEN not set`). There are exactly
-ten skip reasons, each implying a specific operator action:
+eleven skip reasons, each implying a specific operator action:
 
 | Skip reason | What it means | What to do |
 |---|---|---|
@@ -2120,9 +2130,10 @@ ten skip reasons, each implying a specific operator action:
 | `auth-failed` | Every target answered but rejected the credentials. The domain is Not assessed and the skip counts as a scan error. | Renew or replace the credential (for example after an expired SSO session) and re-scan. |
 | `unexpected-response` | (5.29) Every target that answered sent something other than the expected document: for a SAML target, neither SAML 2.0 metadata nor an OIDC discovery document (an HTML login page, a 404, other XML); for a JWT target, no JWKS (no `keys` list, an HTTP error, a discovery document whose `jwks_uri` gives no JWKS). (Phase 241) For a database target it also means the client library failed while talking to a server that did answer. The detail names each target and what it returned, for example `not SAML metadata (HTML page)`, `HTTP 404` or `not a JWKS (no keys array)`. The domain is Not assessed and the skip counts as a scan error. | Check the configured URL: point the SAML target at the IdP's metadata or discovery URL, and the JWT target at the API base URL that publishes the JWKS. |
 | `scanner-error` | (5.30) QUIRK could not assess any target, because its own probe library failed rather than the target: today, an explicit broker target (`connectors.broker_targets`) whose sslyze call raised an internal error (§12a). It says nothing about whether the target answered. The detail reads `N of N targets could not be assessed (scanner error)` and names each target, for example `h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))`. The domain is Not assessed and the skip counts as a scan error. | Reinstall `quirk-scanner` (`pip install -U quirk-scanner`, then `pip check`) and re-scan; if it persists, report the exception class named in the scan's WARNING line. |
+| `invalid-config` | (Phase 247) Every entry of the connector was refused as invalid configuration before any probe: a malformed Kubernetes cluster entry, a URL in `source_targets`, an invalid image reference or Kerberos name. The detail names each refused entry. It does not lower confidence or add a Trends outage. | Fix the named entry in your config and re-scan. |
 | `failed` | Either the phase started and aborted with an error, or (5.28.2) none of its targets answered and no more specific reason applies. The detail tells them apart: a no-answer row reads `N of N targets did not answer`, and the dashboard empty state says "no target answered" rather than "the scanner stopped with an error". | For a no-answer row, check that the targets are reachable from the scanning host. For an aborted phase, check the error rows / logs for that phase; that case is a runtime failure, not a configuration gap. |
 
-Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary`, the domain reads *Not assessed*, and the missing tool counts as a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
+Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. A source target list in which every entry was refused (a URL, which is not a local directory) reads skipped `invalid-config`, not `failed`; a refused entry beside a real failure still reads `failed`. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary`, the domain reads *Not assessed*, and the missing tool counts as a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
 
 A connector reads `ran` only if at least one of its targets answered. A target that answers with
 nothing (an empty bucket, a JWT endpoint whose JWKS lists no keys) still counts as answering. From
@@ -2131,7 +2142,7 @@ metadata or an OIDC discovery document for SAML, and a JWKS (directly, or throug
 document whose `jwks_uri` yields one) for JWT. Any other answer reads `unexpected-response`. Each coverage
 skip counts as one scan error and lowers the score; against an answered-empty connector in a
 one-endpoint TLSv1.3 fixture the headline moved from 84 to 81. A source scan where every target
-fails is recorded `failed` (with a counted error row), not `skipped`, unchanged from 5.28.1, while
+fails is recorded `failed` (with a counted error row), not `skipped`, unchanged from 5.28.1 (except that a list refused entirely as invalid configuration reads skipped `invalid-config`), while
 other connectors with no answering target read `skipped` with a named reason.
 
 #### When a connector reads skipped
@@ -2150,7 +2161,10 @@ other connectors with no answering target read `skipped` with a named reason.
   401 or 403 is treated the same way.
 - **A database target that fails to connect:** the Data at Rest page shows a failed row (for example
   "PostgreSQL connection failed") for that target, and the phase reads `failed` or `auth-failed`
-  when no target answered.
+  when no target answered. (Phase 247) The row's `scan_error` prefix names the real outcome:
+  `connection-error:` only when the connection could not be made; `unexpected-response:` when the
+  client library failed against a server that answered; `auth-failed:` and `missing-credentials:`
+  for rejected or absent credentials. The last three read as "posture incomplete", not as a failed connection.
 - **A PostgreSQL server that answered, but the scanner role lacks `pg_read_all_stats`:** the row
   reads "POSTGRESQL posture incomplete" with a neutral Incomplete badge and the `GRANT
   pg_read_all_stats` remediation. It is not a connection failure.
@@ -2160,13 +2174,17 @@ other connectors with no answering target read `skipped` with a named reason.
 
 **Partial runs.** When some targets answer and others do not, the phase reads `ran` and each target
 that did not answer adds one scan-error row (category `target_unanswered`), so a partial result is
-visible as such. (Phase 241) A malformed Kubernetes `gke_clusters` / `aks_clusters` entry is one such unanswered target: it reads `not-probed: cluster entry is not a mapping` or `not-probed: cluster entry is missing <key>` in its target-unanswered error row while the other clusters are still scanned. **Empty states.** Dashboard pages that have no data for a domain (Data at Rest,
+visible as such. (Phase 241) A malformed Kubernetes `gke_clusters` / `aks_clusters` entry is one such unanswered target: it reads `not-probed: cluster entry is not a mapping` or `not-probed: cluster entry is missing <key>` in an `invalid_input` error row naming the entry (Phase 247: a configuration refusal, advisory-only, no confidence or Trends effect, not a target-unanswered row) while the other clusters are still scanned. When every GKE/AKS entry is malformed the phase is skipped `invalid-config` and the safety-net row is advisory-only too. **Empty states.** Dashboard pages that have no data for a domain (Data at Rest,
 Identity, Motion) state the reason recorded in Scan Coverage rather than a generic "no data" line.
 **In the report.** Each connector skipped this way also adds one INFO advisory, "Connector skipped
 — no target answered" (category `coverage_gap`), which the HTML and DOCX reports list under
 Coverage Gaps and keep out of the findings tables, the same way as a `missing_extra` row. From 5.29
 its description says none of the targets returned a usable answer, which stays true for
 `unexpected-response` (a target did answer, with the wrong document); the title is unchanged.
+(Phase 247) An `invalid-config` skip adds a different INFO advisory, "Connector skipped —
+configuration entries refused", also category `coverage_gap`. Its description says every entry was
+refused as invalid configuration before any probe and names the entries, and its recommendation is
+to correct those entries in `config.yaml`, not to check the network or credentials.
 
 ### A skipped phase never fabricates a zero
 

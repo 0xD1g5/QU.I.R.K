@@ -1980,7 +1980,7 @@ export QUIRK_DB_PATH=/var/lib/quirk/quirk.db
 quirk scheduler run --config "$QUIRK_DB_PATH"
 ```
 
-`QUIRK_CONFIG_PATH` is required: without it (or if the file has no `notifications:` block) notifications are silently off. `QUIRK_DB_PATH` is only one way to name the scheduler's database; `--config` takes precedence and the default is `./quirk.db`.
+`QUIRK_CONFIG_PATH` is required: without it (or if the file has no `notifications:` block) notifications are silently off. `QUIRK_DB_PATH` is only one way to name the scheduler's database; `--config` takes precedence and otherwise the scheduler resolves the database like `quirk db migrate`: `QUIRK_DB_PATH`, else `./quirk-output/quirk.db` (several candidate databases exit `2`).
 
 ### Trigger rules (NOTIFY-02)
 
@@ -2191,7 +2191,7 @@ quirk export --siem --output-dir /var/lib/quirk/output
 
 **Prerequisites:**
 - `QUIRK_CONFIG_PATH` must be set and point to a YAML config with a `siem:` block.
-- `QUIRK_DB_PATH` must point to an initialised QUIRK SQLite database (used to write the audit row). When it is unset the command uses `./quirk.db`; if that file is not an initialised QUIRK database the events are still sent, but the audit write fails and the command exits `2`. A default scan's database is `quirk-output/quirk.db`.
+- `QUIRK_DB_PATH` must point to an initialised QUIRK SQLite database (used to write the audit row). When it is unset the command resolves the database like `quirk db migrate` (`./quirk-output/quirk.db`, or the one legacy database; several exit `2`); if that file is not an initialised QUIRK database the events are still sent, but the audit write fails and the command exits `2`. A default scan's database is `quirk-output/quirk.db`.
 - A default scan writes `findings-*.json` to `quirk-output/`, while `quirk export` searches `./output` unless you pass `--output-dir quirk-output` or `--input`.
 
 Exit codes: `0` = all events delivered; `1` = `--siem` was not given (the help is printed); `2` = no findings file, an unreadable or non-list findings file, no `siem:` config, no event delivered, or an export failure; `3` = some but not all events delivered.

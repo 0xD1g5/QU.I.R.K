@@ -550,6 +550,9 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 243 GUIDE-02 (D-06): coverage-gap advisory — no endpoint answered,
     # so this is scanner state, not a control violation.
     "Connector skipped — no target answered",
+    # Phase 247 review WR-02: sibling for an invalid-config skip (every entry
+    # refused before any probe); scanner state, not a control violation.
+    "Connector skipped — configuration entries refused",
     # Phase 243 GUIDE-02 (D-06): sibling of the optional-extra advisory; a
     # missing external tool is scanner state, not a control violation.
     "Scanner skipped — required tool not installed",

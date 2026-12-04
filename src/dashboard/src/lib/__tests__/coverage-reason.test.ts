@@ -164,6 +164,21 @@ describe("humanSkipReason", () => {
     expect(isPhaseError(record)).toBe(false)
   })
 
+  it("explains an invalid-config skip without showing the raw outcome code", () => {
+    // Phase 247 D-11: a refused entry was never probed.
+    expect(humanSkipReason("invalid-config")).toBe(
+      "an entry was refused as invalid configuration (never probed)",
+    )
+    const text = phaseRecordText({
+      label: "Kubernetes",
+      reason: "invalid-config",
+      detail:
+        "1 of 1 targets were refused as invalid configuration (never probed): gke-bad (invalid_config: malformed cluster entry)",
+    })
+    expect(text).toContain("gke-bad (malformed cluster entry)")
+    expect(text).not.toContain("invalid_config")
+  })
+
   it("strips every per-target outcome code from a phase record sentence", () => {
     // UI review fix 1/2 (237 lesson 2): `<kind>: ` inside the per-target
     // parentheses is a machine code, so no user-facing sentence shows it.
@@ -185,11 +200,12 @@ describe("humanSkipReason", () => {
 })
 
 describe("COVERAGE_SKIP_ADVISORY_CATEGORIES", () => {
-  it("contains exactly the eight Python categories", () => {
+  it("contains exactly the nine Python categories", () => {
     expect([...COVERAGE_SKIP_ADVISORY_CATEGORIES].sort()).toEqual(
       [
         "auth_failed",
         "internal_target_refused",
+        "invalid_input",
         "missing_binary",
         "missing_credentials",
         "missing_extra",

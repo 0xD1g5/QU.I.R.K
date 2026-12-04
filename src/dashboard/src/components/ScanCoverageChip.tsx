@@ -38,6 +38,8 @@ const STATUS_COLOR_CLASS: Record<string, string> = {
   "unexpected-response": "text-[var(--ds-high)]",
   // 246 review WR-04: QUIRK's probe library failed — actionable (reinstall), same token.
   "scanner-error": "text-[var(--ds-high)]",
+  // 247 D-20: an actionable operator fix (correct the named entry), same token as missing-credentials.
+  "invalid-config": "text-[var(--ds-high)]",
   failed: "text-[var(--ds-critical)]",
 }
 

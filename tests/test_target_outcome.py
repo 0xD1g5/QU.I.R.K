@@ -184,7 +184,9 @@ def test_outcome_advisory_categories_and_skip_reasons():
     c = to.COVERAGE_SKIP_ADVISORY_CATEGORIES
     # Phase 238 D-09: 6 -> 7 categories (unexpected_response added).
     # Phase 246 review WR-04: 7 -> 8 (scanner_error added).
-    assert {"missing_extra", "missing_binary"} <= c and len(c) == 8
+    # Phase 247 D-11: 8 -> 9 (invalid-config added).
+    assert {"missing_extra", "missing_binary"} <= c and len(c) == 9
+    assert "invalid_input" in c
     assert "unexpected_response" in c
     assert "scanner_error" in c
     assert all(len(x) <= 32 for x in c)
@@ -192,7 +194,8 @@ def test_outcome_advisory_categories_and_skip_reasons():
     from quirk.models import SCAN_PHASE_SKIP_REASONS as R
     # Phase 238 D-10: 8 -> 9 skip reasons (unexpected-response added).
     # Phase 246 review WR-04: 9 -> 10 (scanner-error added).
-    assert len(R) == 10 and {"internal-target-refused", "auth-failed"} <= R
+    # Phase 247 D-11: 10 -> 11 (invalid-config added).
+    assert len(R) == 11 and {"internal-target-refused", "auth-failed"} <= R
     assert "unexpected-response" in R
     assert "scanner-error" in R
 
@@ -203,7 +206,8 @@ def test_unexpected_response_kind_maps():
 
     assert OUTCOME_UNEXPECTED_RESPONSE == "unexpected_response"
     assert OUTCOME_UNEXPECTED_RESPONSE in to.OUTCOME_KINDS
-    assert len(to.OUTCOME_KINDS) == 7  # Phase 246 review WR-04 added scanner_error
+    # Phase 247 D-11: 7 -> 8 (invalid_config added).
+    assert len(to.OUTCOME_KINDS) == 8  # Phase 246 review WR-04 added scanner_error
     assert to.OUTCOME_TO_SKIP_REASON[OUTCOME_UNEXPECTED_RESPONSE] == "unexpected-response"
     assert to.SKIP_REASON_TO_ADVISORY_CATEGORY["unexpected-response"] == "unexpected_response"
 

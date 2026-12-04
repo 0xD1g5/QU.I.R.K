@@ -56,6 +56,10 @@ OUTCOME_AUTH_FAILED: Final[str] = "auth_failed"
 OUTCOME_UNEXPECTED_RESPONSE: Final[str] = "unexpected_response"
 OUTCOME_SCANNER_ERROR: Final[str] = "scanner_error"
 OUTCOME_UNREACHABLE: Final[str] = "unreachable"
+# Phase 247 D-11 (SCORE-14): input refused before any probe (malformed config
+# entry, URL source target, invalid image ref / Kerberos name); a config fact,
+# not a network fact.
+OUTCOME_INVALID_CONFIG: Final[str] = "invalid_config"
 OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_ANSWERED,
     OUTCOME_REFUSED,
@@ -64,6 +68,7 @@ OUTCOME_KINDS: Final[frozenset] = frozenset({
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_SCANNER_ERROR,
     OUTCOME_UNREACHABLE,
+    OUTCOME_INVALID_CONFIG,
 })
 
 OUTCOME_TO_SKIP_REASON: Final[Dict[str, str]] = {
@@ -73,6 +78,7 @@ OUTCOME_TO_SKIP_REASON: Final[Dict[str, str]] = {
     OUTCOME_UNEXPECTED_RESPONSE: "unexpected-response",
     OUTCOME_SCANNER_ERROR: "scanner-error",
     OUTCOME_UNREACHABLE: "failed",
+    OUTCOME_INVALID_CONFIG: "invalid-config",
 }
 
 SKIP_REASON_TO_ADVISORY_CATEGORY: Final[Dict[str, str]] = {
@@ -82,6 +88,7 @@ SKIP_REASON_TO_ADVISORY_CATEGORY: Final[Dict[str, str]] = {
     "failed": "targets_unreachable",
     "unexpected-response": "unexpected_response",
     "scanner-error": "scanner_error",
+    "invalid-config": "invalid_input",
 }
 
 COVERAGE_SKIP_ADVISORY_CATEGORIES: Final[frozenset] = frozenset({
@@ -107,10 +114,21 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
         "internal_target_refused",
         "coverage_gap",
         "privilege_fallback",
+        # Phase 247 D-13 (SCORE-14): every writer of invalid_input is a
+        # never-probed row (container_scanner, source_scanner,
+        # kerberos_scanner), so it is a config fact, not a probe failure.
+        "invalid_input",
     }
 )
 
 _FAILED_TARGETS_RE: Final = re.compile(r"^\d+ of (\d+) targets ")
+
+# Phase 247 SCORE-13 (D-17, D-23): persisted marker on a coverage ADVISORY row.
+# The value is ``f"{ADVISORY_COUNTED_BY_TARGET_ROWS}={k}"`` where k is the number
+# of the advisory's failures already carried by a forwarded, counted per-target
+# row. It lives in service_detail (a persisted column) because Trends reads
+# stored rows. Label matching that fills k is implemented for the broker only.
+ADVISORY_COUNTED_BY_TARGET_ROWS: Final[str] = "coverage-advisory:counted-by-target-rows"
 
 
 def failed_target_count(detail: Optional[str]) -> Optional[int]:
@@ -127,6 +145,42 @@ def failed_target_count(detail: Optional[str]) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+def advisory_rows_counted_elsewhere(ep) -> int:
+    """k from the counted-by-target-rows marker on an ADVISORY row, else 0.
+
+    SCORE-13 / D-17. Defensive: a non-str service_detail (e.g. a MagicMock), a
+    non-ADVISORY row or an unparseable value all read as 0 (fail toward counting).
+    """
+    if getattr(ep, "protocol", None) != "ADVISORY":
+        return 0
+    detail = getattr(ep, "service_detail", None)
+    prefix = ADVISORY_COUNTED_BY_TARGET_ROWS + "="
+    if not isinstance(detail, str) or not detail.startswith(prefix):
+        return 0
+    try:
+        k = int(detail[len(prefix):])
+    except ValueError:
+        return 0
+    return k if k > 0 else 0
+
+
+def is_advisory_only_error_row(ep) -> bool:
+    """True when *ep*'s scan_error must not count as a probe failure.
+
+    SCORE-13 / D-17: an advisory-only category, or a coverage ADVISORY whose
+    every failure is already counted by its own per-target row, so one failure
+    counts once. Read by both evidence.probe_error and trends._error_weight.
+    """
+    if getattr(ep, "scan_error_category", None) in ADVISORY_ONLY_ERROR_CATEGORIES:
+        return True
+    k = advisory_rows_counted_elsewhere(ep)
+    if k <= 0:
+        return False
+    scan_error = getattr(ep, "scan_error", None)
+    n = failed_target_count(scan_error if isinstance(scan_error, str) else None) or 1
+    return k >= n
+
+
 # P-14: a target that did not answer inside an otherwise-ran phase is a real
 # scan error (trends may count it), deliberately NOT an advisory category.
 PER_TARGET_ERROR_CATEGORY: Final[str] = "target_unanswered"
@@ -136,6 +190,7 @@ PER_TARGET_ERROR_CATEGORY: Final[str] = "target_unanswered"
 _FAILURE_PRIORITY: Final[Tuple[str, ...]] = (
     OUTCOME_MISSING_CREDENTIALS,
     OUTCOME_AUTH_FAILED,
+    OUTCOME_INVALID_CONFIG,  # Phase 247 D-11: a config fact outranks a network fact per target
     OUTCOME_REFUSED,
     OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_SCANNER_ERROR,  # Phase 246 review WR-04

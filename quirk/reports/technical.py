@@ -8,6 +8,7 @@ from quirk.reports._md_escape import md_cell
 from quirk.reports.html_renderer import build_algorithm_inventory
 from quirk.reports.content_model import FALLBACK_QUANTUM_RISK
 from quirk.util.tls_rows import is_observed_mtls
+from quirk.scanner.target_outcome import ADVISORY_COUNTED_BY_TARGET_ROWS
 
 # Phase 99 CTX-01: fallback for findings with no quantum_risk field.
 # Imported from the shared content model (single source of truth).
@@ -24,6 +25,10 @@ def _scan_error_category(scan_error: str) -> str:
 
 def _service_detail(ep) -> str:
     detail = getattr(ep, "service_detail", "") or ""
+    # Phase 247 review WR-01: the count-once marker is machine state read by
+    # evidence/trends, never a client-facing detail. Render the cell blank.
+    if isinstance(detail, str) and detail.startswith(ADVISORY_COUNTED_BY_TARGET_ROWS):
+        detail = ""
     if detail:
         return detail
     if getattr(ep, "protocol", "") == "TLS":

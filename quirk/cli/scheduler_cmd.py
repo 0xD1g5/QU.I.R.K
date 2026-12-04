@@ -18,6 +18,7 @@ import yaml
 from croniter import croniter
 from sqlalchemy.orm import Session
 
+from quirk.cli._db_path import resolve_cli_db_path
 from quirk.config import load_config
 from quirk.db import get_session, init_db
 from quirk.models import ScheduledScan, ScheduledRun
@@ -54,13 +55,12 @@ def _utcnow_naive() -> datetime:
 
 
 def _resolve_db_path(config_arg: Optional[str]) -> str:
-    """Resolve DB path in priority order: --config arg > QUIRK_DB_PATH env > ./quirk.db."""
-    if config_arg is not None:
-        return config_arg
-    env_path = os.environ.get("QUIRK_DB_PATH")
-    if env_path:
-        return env_path
-    return "./quirk.db"
+    """Resolve DB path: --config arg > deps._default_db_path().
+
+    The default is QUIRK_DB_PATH, else the single existing legacy DB, else the
+    canonical ./quirk-output/quirk.db; several DBs exit 2 (PKG-07).
+    """
+    return resolve_cli_db_path(config_arg)
 
 
 def _compute_next_run(schedule: ScheduledScan) -> datetime:
@@ -177,6 +177,8 @@ def _materialize_scan_config(
     schedule: ScheduledScan,
     scan_config_path: Optional[str],
     output_dir: Path,
+    *,
+    db_path: Optional[str] = None,
 ) -> str:
     """Build (or augment) a scan config YAML that includes schedule.target.
 
@@ -199,6 +201,10 @@ def _materialize_scan_config(
             base: dict = yaml.safe_load(fh) or {}
     else:
         base = copy.deepcopy(_MINIMAL_SCAN_CONFIG)
+        # PKG-07 / D-18: scan results land in the scheduler's DB, not a second
+        # ./quirk.db.  Set on the copy only; an explicit scan config keeps its own.
+        if db_path:
+            base.setdefault("output", {})["db_path"] = db_path
         # 225.1 / D-08: carry the server's consent settings into the generated
         # config so run_scan's gate enforces them for the recurring run.
         from quirk.util.server_config import load_server_security
@@ -380,7 +386,14 @@ def _dispatch_schedule(
     # directory are both conveyed without widening run_scan.py's arg surface
     # with --target or --output (STAB-03 invariant).
     try:
-        generated_config = _materialize_scan_config(schedule, scan_config_path, output_dir)
+        _scan_db = (
+            config_path
+            if config_path and config_path != ":memory:"
+            else resolve_cli_db_path(None)
+        )
+        generated_config = _materialize_scan_config(
+            schedule, scan_config_path, output_dir, db_path=_scan_db
+        )
     except ServerConfigUnreadable as _exc:
         run.status = "failed"
         run.completed_at = _utcnow_naive()
@@ -500,7 +513,7 @@ def run_scheduler(argv: list[str]) -> None:
     sub = parser.add_subparsers(dest="action", required=True)
 
     p_run = sub.add_parser("run", help="Start the scheduler dispatch loop")
-    p_run.add_argument("--config", default=None, help="Path to quirk.db or :memory:")
+    p_run.add_argument("--config", default=None, help="Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db)")
     p_run.add_argument(
         "--scan-config",
         default=None,

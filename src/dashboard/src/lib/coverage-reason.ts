@@ -17,6 +17,7 @@ export const COVERAGE_SKIP_ADVISORY_CATEGORIES: readonly string[] = [
   "targets_unreachable",
   "unexpected_response", // 238 D-09; mirror of target_outcome.py
   "scanner_error", // 246 review WR-04; mirror of target_outcome.py
+  "invalid_input", // 247 D-11; mirror of target_outcome.py
 ]
 
 const HUMAN_REASON: Record<string, string> = {
@@ -28,6 +29,8 @@ const HUMAN_REASON: Record<string, string> = {
   "unexpected-response": "a target answered with something other than the expected document",
   // 246 review WR-04: QUIRK's own probe library failed; claims nothing about the target.
   "scanner-error": "a target could not be assessed (scanner error)",
+  // 247 D-11: refused before any probe; a config fact, advisory-only.
+  "invalid-config": "an entry was refused as invalid configuration (never probed)",
 }
 
 /**
@@ -57,6 +60,7 @@ export const TARGET_OUTCOME_KINDS: readonly string[] = [
   "unexpected_response",
   "scanner_error",
   "unreachable",
+  "invalid_config", // 247 D-11
 ]
 
 const KIND_ALT = TARGET_OUTCOME_KINDS.join("|")

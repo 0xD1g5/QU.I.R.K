@@ -134,12 +134,15 @@ def run_export(argv: list[str]) -> None:
             )
             sys.exit(2)
 
+        # PKG-07: resolve before the broad except so a multi-DB error exits 2
+        # with the resolver's message, not "SIEM export failed".
+        from quirk.cli._db_path import resolve_cli_db_path
+
+        db_path = resolve_cli_db_path(None)
+
         # Acquire a DB session for audit row writes
         try:
             from quirk.db import get_session
-            import os
-
-            db_path = os.environ.get("QUIRK_DB_PATH") or "quirk.db"
             from quirk import __version__ as _version
 
             # Import dispatcher here (deferred — avoids circular imports)

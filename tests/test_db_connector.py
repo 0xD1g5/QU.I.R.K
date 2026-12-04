@@ -495,7 +495,7 @@ def test_pg_outcome_auth_failed():
         RuntimeError("FATAL: password authentication failed for user x"),
         ["h:5432"], outcomes=sink,
     )
-    assert res[0].scan_error.startswith("connection-error:")
+    assert res[0].scan_error.startswith("auth-failed:")
     (o,) = sink.resolved()
     assert o.kind == "auth_failed" and o.row_emitted is True
 
@@ -504,7 +504,7 @@ def test_mysql_outcome_auth_failed_1045():
     from quirk.scanner.target_outcome import TargetOutcomes
     sink = TargetOutcomes(["h:3306"])
     res = _run_my(Exception(1045, "Access denied"), ["h:3306"], outcomes=sink)
-    assert res[0].scan_error.startswith("connection-error:")
+    assert res[0].scan_error.startswith("auth-failed:")
     (o,) = sink.resolved()
     assert o.kind == "auth_failed" and o.row_emitted is True
 
@@ -546,6 +546,18 @@ def test_db_outcomes_none_unchanged():
     assert len(res) == 1 and res[0].scan_error.startswith("connection-error:")
     res = _run_my(OSError("down"), ["h:3306"])
     assert len(res) == 1 and res[0].scan_error.startswith("connection-error:")
+
+
+@pytest.mark.parametrize("runner,target", [(_run_pg, "h:5432"), (_run_my, "h:3306")])
+@pytest.mark.parametrize("exc,prefix", [
+    (AttributeError("'NoneType' object has no attribute 'x'"), "unexpected-response:"),
+    (RuntimeError("password authentication failed for user x"), "auth-failed:"),
+    (OSError("down"), "connection-error:"),
+])
+def test_db_scan_error_prefix_without_sink(runner, target, exc, prefix):
+    """CONN-07: prefix is the same whether or not an outcomes sink is passed."""
+    res = runner(exc, [target])
+    assert len(res) == 1 and res[0].scan_error.startswith(prefix)
 
 
 def test_db_outcome_no_credentials_still_attempts_connect():

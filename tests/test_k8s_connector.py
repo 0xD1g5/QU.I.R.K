@@ -874,7 +874,8 @@ def test_gke_bare_string_entry_refused_good_scanned():
     assert len(results) == 1 and "good" in results[0].host
     extras = _extras(sink)
     assert len(extras) == 1
-    assert extras[0].kind == "unreachable"
+    # Phase 247 D-12 (SCORE-14): a malformed entry is a config refusal.
+    assert extras[0].kind == "invalid_config"
     assert extras[0].detail == "not-probed: cluster entry is not a mapping"
     assert client.get_cluster.call_count == 1
 

@@ -628,8 +628,9 @@ class PartialFailureEntry(BaseModel):
         auth_failed, missing_credentials, targets_unreachable), the 238
         unexpected_response category (a target answered with something other
         than the expected document), the 246 scanner_error category (QUIRK's
-        own probe library failed, e.g. an sslyze API error) and
-        target_unanswered
+        own probe library failed, e.g. an sslyze API error), the 247
+        invalid_input category (an entry refused as invalid configuration
+        before any probe; advisory-only) and target_unanswered
     """
     stage: str
     scanner: str

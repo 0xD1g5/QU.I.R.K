@@ -18,6 +18,7 @@ from typing import List, Optional
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
+    OUTCOME_INVALID_CONFIG,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
 )
@@ -97,7 +98,8 @@ def scan_container_image(
             )
         # 235.3 review A-IN-01: the reason is a fixed reason-code constant, not
         # an exception; safe_str() would render it as "str: <code>".
-        _report(OUTCOME_UNREACHABLE, f"rejected: {_validation.reason}", row_emitted=True)
+        # Phase 247 D-20 (SCORE-14): invalid image ref, never probed.
+        _report(OUTCOME_INVALID_CONFIG, f"rejected: {_validation.reason}", row_emitted=True)
         return [CryptoEndpoint(
             host=_validation.redacted_preview,
             port=0,

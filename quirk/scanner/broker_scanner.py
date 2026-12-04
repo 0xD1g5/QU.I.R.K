@@ -26,6 +26,7 @@ from quirk.logging_util import Logger
 from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans
 from quirk.util.no_redirect import _NoRedirectHandler
 from quirk.util.safe_exc import safe_str
+from quirk.scanner.target_outcome import OUTCOME_SCANNER_ERROR
 from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
     FALLBACK_ERROR,
@@ -178,6 +179,19 @@ AMQP_HEADER = b'AMQP\x00\x00\x09\x01'   # AMQP 0-9-1 protocol header (Plan 04 us
 
 def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     """KAFKA-02: bare TCP connect succeeds = plaintext Kafka listener present."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except (ConnectionRefusedError, OSError, socket.timeout):
+        return False
+
+
+def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:
+    """Phase 247 D-19: True when a bare TCP connect succeeds.
+
+    Gates the broken-sslyze scanner_error row so a closed speculative port
+    stays silent instead of flooding rows.
+    """
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -389,7 +403,8 @@ def _sslyze_api_error_row(
         host=host, port=port, protocol=protocol,
         service_detail=f"{protocol}:{port}",
         scan_error=f"sslyze API error: {exc_type or 'unknown'}",
-        scan_error_category="exception",
+        # Phase 247 D-06: unassessed by a broken sslyze -> scanner_error (was exception)
+        scan_error_category=OUTCOME_SCANNER_ERROR,
         sslyze_fallback=FALLBACK_API_ERROR,
         scanned_at=(session_start or datetime.now(timezone.utc)).replace(tzinfo=None),
     )
@@ -587,7 +602,7 @@ def scan_one_kafka(
     outcome = SslyzeOutcome()
     ep = _scan_one_sslyze_kafka(host, port, timeout, logger, outcome=outcome)
     if ep is None:
-        if outcome.reason == FALLBACK_API_ERROR:
+        if outcome.reason == FALLBACK_API_ERROR and _tcp_listening(host, port):
             return _sslyze_api_error_row(host, port, "KAFKA-TLS", outcome.exc_type, session_start)
         return None
     ep.protocol = "KAFKA-TLS"
@@ -713,7 +728,7 @@ def scan_one_rabbitmq(
     outcome = SslyzeOutcome()
     ep = _scan_one_sslyze_broker(host, port, timeout, logger, outcome=outcome)
     if ep is None:
-        if outcome.reason == FALLBACK_API_ERROR:
+        if outcome.reason == FALLBACK_API_ERROR and _tcp_listening(host, port):
             return _sslyze_api_error_row(host, port, protocol_label, outcome.exc_type, session_start)
         return None
     ep.protocol = protocol_label

@@ -30,7 +30,9 @@ from quirk.intelligence.scoring import compute_readiness_score
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.scanner.target_outcome import (
     ADVISORY_ONLY_ERROR_CATEGORIES,
+    advisory_rows_counted_elsewhere,
     failed_target_count,
+    is_advisory_only_error_row,
 )
 
 FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
@@ -56,6 +58,14 @@ FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 # Phase 246 code review WR-04: scanner_error (QUIRK's probe library failed on
 # every target) is an outage of the same shape, so it weighs N too.
 # target_unanswered is NOT in either set.
+# Phase 247 SCORE-13 (D-17/D-23): one failure counts once. A coverage ADVISORY
+# carries a persisted "counted-by-target-rows=<k>" marker: k of its N failures
+# are already carried by a matched counted in-band row, so it weighs N - k.
+# Matching is by host:port and is implemented for the broker only; db/k8s/cloud
+# rows do not carry their target label, so k stays 0 there and a full outage can
+# still read up to 2N (pinned by tests/test_scan_error_count_once.py). Sessions
+# written before Phase 247 have no marker, so the first Trends comparison across
+# the fix can move by N for a full-outage connector.
 # Phase 245 SCORE-12: the set now lives in target_outcome, shared with evidence.
 _ADVISORY_ONLY_CATEGORIES: frozenset = ADVISORY_ONLY_ERROR_CATEGORIES
 _OUTAGE_CATEGORIES: frozenset = frozenset(
@@ -70,19 +80,23 @@ _OUTAGE_CATEGORIES: frozenset = frozenset(
 
 
 def _error_weight(ep) -> int:
-    """Scan-error weight of one endpoint row (Phase 237 D-11).
+    """Scan-error weight of one endpoint row (Phase 237 D-11; Phase 247 D-17).
 
-    0 for advisory-only categories. An ADVISORY outage row stands for every
+    0 for advisory-only rows (including an outage ADVISORY whose every failure
+    is already counted by its own row). An ADVISORY outage row stands for every
     target of its phase, so it weighs N from "<k> of <N> targets ..." (else 1,
-    e.g. the Vault missing-token row). Everything else weighs 1. Note: for
-    db/k8s/cloud the classifier also forwards in-band error rows (P-08), so a
-    full outage there may read up to 2N; this is documented, not subtracted.
+    e.g. the Vault missing-token row) minus the k failures already carried by a
+    matched counted in-band row (persisted marker, broker host:port matching
+    only). For db/k8s/cloud k is 0, so a full outage there may read up to 2N
+    because the classifier forwards their in-band error rows (P-08).
+    Everything else weighs 1.
     """
     category = getattr(ep, "scan_error_category", None)
-    if category in _ADVISORY_ONLY_CATEGORIES:
+    if is_advisory_only_error_row(ep):
         return 0
     if ep.protocol == "ADVISORY" and category in _OUTAGE_CATEGORIES:
-        return failed_target_count(ep.scan_error) or 1
+        n = failed_target_count(ep.scan_error) or 1
+        return max(n - advisory_rows_counted_elsewhere(ep), 0)
     return 1
 
 

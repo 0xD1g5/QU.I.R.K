@@ -556,6 +556,37 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             findings.append(adv)
             continue
 
+        # Phase 247 review WR-02 (D-14): an invalid-config skip refused every
+        # entry before any probe. It is not "no target answered": the cause is
+        # the config entry and the fix is to correct it. invalid_input is
+        # advisory-only, so the text does not claim a scan-error count.
+        if (
+            proto == "ADVISORY"
+            and getattr(e, "scan_error_category", "") == "invalid_input"
+        ):
+            scan_err_msg = getattr(e, "scan_error", "") or ""
+            adv = _build_finding(
+                severity="INFO",
+                host=host,
+                port=port,
+                title="Connector skipped — configuration entries refused",
+                description=(
+                    "A QUIRK connector phase was skipped because every one of its "
+                    "configured entries was refused as invalid configuration "
+                    "before any probe"
+                    + (f" ({scan_err_msg})" if scan_err_msg else "")
+                    + ". Nothing was assessed for this connector; the refusal "
+                    "does not lower scan confidence or add a Trends outage."
+                ),
+                recommendation=(
+                    "Correct the named entries in config.yaml (or the scan's "
+                    "target settings) and re-run the scan."
+                ),
+            )
+            adv["category"] = "coverage_gap"
+            findings.append(adv)
+            continue
+
         # 235.3 D-07: a connector phase whose targets all went unanswered
         # (refused / auth failed / no credentials / unreachable). One INFO
         # coverage_gap; the row's scan_error counts in the readiness score via

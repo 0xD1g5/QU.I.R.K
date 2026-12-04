@@ -155,3 +155,34 @@ def test_connector_skipped_description_is_reason_neutral():
     assert f["title"] == "Connector skipped — no target answered"
     assert detail in f["description"]
     assert "none of its targets answered" not in f["description"]
+
+
+def test_invalid_config_skip_gets_its_own_refusal_finding():
+    """Phase 247 review WR-02: an ``invalid_input`` coverage advisory (every
+    entry refused as invalid configuration before any probe) is not "no target
+    answered". Its finding names the refusal and says to fix the config, not to
+    chase network, policy or credential problems, and it does not claim to
+    count as a scan error (invalid_input is advisory-only)."""
+    detail = (
+        "1 of 1 targets were refused as invalid configuration (never probed): "
+        "https://github.com/acme/repo"
+    )
+    ep = _ep(
+        host="source_scanner", port=0, protocol="ADVISORY",
+        scan_error=detail, scan_error_category="invalid_input",
+    )
+    findings = evaluate_endpoints(_cfg(), [ep])
+    assert len(findings) == 1, f"expected one finding, got {findings!r}"
+    f = findings[0]
+    assert f["category"] == "coverage_gap"
+    assert f["severity"] == "INFO"
+    assert f["title"] == "Connector skipped — configuration entries refused"
+    assert detail in f["description"]
+    assert "before any probe" in f["description"]
+    assert "counts as a scan error" not in f["description"]
+    rec = f["recommendation"]
+    assert "config.yaml" in rec
+    for wrong in ("allow_internal_targets", "credentials", "reachable"):
+        assert wrong not in rec
+    from quirk.compliance import UNMAPPED_TITLES
+    assert f["title"] in UNMAPPED_TITLES

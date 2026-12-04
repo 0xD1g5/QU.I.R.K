@@ -325,13 +325,15 @@ class TestEmailScanner:
 
 
 class TestBrokerScanner:
-    def _api_error_env(self, exc=AttributeError("secret-detail")):
+    def _api_error_env(self, exc=AttributeError("secret-detail"), listening=True):
         import quirk.scanner.broker_scanner as br
 
         # ServerNetworkLocation is mocked: the real one resolves DNS at construction.
         stack = ExitStack()
         stack.enter_context(patch.object(br, "SslyzeScanner", _scanner_cls(exc=exc)))
         stack.enter_context(patch.object(br, "ServerNetworkLocation", MagicMock()))
+        # Phase 247 D-19: the scanner_error row needs a listening port
+        stack.enter_context(patch.object(br, "_tcp_listening", return_value=listening))
         return stack, patch.object(br, "SSLYZE_AVAILABLE", True)
 
     def test_kafka_api_error_row(self):
@@ -343,7 +345,7 @@ class TestBrokerScanner:
         assert ep is not None
         assert ep.protocol == "KAFKA-TLS"
         assert ep.scan_error == "sslyze API error: AttributeError"
-        assert ep.scan_error_category == "exception"
+        assert ep.scan_error_category == "scanner_error"
         assert ep.sslyze_fallback == "api_error"
         assert "secret-detail" not in ep.scan_error
 
@@ -355,8 +357,40 @@ class TestBrokerScanner:
             ep = br.scan_one_rabbitmq("h", 5671, 5, protocol_label="AMQPS/Azure-ServiceBus")
         assert ep.protocol == "AMQPS/Azure-ServiceBus"
         assert ep.scan_error == "sslyze API error: TypeError"
-        assert ep.scan_error_category == "exception"
+        assert ep.scan_error_category == "scanner_error"
         assert ep.sslyze_fallback == "api_error"
+
+    def test_kafka_api_error_no_listener_silent(self):
+        import quirk.scanner.broker_scanner as br
+
+        p1, p2 = self._api_error_env(listening=False)
+        with p1, p2:
+            assert br.scan_one_kafka("h", 9093, 5, None, None) is None
+            assert br.scan_one_rabbitmq("h", 5671, 5) is None
+
+    def test_import_time_api_error_row_needs_listener(self):
+        import quirk.scanner.broker_scanner as br
+
+        for listening in (True, False):
+            with patch.object(br, "SSLYZE_AVAILABLE", False), patch.object(
+                br, "_SSLYZE_IMPORT_REASON", "api_error"
+            ), patch.object(br, "_SSLYZE_IMPORT_EXC_TYPE", "ImportError"), patch.object(
+                br, "_tcp_listening", return_value=listening
+            ):
+                ep = br.scan_one_rabbitmq("h", 5671, 5)
+            if listening:
+                assert ep.scan_error_category == "scanner_error"
+                assert ep.sslyze_fallback == "api_error"
+            else:
+                assert ep is None
+
+    def test_import_time_unavailable_none(self):
+        import quirk.scanner.broker_scanner as br
+
+        with patch.object(br, "SSLYZE_AVAILABLE", False), patch.object(
+            br, "_SSLYZE_IMPORT_REASON", "unavailable"
+        ), patch.object(br, "_tcp_listening", return_value=True):
+            assert br.scan_one_rabbitmq("h", 5671, 5) is None
 
     def test_connection_refused_still_silent(self):
         import quirk.scanner.broker_scanner as br
@@ -531,7 +565,7 @@ class TestSslyzeImportClassification:
             br, "_SSLYZE_IMPORT_REASON", "api_error"
         ), patch.object(br, "_SSLYZE_IMPORT_EXC_TYPE", "ImportError"), patch.object(
             br, "_detect_kafka_plaintext", return_value=False
-        ):
+        ), patch.object(br, "_tcp_listening", return_value=True):
             eps = br.scan_kafka_targets(["a"], 5, "quick", logger)
         errs = [e for e in eps if e.sslyze_fallback == "api_error"]
         assert errs and all(e.scan_error == "sslyze API error: ImportError" for e in errs)
