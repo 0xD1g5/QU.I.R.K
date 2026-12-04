@@ -1,5 +1,52 @@
 # Milestones
 
+## v5.30 Operator Path Truth (Shipped: 2026-12-03 — tag `v5.30.0`; Phase 247 on main, unreleased; closed 2026-12-03)
+
+**Phases completed:** 7 phases (241–247), 69 plans, 69 SUMMARY files
+**Requirements:** **34/34 satisfied** (29 original + PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07 from Phase 247).
+**Audit:** `tech_debt` (`.planning/milestones/v5.30-MILESTONE-AUDIT.md`, 2026-12-03).
+- First run at `fcce454f`: `tech_debt` with five cross-phase warnings (W1 CLI commands defaulting to `./quirk.db`,
+  W2 one broken sslyze classified three ways, W3 broker sslyze error counted twice, W4 config refusals counted as
+  unreachable, W5 DB rows saying `connection-error` for other outcomes).
+- Phase 247 fixed all five (PR #114, `83d63422`, main CI green). The re-audit reads requirements 34/34, phases 7/7
+  (244 `human_needed` on the cloud-init VM boot), integration 25/26, flows 4/4, Nyquist 7/7.
+- New on re-audit: N1, the sensor push drops error fields (P2), plus I1 and I3; all ledgered.
+
+**Released:** `v5.30.0` on `f876b71c` (PRs #111 and #112, 2026-12-03, release run 47116548868), on PyPI with
+attestations and GitHub Releases with the Windows zip. UAT-1-02 PASS on the published wheel. Phase 247 is not in
+any release yet.
+
+**Scale:** 245 commits (229 non-merge), 375 files, +21,060 / -6,303, 2026-11-30 -> 2026-12-03
+(range `da5fc57f..83d63422`). Merged to `main` through PRs #100–#114.
+
+**What it was about:** what the docs, hints, installers and connectors tell an operator to do actually works, the
+v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
+
+**Highlights:**
+- **Connector truth (241).** Azure Key Vault keys become endpoints, Azure Blob encryption reads correctly in the
+  CBOM, Kubernetes bad-entry isolation, a named MySQL client error, a selectable PostgreSQL database.
+- **Source and container scanning truth (242).** A bundled Semgrep crypto ruleset, honest URL-target refusal, true
+  install hints and missing-extra advisories.
+- **Operator guidance truth (243).** No hint names something that does not exist; the compliance title-join gate runs
+  strict.
+- **Packaging, install and release tooling (244).** `db migrate`, the fresh-clone hook, the Windows installer,
+  cloud-init in a venv and release tooling that cannot pass falsely.
+- **v5.29 carry-forward (245)** and **security, dependencies and release (246):** Trends counts every weak key,
+  confidence counts probe failures only, no tracked lab key, 0 Dependabot alerts, sslyze 6 and 7 with no silent
+  fallback, 5.30.0 published.
+- **Audit cleanup (247).** Every CLI command uses the canonical DB, and each scan failure is counted once, under one
+  category, with its real name.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.30). Counted from disk:
+- 171 pending todos, 44 with no owner field, 4 high priority.
+- 0 open debug sessions.
+- `.planning/LEDGER.md`: 325 open (4 P1, 0 P0); N1, the Phase 247 release and the cloud-init VM UAT are among them.
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`,
+`milestone.complete`, or mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was
+asserted byte-identical, and every removed line is in the archive except the rewritten index line. No milestone
+tag was created: `v5.30.0` is the release tag.
+
 ## v5.29 Surface Agreement (Shipped: 2026-11-19 → 2026-11-30 — tags `v5.29.0`–`v5.29.3`; closed 2026-11-30)
 
 **Phases completed:** 5 phases (236–240), 59 plans, 59 SUMMARY files

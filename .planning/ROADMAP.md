@@ -46,7 +46,7 @@
 - ✅ **v5.28.1 Install & Source-Scan Truth** — Phases 235.1–235.2, 15 plans, patch release (**SHIPPED 2026-11-05 — tag `v5.28.1` on `68bbe62d`, published to PyPI + GitHub Releases**; 16/16 requirements; no milestone audit, each phase verified `passed`; announcement NO-GO; merged to main via PRs #66–#68) → `.planning/milestones/v5.28.1-ROADMAP.md`
 - ✅ **v5.28.2 Connector Coverage Truth** — Phases 235.3–235.4, 30 plans, patch release (**SHIPPED 2026-11-08 — tag `v5.28.2` on `a8c7fc65`, published to PyPI + GitHub Releases**; audit `tech_debt`, 10/10 requirements, phases 2/2, integration 15/17, flows 2/4, Nyquist 2/2; announcement GO; merged to main via PRs #71–#75) → `.planning/milestones/v5.28.2-ROADMAP.md` (requirements for both patch milestones: `v5.28.2-REQUIREMENTS.md`)
 - ✅ **v5.29 Surface Agreement** — Phases 236–240, 59 plans (**SHIPPED 2026-11-19 → 2026-11-30 — tags `v5.29.0`, `v5.29.1`, `v5.29.2`, `v5.29.3`, published to PyPI + GitHub Releases**; audit `tech_debt` after 5.29.3 closed its one blocker, 25/25 requirements, phases 5/5, integration 16/18, flows 5/7, Nyquist 5/5; merged to main via PRs #82–#98) → `.planning/milestones/v5.29-ROADMAP.md`
-- 🚧 **v5.30 Operator Path Truth** — Phases 241–247 (opened 2026-11-30; 247 added 2026-12-03 from the milestone audit) → Current Milestone below
+- ✅ **v5.30 Operator Path Truth** — Phases 241–247, 69 plans (**SHIPPED 2026-12-03 — tag `v5.30.0` on `f876b71c`, published to PyPI + GitHub Releases**; Phase 247 on main `83d63422`, unreleased; audit `tech_debt` after 247 closed W1–W5, 34/34 requirements, integration 25/26) → `.planning/milestones/v5.30-ROADMAP.md`
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -103,180 +103,35 @@ is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
 
-## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–247)
+## Previous Milestone: v5.30 Operator Path Truth — SHIPPED 2026-12-03 (tag `v5.30.0`; Phase 247 on main, unreleased)
 
-**Goal:** what the docs, hints, installers and connectors tell an operator to do actually works, the
-v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
-Requirements are in `.planning/REQUIREMENTS.md` (29, all mapped). Every item was re-verified against
-`main` at `da5fc57f` before scoping. Phases 241–245 are independent of each other and can run in any
-order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
+**7 phases (241–247), 69 plans, 34/34 requirements satisfied.** Audit `tech_debt` (re-audit after Phase 247
+closed the first run's W1–W5): phases 7/7, integration 25/26, flows 4/4, Nyquist 7/7. Full detail:
+`.planning/milestones/v5.30-ROADMAP.md` · requirements: `.planning/milestones/v5.30-REQUIREMENTS.md` ·
+audit: `.planning/milestones/v5.30-MILESTONE-AUDIT.md`.
 
-- [x] **Phase 241: Connector Truth** - Azure Key Vault, Azure Blob CBOM, Kubernetes, MySQL and PostgreSQL connectors scan what they are pointed at and record honest outcomes (completed 2026-12-01, PR #101 f747e8a4)
-- [x] **Phase 242: Source and Container Scanning Truth** - Source scanning runs a bundled ruleset, refuses URL targets honestly, and every install hint and missing-extra advisory is true (completed 2026-12-01, PR #103 3411bf1f)
-- [x] **Phase 243: Operator Guidance Truth** - Every error hint and doctor remediation names something real, and the compliance title-join gate runs strict (completed 2026-12-01, PR #105 9859f572)
-- [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
-- [x] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression (completed 2026-12-02, PR #110 3598770c)
-- [x] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published (completed 2026-12-03, PR #111 3a7313b2 + PR #112 f876b71c, v5.30.0)
-- [ ] **Phase 247: v5.30 Audit Cleanup** - The five cross-phase warnings from the v5.30 milestone audit (W1-W5) are fixed: one canonical DB path for every CLI command, one classification per sslyze failure, no double count, config refusals not counted as outages, and DB rows named by their real outcome
+**What the docs, hints, installers and connectors tell an operator to do now works.** Cloud and database
+connectors scan what they are pointed at and record honest outcomes (Azure Key Vault keys, Azure Blob CBOM,
+Kubernetes bad-entry isolation, MySQL client errors, a chosen PostgreSQL database). Source scanning runs a bundled
+Semgrep ruleset and refuses URL targets honestly. Every error hint and doctor remediation names something real,
+and the compliance title-join gate runs strict. `db migrate`, the fresh-clone hook, the Windows installer,
+cloud-init and the release tooling do what they say. The v5.29 carry-forward closed (Trends counts every weak
+key, confidence counts probe failures only, the chaos-lab test tells an outage from a regression). No lab private
+key is tracked, Dependabot is at 0 open alerts, and sslyze 6 and 7 both work with no silent fallback. `v5.30.0`
+(PRs #111, #112) shipped 241–246. Phase 247 (PR #114, `83d63422`) then made every CLI command use the canonical
+DB and counted each scan failure once, under one category, with its real name; it ships in the next release.
 
-## Phase Details
+Carried forward, stated rather than absorbed:
 
-### Phase 241: Connector Truth
-**Goal**: Each cloud and database connector scans the resources it is pointed at and records an honest outcome. Azure Key Vault keys become endpoints, Azure Blob encryption is read correctly in the CBOM, one bad Kubernetes cluster entry cannot stop the others, a MySQL client error is named rather than called unreachable, and an operator can choose the PostgreSQL database.
-**Depends on**: Nothing in this milestone.
-**Requirements**: CONN-01, CONN-02, CONN-03, CONN-04, CONN-05, CONN-06
-**Success Criteria** (what must be TRUE):
-  1. A Key Vault with N keys produces N endpoints with key type and size in a test built on the real `azure-keyvault-keys` model classes, and the test fails on the pre-fix code.
-  2. A CBOM built from the connector's real Azure Blob detail strings records `cmk` and `platform-managed` containers as AES-256 and an unknown posture as unknown.
-  3. A Kubernetes config with one bare-string cluster entry and one valid entry scans the valid cluster and records a named refusal for the bad one.
-  4. The chaos-lab MySQL scan completes without the client-library crash, and an injected client-library error is recorded with a named outcome, not `unreachable`.
-  5. A PostgreSQL target with a configured database name connects to that database from both a YAML config and the dashboard's New Scan form; the connector comments and the Azure Key Vault placeholder match the code.
-**Plans**: 9 plans
-Plans:
-- [x] 241-01-PLAN.md — Key Vault keys read through get_key on real SDK models (CONN-01)
-- [x] 241-02-PLAN.md — Azure Blob CBOM mapping and per-entry K8s cluster refusal (CONN-02, CONN-03)
-- [x] 241-03-PLAN.md — DB client-library errors named unexpected_response; PyMySQL>=1.2.4 floor (CONN-04)
-- [x] 241-04-PLAN.md — pg_scanner_database backend wiring and connector comment fixes (CONN-05, CONN-06)
-- [x] 241-05-PLAN.md — .venv PyMySQL upgrade; New Scan PostgreSQL Database field, Key Vault field moved to Azure with an Azure placeholder, panel/schema mirror gate (CONN-04..06)
-- [x] 241-06-PLAN.md — Azure/CBOM/GCP docs, README gate inversion, CHANGELOG (CONN-01, CONN-02, CONN-06)
-- [x] 241-07-PLAN.md — config/DB/K8s docs and lab oracles, UAT Series 241 (CONN-03..05)
-- [x] 241-09-PLAN.md — LEDGER rows, Obsidian vault sync and phase note (CONN-01..06)
-- [x] 241-08-PLAN.md — live chaos-lab MySQL reproduction or D-12 deferral (CONN-04)
-**UI hint**: yes
-
-### Phase 242: Source and Container Scanning Truth
-**Goal**: Source scanning no longer depends on a registry ruleset that can vanish, refuses URL targets with a true reason, and every install hint and missing-extra advisory tells the operator something true.
-**Depends on**: Nothing in this milestone.
-**Requirements**: SRCSCAN-04, SRCSCAN-05, SRCSCAN-06, INSTALL-08, INSTALL-09
-**Success Criteria** (what must be TRUE):
-  1. A source scan with semgrep installed and no network access runs the bundled crypto ruleset and finds the seeded weaknesses in the chaos-lab source fixtures; `semgrep --test` passes on the ruleset's fixtures in CI.
-  2. A URL in `source_targets` produces a row with a named "URLs are not supported" reason, and source-scan rows and logs handle target values the same way as every other connector (detail and acceptance check in the private ledger).
-  3. A source target whose output is only error entries makes the source phase read failed, not ran.
-  4. Every install hint and skip reason, enumerated from source at test time, names a command that installs the missing tool; `[hw]` shows a missing-extra advisory and a dashboard install hint when its modules are absent.
-  5. With only one database driver installed, or only one cloud SDK, the missing-extra advisory fires only for the scanner that did not run.
-**Plans**: 12 plans
-- [x] 242-01-PLAN.md — bundled crypto ruleset, semgrep --test fixtures, package data, pinned-semgrep CI (SRCSCAN-04)
-- [x] 242-02-PLAN.md — URL targets refused, target values handled like other connectors, wizard prompt, semgrep hint (SRCSCAN-05, INSTALL-08)
-- [x] 242-05-PLAN.md — per-scanner/per-driver REGISTRY, [hw] advisory and dashboard hints, in_all gate (INSTALL-08, INSTALL-09)
-- [x] 242-03-PLAN.md — an error-only source target reads failed (SRCSCAN-06)
-- [x] 242-06-PLAN.md — run-level advisories only for scanners that did not run, db targets first, --fuzz advisory (INSTALL-09)
-- [x] 242-04-PLAN.md — scanner runs the bundled ruleset offline, rule-id normalisation, lab-seed e2e (SRCSCAN-04)
-- [x] 242-07-PLAN.md — run-time install-hint truth gate, real extras and install commands (INSTALL-08)
-- [x] 242-12-PLAN.md — core-dependency failures say reinstall quirk-scanner, run-time gate (INSTALL-08)
-- [x] 242-08-PLAN.md — inverted semgrep doc guard; operators/installation/report/architecture/CBOM/GCP guides (all five)
-- [x] 242-09-PLAN.md — README, overview, git connector guide, chaos lab and oracles (SRCSCAN-04..06)
-- [x] 242-10-PLAN.md — UAT Series 242, UAT-5-15 rework, CHANGELOG draft (all five)
-- [x] 242-11-PLAN.md — LEDGER rows, private ledger, Obsidian vault sync and phase note (all five)
-
-### Phase 243: Operator Guidance Truth
-**Goal**: Every hint the product prints sends the operator somewhere real and safe, and the compliance mapping gate can no longer grow silently.
-**Depends on**: Nothing in this milestone.
-**Requirements**: GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04
-**Success Criteria** (what must be TRUE):
-  1. No error-registry hint or `quirk doctor` remediation names a header, command, config block or document that does not exist, checked by a test that resolves each reference; none recommends `cmvp refresh`, and `docs/error-codes.md` matches the registry.
-  2. The compliance title-join test runs without xfail, and every finding title is either mapped or listed with a reason; adding an unmapped title turns it red.
-  3. `quirk compliance status` reports the same staleness verdict as the other catalog commands under `QUIRK_CI_STALENESS_OVERRIDE_DATE`.
-  4. The `--targets-file` help describes exactly what it replaces, matching the behaviour a test pins.
-**Plans**: 8 plans
-Plans:
-- [x] 243-01-PLAN.md — operator hint resolver test; every false error-registry and doctor hint fixed; D-10 ledger rows (GUIDE-01)
-- [x] 243-02-PLAN.md — strict compliance title-join gate: crypto titles mapped via existing controls, operational titles listed, xfail removed (GUIDE-02)
-- [x] 243-03-PLAN.md — --targets-file help states exactly what it replaces, pinned to behaviour (GUIDE-04)
-- [x] 243-04-PLAN.md — cmvp errors print their fix text; CMVP hints point at hand re-verification (GUIDE-01)
-- [x] 243-05-PLAN.md — shared staleness override helper; compliance status parity across catalog commands (GUIDE-03)
-- [x] 243-06-PLAN.md — configuration and operators guides, master guide, doc-claim ledger (all four)
-- [x] 243-07-PLAN.md — UAT Series 243, UAT-47-03 wording, CHANGELOG draft (all four)
-- [x] 243-08-PLAN.md — LEDGER evidence, Obsidian vault sync (all four)
-
-### Phase 244: Packaging, Install and Release Tooling
-**Goal**: The install, upgrade, deployment and release paths an operator or contributor follows do what the docs say, and the release tooling cannot report a false pass.
-**Depends on**: Nothing in this milestone.
-**Requirements**: PKG-02, PKG-03, PKG-04, PKG-05, PKG-06
-**Success Criteria** (what must be TRUE):
-  1. `quirk db migrate` with no `--db` migrates the canonical database, refuses a path that does not exist, runs `--dry-run` against an older database without a traceback, and exits non-zero when a given `--config` cannot be loaded.
-  2. A commit succeeds in a fresh `git clone` of the public repository, checked by a test that clones into a temporary directory.
-  3. The Windows installer, run in CI, registers the given sensor id and scan config, and `sensor push` exits non-zero when the local scan fails.
-  4. The cloud-init file installs into a virtual environment and the service starts from it; the deployment guide shows the same commands.
-  5. The tag-hygiene guard flags a tag backed only by a dispatch dry run, the build stamp ignores a parent repository's `.git`, and the release-smoke harness bounds every command it runs.
-**Plans**: 11 plans
-Plans:
-- [x] 244-01-PLAN.md — db migrate: canonical default, refuse a missing path, dry-run on an older DB, loud --config failure; WR-08 split row (PKG-02)
-- [x] 244-02-PLAN.md — a commit succeeds in a fresh public clone; hook fails open without PyYAML except on a phase close (PKG-03)
-- [x] 244-03-PLAN.md — sensor push/export exit 5 on a failed local scan; frozen-aware scan command (PKG-04)
-- [x] 244-04-PLAN.md — install.ps1 -SensorId/-ScanConfig; Windows Sensor E2E installs through it and proves a non-empty push (PKG-04)
-- [x] 244-05-PLAN.md — cloud-init installs into /opt/quirk/venv; service and deployment guide match (PKG-05)
-- [x] 244-06-PLAN.md — tag hygiene counts tag pushes only; build stamp reads only its own repo; brand guidelines cite shipped evidence (PKG-06)
-- [x] 244-07-PLAN.md — release-smoke harness bounds every command; in-shell state survives (PKG-06)
-- [x] 244-08-PLAN.md — remaining 261104 leftovers IN-04, IN-06, IN-08, IN-09 (PKG-06)
-- [x] 244-09-PLAN.md — operators, deployment and contributor docs, master guide, doc-claim ledger (all five)
-- [x] 244-10-PLAN.md — UAT Series 244, UAT-85-11 step 7, CHANGELOG draft (all five)
-- [x] 244-11-PLAN.md — LEDGER evidence, Obsidian vault sync (all five)
-
-### Phase 245: v5.29 Audit Carry-Forward
-**Goal**: The two partial integrations the v5.29 audit carried forward are closed, and the chaos-lab idempotency test tells an infrastructure outage from a lab regression.
-**Depends on**: Nothing in this milestone.
-**Requirements**: COUNT-08, SCORE-12, SUITE-04
-**Success Criteria** (what must be TRUE):
-  1. A scan with three weak keys on one JWKS URL shows three findings in Trends, Compare and notify, and adding a fourth weak key to an existing URL reports one new finding; the same holds for weak SAML certificates with distinct serials.
-  2. One assessed endpoint plus two refused-connector skip rows no longer caps confidence at LOW, while two unreachable-target outages still lower it; the confidence formula version is bumped and documented.
-  3. The chaos idempotency test retries once and then skips with a named reason on output from the recorded registry-throttle and apt-mirror-outage runs, fails on a near-miss (a misspelled package with a healthy mirror), and never classifies a second-`up` failure.
-**Plans**: 6 plans
-Plans:
-- [x] 245-01-PLAN.md — instance discriminator for weak JWKS keys and SAML certs; 4-element finding_key across Trends, Compare and notify (COUNT-08)
-- [x] 245-02-PLAN.md — probe_error evidence and confidence ceiling input, shared advisory-only constant, formula 2.2.0, UAT-8-02 verdict (SCORE-12)
-- [x] 245-03-PLAN.md — chaos idempotency infra classifier, one-retry policy, never-classify-second-up guard, real-log fixtures (SUITE-04)
-- [x] 245-04-PLAN.md — report-interpretation, intelligence-schema, operators guide, master guide, doc-claim ledger (COUNT-08, SCORE-12)
-- [x] 245-05-PLAN.md — UAT Series 245, formula 2.2.0 wording, coverage gaps, CHANGELOG draft (all three)
-- [x] 245-06-PLAN.md — LEDGER branch evidence and post-merge close-out, vault sync, Obsidian phase note (all three)
-
-### Phase 246: Security, Dependencies and Release 5.30.0
-**Goal**: The public repository holds no lab private keys, the shipped dashboard has no open Dependabot alert with a fix available, the TLS scanner works with current sslyze and never degrades silently, and 5.30.0 ships the milestone's fixes.
-**Depends on**: Phases 241, 242, 243, 244 and 245 (the release ships their fixes)
-**Requirements**: SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16, REL-17
-**Success Criteria** (what must be TRUE):
-  1. `git ls-files` lists no private key under the chaos lab, `./lab.sh all` brings every profile up with generated keys, and the lab tests and oracles pass.
-  2. No open Dependabot alert on the dashboard bundle has an available fix; any remaining alert is dismissed with a recorded reason, and the rebuilt bundle passes Dashboard Quality.
-  3. A TLS scan with sslyze 6.x and with sslyze 7.x each produce the same curve findings, the 7.x run records post-quantum groups, and an injected sslyze API error produces a warning and a fallback marker on the endpoint.
-  4. Every date-gated catalog is green at release on an honest re-verification, with `hw_cve` re-verified before 2026-12-19.
-  5. `v5.30.0` is tagged on a `main` merge commit with `branch_ci_state.py` exit 0, published to PyPI and GitHub Releases, and UAT-1-02 passes on the published wheel.
-**Plans**: 15 plans
-Plans:
-- [x] 246-01-PLAN.md — hw_cve re-verified on NVD before 2026-12-19; trip dates recomputed (REL-16)
-- [x] 246-02-PLAN.md — one path-anchored chaos-lab cert generator; generation and keycloak tests (SECH-06)
-- [x] 246-03-PLAN.md — sslyze_compat shim; TLS scanner on sslyze 6 and 7; supported_groups; sslyze>=6.2,<8 (TLSENG-01)
-- [x] 246-04-PLAN.md — package legitimacy gate; vitest 4 + in-range audit fix + bundle; grpc-tls grpc v1.83.1 (DEP-04)
-- [x] 246-05-PLAN.md — untrack every lab key and paired cert; content-scan gate; lab docs and oracle (SECH-06)
-- [x] 246-06-PLAN.md — sslyze_fallback column; TLS fallback marker and once-per-scan warning (TLSENG-02)
-- [x] 246-07-PLAN.md — residual Dependabot alerts: operator decision, dismissal or puppeteer-core 26 (DEP-04)
-- [x] 246-08-PLAN.md — email and broker never-silent; broker API-error row; broker_scan_json key (TLSENG-02)
-- [x] 246-09-PLAN.md — fresh-clone lab bring-up and oracles; sslyze 6 vs 7 live diff (SECH-06, DEP-04, TLSENG-01)
-- [x] 246-10-PLAN.md — guides, master guide, UAT Series 246, CHANGELOG draft
-- [x] 246-11-PLAN.md — release prep 5.30.0: version, CHANGELOG, README pins, UAT-1-02 deferred (REL-16, REL-17)
-- [x] 246-12-PLAN.md — LEDGER branch evidence, post-merge close-out, vault sync and phase note
-- [x] 246-13-PLAN.md — operator-approved push and PR; branch CI exit 0; operator merge (REL-17)
-- [x] 246-14-PLAN.md — main CI, Dependabot classification and operator-approved dismissals, catalogs at merge, approved release dry-run (REL-16, DEP-04)
-- [x] 246-15-PLAN.md — operator tag push, publish check, UAT-1-02 and attestation on the published wheel (REL-17)
-
-### Phase 247: v5.30 Audit Cleanup
-**Goal**: The cross-phase warnings the v5.30 milestone audit found (`.planning/milestones/v5.30-MILESTONE-AUDIT.md`, W1-W5) are fixed, so every CLI command uses the canonical database and each scan failure is counted once, under one category, with its real name.
-**Depends on**: Phase 246 (fixes behaviour shipped in 5.30.0)
-**Requirements**: PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07
-**Success Criteria** (what must be TRUE):
-  1. `quirk schedule`, `scheduler`, `export` and `ticket` resolve the database through the same resolver as `db migrate` and the dashboard; in a directory holding only `quirk-output/quirk.db`, running any of them creates no `./quirk.db`, and `db migrate --dry-run` still succeeds afterwards.
-  2. A broken sslyze install (installed but not importable, and an API error at scan time) follows one documented rule in the TLS, email and broker scanners: a target left unassessed is a `scanner_error` row (counted once in confidence and Trends), a target a stdlib fallback still assessed keeps only the `api_error` marker (no probe error), and import-time and scan-time failures give the same result in each scanner, pinned by a test across all three (D-19).
-  3. When every broker target hits an sslyze API error, each failure counts once in `probe_error` and once in the Trends weight; a test pins the count for N rows with and without the connector-level advisory.
-  4. A malformed K8s cluster entry and a refused source URL are recorded as configuration refusals, not unreachable targets: they do not lower scan confidence or add a Trends outage, and they still appear by name in the report.
-  5. A DB connector row whose outcome is `unexpected_response` says so in its persisted `scan_error` text and in the report; `connection-error` is used only for real connection failures.
-**Plans**: 8 plans
-Plans:
-- [ ] 247-01-PLAN.md — schedule/scheduler/export/ticket resolve the canonical DB; scheduled scans write to the scheduler's DB (PKG-07)
-- [ ] 247-02-PLAN.md — DB rows name their classified outcome in scan_error (CONN-07)
-- [ ] 247-03-PLAN.md — invalid_config outcome kind, invalid-config skip reason, advisory-only invalid_input; dashboard mirrors and bundle (SCORE-14)
-- [ ] 247-04-PLAN.md — count-once marker and shared predicate for probe_error and Trends; sensor push keeps per-target rows (SCORE-13)
-- [ ] 247-05-PLAN.md — one broken-sslyze rule across TLS, email and broker; broker scanner_error rows only for listening ports (TLSENG-03, SCORE-13)
-- [ ] 247-06-PLAN.md — K8s, source, container and Kerberos config refusals recorded as invalid_config (SCORE-14)
-- [ ] 247-07-PLAN.md — guides, master guide, doc-claim ledger, Series 247 UAT, coverage gaps, LEDGER rows (all five)
-- [ ] 247-08-PLAN.md — Obsidian vault sync and phase note; push the branch and dispatch both CI workflows; the orchestrator records branch CI (all five)
+- **N1 (P2):** the sensor push drops `scan_error` and its siblings, so error-only rows count as clean endpoints
+  on the console. Ledger `261203-sensor-push-drops-error-fields`.
+- **Release (P2):** Phase 247 is unreleased and CHANGELOG `[Unreleased]` is empty
+  (`261203-changelog-unreleased-empty-for-247`); the confidence version bump is undecided
+  (`261203-confidence-version-not-bumped-for-247`, P3).
+- **HUMAN-UAT:** cloud-init on a real Ubuntu VM (`261201-cloud-init-venv-vm-boot-unverified`, P2).
+- The nine Phase 247 review follow-ups (261203, P3) and the 243/245/246 OPEN rows.
+- Deferred at the v5.30 open: dashboard parity for operator YAML settings (`261105`, P1) with `999.121`, and
+  hardware-matrix document ids (P1).
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 
