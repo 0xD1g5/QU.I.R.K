@@ -18,6 +18,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from quirk.cli.sensor_cmd import _build_envelope, _build_compressed_payload
+from quirk.models import CryptoEndpoint
+from quirk.sensor_wire import VERBATIM_COLUMNS
 from tests.cli_helpers import run_fork_safe
 
 # ---------------------------------------------------------------------------
@@ -49,110 +51,107 @@ def _make_endpoint(
     cert_pubkey_size: int = 2048,
     sensor_id: str | None = "test-sensor-uuid-1234",
     segment: str | None = "dmz",
-) -> MagicMock:
-    """Build a mock CryptoEndpoint with the columns _endpoint_to_dict reads."""
-    ep = MagicMock()
-    ep.host = host
-    ep.port = port
-    ep.protocol = protocol
-    ep.scanned_at = None
-    ep.tls_version = tls_version
-    ep.cipher_suite = cipher_suite
-    ep.cert_subject = cert_subject
-    ep.cert_issuer = cert_issuer
-    ep.cert_sans = cert_sans
-    ep.cert_sig_alg = cert_sig_alg
-    ep.cert_pubkey_alg = cert_pubkey_alg
-    ep.cert_pubkey_size = cert_pubkey_size
-    ep.cert_not_before = None
-    ep.cert_not_after = None
-    ep.sensor_id = sensor_id
-    ep.segment = segment
-    return ep
+) -> CryptoEndpoint:
+    """Build a real (un-persisted) CryptoEndpoint; unset columns are None.
+
+    A bare MagicMock would auto-vivify every column and break the bool/int
+    pass-through of the model-derived codec (Phase 248 D-12).
+    """
+    return CryptoEndpoint(
+        host=host,
+        port=port,
+        protocol=protocol,
+        scanned_at=None,
+        tls_version=tls_version,
+        cipher_suite=cipher_suite,
+        cert_subject=cert_subject,
+        cert_issuer=cert_issuer,
+        cert_sans=cert_sans,
+        cert_sig_alg=cert_sig_alg,
+        cert_pubkey_alg=cert_pubkey_alg,
+        cert_pubkey_size=cert_pubkey_size,
+        sensor_id=sensor_id,
+        segment=segment,
+    )
 
 
-def _make_endpoint_with_windows_paths() -> MagicMock:
+def _make_endpoint_with_windows_paths() -> CryptoEndpoint:
     """Endpoint whose string fields deliberately embed backslash path separators.
 
-    On Windows, Path("C:\\Users\\scan\\output").as_posix() is the safe path,
-    but Path("C:\\Users\\scan\\output").__str__() produces backslashes.  The
-    _endpoint_to_dict normalizer must convert these to forward slashes before
-    the payload is serialized.
+    On Windows, Path("C:\\Users\\scan\\output").__str__() produces backslashes.
+    _str()-coerced columns (cert_sans, host, ...) must convert them to forward
+    slashes; DN and *_json columns pass through verbatim (D-12).
     """
-    ep = _make_endpoint()
-    # Simulate a Windows path that leaked into a host/cert field as a string
-    ep.cert_subject = "CN=C:\\Users\\sensor\\output\\cert.pem"
-    ep.cert_issuer = "CN=C:\\ProgramData\\quirk\\ca.pem"
-    ep.cert_sans = "server.example.com,C:\\Windows\\System32\\drivers\\etc\\hosts"
+    ep = _make_endpoint(
+        cert_subject="CN=C:\\Users\\sensor\\output\\cert.pem",
+        cert_issuer="CN=C:\\ProgramData\\quirk\\ca.pem",
+        cert_sans="server.example.com,C:\\Windows\\System32\\drivers\\etc\\hosts",
+    )
+    ep.source_scan_json = '{"path": "C:\\\\src\\\\app.py"}'
     return ep
+
+
+def _assert_wire_invariant(endpoints: list, envelope: dict) -> None:
+    """SENSOR-06 (rescoped, D-12): no backslash in _str()-coerced values;
+    pass-through columns are byte-identical to the source; envelope top-level
+    strings are backslash-free."""
+    assert len(envelope["findings"]) == len(endpoints)
+    for ep, finding in zip(endpoints, envelope["findings"]):
+        for key, value in finding.items():
+            if key in VERBATIM_COLUMNS:
+                assert value == getattr(ep, key), (
+                    f"Verbatim column {key} was altered in transit (D-12)"
+                )
+            elif isinstance(value, str):
+                assert "\\" not in value, (
+                    f"Backslash in _str()-coerced column {key}: {value!r} "
+                    "(SENSOR-06 / RESEARCH Pitfall 5)"
+                )
+    for key in ("sensor_id", "segment", "payload_id", "sensor_version"):
+        assert "\\" not in envelope[key]
 
 
 # ---------------------------------------------------------------------------
-# Test: no backslash in json.dumps(envelope)
+# Test: no backslash in _str()-coerced wire values
 # ---------------------------------------------------------------------------
 
 
 class TestNoBackslashInPayload:
-    """SENSOR-06: serialized wire payload must contain no backslash path separators."""
+    """SENSOR-06: coerced wire values contain no backslash path separators."""
 
     def test_no_backslash_basic(self):
-        """json.dumps(_build_envelope(...)) must not contain chr(92) for normal endpoints."""
         endpoints = [_make_endpoint()]
         envelope = _build_envelope(SAMPLE_SENSOR_CFG, endpoints)
-        serialized = json.dumps(envelope)
-        assert "\\" not in serialized, (
-            "Backslash found in serialized wire payload — Windows Path hazard "
-            "(SENSOR-06 / RESEARCH Pitfall 5)"
-        )
+        _assert_wire_invariant(endpoints, envelope)
 
     def test_no_backslash_windows_path_endpoints(self):
-        """Endpoints with Windows-style backslash paths are normalized to forward slashes."""
+        """Windows-style backslash paths are normalized in coerced columns and
+        preserved byte-for-byte in verbatim columns."""
         endpoints = [_make_endpoint_with_windows_paths()]
         envelope = _build_envelope(SAMPLE_SENSOR_CFG, endpoints)
-        serialized = json.dumps(envelope)
-        assert "\\" not in serialized, (
-            "Backslash survived normalization — _endpoint_to_dict must replace backslashes "
-            "before building the envelope (SENSOR-06)"
-        )
+        _assert_wire_invariant(endpoints, envelope)
+        finding = envelope["findings"][0]
+        assert "\\" not in finding["cert_sans"]
+        assert "\\" in finding["cert_subject"]
+        assert finding["source_scan_json"] == endpoints[0].source_scan_json
 
     def test_no_backslash_multiple_endpoints(self):
-        """Multiple endpoints, some with backslash paths, all normalized."""
         endpoints = [
             _make_endpoint(host="host1.example.com"),
             _make_endpoint_with_windows_paths(),
             _make_endpoint(host="host2.example.com", cert_subject="CN=host2"),
         ]
         envelope = _build_envelope(SAMPLE_SENSOR_CFG, endpoints)
-        serialized = json.dumps(envelope)
-        assert "\\" not in serialized, (
-            "Backslash found in multi-endpoint serialized payload"
-        )
+        _assert_wire_invariant(endpoints, envelope)
 
     def test_no_backslash_empty_endpoints(self):
-        """Empty endpoint list produces a valid envelope with no backslash."""
         envelope = _build_envelope(SAMPLE_SENSOR_CFG, [])
-        serialized = json.dumps(envelope)
-        assert "\\" not in serialized
+        _assert_wire_invariant([], envelope)
 
-    def test_recursive_string_values_free_of_backslash(self):
-        """Every string value in the envelope (recursively) must be free of backslashes."""
-        endpoints = [_make_endpoint_with_windows_paths()]
+    def test_host_with_backslash_is_normalized(self):
+        endpoints = [_make_endpoint(host="C:\\weird\\host")]
         envelope = _build_envelope(SAMPLE_SENSOR_CFG, endpoints)
-
-        def _collect_strings(obj):
-            if isinstance(obj, str):
-                return [obj]
-            if isinstance(obj, dict):
-                return [s for v in obj.values() for s in _collect_strings(v)]
-            if isinstance(obj, list):
-                return [s for item in obj for s in _collect_strings(item)]
-            return []
-
-        for s in _collect_strings(envelope):
-            assert "\\" not in s, (
-                f"String value contains backslash: {s!r}  "
-                "(SENSOR-06 recursive string check)"
-            )
+        assert envelope["findings"][0]["host"] == "C:/weird/host"
 
 
 # ---------------------------------------------------------------------------
