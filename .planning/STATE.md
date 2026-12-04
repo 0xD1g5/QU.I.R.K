@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v5.31
 milestone_name: Settings Truth
-status: planning
-last_updated: "2026-12-04T18:00:00.000Z"
-last_activity: "2026-12-04 -- Phase 248 discuss-phase: 248-CONTEXT.md written (D-01..D-09; D-04 full push = SENSOR-08); next /gsd-plan-phase 248"
+status: ready_to_execute
+last_updated: "2026-12-04T19:30:00.000Z"
+last_activity: "2026-12-04 -- Phase 248 planned: 9 plans in 6 waves, plan-checker PASSED after 2 revisions; next /gsd-execute-phase 248"
 progress:
   total_phases: 7
   completed_phases: 0
-  total_plans: 0
+  total_plans: 9
   completed_plans: 0
   percent: 0
 ---
@@ -1580,10 +1580,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: Not started (v5.31 roadmap defined, Phases 248–254)
-Plan: —
-Status: Ready to plan. 31 requirements mapped to 7 phases; every item re-verified against `main` at `48a504b2` before scoping. Phase 248 ships 5.30.1 first; 249 precedes 250; 251–253 are independent; 254 (release 5.31.0) depends on all. Human dates: CISA/NIST CBOM guidance ~2026-12-19; `hw_cve` re-verification before 2027-01-02.
-Last activity: 2026-12-04 — Milestone v5.31 started on branch `v531-open`. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
+Phase: 248 (Release 5.30.1) — planned, not started
+Plan: 0 of 9 (6 waves; 248-09 is an operator merge + tag checkpoint)
+Status: Ready to execute Phase 248. Research, VALIDATION, PATTERNS and 9 PLANs written; CONTEXT addendum D-10..D-16 records post-research corrections (no scope-signature change; omit None keys; DN columns verbatim; ingest type guards; pre-flight size check, exit 6). 31 requirements mapped to 7 phases; every item re-verified against `main` at `48a504b2` before scoping. Phase 248 ships 5.30.1 first; 249 precedes 250; 251–253 are independent; 254 (release 5.31.0) depends on all. Human dates: CISA/NIST CBOM guidance ~2026-12-19; `hw_cve` re-verification before 2027-01-02.
+Last activity: 2026-12-04 — Phase 248 planned (STATE.md hand-edited from a pre-image; no state.* verb). Earlier: milestone v5.31 started on branch `v531-open`. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*` or roadmap write verb was used.
 
 ## v5.30 Close Record — superseded as Current Position 2026-12-04 (v5.31 opened)
 
