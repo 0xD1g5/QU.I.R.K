@@ -45,7 +45,11 @@ from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 import quirk
-from quirk.sensor_wire import encode_endpoint
+from quirk.sensor_wire import (
+    WIRE_BODY_LIMIT_BYTES,
+    WIRE_DECOMPRESS_LIMIT_BYTES,
+    encode_endpoint,
+)
 from quirk.tokens import mint_token
 from quirk.util.hosts import is_loopback_host
 from quirk.util.no_redirect import _NoRedirectHandler          # STAB-02 prerequisite
@@ -510,10 +514,39 @@ def _build_envelope(
     }
 
 
+def _encode_envelope(envelope: dict) -> tuple[bytes, bytes]:
+    """Return (raw JSON bytes, zstd level-3 body) for the envelope."""
+    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+    return raw, zstandard.ZstdCompressor(level=3).compress(raw)
+
+
 def _build_compressed_payload(envelope: dict) -> bytes:
     """Serialize envelope to JSON and compress with zstd level-3."""
-    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
-    return zstandard.ZstdCompressor(level=3).compress(raw)
+    return _encode_envelope(envelope)[1]
+
+
+def _preflight_size_check(raw_len: int, body_len: int) -> None:
+    """D-14: refuse an envelope the console would reject, before any I/O.
+
+    Exit 6 (new; 1-5 are taken). Deliberately does NOT spool: an over-cap
+    payload is rejected on every retry, so spooling it would re-send it forever.
+    """
+    if raw_len > WIRE_DECOMPRESS_LIMIT_BYTES:
+        print(
+            f"ERROR: envelope is {raw_len:,} bytes uncompressed; the console "
+            f"accepts at most {WIRE_DECOMPRESS_LIMIT_BYTES:,} bytes. "
+            "Nothing was pushed or spooled.",
+            file=sys.stderr,
+        )
+        sys.exit(6)
+    if body_len > WIRE_BODY_LIMIT_BYTES:
+        print(
+            f"ERROR: compressed envelope is {body_len:,} bytes; the console "
+            f"accepts at most {WIRE_BODY_LIMIT_BYTES:,} bytes. "
+            "Nothing was pushed or spooled.",
+            file=sys.stderr,
+        )
+        sys.exit(6)
 
 
 def _sign(body: bytes, key: bytes) -> str:
@@ -909,7 +942,8 @@ def _cmd_push(args: argparse.Namespace) -> None:
         # Build canonical wire envelope
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
         payload_id = envelope["payload_id"]
-        body = _build_compressed_payload(envelope)
+        raw_envelope, body = _encode_envelope(envelope)
+        _preflight_size_check(len(raw_envelope), len(body))
 
         def _make_headers(b: bytes) -> dict:
             return {
@@ -1049,8 +1083,9 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
         envelope = _build_envelope(sensor_cfg, endpoints, hardware_devices=hw_devices)
         payload_id = envelope["payload_id"]
 
-        # Compress — SAME helper as push (body byte-identity invariant)
-        body = _build_compressed_payload(envelope)
+        # Compress — SAME encoding as push (body byte-identity invariant)
+        raw_envelope, body = _encode_envelope(envelope)
+        _preflight_size_check(len(raw_envelope), len(body))
 
         # WR-03: embed HMAC signature in a JSON header line prepended to the file.
         # The header is a single newline-terminated JSON object; the compressed body
