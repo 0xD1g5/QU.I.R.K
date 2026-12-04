@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS fork B2; ledger
 priority: medium
 area: run_scan.py (bulk SNMP sweep result persistence), quirk/scanner/snmp_scanner.py (scan_snmp_targets)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

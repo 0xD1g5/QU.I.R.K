@@ -24,3 +24,11 @@ is printed. docs/configuration.md now says resume needs `--db-path`.
 - **Effort: S.**
 - **Unknowns:** the `--db-path` silent no-op trap on an uninitialised file (init_db only initialises cfg.output.db_path) must be handled together.
 - **Spike:** no.
+
+## Resolution
+
+**Closed 2026-12-04** (v5.31 kickoff re-verification at main `48a504b2`). Already fixed by b745c49c
+(Phase 237, `feat(237-02): checkpoints on every scan path and job run id stamped at start`), which is on
+main: `run_scan.py:2774` resolves `_ckpt_db = args.db_path or cfg.output.db_path`, and the checkpoint
+writes (e.g. `:3117`) use it, so a CLI scan without `--db-path` writes checkpoints to the configured DB.
+The ledger row was never closed after 237.

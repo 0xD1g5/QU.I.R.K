@@ -5,7 +5,7 @@ source: GUI-first repositioning (operator, 2026-10-12); HORIZON 999.121
 priority: medium
 area: quirk/dashboard/api/routes/reports.py, src/dashboard/src/pages/scan-history.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 251
 ---
 
 # GUI-first: the dashboard can only download reports for the LATEST scan

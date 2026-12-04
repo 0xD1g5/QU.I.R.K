@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §10 (PDF note)
 priority: medium
 area: quirk/reports/html_renderer.py (render_hardware_section, render_pdf_report)
 status: pending
-resolves_phase: null
+resolves_phase: 253
 owner: "999.130"
 ---
 

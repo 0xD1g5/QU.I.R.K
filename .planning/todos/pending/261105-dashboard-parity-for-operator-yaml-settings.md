@@ -6,7 +6,7 @@ source: operator requirement, 2026-11-05 ("any configs we suggest for .yaml need
 priority: high
 area: quirk/dashboard/api/routes/jobs.py, quirk/util/server_config.py, quirk/dashboard/api/schemas.py, src/dashboard/src/components/ConnectorsPanel.tsx, src/dashboard/src/pages/*
 status: pending
-resolves_phase: null
+resolves_phase: 250
 owner: "999.121"
 ---
 

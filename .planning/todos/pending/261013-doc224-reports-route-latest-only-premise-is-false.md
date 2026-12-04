@@ -5,7 +5,7 @@ source: Phase 224 GC2 re-audit (R05), ledger part 224-05, docs/report-interpreta
 priority: low
 area: quirk/dashboard/api/routes/reports.py (module docstring D-02/D-06), docs/operators-guide.md (report endpoints)
 status: pending
-resolves_phase: null
+resolves_phase: 251
 owner: "999.121"
 ---
 

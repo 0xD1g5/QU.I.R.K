@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-19); ledger rows DCL-CBOM-* (CNSA 
 priority: medium
 area: quirk/reports/html_renderer.py, quirk/dashboard/api/routes/scan.py, quirk/scanner/hardware_tier.py, quirk/reports/docx_renderer.py
 status: pending
-resolves_phase: null
+resolves_phase: 253
 owner: "999.130"
 ---
 

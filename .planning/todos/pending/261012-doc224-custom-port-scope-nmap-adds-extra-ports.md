@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (c
 priority: low
 area: run_scan.py (nmap discovery port list), dashboard custom port scope
 status: pending
-resolves_phase: null
+resolves_phase: 249
 owner: "999.136"
 ---
 

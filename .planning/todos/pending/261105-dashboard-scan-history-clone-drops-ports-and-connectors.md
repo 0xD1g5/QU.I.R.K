@@ -5,7 +5,7 @@ source: operator request on 2026-11-05 ("how can we save these scans and setting
 priority: medium
 area: src/dashboard/src/pages/scan-history.tsx, src/dashboard/src/pages/scan-new*.tsx, quirk/dashboard/api/routes/jobs.py
 status: pending
-resolves_phase: null
+resolves_phase: 250
 owner: "999.121"
 ---
 

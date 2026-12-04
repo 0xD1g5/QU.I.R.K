@@ -5,7 +5,7 @@ source: Phase 224 GC2 re-audit (ledger part 224-05, docs/report-interpretation.m
 priority: medium
 area: quirk/scanner/hardware_scanner.py (fingerprint_one Step 3), run_scan.py (SSH phase hardware fingerprint)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

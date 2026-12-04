@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §10.3 SNMP em-
 priority: medium
 area: run_scan.py (bulk SNMP sweep result application)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

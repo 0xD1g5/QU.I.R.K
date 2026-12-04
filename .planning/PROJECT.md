@@ -1,11 +1,15 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-03)
+## Current State (updated 2026-12-04)
+
+**v5.31 Settings Truth is OPEN (2026-12-04, Phases 248–254).** See `## Current Milestone` below.
+It opened after the PM review of `.planning/LEDGER.md` and a re-verification of every candidate against
+`main` at `48a504b2`; the milestone-boundary version-drift audit was clean (5.30.0 everywhere).
 
 **v5.30 Operator Path Truth CLOSED 2026-12-03, shipped as `v5.30.0`.** 7 phases (241–247), 69 plans,
 **34/34 requirements**. Audit `tech_debt` after Phase 247 closed the first run's five warnings: phases 7/7,
-integration 25/26, flows 4/4, Nyquist 7/7. Archive: `.planning/milestones/v5.30-ROADMAP.md`. No milestone is open;
-the next is chosen at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md`.
+integration 25/26, flows 4/4, Nyquist 7/7. Archive: `.planning/milestones/v5.30-ROADMAP.md`.
+v5.31 opened 2026-12-04, after PR #115 carried the close and archive to `main` (`48a504b2`).
 
 **Release:** `v5.30.0` (2026-12-03, tag on `f876b71c`, PRs #111 and #112, release run 47116548868), on PyPI with
 attestations and on GitHub Releases with the Windows zip; UAT-1-02 PASS on the published wheel. **Phase 247
@@ -592,6 +596,38 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.31 Settings Truth (opened 2026-12-04, Phases 248–254)
+
+**Goal:** every setting an operator is told to set is read, honoured and settable from the dashboard (or
+carries a recorded server-policy reason), every hardware and SNMP opt-out is respected, and Phase 247 plus
+the N1 sensor fix ship early as 5.30.1.
+
+**Target features:**
+- **Release 5.30.1 (248):** sensor push carries `scan_error` and the other error fields, so the console
+  stops counting error-only rows as clean (N1); Phase 247 ships with real CHANGELOG notes; ledger matches `main`.
+- **Dead-setting truth (249, `999.136`):** inert DNSSEC/SAML/Kerberos timeouts, `scan.retry` and
+  `remediation_aliases` wired or retired, profiles keep explicit values, duplicate YAML keys reported,
+  CIDR `exclude_ips`, lifecycle notifications and custom port scopes follow the scan's config.
+- **Dashboard settings parity (250, `261105` P1, `999.121`):** measured 149 documented keys, 101
+  dashboard-settable (about 9 inert), 41 YAML-only with no stated reason. Per-scan keys on New Scan, an
+  admin settings page for server-wide keys, no no-op controls, full Clone, and a run-time parity gate.
+- **Per-scan reports and GUI-first defaults (251, `999.121`):** any scan's reports downloadable,
+  including dashboard-started scans; bare `quirk` and the 12 CLI-only subcommands triaged.
+- **SNMP and fingerprint truth (252, `999.130`):** fingerprinting honours `enable_snmp` (today it probes
+  SNMP v2c "public" even when the operator opted out) and the configured community; the bulk sweep stores
+  only real answers, keeps fingerprinted-device results, tiers devices and records its phase.
+- **Hardware surfaces and catalog identity (253, `999.130`):** truthful hardware labels in reports, CBOM
+  and dashboard; CNSA 2030/2033 not shown as verified; `HARDWARE_MATRIX` document ids (demoted P1 → P2:
+  no runtime effect today).
+- **Release 5.31.0 (254):** lab docs match the lab (`999.128`'s five members), catalogs re-verified
+  (`hw_cve` stale 2027-01-02), CISA/NIST CBOM minimum-elements guidance checked, 5.31.0 published.
+
+**Deferred to v5.32, stated rather than absorbed:** the detection-quality `999.136` members (two of them
+security-sensitive) and the P2 clusters `999.131`–`999.135`, `999.137`–`999.139`.
+
+**Human items inside the milestone:** CISA/NIST CBOM minimum-elements guidance due about 2026-12-19;
+`hw_cve` re-verification before 2027-01-02; the cloud-init VM boot UAT (`261201`) stays open for the operator.
 
 ## Previous Milestone: v5.30 Operator Path Truth — SHIPPED 2026-12-03 (tag `v5.30.0`; opened 2026-11-30, Phases 241–247)
 
@@ -2201,7 +2237,7 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Fix the first v5.30 audit's five warnings as Phase 247 before completing the milestone, rather than carry them as debt (2026-12-03) | W1 made a read-only CLI command create a second DB that then blocked `db migrate` and the dashboard | ✓ Good — W1–W5 CLOSED on re-audit; the re-check found one new seam (N1, sensor push) |
 
 ---
-*Last updated: 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased); previously 2026-11-30 at the v5.30 milestone open; previously 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3)*
+*Last updated: 2026-12-04 at the v5.31 Settings Truth milestone open; previously 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased)*
 
 ## Evolution
 

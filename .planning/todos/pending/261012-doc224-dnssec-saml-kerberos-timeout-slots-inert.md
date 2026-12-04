@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-A-* (c
 priority: medium
 area: run_scan.py (DNSSEC, SAML, Kerberos phases), quirk/config.py (TimeoutsCfg)
 status: pending
-resolves_phase: null
+resolves_phase: 249
 owner: "999.136"
 ---
 

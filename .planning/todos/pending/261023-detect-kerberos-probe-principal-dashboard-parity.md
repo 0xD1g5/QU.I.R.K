@@ -5,7 +5,7 @@ source: Phase 230 DETECT-02 (plan 230-02, D-24; GUI-first positioning 2026-10-12
 priority: medium
 area: quirk/dashboard/api/schemas.py (_CONNECTOR_DETAIL_KEY_TYPES), src/dashboard/src/components/ConnectorsPanel.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 250
 owner: "999.121"
 ---
 

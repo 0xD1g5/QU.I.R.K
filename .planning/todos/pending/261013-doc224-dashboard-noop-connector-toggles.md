@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger part 224-12, docs/configuration.md Per-surfa
 priority: medium
 area: src/dashboard/src/components/ConnectorsPanel.tsx, quirk/dashboard/api/routes/jobs.py, run_scan.py
 status: pending
-resolves_phase: null
+resolves_phase: 250
 owner: "999.137"
 ---
 

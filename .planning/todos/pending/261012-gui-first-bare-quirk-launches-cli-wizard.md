@@ -5,7 +5,7 @@ source: GUI-first repositioning (operator, 2026-10-12); HORIZON 999.121
 priority: medium
 area: run_scan.py (no-args dispatch), docs/getting-started.md
 status: pending
-resolves_phase: null
+resolves_phase: 251
 ---
 
 # GUI-first: bare `quirk` launches the CLI wizard, not the dashboard

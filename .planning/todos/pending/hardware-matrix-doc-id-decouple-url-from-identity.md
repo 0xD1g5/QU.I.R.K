@@ -3,9 +3,9 @@ type: todo
 created: 2026-09-13
 source: operator decision after phase 203 — "instead of fixing it, start building the structure for doc id being separate"
 updated: 2026-09-13 — re-sourcing executed; three hypotheses in this file now have evidence
-priority: high
-requirement: none yet — candidate for a v5.24 tail phase or v5.25
-resolves_phase: null
+priority: medium
+requirement: HWCAT-01 (v5.31 Phase 253)
+resolves_phase: 253
 ---
 
 # Decouple document *identity* from document *URL* in `HARDWARE_MATRIX`

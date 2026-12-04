@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-A-* (c
 priority: medium
 area: quirk/config.py, quirk/intelligence/closure.py, quirk/intelligence/burndown.py
 status: pending
-resolves_phase: null
+resolves_phase: 249
 owner: "999.133"
 ---
 
