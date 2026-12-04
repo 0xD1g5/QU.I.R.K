@@ -46,7 +46,7 @@ inventory was essentially unchanged.
   with its rows missing the new fields until that sensor upgrades. Existing console rows refresh on the next push.
 - The sensor push envelope schema moves to 1.1.0. The change is additive: absent fields are omitted from the wire.
 - Confidence formula version moves to 2.3.0 for the reason above. The evidence schema stays 1.6.0.
-- `quirk sensor push` and `export-results` stop with exit code 6 before any network or file write when the envelope
+- `quirk sensor push` and `quirk sensor export-results` stop with exit code 6 before any network or file write when the envelope
   is over the console's limits (10 MB compressed, 20 MB decompressed). Real scans measured far below this: the
   largest single scan used 3.4% of the decompressed limit. Container-image rows are about 14 KB each, so a fleet
   with more than roughly 1,400 container rows in one push is the first to reach it.
