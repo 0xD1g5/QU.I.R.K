@@ -10,7 +10,7 @@ Audit W2 (v5.29): one assessed TLS endpoint plus two refused-connector skip rows
 - the ceiling reads ``probe_error.rate`` and falls back to ``scan_error.rate``
   for evidence stored before schema 1.5.0 (D-07).
 - ``scan_error.count`` / ``scan_error.rate`` and the readiness score do not move.
-- CONFIDENCE_FORMULA_VERSION 2.2.0, EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08); 1.6.0
+- CONFIDENCE_FORMULA_VERSION 2.3.0 (2.2.0 before 5.30.1), EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08); 1.6.0
   since Phase 246 (motion_broker_scan_error_count), before 5.30 shipped.
 
 Every fixture except the D-07 fallback node is built from real CryptoEndpoint
@@ -207,7 +207,7 @@ def test_scanning_host_limit_rows_do_not_cap():
 def test_versions():
     from quirk.intelligence.confidence import CONFIDENCE_FORMULA_VERSION
 
-    assert CONFIDENCE_FORMULA_VERSION == "2.2.0"
+    assert CONFIDENCE_FORMULA_VERSION == "2.3.0"
     # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0).
     assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.6.0"
 
@@ -241,7 +241,7 @@ def _api_client():
 
 
 def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
-    """/api/scan/latest carries the 2.2.0 confidence on the refused fixture.
+    """/api/scan/latest carries the 2.3.0 (2.2.0 before 5.30.1) confidence on the refused fixture.
 
     Narrowed (plan 245-02 allowance): the /api/scan response has no evidence
     summary and no evidence_schema_version field (ScanResponse never exposes
@@ -265,7 +265,7 @@ def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     conf = body["confidence"]
-    assert conf["confidence_formula_version"] == "2.2.0"
+    assert conf["confidence_formula_version"] == "2.3.0"
     assert conf["confidence_score"] == 80
     assert conf["confidence_rating"] == "MEDIUM"
     assert conf["factor_breakdown"]["high_error_rate_ceiling"]["rate_source"] == "probe_error"
