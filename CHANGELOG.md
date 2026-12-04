@@ -8,6 +8,49 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.30.1] - 2026-12-04
+
+This patch ships the 5.30.0 follow-up fixes and makes the sensor push carry the full per-endpoint evidence. A scan
+on unchanged data keeps its readiness score; the scoring and evidence logic was measured to give the same score and
+category scores as 5.30.0 on the same stored rows. Confidence formula 2.3.0 can raise or lower confidence for the
+same data, because a broker API outage now counts once instead of twice and a configuration refusal no longer counts
+as an unreachable probe error. On a console fed by sensors, evidence, findings, category scores, readiness score and
+confidence now match what each sensor saw locally. Previously the console dropped the probe and scan errors the
+sensor recorded and showed zero, so after upgrading its error rates rise to the sensor's real rate, fewer endpoints
+count as assessable and confidence is lower. This is the console now seeing errors it used to drop, not a
+regression. On the data measured the readiness score moved by at most a point and the certificate and component
+inventory was essentially unchanged.
+
+### Fixed
+
+- Broker scans on a broken sslyze install now record a `scanner_error` row, and the dashboard shows those rows gray
+  as Skipped instead of red as Failed. One broken sslyze install is now classified one way across email, broker and
+  TLS scanning, so its effect on confidence and Trends no longer depends on which scanner met it.
+- A broker API outage now counts once in confidence and in Trends instead of twice.
+- A configuration refusal (a malformed Kubernetes cluster entry or a refused source URL) no longer counts as an
+  unreachable probe error or as a Trends outage. This shifts Trends weights across this release: a scan that
+  recorded such a refusal now weighs less in the outage trend than it did under 5.30.0.
+- The `schedule`, `scheduler`, `export` and `ticket` commands default to the canonical database, not a stray
+  `./quirk.db`, so a read-only `quirk schedule list` no longer creates a second database that makes `db migrate`
+  and the dashboard refuse with "Multiple QU.I.R.K. DBs found".
+- Database connector rows whose client library failed now say so instead of reporting a connection error.
+- The sensor push carries each endpoint's scan error, error category, service detail and sslyze fallback marker, and
+  it pushes error-only rows such as a broker scanner error or a refused configuration. The console used to count
+  those rows as clean assessable endpoints and lose the probe error.
+- The sensor push carries every endpoint's full protocol data: SSH key exchange, TLS enumeration and every scanner's
+  JSON payload, so the console report matches the sensor's own.
+
+### Changed
+
+- Upgrade order: upgrade sensors and the console together. A 5.30.0 sensor pushing to a 5.30.1 console still ingests,
+  with its rows missing the new fields until that sensor upgrades. Existing console rows refresh on the next push.
+- The sensor push envelope schema moves to 1.1.0. The change is additive: absent fields are omitted from the wire.
+- Confidence formula version moves to 2.3.0 for the reason above. The evidence schema stays 1.6.0.
+- `quirk sensor push` and `export-results` stop with exit code 6 before any network or file write when the envelope
+  is over the console's limits (10 MB compressed, 20 MB decompressed). Real scans measured far below this: the
+  largest single scan used 3.4% of the decompressed limit. Container-image rows are about 14 KB each, so a fleet
+  with more than roughly 1,400 container rows in one push is the first to reach it.
+
 ## [5.30.0] - 2026-12-02
 
 Operator Path Truth. This release makes the connectors, source and container scanning, install and error hints,
