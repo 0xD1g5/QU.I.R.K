@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS fork B2; ledger
 priority: medium
 area: quirk/scanner/hardware_scanner.py (fingerprint_hardware / fingerprint_one Steps 4-5)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

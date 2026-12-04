@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger row DCL-GETSTARTED-006
 priority: medium
 area: quirk/dashboard/api/routes/reports.py, quirk/dashboard/api/routes/jobs.py, src/dashboard/src/pages/executive.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 251
 owner: "999.121"
 ---
 

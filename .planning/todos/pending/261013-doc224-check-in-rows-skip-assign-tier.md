@@ -5,7 +5,7 @@ source: Phase 224 FD front-door verification (GSI; ledger part 224-03, docs/gett
 priority: medium
 area: run_scan.py (run_check_in), quirk/scanner/hardware_scanner.py (check_in_fingerprint_devices)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

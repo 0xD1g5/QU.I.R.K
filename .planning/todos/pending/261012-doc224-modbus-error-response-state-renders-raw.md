@@ -5,7 +5,7 @@ source: Phase 224 gap closure A (docs/report-interpretation.md section 10.6, Mod
 priority: low
 area: quirk/scanner/modbus_scanner.py, quirk/reports/html_renderer.py, quirk/reports/docx_renderer.py, src/dashboard/src/pages/hardware-badge-labels.ts
 status: pending
-resolves_phase: null
+resolves_phase: 253
 owner: "999.130"
 ---
 

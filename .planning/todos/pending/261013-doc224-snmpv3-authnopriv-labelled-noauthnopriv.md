@@ -5,7 +5,7 @@ source: Phase 224 GC2 re-audit (ledger part 224-05, docs/report-interpretation.m
 priority: medium
 area: quirk/scanner/hardware_scanner.py (Step 3 SNMPv3 ladder), quirk/scanner/snmp_scanner.py, CBOM quirk:hw-snmp-* properties
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

@@ -5,7 +5,7 @@ source: Phase 224 GC2 re-audit (ledger rows DCL-ARCH-0273, DCL-ARCH-0257; docs/a
 priority: medium
 area: run_scan.py (bulk SNMP sweep, SNMP-only HardwareDevice creation)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

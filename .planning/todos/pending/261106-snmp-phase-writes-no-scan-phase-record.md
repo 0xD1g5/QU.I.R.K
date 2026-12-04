@@ -6,7 +6,7 @@ source: Phase 235.3 research
 priority: medium
 area: run_scan.py (~:3026), quirk/scanner/snmp*
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: null
 ---
 

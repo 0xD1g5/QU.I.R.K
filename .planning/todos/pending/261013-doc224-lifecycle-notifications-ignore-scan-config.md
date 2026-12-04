@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork B3); docs
 priority: medium
 area: quirk/notify/dispatcher.py (dispatch_hardware_lifecycle_notifications), quirk/notify/config.py (load_notifications_config)
 status: pending
-resolves_phase: null
+resolves_phase: 249
 owner: "999.135"
 ---
 

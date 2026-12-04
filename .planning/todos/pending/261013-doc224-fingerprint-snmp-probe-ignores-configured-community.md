@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §10.3 SNMP)
 priority: medium
 area: quirk/scanner/hardware_scanner.py (fingerprint Step 3)
 status: pending
-resolves_phase: null
+resolves_phase: 252
 owner: "999.130"
 ---
 

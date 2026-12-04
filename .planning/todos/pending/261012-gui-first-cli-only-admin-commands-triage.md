@@ -5,7 +5,7 @@ source: GUI-first repositioning (operator, 2026-10-12); HORIZON 999.121
 priority: medium
 area: quirk/dashboard/api/routes/, src/dashboard/src/pages/, run_scan.py subcommands
 status: pending
-resolves_phase: null
+resolves_phase: 251
 ---
 
 # GUI-first: triage the 11 CLI-only subcommands for dashboard parity

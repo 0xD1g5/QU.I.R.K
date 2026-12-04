@@ -47,6 +47,7 @@
 - ✅ **v5.28.2 Connector Coverage Truth** — Phases 235.3–235.4, 30 plans, patch release (**SHIPPED 2026-11-08 — tag `v5.28.2` on `a8c7fc65`, published to PyPI + GitHub Releases**; audit `tech_debt`, 10/10 requirements, phases 2/2, integration 15/17, flows 2/4, Nyquist 2/2; announcement GO; merged to main via PRs #71–#75) → `.planning/milestones/v5.28.2-ROADMAP.md` (requirements for both patch milestones: `v5.28.2-REQUIREMENTS.md`)
 - ✅ **v5.29 Surface Agreement** — Phases 236–240, 59 plans (**SHIPPED 2026-11-19 → 2026-11-30 — tags `v5.29.0`, `v5.29.1`, `v5.29.2`, `v5.29.3`, published to PyPI + GitHub Releases**; audit `tech_debt` after 5.29.3 closed its one blocker, 25/25 requirements, phases 5/5, integration 16/18, flows 5/7, Nyquist 5/5; merged to main via PRs #82–#98) → `.planning/milestones/v5.29-ROADMAP.md`
 - ✅ **v5.30 Operator Path Truth** — Phases 241–247, 69 plans (**SHIPPED 2026-12-03 — tag `v5.30.0` on `f876b71c`, published to PyPI + GitHub Releases**; Phase 247 on main `83d63422`, unreleased; audit `tech_debt` after 247 closed W1–W5, 34/34 requirements, integration 25/26) → `.planning/milestones/v5.30-ROADMAP.md`
+- 🚧 **v5.31 Settings Truth** — Phases 248–254 (opened 2026-12-04, in progress)
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -102,6 +103,111 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.31 Settings Truth (opened 2026-12-04, Phases 248–254)
+
+**Goal:** every setting an operator is told to set is read, honoured and settable from the dashboard
+(or carries a recorded server-policy reason), every hardware and SNMP opt-out is respected, and Phase
+247 plus the N1 sensor fix ship early as 5.30.1. Requirements are in `.planning/REQUIREMENTS.md` (31,
+all mapped). Every item was re-verified against `main` at `48a504b2` before scoping.
+
+**Order:** 248 ships first (5.30.1). 249 comes before 250, because the dashboard must not gain controls
+for settings no scanner reads. 251, 252 and 253 are independent of 249–250 and of each other. 254
+depends on all of them, because 5.31.0 ships their fixes.
+
+- [ ] **Phase 248: Release 5.30.1** - Sensors push error fields and the console counts error-only rows as errors; Phase 247 ships with real CHANGELOG notes; the ledger matches main
+- [ ] **Phase 249: Dead-Setting Truth** - Every documented config setting either takes effect or is retired with a named warning; profiles keep explicit values; duplicate keys and CIDR excludes behave
+- [ ] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way
+- [ ] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason
+- [ ] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host
+- [ ] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id
+- [ ] **Phase 254: Release 5.31.0** - Lab docs match the lab, every catalog is re-verified (hw_cve by 2027-01-02), the CISA/NIST CBOM guidance is checked, and 5.31.0 is published
+
+## Phase Details
+
+### Phase 248: Release 5.30.1
+**Goal**: Phase 247's fixes and the N1 sensor fix reach users. A sensor push carries each endpoint's error fields, the console stores them, and an error-only row is never counted as a clean endpoint. 5.30.1 ships with CHANGELOG notes that describe 247's behaviour changes, and the ledger matches `main`.
+**Depends on**: Nothing in this milestone.
+**Requirements**: SENSOR-07, REL-18, LEDGER-02
+**Success Criteria** (what must be TRUE):
+  1. A round-trip test pushes an endpoint with `scan_error`, `scan_error_category`, `service_detail` and `sslyze_fallback` set and reads all four back from the console DB; the test fails on the pre-fix code.
+  2. A console fed one error-only pushed row reports it as an error (not clean) on the sensor and fleet surfaces, and a push from a sensor that omits the fields still ingests.
+  3. The 5.30.1 CHANGELOG names the Trends weight shift, broker sslyze errors as `scanner_error`, the CLI canonical DB default and the sensor push; the confidence formula version is bumped or recorded unchanged with a reason.
+  4. `v5.30.1` is on PyPI and GitHub Releases and UAT-1-02 passes on the published wheel.
+  5. Each of `999.128`'s five open members has a todo file with `owner: 999.128`, and `tests/test_ledger_completeness.py` passes.
+**Plans**: TBD
+
+### Phase 249: Dead-Setting Truth
+**Goal**: No documented setting is silently inert. The DNSSEC, SAML and Kerberos timeouts bound their scanners; `scan.retry` and `remediation_aliases` take effect or are retired with a named warning; a profile never overwrites an explicit value; a repeated top-level YAML key is reported; CIDR excludes work; lifecycle notifications and custom port scopes follow the scan's own config.
+**Depends on**: Nothing in this milestone.
+**Requirements**: CFG-01, CFG-02, CFG-03, CFG-04, CFG-05, CFG-06
+**Success Criteria** (what must be TRUE):
+  1. A scan configured with short DNSSEC, SAML and Kerberos timeouts against a non-answering target ends each of those probes within its configured bound.
+  2. Setting `scan.retry` or `remediation_aliases` either changes behaviour in a test or prints a named warning, per the decision recorded in 249-CONTEXT.md; the docs and dashboard match that decision.
+  3. A config that sets a scan value equal to the baseline default keeps it after a profile is applied, and a config with two `connectors:` blocks produces a message naming the repeated key.
+  4. `targets.exclude_ips: [10.0.0.0/30]` removes all four addresses from an expanded target list.
+  5. Lifecycle notifications triggered by a scan use that scan's `--config`, and a custom port scope scans only the listed ports.
+**Plans**: TBD
+
+### Phase 250: Dashboard Settings Parity
+**Goal**: A dashboard operator can set everything a YAML operator can, except settings with a recorded server-policy reason. Per-scan settings are on New Scan, server-wide settings are on an admin page behind the API token, no control does nothing, Clone keeps the whole configuration, and a gate test fails when a documented key loses its dashboard home.
+**Depends on**: Phase 249 (controls are added only for settings that take effect)
+**Requirements**: PARITY-10, PARITY-11, PARITY-12, ADMIN-04, PARITY-13
+**Success Criteria** (what must be TRUE):
+  1. A scan started from New Scan with include/exclude IPs, assessment fields, a Kerberos probe principal, code-signing keys and an OpenAPI spec path writes them into the job's config, and the scan honours them.
+  2. Every dashboard toggle and Advanced field changes what the scan does in a test, or it is gone from the dashboard.
+  3. Clone on a past scan pre-fills ports, connectors and advanced settings, and a Custom port scope survives starting a second scan.
+  4. An API-token-authenticated admin can change the server-wide settings from the dashboard; without a valid token the page and its API refuse.
+  5. The parity gate test enumerates config keys from the config model at run time and fails when a key is added with neither a dashboard control nor a recorded YAML-only reason.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 251: Per-Scan Reports and GUI-First Defaults
+**Goal**: The dashboard serves the reports of any scan, including dashboard-started ones, and the product's entry points follow the dashboard-first positioning: bare `quirk` does what the discuss pass decides, and every CLI-only subcommand has a dashboard surface or a recorded reason.
+**Depends on**: Nothing in this milestone.
+**Requirements**: RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02
+**Success Criteria** (what must be TRUE):
+  1. A scan started from the dashboard has its HTML, PDF and CBOM reports downloadable from the dashboard.
+  2. An operator can download the reports of an older scan from Scan History, and the reports route's docstring describes that behaviour.
+  3. Bare `quirk` behaves as recorded in 251-CONTEXT.md, and the CLI wizard is still reachable by a documented command.
+  4. A triage table lists all 12 CLI-only subcommands, each with a dashboard surface or a recorded CLI-only reason, and is checked against the live CLI at test time.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 252: SNMP and Fingerprint Truth
+**Goal**: Hardware discovery respects the operator's SNMP choices and records only what devices actually answered. Fingerprinting sends no SNMP when `enable_snmp` is false and uses the configured community when it is true; the bulk sweep skips silent hosts, keeps results for already-identified devices, tiers every stored device and records its phase; SNMPv3 levels are named right; OT/ICS probes run one at a time per host.
+**Depends on**: Nothing in this milestone.
+**Requirements**: SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02
+**Success Criteria** (what must be TRUE):
+  1. With `enable_snmp: false`, a scan that fingerprints an unidentified SSH host sends no SNMP packet; with it true, the probe uses the configured community, which appears in no log line.
+  2. A bulk sweep over one answering and one silent host stores exactly one row, updates an already-fingerprinted device, assigns a remediation tier, and writes a `scan_phase_records` row for the SNMP phase.
+  3. An authNoPriv SNMPv3 result is labelled authNoPriv and lists only the negotiated protocols.
+  4. A check-in re-probe row carries a remediation tier, and two Modbus/BACnet probes against one host never overlap in time.
+**Plans**: TBD
+
+### Phase 253: Hardware Surfaces and Catalog Identity
+**Goal**: Every hardware surface tells the truth: reports, CBOM and dashboard render real states, the CVE status JSON agrees with its exit code, CNSA 2.0 years are not shown as verified deadlines, and every hardware catalog entry has a document identity that survives its URL moving.
+**Depends on**: Nothing in this milestone.
+**Requirements**: HWSURF-01, HWSURF-02, HWSURF-03, HWSURF-04, HWCAT-01
+**Success Criteria** (what must be TRUE):
+  1. A report and CBOM built from devices with a completed CVE lookup, a Modbus error response and a null model show none of: "no correlation attempted", the raw state string, or a literal `None`; the PDF prints the Hardware PQC Advisory expanded.
+  2. The dashboard hardware table marks check-in rows, and an unknown lifecycle event type renders a fallback row instead of crashing the page.
+  3. `quirk cve status --format json` under a date override reports the same verdict as its exit code.
+  4. No report, API or dashboard surface shows 2030/2033 as verified CNSA 2.0 deadlines, per the decision recorded in 253-CONTEXT.md.
+  5. Every `HARDWARE_MATRIX` entry has a document id, and the hardware staleness gate fails on an entry without one.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 254: Release 5.31.0
+**Goal**: v5.31 ships. The chaos-lab docs match the lab, every date-gated catalog is re-verified against its source, the CISA/NIST CBOM minimum-elements guidance is checked, and 5.31.0 is published.
+**Depends on**: Phases 248–253
+**Requirements**: LAB-07, REL-19, REL-20
+**Success Criteria** (what must be TRUE):
+  1. The core lab scan config covers every oracle port, and no lab doc names a flag, path, profile count or project name that the lab does not have.
+  2. Every date-gated catalog's staleness test is green at the release commit, each with a re-verification against its `source_url` recorded (`hw_cve` before 2027-01-02).
+  3. The CISA/NIST CBOM minimum-elements guidance status is recorded, and if it has been published, every gap against QUIRK's CBOM output has a ledger row.
+  4. `v5.31.0` is on PyPI and GitHub Releases, and UAT-1-02 passes on the published wheel.
+**Plans**: TBD
 
 ## Previous Milestone: v5.30 Operator Path Truth — SHIPPED 2026-12-03 (tag `v5.30.0`; Phase 247 on main, unreleased)
 
