@@ -45,6 +45,7 @@ from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 import quirk
+from quirk.sensor_wire import encode_endpoint
 from quirk.tokens import mint_token
 from quirk.util.hosts import is_loopback_host
 from quirk.util.no_redirect import _NoRedirectHandler          # STAB-02 prerequisite
@@ -404,45 +405,12 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
 def _endpoint_to_dict(ep) -> dict:
     """Serialize a CryptoEndpoint ORM row to a JSON-safe dict.
 
-    Reads columns explicitly (not __dict__) so no SQLAlchemy internal state
-    leaks into the payload.  Path-like values are normalized to forward slashes.
-    host is always a hostname/IP string — no path separators.
+    Delegates to quirk.sensor_wire.encode_endpoint, which derives the pushed
+    column set from the model (Phase 248 D-04a) so no hand-written key list
+    can drift.  Path-like values are normalized to forward slashes except the
+    verbatim columns (DNs, service_detail, *_json).
     """
-    def _str(v) -> str | None:
-        """Coerce to str; normalize any path-like value to forward slashes."""
-        if v is None:
-            return None
-        s = str(v)
-        # Replace OS-specific path separators (Windows) with forward slashes
-        return s.replace("\\", "/")
-
-    def _dt(v) -> str | None:
-        """Coerce a datetime to ISO-8601 UTC string."""
-        if v is None:
-            return None
-        if hasattr(v, "strftime"):
-            return v.strftime("%Y-%m-%dT%H:%M:%SZ")
-        return str(v)
-
-    return {
-        "host": _str(ep.host),
-        "port": ep.port,
-        "protocol": _str(ep.protocol),
-        "scanned_at": _dt(ep.scanned_at),
-        "tls_version": _str(ep.tls_version),
-        "cipher_suite": _str(ep.cipher_suite),
-        "cert_subject": _str(ep.cert_subject),
-        "cert_issuer": _str(ep.cert_issuer),
-        "cert_sans": _str(ep.cert_sans),
-        "cert_sig_alg": _str(ep.cert_sig_alg),
-        "cert_pubkey_alg": _str(ep.cert_pubkey_alg),
-        "cert_pubkey_size": ep.cert_pubkey_size,
-        "cert_spki_fingerprint": _str(ep.cert_spki_fingerprint),
-        "cert_not_before": _dt(ep.cert_not_before),
-        "cert_not_after": _dt(ep.cert_not_after),
-        "sensor_id": _str(getattr(ep, "sensor_id", None)),
-        "segment": _str(getattr(ep, "segment", None)),
-    }
+    return encode_endpoint(ep)
 
 
 def _hardware_device_to_dict(dev) -> dict:
@@ -531,7 +499,7 @@ def _build_envelope(
     return {
         "payload_id": str(uuid.uuid4()),
         "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "sensor_version": sensor_cfg["sensor_version"],
         "sensor_id": sensor_cfg["sensor_id"],
         "segment": sensor_cfg["segment"],

@@ -527,6 +527,7 @@ def _ingest_envelope(
     from quirk.dashboard.api.deps import _default_db_path
     from quirk.db import init_db
     from quirk.models import CryptoEndpoint, HardwareDevice, Sensor, SensorPush
+    from quirk.sensor_wire import decode_finding
     from quirk.util.safe_exc import safe_str
 
     _own_session = db is None
@@ -587,22 +588,10 @@ def _ingest_envelope(
         for finding in findings:
             if not isinstance(finding, dict):
                 continue
+            # ** is safe: decode_finding iterates the allowlisted PUSHED_COLUMNS,
+            # never the finding's keys (D-158-H anti-mass-assignment).
             ep = CryptoEndpoint(
-                host=finding.get("host") or "",
-                port=finding.get("port") or 0,
-                protocol=finding.get("protocol"),
-                scanned_at=_parse_dt(finding.get("scanned_at")),
-                tls_version=finding.get("tls_version"),
-                cipher_suite=finding.get("cipher_suite"),
-                cert_subject=finding.get("cert_subject"),
-                cert_issuer=finding.get("cert_issuer"),
-                cert_sans=finding.get("cert_sans"),
-                cert_sig_alg=finding.get("cert_sig_alg"),
-                cert_pubkey_alg=finding.get("cert_pubkey_alg"),
-                cert_pubkey_size=finding.get("cert_pubkey_size"),
-                cert_spki_fingerprint=finding.get("cert_spki_fingerprint"),
-                cert_not_before=_parse_dt(finding.get("cert_not_before")),
-                cert_not_after=_parse_dt(finding.get("cert_not_after")),
+                **decode_finding(finding),
                 # Envelope top-level values override per-finding sensor_id/segment
                 # (forward-compat — older sensors may emit None in per-finding dict)
                 sensor_id=sensor_id,
