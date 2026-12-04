@@ -128,13 +128,14 @@ depends on all of them, because 5.31.0 ships their fixes.
 ### Phase 248: Release 5.30.1
 **Goal**: Phase 247's fixes and the N1 sensor fix reach users. A sensor push carries each endpoint's error fields, the console stores them, and an error-only row is never counted as a clean endpoint. 5.30.1 ships with CHANGELOG notes that describe 247's behaviour changes, and the ledger matches `main`.
 **Depends on**: Nothing in this milestone.
-**Requirements**: SENSOR-07, REL-18, LEDGER-02
+**Requirements**: SENSOR-07, SENSOR-08, REL-18, LEDGER-02
 **Success Criteria** (what must be TRUE):
   1. A round-trip test pushes an endpoint with `scan_error`, `scan_error_category`, `service_detail` and `sslyze_fallback` set and reads all four back from the console DB; the test fails on the pre-fix code.
   2. A console fed one error-only pushed row reports it as an error (not clean) on the sensor and fleet surfaces, and a push from a sensor that omits the fields still ingests.
   3. The 5.30.1 CHANGELOG names the Trends weight shift, broker sslyze errors as `scanner_error`, the CLI canonical DB default and the sensor push; the confidence formula version is bumped or recorded unchanged with a reason.
   4. `v5.30.1` is on PyPI and GitHub Releases and UAT-1-02 passes on the published wheel.
   5. Each of `999.128`'s five open members has a todo file with `owner: 999.128`, and `tests/test_ledger_completeness.py` passes.
+  6. A sensor-pushed endpoint of every protocol reads back from the console DB with every data column a local scan stores; a run-time gate fails if a `CryptoEndpoint` column is neither pushed nor excluded with a reason; a measured realistic push stays inside the console's 10 MB body and 20 MB decompress caps.
 **Plans**: TBD
 
 ### Phase 249: Dead-Setting Truth

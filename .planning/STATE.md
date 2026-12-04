@@ -4,7 +4,7 @@ milestone: v5.31
 milestone_name: Settings Truth
 status: planning
 last_updated: "2026-12-04T18:00:00.000Z"
-last_activity: "2026-12-04 -- Phase 248 discuss-phase: 248-CONTEXT.md written (D-01..D-09; D-04 operator override point); next /gsd-plan-phase 248"
+last_activity: "2026-12-04 -- Phase 248 discuss-phase: 248-CONTEXT.md written (D-01..D-09; D-04 full push = SENSOR-08); next /gsd-plan-phase 248"
 progress:
   total_phases: 7
   completed_phases: 0
@@ -3707,7 +3707,7 @@ Found at Phase 208 close (2026-09-22):
 
 Resume file: .planning/phases/248-release-5-30-1/248-CONTEXT.md
 
-Last session: 2026-12-04. Phase 248 discuss-phase (recommend-and-lock): CONTEXT.md written. Scout found the sensor push drops 29 data columns beyond N1's four; filed ledger `261204-sensor-push-drops-protocol-data-columns` (P2) and locked D-04 = fix four + run-time column-coverage gate (operator may pull the full push into 248). Confidence formula -> 2.3.0, push schema -> 1.1.0. Next `/gsd-plan-phase 248`.
+Last session: 2026-12-04. Phase 248 discuss-phase (recommend-and-lock): CONTEXT.md written. Scout found the sensor push drops 29 data columns beyond N1's four; filed ledger `261204-sensor-push-drops-protocol-data-columns` (P2). Operator chose the full fix in 248: new requirement SENSOR-08 (32 reqs), Phase 248 SC#6. Confidence formula -> 2.3.0, push schema -> 1.1.0. Next `/gsd-plan-phase 248`.
 *Prior:* 2026-11-15. Phase 236 discuss-phase: CONTEXT.md written (legacy TLS two-tier, weak-cipher report HIGH, SCORING_VERSION stays 3.0 -- all operator); next `/gsd-plan-phase 236`. Previous (2026-11-09): Audited v5.28.2 (`tech_debt`), filed F1/F2/CMVP todos with ledger rows (PR #75), merged PRs #73/#75, then closed v5.28.1 and v5.28.2 together by hand. Found `main` red on Dashboard Quality since PR #74 (a vitest gate still read HORIZON.md) and fixed it in the archive PR. Counts re-derived from disk: 208 todos (`audit-open` said 5), 62 ownerless, 21 debt items, 67 Dependabot alerts.
 *Prior:* Resume file: `.planning/phases/235.1-install-source-scan-truth-fixes-inserted/` (15 PLAN files + CONTEXT/RESEARCH/VALIDATION). Next: `/gsd-execute-phase 235.1`.
 *Prior:* Resume file `235.1-CONTEXT.md`; next `/gsd-plan-phase 235.1`.
