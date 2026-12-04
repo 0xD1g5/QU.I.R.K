@@ -83,6 +83,14 @@ Issues = "https://github.com/0xD1g5/QU.I.R.K/issues"
 [project.optional-dependencies]
 dashboard = [
     "fastapi>=0.128.8",
+    # `<1.46` (Phase 248, 2026-12-04): fastapi 0.16x requires opentelemetry-api>=1.44
+    # with no upper bound. opentelemetry-api 1.46.0 moved the default logger provider
+    # to opentelemetry.logs._internal, so fastapi's telemetry treats it as configured
+    # and calls the changed get_logger() signature: every dashboard request returned
+    # HTTP 500 (TypeError in fastapi/telemetry/_asgi.py). Measured: fastapi 0.165.1 +
+    # opentelemetry-api 1.46.0 -> 500; + 1.45.3 -> 200. Lift once a fastapi release
+    # that works with 1.46+ is the floor (tests/test_packaging.py guards this).
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.39.0",
     "python-multipart>=0.0.20",
     "playwright>=1.58.0",

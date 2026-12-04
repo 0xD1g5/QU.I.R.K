@@ -23,6 +23,10 @@ inventory was essentially unchanged.
 
 ### Fixed
 
+- The dashboard answered every request with HTTP 500 on a fresh install made on or after 2026-12-04, including a fresh
+  5.30.0 install. FastAPI's built-in telemetry breaks with opentelemetry-api 1.46.0, which FastAPI installs with no
+  upper bound. The `dashboard` extra now caps opentelemetry-api below 1.46. To repair an existing 5.30.0 install
+  without upgrading, run `pip install "opentelemetry-api<1.46"`.
 - Broker scans on a broken sslyze install now record a `scanner_error` row, and the dashboard shows those rows gray
   as Skipped instead of red as Failed. One broken sslyze install is now classified one way across email, broker and
   TLS scanning, so its effect on confidence and Trends no longer depends on which scanner met it.
