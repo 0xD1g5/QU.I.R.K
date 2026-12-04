@@ -117,7 +117,7 @@ order. Phase 246 depends on all five, because 5.30.0 ships their fixes.
 - [x] **Phase 244: Packaging, Install and Release Tooling** - db migrate, the fresh-clone hook, the Windows installer, cloud-init and the release tooling do what they say (completed 2026-12-01, PR #107 9aa793c7)
 - [x] **Phase 245: v5.29 Audit Carry-Forward** - Trends counts every weak key, scan confidence counts probe failures only, and the chaos-lab test tells an outage from a regression (completed 2026-12-02, PR #110 3598770c)
 - [x] **Phase 246: Security, Dependencies and Release 5.30.0** - Lab keys untracked, Dependabot cleared, sslyze 6 and 7 supported with no silent fallback, catalogs green, and 5.30.0 published (completed 2026-12-03, PR #111 3a7313b2 + PR #112 f876b71c, v5.30.0)
-- [ ] **Phase 247: v5.30 Audit Cleanup** - The five cross-phase warnings from the v5.30 milestone audit (W1-W5) are fixed: one canonical DB path for every CLI command, one classification per sslyze failure, no double count, config refusals not counted as outages, and DB rows named by their real outcome
+- [x] **Phase 247: v5.30 Audit Cleanup** - The five cross-phase warnings from the v5.30 milestone audit (W1-W5) are fixed: one canonical DB path for every CLI command, one classification per sslyze failure, no double count, config refusals not counted as outages, and DB rows named by their real outcome (completed 2026-12-03, PR #114 83d63422)
 
 ## Phase Details
 
@@ -269,14 +269,14 @@ Plans:
   5. A DB connector row whose outcome is `unexpected_response` says so in its persisted `scan_error` text and in the report; `connection-error` is used only for real connection failures.
 **Plans**: 8 plans
 Plans:
-- [ ] 247-01-PLAN.md — schedule/scheduler/export/ticket resolve the canonical DB; scheduled scans write to the scheduler's DB (PKG-07)
-- [ ] 247-02-PLAN.md — DB rows name their classified outcome in scan_error (CONN-07)
-- [ ] 247-03-PLAN.md — invalid_config outcome kind, invalid-config skip reason, advisory-only invalid_input; dashboard mirrors and bundle (SCORE-14)
-- [ ] 247-04-PLAN.md — count-once marker and shared predicate for probe_error and Trends; sensor push keeps per-target rows (SCORE-13)
-- [ ] 247-05-PLAN.md — one broken-sslyze rule across TLS, email and broker; broker scanner_error rows only for listening ports (TLSENG-03, SCORE-13)
-- [ ] 247-06-PLAN.md — K8s, source, container and Kerberos config refusals recorded as invalid_config (SCORE-14)
-- [ ] 247-07-PLAN.md — guides, master guide, doc-claim ledger, Series 247 UAT, coverage gaps, LEDGER rows (all five)
-- [ ] 247-08-PLAN.md — Obsidian vault sync and phase note; push the branch and dispatch both CI workflows; the orchestrator records branch CI (all five)
+- [x] 247-01-PLAN.md — schedule/scheduler/export/ticket resolve the canonical DB; scheduled scans write to the scheduler's DB (PKG-07)
+- [x] 247-02-PLAN.md — DB rows name their classified outcome in scan_error (CONN-07)
+- [x] 247-03-PLAN.md — invalid_config outcome kind, invalid-config skip reason, advisory-only invalid_input; dashboard mirrors and bundle (SCORE-14)
+- [x] 247-04-PLAN.md — count-once marker and shared predicate for probe_error and Trends; sensor push keeps per-target rows (SCORE-13)
+- [x] 247-05-PLAN.md — one broken-sslyze rule across TLS, email and broker; broker scanner_error rows only for listening ports (TLSENG-03, SCORE-13)
+- [x] 247-06-PLAN.md — K8s, source, container and Kerberos config refusals recorded as invalid_config (SCORE-14)
+- [x] 247-07-PLAN.md — guides, master guide, doc-claim ledger, Series 247 UAT, coverage gaps, LEDGER rows (all five)
+- [x] 247-08-PLAN.md — Obsidian vault sync and phase note; push the branch and dispatch both CI workflows; the orchestrator records branch CI (all five)
 
 ## Previous Milestone: v5.29 Surface Agreement — SHIPPED 2026-11-19 → 2026-11-30 (tags `v5.29.0`–`v5.29.3`)
 
