@@ -1580,7 +1580,7 @@ them) and would silently under-count any protocol missing from that list. The ru
 fraction of all endpoints. Points awarded scale with `(1 - scan_error_ratio)` — fewer errors,
 more points. This factor still reads `scan_error.rate`, which counts every error row, including
 coverage skips; only the high error-rate ceiling below reads the narrower `probe_error.rate`
-(formula 2.2.0).
+(formula 2.2.0 and later).
 
 **`unknown_ratio` (weight 0.15).** Numerator: endpoints classified `UNKNOWN`, as a fraction of all
 endpoints. Points awarded scale with `(1 - unknown_ratio)`.
@@ -1615,7 +1615,7 @@ computed value.
 | 40 and above | LOW |
 | below 40 | VERY_LOW |
 
-### High error-rate ceiling (formula 2.2.0)
+### High error-rate ceiling (formula 2.2.0 and later)
 
 When more than half of all probed rows errored, the confidence score is capped at 59 (`LOW`).
 Exactly 50% is not capped. With every other factor at its best, a 50% scan reads 85 and a 51% scan
@@ -1641,6 +1641,11 @@ roadmap's "Increase scan coverage" item, `scan_error.count` still drives the rea
 the readiness score does not change. With no advisory-only error rows, `probe_error` equals
 `scan_error` exactly.
 
+Formula 2.3.0 (5.30.1) keeps the ceiling and changes its input: a config refusal categorised
+`invalid_input` no longer counts toward `probe_error`, and an all-targets broker sslyze API error
+counts once instead of once per row plus the advisory. The same stored rows can therefore read a
+different confidence than they did under 2.2.0.
+
 The block `confidence_factors.high_error_rate_ceiling` reports `applied`, `threshold`, `ceiling`,
 `uncapped_score` (the number the scan would have scored without the cap), `rate` (the rate the
 ceiling compared, to 4 decimal places) and `rate_source` (`probe_error`, or `scan_error` for the
@@ -1655,7 +1660,7 @@ dominated by refused mail ports can stay under the threshold and escape the ceil
 Confidence is not stored. After upgrading to 5.29.0 the dashboard shows the capped number for
 older scans, because it recomputes from the stored endpoints, while report files already written
 keep their 2.0.0 number. The same holds for 5.30: the dashboard rebuilds the evidence, including
-`probe_error`, from an older scan's stored endpoints and shows its 2.2.0 number, while report files
+`probe_error`, from an older scan's stored endpoints and shows its 2.3.0 number, while report files
 written by 5.29.x keep their 2.1.0 number.
 
 ### `NO_DATA`
@@ -1674,7 +1679,7 @@ which awards a partial score:
 ### D-15: absence of the formula-version marker means the report predates Phase 184.1
 
 Every `compute_confidence()` result produced from Phase 184.1 onward carries a
-`confidence_formula_version` field, currently `"2.2.0"` (reports written by 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`). **A report or API response carrying no
+`confidence_formula_version` field, currently `"2.3.0"` (reports written by 5.30.0 read `"2.2.0"`, 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`). **A report or API response carrying no
 `confidence_formula_version` field predates Phase 184.1 and was produced under the older formula**,
 in which `coverage_ratio` counted only TLS and SSH endpoints (`protocol_counts["TLS"] +
 protocol_counts["SSH"]`) against every endpoint in the scan, including advisories and closed
@@ -1710,7 +1715,7 @@ the dashboard view of an old scan shows the new-formula number
 immediately — no backfill, no migration. Report files already written are not changed. When a client
 asks why a confidence rating moved between two report files of the same estate, the answer is
 readable from the files themselves: the older one has no `confidence_formula_version` field in
-its intelligence JSON or executive summary, the newer one reads `"2.2.0"` in both (reports written by 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`), and this section names
+its intelligence JSON or executive summary, the newer one reads `"2.3.0"` in both (reports written by 5.30.0 read `"2.2.0"`, 5.29.x read `"2.1.0"`, 5.28.x read `"2.0.0"`), and this section names
 exactly what changed between them.
 
 ---

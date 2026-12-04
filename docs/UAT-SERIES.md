@@ -4942,7 +4942,7 @@ and a legacy device (pqc_status in {unsupported, vendor-silent, unknown}) sharin
 
 **Pass Criteria:**
 - Confidence is lower than a full lab scan
-- If the probe error rate (`evidence_summary.probe_error.rate`, formula 2.2.0; `scan_error.rate` on reports written before 5.30) > 50%, confidence < 60
+- If the probe error rate (`evidence_summary.probe_error.rate`, formula 2.3.0; `scan_error.rate` on reports written before 5.30) > 50%, confidence < 60
 - Confidence score in output JSON
 
 **Result:** - [x] PASS (2026-11-20 live low-coverage scan of 127.0.0.1 with one TLS listener on 5.29.0 code: error rate 0.88, confidence 59 with ceiling applied and uncapped 67, formula 2.1.0; full-lab walkthrough scan on the 5.29.0 candidate: rate 0.0842, confidence 89; the runner check now asserts rate above 50% gives confidence below 60 per tests/test_uat_runner_confidence_check.py; the 2026-08-27 runner PASS checked only the 0..100 range. Evidence: Phase 240 evidence, uat-8-02/lowcov-run.md)  - [ ] FAIL  - [ ] SKIP
@@ -23066,7 +23066,7 @@ actually assessed (D-01/D-02/D-04/D-05/D-06/D-07/D-08/D-09/D-10), a dedicated
 (D-12/D-14/D-15), and operator-facing documentation of all four confidence factors together
 (D-16/D-17).
 
-### UAT-184.1-01: A generated report's confidence section reports `confidence_formula_version: "2.2.0"`
+### UAT-184.1-01: A generated report's confidence section reports `confidence_formula_version: "2.3.0"`
 
 **ID:** UAT-184.1-01
 **Title:** The `confidence_formula_version` marker reaches all three shipped emitted-artifact
@@ -23076,11 +23076,11 @@ response — not only `compute_confidence()`'s in-memory return value.
 
 **What to test:** That a real generated report and API response, not just the isolated
 `compute_confidence()` function, actually carry the marker. Specifically: (1) the written
-`intelligence-{stamp}.json` report file has `confidence.confidence_formula_version == "2.2.0"`;
+`intelligence-{stamp}.json` report file has `confidence.confidence_formula_version == "2.3.0"`;
 (2) the generated executive markdown's `## Confidence & Coverage` section contains the literal
-bullet `- **confidence_formula_version:** 2.2.0`; (3) a live `/api/scan` HTTP response body has
-`confidence.confidence_formula_version == "2.2.0"`. (The version was 2.1.0 when this case was
-written; Phase 245 SCORE-12 bumped it to 2.2.0.)
+bullet `- **confidence_formula_version:** 2.3.0`; (3) a live `/api/scan` HTTP response body has
+`confidence.confidence_formula_version == "2.3.0"`. (The version was 2.1.0 when this case was
+written; Phase 245 SCORE-12 bumped it to 2.2.0; 5.30.1 bumped it to 2.3.0.)
 
 **Steps:**
 ```bash
@@ -23094,7 +23094,7 @@ coverage disclosure in the JSON, the markdown coverage caption). (The file held 
 written; the count was corrected to 5 on 2026-12-02, Phase 245.)
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
-**Date:** 2026-09-04  **Tester:** Automated (184.1-07 plan execution)
+**Date:** 2026-12-04  **Tester:** Automated (Phase 248 plan 248-04 re-run, 5 passed)
 **Notes:** This case previously ran a filtered invocation of `test_intelligence_confidence.py`
 (selecting only the `formula_version`-named cases) and passed `[x] PASS` on 2026-09-04 under plan
 184.1-05 — but that command exercises only `compute_confidence()` in isolation. `184.1-VERIFICATION.md` (SC-3) found the
@@ -35951,7 +35951,7 @@ see .planning/phases/238-identity-and-certificate-findings/238-evidence/human-ve
 **Title:** A scan whose probe error rate is above 50% reports confidence below 60
 **Maps to:** SCORE-11, D-01..D-05, D-23, D-24
 
-**What to test:** The confidence formula (2.1.0 when this case was written, 2.2.0 since Phase 245, which reads the probe error rate) caps confidence at 59 when more than half of the probes errored (strictly above 0.5), whatever the configured weights; a rate of exactly 0.5 is not capped. The low-coverage shape that read 79 before scores 59. The UAT-8-02 runner check fails a run that reports a rate above 0.5 with confidence 60 or more.
+**What to test:** The confidence formula (2.1.0 when this case was written, 2.2.0 since Phase 245, which reads the probe error rate, 2.3.0 since 5.30.1) caps confidence at 59 when more than half of the probes errored (strictly above 0.5), whatever the configured weights; a rate of exactly 0.5 is not capped. The low-coverage shape that read 79 before scores 59. The UAT-8-02 runner check fails a run that reports a rate above 0.5 with confidence 60 or more.
 
 **Steps:**
 ```
@@ -36713,13 +36713,13 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Date:** 2026-12-02  **Tester:** Automated (Phase 245)
 **Notes:** Plan 245-02. Code review WR-01 added `coverage_gap` and `privilege_fallback` to the shared advisory set (`tests/test_confidence_probe_error_rate.py::test_scanning_host_limit_rows_do_not_cap`). Ledger row 261119-confidence-error-rate-diluted-by-unanswered-email-rows is a different defect and stays open: the probe rate equals the scan_error rate on those rows, so it is unchanged, not worsened.
 
-### UAT-245-04: Confidence formula 2.2.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
+### UAT-245-04: Confidence formula 2.3.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
 
 **ID:** UAT-245-04
-**Title:** Confidence formula 2.2.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
+**Title:** Confidence formula 2.3.0 and evidence schema 1.6.0 carry probe_error, with a fallback for older reports
 **Maps to:** SCORE-12, plan 245-02
 
-**What to test:** The confidence formula version is 2.2.0 and the evidence schema version is 1.6.0 (probe_error arrived in 1.5.0; Phase 246 added motion_broker_scan_error_count as 1.6.0 before 5.30 shipped), on the in-memory result and on the /api/scan response. The evidence summary gains probe_error with count and rate; without advisory rows the probe rate equals the scan_error rate. Evidence written before 5.30, which has no probe_error, falls back to scan_error.rate in both the confidence ceiling and the UAT-8-02 runner check, and the ceiling block names the rate it used.
+**What to test:** The confidence formula version is 2.3.0 (2.2.0 in 5.30.0) and the evidence schema version is 1.6.0 (probe_error arrived in 1.5.0; Phase 246 added motion_broker_scan_error_count as 1.6.0 before 5.30 shipped), on the in-memory result and on the /api/scan response. The evidence summary gains probe_error with count and rate; without advisory rows the probe rate equals the scan_error rate. Evidence written before 5.30, which has no probe_error, falls back to scan_error.rate in both the confidence ceiling and the UAT-8-02 runner check, and the ceiling block names the rate it used.
 
 **Steps:**
 ```
@@ -36728,9 +36728,9 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Pass Criteria:** The run reports 7 passed.
 
-**Result:** - [x] PASS (2026-12-02 7 passed -- covered by `tests/test_confidence_probe_error_rate.py::test_versions` and `tests/test_confidence_probe_error_rate.py::test_probe_error_block_shape` and `tests/test_confidence_probe_error_rate.py::test_probe_error_equals_scan_error_without_advisory_rows` and `tests/test_confidence_probe_error_rate.py::test_old_evidence_falls_back_to_scan_error` and `tests/test_confidence_probe_error_rate.py::test_ceiling_block_explains_its_rate` and `tests/test_confidence_probe_error_rate.py::test_api_scan_reports_evidence_schema_1_5_0` and `tests/test_uat_runner_confidence_check.py::test_no_probe_error_falls_back_to_scan_error`)  - [ ] FAIL  - [ ] SKIP
-**Date:** 2026-12-02  **Tester:** Automated (Phase 245)
-**Notes:** Plan 245-02. The readiness score does not move with the formula bump; only the confidence ceiling input changed. docs/report-interpretation.md documents 2.2.0 and probe_error (plan 245-04).
+**Result:** - [x] PASS (2026-12-04 7 passed -- covered by `tests/test_confidence_probe_error_rate.py::test_versions` and `tests/test_confidence_probe_error_rate.py::test_probe_error_block_shape` and `tests/test_confidence_probe_error_rate.py::test_probe_error_equals_scan_error_without_advisory_rows` and `tests/test_confidence_probe_error_rate.py::test_old_evidence_falls_back_to_scan_error` and `tests/test_confidence_probe_error_rate.py::test_ceiling_block_explains_its_rate` and `tests/test_confidence_probe_error_rate.py::test_api_scan_reports_evidence_schema_1_5_0` and `tests/test_uat_runner_confidence_check.py::test_no_probe_error_falls_back_to_scan_error`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-04  **Tester:** Automated (Phase 248 plan 248-04 re-run)
+**Notes:** Plan 245-02. The readiness score does not move with the formula bump; only the confidence ceiling input changed. docs/report-interpretation.md documents 2.3.0 and probe_error (plan 245-04); formula bumped 2.2.0 to 2.3.0 in plan 248-04.
 
 ### UAT-245-05: The chaos-lab idempotency helper classifies a registry throttle and an apt-mirror outage and retries once
 
