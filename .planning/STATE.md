@@ -4,7 +4,7 @@ milestone: v5.31
 milestone_name: Settings Truth
 status: planning
 last_updated: "2026-12-04T22:45:00.000Z"
-last_activity: "2026-12-04 -- Phase 248 Release 5.30.1 closed (PR #117 85e47101, v5.30.1 published); next /gsd-discuss-phase 249"
+last_activity: "2026-12-04 -- Phase 249 context gathered (249-CONTEXT.md); next /gsd-plan-phase 249"
 progress:
   total_phases: 7
   completed_phases: 1
@@ -3705,7 +3705,9 @@ Found at Phase 208 close (2026-09-22):
 
 ## Session Continuity
 
-Resume file: .planning/phases/248-release-5-30-1/248-CONTEXT.md
+Resume file: .planning/phases/249-dead-setting-truth/249-CONTEXT.md
+
+Last session: 2026-12-04. Phase 249 discuss-phase: CONTEXT.md written (D-01..D-15). Operator chose: retire `scan.retry` with a named warning; WIRE `remediation_aliases` into closure+burndown (one hop, against the retire recommendation); duplicate YAML keys refuse to load at every level; custom port scope drops the nmap 22/80/8080/8000 extras. STATE.md hand-edited from a pre-image; no state verb used. Next `/gsd-plan-phase 249`.
 
 Last session: 2026-12-04. Phase 248 discuss-phase (recommend-and-lock): CONTEXT.md written. Scout found the sensor push drops 29 data columns beyond N1's four; filed ledger `261204-sensor-push-drops-protocol-data-columns` (P2). Operator chose the full fix in 248: new requirement SENSOR-08 (32 reqs), Phase 248 SC#6. Confidence formula -> 2.3.0, push schema -> 1.1.0. Next `/gsd-plan-phase 248`.
 *Prior:* 2026-11-15. Phase 236 discuss-phase: CONTEXT.md written (legacy TLS two-tier, weak-cipher report HIGH, SCORING_VERSION stays 3.0 -- all operator); next `/gsd-plan-phase 236`. Previous (2026-11-09): Audited v5.28.2 (`tech_debt`), filed F1/F2/CMVP todos with ledger rows (PR #75), merged PRs #73/#75, then closed v5.28.1 and v5.28.2 together by hand. Found `main` red on Dashboard Quality since PR #74 (a vitest gate still read HORIZON.md) and fixed it in the archive PR. Counts re-derived from disk: 208 todos (`audit-open` said 5), 62 ownerless, 21 debt items, 67 Dependabot alerts.
