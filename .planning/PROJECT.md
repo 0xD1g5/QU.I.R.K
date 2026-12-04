@@ -1,6 +1,47 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-11-30)
+## Current State (updated 2026-12-03)
+
+**v5.30 Operator Path Truth CLOSED 2026-12-03, shipped as `v5.30.0`.** 7 phases (241–247), 69 plans,
+**34/34 requirements**. Audit `tech_debt` after Phase 247 closed the first run's five warnings: phases 7/7,
+integration 25/26, flows 4/4, Nyquist 7/7. Archive: `.planning/milestones/v5.30-ROADMAP.md`. No milestone is open;
+the next is chosen at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md`.
+
+**Release:** `v5.30.0` (2026-12-03, tag on `f876b71c`, PRs #111 and #112, release run 47116548868), on PyPI with
+attestations and on GitHub Releases with the Windows zip; UAT-1-02 PASS on the published wheel. **Phase 247
+(PR #114, main `83d63422`) is on `main` but not yet released.**
+
+**What shipped:**
+- **Connector truth (241).** Azure Key Vault keys become endpoints, Azure Blob encryption reads correctly in the
+  CBOM, one bad Kubernetes entry cannot stop the others, a MySQL client error is named, and the PostgreSQL
+  database is selectable.
+- **Source and container scanning truth (242).** A bundled Semgrep crypto ruleset, honest refusal of URL source
+  targets, and true install hints and missing-extra advisories.
+- **Operator guidance truth (243).** Every hint and doctor remediation names something real; the compliance
+  title-join gate runs strict.
+- **Packaging, install and release tooling (244).** `db migrate`, the fresh-clone hook, the Windows installer,
+  cloud-init in a venv and the release tooling do what they say.
+- **v5.29 carry-forward (245).** Trends counts every weak key, confidence counts probe failures only, and the
+  chaos-lab idempotency test tells an outage from a regression.
+- **Security, dependencies and release (246).** No lab private key tracked, 0 open Dependabot alerts, sslyze 6
+  and 7 via `sslyze_compat` with no silent fallback, every catalog green, 5.30.0 published.
+- **Audit cleanup (247, unreleased).** Every CLI command resolves the canonical DB; a broken sslyze follows one
+  rule; a broker sslyze error counts once; config refusals are not outages; DB rows name their real outcome.
+
+**What to carry forward:**
+- **N1 (P2):** the sensor push drops `scan_error` and its siblings, so error-only rows count as clean endpoints on
+  the console (`261203-sensor-push-drops-error-fields`).
+- **Release Phase 247 (P2):** CHANGELOG `[Unreleased]` is empty (`261203-changelog-unreleased-empty-for-247`);
+  decide the confidence/evidence version bump first (`261203-confidence-version-not-bumped-for-247`, P3).
+- **HUMAN-UAT (P2):** cloud-init on a real Ubuntu 22.04/24.04 VM (`261201-cloud-init-venv-vm-boot-unverified`).
+- The nine Phase 247 review follow-ups (261203, P3), and the 243/245/246 OPEN rows.
+- Deferred at the v5.30 open and still open: dashboard parity for operator YAML settings (`261105`, P1) with
+  `999.121`, and hardware-matrix document ids (P1).
+- Human dates: `hw_cve` was re-verified for 5.30.0 (30-day cadence); recompute ages rather than reading this line.
+- 171 pending todos, 44 with no owner field, 4 high priority. `.planning/LEDGER.md`: 325 open, 4 P1, 0 P0.
+
+<details>
+<summary>Current State at the v5.30 open (2026-11-30) — superseded</summary>
 
 **v5.30 Operator Path Truth is OPEN (2026-11-30, Phases 241–246).** See `## Current Milestone` below.
 It opened after the PM review of `.planning/LEDGER.md` and a re-verification of every cluster member
@@ -43,6 +84,8 @@ GitHub Releases; UAT-1-02 PASS on the published 5.29.3. Advisory GHSA-qh89-6q2c-
 - Human dates: hardware_meta and snmp_meta were re-verified 2026-11-21 (90-day cadence); `hw_cve` has the
   tightest window (30 days); recompute ages rather than reading this line.
 - 202 pending todos, 40 with no owner field. `.planning/LEDGER.md`: 323 open, 12 P1, 0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.29 open (2026-11-15) — superseded</summary>
@@ -550,7 +593,11 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.30 Operator Path Truth (opened 2026-11-30, Phases 241–246)
+## Previous Milestone: v5.30 Operator Path Truth — SHIPPED 2026-12-03 (tag `v5.30.0`; opened 2026-11-30, Phases 241–247)
+
+**Outcome:** all 34 requirements satisfied (29 + 5 from Phase 247); shipped as 5.30.0 (2026-12-03). Phase 247,
+added from the first audit, fixed W1–W5 and is on main (`83d63422`), unreleased. Audit `tech_debt` (N1 sensor
+push, P2, carried). Archive: `.planning/milestones/v5.30-ROADMAP.md`.
 
 **Goal:** what the docs, hints, installers and connectors tell an operator to do actually works, the
 v5.29 audit carry-forward is closed, and 5.30.0 ships with its dependency and lab-key hygiene done.
@@ -2147,9 +2194,14 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | No interim notice or yank for 5.29.0/5.29.1; ship 5.29.2 instead (operator, 2026-11-29) | The window between the fix and the next release was short and nobody was expected to install in it | ✓ Good — 5.29.2 published the same day |
 | Close the milestone audit's blocker as 5.29.3 before `/gsd-complete-milestone` rather than accept it as debt (operator, 2026-11-30) | B1 was the same credential-exposure class as a published advisory whose text said "fully patched" | ✓ Good — fixed, published and the advisory corrected within a day |
 | A target parser must agree with whatever reads the value downstream, not share one parser everywhere (5.29.3) | Image-ref user parts may hold `/`, but URL fields are read by `urlsplit`, which ends the authority at the first `/` | ✓ Good — the dashboard preflight was left on its first-`/` split on purpose |
+| Remove the chaos-lab private keys from the tree only, with no history rewrite, and generate every key at lab bring-up (operator, Phase 246 D-01) | Force-pushing a public `main` costs more than throwaway keys in history; a regenerated lab trusts none of the old keys | ✓ Good — `gen_lab_certs.sh` plus a content-scan gate; 0 tracked keys |
+| Support sslyze 6 and 7 through a feature-detecting `sslyze_compat` shim (`sslyze>=6.2,<8`) and make every fallback visible (Phase 246) | The `<7` cap from 5.29.2 only postponed the `SUPPORTED_GROUPS` migration, and a silent fallback had already broken published releases once | ✓ Good — `sslyze_fallback` marker and once-per-scan warning |
+| Dismiss the dev-only Dependabot alerts with no in-range fix as tolerable_risk (Phase 246-07) | They reach only the a11y/E2E harness through puppeteer-core 24, not the shipped bundle | ✓ Good — 0 open alerts; the puppeteer 24→26 lockfile tangle is ledgered |
+| Close a phase as the first commit on the next branch, recorded against `main`'s post-merge CI, instead of a separate close PR (2026-12-02, after CI sharding, PR #109) | Each close PR waited on the full suite again for a planning-only change | ✓ Good — used for 245, 246 and 247 |
+| Fix the first v5.30 audit's five warnings as Phase 247 before completing the milestone, rather than carry them as debt (2026-12-03) | W1 made a read-only CLI command create a second DB that then blocked `db migrate` and the dashboard | ✓ Good — W1–W5 CLOSED on re-audit; the re-check found one new seam (N1, sensor push) |
 
 ---
-*Last updated: 2026-11-30 at the v5.30 Operator Path Truth milestone open; previously 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3)*
+*Last updated: 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased); previously 2026-11-30 at the v5.30 milestone open; previously 2026-11-30 after the v5.29 Surface Agreement milestone close (shipped as 5.29.0–5.29.3)*
 
 ## Evolution
 

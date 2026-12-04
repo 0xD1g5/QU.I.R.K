@@ -1595,6 +1595,55 @@ between-milestone PRs #77–#81).
 ### Cost Observations
 - Not measured for this milestone (no per-model session data was recorded).
 
+## Milestone: v5.30 — Operator Path Truth
+
+**Shipped:** 5.30.0 on 2026-12-03 (tag `v5.30.0`). Phase 247 merged to `main` the same day, unreleased.
+Closed 2026-12-03.
+**Phases:** 7 (241–247) | **Plans:** 69
+**Audit:** `tech_debt` at `fcce454f` with W1–W5, then `tech_debt` again after Phase 247 closed them: 34/34
+requirements, integration 25/26, flows 4/4, Nyquist 7/7.
+**Scale:** 245 commits (229 non-merge), 2026-11-30 → 2026-12-03, PRs #100–#114.
+
+### What Was Built
+- Connectors that scan what they are pointed at and record honest outcomes (241).
+- Source scanning on a bundled ruleset with true hints and advisories (242), and operator hints that all name
+  something real (243).
+- Install, upgrade and release paths that do what the docs say (244).
+- The v5.29 carry-forward closed (245), and 5.30.0 shipped with no tracked lab key, 0 Dependabot alerts and sslyze
+  6/7 support (246).
+- One DB resolver for every CLI command and one count per scan failure (247).
+
+### What Worked
+- **Fixing the audit's warnings as a phase instead of carrying them.** W1 was a read-only command that created a
+  second DB, which then blocked `db migrate` and the dashboard. Phase 247 closed all five the same day, and the
+  re-audit confirmed each on the real code path.
+- **Closing a phase on the next branch (from PR #109).** 245, 246 and 247 each closed as the first commit on top of
+  the merge commit, recorded against `main`'s post-merge CI, with no planning-only close PR.
+- **An integration check briefed for evidence.** The re-audit's checker gave `file:line` plus an in-memory
+  reproduction for N1, so confirming it took one function read.
+
+### What Was Inefficient
+- **`main`'s push CI did not start for ~30 minutes after the PR #114 merge.** The close waited on it; both
+  workflows were dispatched on `main`, then the delayed push runs arrived as well. `branch_ci_state.py` reported
+  "unobserved", not green, which is what kept the close honest.
+- **The close gate blocked on `⬜ pending` VALIDATION rows** for 247, though every row's command passed (378
+  tests). The planner sets `nyquist_compliant` but nobody flips the rows; same class as earlier milestones.
+- **A fix in one phase opened a seam in another.** 247's D-21 started pushing error-only rows to the console, and
+  the sensor serialiser had never carried error fields (N1). Each side was right on its own tests.
+
+### Patterns Established
+- When a milestone audit finds cross-phase warnings, prefer one cleanup phase before completion, then re-audit only
+  that phase's changes against the surfaces the earlier phases shipped.
+- Record a post-merge close against the latest run at the exact merge sha, whatever its event (dispatch or push).
+
+### Key Lessons
+- A rule change that widens what flows across a boundary (here: which rows a sensor pushes) needs a check of the
+  serialiser on that boundary, not only of the producer and consumer.
+- "Push CI runs on merge" is an expectation, not a guarantee. Check for the run at the sha before waiting on it.
+
+### Cost Observations
+- Not measured for this milestone (no per-model session data was recorded).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
