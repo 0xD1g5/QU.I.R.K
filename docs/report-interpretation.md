@@ -1654,6 +1654,11 @@ carries no `probe_error` block (evidence schema older than 1.5.0, such as an `ev
 written before 5.30) falls back to `scan_error.rate`, which is exactly the 2.1.0 rule, and
 `rate_source` then reads `scan_error`.
 
+A fleet scan merged from 5.30.1 sensors counts each sensor's error rows the way the sensor's own
+scan does, so probe-error rates and assessable counts match the sensor's. Coverage-skip advisory
+rows still stay on the sensor, so the console's `scan_error` count can be a little lower than the
+sensor's.
+
 Unanswered mail probes count in the rate's denominator without counting as errors, so a scan
 dominated by refused mail ports can stay under the threshold and escape the ceiling.
 

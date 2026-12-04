@@ -105,15 +105,17 @@ all consume the **same** schema.
 | `sensor_version` | string | yes | QU.I.R.K. version of the sensor. Drives the non-blocking skew warning (D-11). |
 | `sensor_id` | UUID (string) | yes | Identifies the originating sensor (matches the `sensors` manifest, §6). |
 | `segment` | string | yes | Operator label for the network segment (e.g. `dmz`, `prod-east`). |
-| `findings` | array of endpoint objects | yes | The scanned `CryptoEndpoint` findings (host, port, protocol, cert/pubkey fields, scanned_at, etc.). |
+| `findings` | array of endpoint objects | yes | Every `CryptoEndpoint` data column except `id`, `push_payload_id` and `scan_run_id` (derived from the model in `quirk/sensor_wire.py`); `None`-valued columns are omitted. |
 
 ### 3.2 JSON example
+
+`schema_version` `1.1.0` is additive over `1.0.0` (the full column set); the console never gates on it.
 
 ```json
 {
   "payload_id": "f1a3c0de-4b2e-4d1a-9f3c-7a2b1c0d9e8f",
   "pushed_at": "2026-05-25T16:30:00Z",
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "sensor_version": "5.4.0",
   "sensor_id": "9c2b1a00-1111-2222-3333-444455556666",
   "segment": "prod-east",
@@ -269,7 +271,8 @@ L54/L61).
   may take days) but **KEEPS `payload_id` dedup → 409**. Replay-window is
   transport-conditional, NOT payload-conditional.
 - **Body-size limit 10 MB → HTTP 413 (D-09).** FastAPI has no default body-size limit; the
-  ingest route enforces a 10 MB cap and returns 413 above it.
+  ingest route enforces a 10 MB cap and returns 413 above it. The sensor runs the same check
+  before sending (10 MB compressed, 20 MB uncompressed) and exits 6 without sending or spooling.
 - **Retention (D-10).** Accepted `payload_id`s are retained **indefinitely — no TTL / cleanup
   job in v5.4**. Single-tenant on-prem volume is low; revisit in v5.5 only if a deployment
   grows unbounded.
