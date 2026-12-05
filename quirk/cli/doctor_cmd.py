@@ -28,12 +28,15 @@ import shutil
 import socket
 import sqlite3
 import sys
+import threading
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from quirk.errors import format_error
 from quirk.util.safe_exc import safe_str
@@ -329,6 +332,159 @@ def _render_status_informational(result: dict) -> str:
     return f"[yellow][!] {result['detail']}{rem_suffix} (informational)[/yellow]"
 
 
+_NETWORK_CHECK_TIMEOUT_S = 5.0
+_DASHBOARD_N_A_DETAIL = "You are viewing this page, so the dashboard is running."
+_GLYPH_STATUS = {"[✓]": "ok", "[!]": "warn", "[✗]": "fail"}
+
+
+@dataclass(frozen=True)
+class DoctorCheck:
+    """One health-check row, as plain data (D-13)."""
+
+    name: str
+    status: str  # "ok" | "warn" | "fail" | "n-a"
+    detail: str
+    remediation: str = ""
+    informational: bool = False
+    counts_as_failure: bool = False
+    markup: str = ""
+
+
+def _plain(markup: str) -> str:
+    return Text.from_markup(markup).plain
+
+
+def _make_check(
+    name: str,
+    markup: str,
+    *,
+    counts_as_failure: bool,
+    detail: Optional[str] = None,
+    remediation: str = "",
+) -> DoctorCheck:
+    plain = _plain(markup)
+    status = "fail"
+    for glyph, st in _GLYPH_STATUS.items():
+        if plain.startswith(glyph):
+            status = st
+            plain = plain[len(glyph):].lstrip()
+            break
+    if detail is None:
+        detail = plain
+        suffix = " (informational)"
+        if detail.endswith(suffix):
+            detail = detail[: -len(suffix)]
+    return DoctorCheck(
+        name=name,
+        status=status,
+        detail=detail,
+        remediation=remediation,
+        informational=status == "warn",
+        counts_as_failure=counts_as_failure,
+        markup=markup,
+    )
+
+
+def _run_network_check() -> dict:
+    """Run _check_network in a daemon thread joined with a bound (A-01)."""
+    box: Dict[str, Any] = {}
+
+    def _worker() -> None:
+        try:
+            box["result"] = _check_network()
+        except Exception as exc:  # pragma: no cover - defensive
+            box["result"] = {
+                "ok": False,
+                "detail": f"network check failed: {safe_str(exc)}",
+                "remediation": "Check this host's network reachability.",
+            }
+
+    thread = threading.Thread(target=_worker, name="doctor-network", daemon=True)
+    thread.start()
+    thread.join(_NETWORK_CHECK_TIMEOUT_S)
+    if thread.is_alive() or "result" not in box:
+        return {
+            "ok": False,
+            "detail": "DNS lookup timed out",
+            "remediation": "Check this host's DNS resolver settings and network reachability.",
+        }
+    return box["result"]
+
+
+def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool = False) -> list:
+    """Run every doctor check and return them as ``DoctorCheck`` rows (D-13).
+
+    Shared by ``run_doctor`` and ``GET /api/doctor``. With ``in_server=True`` the
+    dashboard self-probe is skipped and an ``n-a`` row is emitted instead.
+    """
+    rows: list = []
+
+    ok, markup = _check_python_version()
+    rows.append(_make_check("Python environment", markup, counts_as_failure=not ok))
+
+    connectors = _load_connectors(config_path)
+    for binary in ("nmap", "syft", "semgrep"):
+        _ok, markup = _check_binary(binary, connectors)
+        rows.append(_make_check(f"Binary: {binary}", markup, counts_as_failure=False))
+
+    ok, markup = _check_compliance_freshness()
+    rows.append(_make_check("Compliance freshness", markup, counts_as_failure=not ok))
+
+    _ok, markup = _check_qramm_present()
+    rows.append(_make_check("QRAMM module", markup, counts_as_failure=False))
+
+    db_result = _check_db()
+    if db_result.get("informational"):
+        db_markup = f"[yellow][!] {db_result['detail']} (informational)[/yellow]"
+    else:
+        db_markup = _render_status(db_result)
+    rows.append(
+        _make_check(
+            "Database (quirk.db)",
+            db_markup,
+            counts_as_failure=not db_result["ok"],
+            detail=db_result["detail"],
+            remediation=db_result.get("remediation", ""),
+        )
+    )
+
+    cfg_failed, _info, markup = _check_config(config_path)
+    rows.append(_make_check("Configuration", markup, counts_as_failure=cfg_failed))
+
+    net_result = _run_network_check()
+    rows.append(
+        _make_check(
+            "Network connectivity",
+            _render_status_informational(net_result),
+            counts_as_failure=False,
+            detail=net_result["detail"],
+            remediation=net_result.get("remediation", ""),
+        )
+    )
+
+    if in_server:
+        rows.append(
+            DoctorCheck(
+                name="Dashboard process",
+                status="n-a",
+                detail=_DASHBOARD_N_A_DETAIL,
+                markup=_DASHBOARD_N_A_DETAIL,
+            )
+        )
+    else:
+        dash_result = _check_dashboard()
+        rows.append(
+            _make_check(
+                "Dashboard process",
+                _render_status_informational(dash_result),
+                counts_as_failure=False,
+                detail=dash_result["detail"],
+                remediation=dash_result.get("remediation", ""),
+            )
+        )
+    return rows
+
+
 def run_doctor() -> None:
     """Phase 52 DOCS-05 entrypoint. Prints a Rich health table and exits 0 or 1.
 
@@ -341,51 +497,9 @@ def run_doctor() -> None:
     table.add_column("Check", style="bold")
     table.add_column("Status")
 
-    failed = False
-
-    # 1. Python environment (non-informational)
-    ok, status = _check_python_version()
-    failed = failed or (not ok)
-    table.add_row("Python environment", status)
-
-    # 2. Scanner binaries (informational — Phase 235 D-24)
-    connectors = _load_connectors()
-    for binary in ("nmap", "syft", "semgrep"):
-        _ok, status = _check_binary(binary, connectors)
-        table.add_row(f"Binary: {binary}", status)
-
-    # 3. Compliance framework freshness (non-informational)
-    ok, status = _check_compliance_freshness()
-    failed = failed or (not ok)
-    table.add_row("Compliance freshness", status)
-
-    # 4. QRAMM module (informational only — D-11)
-    _ok, status = _check_qramm_present()
-    table.add_row("QRAMM module", status)
-
-    # 5. Database connectivity (non-informational) — Phase 75 D-02 typed dict
-    db_result = _check_db()
-    failed = failed or (not db_result["ok"])
-    if db_result.get("informational"):
-        table.add_row(
-            "Database (quirk.db)",
-            f"[yellow][!] {db_result['detail']} (informational)[/yellow]",
-        )
-    else:
-        table.add_row("Database (quirk.db)", _render_status(db_result))
-
-    # 6. Configuration validity
-    cfg_failed, _info, status = _check_config()
-    failed = failed or cfg_failed
-    table.add_row("Configuration", status)
-
-    # 7. Network connectivity (informational only — D-14 cat 7) — Phase 75 D-01
-    net_result = _check_network()
-    table.add_row("Network connectivity", _render_status_informational(net_result))
-
-    # 8. Dashboard process (informational only — D-14 cat 8) — Phase 75 D-01
-    dash_result = _check_dashboard()
-    table.add_row("Dashboard process", _render_status_informational(dash_result))
+    checks = collect_checks()
+    for c in checks:
+        table.add_row(c.name, c.markup)
 
     console.print(table)
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if any(c.counts_as_failure for c in checks) else 0)
