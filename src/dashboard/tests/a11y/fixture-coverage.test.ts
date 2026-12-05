@@ -72,6 +72,9 @@ const UNFIXTURED: Record<string, string> = {
   "/api/qramm/sessions/1/score": "ScorecardTab.tsx:104 / ComplianceMapTab.tsx:132 (POST, Calculate Score; the print view reads the persisted score from /api/qramm/sessions/{id} since 231 D-20); fetched only when a scorecard/compliance tab is used, not on a swept page load (221 WR-01: previously answered by the qramm-session regex with the wrong shape)",
   "/api/scans/1/coverage": "ScanCoverageChip.tsx:77 renders only inside an expanded scan-history row, which the sweep does not expand (UNMEASURED-EXCLUSIONS UX-13). 221 WR-01: previously shadowed by the /api/scans prefix, which answered it with a ScanSession[]",
   "/api/schedules": "useSchedules for /schedules, which is not a swept route in routes.json (un-swept page)",
+  "/api/settings": "useServerSettings/settings.tsx for /settings; 250-14 interim entry, 250-15 fixtures it and removes this line (UNMEASURED-EXCLUSIONS UX-18)",
+  "/api/settings/1": "settings.tsx Clear override (DELETE /api/settings/{key}); fires only on a dialog confirm, never on page load. Stays unfixtured after 250-15",
+  "/api/settings/history": "useServerSettings.ts history table for /settings; 250-14 interim entry, 250-15 fixtures it and removes this line (UNMEASURED-EXCLUSIONS UX-18)",
   "/api/schedules/1": "useSchedules.ts:104,138 per-schedule update/delete for /schedules, which is not a swept route in routes.json",
 }
 

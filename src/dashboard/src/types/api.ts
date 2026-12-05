@@ -821,3 +821,33 @@ export interface InternalTargetCheckResponse {
   internal: InternalTargetEntry[]
   truncated: boolean
 }
+
+// Phase 250 Plan 14 (ADMIN-04): GET/PUT /api/settings, GET /api/settings/history.
+// Names mirror quirk/dashboard/api/routes/settings.py.
+export type ServerSettingSource = "environment" | "admin" | "config.yaml" | "default"
+
+export interface ServerSettingEntry {
+  key: string
+  value: unknown
+  source: ServerSettingSource
+  env_var?: string | null
+}
+
+export interface ServerSettingYamlOnly {
+  key: string
+  reason: string
+}
+
+export interface ServerSettingsPayload {
+  settings: ServerSettingEntry[]
+  yaml_only: ServerSettingYamlOnly[]
+}
+
+export interface ServerSettingHistoryEntry {
+  when: string
+  key: string
+  old_value: unknown
+  new_value: unknown
+  changed_by: string
+  action: "set" | "clear"
+}
