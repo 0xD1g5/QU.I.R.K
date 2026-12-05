@@ -197,3 +197,58 @@ def test_yaml_notifications_are_filtered_before_leaving_the_server(env):
         texts += [a.old_value_json or "", a.new_value_json or ""]
     blob = _json.dumps(texts)
     assert "LEAK" not in blob
+
+
+# ---------------------------------------------------------------- WR-03
+
+_SLACK_YAML = {"notifications": {"slack": {"slack_webhook_env": "SLACK_URL"}}}
+
+
+def _db():
+    from sqlalchemy.orm import sessionmaker
+
+    from tests.conftest import make_isolated_memory_engine
+
+    return sessionmaker(bind=make_isolated_memory_engine())()
+
+
+def test_page_source_matches_dispatcher_when_config_path_unset(monkeypatch, tmp_path):
+    """No QUIRK_CONFIG_PATH but a ./config.yaml with notifications: the
+    scheduler's loader never reads it, so the page must not claim it."""
+    import yaml as _yaml
+
+    monkeypatch.delenv("QUIRK_CONFIG_PATH", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(_yaml.safe_dump(_SLACK_YAML))
+    resolved = ss.resolve_server_settings(_db())
+    assert resolved.error is None
+    assert notify_config.load_notifications_config() is None
+    assert resolved.sources["notifications"] == "default"
+    assert resolved.values["notifications"] is None
+
+
+def test_page_source_matches_dispatcher_when_config_path_set(monkeypatch, tmp_path):
+    import yaml as _yaml
+
+    path = tmp_path / "server.yaml"
+    path.write_text(_yaml.safe_dump(_SLACK_YAML))
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
+    resolved = ss.resolve_server_settings(_db())
+    cfg = notify_config.load_notifications_config()
+    assert cfg is not None and cfg.slack.slack_webhook_env == "SLACK_URL"
+    assert resolved.sources["notifications"] == "config.yaml"
+
+
+def test_both_readers_share_one_notifications_path_resolver(monkeypatch, tmp_path):
+    """Both readers ask server_config.notifications_config_path(); turning it
+    off turns off the config.yaml layer in both."""
+    import yaml as _yaml
+
+    from quirk.util import server_config
+
+    path = tmp_path / "server.yaml"
+    path.write_text(_yaml.safe_dump(_SLACK_YAML))
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
+    monkeypatch.setattr(server_config, "notifications_config_path", lambda: None)
+    assert notify_config.load_notifications_config() is None
+    assert ss.resolve_server_settings(_db()).sources["notifications"] == "default"

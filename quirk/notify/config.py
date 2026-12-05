@@ -182,7 +182,9 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
 
     Notification config failure MUST NEVER abort a running scan.
     """
-    effective_path = path or os.environ.get("QUIRK_CONFIG_PATH")
+    from quirk.util import server_config as _server_config
+
+    effective_path = path or _server_config.notifications_config_path()
     if not effective_path or not os.path.isfile(effective_path):
         return None
     try:

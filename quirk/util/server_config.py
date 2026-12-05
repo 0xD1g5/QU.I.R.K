@@ -51,6 +51,17 @@ def server_config_path() -> str:
     return os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
 
 
+def notifications_config_path() -> Optional[str]:
+    """The one config file the notifications dispatcher reads, or None.
+
+    Unlike ``server_config_path`` there is no ``./config.yaml`` fallback: the
+    scheduler's loader has only ever read ``QUIRK_CONFIG_PATH`` (Pitfall 1 in
+    ``quirk.notify.config``). The settings page asks this same function, so it
+    never shows a notifications block the dispatcher will not use (WR-03).
+    """
+    return os.environ.get("QUIRK_CONFIG_PATH") or None
+
+
 def _reason(path: str, exc: BaseException) -> str:
     reason = f"{path}: {type(exc).__name__}"
     if isinstance(exc, DuplicateKeyError):

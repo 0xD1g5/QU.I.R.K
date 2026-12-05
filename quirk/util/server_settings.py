@@ -402,9 +402,16 @@ def resolve_server_settings(db, path: Optional[str] = None) -> ResolvedServerSet
     admin = _admin_rows(db) if db is not None else {}
     values: dict[str, Any] = {}
     sources: dict[str, str] = {}
+    # WR-03: the dispatcher reads notifications only from
+    # notifications_config_path(); without it the config.yaml layer is absent.
+    from quirk.util import server_config as _server_config
+
+    notify_yaml = _server_config.notifications_config_path() is not None
     for key, entry in ADMIN_KEYS.items():
         value, source = entry.default, "default"
         found, raw = _yaml_value(data, entry)
+        if key == "notifications" and not notify_yaml:
+            found = False
         if found and raw is not None:
             value, source = _coerce_yaml(entry, raw), "config.yaml"
         if key in admin:
