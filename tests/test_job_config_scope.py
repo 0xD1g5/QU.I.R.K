@@ -6,6 +6,7 @@ Covers:
 - 'top1000' scope writes nmap_port_scope='top1000'
 - 'all' scope writes nmap_port_scope='all'
 - 'custom' scope writes parse_port_spec of the custom string as ports_tls
+  and the nmap_port_scope='custom' marker (Phase 249 A-06)
 """
 from __future__ import annotations
 
@@ -62,7 +63,7 @@ def test_write_job_config_custom_scope(tmp_path: Path) -> None:
     )
     cfg = _load_cfg(cfg_path)
     assert cfg["scan"]["ports_tls"] == [443, 8443]
-    assert "nmap_port_scope" not in cfg["scan"]
+    assert cfg["scan"]["nmap_port_scope"] == "custom"
 
 
 def test_custom_scope_disables_fixed_port_connectors(tmp_path: Path) -> None:

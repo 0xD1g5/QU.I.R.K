@@ -203,7 +203,8 @@ def build_job_config_dict(
     they contain '/') or fqdns (hostnames and bare IPs).
 
     Phase 121: port_scope controls the scan.ports_tls (common/custom) or
-    scan.nmap_port_scope (top1000/all) written to the job YAML. ValueError
+    scan.nmap_port_scope (top1000/all, or the "custom" marker alongside
+    ports_tls, Phase 249 A-06) written to the job YAML. ValueError
     from parse_port_spec propagates to the caller (create_job wraps it as 422).
 
     Phase 121 follow-up: a Custom port spec means "scan exactly these ports".
@@ -268,6 +269,8 @@ def build_job_config_dict(
             "concurrency": 100,
             "ports_tls": parse_port_spec(custom_ports or ""),
             "include_sni": True,
+            # Phase 249 A-06: marker so run_scan sends exactly ports_tls to nmap.
+            "nmap_port_scope": "custom",
         }
         connectors_block = {
             "enable_email": False,

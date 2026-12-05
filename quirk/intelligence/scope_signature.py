@@ -150,7 +150,9 @@ def build_scope_signature(cfg: Any, session: Any = None) -> Dict[str, Any]:
     host/CIDR/IP literals themselves.
     """
     port_scope = getattr(cfg.scan, "nmap_port_scope", None)
-    if not port_scope:
+    # Phase 249 A-06: "custom" is a port-list marker, not a distinct scope; treat
+    # it like unset so a custom scan's digest is unchanged by the marker.
+    if not port_scope or port_scope == "custom":
         port_scope = ",".join(str(p) for p in sorted(cfg.scan.ports_tls))
 
     profile = str(getattr(cfg.intelligence, "profile", "") or "")
