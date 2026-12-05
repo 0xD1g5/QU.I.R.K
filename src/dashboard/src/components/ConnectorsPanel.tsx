@@ -115,6 +115,12 @@ const TARGETS_PLACEHOLDER = "api.example.com, auth.example.com"
 const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
   enable_kerberos: [
     { key: "kerberos_targets", label: "Kerberos Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
+    { key: "kerberos_probe_principal", label: "Kerberos Probe Principal", kind: "text", helper: "Account name the probe asks the KDC about. Leave blank to use Administrator." },
+  ],
+  enable_codesign: [
+    { key: "codesign_targets", label: "Code-Signing Targets", kind: "list", placeholder: "ldap://dc.example.com:389", helper: LIST_HELPER },
+    { key: "codesign_search_base", label: "Code-Signing Search Base", kind: "text" },
+    { key: "codesign_timeout", label: "Code-Signing Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_saml: [
     { key: "saml_targets", label: "SAML Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },

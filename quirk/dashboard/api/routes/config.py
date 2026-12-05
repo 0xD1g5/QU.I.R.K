@@ -40,9 +40,13 @@ from quirk.scanner.target_outcome import redact_target
 from quirk.dashboard.api.config_preview import resolve_effective_config
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
-from quirk.dashboard.api.routes.jobs import build_advanced_overlays
+from quirk.dashboard.api.routes.jobs import (
+    build_advanced_overlays,
+    build_per_scan_overlays,
+)
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
+    AssessmentFields,
     ConfigEffectiveResponse,
     ConfigField,
     ConfigResponse,
@@ -52,6 +56,8 @@ from quirk.dashboard.api.schemas import (
     InternalTargetEntry,
     validate_connectors_overlay,
     validate_credential_names,
+    validate_exclude_ips,
+    validate_include_ips,
 )
 
 logger = logging.getLogger(__name__)
@@ -188,6 +194,27 @@ def get_effective_config(
             "so preview and submit can never disagree on what is valid."
         ),
     ),
+    include_ips: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded list of single IPs/hostnames (Phase 250 / D-01); "
+            "validated by the same validate_include_ips POST /api/jobs uses."
+        ),
+    ),
+    exclude_ips: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded list of IPs, CIDRs or hostnames (Phase 250 / D-01); "
+            "validated by the same validate_exclude_ips POST /api/jobs uses."
+        ),
+    ),
+    assessment: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded AssessmentFields object (Phase 250 / D-02, A-03) -- "
+            "validated through the SAME model POST /api/jobs uses."
+        ),
+    ),
     credential_keys: Optional[str] = Query(
         None,
         description=(
@@ -273,6 +300,48 @@ def get_effective_config(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Phase 250 / PARITY-10 (Phase 197 lockstep): include/exclude/assessment go
+    # through the SAME validators ScanSubmitRequest uses, then the shared
+    # build_per_scan_overlays merge.
+    def _json_param(raw: str, name: str, kind: type) -> Any:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"{name} must be valid JSON"
+            ) from exc
+        if not isinstance(value, kind):
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name} must be a JSON {'list' if kind is list else 'object'}",
+            )
+        return value
+
+    include_list: Optional[list] = None
+    exclude_list: Optional[list] = None
+    assessment_model: Optional[AssessmentFields] = None
+    try:
+        if include_ips is not None:
+            include_list = validate_include_ips(_json_param(include_ips, "include_ips", list))
+        if exclude_ips is not None:
+            exclude_list = validate_exclude_ips(_json_param(exclude_ips, "exclude_ips", list))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if assessment is not None:
+        try:
+            assessment_model = AssessmentFields.model_validate(
+                _json_param(assessment, "assessment", dict)
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    targets_overlay: Optional[dict] = None
+    if assessment_model is not None or include_list or exclude_list:
+        _, extra_assessment, targets_overlay = build_per_scan_overlays(
+            None, assessment_model, include_list, exclude_list
+        )
+        if extra_assessment:
+            assessment_overlay = {**(assessment_overlay or {}), **extra_assessment}
+
     try:
         resolved_cfg, overlay_dict, preset_changed = resolve_effective_config(
             targets=targets,
@@ -285,6 +354,7 @@ def get_effective_config(
             connectors_overlay=connectors_overlay,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
