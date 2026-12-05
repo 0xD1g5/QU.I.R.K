@@ -26,7 +26,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 
+from sqlalchemy.orm import Session
+
 from quirk.config import get_vertical
+from quirk.dashboard.api.deps import get_db
 from quirk.config_redaction import REDACTED_SET, REDACTED_UNSET, redact_config
 from quirk.errors import format_error
 from quirk.util.server_config import ServerConfigError, load_server_security
@@ -243,6 +246,7 @@ def get_effective_config(
             "allow-list as job submission."
         ),
     ),
+    db: Session = Depends(get_db),
 ) -> ConfigEffectiveResponse:
     """GET /api/config/effective — resolved, redacted, provenance-badged config
     preview matching what a `POST /api/jobs` submission with these query
@@ -367,7 +371,7 @@ def get_effective_config(
         from quirk.util.server_config import load_server_security
         from quirk.util.targets import parse_target_tokens
 
-        _sec = load_server_security()
+        _sec = load_server_security(db=db)
         if _sec.error:
             logger.error("Server security configuration could not be read: %s", _sec.error)
             raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
@@ -408,6 +412,7 @@ def get_effective_config(
             assessment_overlay=assessment_overlay,
             targets_overlay=targets_overlay,
             openapi_spec_path=openapi_display,
+            db=db,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -624,6 +629,7 @@ def classify_internal_targets(
 )
 def post_internal_target_check(
     body: InternalTargetCheckRequest,
+    db: Session = Depends(get_db),
 ) -> InternalTargetCheckResponse:
     """POST /api/config/internal-target-check -- which submitted connector
     URLs the server's internal-target policy will refuse (235.3 D-11).
@@ -643,7 +649,7 @@ def post_internal_target_check(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    sec = load_server_security()
+    sec = load_server_security(db=db)
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         return InternalTargetCheckResponse(
