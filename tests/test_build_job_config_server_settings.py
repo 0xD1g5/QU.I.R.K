@@ -578,3 +578,78 @@ def test_admin_loader_ignores_yaml_sourced_notifications(tmp_path, monkeypatch):
         assert load_admin_notifications_config(None) is None
     finally:
         cm.__exit__(None, None, None)
+
+
+# --------------------------------------------------------------------------
+# WR-04: the job-block resolve fails closed on its own error
+# --------------------------------------------------------------------------
+
+def _split_reads(mp):
+    """Security read succeeds, the later server-settings resolve fails: the
+    'populated then missing' race isolated to the resolve_server_settings layer."""
+    from quirk.util.server_config import ServerSecurity
+
+    ok = ServerSecurity(False, [], None)
+    mp.setattr("quirk.util.server_config.load_server_security", lambda db=None: ok)
+    mp.setattr("quirk.dashboard.api.config_preview.load_server_security", lambda db=None: ok)
+    mp.setattr(
+        ss, "resolve_server_settings",
+        lambda db, path=None: ss.ResolvedServerSettings(error="config vanished"),
+    )
+
+
+def test_post_jobs_resolve_error_is_503_not_silent_drop(env):
+    client, seed, tmp_path, mp = env
+    _patch_probe_all_available(mp)
+    mp.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    _bypass_auth(client)
+    _yaml(mp, tmp_path, {})
+    _row(seed, "remediation_aliases", {"a": "b"})
+    _split_reads(mp)
+    resp = _post(client)
+    assert resp.status_code == 503, resp.text
+    assert "DASHBOARD-014" in resp.text
+    assert not list(Path(".").glob("output/jobs/*/config.yaml"))
+
+
+def test_preview_resolve_error_is_503(env):
+    client, seed, tmp_path, mp = env
+    _bypass_auth(client)
+    _yaml(mp, tmp_path, {})
+    _row(seed, "remediation_aliases", {"a": "b"})
+    _split_reads(mp)
+    resp = client.get("/api/config/effective", params={"targets": "example.com"})
+    assert resp.status_code == 503, resp.text
+    assert "DASHBOARD-014" in resp.text
+    from quirk.dashboard.api.config_preview import resolve_effective_config
+    from quirk.util.server_config import ServerConfigError
+
+    with pytest.raises(ServerConfigError):
+        resolve_effective_config(targets="example.com", db=seed)
+
+
+def test_post_jobs_job_block_resolve_error_alone_is_503(env):
+    """Only create_job's own job-block read fails (the later preview-path read
+    succeeds), so this pins the check in create_job itself."""
+    client, seed, tmp_path, mp = env
+    _patch_probe_all_available(mp)
+    mp.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    _bypass_auth(client)
+    _yaml(mp, tmp_path, {})
+    _row(seed, "remediation_aliases", {"a": "b"})
+    _split_reads(mp)
+    calls = []
+
+    def first_call_fails(db, path=None):
+        calls.append(1)
+        if len(calls) == 1:
+            return ss.ResolvedServerSettings(error="config vanished")
+        return _REAL_RESOLVE(db, path)
+
+    mp.setattr(ss, "resolve_server_settings", first_call_fails)
+    resp = _post(client)
+    assert resp.status_code == 503, resp.text
+    assert "DASHBOARD-014" in resp.text
+
+
+_REAL_RESOLVE = ss.resolve_server_settings

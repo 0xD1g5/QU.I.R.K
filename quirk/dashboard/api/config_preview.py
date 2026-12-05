@@ -140,7 +140,10 @@ def resolve_effective_config(
         if db is not None:
             from quirk.util.server_settings import resolve_server_settings, server_job_block
 
-            server_block = server_job_block(resolve_server_settings(db))
+            resolved = resolve_server_settings(db)
+            if resolved.error:  # WR-04: fail closed, same as submit
+                raise ServerConfigError(resolved.error)
+            server_block = server_job_block(resolved)
         config_dict = build_job_config_dict(
             output_dir,
             targets or "",

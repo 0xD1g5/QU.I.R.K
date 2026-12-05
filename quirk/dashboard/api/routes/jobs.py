@@ -1055,7 +1055,13 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
-    server_block = server_job_block(resolve_server_settings(db))
+    # WR-04: the job block's resolve is a second read of config.yaml; its error
+    # must fail closed too, or admin values drop silently from the job.
+    resolved = resolve_server_settings(db)
+    if resolved.error:
+        logger.error("Server configuration could not be read: %s", resolved.error)
+        raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+    server_block = server_job_block(resolved)
     trusted_targets_cfg: list = sec.trusted_targets
     if trusted_targets_cfg:
         for _target in all_valid_tokens:
