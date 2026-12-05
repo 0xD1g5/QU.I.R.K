@@ -105,6 +105,11 @@
     "slug": "scan-history",
     "path": "/scans",
     "contentMarker": "table tbody tr",
+    "interaction": {
+      "slug": "scan-history-reports",
+      "trigger": "table tbody button[aria-haspopup=\"dialog\"]",
+      "awaitSelector": "[role=\"dialog\"] ul li"
+    },
     "variantMarkers": {
       "scans": "table tbody tr"
     },
