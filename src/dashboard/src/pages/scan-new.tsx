@@ -8,12 +8,47 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
-import type { AdvancedScanFields, ConnectorOverlayValue, ScanSubmitRequest } from "@/types/api"
+import type { AdvancedScanFields, AssessmentRequestFields, ConnectorOverlayValue, ScanSubmitRequest } from "@/types/api"
 import { useVertical } from "@/context/vertical-context"
 import { EffectiveConfigPanel } from "@/components/EffectiveConfigPanel"
 import { InternalTargetWarning } from "@/components/InternalTargetWarning"
 import { ConnectorsPanel } from "@/components/ConnectorsPanel"
 import { AdvancedPanel } from "@/components/AdvancedPanel"
+import { ReportDetailsPanel } from "@/components/ReportDetailsPanel"
+import { EMPTY_REPORT_DETAILS, type ReportDetailsErrors, type ReportDetailsValues } from "@/lib/report-details"
+
+// D-07 semantics: comma/newline-separated free text -> string array.
+function parseList(raw: string): string[] {
+  return raw
+    .split(/[,\n]/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}
+
+function buildAssessment(v: ReportDetailsValues): AssessmentRequestFields {
+  const crown = parseList(v.crownJewels)
+  return {
+    ...(v.name.trim() ? { name: v.name.trim() } : {}),
+    ...(v.reportOwner.trim() ? { report_owner: v.reportOwner.trim() } : {}),
+    ...(v.timezone.trim() ? { timezone: v.timezone.trim() } : {}),
+    ...(crown.length > 0 ? { crown_jewels: crown } : {}),
+  }
+}
+
+const ASSESSMENT_ERROR_KEYS: Record<string, keyof ReportDetailsErrors> = {
+  name: "name",
+  report_owner: "reportOwner",
+  timezone: "timezone",
+  crown_jewels: "crownJewels",
+  data_classification: "dataClassification",
+}
+
+const TEXTAREA_CLASS = [
+  "flex w-full rounded-md border border-input bg-transparent px-3 py-2",
+  "text-sm font-mono shadow-sm placeholder:text-muted-foreground",
+  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+  "disabled:cursor-not-allowed disabled:opacity-50 resize-none",
+].join(" ")
 
 export function ScanNewPage() {
   const navigate = useNavigate()
@@ -51,6 +86,15 @@ export function ScanNewPage() {
   // full-width destructive banner above Start Scan, never merged with the
   // plain inline `error` text used for field-validation failures.
   const [rejectionBanner, setRejectionBanner] = useState<string | null>(null)
+  // Phase 250 / PARITY-10 (D-01, D-02, A-03): per-scan include/exclude lists
+  // and Report details. `reportOpen` is lifted so Clone can auto-open it.
+  const [includeIps, setIncludeIps] = useState("")
+  const [excludeIps, setExcludeIps] = useState("")
+  const [includeIpsError, setIncludeIpsError] = useState<string | null>(null)
+  const [excludeIpsError, setExcludeIpsError] = useState<string | null>(null)
+  const [reportDetails, setReportDetails] = useState<ReportDetailsValues>(EMPTY_REPORT_DETAILS)
+  const [reportErrors, setReportErrors] = useState<ReportDetailsErrors>({})
+  const [reportOpen, setReportOpen] = useState(false)
 
   const nmapForced = portScope === "top1000" || portScope === "all"
 
@@ -59,6 +103,9 @@ export function ScanNewPage() {
     setError(null)
     setCustomPortsError(null)
     setRejectionBanner(null)
+    setIncludeIpsError(null)
+    setExcludeIpsError(null)
+    setReportErrors({})
     const trimmed = targets.trim()
     if (!trimmed) {
       setError("Targets field is required.")
@@ -77,6 +124,9 @@ export function ScanNewPage() {
         ...advanced,
         ...(portScope === "custom" && customPorts.trim() ? { ports_tls: customPorts.trim() } : {}),
       }
+      const includeList = parseList(includeIps)
+      const excludeList = parseList(excludeIps)
+      const assessmentPayload = buildAssessment(reportDetails)
       const resp = await fetchApi("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -96,6 +146,10 @@ export function ScanNewPage() {
           // must submit the byte-identical body it submitted before this
           // phase (the same rule Phase 193 applied to `connectors`).
           ...(Object.keys(advancedPayload).length > 0 ? { advanced: advancedPayload } : {}),
+          // Phase 250 (D-01, D-02): delta-only, same untouched-form rule.
+          ...(includeList.length > 0 ? { include_ips: includeList } : {}),
+          ...(excludeList.length > 0 ? { exclude_ips: excludeList } : {}),
+          ...(Object.keys(assessmentPayload).length > 0 ? { assessment: assessmentPayload } : {}),
         } satisfies ScanSubmitRequest),
       })
       if (resp.status === 422) {
@@ -107,11 +161,29 @@ export function ScanNewPage() {
             setError("@file paths are not supported from the dashboard. Use the CLI to run file-based scans.")
           } else if (detail[0]?.loc?.includes("custom_ports") || msg.toLowerCase().includes("custom_ports")) {
             setCustomPortsError(msg)
+          } else if (detail[0]?.loc?.includes("include_ips")) {
+            setIncludeIpsError(msg)
+          } else if (detail[0]?.loc?.includes("exclude_ips")) {
+            setExcludeIpsError(msg)
+          } else if (detail[0]?.loc?.includes("assessment")) {
+            const leaf = String(detail[0].loc.find((l: unknown) => typeof l === "string" && l in ASSESSMENT_ERROR_KEYS) ?? "")
+            const key = ASSESSMENT_ERROR_KEYS[leaf]
+            if (key) {
+              setReportErrors({ [key]: msg })
+              setReportOpen(true)
+            } else {
+              setError(msg)
+            }
           } else if (detail[0]?.loc?.includes("advanced")) {
             // D-03: server 422 is the authority for Advanced fields — render
             // the field name + server-provided reason in the existing
             // destructive banner, per the UI-SPEC copy contract.
             const fieldName = String(detail[0].loc[detail[0].loc.length - 1])
+            if (fieldName === "data_classification") {
+              setReportErrors({ dataClassification: msg })
+              setReportOpen(true)
+              return
+            }
             setRejectionBanner(`Invalid ${fieldName}: ${msg}. Fix the value above and resubmit.`)
           } else {
             setError(msg)
@@ -234,6 +306,41 @@ export function ScanNewPage() {
           <p id="targets-help" className="text-xs text-muted-foreground">
             Enter a hostname, IP address, CIDR range, or comma-separated list. Example: 192.168.1.0/24, api.example.com
           </p>
+
+          <div className="space-y-2">
+            <Label htmlFor="include_ips">Additional IPs</Label>
+            <textarea
+              id="include_ips"
+              rows={2}
+              value={includeIps}
+              onChange={(e) => setIncludeIps(e.target.value)}
+              placeholder="10.0.5.20, 10.0.5.21"
+              className={TEXTAREA_CLASS}
+              disabled={submitting}
+              aria-describedby="include_ips-help"
+            />
+            <p id="include_ips-help" className="text-xs text-muted-foreground">
+              IP addresses to scan in addition to the targets above. Comma or newline-separated.
+            </p>
+            {includeIpsError && <p className="text-sm text-destructive mt-1">{includeIpsError}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="exclude_ips">Exclude</Label>
+            <textarea
+              id="exclude_ips"
+              rows={2}
+              value={excludeIps}
+              onChange={(e) => setExcludeIps(e.target.value)}
+              placeholder="10.0.5.0/30, printer.corp.example"
+              className={TEXTAREA_CLASS}
+              disabled={submitting}
+              aria-describedby="exclude_ips-help"
+            />
+            <p id="exclude_ips-help" className="text-xs text-muted-foreground">
+              IPs, CIDR ranges or hostnames to skip. Comma or newline-separated.
+            </p>
+            {excludeIpsError && <p className="text-sm text-destructive mt-1">{excludeIpsError}</p>}
+          </div>
         </div>
 
         {/* Profile selector */}
@@ -399,7 +506,21 @@ export function ScanNewPage() {
           </p>
         )}
 
+        <ReportDetailsPanel
+          values={reportDetails}
+          onValuesChange={setReportDetails}
+          advanced={advanced}
+          onAdvancedChange={setAdvanced}
+          errors={reportErrors}
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          disabled={submitting}
+        />
+
         <EffectiveConfigPanel
+          includeIps={parseList(includeIps)}
+          excludeIps={parseList(excludeIps)}
+          assessment={buildAssessment(reportDetails)}
           targets={targets}
           profile={profile}
           calibration={calibration}

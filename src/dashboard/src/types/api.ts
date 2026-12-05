@@ -700,6 +700,20 @@ export interface ScanSubmitRequest {
   connectors?: Record<string, ConnectorOverlayValue>
   credentials?: Record<string, string>
   advanced?: AdvancedScanFields
+  // Phase 250 / PARITY-10 (D-01, D-02, A-03): delta-only per-scan fields.
+  include_ips?: string[]
+  exclude_ips?: string[]
+  assessment?: AssessmentRequestFields
+}
+
+// Phase 250 / PARITY-10: the "Report details" overlay (mirrors
+// quirk/dashboard/api/schemas.py AssessmentFields). data_classification stays
+// on AdvancedScanFields.
+export interface AssessmentRequestFields {
+  name?: string
+  report_owner?: string
+  timezone?: string
+  crown_jewels?: string[]
 }
 
 // Phase 193 Plan 07 (PARITY-03, D-15): non-blocking response addition when

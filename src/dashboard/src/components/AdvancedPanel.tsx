@@ -368,32 +368,6 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                 ))}
               </div>
             </div>
-
-            {/* Data Classification — D-21: public/internal/confidential/regulated only */}
-            <div>
-              <Label className="text-xs flex items-center">
-                Data Classification
-                {renderSetBadge("data_classification")}
-              </Label>
-              <Select
-                value={advanced.data_classification ?? ""}
-                onValueChange={(v) => setField(
-                  "data_classification",
-                  v as AdvancedScanFields["data_classification"],
-                )}
-                disabled={disabled}
-              >
-                <SelectTrigger className="mt-1" aria-label="Data Classification">
-                  <SelectValue placeholder={presetState?.data_classification ?? "Select classification"} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="public">Public</SelectItem>
-                  <SelectItem value="internal">Internal</SelectItem>
-                  <SelectItem value="confidential">Confidential</SelectItem>
-                  <SelectItem value="regulated">Regulated</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
           {/* D-18: ports_ssh has no backend counterpart, so no field for it
               is rendered here. See backlog item 999.106 before adding one. */}

@@ -62,16 +62,11 @@ describe("AdvancedPanel", () => {
     expect(screen.queryByText("Off")).not.toBeInTheDocument()
   })
 
-  it("the data-classification select renders exactly Public/Internal/Confidential/Regulated and no Restricted", () => {
+  it("renders no Data Classification control (moved to Report details in Phase 250)", () => {
     render(<AdvancedPanel {...defaultProps()} />)
     fireEvent.click(screen.getByText("Advanced"))
-    fireEvent.click(screen.getByLabelText("Data Classification"))
-
-    expect(screen.getByText("Public")).toBeInTheDocument()
-    expect(screen.getByText("Internal")).toBeInTheDocument()
-    expect(screen.getByText("Confidential")).toBeInTheDocument()
-    expect(screen.getByText("Regulated")).toBeInTheDocument()
-    expect(screen.queryByText("Restricted")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Data Classification")).not.toBeInTheDocument()
+    expect(screen.queryByText("Data Classification")).not.toBeInTheDocument()
   })
 
   it("renders no element with the text 'SSH Ports' anywhere", () => {
