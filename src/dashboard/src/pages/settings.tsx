@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Lock, Plus, X } from "lucide-react"
 import { fetchApi } from "@/lib/api"
 import { formatDateTimeShort } from "@/lib/datetime"
@@ -223,6 +223,17 @@ function describedBy(id: string, error: string | undefined): string {
   return `${id}-source ${id}-help${error ? ` ${id}-error` : ""}`
 }
 
+function sectionHeadingId(section: SectionId): string {
+  return `${section}-heading`
+}
+
+function sectionOfKey(key: string): SectionId | null {
+  for (const sec of Object.keys(SECTION_KEYS) as SectionId[]) {
+    if (SECTION_KEYS[sec].includes(key)) return sec
+  }
+  return null
+}
+
 function SectionFooter({
   section,
   label,
@@ -258,8 +269,13 @@ function SectionFooter({
         <Button
           type="button"
           variant="default"
-          disabled={!dirty || saving}
-          onClick={onSave}
+          aria-disabled={!dirty || saving ? true : undefined}
+          className={!dirty || saving ? "opacity-50 cursor-not-allowed" : undefined}
+          onClick={() => {
+            // aria-disabled (not disabled) keeps focus on this button after a save (UI-10).
+            if (!dirty || saving) return
+            onSave()
+          }}
         >
           {saving ? "Saving..." : label}
         </Button>
@@ -272,15 +288,23 @@ function SectionHead({
   title,
   description,
   badge,
+  section,
 }: {
   title: string
   description: string
   badge?: React.ReactNode
+  section?: SectionId
 }) {
   return (
     <>
       <div className="flex items-center gap-2">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2
+          id={section ? sectionHeadingId(section) : undefined}
+          tabIndex={section ? -1 : undefined}
+          className="text-base font-semibold"
+        >
+          {title}
+        </h2>
         {badge}
       </div>
       <p className="text-sm text-muted-foreground mt-1">{description}</p>
@@ -297,6 +321,30 @@ function useDraft<T>(loaded: T, key: string): [T, (v: T) => void] {
     setDraft(loaded)
   }
   return [draft, setDraft]
+}
+
+/**
+ * Per-field variant: when one loaded key changes (e.g. after Clear override),
+ * only that field resets, so unsaved edits to the other keys survive (UI-2).
+ */
+function useFieldDraft<T extends Record<string, unknown>>(
+  loaded: T,
+  keys: Record<keyof T, string>,
+): [T, (v: T) => void] {
+  const [prevKeys, setPrevKeys] = useState(keys)
+  const [draft, setDraft] = useState<T>(loaded)
+  const changed = (Object.keys(keys) as Array<keyof T>).filter((f) => prevKeys[f] !== keys[f])
+  if (changed.length > 0) {
+    setPrevKeys(keys)
+    const next = { ...draft }
+    for (const f of changed) next[f] = loaded[f]
+    setDraft(next)
+  }
+  return [draft, setDraft]
+}
+
+function keyState(ctx: SectionCtx, key: string): string {
+  return JSON.stringify([ctx.byKey[key]?.value, ctx.byKey[key]?.source])
 }
 
 function sectionKey(ctx: SectionCtx, keys: string[]): string {
@@ -320,7 +368,12 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
     jwks: Boolean(e[K.jwks]?.value),
     trusted: Array.isArray(e[K.trusted]?.value) ? (e[K.trusted].value as string[]).join(", ") : "",
   }
-  const [draft, setDraft] = useDraft(loaded, sectionKey(ctx, SECTION_KEYS.security))
+  const [draft, setDraft] = useFieldDraft(loaded, {
+    internal: keyState(ctx, K.internal),
+    cleartext: keyState(ctx, K.cleartext),
+    jwks: keyState(ctx, K.jwks),
+    trusted: keyState(ctx, K.trusted),
+  })
   const [confirm, setConfirm] = useState<string[] | null>(null)
   const busy = ctx.saving.security
   const errs = ctx.errors.security?.fields ?? {}
@@ -393,6 +446,7 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
     <Card className="p-4">
       <SectionHead
         title="Target security"
+        section="security"
         description="Controls which hosts scans may reach and which unsafe connections probes may make."
       />
       <div className="space-y-4 mt-4">
@@ -544,6 +598,7 @@ function AliasSection({ ctx }: { ctx: SectionCtx }) {
     <Card className="p-4">
       <SectionHead
         title="Remediation aliases"
+        section="aliases"
         description="Map a host's old name or address to its current one."
         badge={
           <>
@@ -807,6 +862,7 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
     <Card className="p-4">
       <SectionHead
         title="Notifications"
+        section="notifications"
         description="Where change alerts are sent. Secrets stay in server environment variables; this page stores only their names."
         badge={
           <>
@@ -929,7 +985,10 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
 function RetentionSection({ ctx }: { ctx: SectionCtx }) {
   const e = ctx.byKey
   const loaded = { history: str(e[K.history]?.value), drift: str(e[K.drift]?.value) }
-  const [d, setD] = useDraft(loaded, sectionKey(ctx, SECTION_KEYS.retention))
+  const [d, setD] = useFieldDraft(loaded, {
+    history: keyState(ctx, K.history),
+    drift: keyState(ctx, K.drift),
+  })
   const busy = ctx.saving.retention
   const errs = ctx.errors.retention?.fields ?? {}
   const rows = [
@@ -947,6 +1006,7 @@ function RetentionSection({ ctx }: { ctx: SectionCtx }) {
     <Card className="p-4">
       <SectionHead
         title="Hardware data retention"
+        section="retention"
         description="How long hardware records are kept before they are removed."
       />
       <div className="space-y-4 mt-4">
@@ -1099,6 +1159,8 @@ export function ServerSettingsPage() {
   const [clearTarget, setClearTarget] = useState<{ key: string; label: string } | null>(null)
   const [clearError, setClearError] = useState<string | null>(null)
   const [clearBusy, setClearBusy] = useState(false)
+  // UI-2: after a successful clear the trigger unmounts; park focus on the section heading.
+  const clearedFocusRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (focusId) {
@@ -1171,6 +1233,8 @@ export function ServerSettingsPage() {
         setClearError(`The override was not cleared: ${await readDetail(resp)}`)
         return
       }
+      const sec = sectionOfKey(clearTarget.key)
+      clearedFocusRef.current = sec ? sectionHeadingId(sec) : null
       setClearTarget(null)
       refetch()
     } catch {
@@ -1235,7 +1299,16 @@ export function ServerSettingsPage() {
         open={clearTarget !== null}
         onOpenChange={(open) => !open && !clearBusy && setClearTarget(null)}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(ev) => {
+            const id = clearedFocusRef.current
+            if (id) {
+              ev.preventDefault()
+              clearedFocusRef.current = null
+              document.getElementById(id)?.focus()
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Clear this override?</DialogTitle>
           </DialogHeader>

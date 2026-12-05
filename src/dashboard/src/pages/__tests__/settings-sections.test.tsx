@@ -70,9 +70,9 @@ describe("ServerSettingsPage sections", () => {
   it("Save Target Security is disabled until the section changes", async () => {
     await open()
     const save = screen.getByRole("button", { name: "Save Target Security" })
-    expect(save.hasAttribute("disabled")).toBe(true)
+    expect(save.getAttribute("aria-disabled")).toBe("true")
     await userEvent.click(screen.getByRole("switch", { name: /allow cleartext broker probes/i }))
-    expect(save.hasAttribute("disabled")).toBe(false)
+    expect(save.getAttribute("aria-disabled")).toBeNull()
   })
 
   it("turning on Allow internal targets asks for confirmation", async () => {
@@ -178,7 +178,7 @@ describe("ServerSettingsPage sections", () => {
       ),
     ).toBeDefined()
     const save = screen.getByRole("button", { name: "Save Notifications" })
-    expect(save.hasAttribute("disabled")).toBe(false)
+    expect(save.getAttribute("aria-disabled")).toBeNull()
     await userEvent.clear(env)
     await userEvent.type(env, "QUIRK_NOTIFY_SLACK_WEBHOOK")
     await userEvent.click(save)
