@@ -15,7 +15,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from quirk.dashboard.api.connector_availability import probe_all_connectors
+from quirk.dashboard.api.connector_availability import (
+    DASHBOARD_HIDDEN_TOGGLES,
+    probe_all_connectors,
+)
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.schemas import (
     ConnectorAvailabilityEntry,
@@ -31,7 +34,8 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 )
 def get_connector_availability() -> ConnectorAvailabilityResponse:
     """GET /api/connectors/availability — per-connector available/reason/
-    install_hint for all 25 connectors (PARITY-02)."""
+    install_hint for every connector the dashboard offers (PARITY-02).
+    ``DASHBOARD_HIDDEN_TOGGLES`` are omitted (Phase 250 D-05/D-07/A-01)."""
     try:
         # D-07: no cache — every call re-probes via probe_all_connectors().
         results = probe_all_connectors()
@@ -54,6 +58,7 @@ def get_connector_availability() -> ConnectorAvailabilityResponse:
                 install_hint=result.install_hint,
             )
             for result in results.values()
+            if result.flag not in DASHBOARD_HIDDEN_TOGGLES
         ),
         key=lambda entry: (entry.category, entry.label),
     )

@@ -29,3 +29,7 @@ says "Operators ... can raise `cfg.scan.retry.retry_count` globally; exponential
 (a retry wrapper plus per-scanner idempotency review), **S** if the keys are deprecated instead. Unknown: which probes
 are safe to repeat (OT/ICS probes must never retry; see `modbus_scanner.py` / `bacnet_scanner.py` one-strike aborts).
 A short spike listing the call sites is worth doing first.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). scan.retry retired (Phase 249 D-03/D-04). It loads with a named warning; the job API accepts and ignores the retired fields; the Advanced panel controls are removed. Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_scan_retry_retired.py.

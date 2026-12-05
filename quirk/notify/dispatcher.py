@@ -34,7 +34,11 @@ from quirk.intelligence.trends import (
     list_session_timestamps,
 )
 from quirk.models import IntegrationDelivery, ScheduledRun, ScheduledScan
-from quirk.notify.config import load_notifications_config, NotifyCfg
+from quirk.notify.config import (
+    load_admin_notifications_config,
+    load_notifications_config,
+    NotifyCfg,
+)
 from quirk.notify.payload import (
     HardwareLifecycleSummary,
     build_drift_summary,
@@ -213,7 +217,9 @@ def dispatch_notifications(
     final db.commit() and BEFORE return run.
 
     This function MUST NOT receive or use the scheduler DB path argument.  Notification config is
-    loaded via load_notifications_config() which reads QUIRK_CONFIG_PATH env var.
+    taken from the admin layer in the ``db`` session when an admin row exists (Phase 250
+    D-13), otherwise loaded via load_notifications_config() which reads the
+    QUIRK_CONFIG_PATH env var.
 
     Args:
         run: The completed ScheduledRun (scan record already committed).
@@ -223,8 +229,11 @@ def dispatch_notifications(
     Returns:
         None.  Delivery failures are logged; the function always returns normally.
     """
-    # Load notification config via QUIRK_CONFIG_PATH — never from scheduler DB path
-    notify_cfg: Optional[NotifyCfg] = load_notifications_config()
+    # Phase 250 D-13: admin layer from the session first; else QUIRK_CONFIG_PATH
+    # — never from the scheduler DB path argument.
+    notify_cfg: Optional[NotifyCfg] = load_admin_notifications_config(db)
+    if notify_cfg is None:
+        notify_cfg = load_notifications_config()
     if notify_cfg is None:
         return  # Notifications not configured — exit cleanly
 

@@ -21,6 +21,7 @@ import {
   BookOpen,
   Server,
   Network,
+  Settings,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/BrandLogo"
@@ -49,6 +50,7 @@ const NAV_ITEMS = [
   { path: "/sensors", label: "Sensors", Icon: Radio },
   { path: "/schedules", label: "Schedules", Icon: Calendar },
   { path: "/qramm", label: "QRAMM Assessment", Icon: ClipboardList },
+  { path: "/settings", label: "Server Settings", Icon: Settings },
 ]
 
 export function Sidebar() {

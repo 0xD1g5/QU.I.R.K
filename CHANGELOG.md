@@ -8,8 +8,40 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- Dashboard Server Settings page (`/settings`, `DASHBOARD-015`), a new last sidebar item. With an API token configured it
+  shows, edits and clears eight server settings with a source badge on each (environment, admin page, config.yaml or
+  default), asks for confirmation before a loosening change, and lists the last 50 changes. The settings are the trusted
+  targets and the internal-target switch, the broker and JWKS probe switches, hardware history and hardware drift event retention
+  days, `remediation_aliases`, and lifecycle notifications (environment-variable names only, never secret values).
+  Values from the page take effect in dashboard jobs and in scheduled scans; the layering is environment, then the
+  page, then `config.yaml`, then the default. With no token the page refuses and shows why. A `config.yaml` that
+  cannot be read, while the page holds values, fails closed with 503.
+- New Scan has Additional IPs and Exclude fields, a Report details section (assessment name, owner, time zone, crown
+  jewels and data classification), the Kerberos probe principal, Code Signing target, search base and timeout fields,
+  and an OpenAPI Spec control that takes an uploaded file (up to 5 MiB, read when you press Run Scan) or a URL whose
+  host is one of the scan's own targets. There is still no way to type a server path.
+- Clone on Scan History now restores the whole scan configuration (ports, connectors, Advanced, include and exclude,
+  report details, OpenAPI URL) from the new `GET /api/jobs/{id}/config`, which never returns credential values or an
+  uploaded spec. New Scan also remembers the last port scope you submitted.
+- A parity gate (`tests/test_config_parity_gate.py`) that lists every `config.yaml` key and requires it to be set from
+  New Scan, set from the Connectors panel, set on the Server Settings page, or listed as `config.yaml`-only with a
+  reason in `docs/configuration.md`.
+
 ### Changed
 
+- YAML `connectors.enable_nmap: true` and `connectors.enable_codesign: true` now take effect. They were read and
+  ignored. A scheduled scan or CLI run whose config carries either key will now start nmap discovery or the code-signing
+  inventory, which can add scan time and LDAP traffic. An explicit `--discovery` or `--inventory-code-signing` on the
+  command line still wins over the YAML. To keep the old behaviour, set the key to `false` or remove it.
+- Dashboard jobs now inherit the server's `remediation_aliases`, the broker and JWKS probe switches and the hardware
+  retention days, whether they were set in `config.yaml` or on the Server Settings page. Before, a dashboard job
+  carried none of them.
+- The Connectors panel no longer offers switches for nmap, recurring OT/ICS or authenticated mode, because none of the
+  three changed a dashboard scan. An older saved payload that still sends one is accepted, the key is dropped, and one
+  warning naming the key is logged. The nmap checkbox on New Scan is unchanged, and the YAML keys keep their meaning
+  (see the first entry).
 - A duplicate key in a YAML config now refuses to load, at every level, with `QRK-CONFIG-005` naming the key path and both
   line numbers. Before, the last block won silently. To fix it, merge the two blocks into one. This is the mistake behind
   the Phase 239 human UAT case in which a first `connectors:` block with `enable_container: true` was dropped by a second
@@ -21,10 +53,28 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - A custom port scope sends nmap exactly the ports you listed (plus 502 when Modbus is enabled).
 - Lifecycle notifications use the scan config's `notifications:` block when it has one, and otherwise fall back to
   `QUIRK_CONFIG_PATH`.
+- The Server Settings page shows the `config.yaml` notifications block only when `QUIRK_CONFIG_PATH` is set, which is the
+  file the scheduler actually reads. Before, the page could show notifications from a file the scheduler ignored.
+- A `config.yaml` retention value outside 1 to 3650 days no longer reaches dashboard jobs. It falls back to the default
+  and logs a warning naming the key only.
+
+### Security
+
+- Notification environment-variable names set on the Server Settings page or through `/api/settings` must start with
+  `QUIRK_NOTIFY_`. Any other name, such as `AWS_SECRET_ACCESS_KEY`, is refused with 422, so the admin layer cannot be
+  used to make the server read an unrelated secret into a notification. A `notifications:` block in `config.yaml` is
+  unaffected.
+- An uploaded OpenAPI spec can no longer use YAML aliases (`&anchor` and `*alias`); the upload is refused with 422, and
+  a spec whose `$ref` chain refers back to itself is a 422 instead of a 500. Before, a small alias-expansion file
+  could hold a worker at full CPU on `POST /api/jobs`. To upload such a spec, expand the aliases or upload it as JSON.
+  Plain anchors that are never referenced still parse.
+- Values in the `notifications:` block of `config.yaml` are filtered before the Server Settings API shows them or the
+  audit log records them: environment-variable fields must be names, strings lose any `user:pass@` URL userinfo, and
+  unknown or nested values are dropped.
 
 ### Deprecated
 
-- The `scan.retry.*` keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
+- The `scan.retry.* keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
   longer shows retry controls, and the API still accepts the old payload and ignores it. They will be removed.
 
 ### Fixed
@@ -37,6 +87,14 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - `remediation_aliases` now apply when a scan is compared with its prior scan (closure and burndown), and are validated
   once at load (one hop, with chain, cycle and self-map warnings). They do not apply to Trends yet.
 - Unknown keys under `scan.timeouts` now warn instead of being ignored.
+- Saving notifications on the Server Settings page (`PUT /api/settings`) now returns 422 for an incomplete or mistyped
+  channel: a wrong value type, `smtp_port` outside 1 to 65535, `timeout_seconds` outside 1 to 600, a channel missing a
+  required field, or a block the dispatcher would not accept. Before, such a block was saved, and the dispatcher then
+  ignored it and fell back to `config.yaml`.
+- Dashboard job submission and the effective-config preview now return 503 `DASHBOARD-014` when the server settings
+  cannot be resolved, instead of dropping the admin values from the job without a message.
+- Clone on Scan History drops credentials embedded in URLs (`user:pass@host`) from the restored form and shows the
+  credentials notice. Before, a masked value could be resubmitted as the username.
 
 ## [5.30.1] - 2026-12-04
 

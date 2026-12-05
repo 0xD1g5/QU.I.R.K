@@ -126,6 +126,15 @@ from typing import Dict, Optional, Tuple
 from quirk.util.optional_extra import REGISTRY, is_extra_available
 
 
+# Phase 250 / D-05, D-07, A-01: connector toggles that change nothing in a
+# dashboard-launched scan and so are never offered by the dashboard.
+# ``probe_all_connectors`` keeps its full key set; only the HTTP availability
+# response and the connectors overlay (accept-and-ignore, A-05) consult this.
+DASHBOARD_HIDDEN_TOGGLES = frozenset(
+    {"enable_nmap", "enable_recurring_otics", "enable_authenticated_mode"}
+)
+
+
 @dataclass(frozen=True)
 class AvailabilitySource:
     """Describes how one ``ConnectorsCfg.enable_*`` flag's availability is

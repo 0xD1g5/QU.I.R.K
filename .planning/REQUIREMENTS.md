@@ -73,19 +73,19 @@ tracked file.
 
 ### Dead-setting truth (CFG)
 
-- [ ] **CFG-01**: The DNSSEC, SAML and Kerberos timeout settings bound their scanners (today
+- [x] **CFG-01**: The DNSSEC, SAML and Kerberos timeout settings bound their scanners (today
   `run_scan.py` reads a `cfg.connectors` field that does not exist). Source:
   `261012-doc224-dnssec-saml-kerberos-timeout-slots-inert`.
-- [ ] **CFG-02**: `scan.retry` and `remediation_aliases` each either take effect or are retired from the
+- [x] **CFG-02**: `scan.retry` and `remediation_aliases` each either take effect or are retired from the
   config, docs and dashboard with a named warning when set; no documented setting stays silently inert.
   Sources: `261012-doc224-scan-retry-policy-never-read`, `261012-doc224-remediation-aliases-never-applied`.
-- [ ] **CFG-03**: A scan profile never overwrites a scan value the operator set explicitly, including a
+- [x] **CFG-03**: A scan profile never overwrites a scan value the operator set explicitly, including a
   value equal to the baseline default. Source: `261012-doc224-apply-profile-overrides-explicit-scan-values`.
-- [ ] **CFG-04**: A config file with a repeated top-level key is reported with the key's name instead of
+- [x] **CFG-04**: A config file with a repeated top-level key is reported with the key's name instead of
   silently keeping the last block. Source: `261119-config-loader-silent-duplicate-keys` (P2).
-- [ ] **CFG-05**: A CIDR entry in `targets.exclude_ips` excludes every address in that range. Source:
+- [x] **CFG-05**: A CIDR entry in `targets.exclude_ips` excludes every address in that range. Source:
   `261201-exclude-ips-ignores-cidr-entries` (P2).
-- [ ] **CFG-06**: Hardware lifecycle notifications use the configuration of the scan that produced them,
+- [x] **CFG-06**: Hardware lifecycle notifications use the configuration of the scan that produced them,
   and a custom port scope scans only the ports the operator listed. Sources:
   `261013-doc224-lifecycle-notifications-ignore-scan-config`,
   `261012-doc224-custom-port-scope-nmap-adds-extra-ports`.
@@ -195,12 +195,12 @@ tracked file.
 | SENSOR-08 | Phase 248 | Complete |
 | REL-18 | Phase 248 | Complete |
 | LEDGER-02 | Phase 248 | Complete |
-| CFG-01 | Phase 249 | Pending |
-| CFG-02 | Phase 249 | Pending |
-| CFG-03 | Phase 249 | Pending |
-| CFG-04 | Phase 249 | Pending |
-| CFG-05 | Phase 249 | Pending |
-| CFG-06 | Phase 249 | Pending |
+| CFG-01 | Phase 249 | Complete |
+| CFG-02 | Phase 249 | Complete |
+| CFG-03 | Phase 249 | Complete |
+| CFG-04 | Phase 249 | Complete |
+| CFG-05 | Phase 249 | Complete |
+| CFG-06 | Phase 249 | Complete |
 | PARITY-10 | Phase 250 | Pending |
 | PARITY-11 | Phase 250 | Pending |
 | PARITY-12 | Phase 250 | Pending |

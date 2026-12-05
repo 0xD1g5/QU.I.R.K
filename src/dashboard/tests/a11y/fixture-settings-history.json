@@ -1,0 +1,35 @@
+{
+  "entries": [
+    {
+      "when": "2026-12-03T10:00:00Z",
+      "key": "security.trusted_targets",
+      "old_value": [
+        "10.0.0.0/8"
+      ],
+      "new_value": [
+        "10.0.0.0/8",
+        "192.168.50.0/24"
+      ],
+      "changed_by": "sha256:3f9a1c0b7d2e",
+      "action": "set"
+    },
+    {
+      "when": "2026-12-02T15:30:00Z",
+      "key": "scan.hardware_history_retention_days",
+      "old_value": 90,
+      "new_value": 180,
+      "changed_by": "sha256:3f9a1c0b7d2e",
+      "action": "set"
+    },
+    {
+      "when": "2026-12-01T09:15:00Z",
+      "key": "remediation_aliases",
+      "old_value": null,
+      "new_value": {
+        "old.corp.example": "new.corp.example"
+      },
+      "changed_by": "sha256:3f9a1c0b7d2e",
+      "action": "set"
+    }
+  ]
+}

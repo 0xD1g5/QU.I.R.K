@@ -814,3 +814,38 @@ class ScanScopeSignature(Base):
     probe_health_json    = Column(Text, nullable=True)   # populated by Plan 04
     digest               = Column(String(64), nullable=False)  # SHA256 of a canonical serialisation of the above
     created_at           = Column(DateTime, nullable=True)
+
+
+class ServerSetting(Base):
+    """Phase 250 (ADMIN-04, D-13): one admin-set server setting per key.
+
+    ``value_json`` is the JSON-encoded value. The server never writes
+    config.yaml; these rows layer over it (see quirk/util/server_settings.py).
+    Never stores a secret value: notifications hold env-var names only.
+    """
+
+    __tablename__ = "server_settings"
+
+    key        = Column(String(128), primary_key=True)
+    value_json = Column(Text, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+
+
+class ServerSettingAudit(Base):
+    """Phase 250 (ADMIN-04, D-13): APPEND-ONLY audit of server_settings writes.
+
+    Never updated and never deleted. Never stores a secret value
+    (notifications hold env-var names only). ``action`` is validated at the
+    write site against ``AUDIT_ACTIONS`` in quirk/util/server_settings.py
+    (set | clear), never a CHECK constraint here.
+    """
+
+    __tablename__ = "server_settings_audit"
+
+    id             = Column(Integer, primary_key=True, autoincrement=True)
+    key            = Column(String(128), nullable=False, index=True)
+    action         = Column(String(16), nullable=False)
+    old_value_json = Column(Text, nullable=True)
+    new_value_json = Column(Text, nullable=True)
+    changed_by     = Column(String(64), nullable=False)
+    changed_at     = Column(DateTime, nullable=False)

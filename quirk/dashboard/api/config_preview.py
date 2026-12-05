@@ -67,6 +67,9 @@ def resolve_effective_config(
     ] = None,
     scan_overlay: Optional[Dict[str, object]] = None,
     assessment_overlay: Optional[Dict[str, object]] = None,
+    targets_overlay: Optional[Dict[str, List[str]]] = None,
+    openapi_spec_path: Optional[str] = None,
+    db=None,
 ) -> tuple[AppConfig, dict, frozenset[str]]:
     """Resolve the config a `POST /api/jobs` submission with these selections
     would actually run with.
@@ -104,6 +107,19 @@ def resolve_effective_config(
     ("timeouts",) -- otherwise a preset that changes
     `scan.timeouts.tls_seconds` would show no "preset" badge, since those
     sub-tables are excluded from the shallow scalar snapshot.
+
+    Phase 250 / PARITY-10: `targets_overlay` (include_ips / exclude_ips) is
+    forwarded the same way; the assessment overlay may now also carry
+    name/report_owner/timezone/crown_jewels.
+
+    Phase 250 / D-04: `openapi_spec_path` is a display value (the validated URL
+    or "uploaded file: <name>"), forwarded to `build_job_config_dict`'s
+    dedicated kwarg.
+
+    Phase 250 / ADMIN-04 / D-13: with a ``db`` session the admin layer is read
+    (``load_server_security(db=db)`` plus the same ``server_job_block`` a real
+    submission writes), so preview and submit agree. With ``db=None`` behaviour
+    is unchanged (config.yaml only, no server block).
     """
     del vertical  # accepted for interface symmetry only; see docstring
     db_path = _default_db_path()
@@ -117,9 +133,17 @@ def resolve_effective_config(
         # ServerConfigError, which the route answers with the same 503
         # (DASHBOARD-014) submit gives, so the preview never shows a config
         # a submission could not run with.
-        sec = load_server_security()
+        sec = load_server_security(db=db)
         if sec.error:
             raise ServerConfigError(sec.error)
+        server_block = None
+        if db is not None:
+            from quirk.util.server_settings import resolve_server_settings, server_job_block
+
+            resolved = resolve_server_settings(db)
+            if resolved.error:  # WR-04: fail closed, same as submit
+                raise ServerConfigError(resolved.error)
+            server_block = server_job_block(resolved)
         config_dict = build_job_config_dict(
             output_dir,
             targets or "",
@@ -132,6 +156,9 @@ def resolve_effective_config(
             connectors_overlay=connectors_overlay,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
+            openapi_spec_path=openapi_spec_path,
+            server_settings=server_block,
         )
         config_path = output_dir / "preview-config.yaml"
         with open(config_path, "w", encoding="utf-8") as fh:

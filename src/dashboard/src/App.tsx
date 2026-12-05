@@ -24,6 +24,7 @@ import { TrendsPage } from "@/pages/trends"
 import { OrgProfilePage } from "@/pages/qramm-profile"
 import { AssessmentPage } from "@/pages/qramm-assessment"
 import { SchedulesPage } from "@/pages/schedules"
+import { ServerSettingsPage } from "@/pages/settings"
 import { ScanNewPage } from "@/pages/scan-new"
 import { ScanJobPage } from "@/pages/scan-job"
 import { ScanHistoryPage } from "@/pages/scan-history"
@@ -106,6 +107,7 @@ export function AppShell() {
             <Route path="/qramm" element={<OrgProfilePage />} />
             <Route path="/qramm/assessment" element={<AssessmentPage />} />
             <Route path="/schedules" element={<SchedulesPage />} />
+            <Route path="/settings" element={<ServerSettingsPage />} />
             <Route path="/scan/new" element={<ScanNewPage />} />
             <Route path="/scan/job/:jobId" element={<ScanJobPage />} />
             <Route path="/scans" element={<ScanHistoryPage />} />

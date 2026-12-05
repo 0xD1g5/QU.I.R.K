@@ -47,6 +47,34 @@ export const FIXTURE_HANDLERS = Object.freeze([
     loading: { hold: true },
   },
   {
+    id: "settings-history",
+    match: { prefix: "/api/settings/history" },
+    default: { file: "fixture-settings-history.json" },
+    empty: { body: { entries: [] } },
+    loading: { hold: true },
+  },
+  {
+    id: "settings",
+    match: { prefix: "/api/settings" },
+    default: { file: "fixture-settings.json" },
+    empty: {
+      body: {
+        settings: [
+          { key: "security.allow_internal_targets", value: false, source: "default", env_var: null },
+          { key: "security.trusted_targets", value: [], source: "default", env_var: null },
+          { key: "security.allow_cleartext_broker_probe", value: false, source: "default", env_var: null },
+          { key: "security.allow_insecure_jwks", value: false, source: "default", env_var: null },
+          { key: "remediation_aliases", value: {}, source: "default", env_var: null },
+          { key: "notifications", value: null, source: "default", env_var: null },
+          { key: "scan.hardware_history_retention_days", value: 180, source: "default", env_var: null },
+          { key: "scan.hardware_drift_event_retention_days", value: 365, source: "default", env_var: null },
+        ],
+        yaml_only: [],
+      },
+    },
+    loading: { hold: true },
+  },
+  {
     id: "trends",
     match: {
       prefix: "/api/trends",

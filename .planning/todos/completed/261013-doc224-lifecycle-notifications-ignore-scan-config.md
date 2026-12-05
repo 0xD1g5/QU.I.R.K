@@ -33,3 +33,7 @@ the env-var requirement.
 - **LIKELY** effort **S**: thread one path argument from the hardware-persistence caller to `load_notifications_config(path)`,
   which already accepts an explicit path (`config.py:171`). **UNKNOWN**: whether the scheduler should keep its
   env-var-only rule. No spike needed.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). Lifecycle notifications follow the scan's own config (its notifications: block wins, else QUIRK_CONFIG_PATH); the scheduler path stays env-only (933226ab). Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_lifecycle_notify_scan_config.py.

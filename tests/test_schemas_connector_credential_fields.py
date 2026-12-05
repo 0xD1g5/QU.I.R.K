@@ -18,6 +18,7 @@ import pytest
 
 from quirk.config import ConnectorsCfg
 from quirk.config_redaction import CREDENTIAL_REGISTRY
+from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
 from quirk.dashboard.api.schemas import ScanSubmitRequest
 
 
@@ -56,7 +57,9 @@ def test_every_known_connector_toggle_key_is_accepted():
     assert toggles, "expected at least one enable_* ConnectorsCfg field"
     for key in toggles:
         req = ScanSubmitRequest(targets="example.com", connectors={key: True})
-        assert req.connectors == {key: True}
+        # Phase 250 A-05: dashboard-hidden toggles are accepted and stripped.
+        expected = {} if key in DASHBOARD_HIDDEN_TOGGLES else {key: True}
+        assert req.connectors == expected
 
 
 # ---------------------------------------------------------------------------

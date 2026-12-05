@@ -29,3 +29,7 @@ scanners read the `scan.timeouts` slots. `docs/configuration.md` now says the th
 **CONFIRMED** (`grep -rn "dnssec_seconds\|saml_seconds\|kerberos_seconds" run_scan.py quirk` returns only the dataclass
 and dashboard-overlay hits; the three `getattr(cfg.connectors, ...)` lines are at `run_scan.py` DNSSEC/SAML/Kerberos
 phases). Effort **S**: three one-line changes plus a test. No unknowns; no spike needed.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). scan.timeouts.dnssec/saml/kerberos_seconds are now passed to the scanners (`run_scan.py` `timeout=cfg.scan.timeouts.*_seconds`); per-target deadlines in 13916ed7/a28f92ba. Kerberos worst case 4x documented. Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_scanner_timeout_wiring.py, tests/test_scanner_timeout_bounds.py.

@@ -115,6 +115,12 @@ const TARGETS_PLACEHOLDER = "api.example.com, auth.example.com"
 const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
   enable_kerberos: [
     { key: "kerberos_targets", label: "Kerberos Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
+    { key: "kerberos_probe_principal", label: "Kerberos Probe Principal", kind: "text", helper: "Account name the probe asks the KDC about. Leave blank to use Administrator. Not a password." },
+  ],
+  enable_codesign: [
+    { key: "codesign_targets", label: "Code Signing LDAP Targets", kind: "list", placeholder: "ldap://dc.corp.example:389", helper: LIST_HELPER },
+    { key: "codesign_search_base", label: "Code Signing Search Base", kind: "text", helper: "LDAP base DN, for example dc=corp,dc=example." },
+    { key: "codesign_timeout", label: "Code Signing Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_saml: [
     { key: "saml_targets", label: "SAML Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
@@ -273,7 +279,18 @@ interface ConnectorsPanelProps {
   // quirk/engine/profiles.py — so no detail field ever carries a "Preset"
   // badge. Stays Record<string, boolean> | null; do not widen this one.
   presetState: Record<string, boolean> | null
+  // D-09: lets Clone auto-open the panel when a cloned value lands inside it.
+  defaultOpen?: boolean
 }
+
+// Mirrors DASHBOARD_HIDDEN_TOGGLES in quirk/dashboard/api/connector_availability.py:
+// toggles the scan never reads (D-05, D-07, A-01). The server already omits
+// them; this is defence in depth against a stale response.
+const DASHBOARD_HIDDEN_TOGGLES = new Set([
+  "enable_nmap",
+  "enable_recurring_otics",
+  "enable_authenticated_mode",
+])
 
 function groupByCategory(
   entries: ConnectorAvailabilityEntry[],
@@ -300,9 +317,15 @@ function groupByCategory(
 }
 
 export function ConnectorsPanel(props: ConnectorsPanelProps) {
-  const { connectors, onConnectorsChange, credentials, onCredentialsChange, presetState } = props
+  const { connectors, onConnectorsChange, credentials, onCredentialsChange, presetState, defaultOpen = false } = props
   const vertical = useVertical()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
+  // Adjust state during render (no effect) when defaultOpen flips to true later.
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen)
+  if (defaultOpen !== prevDefaultOpen) {
+    setPrevDefaultOpen(defaultOpen)
+    if (defaultOpen) setOpen(true)
+  }
   const [data, setData] = useState<ConnectorAvailabilityResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [failedStatus, setFailedStatus] = useState<number | string>("network error")
@@ -518,7 +541,9 @@ export function ConnectorsPanel(props: ConnectorsPanelProps) {
     )
   }
 
-  const groups = data ? groupByCategory(data.connectors) : []
+  const groups = data
+    ? groupByCategory(data.connectors.filter((c) => !DASHBOARD_HIDDEN_TOGGLES.has(c.flag)))
+    : []
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mb-6">
@@ -547,8 +572,7 @@ export function ConnectorsPanel(props: ConnectorsPanelProps) {
             <div>
               <h3 className="text-base font-semibold">No connectors available</h3>
               <p className="text-sm text-[var(--ds-medium)] mt-1">
-                None of the 25 connectors are installed in this environment. See the install
-                hints above, or run with default TLS/SSH/JWT coverage only.
+                No connectors are installed in this environment. The scan can still run with default TLS, SSH and JWT coverage.
               </p>
             </div>
           )}

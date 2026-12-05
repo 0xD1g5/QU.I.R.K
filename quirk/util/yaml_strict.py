@@ -31,6 +31,34 @@ class DuplicateKeyError(yaml.YAMLError):
         return self.message
 
 
+class AliasNotAllowedError(yaml.YAMLError):
+    """An alias (``*name``) appeared where aliases are refused."""
+
+    def __init__(self, line: int):
+        self.line = line
+        self.message = f"YAML aliases are not allowed (alias at line {line})"
+        super().__init__(self.message)
+
+    def __str__(self) -> str:
+        return self.message
+
+
+class _NoAliasSafeLoader(yaml.SafeLoader):
+    """SafeLoader that refuses alias events while composing.
+
+    Aliases build a shared node graph: a few hundred bytes can expand into an
+    exponentially large (or cyclic) object, which any later recursive walk
+    then has to traverse. Refusing them at compose time keeps the cost linear
+    in the input size.
+    """
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            event = self.peek_event()
+            raise AliasNotAllowedError(event.start_mark.line + 1)
+        return super().compose_node(parent, index)
+
+
 def _check(node, path: str, visited: set) -> None:
     if id(node) in visited:
         return
@@ -56,9 +84,13 @@ def _check(node, path: str, visited: set) -> None:
             _check(item, f"{path}[{idx}]", visited)
 
 
-def safe_load_strict(stream):
-    """Like ``yaml.safe_load`` but raises DuplicateKeyError on repeated keys."""
-    loader = yaml.SafeLoader(stream)
+def safe_load_strict(stream, *, allow_aliases: bool = True):
+    """Like ``yaml.safe_load`` but raises DuplicateKeyError on repeated keys.
+
+    With ``allow_aliases=False`` any ``*alias`` raises AliasNotAllowedError
+    (used for untrusted, browser-uploaded documents; Phase 250 CR-01).
+    """
+    loader = yaml.SafeLoader(stream) if allow_aliases else _NoAliasSafeLoader(stream)
     try:
         node = loader.get_single_node()
         if node is None:

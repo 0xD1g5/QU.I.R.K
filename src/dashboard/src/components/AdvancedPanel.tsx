@@ -1,5 +1,6 @@
-import { ChevronDown } from "lucide-react"
+import { ChevronDown, Upload } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
@@ -7,9 +8,15 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { AdvancedScanFields } from "@/types/api"
+import {
+  EMPTY_OPENAPI, formatFileSize, validateSpecFile,
+  type OpenApiMode, type OpenApiState,
+} from "@/lib/openapi-spec"
 
 /**
  * Phase 194 Plan 05 (PARITY-04 — D-01..D-04, D-19, D-21): "Advanced" scan
@@ -40,6 +47,12 @@ interface AdvancedPanelProps {
   onAdvancedChange: (next: AdvancedScanFields) => void
   presetState: AdvancedScanFields | null
   disabled?: boolean
+  // Phase 250 / PARITY-10 (D-04, A-07): OpenAPI Spec subsection state.
+  openapi?: OpenApiState
+  onOpenApiChange?: (next: OpenApiState) => void
+  openapiError?: string | null
+  // D-09: lets Clone auto-open the panel when a cloned value lands inside it.
+  defaultOpen?: boolean
 }
 
 const PORT_SPEC_HINT_RE = /^[0-9,\-\s]*$/
@@ -91,7 +104,34 @@ function isEmptyValue(value: unknown): boolean {
 
 export function AdvancedPanel(props: AdvancedPanelProps) {
   const { advanced, onAdvancedChange, presetState, disabled } = props
-  const [open, setOpen] = useState(false)
+  const openapi = props.openapi ?? EMPTY_OPENAPI
+  const openapiError = props.openapiError ?? null
+  const [open, setOpen] = useState(props.defaultOpen ?? false)
+  // Adjust state during render (no effect) when defaultOpen flips to true later.
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(props.defaultOpen ?? false)
+  if ((props.defaultOpen ?? false) !== prevDefaultOpen) {
+    setPrevDefaultOpen(props.defaultOpen ?? false)
+    if (props.defaultOpen) setOpen(true)
+  }
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  // UI-1: a rejected spec (client or server) force-opens the panel; move focus
+  // to the OpenAPI control so the operator lands on what to fix.
+  useEffect(() => {
+    if (openapiError === null) return
+    const target = document.getElementById(
+      openapi.mode === "url" ? "openapi-spec-url"
+        : openapi.file ? "openapi-spec-remove" : "openapi-spec-choose",
+    )
+    target?.focus()
+  }, [openapiError, openapi.mode, openapi.file])
+  const specSet = (openapi.mode === "upload" && openapi.file !== null)
+    || (openapi.mode === "url" && openapi.url.trim() !== "")
+  const fileError = openapi.mode === "upload" ? validateSpecFile(openapi.file) : null
+
+  function changeMode(mode: OpenApiMode) {
+    // Switching back to No spec (or between modes) clears file and URL.
+    props.onOpenApiChange?.({ mode, file: null, url: "" })
+  }
 
   function setField<K extends keyof AdvancedScanFields>(key: K, value: AdvancedScanFields[K]) {
     if (isEmptyValue(value)) {
@@ -130,7 +170,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     tlsDesignatedPortsValue.length > 0 && !PORT_SPEC_HINT_RE.test(tlsDesignatedPortsValue)
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mb-6">
+    <Collapsible open={open || openapiError !== null} onOpenChange={setOpen} className="mb-6">
       <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground hover:text-[var(--ds-accent)] data-[state=open]:text-[var(--ds-accent)]">
         Advanced
         <ChevronDown
@@ -368,33 +408,116 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                 ))}
               </div>
             </div>
-
-            {/* Data Classification — D-21: public/internal/confidential/regulated only */}
-            <div>
-              <Label className="text-xs flex items-center">
-                Data Classification
-                {renderSetBadge("data_classification")}
-              </Label>
-              <Select
-                value={advanced.data_classification ?? ""}
-                onValueChange={(v) => setField(
-                  "data_classification",
-                  v as AdvancedScanFields["data_classification"],
-                )}
-                disabled={disabled}
-              >
-                <SelectTrigger className="mt-1" aria-label="Data Classification">
-                  <SelectValue placeholder={presetState?.data_classification ?? "Select classification"} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="public">Public</SelectItem>
-                  <SelectItem value="internal">Internal</SelectItem>
-                  <SelectItem value="confidential">Confidential</SelectItem>
-                  <SelectItem value="regulated">Regulated</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
+          {props.onOpenApiChange && (
+            <>
+              <Separator className="my-4" />
+              <div>
+                <Label id="openapi-spec-heading" className="text-xs flex items-center">
+                  OpenAPI Spec
+                  {specSet && (
+                    <Badge variant="outline" className="text-[var(--ds-accent)] border-[var(--ds-accent)] ml-2">
+                      Set
+                    </Badge>
+                  )}
+                </Label>
+                <RadioGroup
+                  aria-labelledby="openapi-spec-heading"
+                  value={openapi.mode}
+                  onValueChange={(v) => changeMode(v as OpenApiMode)}
+                  disabled={disabled}
+                  className="mt-2 space-y-2"
+                >
+                  {([
+                    ["none", "No spec", "The API scan runs without an OpenAPI spec."],
+                    ["upload", "Upload a file", "JSON or YAML, up to 5 MB. Stored with this scan's output."],
+                    ["url", "Use a URL", "http or https only. The URL must pass the server's target policy."],
+                  ] as const).map(([value, label, desc]) => (
+                    <div key={value} className="flex items-start gap-3">
+                      <RadioGroupItem value={value} id={`openapi-mode-${value}`} className="mt-0.5" />
+                      <div>
+                        <Label htmlFor={`openapi-mode-${value}`} className="text-sm">{label}</Label>
+                        <p className="text-xs text-muted-foreground">{desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </RadioGroup>
+
+                {openapi.mode === "upload" && (
+                  <div className="mt-2 space-y-2">
+                    <Label htmlFor="openapi-spec-file" className="sr-only">OpenAPI spec file</Label>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      id="openapi-spec-file"
+                      className="sr-only"
+                      tabIndex={-1}
+                      accept=".json,.yaml,.yml,application/json,application/yaml"
+                      disabled={disabled}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null
+                        props.onOpenApiChange?.({ ...openapi, file })
+                      }}
+                    />
+                    {openapi.file === null ? (
+                      <Button
+                        id="openapi-spec-choose"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        Choose file
+                      </Button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm">{openapi.file.name}</span>
+                        <span className="text-xs text-muted-foreground">{formatFileSize(openapi.file.size)}</span>
+                        <Button
+                          id="openapi-spec-remove"
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={disabled}
+                          onClick={() => {
+                            if (fileInputRef.current) fileInputRef.current.value = ""
+                            props.onOpenApiChange?.({ ...openapi, file: null })
+                          }}
+                        >
+                          Remove File
+                        </Button>
+                      </div>
+                    )}
+                    {fileError ? (
+                      <p className="text-sm" style={{ color: "var(--ds-high)" }}>{fileError}</p>
+                    ) : openapiError ? (
+                      <p className="text-sm text-destructive mt-1">{openapiError}</p>
+                    ) : null}
+                  </div>
+                )}
+
+                {openapi.mode === "url" && (
+                  <div className="mt-2">
+                    <Label htmlFor="openapi-spec-url" className="text-xs">OpenAPI spec URL</Label>
+                    <Input
+                      id="openapi-spec-url"
+                      type="url"
+                      className="mt-1 font-mono"
+                      placeholder="https://api.example.com/openapi.json"
+                      value={openapi.url}
+                      disabled={disabled}
+                      onChange={(e) => props.onOpenApiChange?.({ ...openapi, url: e.target.value })}
+                    />
+                    {openapiError && (
+                      <p className="text-sm text-destructive mt-1">{openapiError}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
           {/* D-18: ports_ssh has no backend counterpart, so no field for it
               is rendered here. See backlog item 999.106 before adding one. */}
         </Card>
