@@ -54,6 +54,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | QRK-DASHBOARD-012 | Playwright not installed for PDF export. | Run `pip install playwright && playwright install chromium`. |
 | QRK-DASHBOARD-013 | PDF export failed due to an unexpected error. | Check server logs for the full traceback and file an issue if reproducible. |
 | QRK-DASHBOARD-014 | Server configuration file could not be read. | Fix the YAML file named in the server log, or run `quirk doctor`. |
+| QRK-DASHBOARD-015 | Server settings need an API token. | Set QUIRK_API_TOKEN on the server, restart the dashboard, then sign in. |
 
 ## DB
 

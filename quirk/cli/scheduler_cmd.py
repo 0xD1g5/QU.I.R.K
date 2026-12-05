@@ -180,6 +180,7 @@ def _materialize_scan_config(
     output_dir: Path,
     *,
     db_path: Optional[str] = None,
+    db: Optional[Session] = None,
 ) -> str:
     """Build (or augment) a scan config YAML that includes schedule.target.
 
@@ -210,7 +211,9 @@ def _materialize_scan_config(
         # config so run_scan's gate enforces them for the recurring run.
         from quirk.util.server_config import load_server_security
 
-        sec = load_server_security()
+        # Phase 250 D-13/D-15: admin-aware when a session is available, and
+        # still fail-closed on an unreadable server config.
+        sec = load_server_security(db=db)
         if sec.error:
             raise ServerConfigUnreadable(sec.error)
         if sec.trusted_targets or sec.allow_internal_targets:
@@ -219,6 +222,18 @@ def _materialize_scan_config(
                 security["trusted_targets"] = list(sec.trusted_targets)
             if sec.allow_internal_targets:
                 security["allow_internal_targets"] = True
+        if db is not None:
+            # The same server block a dashboard job gets (one shared merge).
+            from quirk.util.server_settings import (
+                apply_server_block,
+                resolve_server_settings,
+                server_job_block,
+            )
+
+            resolved = resolve_server_settings(db)
+            if resolved.error:
+                raise ServerConfigUnreadable(resolved.error)
+            apply_server_block(base, server_job_block(resolved))
 
     # Ensure required top-level sections exist (defensive merge for partial configs)
     for key, default in _MINIMAL_SCAN_CONFIG.items():
@@ -404,7 +419,7 @@ def _dispatch_schedule(
             else resolve_cli_db_path(None)
         )
         generated_config = _materialize_scan_config(
-            schedule, scan_config_path, output_dir, db_path=_scan_db
+            schedule, scan_config_path, output_dir, db_path=_scan_db, db=db
         )
     except ServerConfigUnreadable as _exc:
         run.status = "failed"

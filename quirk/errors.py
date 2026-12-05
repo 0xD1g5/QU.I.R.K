@@ -149,6 +149,11 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
         cause="Server configuration file could not be read.",
         fix="Fix the YAML file named in the server log, or run `quirk doctor`.",
     ),
+    "DASHBOARD-015": ErrorEntry(
+        code="DASHBOARD-015",
+        cause="Server settings need an API token.",
+        fix="Set QUIRK_API_TOKEN on the server, restart the dashboard, then sign in.",
+    ),
 
     # --- SCHED domain (scheduled scans) ---
     "SCHED-001": ErrorEntry(

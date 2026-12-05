@@ -182,7 +182,9 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
 
     Notification config failure MUST NEVER abort a running scan.
     """
-    effective_path = path or os.environ.get("QUIRK_CONFIG_PATH")
+    from quirk.util import server_config as _server_config
+
+    effective_path = path or _server_config.notifications_config_path()
     if not effective_path or not os.path.isfile(effective_path):
         return None
     try:
@@ -201,4 +203,33 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
         return None
     except Exception:
         # Binary / malformed / non-YAML files (Pitfall 1) return None silently.
+        return None
+
+
+def load_admin_notifications_config(db) -> "NotifyCfg | None":
+    """Return the admin-layer [notifications] block as a NotifyCfg, else None.
+
+    Phase 250 D-13: when an admin ``notifications`` row exists in the session
+    (``resolve_server_settings(db)`` source == "admin") the scheduler's alert
+    config comes from it. None means "no admin layer; fall back to
+    ``load_notifications_config()``" (QUIRK_CONFIG_PATH). Never raises:
+    notification config failure must never abort a run.
+    """
+    if db is None:
+        return None
+    try:
+        from quirk.util.server_settings import resolve_server_settings
+
+        resolved = resolve_server_settings(db)
+        if resolved.error or resolved.sources.get("notifications") != "admin":
+            return None
+        value = resolved.values.get("notifications")
+        if not value:
+            return None
+        return _parse_notify_cfg(value)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning(
+            "admin notifications block ignored (%s); falling back to the config file",
+            type(exc).__name__,
+        )
         return None

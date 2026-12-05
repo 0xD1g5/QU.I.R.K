@@ -61,6 +61,7 @@ const UNFIXTURED: Record<string, string> = {
   "/api/exposure-map": "pages/exposure-map.tsx; /exposure-map is not a swept route in routes.json (un-swept page)",
   "/api/jobs": "scan-job, scan-new and ScanCoverageChip job polling; those pages are not swept and the chip only fires for an active job",
   "/api/jobs/1": "useJobStatus.ts / scan-job.tsx job polling for /scan/job/:id, which is not a swept route in routes.json",
+  "/api/jobs/1/config": "scan-new.tsx clone pre-fill (GET /api/jobs/{id}/config); only requested when /scan/new is opened with ?clone=<id>, and /scan/new is not a swept route in routes.json",
   "/api/jobs/1/coverage": "ScanCoverageChip.tsx:76 job-scoped coverage; the chip only renders inside an expanded scan-history row or an active job page, neither swept (UX-13)",
   "/api/jobs/1/result-summary": "useJobStatus.ts:72 result summary for /scan/job/:id, which is not a swept route in routes.json",
   "/api/merge/latest": "useMergeLatest, consumed by pages not in the sweep set of routes.json (un-swept page)",
@@ -71,6 +72,7 @@ const UNFIXTURED: Record<string, string> = {
   "/api/qramm/sessions/1/score": "ScorecardTab.tsx:104 / ComplianceMapTab.tsx:132 (POST, Calculate Score; the print view reads the persisted score from /api/qramm/sessions/{id} since 231 D-20); fetched only when a scorecard/compliance tab is used, not on a swept page load (221 WR-01: previously answered by the qramm-session regex with the wrong shape)",
   "/api/scans/1/coverage": "ScanCoverageChip.tsx:77 renders only inside an expanded scan-history row, which the sweep does not expand (UNMEASURED-EXCLUSIONS UX-13). 221 WR-01: previously shadowed by the /api/scans prefix, which answered it with a ScanSession[]",
   "/api/schedules": "useSchedules for /schedules, which is not a swept route in routes.json (un-swept page)",
+  "/api/settings/1": "settings.tsx Clear override (DELETE /api/settings/{key}); fires only on a dialog confirm, never on page load. Stays unfixtured",
   "/api/schedules/1": "useSchedules.ts:104,138 per-schedule update/delete for /schedules, which is not a swept route in routes.json",
 }
 

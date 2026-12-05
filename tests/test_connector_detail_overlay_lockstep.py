@@ -131,6 +131,16 @@ PAYLOAD_CASES: list[tuple[dict, bool, str | None]] = [
     ({"vault_addr": "x" * 513}, False, "vault_addr"),  # over-length str
     ({"adcs_timeout": 9999}, False, "adcs_timeout"),  # out-of-range timeout
     ({"enable_jwt": "yes"}, False, "enable_jwt"),  # enable_* given non-bool
+    # --- Phase 250 / D-03: kerberos principal + codesign_* detail keys ---
+    ({"kerberos_probe_principal": "svc-probe"}, True, None),
+    ({"kerberos_probe_principal": "   "}, False, "kerberos_probe_principal"),
+    ({"codesign_targets": ["ldap://dc.corp.example:389"]}, True, None),
+    ({"codesign_targets": "ldap://dc"}, False, "codesign_targets"),
+    ({"codesign_search_base": "dc=corp,dc=example"}, True, None),
+    ({"codesign_search_base": 5}, False, "codesign_search_base"),
+    ({"codesign_timeout": 30}, True, None),
+    ({"codesign_timeout": 0}, False, "codesign_timeout"),
+    ({"codesign_timeout": 301}, False, "codesign_timeout"),
 ]
 
 
@@ -229,3 +239,60 @@ def test_a2_widened_field_gets_user_provenance(monkeypatch):
     field = next(f for f in section["fields"] if f["name"] == "vault_addr")
     assert field["value"] == "http://localhost:8200"
     assert field["provenance"] == "user"
+
+
+def test_phase_250_detail_keys_covered_by_payload_cases():
+    """The four Phase 250 detail keys are enumerated from the live type map
+    (no hand list) and each has at least one lockstep case."""
+    new_keys = {
+        k for k in _CONNECTOR_DETAIL_KEY_TYPES
+        if k.startswith("codesign_") or k == "kerberos_probe_principal"
+    }
+    assert new_keys == {
+        "kerberos_probe_principal", "codesign_targets",
+        "codesign_search_base", "codesign_timeout",
+    }
+    covered = {k for payload, _ok, _o in PAYLOAD_CASES for k in payload}
+    assert new_keys <= covered
+
+
+# ---------------------------------------------------------------------------
+# Phase 250 / PARITY-10: include_ips / exclude_ips / assessment lockstep.
+# Submit body fields and preview query params share one validator each.
+# ---------------------------------------------------------------------------
+
+PER_SCAN_CASES: list[tuple[str, object, bool, str | None]] = [
+    ("exclude_ips", ["10.0.5.0/30", "printer.corp.example"], True, None),
+    ("exclude_ips", ["10.0.5.0/33"], False, "exclude_ips"),
+    ("exclude_ips", ["not/a/net"], False, "exclude_ips"),
+    ("include_ips", ["10.0.5.20", "host.corp.example"], True, None),
+    ("include_ips", ["10.0.0.0/24"], False, "include_ips"),
+    ("assessment", {"name": "Q4", "timezone": "America/New_York",
+                    "crown_jewels": ["db1.corp.example"]}, True, None),
+    ("assessment", {"timezone": "Mars/Olympus"}, False, "timezone"),
+    ("assessment", {"name": "x" * 201}, False, "name"),
+    ("assessment", {"bogus": "x"}, False, "bogus"),
+]
+
+
+@pytest.mark.parametrize("field,value,expect_ok,offender", PER_SCAN_CASES)
+def test_per_scan_fields_lockstep(monkeypatch, field, value, expect_ok, offender):
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    fake_map = _all_available_probe_map()
+    monkeypatch.setattr(
+        "quirk.dashboard.api.connector_availability.probe_all_connectors",
+        lambda: fake_map,
+    )
+    _app, tc = _app_with_db()
+    submit = tc.post(
+        "/api/jobs",
+        json={"targets": "example.com", "profile": "quick", field: value},
+        headers={"X-Quirk-Request": "1"},
+    )
+    preview = tc.get("/api/config/effective", params={field: json.dumps(value)})
+    assert (submit.status_code == 201) == expect_ok, submit.text
+    assert (preview.status_code == 200) == expect_ok, preview.text
+    if not expect_ok:
+        assert submit.status_code == 422 and preview.status_code == 422
+        assert offender in submit.text
+        assert offender in preview.text

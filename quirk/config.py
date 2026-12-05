@@ -550,7 +550,7 @@ class AppConfig:
     security: SecurityCfg = field(default_factory=SecurityCfg)             # Phase 57 / D-04
     report: ReportCfg = field(default_factory=ReportCfg)                   # Phase 200 / RPT-01
     broker_credentials: Dict[str, BrokerCredential] = field(default_factory=dict)  # Phase 57 / D-05
-    remediation_aliases: Dict[str, str] = field(default_factory=dict)  # Phase 179 / REMED-03 — operator-supplied re-scan aliases; human-edited only
+    remediation_aliases: Dict[str, str] = field(default_factory=dict)  # Phase 179 / REMED-03 — operator-supplied re-scan aliases; written in config.yaml or on the admin Server Settings page (DB)
 
 
 def _as_str_list(v: Any) -> List[str]:
@@ -951,9 +951,11 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         )
 
     # Phase 179 / REMED-03 / D-10: operator-supplied re-scan aliases (old identity ->
-    # current identity). Human-edited only in config.yaml — there is no runtime write
-    # path and no auto-learning; a wrong or malformed entry must never crash the scan
-    # or be silently trusted (ASVS V5 / T-179-07).
+    # current identity). Two human writers: config.yaml, and (Phase 250 D-15) the admin
+    # Server Settings page, which stores the map in the DB and injects it into each
+    # dashboard job's YAML -- it is never written back to config.yaml. There is no
+    # auto-learning; a wrong or malformed entry must never crash the scan or be
+    # silently trusted (ASVS V5 / T-179-07).
     remediation_aliases_raw = raw.get("remediation_aliases")
     remediation_aliases: Dict[str, str] = {}
     if isinstance(remediation_aliases_raw, dict):

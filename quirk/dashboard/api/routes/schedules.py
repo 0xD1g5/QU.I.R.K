@@ -135,7 +135,7 @@ def _to_response(
     )
 
 
-def _enforce_trusted_target(target: str) -> None:
+def _enforce_trusted_target(target: str, db: Optional[Session] = None) -> None:
     """225.1 / D-08: refuse a schedule target outside the server's trusted_targets.
 
     An unreadable server config is a 503, never an empty (allow-all) list.
@@ -143,7 +143,7 @@ def _enforce_trusted_target(target: str) -> None:
     from quirk.util.server_config import load_server_security
     from quirk.util.target_trust import is_target_trusted, refusal_message
 
-    sec = load_server_security()
+    sec = load_server_security(db=db)
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
@@ -185,7 +185,7 @@ def create_schedule(
         if not (payload.target or "").strip():
             raise HTTPException(status_code=400, detail=format_error("SCHED-002"))
         _target = payload.target
-        _enforce_trusted_target(_target)
+        _enforce_trusted_target(_target, db)
 
     row = ScheduledScan(
         name=payload.name,
@@ -224,7 +224,7 @@ def update_schedule(
     """Toggle the enabled flag on a schedule."""
     row = _get_or_404(db, schedule_id)
     if payload.enabled and not getattr(row, "check_in", False):
-        _enforce_trusted_target(row.target)
+        _enforce_trusted_target(row.target, db)
     row.enabled = payload.enabled
     db.commit()
     db.refresh(row)

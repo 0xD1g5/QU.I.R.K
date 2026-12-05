@@ -311,6 +311,8 @@ export interface ScanSession {
   rating_cap_reason?: string | null
   // Phase 237 D-09: absent (older server) is treated as "complete".
   status?: "complete" | "running" | "incomplete"
+  // Phase 250 D-09: the owning job id; absent for CLI-run scans (no config to clone).
+  job_id?: string | null
 }
 
 export interface CompareScanSummary {
@@ -700,6 +702,23 @@ export interface ScanSubmitRequest {
   connectors?: Record<string, ConnectorOverlayValue>
   credentials?: Record<string, string>
   advanced?: AdvancedScanFields
+  // Phase 250 / PARITY-10 (D-01, D-02, A-03): delta-only per-scan fields.
+  include_ips?: string[]
+  exclude_ips?: string[]
+  assessment?: AssessmentRequestFields
+  // Phase 250 / PARITY-10 (D-04, A-07): mutually exclusive; base64 JSON upload.
+  openapi_spec_url?: string
+  openapi_spec_upload?: { filename: string; content_b64: string }
+}
+
+// Phase 250 / PARITY-10: the "Report details" overlay (mirrors
+// quirk/dashboard/api/schemas.py AssessmentFields). data_classification stays
+// on AdvancedScanFields.
+export interface AssessmentRequestFields {
+  name?: string
+  report_owner?: string
+  timezone?: string
+  crown_jewels?: string[]
 }
 
 // Phase 193 Plan 07 (PARITY-03, D-15): non-blocking response addition when
@@ -801,4 +820,34 @@ export interface InternalTargetCheckResponse {
   config_error: string | null
   internal: InternalTargetEntry[]
   truncated: boolean
+}
+
+// Phase 250 Plan 14 (ADMIN-04): GET/PUT /api/settings, GET /api/settings/history.
+// Names mirror quirk/dashboard/api/routes/settings.py.
+export type ServerSettingSource = "environment" | "admin" | "config.yaml" | "default"
+
+export interface ServerSettingEntry {
+  key: string
+  value: unknown
+  source: ServerSettingSource
+  env_var?: string | null
+}
+
+export interface ServerSettingYamlOnly {
+  key: string
+  reason: string
+}
+
+export interface ServerSettingsPayload {
+  settings: ServerSettingEntry[]
+  yaml_only: ServerSettingYamlOnly[]
+}
+
+export interface ServerSettingHistoryEntry {
+  when: string
+  key: string
+  old_value: unknown
+  new_value: unknown
+  changed_by: string
+  action: "set" | "clear"
 }

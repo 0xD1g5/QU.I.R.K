@@ -78,7 +78,12 @@ def test_returns_every_connector(monkeypatch):
     response = tc.get("/api/connectors/availability")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert len(body["connectors"]) == len(_enable_flag_names())
+    from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
+
+    # Phase 250 D-05/D-07/A-01: the three no-op toggles are not offered.
+    assert {e["flag"] for e in body["connectors"]} == (
+        set(_enable_flag_names()) - DASHBOARD_HIDDEN_TOGGLES
+    )
 
 
 def test_entry_shape(monkeypatch):

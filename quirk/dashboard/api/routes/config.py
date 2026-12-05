@@ -26,7 +26,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 
+from sqlalchemy.orm import Session
+
 from quirk.config import get_vertical
+from quirk.dashboard.api.deps import get_db
 from quirk.config_redaction import REDACTED_SET, REDACTED_UNSET, redact_config
 from quirk.errors import format_error
 from quirk.util.server_config import ServerConfigError, load_server_security
@@ -38,11 +41,21 @@ from quirk.util.url_allowlist import (
 )
 from quirk.scanner.target_outcome import redact_target
 from quirk.dashboard.api.config_preview import resolve_effective_config
+from quirk.dashboard.api.openapi_spec_input import (
+    SpecInputError,
+    http_detail,
+    upload_display_name,
+)
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
-from quirk.dashboard.api.routes.jobs import build_advanced_overlays
+from quirk.dashboard.api.routes.jobs import (
+    validate_spec_url_policy,
+    build_advanced_overlays,
+    build_per_scan_overlays,
+)
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
+    AssessmentFields,
     ConfigEffectiveResponse,
     ConfigField,
     ConfigResponse,
@@ -52,6 +65,8 @@ from quirk.dashboard.api.schemas import (
     InternalTargetEntry,
     validate_connectors_overlay,
     validate_credential_names,
+    validate_exclude_ips,
+    validate_include_ips,
 )
 
 logger = logging.getLogger(__name__)
@@ -188,6 +203,41 @@ def get_effective_config(
             "so preview and submit can never disagree on what is valid."
         ),
     ),
+    include_ips: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded list of single IPs/hostnames (Phase 250 / D-01); "
+            "validated by the same validate_include_ips POST /api/jobs uses."
+        ),
+    ),
+    exclude_ips: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded list of IPs, CIDRs or hostnames (Phase 250 / D-01); "
+            "validated by the same validate_exclude_ips POST /api/jobs uses."
+        ),
+    ),
+    assessment: Optional[str] = Query(
+        None,
+        description=(
+            "JSON-encoded AssessmentFields object (Phase 250 / D-02, A-03) -- "
+            "validated through the SAME model POST /api/jobs uses."
+        ),
+    ),
+    openapi_spec_url: Optional[str] = Query(
+        None,
+        description=(
+            "http(s) OpenAPI spec URL (Phase 250 / D-04); validated by the "
+            "same gate POST /api/jobs uses."
+        ),
+    ),
+    openapi_spec_upload_name: Optional[str] = Query(
+        None,
+        description=(
+            "Display name of an uploaded OpenAPI spec (Phase 250 / D-04). "
+            "Spec content is never accepted by this route."
+        ),
+    ),
     credential_keys: Optional[str] = Query(
         None,
         description=(
@@ -196,6 +246,7 @@ def get_effective_config(
             "allow-list as job submission."
         ),
     ),
+    db: Session = Depends(get_db),
 ) -> ConfigEffectiveResponse:
     """GET /api/config/effective — resolved, redacted, provenance-badged config
     preview matching what a `POST /api/jobs` submission with these query
@@ -273,6 +324,80 @@ def get_effective_config(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Phase 250 / PARITY-10 (Phase 197 lockstep): include/exclude/assessment go
+    # through the SAME validators ScanSubmitRequest uses, then the shared
+    # build_per_scan_overlays merge.
+    def _json_param(raw: str, name: str, kind: type) -> Any:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"{name} must be valid JSON"
+            ) from exc
+        if not isinstance(value, kind):
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name} must be a JSON {'list' if kind is list else 'object'}",
+            )
+        return value
+
+    include_list: Optional[list] = None
+    exclude_list: Optional[list] = None
+    assessment_model: Optional[AssessmentFields] = None
+    try:
+        if include_ips is not None:
+            include_list = validate_include_ips(_json_param(include_ips, "include_ips", list))
+        if exclude_ips is not None:
+            exclude_list = validate_exclude_ips(_json_param(exclude_ips, "exclude_ips", list))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if assessment is not None:
+        try:
+            assessment_model = AssessmentFields.model_validate(
+                _json_param(assessment, "assessment", dict)
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    targets_overlay: Optional[dict] = None
+    if assessment_model is not None or include_list or exclude_list:
+        _, extra_assessment, targets_overlay = build_per_scan_overlays(
+            None, assessment_model, include_list, exclude_list
+        )
+        if extra_assessment:
+            assessment_overlay = {**(assessment_overlay or {}), **extra_assessment}
+
+    openapi_display: Optional[str] = None
+    if openapi_spec_url:
+        from quirk.util.server_config import load_server_security
+        from quirk.util.targets import parse_target_tokens
+
+        _sec = load_server_security(db=db)
+        if _sec.error:
+            logger.error("Server security configuration could not be read: %s", _sec.error)
+            raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+        try:
+            _fq, _ci = parse_target_tokens(targets or "")
+        except ValueError:
+            _fq = []
+        try:
+            validate_spec_url_policy(
+                openapi_spec_url, list(_fq), _sec.trusted_targets,
+                _sec.allow_internal_targets,
+            )
+        except SpecInputError as exc:
+            raise HTTPException(status_code=422, detail=http_detail(exc)) from None
+        openapi_display = openapi_spec_url.strip()
+        if openapi_spec_upload_name:
+            raise HTTPException(
+                status_code=422,
+                detail=http_detail(SpecInputError(
+                    "openapi_spec_url",
+                    "openapi_spec_url and openapi_spec_upload are mutually exclusive",
+                )),
+            )
+    elif openapi_spec_upload_name:
+        openapi_display = f"uploaded file: {upload_display_name(openapi_spec_upload_name)}"
+
     try:
         resolved_cfg, overlay_dict, preset_changed = resolve_effective_config(
             targets=targets,
@@ -285,6 +410,9 @@ def get_effective_config(
             connectors_overlay=connectors_overlay,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
+            openapi_spec_path=openapi_display,
+            db=db,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -501,6 +629,7 @@ def classify_internal_targets(
 )
 def post_internal_target_check(
     body: InternalTargetCheckRequest,
+    db: Session = Depends(get_db),
 ) -> InternalTargetCheckResponse:
     """POST /api/config/internal-target-check -- which submitted connector
     URLs the server's internal-target policy will refuse (235.3 D-11).
@@ -520,7 +649,7 @@ def post_internal_target_check(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    sec = load_server_security()
+    sec = load_server_security(db=db)
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         return InternalTargetCheckResponse(

@@ -30,3 +30,7 @@ of leak.
 **CONFIRMED** by reading `run_scan.py` (search `_base_ports = select_nmap_port_list(`). Effort **S**. Unknown: the 22/80
 additions may be there on purpose so the SSH and plaintext-HTTP findings still appear on a TLS-only list; decide the
 intended behaviour before removing them, and note that `top1000`/`all` scopes are unaffected (they use `port_spec_override`).
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). Custom scope sends exactly scan.ports_tls (+502 with Modbus) to nmap; non-custom scopes keep the extras (ec2f6f1b, 3010bc87). Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_nmap_ports_for_scope.py.

@@ -354,3 +354,78 @@ def test_credential_keys_invalid_is_422(monkeypatch, tmp_path, raw):
     _, tc = _app_with_db()
     r = tc.get("/api/config/effective", params={"credential_keys": raw})
     assert r.status_code == 422, r.text
+
+
+# ---------------------------------------------------------------------------
+# Phase 250 / PARITY-10 — include/exclude/assessment/new detail keys in preview
+# ---------------------------------------------------------------------------
+
+def _section_field(body, section, name):
+    sec = next(s for s in body["sections"] if s["name"] == section)
+    return next(f for f in sec["fields"] if f["name"] == name)
+
+
+def test_effective_preview_shows_include_exclude_ips(monkeypatch):
+    import json
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    _app, tc = _app_with_db()
+    r = tc.get(
+        "/api/config/effective",
+        params={
+            "include_ips": json.dumps(["10.0.5.20"]),
+            "exclude_ips": json.dumps(["10.0.5.0/30"]),
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert _section_field(body, "targets", "include_ips")["value"] == ["10.0.5.20"]
+    assert _section_field(body, "targets", "exclude_ips")["value"] == ["10.0.5.0/30"]
+
+
+def test_effective_preview_shows_assessment_and_crown_jewels(monkeypatch):
+    import json
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    _app, tc = _app_with_db()
+    r = tc.get(
+        "/api/config/effective",
+        params={
+            "assessment": json.dumps(
+                {"name": "Q4 Review", "crown_jewels": ["db1.corp.example"]}
+            )
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert _section_field(body, "assessment", "name")["value"] == "Q4 Review"
+    assert _section_field(body, "assessment", "crown_jewels")["value"] == [
+        "db1.corp.example"
+    ]
+
+
+def test_effective_preview_shows_kerberos_and_codesign_keys(monkeypatch):
+    import json
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    _app, tc = _app_with_db()
+    r = tc.get(
+        "/api/config/effective",
+        params={
+            "connectors": json.dumps(
+                {"kerberos_probe_principal": "svc-probe", "codesign_timeout": 30}
+            )
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert _section_field(body, "connectors", "kerberos_probe_principal")["value"] == "svc-probe"
+    assert _section_field(body, "connectors", "codesign_timeout")["value"] == 30
+
+
+def test_effective_preview_malformed_new_params_are_422(monkeypatch):
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    _app, tc = _app_with_db()
+    for name in ("include_ips", "exclude_ips", "assessment"):
+        assert tc.get("/api/config/effective", params={name: "{not json"}).status_code == 422
+    assert tc.get("/api/config/effective", params={"include_ips": '{"a": 1}'}).status_code == 422

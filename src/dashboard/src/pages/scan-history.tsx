@@ -51,6 +51,8 @@ export function ScanHistoryPage() {
 
   function handleClone(s: ScanSession) {
     const params = new URLSearchParams()
+    // D-09: a session with a job id and a profile can restore its full config.
+    if (s.job_id && s.profile !== null) params.set("clone", s.job_id)
     if (s.target) params.set("target", s.target)
     if (s.profile) params.set("profile", s.profile)
     if (s.calibration) params.set("calibration", s.calibration)

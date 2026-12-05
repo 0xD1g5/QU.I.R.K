@@ -436,4 +436,83 @@ describe("ConnectorsPanel", () => {
     expect(screen.getByLabelText("AWS Region")).toBeInTheDocument()
     expect(screen.getByLabelText("AWS Profile")).toBeInTheDocument()
   })
+
+  it("does not render the nmap, recurring OT/ICS or authenticated scanning switches", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse({
+      connectors: [
+        { flag: "enable_nmap", label: "Nmap Discovery", category: "Source & API", available: true, reason: "", install_hint: "" },
+        { flag: "enable_recurring_otics", label: "Recurring OT/ICS", category: "OT/ICS", available: true, reason: "", install_hint: "" },
+        { flag: "enable_authenticated_mode", label: "Authenticated Scanning", category: "Source & API", available: true, reason: "", install_hint: "" },
+        { flag: "enable_codesign", label: "Code Signing", category: "Source & API", available: true, reason: "", install_hint: "" },
+      ],
+      unavailable_count: 0,
+    }))
+    render(<ConnectorsPanel {...defaultProps()} />)
+    fireEvent.click(screen.getByText("Connectors"))
+
+    await screen.findByRole("switch", { name: "Code Signing" })
+    expect(screen.queryByRole("switch", { name: "Nmap Discovery" })).toBeNull()
+    expect(screen.queryByRole("switch", { name: "Recurring OT/ICS" })).toBeNull()
+    expect(screen.queryByRole("switch", { name: "Authenticated Scanning" })).toBeNull()
+  })
+
+  it("renders the Kerberos probe principal as plain text after Kerberos Targets", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(FIXTURE))
+    render(<ConnectorsPanel {...defaultProps({ connectors: { enable_kerberos: true } })} />)
+    fireEvent.click(screen.getByText("Connectors"))
+
+    const input = (await screen.findByLabelText(/^Kerberos Probe Principal/)) as HTMLInputElement
+    expect(input.type).toBe("text")
+    const targets = screen.getByLabelText(/^Kerberos Targets/)
+    expect(targets.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText(/Leave blank to use Administrator/)).toBeInTheDocument()
+  })
+
+  it("renders the Code Signing detail fields", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse({
+      connectors: [
+        { flag: "enable_codesign", label: "Code Signing", category: "Source & API", available: true, reason: "", install_hint: "" },
+      ],
+      unavailable_count: 0,
+    }))
+    const onConnectorsChange = vi.fn()
+    const { rerender } = render(
+      <ConnectorsPanel {...defaultProps({ connectors: { enable_codesign: true }, onConnectorsChange })} />,
+    )
+    fireEvent.click(screen.getByText("Connectors"))
+
+    expect(await screen.findByLabelText(/^Code Signing LDAP Targets/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Code Signing Search Base/)).toBeInTheDocument()
+    const timeout = screen.getByLabelText(/^Code Signing Timeout \(seconds\)/)
+    fireEvent.change(timeout, { target: { value: "30" } })
+    expect(onConnectorsChange).toHaveBeenLastCalledWith({ enable_codesign: true, codesign_timeout: 30 })
+
+    rerender(
+      <ConnectorsPanel
+        {...defaultProps({ connectors: { enable_codesign: true, codesign_timeout: 30 }, onConnectorsChange })}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText(/^Code Signing Timeout \(seconds\)/), { target: { value: "" } })
+    expect(onConnectorsChange).toHaveBeenLastCalledWith({ enable_codesign: true })
+  })
+
+  it("shows count-free empty-state copy", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse({ connectors: [], unavailable_count: 0 }))
+    render(<ConnectorsPanel {...defaultProps()} />)
+    fireEvent.click(screen.getByText("Connectors"))
+
+    expect(
+      await screen.findByText(
+        "No connectors are installed in this environment. The scan can still run with default TLS, SSH and JWT coverage.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/\d+ connectors/)).toBeNull()
+  })
+
+  it("opens when defaultOpen is true", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(FIXTURE))
+    render(<ConnectorsPanel {...defaultProps({ defaultOpen: true })} />)
+
+    expect(await screen.findByText("Identity")).toBeInTheDocument()
+  })
 })

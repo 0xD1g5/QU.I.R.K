@@ -12,8 +12,9 @@
  * - nmap checkbox disabled when top1000 or all selected (PORT-08)
  * - nmap checkbox enabled when common or custom selected (PORT-08)
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest"
-import { render, screen, fireEvent } from "@testing-library/react"
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { http, HttpResponse } from "msw"
 import { setupServer } from "msw/node"
 import { MemoryRouter } from "react-router-dom"
 
@@ -114,3 +115,89 @@ describe("ScanNewPage — port scope controls (PORT-07, PORT-08)", () => {
     expect((checkbox as HTMLInputElement).disabled).toBe(false)
   })
 })
+
+// Phase 250 Plan 13 (PARITY-12; D-11, UI-7): remembered port scope.
+const STORE_KEY = "quirk.newScan.portScope"
+const RESTORED = "Restored from your last scan."
+
+function renderAt(url: string) {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <ScanNewPage />
+    </MemoryRouter>,
+  )
+}
+
+function submitForm() {
+  fireEvent.change(screen.getByLabelText("Targets"), { target: { value: "10.0.0.1" } })
+  fireEvent.click(screen.getByRole("button", { name: /^run scan$/i }))
+}
+
+describe("ScanNewPage - remembered port scope (D-11, UI-7)", () => {
+  beforeEach(() => { window.localStorage.clear() })
+  afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
+
+  it("restores a remembered custom port scope", () => {
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ scope: "custom", customPorts: "443,8443" }))
+    renderAt("/scan/new")
+    expect(screen.getByRole("radio", { name: /custom/i })).toBeChecked()
+    expect(document.getElementById("custom_ports")).toHaveValue("443,8443")
+    expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  })
+
+  it("remembers the port scope only after a successful submit", async () => {
+    server.use(http.post("*/api/jobs", () => HttpResponse.json({ detail: [{ msg: "bad", loc: ["body", "custom_ports"] }] }, { status: 422 })))
+    renderAt("/scan/new")
+    fireEvent.click(document.getElementById("scope-custom") as HTMLElement)
+    fireEvent.change(document.getElementById("custom_ports") as HTMLElement, { target: { value: "9443" } })
+    submitForm()
+    await screen.findByText("bad")
+    expect(window.localStorage.getItem(STORE_KEY)).toBeNull()
+    server.use(http.post("*/api/jobs", () => HttpResponse.json({ job_id: "j1", status: "queued" }, { status: 201 })))
+    fireEvent.click(screen.getByRole("button", { name: /^run scan$/i }))
+    await waitFor(() => expect(window.localStorage.getItem(STORE_KEY)).not.toBeNull())
+    expect(JSON.parse(window.localStorage.getItem(STORE_KEY) as string)).toEqual({ scope: "custom", customPorts: "9443" })
+  })
+
+  it("ignores a malformed remembered value", () => {
+    window.localStorage.setItem(STORE_KEY, "{not json")
+    renderAt("/scan/new")
+    expect(screen.getByRole("radio", { name: /top 1000/i })).toBeChecked()
+    expect(screen.queryByText(RESTORED)).toBeNull()
+    cleanupStore("unknown")
+  })
+
+  it("a clone pre-fill beats the remembered scope and hides the restored message", async () => {
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ scope: "all", customPorts: "" }))
+    server.use(
+      http.get("*/api/jobs/abc/config", () =>
+        HttpResponse.json({
+          config: {}, notices: { credentials_omitted: false, uploaded_spec_omitted: false },
+          form: { targets: "10.0.0.1", profile: "standard", calibration: "balanced", enable_nmap: false, port_scope: "common" },
+        }),
+      ),
+    )
+    renderAt("/scan/new?clone=abc&target=x")
+    await waitFor(() => expect(screen.getByRole("radio", { name: /common tls/i })).toBeChecked())
+    expect(screen.queryByText(RESTORED)).toBeNull()
+  })
+
+  it("works when localStorage throws", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied") })
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied") })
+    server.use(http.post("*/api/jobs", () => HttpResponse.json({ job_id: "j1", status: "queued" }, { status: 201 })))
+    renderAt("/scan/new")
+    expect(screen.getByRole("radio", { name: /top 1000/i })).toBeChecked()
+    submitForm()
+    await waitFor(() => expect(screen.getByRole("button", { name: /^run scan$/i })).toBeEnabled())
+    expect(screen.queryByText(/denied/)).toBeNull()
+  })
+})
+
+function cleanupStore(scope: string) {
+  window.localStorage.setItem(STORE_KEY, JSON.stringify({ scope, customPorts: "1" }))
+  const { unmount } = renderAt("/scan/new")
+  expect(screen.getAllByRole("radio", { name: /top 1000/i })[0]).toBeChecked()
+  expect(screen.queryByText(RESTORED)).toBeNull()
+  unmount()
+}

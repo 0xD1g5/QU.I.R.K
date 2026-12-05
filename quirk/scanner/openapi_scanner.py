@@ -67,22 +67,33 @@ class SpecParsingError(Exception):
 # ---------------------------------------------------------------------------
 
 def _collect_refs(obj: Any, refs: Optional[list] = None) -> list:
-    """Recursively collect all $ref string values from a parsed spec dict.
+    """Collect all $ref string values from a parsed spec dict.
 
     Only values under the "$ref" key are collected — other keys are traversed
     but their values are not added to the ref list.
+
+    Iterative, and each container is visited once (by identity), so a YAML
+    alias graph cannot make the walk exponential and a cyclic alias cannot
+    recurse forever (Phase 250 CR-01).
     """
     if refs is None:
         refs = []
-    if isinstance(obj, dict):
-        ref = obj.get("$ref")
-        if ref is not None:
-            refs.append(str(ref))
-        for v in obj.values():
-            _collect_refs(v, refs)
-    elif isinstance(obj, list):
-        for item in obj:
-            _collect_refs(item, refs)
+    seen: set = set()
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if not isinstance(cur, (dict, list)):
+            continue
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, dict):
+            ref = cur.get("$ref")
+            if ref is not None:
+                refs.append(str(ref))
+            stack.extend(reversed(list(cur.values())))
+        else:
+            stack.extend(reversed(cur))
     return refs
 
 

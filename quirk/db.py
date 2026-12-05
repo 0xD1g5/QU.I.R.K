@@ -597,6 +597,16 @@ def _ensure_scan_phase_records_table(engine) -> None:
     Base.metadata.create_all(engine, checkfirst=True)
 
 
+def _ensure_server_settings_tables(engine) -> None:
+    """Phase 250 ADMIN-04: create server_settings + server_settings_audit if absent (idempotent).
+
+    Both models are registered on Base.metadata via import of quirk.models.
+    Uses Base.metadata.create_all with checkfirst=True, the same pattern as
+    _ensure_scan_phase_records_table. New tables only, NOT new columns.
+    """
+    Base.metadata.create_all(engine, checkfirst=True)
+
+
 def init_db(db_path: str) -> Engine:
     """
     Ensure the sqlite DB file exists on disk and all tables are created.
@@ -639,6 +649,7 @@ def init_db(db_path: str) -> Engine:
     _ensure_scan_scope_signatures_table(engine)     # Phase 179 — REMED-02
     _ensure_remediation_closure_events_table(engine)  # Phase 180 — CLOSE-02
     _ensure_scan_phase_records_table(engine)  # Phase 192 — OBS-01
+    _ensure_server_settings_tables(engine)  # Phase 250 — ADMIN-04
     # Phase 107 D-02: explicit idempotent index on crypto_endpoints.sensor_id.
     # Column(index=True) + create_all(checkfirst=True) does NOT retro-add an
     # index to a pre-existing table, so this step is required for backward

@@ -62,16 +62,11 @@ describe("AdvancedPanel", () => {
     expect(screen.queryByText("Off")).not.toBeInTheDocument()
   })
 
-  it("the data-classification select renders exactly Public/Internal/Confidential/Regulated and no Restricted", () => {
+  it("renders no Data Classification control (moved to Report details in Phase 250)", () => {
     render(<AdvancedPanel {...defaultProps()} />)
     fireEvent.click(screen.getByText("Advanced"))
-    fireEvent.click(screen.getByLabelText("Data Classification"))
-
-    expect(screen.getByText("Public")).toBeInTheDocument()
-    expect(screen.getByText("Internal")).toBeInTheDocument()
-    expect(screen.getByText("Confidential")).toBeInTheDocument()
-    expect(screen.getByText("Regulated")).toBeInTheDocument()
-    expect(screen.queryByText("Restricted")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Data Classification")).not.toBeInTheDocument()
+    expect(screen.queryByText("Data Classification")).not.toBeInTheDocument()
   })
 
   it("renders no element with the text 'SSH Ports' anywhere", () => {
@@ -183,5 +178,20 @@ describe("AdvancedPanel", () => {
     expect(screen.queryByText(/openapi/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/retention/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/hardware_history/i)).not.toBeInTheDocument()
+  })
+
+  it("renders an OpenAPI Spec subsection with no server-path option when wired (PARITY-10)", () => {
+    render(
+      <AdvancedPanel
+        {...defaultProps({
+          openapi: { mode: "none", file: null, url: "" },
+          onOpenApiChange: vi.fn(),
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByText("Advanced"))
+    expect(screen.getByText("OpenAPI Spec")).toBeInTheDocument()
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["none", "upload", "url"])
+    expect(screen.queryByText(/server path/i)).not.toBeInTheDocument()
   })
 })

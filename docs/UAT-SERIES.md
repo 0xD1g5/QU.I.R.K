@@ -1,7 +1,7 @@
 # QU.I.R.K. — UAT Test Series (Gating Document)
 
 **Version:** 5.30.1
-**Last Updated:** 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))
+**Last Updated:** 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))
 added: 7 cases, six PASS on local evidence and UAT-220-07 (the live D-15 branch demonstration) SKIP
 DEFERRED to a unit-test node, with its live legs recorded in `220-VERIFICATION.md` by 220-08. UAT-28-01
 reworded for the moto S3 server (Result line unchanged), and two historical "permanently withdrawn
@@ -6599,7 +6599,7 @@ is left as written: it is accurate on an operator machine, and this note records
 **Steps:**
 1. Open `http://127.0.0.1:8512/`.
 2. Read the sidebar from top to bottom.
-**Expected:** Order is Executive Summary · Findings · Identity · Motion · Hardware · Data at Rest · Certificates · CBOM Viewer · Migration Roadmap · Exposure Map · Trends · Scan History · Sensors · Schedules · QRAMM Assessment. (Criteria corrected in Phase 174 — evidence in `174-SIDEBAR-ORDER.md`; the original nine-item Phase 39 "D-11" lock predates five deliberately-shipped items including Hardware and had gone undetected-stale for four months. "D-11" here is Phase-39-scoped decision numbering, not a global identifier — Phase 128 has its own unrelated "D-11".)
+**Expected:** Order is Executive Summary · Findings · Identity · Motion · Hardware · Data at Rest · Certificates · CBOM Viewer · Migration Roadmap · Exposure Map · Trends · Scan History · Sensors · Schedules · QRAMM Assessment · Server Settings. (Server Settings added in Phase 250 Plan 14. Criteria corrected in Phase 174 — evidence in `174-SIDEBAR-ORDER.md`; the original nine-item Phase 39 "D-11" lock predates five deliberately-shipped items including Hardware and had gone undetected-stale for four months. "D-11" here is Phase-39-scoped decision numbering, not a global identifier — Phase 128 has its own unrelated "D-11".)
 **Pass Criteria:**
 - Exact canonical order above for the fifteen fixed top-level `NAV_ITEMS` entries; "Hardware" immediately follows "Motion" and immediately precedes "Data at Rest"; "Exposure Map" immediately follows "Migration Roadmap" and immediately precedes "Trends". (Scope note: per-vertical entries injected at `sidebar.tsx:63` sit outside this fixed list and are not asserted by this criterion.)
 - "Data at Rest" entry uses the HardDrive icon.
@@ -9873,6 +9873,7 @@ All tests are automated (pytest). No chaos lab required.
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-14  **Tester:** Digs
 
+**Superseded (Phase 250):** Clone on a dashboard-launched scan now restores the whole scan configuration (ports, connectors, Advanced, include/exclude, report details), not only target, profile and calibration (UAT-250-14). The original pass criteria are a subset of the new behaviour; the 2026-05-14 Result is unchanged.
 ---
 
 ### UAT-66-05: Clone preload — CLI-launched scan, amber notice visible (UI-HIST-01)
@@ -9891,6 +9892,7 @@ All tests are automated (pytest). No chaos lab required.
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-14  **Tester:** Digs
 
+**Superseded (Phase 250):** the amber reconstruction notice still shows for a session with no profile (UAT-250-14, "keeps the reconstructed notice for sessions without a profile"); a dashboard-launched scan with a job id now clones from `GET /api/jobs/{id}/config` instead. The 2026-05-14 Result is unchanged.
 ---
 
 ### UAT-66-06: Compare page — score header card with delta badge colors (UI-HIST-02)
@@ -25869,6 +25871,7 @@ headings (Identity, Cloud, Database, Email & Broker, OT/ICS, Source & API) in fi
 **Date:** 2026-09-09  **Tester:** automated
 **Notes:** DEFERRED — covered by `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"renders connectors under their category headings in the six-heading fixed order"`.
 
+**Superseded (Phase 250):** the panel now renders the 22 offered connectors, not 25: `enable_nmap`, `enable_recurring_otics` and `enable_authenticated_mode` are no longer offered (`DASHBOARD_HIDDEN_TOGGLES`; see UAT-250-10). The cited test still passes because it asserts the six-heading order, not a count. The "25" in the title is historical; the Result stands for the heading-order claim only.
 ---
 
 ### UAT-193-02: An unavailable connector is disabled with its reason and install hint always visible (D-02, PARITY-02)
@@ -26104,6 +26107,7 @@ option, since `off` has never had a scanner-side effect
 in the live dropdown. See `194-06-SUMMARY.md` step 5. Corroborated by `AdvancedPanel.tsx`'s
 hardcoded 4-item `SelectItem` list and `quirk/interactive.py`'s `_DATA_CLASS_MAP`.
 
+**Superseded (Phase 250):** the Data Classification dropdown no longer lives in the Advanced panel; it moved to the New Scan Report details section (see UAT-250-03, `scan-new-report-details.test.tsx::"renders Data Classification only in Report details"`). The four-value vocabulary claim is unchanged. The operator's 2026-09-09 visual confirmation was of the old location and is kept as history, not re-run.
 ---
 
 ### UAT-194-06: Executive Verdict renders unconditionally with no flag set (D-06, VERDICT-01)
@@ -37453,3 +37457,584 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Result:** - [x] PASS (2026-12-04 3 passed -- covered by `tests/test_nmap_ports_for_scope.py::test_custom_scope_is_exactly_the_listed_ports` and `tests/test_nmap_ports_for_scope.py::test_custom_scope_adds_502_only_with_modbus` and `tests/test_nmap_ports_for_scope.py::test_run_scan_custom_scope_passes_listed_ports_to_nmap`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-04  **Tester:** Automated (Phase 249)
 **Notes:** Plan 249-08 (D-12).
+
+
+## Series 250: Dashboard Settings Parity (Phase 250 — v5.31)
+
+**Last Updated:** 2026-12-05 (Phase 250 plan 18: 26 cases added; 23 PASS on cited test nodes run in that plan, 2 SKIP walkthroughs DEFERRED to automated nodes with the live legs pending in 250-HUMAN-UAT.md, 1 GAP (UAT-250-23, axe legs are npm scripts); UAT-193-01, UAT-194-05 and UAT-66-04/05 carry Superseded notes)
+
+### UAT-250-01: Additional IPs and Exclude reach the job YAML and the loaded config
+
+**ID:** UAT-250-01
+**Title:** Additional IPs and Exclude reach the job YAML and the loaded config
+**Maps to:** PARITY-10, plans 250-03 and 250-11
+
+**What to test:** A single IP or hostname in include_ips and a CIDR/host list in exclude_ips travel from POST /api/jobs into the job config.yaml and the loaded config; a CIDR in include_ips, a bad exclude entry and an include target outside trusted_targets are refused at submit.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_new_scan_per_scan_fields.py::test_include_exclude_reach_job_yaml_and_loaded_cfg tests/test_new_scan_per_scan_fields.py::test_bad_exclude_entry_is_422_naming_field tests/test_new_scan_per_scan_fields.py::test_include_cidr_is_422_pointing_at_targets tests/test_new_scan_per_scan_fields.py::test_include_outside_trusted_targets_refused_at_submit
+```
+
+**Pass Criteria:** Every cited node passes (6 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 6 passed -- covered by `tests/test_new_scan_per_scan_fields.py::test_include_exclude_reach_job_yaml_and_loaded_cfg` and `tests/test_new_scan_per_scan_fields.py::test_bad_exclude_entry_is_422_naming_field` and `tests/test_new_scan_per_scan_fields.py::test_include_cidr_is_422_pointing_at_targets` and `tests/test_new_scan_per_scan_fields.py::test_include_outside_trusted_targets_refused_at_submit`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-03.
+
+### UAT-250-02: Report details (assessment name, owner, time zone, crown jewels, data classification) reach the job YAML and are bounded
+
+**ID:** UAT-250-02
+**Title:** Report details (assessment name, owner, time zone, crown jewels, data classification) reach the job YAML and are bounded
+**Maps to:** PARITY-10, plan 250-03
+
+**What to test:** The assessment object reaches the job YAML and the loaded config; blank text keeps the defaults; control characters are stripped and length capped; a bad time zone, an unknown key and too many crown jewels are 422; a submission with none of the new fields leaves the job YAML unchanged.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_new_scan_per_scan_fields.py::test_assessment_fields_reach_job_yaml_and_cfg tests/test_new_scan_per_scan_fields.py::test_no_new_fields_job_yaml_defaults_unchanged tests/test_new_scan_per_scan_fields.py::test_build_job_config_dict_none_overlay_byte_identical tests/test_new_scan_per_scan_fields.py::test_blank_assessment_text_keeps_defaults tests/test_new_scan_per_scan_fields.py::test_assessment_bad_timezone_is_422 tests/test_new_scan_per_scan_fields.py::test_assessment_text_control_chars_stripped_and_capped tests/test_new_scan_per_scan_fields.py::test_assessment_unknown_key_is_422 tests/test_new_scan_per_scan_fields.py::test_crown_jewels_cap
+```
+
+**Pass Criteria:** Every cited node passes (8 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 8 passed -- covered by `tests/test_new_scan_per_scan_fields.py::test_assessment_fields_reach_job_yaml_and_cfg` and `tests/test_new_scan_per_scan_fields.py::test_no_new_fields_job_yaml_defaults_unchanged` and `tests/test_new_scan_per_scan_fields.py::test_build_job_config_dict_none_overlay_byte_identical` and `tests/test_new_scan_per_scan_fields.py::test_blank_assessment_text_keeps_defaults` and `tests/test_new_scan_per_scan_fields.py::test_assessment_bad_timezone_is_422` and `tests/test_new_scan_per_scan_fields.py::test_assessment_text_control_chars_stripped_and_capped` and `tests/test_new_scan_per_scan_fields.py::test_assessment_unknown_key_is_422` and `tests/test_new_scan_per_scan_fields.py::test_crown_jewels_cap`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-03.
+
+### UAT-250-03: New Scan shows Additional IPs, Exclude and a Report details section, and an untouched form sends none of them
+
+**ID:** UAT-250-03
+**Title:** New Scan shows Additional IPs, Exclude and a Report details section, and an untouched form sends none of them
+**Maps to:** PARITY-10, plan 250-11
+
+**What to test:** Additional IPs and Exclude are parsed and sent only when filled, a server 422 renders under the Exclude field, Report details sends only filled fields, Data Classification lives only in Report details, and the closed trigger carries a Set badge.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-report-details.test.tsx -t 'an untouched form sends no include, exclude or assessment keys|sends parsed Additional IPs and Exclude lists|shows a server 422 for exclude_ips under the Exclude field|sends only the Report details fields that were filled|renders Data Classification only in Report details|shows a Set badge on the closed Report details trigger when a field is set'
+```
+
+**Pass Criteria:** Every cited node passes (6 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 6 passed -- covered by `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"an untouched form sends no include, exclude or assessment keys"` and `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"sends parsed Additional IPs and Exclude lists"` and `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"shows a server 422 for exclude_ips under the Exclude field"` and `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"sends only the Report details fields that were filled"` and `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"renders Data Classification only in Report details"` and `src/dashboard/src/pages/__tests__/scan-new-report-details.test.tsx::"shows a Set badge on the closed Report details trigger when a field is set"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-11. Data Classification moved out of the Advanced panel (see the Superseded note on UAT-194-05).
+
+### UAT-250-04: Kerberos probe principal and the code-signing fields reach the scan and the effective-config preview in lockstep
+
+**ID:** UAT-250-04
+**Title:** Kerberos probe principal and the code-signing fields reach the scan and the effective-config preview in lockstep
+**Maps to:** PARITY-11, plans 250-03 and 250-10
+
+**What to test:** kerberos_principal, codesign_targets, codesign_search_base and codesign_timeout_seconds travel from the connectors overlay into the job YAML and loaded config; a blank principal and out-of-range timeout are 422; codesign targets pass the trusted-target gate; submit and preview agree; the Connectors panel renders the fields.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_new_scan_per_scan_fields.py::test_kerberos_principal_reaches_job_yaml_and_cfg tests/test_new_scan_per_scan_fields.py::test_blank_kerberos_principal_is_422 tests/test_new_scan_per_scan_fields.py::test_codesign_keys_reach_job_yaml_and_cfg tests/test_new_scan_per_scan_fields.py::test_codesign_timeout_bounds tests/test_new_scan_per_scan_fields.py::test_codesign_targets_pass_through_trusted_target_gate tests/test_connector_detail_overlay_lockstep.py::test_per_scan_fields_lockstep tests/test_connector_detail_overlay_lockstep.py::test_lockstep_parity tests/test_connector_detail_overlay_lockstep.py::test_phase_250_detail_keys_covered_by_payload_cases
+cd src/dashboard && npx vitest run src/components/__tests__/ConnectorsPanel.test.tsx -t 'renders the Kerberos probe principal as plain text after Kerberos Targets|renders the Code Signing detail fields'
+```
+
+**Pass Criteria:** Every cited node passes (44 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 44 passed -- covered by `tests/test_new_scan_per_scan_fields.py::test_kerberos_principal_reaches_job_yaml_and_cfg` and `tests/test_new_scan_per_scan_fields.py::test_blank_kerberos_principal_is_422` and `tests/test_new_scan_per_scan_fields.py::test_codesign_keys_reach_job_yaml_and_cfg` and `tests/test_new_scan_per_scan_fields.py::test_codesign_timeout_bounds` and `tests/test_new_scan_per_scan_fields.py::test_codesign_targets_pass_through_trusted_target_gate` and `tests/test_connector_detail_overlay_lockstep.py::test_per_scan_fields_lockstep` and `tests/test_connector_detail_overlay_lockstep.py::test_lockstep_parity` and `tests/test_connector_detail_overlay_lockstep.py::test_phase_250_detail_keys_covered_by_payload_cases` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"renders the Kerberos probe principal as plain text after Kerberos Targets"` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"renders the Code Signing detail fields"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Closes the Kerberos principal item for the dashboard (source row 261023-detect-kerberos-probe-principal-dashboard-parity stays OPEN until the phase close).
+
+### UAT-250-05: An OpenAPI spec file upload is stored under a server-chosen name and is bounded
+
+**ID:** UAT-250-05
+**Title:** An OpenAPI spec file upload is stored under a server-chosen name and is bounded
+**Maps to:** PARITY-11, plans 250-05 and 250-12
+
+**What to test:** A JSON or YAML spec in the request body is stored server-side under a name the server chooses, no scan key appears without one, and an oversize file, over-long base64, invalid base64, a non-mapping document (parametrized, so not cited by node id), duplicate YAML keys and an external $ref are all 422 without echoing content.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_spec_submit.py::test_json_upload_stored_with_server_chosen_name tests/test_openapi_spec_submit.py::test_yaml_upload_stored_as_yaml tests/test_openapi_spec_submit.py::test_no_spec_means_no_scan_key tests/test_openapi_spec_submit.py::test_oversize_decoded_is_422 tests/test_openapi_spec_submit.py::test_exactly_cap_boundary_one_byte_over tests/test_openapi_spec_submit.py::test_b64_longer_than_max_length_rejected_before_decode tests/test_openapi_spec_submit.py::test_invalid_base64_is_422 tests/test_openapi_spec_submit.py::test_duplicate_yaml_keys_422_without_echo tests/test_openapi_spec_submit.py::test_external_ref_is_422_without_echo tests/test_openapi_spec_submit.py::test_internal_ref_is_allowed tests/test_openapi_spec_submit.py::test_upload_model_forbids_extra_keys tests/test_openapi_spec_submit.py::test_no_openapi_spec_path_request_field
+```
+
+**Pass Criteria:** Every cited node passes (14 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 14 passed -- covered by `tests/test_openapi_spec_submit.py::test_json_upload_stored_with_server_chosen_name` and `tests/test_openapi_spec_submit.py::test_yaml_upload_stored_as_yaml` and `tests/test_openapi_spec_submit.py::test_no_spec_means_no_scan_key` and `tests/test_openapi_spec_submit.py::test_oversize_decoded_is_422` and `tests/test_openapi_spec_submit.py::test_exactly_cap_boundary_one_byte_over` and `tests/test_openapi_spec_submit.py::test_b64_longer_than_max_length_rejected_before_decode` and `tests/test_openapi_spec_submit.py::test_invalid_base64_is_422` and `tests/test_openapi_spec_submit.py::test_duplicate_yaml_keys_422_without_echo` and `tests/test_openapi_spec_submit.py::test_external_ref_is_422_without_echo` and `tests/test_openapi_spec_submit.py::test_internal_ref_is_allowed` and `tests/test_openapi_spec_submit.py::test_upload_model_forbids_extra_keys` and `tests/test_openapi_spec_submit.py::test_no_openapi_spec_path_request_field`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-05. The raw server path openapi_spec_path stays YAML-only.
+
+### UAT-250-06: An OpenAPI spec URL must name a submitted target, pass the trusted-target and SSRF gates, and match in preview
+
+**ID:** UAT-250-06
+**Title:** An OpenAPI spec URL must name a submitted target, pass the trusted-target and SSRF gates, and match in preview
+**Maps to:** PARITY-11, plan 250-05
+
+**What to test:** A spec URL is refused when it is malformed, when its host is not one of the submitted target FQDNs (a CIDR cover is not enough), when the host is untrusted, or when the SSRF guard refuses it; an accepted URL lands in the job YAML; preview and submit share one gate and the preview never takes content.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_spec_submit.py::test_url_and_upload_together_is_422 tests/test_openapi_spec_submit.py::test_bad_url_shape_is_422 tests/test_openapi_spec_submit.py::test_url_host_not_in_targets_is_422 tests/test_openapi_spec_submit.py::test_url_host_covered_only_by_cidr_is_422 tests/test_openapi_spec_submit.py::test_url_host_untrusted_is_422 tests/test_openapi_spec_submit.py::test_url_trusted_targets_refusal_text tests/test_openapi_spec_submit.py::test_url_refused_by_ssrf_guard_is_422 tests/test_openapi_spec_submit.py::test_url_accepted_lands_in_job_yaml tests/test_openapi_spec_submit.py::test_ssrf_guard_receives_server_allow_internal tests/test_openapi_spec_submit.py::test_preview_url_shows_url tests/test_openapi_spec_submit.py::test_preview_invalid_url_same_message_as_submit tests/test_openapi_spec_submit.py::test_preview_upload_name_shows_label tests/test_openapi_spec_submit.py::test_preview_has_no_content_parameter tests/test_openapi_spec_submit.py::test_preview_and_submit_share_one_url_gate
+```
+
+**Pass Criteria:** Every cited node passes (20 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 20 passed -- covered by `tests/test_openapi_spec_submit.py::test_url_and_upload_together_is_422` and `tests/test_openapi_spec_submit.py::test_bad_url_shape_is_422` and `tests/test_openapi_spec_submit.py::test_url_host_not_in_targets_is_422` and `tests/test_openapi_spec_submit.py::test_url_host_covered_only_by_cidr_is_422` and `tests/test_openapi_spec_submit.py::test_url_host_untrusted_is_422` and `tests/test_openapi_spec_submit.py::test_url_trusted_targets_refusal_text` and `tests/test_openapi_spec_submit.py::test_url_refused_by_ssrf_guard_is_422` and `tests/test_openapi_spec_submit.py::test_url_accepted_lands_in_job_yaml` and `tests/test_openapi_spec_submit.py::test_ssrf_guard_receives_server_allow_internal` and `tests/test_openapi_spec_submit.py::test_preview_url_shows_url` and `tests/test_openapi_spec_submit.py::test_preview_invalid_url_same_message_as_submit` and `tests/test_openapi_spec_submit.py::test_preview_upload_name_shows_label` and `tests/test_openapi_spec_submit.py::test_preview_has_no_content_parameter` and `tests/test_openapi_spec_submit.py::test_preview_and_submit_share_one_url_gate`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-05.
+
+### UAT-250-07: The OpenAPI Spec control on New Scan uploads a file or takes a URL and blocks bad input client-side
+
+**ID:** UAT-250-07
+**Title:** The OpenAPI Spec control on New Scan uploads a file or takes a URL and blocks bad input client-side
+**Maps to:** PARITY-11, plan 250-12
+
+**What to test:** Default is No spec with no keys sent; an upload is sent as base64 JSON only on Run Scan; a file over 5 MB or of the wrong type is blocked; a URL is sent and a server 422 shows under the URL field; choosing No spec clears both; the heading shows a Set badge.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-openapi.test.tsx -t 'defaults to No spec and sends no OpenAPI keys|sends an uploaded spec as base64 JSON on Run Scan|blocks a file over 5 MB|blocks a wrong file type|sends a URL and shows the server 422 under the URL field|clears the file and URL when No spec is chosen again|shows a Set badge on the OpenAPI Spec heading when a file or URL is set'
+```
+
+**Pass Criteria:** Every cited node passes (7 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 7 passed -- covered by `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"defaults to No spec and sends no OpenAPI keys"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"sends an uploaded spec as base64 JSON on Run Scan"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"blocks a file over 5 MB"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"blocks a wrong file type"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"sends a URL and shows the server 422 under the URL field"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"clears the file and URL when No spec is chosen again"` and `src/dashboard/src/pages/__tests__/scan-new-openapi.test.tsx::"shows a Set badge on the OpenAPI Spec heading when a file or URL is set"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-12.
+
+### UAT-250-08: run_scan honours YAML connectors.enable_nmap and connectors.enable_codesign, and an explicit flag wins
+
+**ID:** UAT-250-08
+**Title:** run_scan honours YAML connectors.enable_nmap and connectors.enable_codesign, and an explicit flag wins
+**Maps to:** PARITY-12 (A-07), plan 250-01
+
+**What to test:** With the YAML key true and no flag, run_scan runs nmap discovery and the code-signing phase; an explicit --discovery value overrides the YAML in both directions; with the key absent the built-in discovery runs; the code-signing skip reason names both controls. This is the A-07 behaviour change recorded in CHANGELOG [Unreleased].
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_run_scan_discovery_yaml.py::test_yaml_enable_nmap_true_no_flag_runs_nmap tests/test_run_scan_discovery_yaml.py::test_yaml_true_explicit_builtin_wins tests/test_run_scan_discovery_yaml.py::test_yaml_false_explicit_nmap_wins tests/test_run_scan_discovery_yaml.py::test_yaml_absent_no_flag_is_builtin_never_none tests/test_codesign_yaml_and_argv.py::test_yaml_enable_codesign_runs_phase_without_flag tests/test_codesign_yaml_and_argv.py::test_flag_alone_runs_phase_and_folds_into_cfg tests/test_codesign_yaml_and_argv.py::test_neither_skips_and_reason_names_both_controls
+```
+
+**Pass Criteria:** Every cited node passes (7 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 7 passed -- covered by `tests/test_run_scan_discovery_yaml.py::test_yaml_enable_nmap_true_no_flag_runs_nmap` and `tests/test_run_scan_discovery_yaml.py::test_yaml_true_explicit_builtin_wins` and `tests/test_run_scan_discovery_yaml.py::test_yaml_false_explicit_nmap_wins` and `tests/test_run_scan_discovery_yaml.py::test_yaml_absent_no_flag_is_builtin_never_none` and `tests/test_codesign_yaml_and_argv.py::test_yaml_enable_codesign_runs_phase_without_flag` and `tests/test_codesign_yaml_and_argv.py::test_flag_alone_runs_phase_and_folds_into_cfg` and `tests/test_codesign_yaml_and_argv.py::test_neither_skips_and_reason_names_both_controls`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-01. The interactive (no --config) branch is not covered by an in-process test (250-01-SUMMARY).
+
+### UAT-250-09: The dashboard Code Signing switch adds --inventory-code-signing to the scan argv
+
+**ID:** UAT-250-09
+**Title:** The dashboard Code Signing switch adds --inventory-code-signing to the scan argv
+**Maps to:** PARITY-12, plan 250-04
+
+**What to test:** A dashboard job whose resolved config enables code signing passes --inventory-code-signing to run_scan; a job with it off or absent does not.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_codesign_yaml_and_argv.py::test_dashboard_job_argv_carries_inventory_code_signing_when_enabled tests/test_codesign_yaml_and_argv.py::test_dashboard_job_argv_omits_inventory_code_signing_when_off_or_absent
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 2 passed -- covered by `tests/test_codesign_yaml_and_argv.py::test_dashboard_job_argv_carries_inventory_code_signing_when_enabled` and `tests/test_codesign_yaml_and_argv.py::test_dashboard_job_argv_omits_inventory_code_signing_when_off_or_absent`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-04.
+
+### UAT-250-10: The nmap, recurring OT/ICS and authenticated-mode switches are not offered, and old payloads are accepted and ignored
+
+**ID:** UAT-250-10
+**Title:** The nmap, recurring OT/ICS and authenticated-mode switches are not offered, and old payloads are accepted and ignored
+**Maps to:** PARITY-12 (A-05), plans 250-04 and 250-10
+
+**What to test:** Availability omits the three hidden toggles while the probe keeps its full key set; a submit or preview carrying one is accepted with the key stripped and one key-only warning; top-level enable_nmap still controls nmap; the Connectors panel renders none of the three switches.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_new_scan_hidden_toggles.py::test_hidden_set_is_the_three_toggles tests/test_new_scan_hidden_toggles.py::test_availability_omits_hidden_and_keeps_the_rest tests/test_new_scan_hidden_toggles.py::test_probe_all_connectors_keeps_full_key_set tests/test_new_scan_hidden_toggles.py::test_submit_accepts_and_strips_hidden_key tests/test_new_scan_hidden_toggles.py::test_top_level_enable_nmap_still_controls_nmap tests/test_new_scan_hidden_toggles.py::test_preview_accepts_and_strips_hidden_key
+cd src/dashboard && npx vitest run src/components/__tests__/ConnectorsPanel.test.tsx -t 'does not render the nmap, recurring OT/ICS or authenticated scanning switches'
+```
+
+**Pass Criteria:** Every cited node passes (11 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 11 passed -- covered by `tests/test_new_scan_hidden_toggles.py::test_hidden_set_is_the_three_toggles` and `tests/test_new_scan_hidden_toggles.py::test_availability_omits_hidden_and_keeps_the_rest` and `tests/test_new_scan_hidden_toggles.py::test_probe_all_connectors_keeps_full_key_set` and `tests/test_new_scan_hidden_toggles.py::test_submit_accepts_and_strips_hidden_key` and `tests/test_new_scan_hidden_toggles.py::test_top_level_enable_nmap_still_controls_nmap` and `tests/test_new_scan_hidden_toggles.py::test_preview_accepts_and_strips_hidden_key` and `src/dashboard/src/components/__tests__/ConnectorsPanel.test.tsx::"does not render the nmap, recurring OT/ICS or authenticated scanning switches"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plans 250-04 and 250-10. Replaces the old not-a-connector expectation (see Superseded notes).
+
+### UAT-250-11: Every Advanced field changes the effective config for every profile
+
+**ID:** UAT-250-11
+**Title:** Every Advanced field changes the effective config for every profile
+**Maps to:** PARITY-12, plan 250-04
+
+**What to test:** Each of the 24 live Advanced fields, under quick, standard and deep, reaches the loaded effective config; the expectation table is complete; the three deprecated fields are accepted and write nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_advanced_fields_reach_scan.py::test_expect_table_is_complete tests/test_advanced_fields_reach_scan.py::test_advanced_field_reaches_effective_config tests/test_advanced_fields_reach_scan.py::test_deprecated_fields_are_accepted_and_write_nothing
+```
+
+**Pass Criteria:** Every cited node passes (76 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 76 passed -- covered by `tests/test_advanced_fields_reach_scan.py::test_expect_table_is_complete` and `tests/test_advanced_fields_reach_scan.py::test_advanced_field_reaches_effective_config` and `tests/test_advanced_fields_reach_scan.py::test_deprecated_fields_are_accepted_and_write_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-04. Measured with no field removed or fixed.
+
+### UAT-250-12: SC2: every offered connector toggle, the nmap checkbox and each port scope changes the scan that runs
+
+**ID:** UAT-250-12
+**Title:** SC2: every offered connector toggle, the nmap checkbox and each port scope changes the scan that runs
+**Maps to:** PARITY-12 (SC2), plan 250-04
+
+**What to test:** The toggle set is derived at run time from the probe key set minus the hidden set; each offered toggle has a run_scan reader (AST-derived) and reaches the job YAML and loaded config, overrides a profile default when off; the code-signing switch reaches the argv; the nmap checkbox adds --discovery nmap; each port scope reaches the job YAML and argv; a planted toggle with no reader is caught.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_dashboard_toggles_reach_scan.py::test_toggle_set_is_derived_at_run_time tests/test_dashboard_toggles_reach_scan.py::test_every_offered_toggle_has_a_run_scan_reader tests/test_dashboard_toggles_reach_scan.py::test_mutation_planted_toggle_without_reader_is_caught tests/test_dashboard_toggles_reach_scan.py::test_offered_toggle_reaches_job_yaml_and_loaded_config tests/test_dashboard_toggles_reach_scan.py::test_offered_toggle_off_overrides_profile_default tests/test_dashboard_toggles_reach_scan.py::test_codesign_toggle_reaches_run_scan_argv tests/test_dashboard_toggles_reach_scan.py::test_nmap_checkbox_on_adds_discovery_nmap tests/test_dashboard_toggles_reach_scan.py::test_nmap_checkbox_off_with_common_scope_has_no_discovery_flag tests/test_dashboard_toggles_reach_scan.py::test_port_scope_reaches_job_yaml_and_argv
+```
+
+**Pass Criteria:** Every cited node passes (33 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 33 passed -- covered by `tests/test_dashboard_toggles_reach_scan.py::test_toggle_set_is_derived_at_run_time` and `tests/test_dashboard_toggles_reach_scan.py::test_every_offered_toggle_has_a_run_scan_reader` and `tests/test_dashboard_toggles_reach_scan.py::test_mutation_planted_toggle_without_reader_is_caught` and `tests/test_dashboard_toggles_reach_scan.py::test_offered_toggle_reaches_job_yaml_and_loaded_config` and `tests/test_dashboard_toggles_reach_scan.py::test_offered_toggle_off_overrides_profile_default` and `tests/test_dashboard_toggles_reach_scan.py::test_codesign_toggle_reaches_run_scan_argv` and `tests/test_dashboard_toggles_reach_scan.py::test_nmap_checkbox_on_adds_discovery_nmap` and `tests/test_dashboard_toggles_reach_scan.py::test_nmap_checkbox_off_with_common_scope_has_no_discovery_flag` and `tests/test_dashboard_toggles_reach_scan.py::test_port_scope_reaches_job_yaml_and_argv`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-04; mutation proof recorded there (renaming cfg.connectors.enable_vault in run_scan.py failed the reader test).
+
+### UAT-250-13: GET /api/jobs/{id}/config returns a redacted form and round-trips the job config
+
+**ID:** UAT-250-13
+**Title:** GET /api/jobs/{id}/config returns a redacted form and round-trips the job config
+**Maps to:** PARITY-13, plan 250-06
+
+**What to test:** The inverse of build_job_config_dict reproduces the form for 11 representative jobs including pre-249 custom-scope jobs and admin-server blocks; credentials are never returned and uploaded specs are omitted; the endpoint requires auth, 404s an unknown id or missing YAML, and never maps server-owned keys into the form.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_job_config_clone.py::test_round_trip tests/test_job_config_clone.py::test_round_trip_combined_everything tests/test_job_config_clone.py::test_inverse_pre_249_custom_job_maps_to_custom_scope tests/test_job_config_clone.py::test_inverse_old_connectors_enable_nmap_maps_to_top_level tests/test_job_config_clone.py::test_credentials_omitted_and_no_secret_in_form tests/test_job_config_clone.py::test_url_userinfo_scrubbed_from_form tests/test_job_config_clone.py::test_openapi_uploaded_spec_is_omitted tests/test_job_config_clone.py::test_server_block_keys_never_mapped tests/test_job_config_clone.py::test_clone_round_trip_with_admin_block tests/test_job_config_clone.py::test_config_endpoint_requires_auth tests/test_job_config_clone.py::test_config_endpoint_unknown_id_is_404 tests/test_job_config_clone.py::test_config_endpoint_missing_yaml_is_404 tests/test_job_config_clone.py::test_config_endpoint_never_returns_credential_values tests/test_job_config_clone.py::test_scan_session_carries_job_id
+```
+
+**Pass Criteria:** Every cited node passes (44 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 44 passed -- covered by `tests/test_job_config_clone.py::test_round_trip` and `tests/test_job_config_clone.py::test_round_trip_combined_everything` and `tests/test_job_config_clone.py::test_inverse_pre_249_custom_job_maps_to_custom_scope` and `tests/test_job_config_clone.py::test_inverse_old_connectors_enable_nmap_maps_to_top_level` and `tests/test_job_config_clone.py::test_credentials_omitted_and_no_secret_in_form` and `tests/test_job_config_clone.py::test_url_userinfo_scrubbed_from_form` and `tests/test_job_config_clone.py::test_openapi_uploaded_spec_is_omitted` and `tests/test_job_config_clone.py::test_server_block_keys_never_mapped` and `tests/test_job_config_clone.py::test_clone_round_trip_with_admin_block` and `tests/test_job_config_clone.py::test_config_endpoint_requires_auth` and `tests/test_job_config_clone.py::test_config_endpoint_unknown_id_is_404` and `tests/test_job_config_clone.py::test_config_endpoint_missing_yaml_is_404` and `tests/test_job_config_clone.py::test_config_endpoint_never_returns_credential_values` and `tests/test_job_config_clone.py::test_scan_session_carries_job_id`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-06. Mutation proofs: returning the raw config fails the credential test; removing _strip_server_block fails every server-block case.
+
+### UAT-250-14: Clone pre-fills the full scan configuration and falls back for CLI-launched scans
+
+**ID:** UAT-250-14
+**Title:** Clone pre-fills the full scan configuration and falls back for CLI-launched scans
+**Maps to:** PARITY-13, plan 250-13
+
+**What to test:** The history Clone link carries the job id when there is one, a clone loads the whole configuration through the same setters as typing, shows the credentials notice and the uploaded-spec line, falls back with an amber notice when the config is unavailable, and keeps the reconstructed notice for sessions without a profile.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-history-clone.test.tsx -t 'uses the job id when the session has one|keeps today.s URL for a reconstructed session'
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-clone.test.tsx -t 'disables the form while the clone loads|pre-fills the full configuration from a clone|shows the credentials notice and leaves credential inputs empty|adds the uploaded-spec line when the source used an uploaded spec|falls back with the amber notice when the config is not available|keeps the reconstructed notice for sessions without a profile|a pre-filled form submits the same configuration'
+```
+
+**Pass Criteria:** Every cited node passes (9 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 9 passed -- covered by `src/dashboard/src/pages/__tests__/scan-history-clone.test.tsx::"uses the job id when the session has one"` and `src/dashboard/src/pages/__tests__/scan-history-clone.test.tsx::"keeps today's URL for a reconstructed session"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"disables the form while the clone loads"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"pre-fills the full configuration from a clone"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"shows the credentials notice and leaves credential inputs empty"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"adds the uploaded-spec line when the source used an uploaded spec"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"falls back with the amber notice when the config is not available"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"keeps the reconstructed notice for sessions without a profile"` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"a pre-filled form submits the same configuration"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-13.
+
+### UAT-250-15: The port scope is remembered after a successful scan and a clone wins over it
+
+**ID:** UAT-250-15
+**Title:** The port scope is remembered after a successful scan and a clone wins over it
+**Maps to:** PARITY-13, plan 250-13
+
+**What to test:** The scope is written only after a 2xx submit, a remembered custom scope is restored with a message, a malformed or throwing store is ignored, and a clone pre-fill beats the remembered value.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-port-scope.test.tsx -t 'restores a remembered custom port scope|remembers the port scope only after a successful submit|ignores a malformed remembered value|a clone pre-fill beats the remembered scope and hides the restored message|works when localStorage throws'
+```
+
+**Pass Criteria:** Every cited node passes (5 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 5 passed -- covered by `src/dashboard/src/pages/__tests__/scan-new-port-scope.test.tsx::"restores a remembered custom port scope"` and `src/dashboard/src/pages/__tests__/scan-new-port-scope.test.tsx::"remembers the port scope only after a successful submit"` and `src/dashboard/src/pages/__tests__/scan-new-port-scope.test.tsx::"ignores a malformed remembered value"` and `src/dashboard/src/pages/__tests__/scan-new-port-scope.test.tsx::"a clone pre-fill beats the remembered scope and hides the restored message"` and `src/dashboard/src/pages/__tests__/scan-new-port-scope.test.tsx::"works when localStorage throws"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-13. Source row 261108-newscan-port-scope-reset stays OPEN until the phase close.
+
+### UAT-250-16: The admin settings API refuses every request without the API token, a valid CSRF header or auth
+
+**ID:** UAT-250-16
+**Title:** The admin settings API refuses every request without the API token, a valid CSRF header or auth
+**Maps to:** ADMIN-04, plan 250-07
+
+**What to test:** With no token configured every route, including GET, is refused; a wrong token is 401; the right token reads; a mutation without the CSRF header is refused. Dropping any of the three dependencies fails a test (mutation proofs in 250-07-SUMMARY).
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_api.py::test_auth_no_token_refuses_every_route_including_get tests/test_server_settings_api.py::test_auth_wrong_token_is_401 tests/test_server_settings_api.py::test_auth_right_token_get_ok tests/test_server_settings_api.py::test_auth_mutation_without_csrf_refused
+```
+
+**Pass Criteria:** Every cited node passes (4 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 4 passed -- covered by `tests/test_server_settings_api.py::test_auth_no_token_refuses_every_route_including_get` and `tests/test_server_settings_api.py::test_auth_wrong_token_is_401` and `tests/test_server_settings_api.py::test_auth_right_token_get_ok` and `tests/test_server_settings_api.py::test_auth_mutation_without_csrf_refused`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-07. The authenticated GET depends on the token being set; the live no-token page is a walkthrough case.
+
+### UAT-250-17: Admin settings are validated atomically, audited per changed key, and never echo a secret
+
+**ID:** UAT-250-17
+**Title:** Admin settings are validated atomically, audited per changed key, and never echo a secret
+**Maps to:** ADMIN-04, plan 250-07
+
+**What to test:** GET lists every admin key and the YAML-only ones; GET fails closed on malformed config.yaml when admin rows exist; PUT writes rows and one audit row per changed key, writes none for an unchanged value, refuses an invalid sibling atomically with a key-named 422, stores env-var names only for notifications, and never puts a secret in a response or audit row; DELETE clears with audit; history is newest-first and clamped.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_api.py::test_get_lists_every_admin_key_and_yaml_only tests/test_server_settings_api.py::test_get_fail_closed_on_malformed_yaml_with_admin_row tests/test_server_settings_api.py::test_put_writes_rows_and_audit tests/test_server_settings_api.py::test_put_unchanged_writes_no_audit tests/test_server_settings_api.py::test_put_invalid_is_422_naming_key_and_atomic tests/test_server_settings_api.py::test_no_secret_value_in_responses_or_audit tests/test_server_settings_api.py::test_delete_clears_with_audit tests/test_server_settings_api.py::test_delete_missing_or_non_admin_is_404 tests/test_server_settings_api.py::test_history_newest_first_and_limit_clamped
+```
+
+**Pass Criteria:** Every cited node passes (18 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 18 passed -- covered by `tests/test_server_settings_api.py::test_get_lists_every_admin_key_and_yaml_only` and `tests/test_server_settings_api.py::test_get_fail_closed_on_malformed_yaml_with_admin_row` and `tests/test_server_settings_api.py::test_put_writes_rows_and_audit` and `tests/test_server_settings_api.py::test_put_unchanged_writes_no_audit` and `tests/test_server_settings_api.py::test_put_invalid_is_422_naming_key_and_atomic` and `tests/test_server_settings_api.py::test_no_secret_value_in_responses_or_audit` and `tests/test_server_settings_api.py::test_delete_clears_with_audit` and `tests/test_server_settings_api.py::test_delete_missing_or_non_admin_is_404` and `tests/test_server_settings_api.py::test_history_newest_first_and_limit_clamped`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-07.
+
+### UAT-250-18: Server setting precedence is environment over admin over config.yaml over default, and fails closed
+
+**ID:** UAT-250-18
+**Title:** Server setting precedence is environment over admin over config.yaml over default, and fails closed
+**Maps to:** ADMIN-04, plan 250-02
+
+**What to test:** Each layer wins in order; an unreadable config.yaml with admin rows is an error, not a silent default; load_server_security ignores admin rows unless given a db; a stored row that no longer validates is ignored; validators accept and refuse the documented values; the job block is empty by default.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_resolver.py::test_default_source_when_nothing_set tests/test_server_settings_resolver.py::test_yaml_source tests/test_server_settings_resolver.py::test_admin_row_beats_yaml tests/test_server_settings_resolver.py::test_environment_layer_beats_admin tests/test_server_settings_resolver.py::test_yaml_error_fails_closed_with_admin_rows tests/test_server_settings_resolver.py::test_load_server_security_without_db_ignores_rows tests/test_server_settings_resolver.py::test_load_server_security_db_overlay tests/test_server_settings_resolver.py::test_stale_admin_row_is_ignored tests/test_server_settings_resolver.py::test_validate_rejects tests/test_server_settings_resolver.py::test_validate_accepts tests/test_server_settings_resolver.py::test_server_job_block_default_is_empty tests/test_server_settings_resolver.py::test_server_job_block_values tests/test_server_settings_resolver.py::test_token_fingerprint tests/test_server_settings_resolver.py::test_yaml_only_reasons_and_keys
+```
+
+**Pass Criteria:** Every cited node passes (38 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 38 passed -- covered by `tests/test_server_settings_resolver.py::test_default_source_when_nothing_set` and `tests/test_server_settings_resolver.py::test_yaml_source` and `tests/test_server_settings_resolver.py::test_admin_row_beats_yaml` and `tests/test_server_settings_resolver.py::test_environment_layer_beats_admin` and `tests/test_server_settings_resolver.py::test_yaml_error_fails_closed_with_admin_rows` and `tests/test_server_settings_resolver.py::test_load_server_security_without_db_ignores_rows` and `tests/test_server_settings_resolver.py::test_load_server_security_db_overlay` and `tests/test_server_settings_resolver.py::test_stale_admin_row_is_ignored` and `tests/test_server_settings_resolver.py::test_validate_rejects` and `tests/test_server_settings_resolver.py::test_validate_accepts` and `tests/test_server_settings_resolver.py::test_server_job_block_default_is_empty` and `tests/test_server_settings_resolver.py::test_server_job_block_values` and `tests/test_server_settings_resolver.py::test_token_fingerprint` and `tests/test_server_settings_resolver.py::test_yaml_only_reasons_and_keys`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-02. Retention bounds are 1..3650 days because the loader has no bound of its own.
+
+### UAT-250-19: Admin settings reach dashboard jobs, the effective-config preview and scheduled scans
+
+**ID:** UAT-250-19
+**Title:** Admin settings reach dashboard jobs, the effective-config preview and scheduled scans
+**Maps to:** ADMIN-04, PARITY-13 (WR-03), plans 250-08 and 250-09
+
+**What to test:** A dashboard job inherits the server's remediation_aliases, broker/JWKS flags and hardware retention; trusted targets are enforced; preview and internal-target check read the same layer; an unreadable config.yaml with admin rows is 503; config-less scheduled scans and scheduler notifications follow the admin values; an explicit --scan-config gets no server block; with no admin rows nothing changes.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_build_job_config_server_settings.py::test_none_and_empty_server_settings_are_byte_identical tests/test_build_job_config_server_settings.py::test_aliases_flags_retention_notifications_written tests/test_build_job_config_server_settings.py::test_yaml_sourced_aliases_reach_the_job_yaml tests/test_build_job_config_server_settings.py::test_post_jobs_writes_admin_values_into_job_yaml tests/test_build_job_config_server_settings.py::test_post_jobs_admin_trusted_targets_are_enforced tests/test_build_job_config_server_settings.py::test_post_jobs_malformed_yaml_with_admin_rows_is_503 tests/test_build_job_config_server_settings.py::test_preview_shows_admin_values_like_the_submitted_job tests/test_build_job_config_server_settings.py::test_internal_target_check_honours_admin_allow_internal tests/test_build_job_config_server_settings.py::test_scheduler_materialize_carries_admin_server_block tests/test_build_job_config_server_settings.py::test_scheduler_materialize_explicit_scan_config_gets_no_server_block tests/test_build_job_config_server_settings.py::test_schedule_create_refuses_target_outside_admin_trusted_targets tests/test_build_job_config_server_settings.py::test_dispatch_uses_admin_notifications_when_row_exists tests/test_build_job_config_server_settings.py::test_admin_loader_ignores_yaml_sourced_notifications
+```
+
+**Pass Criteria:** Every cited node passes (16 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 16 passed -- covered by `tests/test_build_job_config_server_settings.py::test_none_and_empty_server_settings_are_byte_identical` and `tests/test_build_job_config_server_settings.py::test_aliases_flags_retention_notifications_written` and `tests/test_build_job_config_server_settings.py::test_yaml_sourced_aliases_reach_the_job_yaml` and `tests/test_build_job_config_server_settings.py::test_post_jobs_writes_admin_values_into_job_yaml` and `tests/test_build_job_config_server_settings.py::test_post_jobs_admin_trusted_targets_are_enforced` and `tests/test_build_job_config_server_settings.py::test_post_jobs_malformed_yaml_with_admin_rows_is_503` and `tests/test_build_job_config_server_settings.py::test_preview_shows_admin_values_like_the_submitted_job` and `tests/test_build_job_config_server_settings.py::test_internal_target_check_honours_admin_allow_internal` and `tests/test_build_job_config_server_settings.py::test_scheduler_materialize_carries_admin_server_block` and `tests/test_build_job_config_server_settings.py::test_scheduler_materialize_explicit_scan_config_gets_no_server_block` and `tests/test_build_job_config_server_settings.py::test_schedule_create_refuses_target_outside_admin_trusted_targets` and `tests/test_build_job_config_server_settings.py::test_dispatch_uses_admin_notifications_when_row_exists` and `tests/test_build_job_config_server_settings.py::test_admin_loader_ignores_yaml_sourced_notifications`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plans 250-08 and 250-09.
+
+### UAT-250-20: Notification env-var names set in the admin layer must start with QUIRK_NOTIFY_
+
+**ID:** UAT-250-20
+**Title:** Notification env-var names set in the admin layer must start with QUIRK_NOTIFY_
+**Maps to:** ADMIN-04 (A-08), plans 250-02, 250-07 and 250-14
+
+**What to test:** The admin page and API store env-var names only; a name outside the QUIRK_NOTIFY_ prefix (for example AWS_SECRET_ACCESS_KEY) is a 422 naming the field, and the page shows the prefix hint without blocking the save (the server is authoritative). A config.yaml notifications block is unaffected.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_api.py::test_put_notifications_env_names_only tests/test_server_settings_resolver.py::test_validate_rejects
+cd src/dashboard && npx vitest run src/pages/__tests__/settings-sections.test.tsx -t 'notifications accept env-var names only and hint on a bad name without blocking save'
+```
+
+**Pass Criteria:** Every cited node passes (22 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 22 passed -- covered by `tests/test_server_settings_api.py::test_put_notifications_env_names_only` and `tests/test_server_settings_resolver.py::test_validate_rejects` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"notifications accept env-var names only and hint on a bad name without blocking save"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Security change recorded in CHANGELOG [Unreleased].
+
+### UAT-250-21: The Server Settings page shows the refusal card, loading and error states, every section with a source badge, history and the YAML-only list
+
+**ID:** UAT-250-21
+**Title:** The Server Settings page shows the refusal card, loading and error states, every section with a source badge, history and the YAML-only list
+**Maps to:** ADMIN-04, plan 250-14
+
+**What to test:** No token shows the refusal card; loading shows a skeleton; an HTTP failure shows the status; every section and a source badge render; the config.yaml-only settings are listed with their reasons; history is newest first with the 50-row footnote; every request uses fetchApi; Server Settings is the last sidebar item.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/settings-states.test.tsx -t 'shows the refusal card when no API token is configured|shows the loading skeleton|shows the load error with the HTTP status|renders every section and a source badge for each setting|lists the config.yaml-only settings with their reasons|renders change history newest first with the 50-row footnote|uses fetchApi for every request|adds Server Settings as the last sidebar item'
+```
+
+**Pass Criteria:** Every cited node passes (8 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 8 passed -- covered by `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"shows the refusal card when no API token is configured"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"shows the loading skeleton"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"shows the load error with the HTTP status"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"renders every section and a source badge for each setting"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"lists the config.yaml-only settings with their reasons"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"renders change history newest first with the 50-row footnote"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"uses fetchApi for every request"` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"adds Server Settings as the last sidebar item"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-14. Sidebar order is also gated by tests/test_sidebar_nav_order.py.
+
+### UAT-250-22: Server Settings sections save, confirm loosening, clear overrides and report field errors
+
+**ID:** UAT-250-22
+**Title:** Server Settings sections save, confirm loosening, clear overrides and report field errors
+**Maps to:** ADMIN-04, plan 250-14
+
+**What to test:** Save is disabled until a section changes; turning on Allow internal targets or clearing trusted targets asks for confirmation; a tightening change saves without a dialog; a 422 renders under its field with focus moved there, or as a section banner; the alias editor, notification env names and retention save; Clear override confirms and calls DELETE; other sections stay usable while one saves.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/settings-sections.test.tsx -t 'Save Target Security is disabled until the section changes|turning on Allow internal targets asks for confirmation|clearing trusted targets asks for confirmation|a tightening change saves without a dialog|a 422 renders under the field and focus moves to it|a 422 without a field shows the section banner|alias editor adds, removes and saves rows|retention saves both day values|Clear override confirms and calls DELETE|other sections stay usable while one saves'
+```
+
+**Pass Criteria:** Every cited node passes (10 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 10 passed -- covered by `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"Save Target Security is disabled until the section changes"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"turning on Allow internal targets asks for confirmation"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"clearing trusted targets asks for confirmation"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"a tightening change saves without a dialog"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"a 422 renders under the field and focus moves to it"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"a 422 without a field shows the section banner"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"alias editor adds, removes and saves rows"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"retention saves both day values"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"Clear override confirms and calls DELETE"` and `src/dashboard/src/pages/__tests__/settings-sections.test.tsx::"other sections stay usable while one saves"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-14.
+
+### UAT-250-23: The /settings route has real API fixtures and no axe violations in the dark, light, empty and loading variants
+
+**ID:** UAT-250-23
+**Title:** The /settings route has real API fixtures and no axe violations in the dark, light, empty and loading variants
+**Maps to:** ADMIN-04, plan 250-15
+
+**What to test:** The axe sweep covers /settings with fixtured /api/settings and /api/settings/history responses; the four variants report zero violations; the interim UNFIXTURED lines and the UX-18 exclusion row are gone.
+
+**Steps:**
+```
+cd src/dashboard && npm run a11y:check:dark && npm run a11y:check:light && npm run a11y:check:empty && npm run a11y:check:loading
+```
+
+**Pass Criteria:** All four axe commands exit 0 with /settings violations=0.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects)
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Evidence, not a cited node: in plan 250-15 all four npm run a11y:check:dark, :light, :empty and :loading legs exited 0 with /settings violations=0, npx vitest run tests/a11y passed 333, and the CI Dashboard Quality workflow (Axe + Console Gate job) runs the same legs. Recorded as GAP rather than PASS because the axe legs are npm scripts and the fixture-coverage gate lives under src/dashboard/tests/a11y, neither of which the UAT citation guard accepts.
+
+### UAT-250-24: Every config.yaml key is a new-scan field, a connector overlay field, an admin setting, or YAML-only with a documented reason
+
+**ID:** UAT-250-24
+**Title:** Every config.yaml key is a new-scan field, a connector overlay field, an admin setting, or YAML-only with a documented reason
+**Maps to:** PARITY-10, PARITY-11, PARITY-12, ADMIN-04, plan 250-16
+
+**What to test:** The run-time enumeration of every config dataclass field requires exactly one disposition per key; a planted undispositioned field, a stale entry, a label on a missing model field, a hidden toggle, an unknown admin key, a blank reason and a reason missing from docs/configuration.md are each refused; the gate prints its own counts.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_config_parity_gate.py::test_enumeration_is_non_vacuous tests/test_config_parity_gate.py::test_enumeration_recurses_nested_dataclasses tests/test_config_parity_gate.py::test_shipped_registry_has_no_problems_and_prints_counts tests/test_config_parity_gate.py::test_every_key_has_exactly_one_known_kind tests/test_config_parity_gate.py::test_planted_dataclass_field_is_named_as_undispositioned tests/test_config_parity_gate.py::test_stale_registry_entry_is_rejected tests/test_config_parity_gate.py::test_new_scan_label_on_missing_model_field_is_rejected tests/test_config_parity_gate.py::test_overlay_label_on_hidden_toggle_is_rejected tests/test_config_parity_gate.py::test_admin_label_not_in_admin_keys_is_rejected tests/test_config_parity_gate.py::test_yaml_only_with_blank_reason_is_rejected tests/test_config_parity_gate.py::test_yaml_only_reason_missing_from_docs_is_rejected tests/test_config_parity_gate.py::test_yaml_only_reason_must_match_server_settings_source tests/test_config_parity_gate.py::test_yaml_only_reasons_are_documented
+```
+
+**Pass Criteria:** Every cited node passes (13 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 13 passed -- covered by `tests/test_config_parity_gate.py::test_enumeration_is_non_vacuous` and `tests/test_config_parity_gate.py::test_enumeration_recurses_nested_dataclasses` and `tests/test_config_parity_gate.py::test_shipped_registry_has_no_problems_and_prints_counts` and `tests/test_config_parity_gate.py::test_every_key_has_exactly_one_known_kind` and `tests/test_config_parity_gate.py::test_planted_dataclass_field_is_named_as_undispositioned` and `tests/test_config_parity_gate.py::test_stale_registry_entry_is_rejected` and `tests/test_config_parity_gate.py::test_new_scan_label_on_missing_model_field_is_rejected` and `tests/test_config_parity_gate.py::test_overlay_label_on_hidden_toggle_is_rejected` and `tests/test_config_parity_gate.py::test_admin_label_not_in_admin_keys_is_rejected` and `tests/test_config_parity_gate.py::test_yaml_only_with_blank_reason_is_rejected` and `tests/test_config_parity_gate.py::test_yaml_only_reason_missing_from_docs_is_rejected` and `tests/test_config_parity_gate.py::test_yaml_only_reason_must_match_server_settings_source` and `tests/test_config_parity_gate.py::test_yaml_only_reasons_are_documented`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Plan 250-16. 156 keys at run time (new-scan 43, connector-overlay 64, admin 12, yaml-only 37). Known limitation: `vertical` and console.auto_merge.* are not dataclass fields.
+
+### UAT-250-25: Server Settings on a real server: refusal without a token, then edit, loosening dialog, source badges and history
+
+**ID:** UAT-250-25
+**Title:** Server Settings on a real server: refusal without a token, then edit, loosening dialog, source badges and history
+**Maps to:** ADMIN-04, plans 250-07 and 250-14
+
+**What to test:** On a live dashboard server, /settings shows the refusal card until an API token is configured, then edits save with source badges, the loosening confirmation and the audit history.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_api.py::test_auth_right_token_get_ok
+cd src/dashboard && npx vitest run src/pages/__tests__/settings-states.test.tsx -t 'shows the refusal card when no API token is configured'
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by `tests/test_server_settings_api.py::test_auth_right_token_get_ok` and `src/dashboard/src/pages/__tests__/settings-states.test.tsx::"shows the refusal card when no API token is configured"`, verified pass 2026-12-05 -- 2 passed)
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Operator walkthrough pending in `250-HUMAN-UAT.md` (written by plan 250-19). The automated nodes prove the API and the rendered states against mocks, not a real server and browser.
+
+### UAT-250-26: Clone of a real past chaos-lab scan restores its configuration
+
+**ID:** UAT-250-26
+**Title:** Clone of a real past chaos-lab scan restores its configuration
+**Maps to:** PARITY-13, plans 250-06 and 250-13
+
+**What to test:** Run a scan against the chaos lab from the dashboard, open Scan History, click Clone and confirm the form restores targets, profile, scope, connectors, advanced values and report details.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_job_config_clone.py::test_round_trip_combined_everything
+cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-clone.test.tsx -t 'pre-fills the full configuration from a clone'
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by `tests/test_job_config_clone.py::test_round_trip_combined_everything` and `src/dashboard/src/pages/__tests__/scan-new-clone.test.tsx::"pre-fills the full configuration from a clone"`, verified pass 2026-12-05 -- 2 passed)
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250)
+**Notes:** Operator walkthrough pending in `250-HUMAN-UAT.md` (written by plan 250-19). The automated nodes prove the round trip and the pre-fill against mocks, not a real past scan.
+
+### UAT-250-27: An uploaded OpenAPI spec may not use YAML aliases, and a self-referencing spec is a 422
+
+**ID:** UAT-250-27
+**Title:** An uploaded OpenAPI spec may not use YAML aliases, and a self-referencing spec is a 422
+**Maps to:** Phase 250 code review CR-01 (250-REVIEW.md)
+
+**What to test:** An uploaded YAML spec with aliases (an alias-expansion file or a self-referencing alias) is refused with 422 quickly and never reaches the scanner, a spec with an unreferenced anchor still parses, and a `$ref` cycle or a very deep chain is walked without recursion or a 500.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_spec_submit.py::test_alias_bomb_refused_quickly_by_decoder tests/test_openapi_spec_submit.py::test_self_referencing_alias_is_422_from_decoder tests/test_openapi_spec_submit.py::test_alias_upload_is_422_via_post tests/test_openapi_spec_submit.py::test_plain_anchor_without_alias_still_parses tests/test_openapi_spec_submit.py::test_collect_refs_survives_cycles_and_shared_nodes
+```
+
+**Pass Criteria:** Every cited node passes (7 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 7 passed -- covered by `tests/test_openapi_spec_submit.py::test_alias_bomb_refused_quickly_by_decoder` and `tests/test_openapi_spec_submit.py::test_plain_anchor_without_alias_still_parses` and `tests/test_openapi_spec_submit.py::test_collect_refs_survives_cycles_and_shared_nodes`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250 code-review fixes)
+**Notes:** Security change recorded in CHANGELOG [Unreleased]. The 7 counts the parametrised cases; the two parametrised alias nodes run in the Steps but are not cited, because their ids contain the YAML text.
+
+### UAT-250-28: Notification channels are validated at save, and config.yaml notifications are filtered and sourced from the scheduler's file
+
+**ID:** UAT-250-28
+**Title:** Notification channels are validated at save, and config.yaml notifications are filtered and sourced from the scheduler's file
+**Maps to:** Phase 250 code review WR-01, WR-02, WR-03 and WR-06 (250-REVIEW.md)
+
+**What to test:** A mistyped, out-of-range or incomplete notification channel is a 422 at PUT; notifications from config.yaml are filtered before the API or audit sees them; and the page shows the config.yaml layer only when QUIRK_CONFIG_PATH is set, matching the dispatcher.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_server_settings_notify_schema.py::test_notifications_structure_is_validated_at_put tests/test_server_settings_notify_schema.py::test_yaml_notifications_are_filtered_before_leaving_the_server tests/test_server_settings_notify_schema.py::test_page_source_matches_dispatcher_when_config_path_unset tests/test_server_settings_notify_schema.py::test_page_source_matches_dispatcher_when_config_path_set
+```
+
+**Pass Criteria:** Every cited node passes (23 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 23 passed -- covered by `tests/test_server_settings_notify_schema.py::test_notifications_structure_is_validated_at_put` and `tests/test_server_settings_notify_schema.py::test_yaml_notifications_are_filtered_before_leaving_the_server` and `tests/test_server_settings_notify_schema.py::test_page_source_matches_dispatcher_when_config_path_unset` and `tests/test_server_settings_notify_schema.py::test_page_source_matches_dispatcher_when_config_path_set`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250 code-review fixes)
+**Notes:** The 23 counts the parametrised cases.
+
+### UAT-250-29: Job submission and the effective-config preview fail closed with 503 DASHBOARD-014 when server settings cannot be resolved
+
+**ID:** UAT-250-29
+**Title:** Job submission and the effective-config preview fail closed with 503 DASHBOARD-014 when server settings cannot be resolved
+**Maps to:** Phase 250 code review WR-04 (250-REVIEW.md)
+
+**What to test:** When the server settings resolve reports an error, POST /api/jobs and the config preview return 503 instead of dropping the admin values from the job.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_build_job_config_server_settings.py::test_post_jobs_resolve_error_is_503_not_silent_drop tests/test_build_job_config_server_settings.py::test_preview_resolve_error_is_503 tests/test_build_job_config_server_settings.py::test_post_jobs_job_block_resolve_error_alone_is_503
+```
+
+**Pass Criteria:** Every cited node passes (3 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 3 passed -- covered by `tests/test_build_job_config_server_settings.py::test_post_jobs_resolve_error_is_503_not_silent_drop` and `tests/test_build_job_config_server_settings.py::test_preview_resolve_error_is_503` and `tests/test_build_job_config_server_settings.py::test_post_jobs_job_block_resolve_error_alone_is_503`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250 code-review fixes)
+**Notes:** 
+
+### UAT-250-30: Clone drops credentials embedded in URLs and raises the credentials notice
+
+**ID:** UAT-250-30
+**Title:** Clone drops credentials embedded in URLs and raises the credentials notice
+**Maps to:** Phase 250 code review WR-05 (250-REVIEW.md)
+
+**What to test:** A cloned job whose connector URL carries user:pass@ yields a form with no userinfo and credentials_omitted set, and the form resubmits cleanly.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_job_config_clone.py::test_url_userinfo_dropped_from_form_and_notice_set
+```
+
+**Pass Criteria:** Every cited node passes (1 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-05 1 passed -- covered by `tests/test_job_config_clone.py::test_url_userinfo_dropped_from_form_and_notice_set`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-05  **Tester:** Automated (Phase 250 code-review fixes)
+**Notes:** 

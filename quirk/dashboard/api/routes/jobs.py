@@ -12,6 +12,7 @@ the spawned run_scan.py update scan_jobs progress via --job-id flag.
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import logging
 import os
@@ -34,8 +35,16 @@ from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
 from quirk.dashboard.api.deps import get_db, _default_db_path
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
+from quirk.dashboard.api.openapi_spec_input import (
+    SpecInputError,
+    decode_spec_upload,
+    http_detail,
+    validate_spec_url_policy,
+)
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
+    AssessmentFields,
+    JobConfigResponse,
     JobStatusResponse,
     ScanSubmitRequest,
     validate_connectors_overlay,
@@ -75,7 +84,34 @@ _RETIRED_RETRY_FIELDS = (
     ("retry_backoff_base_seconds", "backoff_base_seconds"),
     ("retry_backoff_max_seconds", "backoff_max_seconds"),
 )
-_KNOWN_ASSESSMENT_OVERLAY_KEYS = frozenset({"data_classification"})
+# Phase 250 / D-02 / A-03: the "Report details" fields join data_classification.
+_KNOWN_ASSESSMENT_OVERLAY_KEYS = frozenset(
+    {"data_classification", "name", "report_owner", "timezone", "crown_jewels"}
+)
+_KNOWN_TARGETS_OVERLAY_KEYS = frozenset({"include_ips", "exclude_ips"})
+
+
+def build_per_scan_overlays(
+    advanced: Optional[AdvancedScanFields],
+    assessment: Optional[AssessmentFields],
+    include_ips: Optional[List[str]],
+    exclude_ips: Optional[List[str]],
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """Phase 250 / PARITY-10: ``(scan_overlay, assessment_overlay,
+    targets_overlay)`` for build_job_config_dict, shared by submit and preview.
+
+    Delta-only: unset / blank fields never appear, so a request that sends
+    none of the new fields yields the same overlays (and job YAML) as before.
+    """
+    scan_overlay, assessment_overlay = build_advanced_overlays(advanced)
+    if assessment is not None:
+        assessment_overlay.update(assessment.model_dump(exclude_none=True))
+    targets_overlay: Dict[str, Any] = {}
+    if include_ips:
+        targets_overlay["include_ips"] = list(include_ips)
+    if exclude_ips:
+        targets_overlay["exclude_ips"] = list(exclude_ips)
+    return scan_overlay, assessment_overlay, targets_overlay
 
 
 def _utcnow_naive() -> datetime:
@@ -195,6 +231,9 @@ def build_job_config_dict(
     scan_overlay: Optional[Dict[str, Any]] = None,
     assessment_overlay: Optional[Dict[str, Any]] = None,
     trusted_targets: Optional[List[str]] = None,
+    targets_overlay: Optional[Dict[str, List[str]]] = None,
+    openapi_spec_path: Optional[str] = None,
+    server_settings: Optional[Dict[str, Any]] = None,
 ) -> dict:
     """Build the dict a dashboard-dispatched scan's job config YAML is dumped from.
 
@@ -247,6 +286,25 @@ def build_job_config_dict(
     `TimeoutsCfg`/`RetryCfg`. `assessment_overlay` merges into
     `config["assessment"]`, overriding the hardcoded `"confidential"` only
     when the operator actually set `data_classification`.
+
+    Phase 250 / PARITY-10 / D-01: `targets_overlay` (`include_ips` /
+    `exclude_ips`) replaces the empty defaults only for the keys present; with
+    None the dict is byte-identical to before. The assessment overlay also
+    carries name/report_owner/timezone/crown_jewels (D-02, A-03).
+
+    Phase 250 / PARITY-10 / D-04: `openapi_spec_path` is a dedicated,
+    server-generated value (an absolute path to an uploaded spec in the job
+    dir, an already-gated http(s) URL, or a preview label). It is set only when
+    not None, so the dict is byte-identical otherwise. It is deliberately NOT a
+    scan_overlay key: no browser value may name a server path.
+
+    Phase 250 / ADMIN-04 / D-15 / A-07: `server_settings` is the output of
+    `quirk.util.server_settings.server_job_block` (the server's effective
+    aliases, security switches, retention and admin notifications). run_scan
+    reads only this YAML, so this is how admin values reach a dashboard scan.
+    It is a dedicated, server-sourced kwarg, never a scan_overlay key, so no
+    operator input can set retention or security flags. With None or an empty
+    block the dict is byte-identical to before.
     """
     from quirk.interactive import CONSULTING_TLS_PORTS  # importable side-effect-free
     from quirk.util.port_spec import parse_port_spec
@@ -350,6 +408,17 @@ def build_job_config_dict(
             else:
                 scan_block[key] = value
 
+    if openapi_spec_path is not None:
+        scan_block["openapi_spec_path"] = openapi_spec_path
+
+    if targets_overlay:
+        for key in targets_overlay:
+            if key not in _KNOWN_TARGETS_OVERLAY_KEYS:
+                raise ValueError(f"{key!r} is not a recognized targets field")
+        config["targets"] = {**config["targets"], **{
+            k: list(v) for k, v in targets_overlay.items()
+        }}
+
     if assessment_overlay:
         for key in assessment_overlay:
             if key not in _KNOWN_ASSESSMENT_OVERLAY_KEYS:
@@ -358,7 +427,271 @@ def build_job_config_dict(
                 )
         config["assessment"] = {**config["assessment"], **assessment_overlay}
 
+    if server_settings:
+        # Shared merge (also used by scheduled scans); deep-copies the block.
+        from quirk.util.server_settings import apply_server_block
+
+        apply_server_block(config, server_settings)
+
     return config
+
+
+# Phase 250 / PARITY-12 / W1: keys the ADMIN owns (250-08 injects them into job
+# YAMLs). The Clone inverse never maps them into the per-scan form -- they are
+# stripped before any mapping runs, and AdvancedScanFields is extra="forbid", so
+# a mis-mapped ``scan.*`` key would 422 on resubmit. 250-08 extends THIS set.
+_SERVER_BLOCK_KEYS = frozenset(
+    {
+        "remediation_aliases",
+        "notifications",
+        "security.allow_internal_targets",
+        "security.trusted_targets",
+        "security.allow_cleartext_broker_probe",
+        "security.allow_insecure_jwks",
+        "scan.hardware_history_retention_days",
+        "scan.hardware_drift_event_retention_days",
+    }
+)
+
+# Inverse of build_advanced_overlays' timeouts mapping: YAML key -> form field.
+_TIMEOUT_YAML_TO_FORM = {
+    "default_seconds": "timeout_default_seconds",
+    "tls_seconds": "timeout_tls_seconds",
+    "ssh_seconds": "timeout_ssh_seconds",
+    "fingerprint_seconds": "timeout_fingerprint_seconds",
+    "jwt_seconds": "timeout_jwt_seconds",
+    "container_seconds": "timeout_container_seconds",
+    "source_seconds": "timeout_source_seconds",
+    "dnssec_seconds": "timeout_dnssec_seconds",
+    "saml_seconds": "timeout_saml_seconds",
+    "kerberos_seconds": "timeout_kerberos_seconds",
+    "vault_seconds": "timeout_vault_seconds",
+    "db_connect_seconds": "timeout_db_connect_seconds",
+    "broker_seconds": "timeout_broker_seconds",
+    "email_seconds": "timeout_email_seconds",
+}
+_CONCURRENCY_FORM_KEYS = (
+    "fingerprint_concurrency", "tls_concurrency", "ssh_concurrency",
+    "motion_concurrency",
+)
+# The four assessment values build_job_config_dict hardcodes; equal = unset.
+_ASSESSMENT_DEFAULTS = {
+    "name": "Dashboard Scan",
+    "report_owner": "Dashboard",
+    "timezone": "UTC",
+}
+
+
+def _compress_ports(ports: List[int]) -> str:
+    """Inverse of parse_port_spec: sorted ints -> "a,b,c-d" (runs of 3+ -> range)."""
+    nums = sorted({p for p in ports if type(p) is int})
+    parts: List[str] = []
+    i = 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        if j - i >= 2:
+            parts.append(f"{nums[i]}-{nums[j]}")
+        else:
+            parts.extend(str(n) for n in nums[i : j + 1])
+        i = j + 1
+    return ",".join(parts)
+
+
+def _strip_server_block(config: dict) -> dict:
+    """Copy of ``config`` without any ``_SERVER_BLOCK_KEYS`` path."""
+    out = {k: v for k, v in config.items() if k not in _SERVER_BLOCK_KEYS}
+    for dotted in _SERVER_BLOCK_KEYS:
+        section, _, key = dotted.partition(".")
+        if key and isinstance(out.get(section), dict):
+            out[section] = {k: v for k, v in out[section].items() if k != key}
+    return out
+
+
+def job_config_to_form(config: dict, row: ScanJob) -> Tuple[dict, Dict[str, bool]]:
+    """Phase 250 / PARITY-12 / A-07: inverse of ``build_job_config_dict``.
+
+    Returns ``(form, notices)``. ``form`` is New Scan form state keyed by
+    ScanSubmitRequest field names (delta-only: optional keys appear only when
+    non-default). ``notices`` is ``{credentials_omitted, uploaded_spec_omitted}``.
+    ``profile``/``calibration``/``enable_nmap`` come from the ``ScanJob`` row
+    (they are argv-only, never in the YAML). Credential values, the server
+    block and uploaded-spec server paths are never mapped.
+    """
+    from quirk.config import _KNOWN_CONNECTOR_KEYS
+    from quirk.config_redaction import (
+        REDACTED_SET,
+        REDACTED_UNSET,
+        _URL_USERINFO_PATTERN,
+        _redact_value,
+        is_credential_field,
+    )
+    from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
+    from quirk.dashboard.api.schemas import _CONNECTOR_DETAIL_KEY_TYPES
+    from quirk.interactive import CONSULTING_TLS_PORTS
+
+    cfg = _strip_server_block(config or {})
+    unset_markers = (REDACTED_SET, REDACTED_UNSET)
+
+    def _strip_url_userinfo(value: Any) -> tuple:
+        """Remove ``user:pass@`` from every URL string; report whether any was."""
+        if isinstance(value, str):
+            out = _URL_USERINFO_PATTERN.sub(r"\1", value)
+            return out, out != value
+        if isinstance(value, list):
+            pairs = [_strip_url_userinfo(v) for v in value]
+            return [v for v, _ in pairs], any(c for _, c in pairs)
+        if isinstance(value, dict):
+            changed = False
+            result = {}
+            for k, v in value.items():
+                result[k], c = _strip_url_userinfo(v)
+                changed = changed or c
+            return result, changed
+        return value, False
+
+    def _dict(value: Any) -> dict:
+        return value if isinstance(value, dict) else {}
+
+    scan = _dict(cfg.get("scan"))
+    conn = _dict(cfg.get("connectors"))
+    targets = _dict(cfg.get("targets"))
+    assessment_cfg = _dict(cfg.get("assessment"))
+    notices = {"credentials_omitted": False, "uploaded_spec_omitted": False}
+
+    # ---- targets ---------------------------------------------------------
+    token_list = [
+        t for t in list(targets.get("fqdns") or []) + list(targets.get("cidrs") or [])
+        if isinstance(t, str)
+    ]
+
+    # ---- port scope ------------------------------------------------------
+    ports = [p for p in (scan.get("ports_tls") or []) if type(p) is int]
+    default_ports = sorted(set(CONSULTING_TLS_PORTS))
+    nmap_scope = scan.get("nmap_port_scope")
+    advanced: Dict[str, Any] = {}
+    custom_ports: Optional[str] = None
+    if nmap_scope == "custom":
+        port_scope = "custom"
+        custom_ports = _compress_ports(ports)
+    elif nmap_scope in ("top1000", "all"):
+        port_scope = nmap_scope
+        if sorted(set(ports)) != default_ports and ports:
+            advanced["ports_tls"] = _compress_ports(ports)
+    else:
+        if not ports or sorted(set(ports)) == default_ports:
+            port_scope = "common"
+        elif conn.get("enable_email") is False and conn.get("enable_broker") is False:
+            # Pre-249 custom job: no marker, but the custom-scope suppression.
+            port_scope = "custom"
+            custom_ports = _compress_ports(ports)
+        else:
+            port_scope = "common"
+            advanced["ports_tls"] = _compress_ports(ports)
+
+    # ---- connectors ------------------------------------------------------
+    connectors: Dict[str, Any] = {}
+    enable_nmap = bool(row.enable_nmap)
+    for key, value in conn.items():
+        if not isinstance(key, str):
+            continue
+        if key == "enable_nmap":
+            enable_nmap = enable_nmap or value is True
+            continue
+        if key in DASHBOARD_HIDDEN_TOGGLES:
+            continue
+        if key in _CONNECTOR_DETAIL_KEY_TYPES:
+            if value in unset_markers or value is None:
+                continue
+            # WR-05: the form is resubmitted as-is, so URL userinfo is dropped
+            # outright (a masked "••••@" would run as username "••••").
+            stripped, had_userinfo = _strip_url_userinfo(copy.deepcopy(value))
+            if had_userinfo:
+                notices["credentials_omitted"] = True
+            connectors[key] = _redact_value(stripped, "connectors")
+        elif key.startswith("enable_") and key in _KNOWN_CONNECTOR_KEYS:
+            if type(value) is bool:
+                connectors[key] = value
+        elif key == "snmp_v3_credentials":
+            if value:
+                notices["credentials_omitted"] = True
+        elif key in _KNOWN_CONNECTOR_KEYS and is_credential_field("connectors", key):
+            if value and value not in unset_markers:
+                notices["credentials_omitted"] = True
+    if port_scope == "custom":
+        # enable_email/enable_broker False under custom scope is the
+        # suppression build_job_config_dict writes, not an operator toggle.
+        for key in ("enable_email", "enable_broker"):
+            if connectors.get(key) is False:
+                del connectors[key]
+    if cfg.get("broker_credentials"):
+        notices["credentials_omitted"] = True
+
+    # ---- advanced --------------------------------------------------------
+    if scan.get("tls_enum_mode") in ("fast", "deep"):
+        advanced["tls_enum_mode"] = scan["tls_enum_mode"]
+    if scan.get("include_sni") is False:
+        advanced["include_sni"] = False
+    concurrency = scan.get("concurrency")
+    if type(concurrency) is int and concurrency != 100:
+        advanced["scan_concurrency"] = concurrency
+    for key in _CONCURRENCY_FORM_KEYS:
+        if type(scan.get(key)) is int:
+            advanced[key] = scan[key]
+    designated = scan.get("tls_designated_ports")
+    if isinstance(designated, list) and designated:
+        advanced["tls_designated_ports"] = _compress_ports(designated)
+    for yaml_key, value in _dict(scan.get("timeouts")).items():
+        field = _TIMEOUT_YAML_TO_FORM.get(yaml_key)
+        if field and type(value) is int:
+            advanced[field] = value
+    if assessment_cfg.get("data_classification") in ("public", "internal", "regulated"):
+        advanced["data_classification"] = assessment_cfg["data_classification"]
+
+    # ---- assessment ------------------------------------------------------
+    assessment: Dict[str, Any] = {}
+    for key, default in _ASSESSMENT_DEFAULTS.items():
+        value = assessment_cfg.get(key)
+        if isinstance(value, str) and value and value != default \
+                and value not in unset_markers:
+            assessment[key] = value
+    jewels = assessment_cfg.get("crown_jewels")
+    if isinstance(jewels, list) and jewels:
+        assessment["crown_jewels"] = [j for j in jewels if isinstance(j, str)]
+
+    # ---- OpenAPI spec ----------------------------------------------------
+    spec_url: Optional[str] = None
+    spec_path = scan.get("openapi_spec_path")
+    if isinstance(spec_path, str) and spec_path and spec_path not in unset_markers:
+        if spec_path.lower().startswith(("http://", "https://")):
+            spec_url = _redact_value(spec_path, "scan")
+        else:
+            # A server-side upload path: never returned.
+            notices["uploaded_spec_omitted"] = True
+
+    form: Dict[str, Any] = {
+        "targets": ",".join(token_list),
+        "profile": row.profile,
+        "calibration": row.calibration,
+        "enable_nmap": enable_nmap,
+        "port_scope": port_scope,
+    }
+    if custom_ports is not None:
+        form["custom_ports"] = custom_ports
+    if connectors:
+        form["connectors"] = connectors
+    if advanced:
+        form["advanced"] = advanced
+    for key in ("include_ips", "exclude_ips"):
+        values = [v for v in (targets.get(key) or []) if isinstance(v, str)]
+        if values:
+            form[key] = values
+    if assessment:
+        form["assessment"] = assessment
+    if spec_url:
+        form["openapi_spec_url"] = spec_url
+    return form, notices
 
 
 def _write_job_config(
@@ -739,10 +1072,19 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
         is_target_trusted,
         refusal_message,
     )
-    sec = load_server_security()
+    from quirk.util.server_settings import resolve_server_settings, server_job_block
+    # Phase 250 / D-13: admin-aware, and still fail-closed on a YAML read error.
+    sec = load_server_security(db=db)
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+    # WR-04: the job block's resolve is a second read of config.yaml; its error
+    # must fail closed too, or admin values drop silently from the job.
+    resolved = resolve_server_settings(db)
+    if resolved.error:
+        logger.error("Server configuration could not be read: %s", resolved.error)
+        raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+    server_block = server_job_block(resolved)
     trusted_targets_cfg: list = sec.trusted_targets
     if trusted_targets_cfg:
         for _target in all_valid_tokens:
@@ -752,6 +1094,18 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                     status_code=422,
                     detail=refusal_message(_result),
                 )
+        # Phase 250 / D-01 / Pitfall 5: include_ips are scanned as single
+        # hosts, so they get the same submit-time gate as Targets rather than
+        # failing later inside run_scan.
+        for _target in payload.include_ips or []:
+            _result = is_target_trusted(_target, trusted_targets_cfg)
+            if not _result.ok:
+                raise HTTPException(
+                    status_code=422,
+                    detail=refusal_message(_result, "include_ips").replace(
+                        "(connectors.include_ips)", "(include_ips)"
+                    ),
+                )
         for _field, _host in connector_host_values(payload.connectors or {}):
             _result = is_target_trusted(_host, trusted_targets_cfg)
             if not _result.ok:
@@ -759,6 +1113,28 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                     status_code=422,
                     detail=refusal_message(_result, _field),
                 )
+
+    # Phase 250 / PARITY-10 / D-04: OpenAPI spec gates. Everything is validated
+    # (and an upload decoded to memory) BEFORE any file is written, so a 422
+    # leaves no stored spec. The scan-time fetch check stays authoritative.
+    spec_upload_bytes: Optional[bytes] = None
+    spec_upload_ext = "json"
+    spec_path_value: Optional[str] = None
+    try:
+        if payload.openapi_spec_url:
+            validate_spec_url_policy(
+                payload.openapi_spec_url,
+                all_valid_tokens,
+                sec.trusted_targets,
+                sec.allow_internal_targets,
+            )
+            spec_path_value = payload.openapi_spec_url
+        elif payload.openapi_spec_upload is not None:
+            spec_upload_bytes, spec_upload_ext = decode_spec_upload(
+                payload.openapi_spec_upload.content_b64
+            )
+    except SpecInputError as exc:
+        raise HTTPException(status_code=422, detail=http_detail(exc)) from None
 
     # Phase 144 / D-02: large ranges are now chunked, not rejected. nmap
     # discovery used to run as a single subprocess covering the entire target
@@ -807,7 +1183,10 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     # D-08 availability gate evaluates the same fully-resolved config the
     # scan will run with.
     try:
-        scan_overlay, assessment_overlay = build_advanced_overlays(payload.advanced)
+        scan_overlay, assessment_overlay, targets_overlay = build_per_scan_overlays(
+            payload.advanced, payload.assessment,
+            payload.include_ips, payload.exclude_ips,
+        )
         resolved_cfg, _resolved_dict, _preset_changed = resolve_effective_config(
             targets=normalized_targets,
             profile=payload.profile,
@@ -818,6 +1197,11 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             connectors_overlay=payload.connectors,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
+            openapi_spec_path=spec_path_value or (
+                "uploaded file" if spec_upload_bytes is not None else None
+            ),
+            db=db,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -848,6 +1232,13 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     db_path = _default_db_path()
     output_dir = _job_output_dir(job_id)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if spec_upload_bytes is not None:
+        # Server-chosen name inside the job dir; the client filename is never used.
+        # The bytes are written only after every later 422 gate (config build,
+        # credentials), just before config.yaml, so a rejected submit leaves
+        # no stored spec.
+        spec_file = output_dir / f"openapi-spec.{spec_upload_ext}"
+        spec_path_value = str(spec_file.resolve())
 
     row = ScanJob(
         job_id=job_id,
@@ -880,6 +1271,9 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             connectors_overlay=payload.connectors,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
+            openapi_spec_path=spec_path_value,
+            server_settings=server_block,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -923,6 +1317,9 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                 **connectors_fragment,
             }
 
+    if spec_upload_bytes is not None:
+        spec_file.write_bytes(spec_upload_bytes)
+
     config_path = str(output_dir / "config.yaml")
     with open(config_path, "w") as fh:
         yaml.dump(config_dict, fh, default_flow_style=False)
@@ -945,6 +1342,11 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
         # batch sizes. That helper's hard min(..., 300) clamp is what
         # enforces the 300s ceiling now, not a static CLI flag.
         cmd += ["--discovery", "nmap"]
+
+    # Phase 250 / D-06: the Code Signing switch must reach run_scan. The flag
+    # derives only from the validated, resolved boolean (T-250-16).
+    if getattr(resolved_cfg.connectors, "enable_codesign", False):
+        cmd.append("--inventory-code-signing")
 
     # Pitfall 2: non-blocking — do not call communicate or proc.wait.
     # stdin=DEVNULL prevents the subprocess from inheriting the server's TTY;
@@ -994,6 +1396,35 @@ def get_job(job_id: str, db: Session = Depends(get_db)) -> JobStatusResponse:
     row = _get_or_404(db, job_id)
     _reconcile_if_dead(db, row)
     return _to_response(row)
+
+
+@read_router.get("/jobs/{job_id}/config", response_model=JobConfigResponse)
+def get_job_config(job_id: str, db: Session = Depends(get_db)) -> JobConfigResponse:
+    """Phase 250 / PARITY-12 / D-09: a past job's redacted config plus the New
+    Scan form state it maps back to, for Clone.
+
+    ``_get_or_404`` validates the id against the DB before any path is built.
+    A job directory that is gone (e.g. the server restarted in another CWD)
+    is a 404 with a fixed message -- the frontend falls back to the row data.
+    """
+    from quirk.config_redaction import _redact_value
+    from quirk.util.yaml_strict import safe_load_strict
+
+    row = _get_or_404(db, job_id)
+    config_path = _job_output_dir(row.job_id) / "config.yaml"
+    try:
+        with open(config_path, "r") as fh:
+            raw = safe_load_strict(fh)
+    except (OSError, yaml.YAMLError):
+        raise HTTPException(status_code=404, detail=format_error("DASHBOARD-008")) from None
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=404, detail=format_error("DASHBOARD-008"))
+    form, notices = job_config_to_form(raw, row)
+    redacted = {
+        section: _redact_value(value, section if isinstance(section, str) else "")
+        for section, value in raw.items()
+    }
+    return JobConfigResponse(config=redacted, form=form, notices=notices)
 
 
 @write_router.delete("/jobs/{job_id}", status_code=204)

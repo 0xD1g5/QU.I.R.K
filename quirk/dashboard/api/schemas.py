@@ -5,6 +5,7 @@ TypeScript types in src/dashboard/src/types/api.ts must mirror these exactly.
 """
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Literal, Optional, Union
@@ -15,6 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # to every instant-bearing field at the JSON serialization boundary only —
 # see quirk/dashboard/api/_timestamp_utils.py for the full rationale.
 from ._timestamp_utils import UTCDateTime
+from .openapi_spec_input import MAX_UPLOAD_B64_CHARS as _OPENAPI_UPLOAD_B64_MAX
+from .openapi_spec_input import validate_spec_url_shape
+
+logger = logging.getLogger(__name__)
 
 
 class HealthResponse(BaseModel):
@@ -717,6 +722,10 @@ class ScanSession(BaseModel):
     profile: Optional[str] = None
     calibration: Optional[str] = None
     target: Optional[str] = None
+    # Phase 250 / A-07 / D-10: the matched ScanJob's id, so the History Clone
+    # action can fetch GET /api/jobs/{job_id}/config. None for sessions that
+    # have no ScanJob (CLI / imported / reconstructed).
+    job_id: Optional[str] = None
     finding_counts: "FindingCounts" = Field(default_factory=lambda: FindingCounts())
     # SCORE-04 / D-07 (184.4-07): the session-history rating and its optional cap
     # reason, mirroring ScoreData.rating / ScoreData.rating_cap_reason (D-09).
@@ -901,7 +910,7 @@ class TrendTimelineResponse(BaseModel):
 # live against `ConnectorsCfg` at plan-execution time (197-01-PLAN.md
 # field_inventory).
 _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
-    # list[str] (16)
+    # list[str] (16 + codesign_targets below)
     "jwt_targets": list,
     "container_targets": list,
     "source_targets": list,
@@ -918,7 +927,7 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "broker_sqs_regions": list,
     "gke_clusters": list,
     "aks_clusters": list,
-    # str (19)
+    # str (19 + 2 below)
     "aws_region": str,
     "aws_profile": str,
     "aws_endpoint_url": str,
@@ -938,9 +947,15 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "k8s_context": str,
     "vault_addr": str,
     "vault_transit_mount": str,
-    # int (2)
+    # Phase 250 / D-03: Kerberos probe principal + the three code-signing
+    # detail keys (enable_codesign is an enable_* toggle, not listed here).
+    "kerberos_probe_principal": str,
+    "codesign_targets": list,
+    "codesign_search_base": str,
+    # int (3)
     "smime_timeout": int,
     "adcs_timeout": int,
+    "codesign_timeout": int,
     # bool (1)
     "vault_tls_verify": bool,
 }
@@ -1027,6 +1042,17 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
     if unknown:
         raise ValueError(f"Unknown connector key(s): {', '.join(unknown)}")
 
+    # Phase 250 / A-05: old clients may still send the toggles the dashboard
+    # no longer offers. Accept, strip, warn (key only, never the value) here
+    # so submit, YAML merge and preview stay in lockstep.
+    from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
+
+    hidden = sorted(k for k in v if k in DASHBOARD_HIDDEN_TOGGLES)
+    if hidden:
+        v = {k: val for k, val in v.items() if k not in DASHBOARD_HIDDEN_TOGGLES}
+        for key in hidden:
+            logger.warning("connectors.%s is not a dashboard control and was ignored", key)
+
     for key, value in v.items():
         if key.startswith("enable_"):
             if not isinstance(value, bool):
@@ -1035,10 +1061,11 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
 
         # D-04 boundary: true secrets (adcs_password, vault_token,
         # pg_scanner_password, mysql_scanner_password, snmp_community) and
-        # out-of-phase-scope fields (codesign_*, snmp_v3_credentials,
-        # _user_set_fields) are real ConnectorsCfg fields but are NOT among
-        # the 38 detail fields this phase widens the overlay to carry --
-        # secrets ride the Phase-193 env-var path only, never this overlay.
+        # snmp_v3_credentials / _user_set_fields are real ConnectorsCfg
+        # fields but are NOT detail fields this overlay carries -- secrets
+        # ride the Phase-193 env-var path only, never this overlay.
+        # Phase 250 / D-03: kerberos_probe_principal and codesign_targets /
+        # codesign_search_base / codesign_timeout are now detail fields.
         if key not in _CONNECTOR_DETAIL_KEY_TYPES:
             raise ValueError(
                 f"{key!r} is not a recognized connector overlay field (must "
@@ -1067,6 +1094,11 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
                 raise ValueError(
                     f"{key!r} must be at most {_CONNECTOR_STR_MAX_LENGTH} characters"
                 )
+            # Phase 250 / D-03: ConnectorsCfg's loader refuses a blank
+            # principal (config_from_dict), so the overlay refuses it too
+            # rather than failing late inside run_scan.
+            if key == "kerberos_probe_principal" and not value.strip():
+                raise ValueError(f"{key!r} must be a non-empty principal")
         elif expected is list:
             if not isinstance(value, list):
                 raise ValueError(f"{key!r} must be a list")
@@ -1105,6 +1137,184 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
             raise ValueError(f"{key!r} has an unsupported type mapping")
 
     return v
+
+
+# Phase 250 / PARITY-10 / D-01 / D-02 / A-03: per-scan target filters and
+# "Report details" assessment fields. One implementation each, shared by
+# ScanSubmitRequest (submit) and GET /api/config/effective (preview) so the
+# two can never disagree (Phase 197 lockstep). Messages name the field,
+# never the submitted value (T-197-03 / T-250-12).
+_TARGET_LIST_MAX_ENTRIES = 1024
+_TARGET_ENTRY_MAX_LENGTH = 253
+_CROWN_JEWELS_MAX_ENTRIES = 256
+_ASSESSMENT_TEXT_MAX_LENGTH = 200
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_HOSTNAME_RE = re.compile(r"^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?\.?$")
+
+
+def _strip_control_chars(value: str) -> str:
+    return _CONTROL_CHARS_RE.sub("", value).strip()
+
+
+def _clean_target_entries(field_name: str, entries: Any) -> List[str]:
+    if not isinstance(entries, list):
+        raise ValueError(f"{field_name} must be a list of strings")
+    if len(entries) > _TARGET_LIST_MAX_ENTRIES:
+        raise ValueError(
+            f"{field_name} must have at most {_TARGET_LIST_MAX_ENTRIES} entries"
+        )
+    cleaned: List[str] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            raise ValueError(f"{field_name} entries must be strings")
+        if len(entry) > _TARGET_ENTRY_MAX_LENGTH:
+            raise ValueError(
+                f"{field_name} entries must be at most "
+                f"{_TARGET_ENTRY_MAX_LENGTH} characters"
+            )
+        text = entry.strip()
+        if not text:
+            continue
+        if _CONTROL_CHARS_RE.search(text):
+            raise ValueError(f"{field_name} entries must not contain control characters")
+        cleaned.append(text)
+    return cleaned
+
+
+def validate_exclude_ips(entries: Optional[list]) -> Optional[List[str]]:
+    """Validate ``targets.exclude_ips`` with ``build_exclude_matcher`` semantics
+    (single IP, CIDR parsed with strict=False, or a hostname). Unlike the
+    matcher, which ignores a bad '/' entry with a warning, the dashboard
+    refuses it at the boundary."""
+    if entries is None:
+        return None
+    import ipaddress
+
+    cleaned = _clean_target_entries("exclude_ips", entries)
+    for text in cleaned:
+        try:
+            ipaddress.ip_network(text, strict=False)
+            continue
+        except ValueError:
+            pass
+        if "/" in text:
+            raise ValueError(
+                "exclude_ips contains an entry with '/' that is not a valid "
+                "network (use IP/prefix such as 10.0.0.0/24)"
+            )
+        if not _HOSTNAME_RE.match(text):
+            raise ValueError(
+                "exclude_ips entries must be an IP address, a CIDR range or a hostname"
+            )
+    return cleaned
+
+
+def validate_include_ips(entries: Optional[list]) -> Optional[List[str]]:
+    """Validate ``targets.include_ips``: single IPs or hostnames only (the
+    scanner consumes them as single hosts). A CIDR belongs in Targets."""
+    if entries is None:
+        return None
+    import ipaddress
+
+    cleaned = _clean_target_entries("include_ips", entries)
+    for text in cleaned:
+        if "/" in text:
+            raise ValueError(
+                "include_ips entries must be single IP addresses or hostnames; "
+                "put CIDR ranges in Targets"
+            )
+        try:
+            ipaddress.ip_address(text)
+            continue
+        except ValueError:
+            pass
+        if not _HOSTNAME_RE.match(text):
+            raise ValueError(
+                "include_ips entries must be an IP address or a hostname"
+            )
+    return cleaned
+
+
+class JobConfigResponse(BaseModel):
+    """GET /api/jobs/{job_id}/config (Phase 250 / D-09): the redacted job YAML,
+    the New Scan form state it maps back to, and what was left out."""
+
+    config: Dict[str, Any]
+    form: Dict[str, Any]
+    notices: Dict[str, bool]
+
+
+class AssessmentFields(BaseModel):
+    """Per-scan "Report details" overlay (Phase 250 / D-02 / A-03).
+
+    ``extra="forbid"``: an unknown key 422s. Unset or blank fields are left
+    out of the job YAML so today's defaults (jobs.py) stay in force.
+    ``data_classification`` stays on ``AdvancedScanFields`` (Phase 194).
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = None
+    report_owner: Optional[str] = None
+    timezone: Optional[str] = None
+    crown_jewels: Optional[List[str]] = None
+
+    @field_validator("name", "report_owner", mode="before")
+    @classmethod
+    def _clean_text(cls, v: Any, info) -> Optional[str]:
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError(f"{info.field_name} must be a string")
+        cleaned = _strip_control_chars(v)
+        if len(cleaned) > _ASSESSMENT_TEXT_MAX_LENGTH:
+            raise ValueError(
+                f"{info.field_name} must be at most "
+                f"{_ASSESSMENT_TEXT_MAX_LENGTH} characters"
+            )
+        return cleaned or None
+
+    @field_validator("timezone", mode="before")
+    @classmethod
+    def _valid_timezone(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError("timezone must be a string")
+        text = v.strip()
+        if not text:
+            return None
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(text)
+        except Exception:  # ZoneInfoNotFoundError, ValueError, OSError
+            raise ValueError("timezone is not a recognized IANA time zone name") from None
+        return text
+
+    @field_validator("crown_jewels", mode="before")
+    @classmethod
+    def _clean_crown_jewels(cls, v: Any) -> Optional[List[str]]:
+        if v is None:
+            return None
+        if not isinstance(v, list):
+            raise ValueError("crown_jewels must be a list of strings")
+        if len(v) > _CROWN_JEWELS_MAX_ENTRIES:
+            raise ValueError(
+                f"crown_jewels must have at most {_CROWN_JEWELS_MAX_ENTRIES} entries"
+            )
+        cleaned: List[str] = []
+        for entry in v:
+            if not isinstance(entry, str):
+                raise ValueError("crown_jewels entries must be strings")
+            if len(entry) > _TARGET_ENTRY_MAX_LENGTH:
+                raise ValueError(
+                    f"crown_jewels entries must be at most "
+                    f"{_TARGET_ENTRY_MAX_LENGTH} characters"
+                )
+            text = _strip_control_chars(entry)
+            if text:
+                cleaned.append(text)
+        return cleaned
 
 
 # Phase 194 / PARITY-04 / D-01 / D-02 / D-13-precedent: advanced scan-behavior
@@ -1154,14 +1364,16 @@ class AdvancedScanFields(BaseModel):
     - `tls_designated_ports` (D-03): a port-spec string in, parsed by the
       same `parse_port_spec` the existing `ports_tls` field already uses --
       no second parser.
-    - **D-04 intentional gaps** (no field exists on this model for any of
-      the following three `ScanCfg`/live-config fields, by design):
-      `scan.openapi_spec_path` (local-path / scope-gated-URL -- a
-      path-traversal surface, same rationale class as
-      `assessment.logo_path`), `scan.hardware_history_retention_days` and
-      `scan.hardware_drift_event_retention_days` (install-scoped
-      engagement-history retention policy, not per-scan behavior -- setting
-      these per-scan would be operationally meaningless).
+    - **D-04 intentional non-fields** (no field exists on this model for the
+      following three `ScanCfg` fields, by design, and none is a gap):
+      `scan.hardware_history_retention_days` and
+      `scan.hardware_drift_event_retention_days` are set on the Server
+      Settings page (ADMIN-04), injected into the job YAML by the server
+      block, and never operator-submittable per scan.
+      `scan.openapi_spec_path` is set on New Scan through the
+      `openapi_spec_url` / `openapi_spec_upload` request fields (Phase 250
+      D-04); a raw server path stays YAML-only (path-traversal surface, same
+      rationale class as `assessment.logo_path`).
     - Phase 249 D-03: `retry_count`, `retry_backoff_base_seconds` and
       `retry_backoff_max_seconds` are DEPRECATED -- accepted so old saved
       jobs and clones never 422, ignored by `build_advanced_overlays`
@@ -1222,6 +1434,19 @@ class AdvancedScanFields(BaseModel):
 
 
 # Phase 65 UI-SCAN-01: dashboard-initiated scan submission
+class OpenApiSpecUpload(BaseModel):
+    """Phase 250 / PARITY-10 / D-04, A-07: an OpenAPI spec uploaded from the
+    browser as base64 inside the JSON body (fetchApi forces JSON on mutations).
+
+    ``filename`` is display-only and never used to name a stored file.
+    ``max_length`` rejects an oversize payload before any base64 decode.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_b64: str = Field(..., min_length=1, max_length=_OPENAPI_UPLOAD_B64_MAX)
+
+
 class ScanSubmitRequest(BaseModel):
     """POST /api/jobs request body. Pydantic is authoritative validation.
 
@@ -1266,6 +1491,44 @@ class ScanSubmitRequest(BaseModel):
     # Phase 194 / PARITY-04 / D-01: delta-only advanced scan-behavior field
     # overlay -- see AdvancedScanFields' own docstring.
     advanced: Optional[AdvancedScanFields] = None
+
+    # Phase 250 / PARITY-10 / D-01: per-scan include/exclude lists (single
+    # hosts / IP, CIDR or hostname) and D-02 "Report details" assessment
+    # fields. See validate_include_ips / validate_exclude_ips / AssessmentFields.
+    include_ips: Optional[List[str]] = None
+    exclude_ips: Optional[List[str]] = None
+    assessment: Optional[AssessmentFields] = None
+
+    # Phase 250 / PARITY-10 / D-04, A-07: OpenAPI spec by URL or upload. There
+    # is deliberately NO path-shaped field (Phase 198 D-04); create_job derives
+    # scan.openapi_spec_path server-side. See openapi_spec_input.py.
+    openapi_spec_url: Optional[str] = Field(default=None, max_length=2048)
+    openapi_spec_upload: Optional[OpenApiSpecUpload] = None
+
+    @field_validator("openapi_spec_url", mode="before")
+    @classmethod
+    def _validate_openapi_spec_url(cls, v: Any) -> Optional[str]:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return validate_spec_url_shape(v)
+
+    @model_validator(mode="after")
+    def _openapi_spec_exclusive(self) -> "ScanSubmitRequest":
+        if self.openapi_spec_url and self.openapi_spec_upload is not None:
+            raise ValueError(
+                "openapi_spec_url and openapi_spec_upload are mutually exclusive"
+            )
+        return self
+
+    @field_validator("include_ips", mode="before")
+    @classmethod
+    def _validate_include_ips(cls, v: Any) -> Optional[List[str]]:
+        return validate_include_ips(v)
+
+    @field_validator("exclude_ips", mode="before")
+    @classmethod
+    def _validate_exclude_ips(cls, v: Any) -> Optional[List[str]]:
+        return validate_exclude_ips(v)
 
     @field_validator("targets")
     @classmethod

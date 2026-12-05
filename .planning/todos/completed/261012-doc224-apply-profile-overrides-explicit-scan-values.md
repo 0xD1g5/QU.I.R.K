@@ -42,3 +42,7 @@ shows the pattern (`conn_raw.keys()` stored at load time, `quirk/config.py:954`)
 through `ScanCfg`/`TimeoutsCfg` and the `timeouts:` sub-table, plus the flat legacy aliases. Unknown: the interaction with
 the deprecated flat fields (`tls_timeout_seconds` etc.), which `apply_profile` writes while the scanners read
 `scan.timeouts.*`. A spike on that mismatch first is worthwhile.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). ScanCfg records `_user_set_fields` at load; profiles fill only unset fields (7afb76f6); evaluation order kept (9422e1fc). safe_mode clamping is tracked separately as 261205-safe-mode-overrides-explicit-scan-values. Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_profile_explicit_precedence.py.
