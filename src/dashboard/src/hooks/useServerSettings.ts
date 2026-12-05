@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { fetchApi } from "@/lib/api"
 import type { ServerSettingHistoryEntry, ServerSettingsPayload } from "@/types/api"
 
@@ -10,6 +10,10 @@ export interface UseServerSettingsResult {
   refused: boolean
   /** null = no error; {status: null} = network error. */
   error: { status: number | null } | null
+  /** A refetch failed after a good load: data is the last good copy (UI-3). */
+  refreshFailed: boolean
+  /** The history request failed; `history` must not be read as empty (UI-4). */
+  historyError: boolean
   refetch: () => void
 }
 
@@ -33,6 +37,9 @@ export function useServerSettings(): UseServerSettingsResult {
   const [refused, setRefused] = useState(false)
   const [error, setError] = useState<{ status: number | null } | null>(null)
   const [fetchCount, setFetchCount] = useState(0)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const [historyError, setHistoryError] = useState(false)
+  const loadedOnce = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -43,14 +50,19 @@ export function useServerSettings(): UseServerSettingsResult {
         if (!resp.ok) {
           const refusal = resp.status === 403 && (await isAdminTokenRefusal(resp))
           if (!cancelled) {
-            setRefused(refusal)
-            setError(refusal ? null : { status: resp.status })
-            setData(null)
+            if (loadedOnce.current && !refusal) {
+              // UI-3: keep the last good data; surface a non-destructive notice.
+              setRefreshFailed(true)
+            } else {
+              setRefused(refusal)
+              setError(refusal ? null : { status: resp.status })
+              setData(null)
+            }
           }
           return
         }
         const json: ServerSettingsPayload = await resp.json()
-        let entries: ServerSettingHistoryEntry[] = []
+        let entries: ServerSettingHistoryEntry[] | null = null
         try {
           const hresp = await fetchApi("/api/settings/history?limit=50")
           if (hresp.ok) {
@@ -58,17 +70,21 @@ export function useServerSettings(): UseServerSettingsResult {
             entries = Array.isArray(hjson?.entries) ? hjson.entries : []
           }
         } catch {
-          entries = []
+          entries = null
         }
         if (!cancelled) {
+          loadedOnce.current = true
           setRefused(false)
           setError(null)
+          setRefreshFailed(false)
           setData(json)
-          setHistory(entries)
+          setHistoryError(entries === null)
+          if (entries !== null) setHistory(entries)
         }
       } catch {
         if (!cancelled) {
-          setError({ status: null })
+          if (loadedOnce.current) setRefreshFailed(true)
+          else setError({ status: null })
         }
       } finally {
         if (!cancelled) {
@@ -87,5 +103,5 @@ export function useServerSettings(): UseServerSettingsResult {
     setFetchCount((c) => c + 1)
   }, [])
 
-  return { data, history, loading, refused, error, refetch }
+  return { data, history, loading, refused, error, refreshFailed, historyError, refetch }
 }

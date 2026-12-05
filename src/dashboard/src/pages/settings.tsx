@@ -1057,7 +1057,13 @@ function showValue(v: unknown): string {
   return v === null || v === undefined ? "—" : JSON.stringify(v)
 }
 
-function HistorySection({ entries }: { entries: ServerSettingHistoryEntry[] }) {
+function HistorySection({
+  entries,
+  loadFailed,
+}: {
+  entries: ServerSettingHistoryEntry[]
+  loadFailed: boolean
+}) {
   return (
     <Card className="p-4">
       <SectionHead
@@ -1065,7 +1071,11 @@ function HistorySection({ entries }: { entries: ServerSettingHistoryEntry[] }) {
         description="Every change made on this page. Secret values are never recorded."
       />
       <div className="mt-4">
-        {entries.length === 0 ? (
+        {loadFailed ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Change history could not be loaded.
+          </p>
+        ) : entries.length === 0 ? (
           <p data-a11y-empty="settings-history" className="text-sm text-muted-foreground">
             No changes yet. Changes made on this page appear here.
           </p>
@@ -1151,7 +1161,8 @@ const EMPTY_ERRORS: Record<SectionId, SectionError | null> = {
 }
 
 export function ServerSettingsPage() {
-  const { data, history, loading, refused, error, refetch } = useServerSettings()
+  const { data, history, loading, refused, error, refreshFailed, historyError, refetch } =
+    useServerSettings()
   const [saving, setSaving] = useState(EMPTY_SAVING)
   const [saved, setSaved] = useState(EMPTY_SAVED)
   const [errors, setErrors] = useState(EMPTY_ERRORS)
@@ -1286,11 +1297,16 @@ export function ServerSettingsPage() {
         />
       ) : (
         <>
+          {refreshFailed && (
+            <div role="status" className="rounded-md border border-border px-4 py-3 text-sm text-foreground">
+              The page could not refresh. Values shown may be out of date; your unsaved edits are kept. Reload to see current values.
+            </div>
+          )}
           <SecuritySection ctx={ctx} />
           <AliasSection ctx={ctx} />
           <NotificationsSection ctx={ctx} />
           <RetentionSection ctx={ctx} />
-          <HistorySection entries={history} />
+          <HistorySection entries={history} loadFailed={historyError} />
           <YamlOnlySection items={data.yaml_only} />
         </>
       )}
