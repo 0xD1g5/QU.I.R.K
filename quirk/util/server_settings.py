@@ -309,3 +309,24 @@ def server_job_block(resolved: ResolvedServerSettings) -> dict:
     if s.get("notifications") == "admin" and v.get("notifications"):
         block["notifications"] = v["notifications"]
     return block
+
+
+def apply_server_block(config: dict, server_block: Optional[Mapping]) -> dict:
+    """Merge a ``server_job_block`` overlay into a scan-config dict in place.
+
+    The one merge shared by dashboard jobs (``build_job_config_dict``) and
+    config-less scheduled scans (``_materialize_scan_config``), so both carry
+    identical server-owned keys (Phase 250 D-15). The overlay is deep-copied so
+    it never aliases the caller's block. Returns ``config``.
+    """
+    if not server_block:
+        return config
+    import copy
+
+    block = copy.deepcopy(dict(server_block))
+    config.setdefault("security", {}).update(block.get("security") or {})
+    config.setdefault("scan", {}).update(block.get("scan") or {})
+    for top in ("remediation_aliases", "notifications"):
+        if top in block:
+            config[top] = block[top]
+    return config

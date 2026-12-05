@@ -428,13 +428,10 @@ def build_job_config_dict(
         config["assessment"] = {**config["assessment"], **assessment_overlay}
 
     if server_settings:
-        # Deep copies: the caller's block must never alias the job dict.
-        server_block = copy.deepcopy(dict(server_settings))
-        config["security"].update(server_block.get("security") or {})
-        scan_block.update(server_block.get("scan") or {})
-        for top in ("remediation_aliases", "notifications"):
-            if top in server_block:
-                config[top] = server_block[top]
+        # Shared merge (also used by scheduled scans); deep-copies the block.
+        from quirk.util.server_settings import apply_server_block
+
+        apply_server_block(config, server_settings)
 
     return config
 

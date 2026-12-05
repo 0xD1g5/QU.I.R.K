@@ -152,7 +152,15 @@ def _cmd_add(args: argparse.Namespace, console: Console) -> None:
         from quirk.util.server_config import load_server_security
         from quirk.util.target_trust import is_target_trusted, refusal_message
 
-        sec = load_server_security()
+        # Phase 250 D-13: admin-aware. Only an EXISTING scheduler DB is opened
+        # (a short-lived session); a missing one cannot hold admin rows and is
+        # never created just to refuse a target.
+        if db_path != ":memory:" and os.path.isfile(db_path):
+            init_db(db_path)
+            with get_session(db_path) as _sec_db:
+                sec = load_server_security(db=_sec_db)
+        else:
+            sec = load_server_security()
         if sec.error:
             console.print(f"[red]{format_error('DASHBOARD-014')}[/red]")
             sys.exit(2)

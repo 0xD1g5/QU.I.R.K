@@ -304,3 +304,277 @@ def test_internal_target_check_unreadable_yaml_reports_config_error(env):
     body = resp.json()
     assert body["allow_internal_targets"] is False
     assert "DASHBOARD-014" in body["config_error"]
+
+
+# --------------------------------------------------------------------------
+# Phase 250-09: scheduler paths (D-13, D-15, ADMIN-04)
+# --------------------------------------------------------------------------
+
+def _sched_db(tmp_path):
+    from quirk.db import init_db
+
+    p = str(tmp_path / "sched.db")
+    init_db(p)
+    return p
+
+
+def _sched(target="example.com"):
+    from quirk.models import ScheduledScan
+
+    return ScheduledScan(
+        name="s1", cron_expr="0 2 * * *", target=target, enabled=True,
+        created_at=datetime(2026, 1, 1),
+    )
+
+
+def _materialize(tmp_path, db, scan_config_path=None):
+    from quirk.cli.scheduler_cmd import _materialize_scan_config
+
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    path = _materialize_scan_config(
+        _sched(), scan_config_path, out, db_path="x.db", db=db
+    )
+    return Path(path).read_text(encoding="utf-8")
+
+
+def _admin_session(tmp_path, rows):
+    from quirk.db import get_session
+
+    p = _sched_db(tmp_path)
+    cm = get_session(p)
+    db = cm.__enter__()
+    for k, v in rows.items():
+        db.add(ServerSetting(key=k, value_json=json.dumps(v), updated_at=datetime(2026, 1, 1)))
+    db.commit()
+    return cm, db
+
+
+def test_scheduler_materialize_carries_admin_server_block(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    cm, db = _admin_session(tmp_path, {
+        "remediation_aliases": {"old.corp": "new.corp"},
+        "scan.hardware_history_retention_days": 7,
+        "security.allow_insecure_jwks": True,
+    })
+    try:
+        doc = yaml.safe_load(_materialize(tmp_path, db))
+    finally:
+        cm.__exit__(None, None, None)
+    assert doc["remediation_aliases"] == {"old.corp": "new.corp"}
+    assert doc["scan"]["hardware_history_retention_days"] == 7
+    assert doc["security"]["allow_insecure_jwks"] is True
+
+
+def test_scheduler_materialize_without_admin_rows_matches_no_db(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    cm, db = _admin_session(tmp_path, {})
+    try:
+        with_db = _materialize(tmp_path, db)
+    finally:
+        cm.__exit__(None, None, None)
+    assert with_db == _materialize(tmp_path, None)
+
+
+def test_scheduler_materialize_explicit_scan_config_gets_no_server_block(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    own = tmp_path / "own.yaml"
+    own.write_text(yaml.safe_dump({"output": {"directory": str(tmp_path / "o")}}))
+    cm, db = _admin_session(tmp_path, {
+        "remediation_aliases": {"old.corp": "new.corp"},
+        "security.allow_insecure_jwks": True,
+    })
+    try:
+        doc = yaml.safe_load(_materialize(tmp_path, db, scan_config_path=str(own)))
+    finally:
+        cm.__exit__(None, None, None)
+    assert "remediation_aliases" not in doc
+    assert "allow_insecure_jwks" not in (doc.get("security") or {})
+
+
+def test_scheduler_materialize_unreadable_yaml_with_admin_rows_raises(tmp_path, monkeypatch):
+    from quirk.cli.scheduler_cmd import ServerConfigUnreadable
+
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, raw="security: [unclosed\n")
+    cm, db = _admin_session(tmp_path, {"remediation_aliases": {"a": "b"}})
+    try:
+        with pytest.raises(ServerConfigUnreadable):
+            _materialize(tmp_path, db)
+    finally:
+        cm.__exit__(None, None, None)
+
+
+def test_scheduler_materialize_admin_trusted_targets_reach_config(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    cm, db = _admin_session(tmp_path, {"security.trusted_targets": ["example.com"]})
+    try:
+        doc = yaml.safe_load(_materialize(tmp_path, db))
+    finally:
+        cm.__exit__(None, None, None)
+    assert doc["security"]["trusted_targets"] == ["example.com"]
+
+
+def test_schedule_create_refuses_target_outside_admin_trusted_targets(env):
+    client, seed, tmp_path, mp = env
+    _bypass_auth(client)
+    _yaml(mp, tmp_path, {})
+    _row(seed, "security.trusted_targets", ["example.com"])
+    payload = {"name": "s1", "cron_expr": "0 2 * * *", "target": "evil.example.net"}
+    resp = client.post("/api/schedules", json=payload, headers={"X-Quirk-Request": "1"})
+    assert resp.status_code == 422, resp.text
+    ok = client.post(
+        "/api/schedules", json={**payload, "target": "example.com"},
+        headers={"X-Quirk-Request": "1"},
+    )
+    assert ok.status_code == 201, ok.text
+
+
+def test_schedule_create_malformed_yaml_with_admin_rows_is_503(env):
+    client, seed, tmp_path, mp = env
+    _bypass_auth(client)
+    _yaml(mp, tmp_path, raw="security: [unclosed\n")
+    _row(seed, "security.trusted_targets", ["example.com"])
+    resp = client.post(
+        "/api/schedules",
+        json={"name": "s1", "cron_expr": "0 2 * * *", "target": "example.com"},
+        headers={"X-Quirk-Request": "1"},
+    )
+    assert resp.status_code == 503, resp.text
+
+
+# ---- dispatcher admin layer ------------------------------------------------
+
+def _dispatch_with(monkeypatch, tmp_path, rows, yaml_cfg):
+    """Run dispatch_notifications with only the channel senders mocked.
+
+    The YAML loader returns ``yaml_cfg`` (a webhook-less slack cfg) so a result
+    that used the webhook channel can only have come from the admin layer.
+    """
+    from unittest.mock import MagicMock, patch
+
+    from quirk.notify import dispatcher
+
+    cm, db = _admin_session(tmp_path, rows)
+    run = MagicMock(status="completed", scan_id="x")
+    dt = datetime(2026, 6, 13, 12, 0, 0)
+    try:
+        with patch.object(dispatcher, "load_notifications_config", return_value=yaml_cfg), \
+             patch.object(dispatcher, "_find_two_sessions", return_value=(dt, None)), \
+             patch.object(dispatcher, "_newest_session_is_incomplete", return_value=False), \
+             patch.object(dispatcher, "compute_trend_report", return_value=MagicMock()), \
+             patch.object(dispatcher, "should_notify", return_value=True), \
+             patch.object(dispatcher, "build_drift_summary", return_value=MagicMock()), \
+             patch.object(dispatcher, "to_integration_payload", return_value=MagicMock()), \
+             patch.object(dispatcher, "_channel_send_slack") as slack, \
+             patch.object(dispatcher, "_channel_send_webhook") as webhook:
+            dispatcher.dispatch_notifications(run, MagicMock(), db)
+        return slack, webhook
+    finally:
+        cm.__exit__(None, None, None)
+
+
+def _slack_cfg():
+    from quirk.notify.config import NotifyCfg, SlackNotifyCfg
+
+    return NotifyCfg(
+        trigger_score_floor=5, slack=SlackNotifyCfg(slack_webhook_env="QUIRK_SLACK_X")
+    )
+
+
+def test_dispatch_uses_admin_notifications_when_row_exists(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    slack, webhook = _dispatch_with(
+        monkeypatch, tmp_path,
+        {"notifications": {"webhook": {"url_env": "QUIRK_NOTIFY_TEST_WEBHOOK"}}},
+        _slack_cfg(),
+    )
+    assert webhook.called
+    assert not slack.called
+
+
+def test_dispatch_without_admin_row_uses_yaml_loader(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    slack, webhook = _dispatch_with(monkeypatch, tmp_path, {}, _slack_cfg())
+    assert slack.called
+    assert not webhook.called
+
+
+def test_dispatch_bad_admin_block_falls_back_never_raises(tmp_path, monkeypatch):
+    from quirk.notify import config as ncfg
+
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+
+    def boom(_raw):
+        raise ValueError("bad block")
+
+    monkeypatch.setattr(ncfg, "_parse_notify_cfg", boom)
+    slack, webhook = _dispatch_with(
+        monkeypatch, tmp_path,
+        {"notifications": {"webhook": {"url_env": "QUIRK_NOTIFY_TEST_WEBHOOK"}}},
+        _slack_cfg(),
+    )
+    assert slack.called
+    assert not webhook.called
+
+
+def test_dispatch_schedule_threads_session_into_generated_config(tmp_path, monkeypatch):
+    """End to end: the config a recurring run is launched with carries the admin block."""
+    from quirk.cli.scheduler_cmd import _dispatch_schedule
+    from quirk.db import get_session
+
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {})
+    monkeypatch.setenv("QUIRK_OUTPUT_DIR", str(tmp_path / "output"))
+    captured = []
+
+    class _P:
+        returncode = 0
+
+        def __init__(self, cmd, **kw):
+            captured.append(cmd)
+
+        def communicate(self, *a, **k):
+            return ("", "")
+
+        def wait(self, *a, **k):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr("quirk.cli.scheduler_cmd.subprocess.Popen", _P)
+    p = _sched_db(tmp_path)
+    with get_session(p) as db:
+        db.add(ServerSetting(
+            key="remediation_aliases", value_json=json.dumps({"o": "n"}),
+            updated_at=datetime(2026, 1, 1),
+        ))
+        sched = _sched()
+        db.add(sched)
+        db.flush()
+        _dispatch_schedule(sched, db, p)
+    cfg = Path(captured[0][captured[0].index("--config") + 1])
+    assert yaml.safe_load(cfg.read_text())["remediation_aliases"] == {"o": "n"}
+
+
+def test_admin_loader_ignores_yaml_sourced_notifications(tmp_path, monkeypatch):
+    """A config.yaml notifications block is not the admin layer: the loader
+    returns None so the dispatcher's own YAML path handles it as today."""
+    from quirk.notify.config import load_admin_notifications_config
+
+    monkeypatch.chdir(tmp_path)
+    _yaml(monkeypatch, tmp_path, {"notifications": {"webhook": {"url_env": "X_URL"}}})
+    cm, db = _admin_session(tmp_path, {})
+    try:
+        assert load_admin_notifications_config(db) is None
+        assert load_admin_notifications_config(None) is None
+    finally:
+        cm.__exit__(None, None, None)
