@@ -26897,33 +26897,30 @@ walkthrough step 5.
 
 ---
 
-### UAT-198-03: Backoff Base > Max Is Rejected With a 422 Naming Both Fields
+### UAT-198-03: Retired Retry Backoff Fields Are Accepted and Ignored (Never a 422)
 
 **ID:** UAT-198-03
-**Title:** Submitting `retry_backoff_base_seconds` greater than `retry_backoff_max_seconds` is
-rejected with a 422 naming both offending fields, never silently accepted or silently reordered
+**Title:** Submitting `retry_backoff_base_seconds` greater than `retry_backoff_max_seconds` is no
+longer rejected; the retired retry fields are accepted from old saved jobs and ignored
+**Superseded (Phase 249, D-03):** `scan.retry` is retired; the API now accepts an old payload carrying the backoff pair (even base > max) and ignores it with a named warning.
 **Maps to:** PARITY-08
 
-**What to test:** the `AdvancedScanFields` model-level validator (`model_validator(mode="after")`)
-rejects `base > max` at the request boundary, both fields accept decimal values (e.g. `0.5`), and
-the rendered field order matches "Backoff base (seconds)" then "Backoff max (seconds)" below Retry
-count.
+**What to test:** the `AdvancedScanFields` model accepts `retry_count`, `retry_backoff_base_seconds`
+and `retry_backoff_max_seconds` (including base > max) without a 422, and `build_advanced_overlays`
+writes no `scan.retry` table, logging one `'scan.retry.<key>' has no effect and will be removed`
+warning per retry field present.
 
-**Steps:** covered by an automated, parametrized `TestClient`-driven test — no manual execution
-required for this case; a live spot-check is also covered by the D-08 operator walkthrough step 7.
+**Steps:** covered by an automated test -- no manual execution required for this case.
 
-**Pass Criteria:** a request with `backoff_base_seconds > backoff_max_seconds` returns 422 naming
-both fields; boundary-equal values (`base == max`) are accepted.
+**Pass Criteria:** a payload with `retry_backoff_base_seconds` greater than
+`retry_backoff_max_seconds` is accepted (no 422) and produces no `retry` key in the scan overlay.
 
-**Falsifiability:** this case turns red if an out-of-order backoff pair is accepted, or if the 422
-body fails to name both fields.
+**Falsifiability:** this case turns red if an old retry payload is rejected with a 422, or if a
+`scan.retry` table is written into the job config.
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP
-**Date:** 2026-09-10  **Tester:** Automated (198-01 phase-execution plan)
-**Notes:** DEFERRED — covered by `tests/test_advanced_fields_422_gate.py`'s backoff-order
-validator case, per `198-01-SUMMARY.md` Task 1 (65 tests passing, including the boundary-equal
-accept case and the regression case proving the 3 original 1-300-bounded fields still reject 301).
-Live confirmation is part of the D-08 operator walkthrough step 7.
+**Result:** - [x] PASS (2026-12-04 3 passed -- covered by `tests/test_advanced_fields_422_gate.py::test_old_retry_payload_accepted_without_422` and `tests/test_advanced_fields_422_gate.py::test_old_retry_payload_overlay_writes_no_retry_and_warns` and `tests/test_advanced_fields_422_gate.py::test_no_retry_fields_no_warning`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-04  **Tester:** Automated (Phase 249)
+**Notes:** Plan 249-04. Original behaviour (422 on base > max) retired per D-03.
 
 ---
 
