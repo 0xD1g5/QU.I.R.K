@@ -17,7 +17,7 @@ export function HealthStatusBadge({ status }: { status: DoctorCheck["status"] })
   if (status === "warn") {
     return (
       <Badge
-        className="bg-[var(--ds-high-dim)] text-[var(--ds-high)] border border-[var(--ds-high-bdr)] text-xs"
+        className="bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))] text-xs"
         aria-label="status: Warning"
       >
         Warning
