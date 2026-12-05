@@ -29,3 +29,7 @@ that lets "re-scan burndown match findings that moved"; the doc now says it is p
 **CONFIRMED** by the negative grep above (re-run it before starting). Effort **M**: the identity-matching code needs
 an alias-normalising step on both scan sides plus tests. Unknown: whether a consumer exists in a branch not merged
 here; check `git log --all -S"remediation_aliases"` first. A short spike reading `closure.py` is worthwhile.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 249 (Dead-Setting Truth). Aliases are validated at load (a5bb9cbf) and applied one hop in closure and burndown (1d6653af; CR-01 collision fix 37a1e062). Trends is not covered: 261204-trends-ignores-remediation-aliases. Dashboard home owed by Phase 250. Merged via PR #118 (merge cdc62ec3). Evidence: tests/test_remediation_aliases_closure.py.
