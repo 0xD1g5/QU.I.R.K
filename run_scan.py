@@ -1615,6 +1615,89 @@ def _fuzz_requires_interactive_refusal(is_tty: bool | None = None) -> bool:
     return not is_tty
 
 
+_BARE_TTY_PREAMBLE = (
+    "No command given, so starting the dashboard. "
+    "For the guided terminal setup, run: quirk wizard"
+)
+_BARE_NON_TTY_USAGE = (
+    "usage: quirk [command] [options]\n"
+    "\n"
+    "No command given and no terminal attached, so nothing was run.\n"
+    "\n"
+    "  quirk serve               start the web dashboard\n"
+    "  quirk wizard              guided scan setup in the terminal (needs a terminal)\n"
+    "  quirk --config FILE       run a scan from a config file\n"
+    "  quirk --help              list every command and option"
+)
+_WIZARD_DESCRIPTION = "Guided scan setup in the terminal (what bare quirk used to run)"
+_WIZARD_NON_TTY = (
+    "quirk wizard needs a terminal. Use quirk --config FILE to run a scan "
+    "without one."
+)
+_HELP_EPILOG = (
+    "Run quirk with no arguments to open the dashboard. "
+    "Use quirk wizard for the guided terminal setup."
+)
+
+
+def _bare_quirk_is_tty(is_tty: bool | None = None) -> bool:
+    """Phase 251 D-08/D-10: True when stdin is a terminal (injectable for tests)."""
+    if is_tty is None:
+        is_tty = sys.stdin.isatty()
+    return bool(is_tty)
+
+
+def _build_serve_parser() -> argparse.ArgumentParser:
+    """The ``quirk serve`` argument parser (shared with bare ``quirk``)."""
+    serve_parser = argparse.ArgumentParser(
+        prog="quirk serve",
+        description="Start the QU.I.R.K. web dashboard",
+        allow_abbrev=False,
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=8512,
+        help="Port to serve on (default: 8512)",
+    )
+    serve_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host to bind (default: 127.0.0.1)",
+    )
+    serve_parser.add_argument(
+        "--no-open",
+        action="store_true",
+        default=False,
+        help="Do not automatically open the browser",
+    )
+    serve_parser.add_argument(
+        "--insecure",
+        action="store_true",
+        default=False,
+        help=(
+            "Allow binding a network-reachable interface with no "
+            "QUIRK_API_TOKEN set. Off by default; the server refuses such a "
+            "bind so a public console cannot be left auth-disabled by "
+            "accident. Use only on trusted, firewalled segments."
+        ),
+    )
+    return serve_parser
+
+
+def _run_serve(serve_args) -> None:
+    """Print the banner and start the dashboard server."""
+    print_banner(__version__, quiet=False)
+    from quirk.dashboard.server import serve as _serve
+
+    _serve(
+        port=serve_args.port,
+        host=serve_args.host,
+        no_open=serve_args.no_open,
+        insecure=serve_args.insecure,
+    )
+
+
 def _handle_list_resumable(args) -> None:
     """Phase 67 RESUME-01: print rich table of incomplete scan runs.
 
@@ -1807,49 +1890,33 @@ def main():
 
     # --- serve subcommand: intercept before scan argparse to avoid conflicts ---
     if len(_sys.argv) > 1 and _sys.argv[1] == "serve":
-        serve_parser = argparse.ArgumentParser(
-            prog="quirk serve",
-            description="Start the QU.I.R.K. web dashboard",
-            allow_abbrev=False,
-        )
-        serve_parser.add_argument(
-            "--port",
-            type=int,
-            default=8512,
-            help="Port to serve on (default: 8512)",
-        )
-        serve_parser.add_argument(
-            "--host",
-            default="127.0.0.1",
-            help="Host to bind (default: 127.0.0.1)",
-        )
-        serve_parser.add_argument(
-            "--no-open",
-            action="store_true",
-            default=False,
-            help="Do not automatically open the browser",
-        )
-        serve_parser.add_argument(
-            "--insecure",
-            action="store_true",
-            default=False,
-            help=(
-                "Allow binding a network-reachable interface with no "
-                "QUIRK_API_TOKEN set. Off by default; the server refuses such a "
-                "bind so a public console cannot be left auth-disabled by "
-                "accident. Use only on trusted, firewalled segments."
-            ),
-        )
-        serve_args = serve_parser.parse_args(_sys.argv[2:])
-        print_banner(__version__, quiet=False)
-        from quirk.dashboard.server import serve as _serve
-        _serve(
-            port=serve_args.port,
-            host=serve_args.host,
-            no_open=serve_args.no_open,
-            insecure=serve_args.insecure,
-        )
+        _run_serve(_build_serve_parser().parse_args(_sys.argv[2:]))
         return
+
+    # --- bare `quirk` (Phase 251 D-08/D-10): dashboard on a TTY, usage otherwise ---
+    if len(_sys.argv) == 1:
+        if not _bare_quirk_is_tty():
+            print(_BARE_NON_TTY_USAGE, file=_sys.stderr)
+            _sys.exit(2)
+        print(_BARE_TTY_PREAMBLE)
+        import importlib.util as _ilu
+
+        if _ilu.find_spec("uvicorn") is None:
+            print(format_error("INSTALL-002"), file=_sys.stderr)
+            print(
+                "Or run quirk wizard for the guided terminal setup.",
+                file=_sys.stderr,
+            )
+            _sys.exit(1)
+        _run_serve(_build_serve_parser().parse_args([]))
+        return
+
+    # --- wizard subcommand (Phase 251 D-09): the guided terminal setup ---
+    wizard_mode = False
+    wizard_argv: list = []
+    if len(_sys.argv) > 1 and _sys.argv[1] == "wizard":
+        wizard_mode = True
+        wizard_argv = list(_sys.argv[2:])
 
     # --- compliance subcommand: intercept before scan argparse (Phase 49 D-05) ---
     if len(_sys.argv) > 1 and _sys.argv[1] == "compliance":
@@ -2122,10 +2189,18 @@ def main():
             print(footer)
             return
 
-    parser = argparse.ArgumentParser(
-        description="QU.I.R.K. -- Quantum Infrastructure Readiness Kit",
-        allow_abbrev=False,
-    )
+    if wizard_mode:
+        parser = argparse.ArgumentParser(
+            prog="quirk wizard",
+            description=_WIZARD_DESCRIPTION,
+            allow_abbrev=False,
+        )
+    else:
+        parser = argparse.ArgumentParser(
+            description="QU.I.R.K. -- Quantum Infrastructure Readiness Kit",
+            epilog=_HELP_EPILOG,
+            allow_abbrev=False,
+        )
     parser.add_argument("--version", action="version", version=f"QU.I.R.K. v{__version__}")
     parser.add_argument("--quiet", action="store_true", default=False, help="Suppress banner and decorative output")
     parser.add_argument("--config", help="Path to config.yaml (skip prompts)")
@@ -2434,7 +2509,16 @@ def main():
         ),
     )
 
-    args = parser.parse_args()
+    if wizard_mode:
+        # -h/--help exits 0 inside parse_args, before the TTY check (A-07).
+        args = parser.parse_args(wizard_argv)
+        if wizard_argv:
+            parser.error("quirk wizard takes no options; use quirk --config FILE")
+        if not _bare_quirk_is_tty():
+            print(_WIZARD_NON_TTY, file=_sys.stderr)
+            _sys.exit(2)
+    else:
+        args = parser.parse_args()
 
     # Phase 67 RESUME-01: --list-resumable exits after printing table
     if args.list_resumable:
