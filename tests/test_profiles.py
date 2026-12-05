@@ -99,25 +99,11 @@ def test_profiles_flips_enable_broker_when_not_user_set():
 # D-03 / WR-12: standard branch no-op _set_if_default calls removed
 # ---------------------------------------------------------------------------
 
-def test_profiles_standard_branch_no_op_calls_removed():
-    """Standard branch should contain at most 1 _set_if_default call (ssh_concurrency,
-    which differs from the ScanCfg default of 100). The 5 no-op calls matching
-    dataclass defaults were removed per D-03."""
+def test_profiles_standard_branch_has_no_overwrite_helper():
+    """Phase 249 / D-09: the baseline-equality overwrite helper is gone, so the
+    standard branch cannot replace an explicit value (it previously forced
+    ssh_concurrency to 150 whenever it equalled the 200 baseline)."""
     src = inspect.getsource(profiles_mod)
-    # Split into pre-`else:` (deep + quick branches) vs `else:` (standard branch).
-    # The standard branch lives after the final `else:` and before the safe-mode block.
-    idx = src.rfind("        # standard")
-    safe_mode_idx = src.find("safe-mode adjustments", idx)
-    standard_src = src[idx:safe_mode_idx]
-    # Only count uncommented call sites — comments referencing the removed calls
-    # are intentionally retained as audit-evidence breadcrumbs (D-03 / WR-12).
-    count = sum(
-        1 for line in standard_src.splitlines()
-        if "_set_if_default(" in line and not line.lstrip().startswith("#")
-    )
-    # Pre-Phase-72 baseline was 6 calls; post-fix should be 1 (ssh_concurrency).
-    assert count == 1, (
-        f"Expected exactly 1 _set_if_default call in standard branch "
-        f"(ssh_concurrency=150 differs from ScanCfg default 100); found {count}.\n"
-        f"Standard branch source:\n{standard_src}"
-    )
+    assert "_set_if_default" not in src
+    assert "base_concurrency_default" not in src
+    assert "base_timeout_default" not in src

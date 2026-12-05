@@ -3,6 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 
+# Per-profile scan presets for fields the operator did not set. Values equal
+# the effective numbers every unset config produced before Phase 249 (A-02).
+_PROFILE_SCAN_PRESETS = {
+    "quick": {"timeouts.fingerprint_seconds": 3, "fingerprint_concurrency": 300},
+    "deep": {"timeouts.fingerprint_seconds": 6, "fingerprint_concurrency": 150},
+    "standard": {},
+}
+
+
 def apply_profile(cfg, profile: str, safe_mode: bool = False) -> None:
     """
     Applies scan profile defaults to cfg.scan.
@@ -24,64 +33,26 @@ def apply_profile(cfg, profile: str, safe_mode: bool = False) -> None:
         except Exception:
             return fallback
 
-    def _set_if_unset(field: str, value: int) -> None:
-        """
-        Sets scan.<field> if it is currently None (or missing).
-        This is important because None means "not explicitly set by user".
-        """
-        current = getattr(scan, field, None)
-        if current is None:
-            setattr(scan, field, int(value))
-
-    def _set_if_default(field: str, value: int, default: int) -> None:
-        """
-        Sets scan.<field> if it is None OR equals the known default.
-        Useful when config uses baseline defaults but profile should override.
-        """
-        current = getattr(scan, field, None)
-        if current is None or current == default:
-            setattr(scan, field, int(value))
-
     # -------------------------
-    # establish baseline defaults (only if unset)
+    # profile scan presets (Phase 249 / D-09, A-02)
     # -------------------------
-    _set_if_unset("timeout_seconds", 5)
-    _set_if_unset("concurrency", 200)
+    # A preset entry is applied only when the operator did not set that field
+    # (cfg.scan._user_set_fields, stamped by config_from_dict). A mocked or
+    # hand-built scan has no real set, so guard against non-frozenset values.
+    user_set = getattr(scan, "_user_set_fields", frozenset())
+    if not isinstance(user_set, (set, frozenset)):
+        user_set = frozenset()
 
-    # Phase-specific defaults (these may be Optional[int] in your config)
-    _set_if_unset("fingerprint_timeout_seconds", 4)
-    _set_if_unset("fingerprint_concurrency", _get_int(getattr(scan, "concurrency", 200), 200))
-
-    _set_if_unset("tls_timeout_seconds", _get_int(getattr(scan, "timeout_seconds", 5), 5))
-    _set_if_unset("tls_concurrency", _get_int(getattr(scan, "concurrency", 200), 200))
-
-    _set_if_unset("ssh_timeout_seconds", _get_int(getattr(scan, "timeout_seconds", 5), 5))
-    _set_if_unset("ssh_concurrency", _get_int(getattr(scan, "concurrency", 200), 200))
-
-    # Optional knobs
-    if getattr(scan, "fingerprint_timeout_seconds", None) is None:
-        scan.fingerprint_timeout_seconds = 4
-
-    # -------------------------
-    # profile presets
-    # -------------------------
-    # Note: we try to *not* clobber explicit user config.
-    # We only override if a field is None or set to a baseline default.
-
-    # Use these to detect whether values are likely defaults.
-    base_timeout_default = 5
-    base_concurrency_default = 200
+    for path, value in _PROFILE_SCAN_PRESETS.get(p, {}).items():
+        if path in user_set:
+            continue
+        if path.startswith("timeouts."):
+            setattr(scan.timeouts, path.split(".", 1)[1], int(value))
+        else:
+            setattr(scan, path, int(value))
 
     if p == "quick":
-        # faster, less depth
-        _set_if_default("fingerprint_timeout_seconds", 3, default=4)
-        _set_if_default("fingerprint_concurrency", 300, default=base_concurrency_default)
-
-        _set_if_default("tls_timeout_seconds", 4, default=base_timeout_default)
-        _set_if_default("tls_concurrency", 250, default=base_concurrency_default)
-
-        _set_if_default("ssh_timeout_seconds", 4, default=base_timeout_default)
-        _set_if_default("ssh_concurrency", 200, default=base_concurrency_default)
+        # faster, less depth (presets in _PROFILE_SCAN_PRESETS)
 
         # tls_enum_mode handled elsewhere; quick should effectively be OFF
         if hasattr(scan, "tls_enum_mode") and (getattr(scan, "tls_enum_mode") is None):
@@ -93,15 +64,7 @@ def apply_profile(cfg, profile: str, safe_mode: bool = False) -> None:
         # cfg.connectors.enable_broker default (False) stays.
 
     elif p == "deep":
-        # slower, deeper enumeration
-        _set_if_default("fingerprint_timeout_seconds", 6, default=4)
-        _set_if_default("fingerprint_concurrency", 150, default=base_concurrency_default)
-
-        _set_if_default("tls_timeout_seconds", 10, default=base_timeout_default)
-        _set_if_default("tls_concurrency", 120, default=base_concurrency_default)
-
-        _set_if_default("ssh_timeout_seconds", 8, default=base_timeout_default)
-        _set_if_default("ssh_concurrency", 120, default=base_concurrency_default)
+        # slower, deeper enumeration (presets in _PROFILE_SCAN_PRESETS)
 
         if hasattr(scan, "tls_enum_mode") and (getattr(scan, "tls_enum_mode") is None):
             scan.tls_enum_mode = "deep"
@@ -124,12 +87,6 @@ def apply_profile(cfg, profile: str, safe_mode: bool = False) -> None:
 
     else:
         # standard
-        # Phase 72 D-03 / WR-12: removed no-op _set_if_default("fingerprint_timeout_seconds", 4) — matches TimeoutsCfg default.
-        # Phase 72 D-03 / WR-12: removed no-op _set_if_default("fingerprint_concurrency", 200) — matches ScanCfg default.
-        # Phase 72 D-03 / WR-12: removed no-op _set_if_default("tls_timeout_seconds", 6) — matches TimeoutsCfg default.
-        # Phase 72 D-03 / WR-12: removed no-op _set_if_default("tls_concurrency", 150) — matches ScanCfg default.
-        # Phase 72 D-03 / WR-12: removed no-op _set_if_default("ssh_timeout_seconds", 6) — matches TimeoutsCfg default.
-        _set_if_default("ssh_concurrency", 150, default=base_concurrency_default)
 
         if hasattr(scan, "tls_enum_mode") and (getattr(scan, "tls_enum_mode") is None):
             scan.tls_enum_mode = "fast"
