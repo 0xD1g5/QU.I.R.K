@@ -34,6 +34,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | QRK-CONFIG-002 | A connectors.broker_targets entry could not be parsed as host or host:port: the host:port string is unparseable (e.g. empty host, ambiguous unbracketed IPv6 with multiple colons), or the port half is not a valid TCP port (not a number, a non-integral number, or outside the range 1-65535). | Use a bare hostname/IP (e.g. "kafka.internal"), "host:port" (e.g. "localhost:29092"), or bracketed IPv6 with an optional port (e.g. "[::1]:29092") for every entry in connectors.broker_targets, with ports in the range 1-65535. |
 | QRK-CONFIG-003 | A report branding/template path field (report.branding.logo_path or report.template_dir) contains a path-traversal segment (".."), or report.template_dir points at a location that is not a usable directory. | Use an absolute or project-relative path with no ".." segments for report.branding.logo_path / report.template_dir, and make sure report.template_dir points at an existing directory. |
 | QRK-CONFIG-004 | A report profile name or profile file (report.profile) is invalid. | Use a profile name containing only letters, digits, hyphens, and underscores. Profiles live in ~/.quirk/report_profiles/ (or the directory named by the QUIRK_PROFILES_DIR environment variable). |
+| QRK-CONFIG-005 | A config file defines the same key twice in one mapping, so one block would be silently dropped. | Merge the two blocks into one. The error names the repeated key path and both line numbers. |
 
 ## DASHBOARD
 

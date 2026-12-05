@@ -255,6 +255,13 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
         "underscores. Profiles live in ~/.quirk/report_profiles/ (or the "
         "directory named by the QUIRK_PROFILES_DIR environment variable).",
     ),
+    "CONFIG-005": ErrorEntry(
+        code="CONFIG-005",
+        cause="A config file defines the same key twice in one mapping, so one "
+        "block would be silently dropped.",
+        fix="Merge the two blocks into one. The error names the repeated key "
+        "path and both line numbers.",
+    ),
 
     # --- FUZZ domain (fuzz safety errors, Phase 172) ---
     "FUZZ-001": ErrorEntry(

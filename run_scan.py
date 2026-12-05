@@ -2512,7 +2512,18 @@ def main():
     scan_profile = args.profile
     if args.config:
         logger.info(f"🧾 Loading config from: {args.config}")
-        cfg = load_config(args.config)
+        try:
+            cfg = load_config(args.config)
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=_sys.stderr)
+            _sys.exit(1)
+        except Exception as exc:
+            import yaml as _yaml_cfg
+
+            if not isinstance(exc, _yaml_cfg.YAMLError):
+                raise
+            print(str(exc), file=_sys.stderr)
+            _sys.exit(1)
         used_config_file = True
     else:
         cfg, scan_profile = interactive_config()

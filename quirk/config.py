@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from quirk.errors import format_error
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.util.target_trust import as_target_list
 
 # Phase 184.2 D-14: module-level logger for the unknown-connector-key warning
@@ -1055,8 +1056,18 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
 
 def load_config(path: str) -> AppConfig:
     with open(path, "r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
-    return config_from_dict(raw)
+        try:
+            raw = safe_load_strict(f)
+        except DuplicateKeyError as exc:
+            raise ValueError(
+                f"{format_error('CONFIG-005')} "
+                f"(key={exc.path!r}, lines {exc.first_line} and {exc.second_line})"
+            ) from exc
+    cfg = config_from_dict(raw)
+    # Plain attribute, not a dataclass field: redaction and effective-config
+    # views iterate dataclasses.fields and never see it.
+    cfg.source_path = os.path.abspath(path)
+    return cfg
 
 
 _ALLOWED_VERTICALS = {"general", "healthcare"}
@@ -1077,10 +1088,16 @@ def get_vertical() -> str:
     if os.path.isfile(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as _f:
-                raw = yaml.safe_load(_f) or {}
+                raw = safe_load_strict(_f) or {}
             candidate = str(raw.get("vertical") or "").strip().lower()
             if candidate in _ALLOWED_VERTICALS:
                 return candidate
+        except DuplicateKeyError as exc:
+            _LOGGER.warning(
+                "config file %s has a duplicate key %r (lines %d and %d); "
+                "vertical falls back to the default",
+                config_path, exc.path, exc.first_line, exc.second_line,
+            )
         except Exception:
             pass
     return _DEFAULT_VERTICAL
@@ -1110,6 +1127,9 @@ def get_cors_origins() -> list:
             cfg = load_config(config_path)
             if cfg.security.cors_origins:
                 return list(cfg.security.cors_origins)
+        except ValueError as exc:
+            if "CONFIG-005" in str(exc):
+                _LOGGER.warning("%s; CORS origins fall back to the defaults", exc)
         except Exception:
             pass
     port = 8512
