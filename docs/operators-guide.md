@@ -4443,13 +4443,14 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | Command | Purpose | Key flags | Dashboard counterpart |
 |---------|---------|-----------|-----------------------|
 | `quirk init` | Generate a starter config.yaml | `--output` | CLI only |
+| `quirk wizard` | Guided scan setup in the terminal (what bare `quirk` used to run); accepts the scan flags | `--config`, `--profile`, `--targets-file` | New Scan page (`/scan/new`) |
 | `quirk serve` | Start the QU.I.R.K. web dashboard | `--port`, `--host`, `--no-open`, `--insecure` | This command starts the dashboard |
-| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | CLI only |
-| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | CLI only |
+| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
 | `quirk compliance cmvp status` | Print CMVP cache freshness (read-only) | `--format` (`text` or `json`) | CLI only |
 | `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
-| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | CLI only |
+| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
 | `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
 | `quirk schedule add` | Add a new scheduled scan | `--name`, `--cron`, `--target`, `--check-in` | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
 | `quirk schedule list` | List all scheduled scans | `--config` | Schedules page: `GET /api/schedules` |
@@ -4486,6 +4487,33 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk report profile list` | List saved report profile names | none | CLI only |
 | `quirk db` | Database maintenance subcommands (action `migrate`) | `migrate` | CLI only |
 | `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | `--db`, `--config`, `--dry-run` | CLI only |
+
+**Dashboard triage.**
+
+<!-- cli-triage:start -->
+Every top-level command has a recorded dashboard surface or a written reason it has none. `tests/test_cli_triage_gate.py` checks this table against the live CLI, the dashboard routes and `.planning/LEDGER.md`, and prints the counts when it runs; they are deliberately not written here.
+
+| Command | Disposition | Dashboard surface | Reason | Ledger row |
+|---|---|---|---|---|
+| `quirk serve` | dashboard | `/` | It starts the dashboard itself. | none |
+| `quirk wizard` | dashboard | `/scan/new` | The New Scan page is the graphical counterpart of the guided terminal setup. | none |
+| `quirk doctor` | dashboard | `/health` | The Health Check page runs the same checks (Phase 251, D-16). | none |
+| `quirk schedule` | partial | `/schedules` | The Schedules page lists, enables, disables and deletes schedules but cannot create one: its Add Schedule sheet prints `quirk schedule add`. | `261205-schedule-create-dashboard` |
+| `quirk qramm` | partial | `/qramm` | The QRAMM pages run the assessment; `quirk qramm status` (model catalog freshness) has no page. | `261205-qramm-status-dashboard` |
+| `quirk sensor` | partial | `/sensors` | The Sensors page lists enrolled sensors; `enroll`, `push` and `export-results` run on the sensor host. | `261205-sensor-enroll-dashboard` |
+| `quirk compliance` | partial | `/health` | The Health Check page shows compliance freshness; `status` detail and `cmvp` have no page (`cmvp refresh` is maintainer-only and has corrupted the cache). | `261205-compliance-dashboard` |
+| `quirk scheduler` | cli-only | none | A long-running dispatch daemon that the dashboard does not run; the Schedules page cannot tell whether it is running. | `261205-scheduler-status-dashboard` |
+| `quirk cve` | cli-only | none | `cve status` reports firmware CVE catalog freshness for operators; no page shows it. | `261205-cve-status-dashboard` |
+| `quirk token` | cli-only | none | Mints and rotates the API token the dashboard itself requires (bootstrap); the server refuses a non-loopback bind without it. | `261205-token-dashboard` |
+| `quirk export` | cli-only | none | SIEM CEF push from a findings file. | `261205-export-dashboard` |
+| `quirk ticket` | cli-only | none | Jira or ServiceNow ticket creation from a findings file. | `261205-ticket-dashboard` |
+| `quirk report` | cli-only | none | Report branding and template profiles; RPT-03 forbids dashboard path fields (logo_path, template_dir). | `261205-report-profiles-dashboard` |
+| `quirk console` | cli-only | none | Console-side sensor provisioning (enroll, revoke, import-results) on the console host. | `261205-console-dashboard` |
+| `quirk analyze-token` | cli-only | none | Takes a live bearer token; a web form would add a secret-handling surface. The CLI is passive and never persists the token. | none |
+| `quirk init` | cli-only | none | Writes a starter config.yaml into the operator's working directory; the dashboard configures scans per job and server keys on Settings. | none |
+| `quirk errors` | cli-only | none | Error-code reference, also published as docs/error-codes.md. | none |
+| `quirk db` | cli-only | none | `db migrate` alters the schema of a database a running server holds open; it must run with the server stopped. | none |
+<!-- cli-triage:end -->
 
 **`doctor`, `qramm` and `cve` parse their arguments (Phase 231, QRAMM-20).** All three now parse arguments like the other subcommands. `--help` works at both levels (`quirk qramm --help`, `quirk qramm status --help`, `quirk cve status --help`) and prints usage without running anything. An unknown action or an extra argument is a usage error with exit status 2. `quirk cve status --format=json` now emits JSON (before Phase 231 it printed the text table), and an invalid `--format` value exits 2. Scripts that passed extra arguments to `quirk doctor` now fail with exit status 2; no script in this repository did.
 
