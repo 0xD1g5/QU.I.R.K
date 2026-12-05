@@ -1059,11 +1059,14 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         + [f"branding.{k}" for k in branding_filtered.keys()]
     )
 
+    # Build assessment first: AppConfig(...) used to evaluate it before scan,
+    # so a config missing `assessment` keeps failing on that, not on scan keys.
+    assessment_cfg = AssessmentCfg(**raw["assessment"])
     scan_cfg = ScanCfg(timeouts=timeouts_cfg, retry=retry_cfg, **scan_raw)
     scan_cfg._user_set_fields = scan_user_set
 
     return AppConfig(
-        assessment=AssessmentCfg(**raw["assessment"]),
+        assessment=assessment_cfg,
         scan=scan_cfg,
         targets=targets,
         connectors=connectors_cfg,
