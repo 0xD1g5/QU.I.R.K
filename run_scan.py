@@ -4447,7 +4447,7 @@ def main():
             _outcomes = TargetOutcomes(cfg.connectors.dnssec_targets)
             eps = scan_dnssec_targets(
                 targets=cfg.connectors.dnssec_targets,
-                timeout=getattr(cfg.connectors, "dnssec_timeout", 10),
+                timeout=cfg.scan.timeouts.dnssec_seconds,
                 logger=logger,
                 session_start=session_start,
                 resolver=getattr(cfg.connectors, "dnssec_resolver", None),
@@ -4474,7 +4474,7 @@ def main():
             _outcomes = TargetOutcomes(cfg.connectors.saml_targets)
             eps = scan_saml_targets(
                 targets=cfg.connectors.saml_targets,
-                timeout=getattr(cfg.connectors, "saml_timeout", 10),
+                timeout=cfg.scan.timeouts.saml_seconds,
                 logger=logger,
                 session_start=session_start,
                 allow_internal_targets=cfg.security.allow_internal_targets,
@@ -4508,7 +4508,7 @@ def main():
             _outcomes = TargetOutcomes(cfg.connectors.kerberos_targets)
             eps = scan_kerberos_targets(
                 targets=cfg.connectors.kerberos_targets,
-                timeout=getattr(cfg.connectors, "kerberos_timeout", 10),
+                timeout=cfg.scan.timeouts.kerberos_seconds,
                 principal=cfg.connectors.kerberos_probe_principal,
                 logger=logger,
                 session_start=session_start,
