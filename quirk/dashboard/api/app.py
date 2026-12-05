@@ -38,6 +38,7 @@ from quirk.dashboard.api.routes import (
     reports,
     scan,
     schedules,
+    settings,
     sensor,
     storyline,
     trends,
@@ -149,6 +150,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     application.include_router(trends.router, prefix="/api")
     application.include_router(qramm.router, prefix="/api")
     application.include_router(schedules.router, prefix="/api")
+    application.include_router(settings.router, prefix="/api")
     application.include_router(jobs.read_router, prefix="/api")
     application.include_router(jobs.write_router, prefix="/api")
     application.include_router(merge.router, prefix="/api")
