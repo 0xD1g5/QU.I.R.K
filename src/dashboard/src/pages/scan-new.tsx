@@ -229,7 +229,10 @@ export function ScanNewPage() {
       return
     }
     // A-07: client blocks (UX only; the server cap is the authority).
-    if (openapi.mode === "upload" && validateSpecFile(openapi.file) !== null) {
+    // UI-1: surface the rejection through the force-open path (never a silent no-op).
+    const specFileError = openapi.mode === "upload" ? validateSpecFile(openapi.file) : null
+    if (specFileError !== null) {
+      setOpenapiError(specFileError)
       return
     }
     setSubmitting(true)

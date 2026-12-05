@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { AdvancedScanFields } from "@/types/api"
 import {
   EMPTY_OPENAPI, formatFileSize, validateSpecFile,
@@ -114,6 +114,16 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     if (props.defaultOpen) setOpen(true)
   }
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // UI-1: a rejected spec (client or server) force-opens the panel; move focus
+  // to the OpenAPI control so the operator lands on what to fix.
+  useEffect(() => {
+    if (openapiError === null) return
+    const target = document.getElementById(
+      openapi.mode === "url" ? "openapi-spec-url"
+        : openapi.file ? "openapi-spec-remove" : "openapi-spec-choose",
+    )
+    target?.focus()
+  }, [openapiError, openapi.mode, openapi.file])
   const specSet = (openapi.mode === "upload" && openapi.file !== null)
     || (openapi.mode === "url" && openapi.url.trim() !== "")
   const fileError = openapi.mode === "upload" ? validateSpecFile(openapi.file) : null
@@ -403,7 +413,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
             <>
               <Separator className="my-4" />
               <div>
-                <Label className="text-xs flex items-center">
+                <Label id="openapi-spec-heading" className="text-xs flex items-center">
                   OpenAPI Spec
                   {specSet && (
                     <Badge variant="outline" className="text-[var(--ds-accent)] border-[var(--ds-accent)] ml-2">
@@ -412,6 +422,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                   )}
                 </Label>
                 <RadioGroup
+                  aria-labelledby="openapi-spec-heading"
                   value={openapi.mode}
                   onValueChange={(v) => changeMode(v as OpenApiMode)}
                   disabled={disabled}
@@ -440,6 +451,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                       type="file"
                       id="openapi-spec-file"
                       className="sr-only"
+                      tabIndex={-1}
                       accept=".json,.yaml,.yml,application/json,application/yaml"
                       disabled={disabled}
                       onChange={(e) => {
@@ -449,6 +461,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                     />
                     {openapi.file === null ? (
                       <Button
+                        id="openapi-spec-choose"
                         type="button"
                         variant="outline"
                         size="sm"
@@ -463,6 +476,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                         <span className="font-mono text-sm">{openapi.file.name}</span>
                         <span className="text-xs text-muted-foreground">{formatFileSize(openapi.file.size)}</span>
                         <Button
+                          id="openapi-spec-remove"
                           type="button"
                           variant="ghost"
                           size="sm"
@@ -476,11 +490,11 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                         </Button>
                       </div>
                     )}
-                    {(fileError ?? openapiError) && (
-                      <p className="text-sm" style={{ color: "var(--ds-high)" }}>
-                        {fileError ?? openapiError}
-                      </p>
-                    )}
+                    {fileError ? (
+                      <p className="text-sm" style={{ color: "var(--ds-high)" }}>{fileError}</p>
+                    ) : openapiError ? (
+                      <p className="text-sm text-destructive mt-1">{openapiError}</p>
+                    ) : null}
                   </div>
                 )}
 

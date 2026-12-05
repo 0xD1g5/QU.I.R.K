@@ -166,4 +166,46 @@ describe("ScanNewPage - OpenAPI Spec (PARITY-10)", () => {
     })
     expect(screen.getByText("OpenAPI Spec").textContent).toMatch(/Set/)
   })
+  it("UI-1: a rejected spec file with Advanced collapsed re-opens the panel, shows the error and focuses the control", async () => {
+    const captured = captureJobs()
+    renderPage()
+    openAdvanced()
+    chooseMode(/upload a file/i)
+    pickFile(new File(["x"], "spec.txt"))
+    // collapse Advanced again so the message is unmounted
+    fireEvent.click(screen.getByRole("button", { name: /^advanced$/i }))
+    await waitFor(() => expect(screen.queryByText("Choose a .json, .yaml or .yml file.")).toBeNull())
+    submit()
+    expect(await screen.findByText("Choose a .json, .yaml or .yml file.")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove File" })),
+    )
+    expect(captured.count).toBe(0)
+  })
+
+  it("UI-1: the hidden file input is not a tab stop", () => {
+    renderPage()
+    openAdvanced()
+    chooseMode(/upload a file/i)
+    expect(document.getElementById("openapi-spec-file")?.getAttribute("tabindex")).toBe("-1")
+  })
+
+  it("UI-1: the OpenAPI radio group has an accessible name", () => {
+    renderPage()
+    openAdvanced()
+    expect(screen.getByRole("radiogroup", { name: /openapi spec/i })).toBeInTheDocument()
+  })
+
+  it("UI-1: a server rejection of an uploaded spec renders in the destructive token", async () => {
+    captureJobs(422, {
+      detail: [{ loc: ["body", "openapi_spec_upload"], msg: "The spec could not be parsed.", type: "value_error" }],
+    })
+    renderPage()
+    openAdvanced()
+    chooseMode(/upload a file/i)
+    pickFile(new File(["{}"], "ok.json"))
+    submit()
+    const msg = await screen.findByText(/spec could not be parsed/i)
+    expect(msg.className).toContain("text-destructive")
+  })
 })
