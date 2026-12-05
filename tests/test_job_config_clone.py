@@ -256,6 +256,35 @@ def test_url_userinfo_scrubbed_from_form() -> None:
     assert "hunter2-key" not in json.dumps(form)
 
 
+def test_url_userinfo_dropped_from_form_and_notice_set() -> None:
+    """WR-05: the form is resubmitted as-is, so it must not carry a masked
+    ``••••@`` userinfo (which would run as username '••••'). The userinfo is
+    dropped entirely and the credentials notice is raised."""
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+
+    config, row = _config_for(_base(connectors={"enable_jwt": True, "enable_vault": True}))
+    config["connectors"]["jwt_targets"] = [
+        "https://admin:hunter2-key@api.example.com/jwks",
+        "https://plain.example.com/jwks",
+    ]
+    config["connectors"]["vault_addr"] = "https://u:p@vault.example.com:8200"
+    form, notices = job_config_to_form(config, row)
+    assert notices["credentials_omitted"] is True
+    assert form["connectors"]["jwt_targets"] == [
+        "https://api.example.com/jwks",
+        "https://plain.example.com/jwks",
+    ]
+    assert form["connectors"]["vault_addr"] == "https://vault.example.com:8200"
+    blob = json.dumps(form, ensure_ascii=False)
+    assert "••••" not in blob and "@" not in blob
+    # Resubmit the cloned form: the job YAML carries no userinfo at all.
+    resubmitted = validate_connectors_overlay(form["connectors"])
+    config2, _ = _config_for(_base(connectors=resubmitted))
+    dumped = yaml.safe_dump(config2["connectors"], allow_unicode=True)
+    assert "@" not in dumped and "••••" not in dumped
+    assert config2["connectors"]["jwt_targets"][0] == "https://api.example.com/jwks"
+
+
 def test_openapi_uploaded_spec_is_omitted() -> None:
     config, row = _config_for(_base())
     config["scan"]["openapi_spec_path"] = "/srv/quirk/output/jobs/job-1/openapi-spec.json"

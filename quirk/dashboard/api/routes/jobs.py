@@ -523,6 +523,7 @@ def job_config_to_form(config: dict, row: ScanJob) -> Tuple[dict, Dict[str, bool
     from quirk.config_redaction import (
         REDACTED_SET,
         REDACTED_UNSET,
+        _URL_USERINFO_PATTERN,
         _redact_value,
         is_credential_field,
     )
@@ -532,6 +533,23 @@ def job_config_to_form(config: dict, row: ScanJob) -> Tuple[dict, Dict[str, bool
 
     cfg = _strip_server_block(config or {})
     unset_markers = (REDACTED_SET, REDACTED_UNSET)
+
+    def _strip_url_userinfo(value: Any) -> tuple:
+        """Remove ``user:pass@`` from every URL string; report whether any was."""
+        if isinstance(value, str):
+            out = _URL_USERINFO_PATTERN.sub(r"\1", value)
+            return out, out != value
+        if isinstance(value, list):
+            pairs = [_strip_url_userinfo(v) for v in value]
+            return [v for v, _ in pairs], any(c for _, c in pairs)
+        if isinstance(value, dict):
+            changed = False
+            result = {}
+            for k, v in value.items():
+                result[k], c = _strip_url_userinfo(v)
+                changed = changed or c
+            return result, changed
+        return value, False
 
     def _dict(value: Any) -> dict:
         return value if isinstance(value, dict) else {}
@@ -586,7 +604,12 @@ def job_config_to_form(config: dict, row: ScanJob) -> Tuple[dict, Dict[str, bool
         if key in _CONNECTOR_DETAIL_KEY_TYPES:
             if value in unset_markers or value is None:
                 continue
-            connectors[key] = _redact_value(copy.deepcopy(value), "connectors")
+            # WR-05: the form is resubmitted as-is, so URL userinfo is dropped
+            # outright (a masked "••••@" would run as username "••••").
+            stripped, had_userinfo = _strip_url_userinfo(copy.deepcopy(value))
+            if had_userinfo:
+                notices["credentials_omitted"] = True
+            connectors[key] = _redact_value(stripped, "connectors")
         elif key.startswith("enable_") and key in _KNOWN_CONNECTOR_KEYS:
             if type(value) is bool:
                 connectors[key] = value
