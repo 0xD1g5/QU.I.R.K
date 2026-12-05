@@ -310,7 +310,52 @@ def _coerce_yaml(entry: AdminKey, raw: Any) -> Any:
         return entry.default
     if entry.validator is _aliases:
         return dict(raw) if isinstance(raw, Mapping) else {}
+    if entry.validator is _notifications:
+        return _project_yaml_notifications(raw)
     return raw if isinstance(raw, Mapping) else None
+
+
+def _display_scalar(name: str, value: Any, env_field: bool) -> tuple[bool, Any]:
+    """Keep a config.yaml notifications value only if it cannot carry a secret."""
+    from quirk.config_redaction import _scrub_url_userinfo
+
+    if env_field:
+        ok = value is None or (isinstance(value, str) and bool(_ENV_NAME_RE.match(value)))
+        return ok, value
+    if value is None or isinstance(value, (bool, int)):
+        return True, value
+    if isinstance(value, str):
+        return True, _scrub_url_userinfo(value)
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return True, [_scrub_url_userinfo(v) for v in value]
+    return False, None
+
+
+def _project_yaml_notifications(raw: Any) -> Optional[dict]:
+    """WR-01: the config.yaml notifications block as the settings page and the
+    audit table may see it. Only schema fields survive; env-name fields must be
+    names; strings lose URL userinfo; nested or unknown values are dropped.
+    The dispatcher reads config.yaml itself, so this is display-only."""
+    if not isinstance(raw, Mapping):
+        return None
+    out: dict = {}
+    for top, sub in raw.items():
+        if top in _NOTIFY_TOP:
+            keep, val = _display_scalar(top, sub, False)
+            if keep and not isinstance(val, (str, list)):
+                out[top] = val
+            continue
+        if top not in _NOTIFY_SCHEMA or not isinstance(sub, Mapping):
+            continue
+        channel: dict = {}
+        for name, value in sub.items():
+            if name not in _NOTIFY_SCHEMA[top]:
+                continue
+            keep, val = _display_scalar(name, value, name in _NOTIFY_ENV_NAME_FIELDS[top])
+            if keep:
+                channel[name] = val
+        out[top] = channel
+    return out
 
 
 def _admin_rows(db) -> dict[str, Any]:

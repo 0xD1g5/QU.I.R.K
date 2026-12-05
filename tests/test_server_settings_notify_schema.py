@@ -148,3 +148,52 @@ def test_put_null_smtp_port_is_422_not_saved(env):
     from quirk.models import ServerSetting
 
     assert Session().query(ServerSetting).count() == 0
+
+
+# ---------------------------------------------------------------- WR-01
+
+_YAML_NOTIFY_WITH_LITERALS = {
+    "trigger_score_floor": -5,
+    "smtp_password": "LEAK-TOP-1",
+    "email": {
+        "smtp_host": "smtp.example.com",
+        "smtp_password": "LEAK-EMAIL-2",
+        "smtp_password_env": "SMTP_PASS",
+        "recipients": ["a@example.com"],
+    },
+    "webhook": {"url_env": "https://hook.example/LEAK-URL-3", "timeout_seconds": 5},
+    "slack": {
+        "slack_webhook_env": "SLACK_URL",
+        "dashboard_base_url": "https://admin:LEAK-USERINFO-4@dash.example.com",
+        "extra": {"token": "LEAK-NESTED-5"},
+    },
+}
+
+
+def test_yaml_notifications_are_filtered_before_leaving_the_server(env):
+    import json as _json
+    import yaml as _yaml
+
+    from quirk.models import ServerSettingAudit
+
+    client, Session, path = env
+    path.write_text(_yaml.safe_dump({"notifications": _YAML_NOTIFY_WITH_LITERALS}))
+    got = client.get("/api/settings", headers={"X-API-Key": H["X-API-Key"]})
+    assert got.status_code == 200, got.text
+    entry = next(s for s in got.json()["settings"] if s["key"] == "notifications")
+    assert entry["source"] == "config.yaml"
+    # Env NAMES the operator wrote stay visible; literal values never do.
+    assert entry["value"]["email"]["smtp_password_env"] == "SMTP_PASS"
+    assert entry["value"]["slack"]["slack_webhook_env"] == "SLACK_URL"
+    put = client.put(
+        "/api/settings",
+        json={"changes": {"notifications": {"slack": {"slack_webhook_env": "QUIRK_NOTIFY_S"}}}},
+        headers=H,
+    )
+    assert put.status_code == 200, put.text
+    texts = [got.text, put.text,
+             client.get("/api/settings/history", headers={"X-API-Key": H["X-API-Key"]}).text]
+    for a in Session().query(ServerSettingAudit).all():
+        texts += [a.old_value_json or "", a.new_value_json or ""]
+    blob = _json.dumps(texts)
+    assert "LEAK" not in blob
