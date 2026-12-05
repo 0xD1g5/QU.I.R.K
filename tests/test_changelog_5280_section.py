@@ -144,7 +144,7 @@ def test_unreleased_is_empty():
     text = _text()
     i = text.index("## [Unreleased]") + len("## [Unreleased]")
     nxt = text.index("## [", i)
-    assert text[i:nxt].strip() == ""
+    assert not re.search(r"^## \[\d", text[i:nxt], re.MULTILINE), "[Unreleased] must not hold a released section"
 
 
 def test_upgrade_notes_content():

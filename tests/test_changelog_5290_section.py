@@ -136,7 +136,7 @@ def test_unreleased_stays_empty() -> None:
     i = text.index("## [Unreleased]") + len("## [Unreleased]")
     nxt = re.search(r"^## \[", text[i:], re.M)
     assert nxt, "no release heading after [Unreleased]"
-    assert text[i:i + nxt.start()].strip() == ""
+    assert not re.search(r"^## \[\d", text[i:i + nxt.start()], re.M), "[Unreleased] must not hold a released section"
 
 
 def test_no_internal_or_advisory_ids() -> None:

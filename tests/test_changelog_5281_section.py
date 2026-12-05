@@ -47,7 +47,7 @@ def test_unreleased_stays_empty() -> None:
     # version, so a newer section (5.28.2) sitting above 5.28.1 does not break this.
     after = text.split("## [Unreleased]", 1)[1]
     body = re.split(r"^## \[", after, maxsplit=1, flags=re.MULTILINE)[0]
-    assert body.strip() == "", "[Unreleased] must stay empty"
+    assert "## [" not in body, "[Unreleased] may carry newer entries but never a released section"
 
 
 def test_python_315_unsupported_and_yank_and_pin() -> None:

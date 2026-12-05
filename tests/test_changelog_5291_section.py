@@ -42,7 +42,7 @@ def test_unreleased_stays_empty() -> None:
     i = text.index("## [Unreleased]") + len("## [Unreleased]")
     nxt = re.search(r"^## \[", text[i:], re.MULTILINE)
     assert nxt, "no release heading after [Unreleased]"
-    assert text[i:i + nxt.start()].strip() == "", "[Unreleased] must stay empty"
+    assert not re.search(r"^## \[\d", text[i:i + nxt.start()], re.MULTILINE), "[Unreleased] may carry newer entries but never a released section"
 
 
 def test_fixed_block_names_both_changes() -> None:

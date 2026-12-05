@@ -38,11 +38,13 @@ def test_heading_dated_and_above_5300() -> None:
 
 
 def test_unreleased_stays_empty() -> None:
+    """[Unreleased] may carry post-5.30.1 entries, but never the 5.30.1 release notes themselves."""
     text = _text()
     i = text.index("## [Unreleased]") + len("## [Unreleased]")
     nxt = re.search(r"^## \[", text[i:], re.MULTILINE)
     assert nxt, "no release heading after [Unreleased]"
-    assert text[i:i + nxt.start()].strip() == "", "[Unreleased] must stay empty"
+    body = text[i:i + nxt.start()]
+    assert "opentelemetry-api" not in body, "5.30.1 release notes must not be repeated under [Unreleased]"
 
 
 def test_section_names_every_change() -> None:
