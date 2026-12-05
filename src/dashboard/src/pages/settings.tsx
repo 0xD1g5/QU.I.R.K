@@ -559,7 +559,7 @@ function AliasSection({ ctx }: { ctx: SectionCtx }) {
       </p>
       <div className="space-y-2 mt-4" aria-describedby="aliases-source aliases-help">
         {rows.length === 0 && (
-          <p className="text-xs text-[var(--ds-medium)]">
+          <p data-a11y-empty="settings" className="text-xs text-[var(--ds-medium)]">
             No aliases. Add one when a host changes name or address between scans.
           </p>
         )}
@@ -1006,7 +1006,7 @@ function HistorySection({ entries }: { entries: ServerSettingHistoryEntry[] }) {
       />
       <div className="mt-4">
         {entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p data-a11y-empty="settings-history" className="text-sm text-muted-foreground">
             No changes yet. Changes made on this page appear here.
           </p>
         ) : (

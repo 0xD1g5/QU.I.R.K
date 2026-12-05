@@ -116,5 +116,14 @@
     "variantMarkers": {
       "sensor-registry": "[aria-label^=\"status:\"]"
     }
+  },
+  {
+    "slug": "settings",
+    "path": "/settings",
+    "contentMarker": "table tbody tr",
+    "variantMarkers": {
+      "settings-history": "table tbody tr",
+      "settings": "[aria-label^=\"Clear override for\"]"
+    }
   }
 ]
