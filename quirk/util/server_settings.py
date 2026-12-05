@@ -25,7 +25,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, List, Mapping, Optional
 
 from quirk.util.identity_aliases import validate_alias_map
 from quirk.util.server_config import read_server_config, server_config_path
@@ -146,11 +146,66 @@ _NOTIFY_SCHEMA, _NOTIFY_ENV_NAME_FIELDS, _NOTIFY_TOP, _NOTIFY_TYPES = _derive_no
 )
 
 
+def _required_notify_fields(root: type) -> dict:
+    """channel -> fields with no default; the channel is dropped without them."""
+    import dataclasses
+    import typing
+
+    out: dict[str, set] = {}
+    for name, hint in typing.get_type_hints(root).items():
+        inner = [a for a in typing.get_args(hint) if dataclasses.is_dataclass(a)]
+        if inner:
+            out[name] = {
+                f.name for f in dataclasses.fields(inner[0])
+                if f.default is dataclasses.MISSING
+                and f.default_factory is dataclasses.MISSING
+            }
+    return out
+
+
+_NOTIFY_REQUIRED = _required_notify_fields(_notify_root())
+
+# Ranges for the integer fields the dispatcher hands to sockets / timers.
+_NOTIFY_INT_RANGES = {"smtp_port": (1, 65535), "timeout_seconds": (1, 600)}
+
+
+def _type_ok(hint: Any, value: Any) -> bool:
+    import typing
+
+    args = typing.get_args(hint)
+    if typing.get_origin(hint) is typing.Union and type(None) in args:
+        if value is None:
+            return True
+        hint = next(a for a in args if a is not type(None))
+    if hint is bool:
+        return isinstance(value, bool)
+    if hint is int:
+        return isinstance(value, int) and not isinstance(value, bool)
+    if hint is str:
+        return isinstance(value, str)
+    if typing.get_origin(hint) in (list, List):
+        (item,) = typing.get_args(hint) or (Any,)
+        return isinstance(value, list) and all(_type_ok(item, v) for v in value)
+    return False
+
+
+def _check_notify_field(label: str, hint: Any, name: str, value: Any) -> None:
+    if not _type_ok(hint, value):
+        raise ValueError(f"{label}: has the wrong type")
+    bounds = _NOTIFY_INT_RANGES.get(name)
+    if bounds and value is not None and not bounds[0] <= value <= bounds[1]:
+        raise ValueError(f"{label}: must be between {bounds[0]} and {bounds[1]}")
+
+
 def _notifications(key: str, value: Any) -> dict:
+    """Validate an admin notifications block (WR-02: types, ranges, required
+    fields), so a block the dispatcher would reject is a 422 at PUT, never a
+    "Saved" that is silently ignored at dispatch."""
     if not isinstance(value, Mapping):
         raise ValueError(f"{key}: must be a mapping")
     for top, sub in value.items():
         if top in _NOTIFY_TOP:
+            _check_notify_field(f"{key}.{top}", _NOTIFY_TYPES[(None, top)], top, sub)
             continue
         if top not in _NOTIFY_SCHEMA:
             raise ValueError(f"{key}: unknown field {str(top)[:32]!r}")
@@ -159,6 +214,10 @@ def _notifications(key: str, value: Any) -> dict:
         for field_name, field_value in sub.items():
             if field_name not in _NOTIFY_SCHEMA[top]:
                 raise ValueError(f"{key}.{top}: unknown field {str(field_name)[:32]!r}")
+            _check_notify_field(
+                f"{key}.{top}.{field_name}", _NOTIFY_TYPES[(top, field_name)],
+                field_name, field_value,
+            )
             if field_name in _NOTIFY_ENV_NAME_FIELDS[top] and field_value not in (None, ""):
                 if not isinstance(field_value, str) or not _ENV_NAME_RE.match(field_value):
                     raise ValueError(
@@ -169,6 +228,16 @@ def _notifications(key: str, value: Any) -> dict:
                         f"{key}.{top}.{field_name}: must be an environment variable "
                         f"name starting with {ADMIN_NOTIFY_ENV_PREFIX}"
                     )
+        for required in sorted(_NOTIFY_REQUIRED.get(top, ())):
+            if not sub.get(required):
+                raise ValueError(f"{key}.{top}.{required}: is required for this channel")
+    # Save-time and dispatch-time parsing must agree.
+    from quirk.notify.config import _parse_notify_cfg
+
+    try:
+        _parse_notify_cfg(dict(value))
+    except Exception:  # noqa: BLE001 - message names the key only
+        raise ValueError(f"{key}: the notifications block cannot be used") from None
     return json.loads(json.dumps(value))
 
 

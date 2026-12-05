@@ -12,8 +12,11 @@ import typing
 from dataclasses import dataclass
 from typing import List, Optional
 
+import pytest
+
 from quirk.notify import config as notify_config
 from quirk.util import server_settings as ss
+from tests.test_server_settings_api import H, env  # noqa: F401 - fixture
 
 # Every channel field that is NOT an env-var name, reviewed as never holding a
 # secret value. A new field must be added here deliberately (or be *_env).
@@ -82,3 +85,66 @@ def test_a_new_env_field_gets_the_prefix_check():
     assert schema == {"email": {"smtp_host", "starttls_key_env", "recipients"}}
     assert env_fields == {"email": {"starttls_key_env"}}
     assert top == {"trigger_score_floor"}
+
+
+# ---------------------------------------------------------------- WR-02
+
+_GOOD_EMAIL = {
+    "smtp_host": "smtp.example.com", "smtp_port": 587, "smtp_from": "q@example.com",
+    "recipients": ["a@example.com"], "smtp_user": "q", "use_ssl": False,
+    "smtp_password_env": "QUIRK_NOTIFY_SMTP_PASSWORD", "timeout_seconds": 10,
+}
+
+
+@pytest.mark.parametrize("value", [
+    {"email": {**_GOOD_EMAIL, "smtp_port": None}},     # NaN from the page -> null
+    {"email": {**_GOOD_EMAIL, "smtp_port": "587"}},
+    {"email": {**_GOOD_EMAIL, "smtp_port": 0}},
+    {"email": {**_GOOD_EMAIL, "smtp_port": 65536}},
+    {"email": {**_GOOD_EMAIL, "smtp_port": True}},
+    {"email": {**_GOOD_EMAIL, "timeout_seconds": 0}},
+    {"email": {**_GOOD_EMAIL, "timeout_seconds": 601}},
+    {"email": {**_GOOD_EMAIL, "recipients": "a@example.com"}},
+    {"email": {**_GOOD_EMAIL, "recipients": [1]}},
+    {"email": {**_GOOD_EMAIL, "use_ssl": "yes"}},
+    {"email": {k: v for k, v in _GOOD_EMAIL.items() if k != "smtp_host"}},
+    {"email": {**_GOOD_EMAIL, "smtp_host": ""}},
+    {"email": {**_GOOD_EMAIL, "smtp_host": 5}},
+    {"slack": {}},
+    {"slack": {"dashboard_base_url": "https://dash.example.com"}},
+    {"webhook": {"hmac_key_env": "QUIRK_NOTIFY_HMAC"}},
+    {"webhook": {"url_env": "QUIRK_NOTIFY_URL", "timeout_seconds": None}},
+    {"trigger_score_floor": None},
+    {"trigger_score_floor": "-5"},
+    {"notify_on_hardware_lifecycle": "yes"},
+])
+def test_notifications_structure_is_validated_at_put(value):
+    with pytest.raises(ValueError) as exc:
+        ss.validate_admin_value("notifications", value)
+    assert str(exc.value).startswith("notifications")
+    assert "smtp.example.com" not in str(exc.value)
+
+
+def test_valid_full_notifications_block_is_accepted():
+    value = {
+        "trigger_score_floor": -3,
+        "notify_on_hardware_lifecycle": True,
+        "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK", "dashboard_base_url": None},
+        "email": _GOOD_EMAIL,
+        "webhook": {"url_env": "QUIRK_NOTIFY_URL", "hmac_key_env": None, "timeout_seconds": 5},
+    }
+    assert ss.validate_admin_value("notifications", value) == value
+
+
+def test_put_null_smtp_port_is_422_not_saved(env):
+    client, Session, _p = env
+    r = client.put(
+        "/api/settings",
+        json={"changes": {"notifications": {"email": {**_GOOD_EMAIL, "smtp_port": None}}}},
+        headers=H,
+    )
+    assert r.status_code == 422, r.text
+    assert "notifications.email.smtp_port" in r.text
+    from quirk.models import ServerSetting
+
+    assert Session().query(ServerSetting).count() == 0
