@@ -12,6 +12,7 @@ the spawned run_scan.py update scan_jobs progress via --job-id flag.
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import logging
 import os
@@ -43,6 +44,7 @@ from quirk.dashboard.api.openapi_spec_input import (
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
     AssessmentFields,
+    JobConfigResponse,
     JobStatusResponse,
     ScanSubmitRequest,
     validate_connectors_overlay,
@@ -417,6 +419,241 @@ def build_job_config_dict(
         config["assessment"] = {**config["assessment"], **assessment_overlay}
 
     return config
+
+
+# Phase 250 / PARITY-12 / W1: keys the ADMIN owns (250-08 injects them into job
+# YAMLs). The Clone inverse never maps them into the per-scan form -- they are
+# stripped before any mapping runs, and AdvancedScanFields is extra="forbid", so
+# a mis-mapped ``scan.*`` key would 422 on resubmit. 250-08 extends THIS set.
+_SERVER_BLOCK_KEYS = frozenset(
+    {
+        "remediation_aliases",
+        "notifications",
+        "security.allow_internal_targets",
+        "security.trusted_targets",
+        "security.allow_cleartext_broker_probe",
+        "security.allow_insecure_jwks",
+        "scan.hardware_history_retention_days",
+        "scan.hardware_drift_event_retention_days",
+    }
+)
+
+# Inverse of build_advanced_overlays' timeouts mapping: YAML key -> form field.
+_TIMEOUT_YAML_TO_FORM = {
+    "default_seconds": "timeout_default_seconds",
+    "tls_seconds": "timeout_tls_seconds",
+    "ssh_seconds": "timeout_ssh_seconds",
+    "fingerprint_seconds": "timeout_fingerprint_seconds",
+    "jwt_seconds": "timeout_jwt_seconds",
+    "container_seconds": "timeout_container_seconds",
+    "source_seconds": "timeout_source_seconds",
+    "dnssec_seconds": "timeout_dnssec_seconds",
+    "saml_seconds": "timeout_saml_seconds",
+    "kerberos_seconds": "timeout_kerberos_seconds",
+    "vault_seconds": "timeout_vault_seconds",
+    "db_connect_seconds": "timeout_db_connect_seconds",
+    "broker_seconds": "timeout_broker_seconds",
+    "email_seconds": "timeout_email_seconds",
+}
+_CONCURRENCY_FORM_KEYS = (
+    "fingerprint_concurrency", "tls_concurrency", "ssh_concurrency",
+    "motion_concurrency",
+)
+# The four assessment values build_job_config_dict hardcodes; equal = unset.
+_ASSESSMENT_DEFAULTS = {
+    "name": "Dashboard Scan",
+    "report_owner": "Dashboard",
+    "timezone": "UTC",
+}
+
+
+def _compress_ports(ports: List[int]) -> str:
+    """Inverse of parse_port_spec: sorted ints -> "a,b,c-d" (runs of 3+ -> range)."""
+    nums = sorted({p for p in ports if type(p) is int})
+    parts: List[str] = []
+    i = 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        if j - i >= 2:
+            parts.append(f"{nums[i]}-{nums[j]}")
+        else:
+            parts.extend(str(n) for n in nums[i : j + 1])
+        i = j + 1
+    return ",".join(parts)
+
+
+def _strip_server_block(config: dict) -> dict:
+    """Copy of ``config`` without any ``_SERVER_BLOCK_KEYS`` path."""
+    out = {k: v for k, v in config.items() if k not in _SERVER_BLOCK_KEYS}
+    for dotted in _SERVER_BLOCK_KEYS:
+        section, _, key = dotted.partition(".")
+        if key and isinstance(out.get(section), dict):
+            out[section] = {k: v for k, v in out[section].items() if k != key}
+    return out
+
+
+def job_config_to_form(config: dict, row: ScanJob) -> Tuple[dict, Dict[str, bool]]:
+    """Phase 250 / PARITY-12 / A-07: inverse of ``build_job_config_dict``.
+
+    Returns ``(form, notices)``. ``form`` is New Scan form state keyed by
+    ScanSubmitRequest field names (delta-only: optional keys appear only when
+    non-default). ``notices`` is ``{credentials_omitted, uploaded_spec_omitted}``.
+    ``profile``/``calibration``/``enable_nmap`` come from the ``ScanJob`` row
+    (they are argv-only, never in the YAML). Credential values, the server
+    block and uploaded-spec server paths are never mapped.
+    """
+    from quirk.config import _KNOWN_CONNECTOR_KEYS
+    from quirk.config_redaction import (
+        REDACTED_SET,
+        REDACTED_UNSET,
+        _redact_value,
+        is_credential_field,
+    )
+    from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
+    from quirk.dashboard.api.schemas import _CONNECTOR_DETAIL_KEY_TYPES
+    from quirk.interactive import CONSULTING_TLS_PORTS
+
+    cfg = _strip_server_block(config or {})
+    unset_markers = (REDACTED_SET, REDACTED_UNSET)
+
+    def _dict(value: Any) -> dict:
+        return value if isinstance(value, dict) else {}
+
+    scan = _dict(cfg.get("scan"))
+    conn = _dict(cfg.get("connectors"))
+    targets = _dict(cfg.get("targets"))
+    assessment_cfg = _dict(cfg.get("assessment"))
+    notices = {"credentials_omitted": False, "uploaded_spec_omitted": False}
+
+    # ---- targets ---------------------------------------------------------
+    token_list = [
+        t for t in list(targets.get("fqdns") or []) + list(targets.get("cidrs") or [])
+        if isinstance(t, str)
+    ]
+
+    # ---- port scope ------------------------------------------------------
+    ports = [p for p in (scan.get("ports_tls") or []) if type(p) is int]
+    default_ports = sorted(set(CONSULTING_TLS_PORTS))
+    nmap_scope = scan.get("nmap_port_scope")
+    advanced: Dict[str, Any] = {}
+    custom_ports: Optional[str] = None
+    if nmap_scope == "custom":
+        port_scope = "custom"
+        custom_ports = _compress_ports(ports)
+    elif nmap_scope in ("top1000", "all"):
+        port_scope = nmap_scope
+        if sorted(set(ports)) != default_ports and ports:
+            advanced["ports_tls"] = _compress_ports(ports)
+    else:
+        if not ports or sorted(set(ports)) == default_ports:
+            port_scope = "common"
+        elif conn.get("enable_email") is False and conn.get("enable_broker") is False:
+            # Pre-249 custom job: no marker, but the custom-scope suppression.
+            port_scope = "custom"
+            custom_ports = _compress_ports(ports)
+        else:
+            port_scope = "common"
+            advanced["ports_tls"] = _compress_ports(ports)
+
+    # ---- connectors ------------------------------------------------------
+    connectors: Dict[str, Any] = {}
+    enable_nmap = bool(row.enable_nmap)
+    for key, value in conn.items():
+        if not isinstance(key, str):
+            continue
+        if key == "enable_nmap":
+            enable_nmap = enable_nmap or value is True
+            continue
+        if key in DASHBOARD_HIDDEN_TOGGLES:
+            continue
+        if key in _CONNECTOR_DETAIL_KEY_TYPES:
+            if value in unset_markers or value is None:
+                continue
+            connectors[key] = _redact_value(copy.deepcopy(value), "connectors")
+        elif key.startswith("enable_") and key in _KNOWN_CONNECTOR_KEYS:
+            if type(value) is bool:
+                connectors[key] = value
+        elif key == "snmp_v3_credentials":
+            if value:
+                notices["credentials_omitted"] = True
+        elif key in _KNOWN_CONNECTOR_KEYS and is_credential_field("connectors", key):
+            if value and value not in unset_markers:
+                notices["credentials_omitted"] = True
+    if port_scope == "custom":
+        # enable_email/enable_broker False under custom scope is the
+        # suppression build_job_config_dict writes, not an operator toggle.
+        for key in ("enable_email", "enable_broker"):
+            if connectors.get(key) is False:
+                del connectors[key]
+    if cfg.get("broker_credentials"):
+        notices["credentials_omitted"] = True
+
+    # ---- advanced --------------------------------------------------------
+    if scan.get("tls_enum_mode") in ("fast", "deep"):
+        advanced["tls_enum_mode"] = scan["tls_enum_mode"]
+    if scan.get("include_sni") is False:
+        advanced["include_sni"] = False
+    concurrency = scan.get("concurrency")
+    if type(concurrency) is int and concurrency != 100:
+        advanced["scan_concurrency"] = concurrency
+    for key in _CONCURRENCY_FORM_KEYS:
+        if type(scan.get(key)) is int:
+            advanced[key] = scan[key]
+    designated = scan.get("tls_designated_ports")
+    if isinstance(designated, list) and designated:
+        advanced["tls_designated_ports"] = _compress_ports(designated)
+    for yaml_key, value in _dict(scan.get("timeouts")).items():
+        field = _TIMEOUT_YAML_TO_FORM.get(yaml_key)
+        if field and type(value) is int:
+            advanced[field] = value
+    if assessment_cfg.get("data_classification") in ("public", "internal", "regulated"):
+        advanced["data_classification"] = assessment_cfg["data_classification"]
+
+    # ---- assessment ------------------------------------------------------
+    assessment: Dict[str, Any] = {}
+    for key, default in _ASSESSMENT_DEFAULTS.items():
+        value = assessment_cfg.get(key)
+        if isinstance(value, str) and value and value != default \
+                and value not in unset_markers:
+            assessment[key] = value
+    jewels = assessment_cfg.get("crown_jewels")
+    if isinstance(jewels, list) and jewels:
+        assessment["crown_jewels"] = [j for j in jewels if isinstance(j, str)]
+
+    # ---- OpenAPI spec ----------------------------------------------------
+    spec_url: Optional[str] = None
+    spec_path = scan.get("openapi_spec_path")
+    if isinstance(spec_path, str) and spec_path and spec_path not in unset_markers:
+        if spec_path.lower().startswith(("http://", "https://")):
+            spec_url = _redact_value(spec_path, "scan")
+        else:
+            # A server-side upload path: never returned.
+            notices["uploaded_spec_omitted"] = True
+
+    form: Dict[str, Any] = {
+        "targets": ",".join(token_list),
+        "profile": row.profile,
+        "calibration": row.calibration,
+        "enable_nmap": enable_nmap,
+        "port_scope": port_scope,
+    }
+    if custom_ports is not None:
+        form["custom_ports"] = custom_ports
+    if connectors:
+        form["connectors"] = connectors
+    if advanced:
+        form["advanced"] = advanced
+    for key in ("include_ips", "exclude_ips"):
+        values = [v for v in (targets.get(key) or []) if isinstance(v, str)]
+        if values:
+            form[key] = values
+    if assessment:
+        form["assessment"] = assessment
+    if spec_url:
+        form["openapi_spec_url"] = spec_url
+    return form, notices
 
 
 def _write_job_config(
@@ -1110,6 +1347,35 @@ def get_job(job_id: str, db: Session = Depends(get_db)) -> JobStatusResponse:
     row = _get_or_404(db, job_id)
     _reconcile_if_dead(db, row)
     return _to_response(row)
+
+
+@read_router.get("/jobs/{job_id}/config", response_model=JobConfigResponse)
+def get_job_config(job_id: str, db: Session = Depends(get_db)) -> JobConfigResponse:
+    """Phase 250 / PARITY-12 / D-09: a past job's redacted config plus the New
+    Scan form state it maps back to, for Clone.
+
+    ``_get_or_404`` validates the id against the DB before any path is built.
+    A job directory that is gone (e.g. the server restarted in another CWD)
+    is a 404 with a fixed message -- the frontend falls back to the row data.
+    """
+    from quirk.config_redaction import _redact_value
+    from quirk.util.yaml_strict import safe_load_strict
+
+    row = _get_or_404(db, job_id)
+    config_path = _job_output_dir(row.job_id) / "config.yaml"
+    try:
+        with open(config_path, "r") as fh:
+            raw = safe_load_strict(fh)
+    except (OSError, yaml.YAMLError):
+        raise HTTPException(status_code=404, detail=format_error("DASHBOARD-008")) from None
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=404, detail=format_error("DASHBOARD-008"))
+    form, notices = job_config_to_form(raw, row)
+    redacted = {
+        section: _redact_value(value, section if isinstance(section, str) else "")
+        for section, value in raw.items()
+    }
+    return JobConfigResponse(config=redacted, form=form, notices=notices)
 
 
 @write_router.delete("/jobs/{job_id}", status_code=204)

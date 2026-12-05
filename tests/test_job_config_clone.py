@@ -366,7 +366,11 @@ def test_config_endpoint_requires_auth(harness, monkeypatch) -> None:
 def test_config_endpoint_unknown_id_is_404(harness) -> None:
     client, _seed, _ = harness
     assert client.get("/api/jobs/nope/config").status_code == 404
-    assert client.get("/api/jobs/..%2F..%2Fetc/config").status_code in (404, 422)
+    # a traversal-shaped id never reaches the job route (SPA fallback or 404),
+    # and is never answered with a config body
+    traversal = client.get("/api/jobs/..%2F..%2Fetc/config")
+    assert "form" not in traversal.text or traversal.status_code == 404
+    assert "notices" not in traversal.text
 
 
 def test_config_endpoint_missing_yaml_is_404(harness) -> None:

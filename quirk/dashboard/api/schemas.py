@@ -722,6 +722,10 @@ class ScanSession(BaseModel):
     profile: Optional[str] = None
     calibration: Optional[str] = None
     target: Optional[str] = None
+    # Phase 250 / A-07 / D-10: the matched ScanJob's id, so the History Clone
+    # action can fetch GET /api/jobs/{job_id}/config. None for sessions that
+    # have no ScanJob (CLI / imported / reconstructed).
+    job_id: Optional[str] = None
     finding_counts: "FindingCounts" = Field(default_factory=lambda: FindingCounts())
     # SCORE-04 / D-07 (184.4-07): the session-history rating and its optional cap
     # reason, mirroring ScoreData.rating / ScoreData.rating_cap_reason (D-09).
@@ -1229,6 +1233,15 @@ def validate_include_ips(entries: Optional[list]) -> Optional[List[str]]:
                 "include_ips entries must be an IP address or a hostname"
             )
     return cleaned
+
+
+class JobConfigResponse(BaseModel):
+    """GET /api/jobs/{job_id}/config (Phase 250 / D-09): the redacted job YAML,
+    the New Scan form state it maps back to, and what was left out."""
+
+    config: Dict[str, Any]
+    form: Dict[str, Any]
+    notices: Dict[str, bool]
 
 
 class AssessmentFields(BaseModel):

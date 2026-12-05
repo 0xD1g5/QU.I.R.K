@@ -1183,10 +1183,12 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 .filter(ScanJob.scan_run_id.like(f"{ts_prefix}%"))
                 .first()
             )
+        job_id: Optional[str] = None
         if job is not None:
             target = job.target
             profile = job.profile
             calibration = job.calibration
+            job_id = job.job_id
         else:
             hosts = sorted({ep.host for ep in eps if ep.host})
             target = ", ".join(hosts) if hosts else None
@@ -1241,6 +1243,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 profile=profile,
                 calibration=calibration,
                 target=target,
+                job_id=job_id,
                 finding_counts=FindingCounts(
                     high=counts.get("high", 0),
                     medium=counts.get("medium", 0),
