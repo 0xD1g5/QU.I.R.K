@@ -104,21 +104,46 @@ def _aliases(key: str, value: Any) -> dict:
     return dict(value)
 
 
+def _derive_notify_schema(root: type) -> tuple:
+    """Admin notifications schema derived from the ``NotifyCfg`` dataclasses.
+
+    Returns ``(schema, env_fields, top, types)``: channel -> field names,
+    channel -> env-var-NAME fields (every ``*_env`` field, so a new one gets
+    the A-08 prefix check automatically), top-level scalar names, and
+    ``(channel or None, field) -> type hint``. Derived, not hand-listed (WR-06).
+    """
+    import dataclasses
+    import typing
+
+    schema: dict[str, set] = {}
+    env_fields: dict[str, set] = {}
+    top: set = set()
+    types: dict = {}
+    for name, hint in typing.get_type_hints(root).items():
+        inner = [a for a in typing.get_args(hint) if dataclasses.is_dataclass(a)]
+        if not inner:
+            top.add(name)
+            types[(None, name)] = hint
+            continue
+        sub_hints = typing.get_type_hints(inner[0])
+        names = {f.name for f in dataclasses.fields(inner[0])}
+        schema[name] = names
+        env_fields[name] = {n for n in names if n.endswith("_env")}
+        for n in names:
+            types[(name, n)] = sub_hints[n]
+    return schema, env_fields, top, types
+
+
+def _notify_root() -> type:
+    from quirk.notify.config import NotifyCfg
+
+    return NotifyCfg
+
+
 # notifications: env-var NAME fields only (T-250-05). Anything else is refused.
-_NOTIFY_ENV_NAME_FIELDS = {
-    "slack": {"slack_webhook_env"},
-    "email": {"smtp_password_env"},
-    "webhook": {"url_env", "hmac_key_env"},
-}
-_NOTIFY_SCHEMA = {
-    "slack": {"slack_webhook_env", "dashboard_base_url"},
-    "email": {
-        "smtp_host", "smtp_port", "smtp_from", "recipients", "smtp_user",
-        "smtp_password_env", "use_ssl", "timeout_seconds",
-    },
-    "webhook": {"url_env", "hmac_key_env", "timeout_seconds"},
-}
-_NOTIFY_TOP = {"trigger_score_floor", "notify_on_hardware_lifecycle"}
+_NOTIFY_SCHEMA, _NOTIFY_ENV_NAME_FIELDS, _NOTIFY_TOP, _NOTIFY_TYPES = _derive_notify_schema(
+    _notify_root()
+)
 
 
 def _notifications(key: str, value: Any) -> dict:
