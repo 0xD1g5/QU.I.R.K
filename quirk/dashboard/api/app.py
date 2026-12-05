@@ -28,6 +28,7 @@ from quirk.dashboard.api.middleware.security_headers import SecurityHeadersMiddl
 from quirk.dashboard.api.routes import (
     config,
     connectors,
+    doctor,
     exposure_map,
     hardware_drift,
     health,
@@ -141,6 +142,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     application.include_router(config.router, prefix="/api")
     application.include_router(config.effective_router, prefix="/api")
     application.include_router(connectors.router, prefix="/api")
+    application.include_router(doctor.router, prefix="/api")
     application.include_router(pdf.router, prefix="/api")
     application.include_router(scan.router, prefix="/api")
     application.include_router(storyline.router, prefix="/api")

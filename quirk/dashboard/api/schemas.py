@@ -1663,6 +1663,21 @@ class ReportFormatAvailability(BaseModel):
     reason: Optional[str] = None
 
 
+class DoctorCheckOut(BaseModel):
+    """One doctor check as plain text (251-04, D-13): no markup, no counts_as_failure."""
+
+    name: str
+    status: Literal["ok", "warn", "fail", "n-a"]
+    detail: str
+    remediation: str
+    informational: bool
+
+
+class DoctorResponse(BaseModel):
+    checks: List[DoctorCheckOut]
+    checked_at: UTCDateTime
+
+
 class ReportManifestResponse(BaseModel):
     scan_time: Optional[str] = None
     stamp: Optional[str] = None
