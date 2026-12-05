@@ -113,3 +113,44 @@ def test_saml_redirect_chain_bounded():
         assert 0.9 <= elapsed <= 1.5, elapsed
     finally:
         peer.close()
+
+
+def test_kerberos_multiplier_constant_is_four():
+    from quirk.scanner import kerberos_scanner as ks
+
+    assert ks.KERBEROS_TARGET_TIMEOUT_MULTIPLIER == 4
+
+
+def test_kerberos_silent_kdc_within_recorded_bound(monkeypatch):
+    """Silent TCP and UDP KDC peers: the per-target total stays inside 4 x timeout.
+
+    No impacket: IMPACKET_AVAILABLE is forced and ``_build_request`` stubbed.
+    The LDAP leg runs for real but is not exercised in CI (ldap3 is absent
+    there); research assumption A3 stays unproven for that leg.
+    """
+    from quirk.scanner import kerberos_scanner as ks
+
+    seen = []
+    tcp_peer = kwh.RawPeer(_recording(seen))
+    udp_peer = kwh.UdpPeer(kwh.udp_silent)
+    real_udp = ks._probe_kdc_udp
+
+    def udp_to_peer(*args, **kwargs):
+        kwargs["port"] = udp_peer.port
+        return real_udp(*args, **kwargs)
+
+    monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    monkeypatch.setattr(ks, "_build_request", lambda p, r: (None, b"x"))
+    monkeypatch.setattr(ks, "KDC_PORT", tcp_peer.port)
+    monkeypatch.setattr(ks, "_probe_kdc_udp", udp_to_peer)
+    try:
+        _res, exc, elapsed = kwh.run_with_watchdog(
+            lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=1), 15)
+        assert exc is None
+        assert seen, "TCP peer never accepted the probe"
+        assert udp_peer.requests, "UDP fallback never reached the peer"
+        upper = ks.KERBEROS_TARGET_TIMEOUT_MULTIPLIER * 1 + 0.5
+        assert 0.9 <= elapsed <= upper, elapsed
+    finally:
+        tcp_peer.close()
+        udp_peer.close()
