@@ -104,7 +104,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | Code | Cause | Fix |
 |------|-------|-----|
 | QRK-SSH-001 | SSH/SAML scanner configuration is invalid. | Check `connectors.enable_saml` and `connectors.saml_targets` (SAML) and `scan.timeouts.ssh_seconds` (SSH) in your config.yaml; see docs/configuration.md#connectors-block. |
-| QRK-SSH-002 | SSH scanner timed out for a target. | Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
+| QRK-SSH-002 | SSH scanner timed out for a target. | Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames. |
 | QRK-SSH-099 | Unexpected error in SSH scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 
 ## TARGET
@@ -119,6 +119,6 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-TLS-002 | TLS scanner timed out for a target. | Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
+| QRK-TLS-002 | TLS scanner timed out for a target. | Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames. |
 | QRK-TLS-099 | Unexpected error in TLS scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 
