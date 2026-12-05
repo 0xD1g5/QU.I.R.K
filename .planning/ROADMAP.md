@@ -220,8 +220,24 @@ Plans:
   2. An operator can download the reports of an older scan from Scan History, and the reports route's docstring describes that behaviour.
   3. Bare `quirk` behaves as recorded in 251-CONTEXT.md, and the CLI wizard is still reachable by a documented command.
   4. A triage table lists all 12 CLI-only subcommands, each with a dashboard surface or a recorded CLI-only reason, and is checked against the live CLI at test time.
-**Plans**: TBD
+**Plans**: 14 plans in 11 waves
 **UI hint**: yes
+
+Plans:
+- [ ] 251-01-PLAN.md — report index: scan id to report dir/stamp via ScanJob, ScheduledRun and a cached run-stats index; latest across all; DB-known ids only (RPT-06, RPT-07)
+- [ ] 251-02-PLAN.md — per-scan manifest/download routes, latest across all scans, reports docstring, containment gates widened for scan_id with mutation legs, isolated fixtures (RPT-06, RPT-07)
+- [ ] 251-03-PLAN.md — doctor collect_checks shared by CLI and API, byte-identical CLI, bounded network check (GUIFIRST-02)
+- [ ] 251-04-PLAN.md — authenticated GET /api/doctor with plain-text checks and UTC checked_at (GUIFIRST-02)
+- [ ] 251-05-PLAN.md — bare quirk opens the dashboard on a TTY, exits 2 without one; quirk wizard (GUIFIRST-01)
+- [ ] 251-06-PLAN.md — CLI triage registry and run-time gate over every live subcommand; docs triage table; OPEN ledger rows (GUIFIRST-02)
+- [ ] 251-07-PLAN.md — shared report-downloads module; Executive buttons follow the selected scan; manifest fixtures; bundle (RPT-06, RPT-07)
+- [ ] 251-08-PLAN.md — Scan History Reports dialog with blob downloads; a11y interaction and baselines; bundle (RPT-07)
+- [ ] 251-09-PLAN.md — Health Check page, useDoctor hook, status badge, EmptyStateCard error tone; doctor fixture; bundle (GUIFIRST-02)
+- [ ] 251-10-PLAN.md — /health route, 17th sidebar item, order guard and UAT-39-07, axe sweep with four baselines; bundle (GUIFIRST-02)
+- [ ] 251-11-PLAN.md — per-scan reports and Health Check docs, doc-claim rows, master guide, vault sync (RPT-06, RPT-07, GUIFIRST-02)
+- [ ] 251-12-PLAN.md — bare quirk / quirk wizard docs, doc-claim rows, master guide, vault sync (GUIFIRST-01)
+- [ ] 251-13-PLAN.md — CHANGELOG [Unreleased] Added + Changed (migration note), UAT-2/47 step rewording, UAT Series 251, vault UAT sync (all)
+- [ ] 251-14-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 252's branch, HUMAN-UAT script (all)
 
 ### Phase 252: SNMP and Fingerprint Truth
 **Goal**: Hardware discovery respects the operator's SNMP choices and records only what devices actually answered. Fingerprinting sends no SNMP when `enable_snmp` is false and uses the configured community when it is true; the bulk sweep skips silent hosts, keeps results for already-identified devices, tiers every stored device and records its phase; SNMPv3 levels are named right; OT/ICS probes run one at a time per host.
