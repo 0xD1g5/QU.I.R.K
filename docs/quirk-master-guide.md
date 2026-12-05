@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,067 lines, in reading order.
+Five guides, 8,120 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -68,6 +68,7 @@ and the connector guides under [`connectors/`](connectors/).
   - [Remediation Aliases (Phase 179; first released in 5.19.0)](#remediation-aliases-phase-179-first-released-in-5190)
   - [Scan Profiles (`--profile` flag)](#scan-profiles---profile-flag)
   - [Port Scope (v5.6+ — Phase 121)](#port-scope-v56-phase-121)
+  - [Dashboard parity: where each setting lives (Phase 250, PARITY-13)](#dashboard-parity-where-each-setting-lives-phase-250-parity-13)
   - [CLI Flag Reference](#cli-flag-reference)
   - [Sensor Config (`sensor.yaml`)](#sensor-config-sensoryaml)
   - [Dashboard Authentication (Phase 102, AUTH-01..03)](#dashboard-authentication-phase-102-auth-0103)
@@ -2361,6 +2362,59 @@ default shown; unknown keys under `security:` are ignored.
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
 ---
+
+### Dashboard parity: where each setting lives (Phase 250, PARITY-13)
+
+Every key in the config model has exactly one home, and a test enforces it. A key is one of four kinds:
+
+- **New scan**: set per scan on the New Scan page (targets, assessment details, Advanced fields, port scope, credentials, OpenAPI spec URL or upload).
+- **Connector overlay**: set per scan in the Connectors panel (the connector switches and their detail fields).
+- **Admin**: set for the whole server on the Server Settings page (the security switches, notifications, remediation aliases and the two hardware retention periods).
+- **YAML only**: stays in `config.yaml`, for the written reason in the table below.
+
+`tests/test_config_parity_gate.py` lists every config key from the config dataclasses at run time and fails if a key has no entry in `quirk/config_parity.py`, if an entry names a dashboard field that does not exist, or if a YAML-only key and its reason are missing from the table below. Its counts are printed by the gate, not written here.
+
+#### Settings that stay in config.yaml
+
+| Key | Why it stays in config.yaml |
+|-----|-----------------------------|
+| `assessment.logo_path` | The browser cannot name files on the server. |
+| `connectors.enable_authenticated_mode` | needs CLI --auth-* credential references, which a dashboard scan cannot supply |
+| `connectors.enable_recurring_otics` | scheduler-only: set in the schedule's scan config |
+| `console.auto_merge.enabled` | install topology |
+| `console.auto_merge.trigger_condition` | install topology |
+| `intelligence.calibration_overrides` | a structured per-finding override map that is edited as YAML |
+| `intelligence.intelligence_version` | server-stamped internal version |
+| `output.db_path` | server-owned: the dashboard chooses each job's output directory and database |
+| `output.directory` | server-owned: the dashboard chooses each job's output directory and database |
+| `report.branding.client_name` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.branding.confidentiality_line` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.branding.cover_date` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.branding.engagement_name` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.branding.logo_path` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.branding.prepared_by` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.profile` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `report.template_dir` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
+| `security.api_token` | This page is protected by the API token, so it cannot change the token. |
+| `security.cors_origins` | Read once at startup. A change needs a server restart. |
+| `siem.export_after_scan` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `siem.host` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `siem.port` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `siem.protocol` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `siem.timeout_seconds` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.allow_internal` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.auth_mode` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.issue_type` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.jira_token_env` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.jira_url` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.jira_user_env` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.jira.project_key` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.servicenow.allow_internal` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.servicenow.instance_url` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.servicenow.password_env` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.servicenow.table` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `ticketing.servicenow.user_env` | Install-level integration that carries credentials. Set it in config.yaml. |
+| `vertical` | the edition is selected by QUIRK_VERTICAL |
 
 ### CLI Flag Reference
 
