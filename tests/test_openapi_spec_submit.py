@@ -373,3 +373,66 @@ def test_preview_and_submit_share_one_url_gate():
     import quirk.dashboard.api.routes.jobs as j
 
     assert c.validate_spec_url_policy is j.validate_spec_url_policy
+
+
+# ------------------------------------------------- CR-01: YAML alias refusal
+
+
+def _alias_bomb(levels: int = 16) -> bytes:
+    """Each level references the previous one twice: 2**levels expansion."""
+    lines = ["openapi: 3.0.0", "l0: &l0 [x, x]"]
+    for i in range(1, levels + 1):
+        lines.append(f"l{i}: &l{i} [*l{i - 1}, *l{i - 1}]")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_alias_bomb_refused_quickly_by_decoder():
+    import time
+
+    raw = _alias_bomb()
+    assert len(raw) < 1024
+    start = time.monotonic()
+    with pytest.raises(osi.SpecInputError) as exc:
+        osi.decode_spec_upload(_b64(raw))
+    assert time.monotonic() - start < 2.0
+    assert exc.value.field == "openapi_spec_upload"
+    assert "alias" in exc.value.message
+
+
+@pytest.mark.parametrize("raw", [
+    b"openapi: 3.0.0\nx: &a [*a]\n",
+    b"openapi: 3.0.0\nx: &a {y: *a}\n",
+])
+def test_self_referencing_alias_is_422_from_decoder(raw):
+    with pytest.raises(osi.SpecInputError) as exc:
+        osi.decode_spec_upload(_b64(raw))
+    assert exc.value.field == "openapi_spec_upload"
+
+
+@pytest.mark.parametrize("raw", [
+    _alias_bomb(),
+    b"openapi: 3.0.0\nx: &a [*a]\n",
+])
+def test_alias_upload_is_422_via_post(tc, tmp_path, raw):
+    _assert_422_no_file(_post(tc, openapi_spec_upload=_upload(raw)), tmp_path)
+
+
+def test_plain_anchor_without_alias_still_parses():
+    raw, ext = osi.decode_spec_upload(_b64(b"openapi: 3.0.0\nx: &a [1]\n"))
+    assert ext == "yaml"
+
+
+def test_collect_refs_survives_cycles_and_shared_nodes():
+    from quirk.scanner.openapi_scanner import _collect_refs
+
+    cyc: list = []
+    cyc.append(cyc)
+    assert _collect_refs({"a": cyc, "b": {"$ref": "#/x"}}) == ["#/x"]
+    node: object = {"$ref": "#/y"}
+    for _ in range(60):
+        node = [node, node]
+    assert _collect_refs({"a": node}) == ["#/y"]
+    deep: object = {"$ref": "#/z"}
+    for _ in range(5000):
+        deep = {"k": deep}
+    assert _collect_refs(deep) == ["#/z"]

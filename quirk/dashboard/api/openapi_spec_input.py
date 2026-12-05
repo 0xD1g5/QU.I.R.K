@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 import yaml
 
-from quirk.util.yaml_strict import safe_load_strict
+from quirk.util.yaml_strict import AliasNotAllowedError, safe_load_strict
 
 # Decoded spec cap (D-04). The wire cap is derived so base64 length can be
 # rejected by pydantic max_length before any decode work happens.
@@ -126,7 +126,15 @@ def decode_spec_upload(content_b64: str) -> Tuple[bytes, str]:
         ext = "json"
     except (ValueError, RecursionError):
         try:
-            doc = safe_load_strict(raw)
+            # CR-01: no aliases. They let a sub-1 KB upload expand into an
+            # exponential (or cyclic) object graph inside the request handler.
+            doc = safe_load_strict(raw, allow_aliases=False)
+        except AliasNotAllowedError:
+            raise SpecInputError(
+                FIELD_UPLOAD,
+                "spec upload uses YAML aliases (*name), which are not accepted; "
+                "expand them or upload the spec as JSON",
+            ) from None
         except (yaml.YAMLError, ValueError, RecursionError):
             raise SpecInputError(
                 FIELD_UPLOAD, "spec upload is not a valid JSON or YAML document"
@@ -142,6 +150,10 @@ def decode_spec_upload(content_b64: str) -> Tuple[bytes, str]:
             FIELD_UPLOAD,
             "spec upload contains external $ref entries; only intra-document "
             "refs (#/...) are permitted",
+        ) from None
+    except RecursionError:
+        raise SpecInputError(
+            FIELD_UPLOAD, "spec upload is nested too deeply to check"
         ) from None
     return raw, ext
 
