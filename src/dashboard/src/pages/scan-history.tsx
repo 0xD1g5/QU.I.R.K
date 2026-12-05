@@ -13,6 +13,7 @@ import {
 import { PageSpinner } from "@/components/PageSpinner"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
 import { ScanCoverageChip } from "@/components/ScanCoverageChip"
+import { ReportsDialog } from "@/components/ReportsDialog"
 import { Card, CardContent } from "@/components/ui/card"
 
 const SEVERITY_STYLES: Record<string, string> = {
@@ -189,7 +190,10 @@ export function ScanHistoryPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => handleClone(s)}>Clone</Button>
+                  <div className="flex items-center gap-2">
+                    <ReportsDialog session={s} />
+                    <Button variant="outline" size="sm" onClick={() => handleClone(s)}>Clone</Button>
+                  </div>
                 </TableCell>
               </TableRow>
               {expandedScanId === s.scan_id && (

@@ -36,6 +36,9 @@ export function reportFileName(stamp: string | null | undefined, extension: stri
   return stamp ? `quirk-report-${stamp}.${extension}` : `quirk-report.${extension}`
 }
 
+/** Outcome of one download: `detail` is the server's JSON detail string, or null (network / no detail). */
+export type ReportDownloadResult = { ok: true } | { ok: false; detail: string | null }
+
 export const DOWNLOAD_NETWORK_ERROR = "Could not reach the report file. Try again."
 
 function coerceDetail(body: unknown): string | null {
@@ -66,7 +69,7 @@ export function useReportBlobDownloads() {
   }, [])
 
   const download = useCallback(
-    async (base: string, fmt: ReportFormatKey, extension: string, stamp: string | null | undefined) => {
+    async (base: string, fmt: ReportFormatKey, extension: string, stamp: string | null | undefined): Promise<ReportDownloadResult> => {
       setDownloading((prev) => new Set(prev).add(fmt))
       setMessage(null)
       try {
@@ -75,7 +78,7 @@ export function useReportBlobDownloads() {
           const body = await resp.json().catch(() => null)
           const detail = coerceDetail(body)
           setMessage(detail !== null ? `Download failed: ${detail}` : DOWNLOAD_NETWORK_ERROR)
-          return
+          return { ok: false, detail }
         }
         const blob = await resp.blob()
         const url = URL.createObjectURL(blob)
@@ -90,8 +93,10 @@ export function useReportBlobDownloads() {
           blobsRef.current.delete(fmt)
         }, 100)
         blobsRef.current.set(fmt, { url, timer })
+        return { ok: true }
       } catch {
         setMessage(DOWNLOAD_NETWORK_ERROR)
+        return { ok: false, detail: null }
       } finally {
         setDownloading((prev) => {
           const next = new Set(prev)
