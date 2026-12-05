@@ -124,7 +124,7 @@ def test_include_cidr_is_422_pointing_at_targets(tc):
 def test_include_outside_trusted_targets_refused_at_submit(tc, monkeypatch):
     monkeypatch.setattr(
         "quirk.util.server_config.load_server_security",
-        lambda: ServerSecurity(False, ["192.0.2.0/24", "example.com"], None),
+        lambda db=None: ServerSecurity(False, ["192.0.2.0/24", "example.com"], None),
     )
     r = _post(tc, include_ips=["198.51.100.7"])
     assert r.status_code == 422
@@ -274,7 +274,7 @@ def test_codesign_timeout_bounds(tc, bad):
 def test_codesign_targets_pass_through_trusted_target_gate(tc, monkeypatch):
     monkeypatch.setattr(
         "quirk.util.server_config.load_server_security",
-        lambda: ServerSecurity(False, ["example.com"], None),
+        lambda db=None: ServerSecurity(False, ["example.com"], None),
     )
     r = _post(tc, connectors={"codesign_targets": ["ldap://dc.untrusted.test:389"]})
     assert r.status_code == 422

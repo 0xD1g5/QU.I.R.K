@@ -35,7 +35,8 @@ from __future__ import annotations
 import pathlib
 import re
 
-# Canonical fifteen-item order, provenance:
+# Canonical sixteen-item order (Phase 250 Plan 14 appended "Server Settings"
+# as the last item, sidebar.tsx), provenance:
 # .planning/phases/174-dashboard-api-correctness/174-SIDEBAR-ORDER.md
 # (derived live from sidebar.tsx:35-48, 2026-08-29; corrected 2026-09-10 in
 # Phase 195 Plan 07 to add "Exposure Map", shipped in Phase 195 Plan 05
@@ -61,6 +62,7 @@ CANONICAL_ORDER = [
     "Sensors",
     "Schedules",
     "QRAMM Assessment",
+    "Server Settings",
 ]
 
 

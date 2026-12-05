@@ -265,7 +265,7 @@ def test_url_host_covered_only_by_cidr_is_422(tc, dns_ok):
 def test_url_host_untrusted_is_422(tc, dns_ok, monkeypatch):
     monkeypatch.setattr(
         "quirk.util.server_config.load_server_security",
-        lambda: ServerSecurity(False, ["api.example.com"], None),
+        lambda db=None: ServerSecurity(False, ["api.example.com"], None),
     )
     # target trusted, but give a spec URL on another host that is also a
     # target only via a second token the policy does not trust
@@ -313,7 +313,7 @@ def test_ssrf_guard_receives_server_allow_internal(tc, monkeypatch):
     )
     monkeypatch.setattr(
         "quirk.util.server_config.load_server_security",
-        lambda: ServerSecurity(True, [], None),
+        lambda db=None: ServerSecurity(True, [], None),
     )
     r = _post(tc, openapi_spec_url="https://api.example.com/o.json")
     assert r.status_code == 201, r.text
