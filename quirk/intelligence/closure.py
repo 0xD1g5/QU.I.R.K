@@ -643,6 +643,12 @@ def compute_closure(
                     continue
 
                 # Clause (e): the fingerprint must be GONE from the current scan.
+                # Check the unaliased fingerprint first: an aliased host that is
+                # still scanned and still reports the finding is not closed (and
+                # closing it would collide with the current scan's own row).
+                if (row.slug, row.finding_fingerprint) in current_fingerprints:
+                    counters["unchanged"] += 1
+                    continue
                 aliased_host = alias_host(row.host, aliases)
                 aliased_fp = row.finding_fingerprint
                 if aliased_host != row.host:
