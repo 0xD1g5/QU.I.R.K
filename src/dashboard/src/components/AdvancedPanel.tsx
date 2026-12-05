@@ -233,10 +233,10 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
               </div>
             </div>
 
-            {/* Timeouts & Retry */}
+            {/* Timeouts (retry controls retired, Phase 249 D-03) */}
             <div>
               <Label className="text-xs flex items-center">
-                Timeouts &amp; Retry
+                Timeouts
               </Label>
               <div className="space-y-2 mt-1">
                 <div>
@@ -294,63 +294,6 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                     )}
                     disabled={disabled}
                     placeholder={presetState?.timeout_ssh_seconds?.toString()}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="advanced-retry-count" className="text-xs text-muted-foreground flex items-center">
-                    Retry count (attempts)
-                    {renderSetBadge("retry_count")}
-                  </Label>
-                  <Input
-                    id="advanced-retry-count"
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={advanced.retry_count ?? ""}
-                    onChange={(e) => setField(
-                      "retry_count",
-                      e.target.value === "" ? undefined : Number(e.target.value),
-                    )}
-                    disabled={disabled}
-                    placeholder={presetState?.retry_count?.toString()}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="advanced-retry-backoff-base" className="text-xs text-muted-foreground flex items-center">
-                    Backoff base (seconds)
-                    {renderSetBadge("retry_backoff_base_seconds")}
-                  </Label>
-                  <Input
-                    id="advanced-retry-backoff-base"
-                    type="number"
-                    step={0.1}
-                    min={0.1}
-                    value={advanced.retry_backoff_base_seconds ?? ""}
-                    onChange={(e) => setField(
-                      "retry_backoff_base_seconds",
-                      e.target.value === "" ? undefined : Number(e.target.value),
-                    )}
-                    disabled={disabled}
-                    placeholder={presetState?.retry_backoff_base_seconds?.toString()}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="advanced-retry-backoff-max" className="text-xs text-muted-foreground flex items-center">
-                    Backoff max (seconds)
-                    {renderSetBadge("retry_backoff_max_seconds")}
-                  </Label>
-                  <Input
-                    id="advanced-retry-backoff-max"
-                    type="number"
-                    step={0.1}
-                    min={0.1}
-                    value={advanced.retry_backoff_max_seconds ?? ""}
-                    onChange={(e) => setField(
-                      "retry_backoff_max_seconds",
-                      e.target.value === "" ? undefined : Number(e.target.value),
-                    )}
-                    disabled={disabled}
-                    placeholder={presetState?.retry_backoff_max_seconds?.toString()}
                   />
                 </div>
               </div>

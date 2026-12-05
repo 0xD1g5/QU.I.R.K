@@ -633,7 +633,6 @@ export interface AdvancedScanFields {
   timeout_default_seconds?: number
   timeout_tls_seconds?: number
   timeout_ssh_seconds?: number
-  retry_count?: number
   data_classification?: "public" | "internal" | "confidential" | "regulated"
 
   // Phase 198 / D-01 / D-11: 11 new per-scanner timeouts, 1-600s.
@@ -649,9 +648,8 @@ export interface AdvancedScanFields {
   timeout_broker_seconds?: number
   timeout_email_seconds?: number
 
-  // Phase 198 / D-01 / D-11: retry backoff pair, floats > 0.
-  retry_backoff_base_seconds?: number
-  retry_backoff_max_seconds?: number
+  // Retry fields (retry_count, retry_backoff_*) were retired in Phase 249 D-03:
+  // the server still accepts and ignores them for old saved jobs.
 
   // Phase 198 / D-02 / D-11: 5 live-enumerated concurrency knobs, 1-500.
   scan_concurrency?: number
