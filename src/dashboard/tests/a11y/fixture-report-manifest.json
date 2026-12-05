@@ -1,0 +1,11 @@
+{
+  "scan_time": "2026-09-14T09:12:00Z",
+  "stamp": "20260914T091200Z",
+  "formats": {
+    "html": { "available": true, "reason": null },
+    "pdf": { "available": false, "reason": "PDF was not generated for this scan." },
+    "docx": { "available": false, "reason": "DOCX requires the optional extra: pip install 'quirk-scanner[docx]'" },
+    "cbom-json": { "available": true, "reason": null },
+    "cbom-xml": { "available": false, "reason": "CBOM XML was not generated for this scan." }
+  }
+}

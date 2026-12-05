@@ -19,12 +19,34 @@ const NA_QRAMM =
 const NA_FINDINGS =
   "only requested by the storyline drawer, which opens from a findings table row; empty/loading render no rows, so the interaction is skipped by design (run-a11y.mjs F10c)"
 
+const REPORT_MANIFEST_EMPTY = {
+  scan_time: null,
+  stamp: null,
+  formats: Object.fromEntries(
+    ["html", "pdf", "docx", "cbom-json", "cbom-xml"].map((k) => [k, { available: false, reason: "No scan has run yet." }]),
+  ),
+}
+
 export const FIXTURE_HANDLERS = Object.freeze([
   {
     id: "scan-latest",
     match: { prefix: "/api/scan/latest" },
     default: { file: "fixture-scan.json" },
     empty: { body: {} },
+    loading: { hold: true },
+  },
+  {
+    id: "report-manifest-scan",
+    match: { regex: "^/api/scans/[^?]+/reports/manifest(?:\\?|$)", example: "/api/scans/1/reports/manifest" },
+    default: { file: "fixture-report-manifest.json" },
+    empty: { body: REPORT_MANIFEST_EMPTY },
+    loading: { hold: true },
+  },
+  {
+    id: "report-manifest-latest",
+    match: { prefix: "/api/reports/latest/manifest" },
+    default: { file: "fixture-report-manifest.json" },
+    empty: { body: REPORT_MANIFEST_EMPTY },
     loading: { hold: true },
   },
   {

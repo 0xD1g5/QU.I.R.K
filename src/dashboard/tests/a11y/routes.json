@@ -6,6 +6,7 @@
       "scan-latest": ".recharts-wrapper"
     },
     "unmarkedEndpoints": {
+      "report-manifest-latest": "the empty variant serves scan-latest {} so executive.tsx returns its no-scan-data early page and never renders the download group; no empty-state witness can exist for the manifest (251-07, UX-18)",
       "trends": "root also requests /api/trends but its chart cannot be isolated from the scan-latest chart by selector (marker probe: svg.recharts-surface and .recharts-wrapper vanish together); no distinguishing selector, 221-06 records the exclusion"
     }
   },
