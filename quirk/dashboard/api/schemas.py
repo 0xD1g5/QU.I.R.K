@@ -1162,9 +1162,10 @@ class AdvancedScanFields(BaseModel):
       `scan.hardware_drift_event_retention_days` (install-scoped
       engagement-history retention policy, not per-scan behavior -- setting
       these per-scan would be operationally meaningless).
-    - A `model_validator(mode="after")` enforces `backoff_base_seconds <=
-      backoff_max_seconds` when both are set (D-11 "enforced if cheap"),
-      naming both fields in the error message.
+    - Phase 249 D-03: `retry_count`, `retry_backoff_base_seconds` and
+      `retry_backoff_max_seconds` are DEPRECATED -- accepted so old saved
+      jobs and clones never 422, ignored by `build_advanced_overlays`
+      (scan.retry is retired). The base <= max validator was removed.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1175,7 +1176,10 @@ class AdvancedScanFields(BaseModel):
     timeout_default_seconds: Optional[int] = Field(None, ge=1, le=300)
     timeout_tls_seconds: Optional[int] = Field(None, ge=1, le=300)
     timeout_ssh_seconds: Optional[int] = Field(None, ge=1, le=300)
-    retry_count: Optional[int] = Field(None, ge=0, le=10)
+    retry_count: Optional[int] = Field(
+        None, ge=0, le=10,
+        description="Deprecated: accepted for old saved jobs; ignored (scan.retry retired).",
+    )
     data_classification: Optional[
         Literal["public", "internal", "confidential", "regulated"]
     ] = None
@@ -1195,8 +1199,15 @@ class AdvancedScanFields(BaseModel):
     timeout_email_seconds: Optional[int] = Field(None, ge=1, le=600)
 
     # Phase 198 / D-01 / D-11: retry backoff pair, floats > 0.
-    retry_backoff_base_seconds: Optional[float] = Field(None, gt=0)
-    retry_backoff_max_seconds: Optional[float] = Field(None, gt=0)
+    # Phase 249 D-03: deprecated, accepted but ignored.
+    retry_backoff_base_seconds: Optional[float] = Field(
+        None, gt=0,
+        description="Deprecated: accepted for old saved jobs; ignored (scan.retry retired).",
+    )
+    retry_backoff_max_seconds: Optional[float] = Field(
+        None, gt=0,
+        description="Deprecated: accepted for old saved jobs; ignored (scan.retry retired).",
+    )
 
     # Phase 198 / D-02 / D-11: 5 live-enumerated concurrency knobs, 1-500.
     scan_concurrency: Optional[int] = Field(None, ge=1, le=500)
@@ -1208,18 +1219,6 @@ class AdvancedScanFields(BaseModel):
     # Phase 198 / D-03: port-spec string, parsed by parse_port_spec in the
     # mapper -- same treatment as ports_tls above.
     tls_designated_ports: Optional[str] = Field(None, max_length=512)
-
-    @model_validator(mode="after")
-    def _validate_backoff_order(self) -> "AdvancedScanFields":
-        """D-11: base <= max on the backoff pair, when both are set."""
-        base = self.retry_backoff_base_seconds
-        max_ = self.retry_backoff_max_seconds
-        if base is not None and max_ is not None and base > max_:
-            raise ValueError(
-                "retry_backoff_base_seconds must be <= retry_backoff_max_seconds "
-                f"(got base={base}, max={max_})"
-            )
-        return self
 
 
 # Phase 65 UI-SCAN-01: dashboard-initiated scan submission

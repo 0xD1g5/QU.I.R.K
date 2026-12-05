@@ -117,7 +117,7 @@ def test_overlay_survives_apply_profile(tmp_path):
     config = build_job_config_dict(
         output_dir, "example.com", str(tmp_path / "db.sqlite"), "balanced",
         port_scope="top1000",
-        scan_overlay={"tls_enum_mode": "deep", "retry": {"retry_count": 3}},
+        scan_overlay={"tls_enum_mode": "deep", "timeouts": {"tls_seconds": 33}},
     )
     config_path = tmp_path / "config.yaml"
     with open(config_path, "w", encoding="utf-8") as fh:
@@ -125,11 +125,11 @@ def test_overlay_survives_apply_profile(tmp_path):
 
     cfg = load_config(str(config_path))
     assert cfg.scan.tls_enum_mode == "deep"
-    assert cfg.scan.retry.retry_count == 3
+    assert cfg.scan.timeouts.tls_seconds == 33
 
     apply_profile(cfg, "standard")
     assert cfg.scan.tls_enum_mode == "deep"
-    assert cfg.scan.retry.retry_count == 3
+    assert cfg.scan.timeouts.tls_seconds == 33
 
 
 # ---------------------------------------------------------------------------
@@ -234,29 +234,14 @@ def test_single_timeout_field_yields_only_that_nested_key():
     assert assessment_overlay == {}
 
 
-def test_both_backoff_fields_yield_retry_subdict():
-    advanced = AdvancedScanFields(
-        retry_backoff_base_seconds=1.5, retry_backoff_max_seconds=10.0
-    )
-    scan_overlay, _ = build_advanced_overlays(advanced)
-    assert scan_overlay["retry"] == {
-        "backoff_base_seconds": 1.5,
-        "backoff_max_seconds": 10.0,
-    }
-
-
-def test_backoff_alongside_retry_count_merges_into_one_retry_dict():
+def test_retry_fields_yield_no_retry_subdict():
     advanced = AdvancedScanFields(
         retry_count=3,
         retry_backoff_base_seconds=1.0,
         retry_backoff_max_seconds=5.0,
     )
     scan_overlay, _ = build_advanced_overlays(advanced)
-    assert scan_overlay["retry"] == {
-        "retry_count": 3,
-        "backoff_base_seconds": 1.0,
-        "backoff_max_seconds": 5.0,
-    }
+    assert scan_overlay == {}
 
 
 def test_motion_concurrency_yields_top_level_key():
@@ -301,8 +286,7 @@ def test_full_new_field_yaml_round_trip(tmp_path):
         scan_overlay=scan_overlay, assessment_overlay=assessment_overlay,
     )
     assert config["scan"]["timeouts"]["broker_seconds"] == 15
-    assert config["scan"]["retry"]["backoff_base_seconds"] == 1.0
-    assert config["scan"]["retry"]["backoff_max_seconds"] == 5.0
+    assert "retry" not in config["scan"]
     assert config["scan"]["motion_concurrency"] == 25
     assert config["scan"]["tls_designated_ports"] == [8443, 9443]
 

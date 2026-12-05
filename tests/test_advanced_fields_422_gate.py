@@ -154,11 +154,34 @@ def test_backoff_field_rejects_negative(field_name):
         AdvancedScanFields(**{field_name: -1.0})
 
 
-def test_backoff_base_greater_than_max_rejected():
-    with pytest.raises(ValidationError, match="retry_backoff_base_seconds"):
-        AdvancedScanFields(
-            retry_backoff_base_seconds=10.0, retry_backoff_max_seconds=5.0
-        )
+def test_old_retry_payload_accepted_without_422():
+    """Phase 249 D-03: an old saved-job/clone payload carrying the retired
+    retry fields (even base > max) is accepted -- never a 422."""
+    adv = AdvancedScanFields(
+        retry_count=3, retry_backoff_base_seconds=9.0, retry_backoff_max_seconds=1.0
+    )
+    assert adv.retry_backoff_base_seconds == 9.0
+
+
+def test_old_retry_payload_overlay_writes_no_retry_and_warns(caplog):
+    adv = AdvancedScanFields(
+        retry_count=3, retry_backoff_base_seconds=9.0, retry_backoff_max_seconds=1.0
+    )
+    with caplog.at_level("WARNING", logger="quirk.dashboard.api.routes.jobs"):
+        scan_overlay, _ = build_advanced_overlays(adv)
+    assert "retry" not in scan_overlay
+    msgs = [r.getMessage() for r in caplog.records if "has no effect" in r.getMessage()]
+    assert sorted(msgs) == sorted(
+        f"'scan.retry.{k}' has no effect and will be removed"
+        for k in ("retry_count", "backoff_base_seconds", "backoff_max_seconds")
+    )
+    assert "9.0" not in "".join(msgs)
+
+
+def test_no_retry_fields_no_warning(caplog):
+    with caplog.at_level("WARNING", logger="quirk.dashboard.api.routes.jobs"):
+        build_advanced_overlays(AdvancedScanFields(timeout_broker_seconds=5))
+    assert not [r for r in caplog.records if "scan.retry" in r.getMessage()]
 
 
 def test_existing_shipped_timeout_fields_still_bounded_at_300():

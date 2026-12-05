@@ -59,16 +59,22 @@ _STAGE_TOTAL = 7
 # Phase 198 / PARITY-08 / PARITY-09 / D-10: extended with the 6 new
 # TOP-LEVEL keys the 19-field overlay expansion introduces (5 concurrency
 # scalars + tls_designated_ports). The 13 nested fields (11 timeouts + 2
-# backoffs) need no allowlist change -- "timeouts"/"retry" are already
-# _SCAN_OVERLAY_SUBTABLE_KEYS members below.
+# backoffs) need no allowlist change. Phase 249: "retry" was removed from
+# both sets (scan.retry retired); retry fields are accepted but ignored.
 _KNOWN_SCAN_OVERLAY_KEYS = frozenset(
     {
-        "ports_tls", "tls_enum_mode", "include_sni", "timeouts", "retry",
+        "ports_tls", "tls_enum_mode", "include_sni", "timeouts",
         "concurrency", "fingerprint_concurrency", "tls_concurrency",
         "ssh_concurrency", "motion_concurrency", "tls_designated_ports",
     }
 )
-_SCAN_OVERLAY_SUBTABLE_KEYS = frozenset({"timeouts", "retry"})
+_SCAN_OVERLAY_SUBTABLE_KEYS = frozenset({"timeouts"})
+# Phase 249 D-03/D-04: retired AdvancedScanFields -> scan.retry key names.
+_RETIRED_RETRY_FIELDS = (
+    ("retry_count", "retry_count"),
+    ("retry_backoff_base_seconds", "backoff_base_seconds"),
+    ("retry_backoff_max_seconds", "backoff_max_seconds"),
+)
 _KNOWN_ASSESSMENT_OVERLAY_KEYS = frozenset({"data_classification"})
 
 
@@ -139,19 +145,13 @@ def build_advanced_overlays(
     if timeouts:
         scan_overlay["timeouts"] = timeouts
 
-    # Phase 198 / D-01: restructured from a single-key assignment into an
-    # accumulating dict covering retry_count + the 2 new backoff fields, so
-    # a backoff-only delta does not erase retry_count and vice versa --
-    # mirrors the "timeouts" accumulation pattern above.
-    retry: Dict[str, Any] = {}
-    if "retry_count" in values:
-        retry["retry_count"] = values["retry_count"]
-    if "retry_backoff_base_seconds" in values:
-        retry["backoff_base_seconds"] = values["retry_backoff_base_seconds"]
-    if "retry_backoff_max_seconds" in values:
-        retry["backoff_max_seconds"] = values["retry_backoff_max_seconds"]
-    if retry:
-        scan_overlay["retry"] = retry
+    # Phase 249 / D-03 / D-04: scan.retry is retired. The three retry fields
+    # stay accepted on AdvancedScanFields so old saved jobs and clones still
+    # submit, but nothing is written to the job YAML; one warning per field
+    # present, naming the key path only (never the submitted value).
+    for field_name, key in _RETIRED_RETRY_FIELDS:
+        if field_name in values:
+            logger.warning("'scan.retry.%s' has no effect and will be removed", key)
 
     # Phase 198 / D-02: 5 concurrency scalars, top-level scan_overlay keys.
     # scan_concurrency maps to the bare "concurrency" key; the other 4 keep
