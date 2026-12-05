@@ -589,10 +589,6 @@ def _armed_extras_hazard_problems(tagged: dict) -> list[str]:
 # directions below -- a bare membership skip is exactly the "written list
 # with no proof" defect CLAUDE.md's GSD state.* clause (e) warns against.
 _NOT_A_CONNECTOR: dict[str, str] = {
-    "enable_nmap": (
-        "driven by the --discovery nmap CLI flag (run_scan.py), which "
-        "overwrites this attribute at scan start"
-    ),
     "enable_authenticated_mode": (
         "driven by the credential CLI flags (run_scan.py); the scheduler "
         "rejects configs where this is true (QRK-SCHED-AUTH-001)"
@@ -600,10 +596,6 @@ _NOT_A_CONNECTOR: dict[str, str] = {
     "enable_recurring_otics": (
         "a scheduler safety gate for recurring Modbus/BACnet probing with a "
         "168h cadence floor, not a scanner toggle itself"
-    ),
-    "enable_codesign": (
-        "driven by the --inventory-code-signing CLI flag (run_scan.py); "
-        "setting this key changes zero scan behavior (D-20)"
     ),
 }
 
@@ -681,16 +673,13 @@ def test_ports_tls_matches_consulting_tls_ports() -> None:
     )
 
 
-def test_not_a_connector_ledger_has_exactly_four_entries() -> None:
-    """Locks D-20's corrected arithmetic: the not-a-connector set is four
-    fields, not the original three-field claim D-08 made before the D-20
-    amendment."""
-    assert len(_NOT_A_CONNECTOR) == 4, _NOT_A_CONNECTOR
+def test_not_a_connector_ledger_has_exactly_two_entries() -> None:
+    """Phase 250 D-05/D-06: enable_nmap and enable_codesign are honoured from
+    YAML now, so the not-a-connector set shrinks from four to two."""
+    assert len(_NOT_A_CONNECTOR) == 2, _NOT_A_CONNECTOR
     assert set(_NOT_A_CONNECTOR) == {
-        "enable_nmap",
         "enable_authenticated_mode",
         "enable_recurring_otics",
-        "enable_codesign",
     }, _NOT_A_CONNECTOR
     for field, driver in _NOT_A_CONNECTOR.items():
         assert driver.strip(), f"{field}: blank driver pointer"

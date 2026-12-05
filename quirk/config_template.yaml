@@ -123,8 +123,8 @@ connectors:
   # adcs_user: null
   # adcs_password: null
   # adcs_timeout: 10
-  # -- Code-signing certificate inventory (driven by --inventory-code-signing) --
-  enable_codesign: false  # off: not-a-connector - driven entirely by the --inventory-code-signing CLI flag; this key changes zero scan behavior on its own
+  # -- Code-signing certificate inventory (YAML key or --inventory-code-signing) --
+  enable_codesign: false  # off: requires-targets - runs the code-signing inventory from YAML (codesign_targets for the LDAP leg); an explicit --inventory-code-signing also enables it
   # codesign_targets: []
   # codesign_search_base: null
   # codesign_timeout: 10
@@ -201,8 +201,8 @@ connectors:
   # Modbus/BACnet probing; a 168h (7-day) minimum cron cadence floor is enforced
   # regardless — see docs/configuration.md
   enable_recurring_otics: false  # off: not-a-connector - a scheduler safety gate for recurring Modbus/BACnet probing, not a scanner toggle by itself
-  # -- Nmap discovery (driven by --discovery nmap) --
-  enable_nmap: false  # off: not-a-connector - driven by the --discovery nmap CLI flag, which overwrites this value at scan start; not a config-file control
+  # -- Nmap discovery (YAML key or --discovery nmap) --
+  enable_nmap: false  # off: requires-extra-install - the nmap binary; now honoured from YAML when --discovery is not passed, an explicit --discovery wins
 
 # -- Intelligence / scoring profile -----------------------------------------
 # Adjust how the quantum-readiness score weights agility and identity signals.
