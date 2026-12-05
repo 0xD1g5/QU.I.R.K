@@ -22,6 +22,7 @@ import {
   Server,
   Network,
   Settings,
+  Stethoscope,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/BrandLogo"
@@ -50,6 +51,7 @@ const NAV_ITEMS = [
   { path: "/sensors", label: "Sensors", Icon: Radio },
   { path: "/schedules", label: "Schedules", Icon: Calendar },
   { path: "/qramm", label: "QRAMM Assessment", Icon: ClipboardList },
+  { path: "/health", label: "Health Check", Icon: Stethoscope },
   { path: "/settings", label: "Server Settings", Icon: Settings },
 ]
 
