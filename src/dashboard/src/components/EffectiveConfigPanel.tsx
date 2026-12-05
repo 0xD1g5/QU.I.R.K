@@ -80,6 +80,9 @@ interface EffectiveConfigPanelProps {
   includeIps?: string[]
   excludeIps?: string[]
   assessment?: AssessmentRequestFields
+  // Phase 250 / PARITY-10 (D-04): URL or uploaded file NAME only, never content.
+  openapiSpecUrl?: string
+  openapiSpecUploadName?: string
 }
 
 function formatValue(value: unknown): string {
@@ -121,6 +124,8 @@ function buildQuery(props: EffectiveConfigPanelProps, vertical: string): string 
   if (props.assessment && Object.keys(props.assessment).length > 0) {
     params.set("assessment", JSON.stringify(props.assessment))
   }
+  if (props.openapiSpecUrl) params.set("openapi_spec_url", props.openapiSpecUrl)
+  if (props.openapiSpecUploadName) params.set("openapi_spec_upload_name", props.openapiSpecUploadName)
   if (props.credentialKeys && props.credentialKeys.length > 0) {
     params.set("credential_keys", JSON.stringify([...props.credentialKeys].sort()))
   }

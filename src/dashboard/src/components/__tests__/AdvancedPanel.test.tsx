@@ -179,4 +179,19 @@ describe("AdvancedPanel", () => {
     expect(screen.queryByText(/retention/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/hardware_history/i)).not.toBeInTheDocument()
   })
+
+  it("renders an OpenAPI Spec subsection with no server-path option when wired (PARITY-10)", () => {
+    render(
+      <AdvancedPanel
+        {...defaultProps({
+          openapi: { mode: "none", file: null, url: "" },
+          onOpenApiChange: vi.fn(),
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByText("Advanced"))
+    expect(screen.getByText("OpenAPI Spec")).toBeInTheDocument()
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["none", "upload", "url"])
+    expect(screen.queryByText(/server path/i)).not.toBeInTheDocument()
+  })
 })

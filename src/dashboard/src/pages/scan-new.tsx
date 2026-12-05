@@ -15,6 +15,7 @@ import { InternalTargetWarning } from "@/components/InternalTargetWarning"
 import { ConnectorsPanel } from "@/components/ConnectorsPanel"
 import { AdvancedPanel } from "@/components/AdvancedPanel"
 import { ReportDetailsPanel } from "@/components/ReportDetailsPanel"
+import { EMPTY_OPENAPI, readFileBase64, validateSpecFile, type OpenApiState } from "@/lib/openapi-spec"
 import { EMPTY_REPORT_DETAILS, type ReportDetailsErrors, type ReportDetailsValues } from "@/lib/report-details"
 
 // D-07 semantics: comma/newline-separated free text -> string array.
@@ -95,6 +96,9 @@ export function ScanNewPage() {
   const [reportDetails, setReportDetails] = useState<ReportDetailsValues>(EMPTY_REPORT_DETAILS)
   const [reportErrors, setReportErrors] = useState<ReportDetailsErrors>({})
   const [reportOpen, setReportOpen] = useState(false)
+  // Phase 250 / PARITY-10 (D-04, A-07): OpenAPI spec upload or URL.
+  const [openapi, setOpenapi] = useState<OpenApiState>(EMPTY_OPENAPI)
+  const [openapiError, setOpenapiError] = useState<string | null>(null)
 
   const nmapForced = portScope === "top1000" || portScope === "all"
 
@@ -106,9 +110,14 @@ export function ScanNewPage() {
     setIncludeIpsError(null)
     setExcludeIpsError(null)
     setReportErrors({})
+    setOpenapiError(null)
     const trimmed = targets.trim()
     if (!trimmed) {
       setError("Targets field is required.")
+      return
+    }
+    // A-07: client blocks (UX only; the server cap is the authority).
+    if (openapi.mode === "upload" && validateSpecFile(openapi.file) !== null) {
       return
     }
     setSubmitting(true)
@@ -127,6 +136,11 @@ export function ScanNewPage() {
       const includeList = parseList(includeIps)
       const excludeList = parseList(excludeIps)
       const assessmentPayload = buildAssessment(reportDetails)
+      // A-07: the file is read only now, on Run Scan, never on selection.
+      const specUpload = openapi.mode === "upload" && openapi.file
+        ? { filename: openapi.file.name, content_b64: await readFileBase64(openapi.file) }
+        : null
+      const specUrl = openapi.mode === "url" ? openapi.url.trim() : ""
       const resp = await fetchApi("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -150,6 +164,8 @@ export function ScanNewPage() {
           ...(includeList.length > 0 ? { include_ips: includeList } : {}),
           ...(excludeList.length > 0 ? { exclude_ips: excludeList } : {}),
           ...(Object.keys(assessmentPayload).length > 0 ? { assessment: assessmentPayload } : {}),
+          ...(specUpload ? { openapi_spec_upload: specUpload } : {}),
+          ...(specUrl ? { openapi_spec_url: specUrl } : {}),
         } satisfies ScanSubmitRequest),
       })
       if (resp.status === 422) {
@@ -165,6 +181,8 @@ export function ScanNewPage() {
             setIncludeIpsError(msg)
           } else if (detail[0]?.loc?.includes("exclude_ips")) {
             setExcludeIpsError(msg)
+          } else if (detail[0]?.loc?.includes("openapi_spec_url") || detail[0]?.loc?.includes("openapi_spec_upload")) {
+            setOpenapiError(msg)
           } else if (detail[0]?.loc?.includes("assessment")) {
             const leaf = String(detail[0].loc.find((l: unknown) => typeof l === "string" && l in ASSESSMENT_ERROR_KEYS) ?? "")
             const key = ASSESSMENT_ERROR_KEYS[leaf]
@@ -499,6 +517,9 @@ export function ScanNewPage() {
           onAdvancedChange={setAdvanced}
           presetState={null}
           disabled={submitting}
+          openapi={openapi}
+          onOpenApiChange={(next) => { setOpenapi(next); setOpenapiError(null) }}
+          openapiError={openapiError}
         />
         {portScope === "custom" && (
           <p className="text-xs text-muted-foreground -mt-4">
@@ -521,6 +542,8 @@ export function ScanNewPage() {
           includeIps={parseList(includeIps)}
           excludeIps={parseList(excludeIps)}
           assessment={buildAssessment(reportDetails)}
+          openapiSpecUrl={openapi.mode === "url" ? openapi.url.trim() : undefined}
+          openapiSpecUploadName={openapi.mode === "upload" ? openapi.file?.name : undefined}
           targets={targets}
           profile={profile}
           calibration={calibration}

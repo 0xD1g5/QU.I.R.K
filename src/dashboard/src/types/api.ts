@@ -704,6 +704,9 @@ export interface ScanSubmitRequest {
   include_ips?: string[]
   exclude_ips?: string[]
   assessment?: AssessmentRequestFields
+  // Phase 250 / PARITY-10 (D-04, A-07): mutually exclusive; base64 JSON upload.
+  openapi_spec_url?: string
+  openapi_spec_upload?: { filename: string; content_b64: string }
 }
 
 // Phase 250 / PARITY-10: the "Report details" overlay (mirrors
