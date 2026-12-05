@@ -34,6 +34,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | QRK-CONFIG-002 | A connectors.broker_targets entry could not be parsed as host or host:port: the host:port string is unparseable (e.g. empty host, ambiguous unbracketed IPv6 with multiple colons), or the port half is not a valid TCP port (not a number, a non-integral number, or outside the range 1-65535). | Use a bare hostname/IP (e.g. "kafka.internal"), "host:port" (e.g. "localhost:29092"), or bracketed IPv6 with an optional port (e.g. "[::1]:29092") for every entry in connectors.broker_targets, with ports in the range 1-65535. |
 | QRK-CONFIG-003 | A report branding/template path field (report.branding.logo_path or report.template_dir) contains a path-traversal segment (".."), or report.template_dir points at a location that is not a usable directory. | Use an absolute or project-relative path with no ".." segments for report.branding.logo_path / report.template_dir, and make sure report.template_dir points at an existing directory. |
 | QRK-CONFIG-004 | A report profile name or profile file (report.profile) is invalid. | Use a profile name containing only letters, digits, hyphens, and underscores. Profiles live in ~/.quirk/report_profiles/ (or the directory named by the QUIRK_PROFILES_DIR environment variable). |
+| QRK-CONFIG-005 | A config file defines the same key twice in one mapping, so one block would be silently dropped. | Merge the two blocks into one. The error names the repeated key path and both line numbers. |
 
 ## DASHBOARD
 
@@ -104,7 +105,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 | Code | Cause | Fix |
 |------|-------|-----|
 | QRK-SSH-001 | SSH/SAML scanner configuration is invalid. | Check `connectors.enable_saml` and `connectors.saml_targets` (SAML) and `scan.timeouts.ssh_seconds` (SSH) in your config.yaml; see docs/configuration.md#connectors-block. |
-| QRK-SSH-002 | SSH scanner timed out for a target. | Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
+| QRK-SSH-002 | SSH scanner timed out for a target. | Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames. |
 | QRK-SSH-099 | Unexpected error in SSH scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 
 ## TARGET
@@ -119,6 +120,6 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 
 | Code | Cause | Fix |
 |------|-------|-----|
-| QRK-TLS-002 | TLS scanner timed out for a target. | Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges). |
+| QRK-TLS-002 | TLS scanner timed out for a target. | Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames. |
 | QRK-TLS-099 | Unexpected error in TLS scanner. | Re-run with `--verbose` and inspect logs; file an issue if reproducible. |
 

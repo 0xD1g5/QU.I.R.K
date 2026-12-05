@@ -854,16 +854,12 @@ def test_timeout_hints_name_real_config_keys():
 
 
 def test_timeout_hints_match_exclude_ips_behaviour():
-    """243-REVIEW WR-03: ``targets.exclude_ips`` drops exact IP addresses from
-    ``targets.cidrs`` / ``targets.include_ips`` expansion but never filters
-    ``targets.fqdns`` (nor does a CIDR string in it exclude a range). The
-    TLS-002 / SSH-002 hints must say a hostname is removed from
-    ``targets.fqdns`` and must not tell the operator to list hosts in
-    ``exclude_ips``."""
+    """Phase 249 D-14: ``targets.exclude_ips`` accepts single IP addresses,
+    CIDR ranges and exact hostnames. The TLS-002 / SSH-002 hints must say so."""
     from types import SimpleNamespace
 
     from quirk.errors import ERROR_REGISTRY
-    from quirk.scanner.target_expander import expand_targets
+    from quirk.scanner.target_expander import build_exclude_matcher, expand_targets
 
     cfg = SimpleNamespace(
         targets=SimpleNamespace(
@@ -876,12 +872,15 @@ def test_timeout_hints_match_exclude_ips_behaviour():
         connectors=SimpleNamespace(enable_modbus=False),
     )
     hosts = {h for h, _ in expand_targets(cfg)}
-    assert "slow.example.test" in hosts, "exclude_ips now filters FQDNs: update the hints"
+    assert "slow.example.test" not in hosts
     assert "192.0.2.1" not in hosts
-    assert "192.0.2.2" in hosts, "a CIDR in exclude_ips now excludes a range: update the hints"
+    assert "192.0.2.2" not in hosts
+
+    assert build_exclude_matcher(["192.0.2.0/30"])("192.0.2.2") is True
 
     for code in ("TLS-002", "SSH-002"):
         fix = ERROR_REGISTRY[code].fix
-        assert "`targets.fqdns`" in fix, (code, fix)
-        assert "unreachable hosts in `targets.exclude_ips`" not in fix, (code, fix)
-        assert re.search(r"IP address\w* in `targets\.exclude_ips`", fix), (code, fix)
+        assert "CIDR" in fix, (code, fix)
+        assert re.search(r"IP address\w*, CIDR ranges", fix), (code, fix)
+        assert "`targets.exclude_ips`" in fix, (code, fix)
+        assert "not hostnames or CIDR" not in fix, (code, fix)

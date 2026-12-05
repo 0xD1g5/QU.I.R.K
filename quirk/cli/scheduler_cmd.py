@@ -22,6 +22,7 @@ from quirk.cli._db_path import resolve_cli_db_path
 from quirk.config import load_config
 from quirk.db import get_session, init_db
 from quirk.models import ScheduledScan, ScheduledRun
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.otics_cadence import (
     otics_enabled_in_config,
     recurring_otics_opted_in,
@@ -198,7 +199,7 @@ def _materialize_scan_config(
 
     if scan_config_path is not None:
         with open(scan_config_path, "r", encoding="utf-8") as fh:
-            base: dict = yaml.safe_load(fh) or {}
+            base: dict = safe_load_strict(fh) or {}
     else:
         base = copy.deepcopy(_MINIMAL_SCAN_CONFIG)
         # PKG-07 / D-18: scan results land in the scheduler's DB, not a second
@@ -373,7 +374,18 @@ def _dispatch_schedule(
     # Determine output base: prefer cfg.output.directory from an explicit scan_config;
     # fall back to QUIRK_OUTPUT_DIR env var or "output" directory (SENSOR-05 Fix 1).
     if scan_config_path is not None:
-        cfg = load_config(scan_config_path)
+        try:
+            cfg = load_config(scan_config_path)
+        except (ValueError, DuplicateKeyError) as exc:
+            if "CONFIG-005" not in str(exc) and not isinstance(exc, DuplicateKeyError):
+                raise
+            run.status = "failed"
+            run.completed_at = _utcnow_naive()
+            db.commit()
+            logging.getLogger(__name__).error(
+                "Schedule %r scan config refused: %s", schedule.name, exc
+            )
+            return run
         output_base = Path(cfg.output.directory)
     else:
         output_base = Path(os.environ.get("QUIRK_OUTPUT_DIR", "output"))
@@ -531,12 +543,35 @@ def run_scheduler(argv: list[str]) -> None:
     scan_config_path = args.scan_config
 
     # 225.1 / D-08: the gate must check the config recurring runs load.
-    from quirk.cli.schedule_cmd import _config_has_authenticated_mode
+    from quirk.cli.schedule_cmd import (
+        _config_has_authenticated_mode,
+        _duplicate_key_message,
+    )
     from quirk.errors import format_error
 
-    if scan_config_path and _config_has_authenticated_mode(scan_config_path):
-        print(format_error("SCHED-AUTH-001"), file=sys.stderr)
-        sys.exit(2)
+    if scan_config_path:
+        # 249 D-10: the CONFIG-005 preflight runs BEFORE the auth gate so a
+        # duplicate key is named, never reported as SCHED-AUTH-001. Any other
+        # failure is ignored here: the gate below keeps its fail-closed behaviour.
+        try:
+            load_config(scan_config_path)
+        except DuplicateKeyError as exc:
+            print(_duplicate_key_message(exc), file=sys.stderr)
+            sys.exit(1)
+        except ValueError as exc:
+            if "CONFIG-005" in str(exc):
+                print(str(exc), file=sys.stderr)
+                sys.exit(1)
+        except Exception:  # noqa: BLE001 - unparseable files fail closed below
+            pass
+        try:
+            _authenticated = _config_has_authenticated_mode(scan_config_path)
+        except DuplicateKeyError as exc:
+            print(_duplicate_key_message(exc), file=sys.stderr)
+            sys.exit(1)
+        if _authenticated:
+            print(format_error("SCHED-AUTH-001"), file=sys.stderr)
+            sys.exit(2)
 
     # Ensure tables exist before first session (idempotent)
     init_db(db_path)

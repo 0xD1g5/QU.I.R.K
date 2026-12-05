@@ -25,6 +25,8 @@ from typing import Optional
 
 import yaml
 
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
+
 from quirk.util.target_trust import as_target_list
 
 
@@ -47,6 +49,9 @@ def server_config_path() -> str:
 
 def _reason(path: str, exc: BaseException) -> str:
     reason = f"{path}: {type(exc).__name__}"
+    if isinstance(exc, DuplicateKeyError):
+        # Key path and line numbers only, never a value (249 D-10).
+        return f"{reason}: {exc}"
     mark = getattr(exc, "problem_mark", None)
     if mark is not None:
         reason += f" at line {mark.line + 1}, column {mark.column + 1}"
@@ -82,7 +87,7 @@ def _read_once(path: str) -> tuple[Optional[dict], Optional[str]]:
         return None, f"{path}: not a regular file"
     try:
         with open(path, "r", encoding="utf-8") as fh:
-            data = yaml.safe_load(fh)
+            data = safe_load_strict(fh)
     except Exception as exc:  # noqa: BLE001 - YAMLError, OSError, and constructor errors
         # The loader's constructors raise plain ValueError/TypeError (for
         # example an impossible date literal) as well as YAMLError; every

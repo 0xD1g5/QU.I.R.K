@@ -1,6 +1,9 @@
 import ipaddress
 import itertools
-from typing import Iterator, List, Optional, Tuple
+import logging
+from typing import Callable, Iterator, List, Optional, Tuple
+
+_log = logging.getLogger(__name__)
 
 # Phase 71 / D-01 / WR-14 (relaxed Phase 144 / D-01/D-02/D-05): this constant
 # was originally a hard per-CIDR reject ceiling for expand_targets() — a
@@ -20,20 +23,47 @@ def _norm_ip(x) -> str:
     return str(ipaddress.ip_address(x))
 
 
+def build_exclude_matcher(entries) -> Callable[[str], bool]:
+    """Build one matcher for ``targets.exclude_ips`` (Phase 249 D-14 / A-03).
+
+    Entries may be single IPv4/IPv6 addresses, CIDR ranges (parsed with
+    ``strict=False``) or exact hostnames (case-insensitive). An entry that
+    contains "/" but is not a valid network is ignored with one warning.
+    Parsing only; no DNS lookups, never raises.
+    """
+    nets: list = []
+    names: set = set()
+    for raw in (entries or []):
+        e = str(raw).strip()
+        if not e:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(e, strict=False))
+            continue
+        except ValueError:
+            pass
+        if "/" in e:
+            _log.warning(
+                "targets.exclude_ips entry %r is not a valid address or CIDR range — ignored", e
+            )
+            continue
+        names.add(e.lower())
+
+    def _match(candidate) -> bool:
+        try:
+            addr = ipaddress.ip_address(candidate)
+        except ValueError:
+            return str(candidate).strip().lower() in names
+        return any(addr.version == n.version and addr in n for n in nets)
+
+    return _match
+
+
 def expand_targets(cfg) -> List[Tuple[str, int]]:
     targets: List[Tuple[str, int]] = []
 
-    # Build normalized include/exclude sets up front (D-14 type-confusion fix):
-    # both `cfg.targets.exclude_ips` and `cfg.targets.include_ips` may contain
-    # raw strings OR ipaddress.IPv4Address instances depending on caller.
-    exclude_set = set()
-    for x in (cfg.targets.exclude_ips or []):
-        try:
-            exclude_set.add(_norm_ip(x))
-        except ValueError:
-            # Preserve original string for non-IP entries (e.g. hostnames the
-            # caller may have stuffed into exclude_ips).
-            exclude_set.add(str(x))
+    # One shared matcher (Phase 249 D-14/A-03): addresses, CIDR ranges, hostnames.
+    is_excluded = build_exclude_matcher(cfg.targets.exclude_ips)
 
     # Phase 141 OTICS-01/D-04: inject 502 (Modbus/TCP) into the candidate
     # port list when --enable-modbus is set, so hardware_scanner.py Step 4's
@@ -48,6 +78,8 @@ def expand_targets(cfg) -> List[Tuple[str, int]]:
 
     # FQDNs
     for fqdn in (cfg.targets.fqdns or []):
+        if is_excluded(fqdn):
+            continue
         for p in ports:
             targets.append((fqdn, p))
 
@@ -61,7 +93,7 @@ def expand_targets(cfg) -> List[Tuple[str, int]]:
         net = ipaddress.ip_network(cidr, strict=False)
         for ip in net.hosts():
             ip_str = _norm_ip(ip)
-            if ip_str in exclude_set:
+            if is_excluded(ip_str):
                 continue
             for p in ports:
                 targets.append((ip_str, p))
@@ -74,7 +106,7 @@ def expand_targets(cfg) -> List[Tuple[str, int]]:
         except ValueError:
             # Caller passed something non-IP (hostname-like); leave untouched.
             ip_str = str(ip)
-        if ip_str in exclude_set:
+        if is_excluded(ip_str):
             continue
         for p in ports:
             targets.append((ip_str, p))
@@ -114,15 +146,7 @@ def _expand_and_dedup_hosts(
     D-02 removes the total-range ceiling entirely (a /8 is ~16.7M hosts).
     Output is a flat sequence of host STRINGS, never (host, port) tuples.
     """
-    exclude_set = set()
-    for x in (exclude_ips or []):
-        try:
-            exclude_set.add(_norm_ip(x))
-        except ValueError:
-            # Preserve original string for non-IP entries (e.g. hostnames the
-            # caller may have stuffed into exclude_ips) — mirrors
-            # expand_targets()'s exclude-set normalization (lines 26-36).
-            exclude_set.add(str(x))
+    is_excluded = build_exclude_matcher(exclude_ips)
 
     seen: set = set()
 
@@ -139,7 +163,7 @@ def _expand_and_dedup_hosts(
             # locked; no size ceiling).
             for ip in net.hosts():
                 ip_str = _norm_ip(ip)
-                if ip_str in exclude_set or ip_str in seen:
+                if is_excluded(ip_str) or ip_str in seen:
                     continue
                 seen.add(ip_str)
                 yield ip_str
@@ -149,7 +173,7 @@ def _expand_and_dedup_hosts(
                 host_str = _norm_ip(token)
             except ValueError:
                 host_str = str(token)
-            if host_str in exclude_set or host_str in seen:
+            if is_excluded(host_str) or host_str in seen:
                 continue
             seen.add(host_str)
             yield host_str

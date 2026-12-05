@@ -8,6 +8,36 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Changed
+
+- A duplicate key in a YAML config now refuses to load, at every level, with `QRK-CONFIG-005` naming the key path and both
+  line numbers. Before, the last block won silently. To fix it, merge the two blocks into one. This is the mistake behind
+  the Phase 239 human UAT case in which a first `connectors:` block with `enable_container: true` was dropped by a second
+  `connectors:` block, so the scan produced no CONTAINER rows and no message. Every operator YAML loader is now strict,
+  so a duplicate key in the dashboard server's `config.yaml` makes job submission and preview return 503
+  `DASHBOARD-014` until it is fixed.
+- Profiles no longer overwrite scan values you set explicitly (`quick`, `standard` and `deep` keep an explicit
+  `ssh_concurrency` and the like). Values you did not set are unchanged. `--safe-mode` still clamps.
+- A custom port scope sends nmap exactly the ports you listed (plus 502 when Modbus is enabled).
+- Lifecycle notifications use the scan config's `notifications:` block when it has one, and otherwise fall back to
+  `QUIRK_CONFIG_PATH`.
+
+### Deprecated
+
+- The `scan.retry.*` keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
+  longer shows retry controls, and the API still accepts the old payload and ignores it. They will be removed.
+
+### Fixed
+
+- The DNSSEC, SAML and Kerberos timeout slots in `scan.timeouts` are now read and bound their scanners (DNSSEC and SAML
+  per target; Kerberos up to 4 times its slot per target). A SAML slow-drip peer and hostname resolution are still not
+  bounded by the deadline.
+- `targets.exclude_ips` accepts IPv4 and IPv6 CIDR ranges and hostnames on every discovery path. Before, a CIDR entry
+  excluded nothing, silently.
+- `remediation_aliases` now apply when a scan is compared with its prior scan (closure and burndown), and are validated
+  once at load (one hop, with chain, cycle and self-map warnings). They do not apply to Trends yet.
+- Unknown keys under `scan.timeouts` now warn instead of being ignored.
+
 ## [5.30.1] - 2026-12-04
 
 This patch ships the 5.30.0 follow-up fixes and makes the sensor push carry the full per-endpoint evidence. A scan

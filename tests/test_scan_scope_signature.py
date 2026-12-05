@@ -81,6 +81,28 @@ def test_build_scope_signature_uses_nmap_port_scope_when_set():
     assert sig["port_scope"] == "top1000"
 
 
+def test_custom_marker_digest_equals_unset_digest():
+    """Phase 249 A-06: nmap_port_scope == "custom" does not change the digest."""
+    unset = _cfg()
+    custom = _cfg()
+    custom.scan.nmap_port_scope = "custom"
+    assert build_scope_signature(custom)["port_scope"] == "443,8443"
+    assert compute_signature_digest(build_scope_signature(custom)) == compute_signature_digest(
+        build_scope_signature(unset)
+    )
+
+
+def test_custom_marker_different_port_lists_differ():
+    a = _cfg()
+    a.scan.nmap_port_scope = "custom"
+    b = _cfg()
+    b.scan.ports_tls = [443]
+    b.scan.nmap_port_scope = "custom"
+    assert compute_signature_digest(build_scope_signature(a)) != compute_signature_digest(
+        build_scope_signature(b)
+    )
+
+
 def test_build_scope_signature_profile_and_lists_are_sorted():
     cfg = _cfg()
     sig = build_scope_signature(cfg)

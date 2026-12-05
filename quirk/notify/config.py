@@ -19,7 +19,11 @@ import os
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+import logging
+
 import yaml
+
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 
 
 # ---------------------------------------------------------------------------
@@ -183,11 +187,18 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
         return None
     try:
         with open(effective_path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f)
+            raw = safe_load_strict(f)
         notify_raw = (raw or {}).get("notifications")
         if not notify_raw:
             return None
         return _parse_notify_cfg(notify_raw)
+    except DuplicateKeyError as exc:
+        # 249 D-10: name the key path and lines (never a value: this file holds
+        # credentials) instead of silently dropping the block.
+        logging.getLogger(__name__).warning(
+            "%s config ignored: CONFIG-005 %s", "notifications", exc
+        )
+        return None
     except Exception:
         # Binary / malformed / non-YAML files (Pitfall 1) return None silently.
         return None

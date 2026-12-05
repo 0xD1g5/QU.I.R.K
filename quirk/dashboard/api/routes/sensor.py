@@ -38,6 +38,8 @@ from typing import List
 import os
 
 import yaml
+
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 import zstandard
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -139,9 +141,12 @@ def _load_auto_merge_config(config_path: str) -> dict:
         return defaults
     try:
         with open(effective_path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+            raw = safe_load_strict(f) or {}
         block = (raw.get("console") or {}).get("auto_merge") or {}
         return {**defaults, **block}
+    except DuplicateKeyError as exc:
+        logger.warning("console.auto_merge config ignored: CONFIG-005 %s", exc)
+        return defaults
     except Exception:
         return defaults
 

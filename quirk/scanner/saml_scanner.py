@@ -18,6 +18,7 @@ LXML_AVAILABLE = True
 import base64
 import json
 import logging
+import time
 from typing import Optional
 
 # Module-level logger (Phase 71 WR-10)
@@ -97,12 +98,22 @@ def _fetch_metadata(
     with ``HTTP <status>``; a 200 records nothing here, because the caller
     decides from the document whether the target answered.
     """
+    # 249-01 D-02: one deadline shared by every redirect hop, so a chain of
+    # slow hops cannot multiply the configured timeout.
+    deadline = time.monotonic() + timeout
+
+    def _hop_fetch(u, h):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise httpx.ReadTimeout("scan timeout budget exhausted across redirect hops")
+        return httpx.get(
+            u, timeout=max(0.05, left), follow_redirects=False, verify=True, headers=h
+        )
+
     try:
         response = fetch_validated(
             url,
-            fetch=lambda u, h: httpx.get(
-                u, timeout=timeout, follow_redirects=False, verify=True, headers=h
-            ),
+            fetch=_hop_fetch,
             allow_internal=allow_internal,
         )
         if response.status_code == 200:

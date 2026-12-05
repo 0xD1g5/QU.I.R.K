@@ -302,6 +302,26 @@ def select_nmap_port_list(cfg, nmap_available: bool) -> list:
     return getattr(cfg.scan, "ports_tls", None) or []
 
 
+def nmap_ports_for_scope(cfg, nmap_available: bool) -> list:
+    """Return the explicit nmap TCP port list for the non-wide scopes.
+
+    Phase 249 D-12/A-06: when ``scan.nmap_port_scope == "custom"`` (written by
+    the dashboard custom scope) the list is exactly ``scan.ports_tls`` (plus 502
+    only when Modbus is explicitly enabled). Every other scope keeps the
+    historical extras ``[22, 80, 8080, 8000]``.
+    """
+    ports = list(getattr(cfg.scan, "ports_tls", None) or [])
+    modbus = bool(getattr(getattr(cfg, "connectors", None), "enable_modbus", False))
+    if getattr(cfg.scan, "nmap_port_scope", None) == "custom":
+        base = ports
+    else:
+        # Phase 141 OTICS-01/D-04: 502 only with Modbus; BACnet UDP is not TCP.
+        base = list(select_nmap_port_list(cfg, nmap_available)) + [22, 80, 8080, 8000]
+    if modbus:
+        base = base + [502]
+    return sorted(set(base))
+
+
 def _entry_reports(entry: OptionalExtra, connectors) -> bool:
     """True iff ``probe_missing_extras`` emits *entry*'s advisory row."""
     # Gating check: silent if every gating flag is False.

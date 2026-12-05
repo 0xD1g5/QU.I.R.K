@@ -77,6 +77,15 @@ DEFAULT_PROBE_PRINCIPAL = "Administrator"
 # the wire tests can point the real transport at a loopback peer.
 KDC_PORT = 88
 
+# 249-01 D-02/A-08: worst-case wall time for ONE target, as a multiple of
+# ``scan.timeouts.kerberos_seconds``.  Four legs each get the configured
+# timeout: (1) the TCP deadline covering send + reply, including the one
+# retry; (2) the UDP fallback send + recv; (3) the anonymous LDAP
+# ``connect_timeout``; (4) the LDAP ``receive_timeout``.  The per-target worst
+# case is therefore 4 x kerberos_seconds.  Recorded rather than tightened: the
+# transport code carries 15 review rounds of history.
+KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4
+
 # 230-REVIEW-R2 CR-01: largest framed TCP reply the probe will read.  The
 # probe's replies (KRB_ERROR with ETYPE-INFO2, or a bare AS-REP) are a few KiB;
 # 64 KiB leaves wide headroom and matches the UDP probe's 65535-byte read.  A

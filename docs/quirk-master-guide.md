@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,048 lines, in reading order.
+Five guides, 8,067 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -750,7 +750,7 @@ reports render; the fresh-install validation script under **Verify properly** ab
 
 QU.I.R.K. is configured through a YAML file, conventionally named `config.yaml` (`quirk init` writes a starter one into the working directory). A CLI scan reads it only when you pass `--config /path/to/config.yaml`; without `--config` the CLI starts the interactive setup wizard and does not pick up a `config.yaml` from the working directory. The dashboard server (`quirk serve`) separately reads `./config.yaml` (or the path in `QUIRK_CONFIG_PATH`) for some settings: it reads `assessment.crown_jewels` on each Exposure Map request, and `security.cors_origins` once at startup (unless `QUIRK_CORS_ORIGINS` is set).
 
-The file has six core top-level blocks: `assessment`, `scan`, `targets`, `connectors`, `output`, and `intelligence`. It also accepts optional `report`, `security`, `broker_credentials`, and `remediation_aliases` blocks, each documented below. Three blocks are required, and a config missing any of them fails to load: `assessment` (all four of `name`, `data_classification`, `report_owner`, `timezone`), `scan` (at least `concurrency` and `ports_tls`, which have no default), and `output` (both `directory` and `db_path`). The loader raises an uncoded `KeyError` or `TypeError` naming the missing block or key. `targets`, `connectors`, and `intelligence` use their defaults when omitted.
+The file has six core top-level blocks: `assessment`, `scan`, `targets`, `connectors`, `output`, and `intelligence`. It also accepts optional `report`, `security`, `broker_credentials`, and `remediation_aliases` blocks, each documented below. Three blocks are required, and a config missing any of them fails to load: `assessment` (all four of `name`, `data_classification`, `report_owner`, `timezone`), `scan` (at least `concurrency` and `ports_tls`, which have no default), and `output` (both `directory` and `db_path`). The loader raises an uncoded `KeyError` or `TypeError` naming the missing block or key. A key repeated within one mapping (for example two `scan:` blocks) refuses to load with `QRK-CONFIG-005`, naming the key path and both line numbers; the sibling server settings that read the same file on their own (vertical, CORS origins, notifications, SIEM, ticketing, target trust) warn and fall back to their defaults instead, and a dashboard request that needs the server config answers 503 `DASHBOARD-014`. `targets`, `connectors`, and `intelligence` use their defaults when omitted.
 
 ---
 
@@ -884,8 +884,8 @@ Controls connection timeouts, concurrency, port selection, and TLS enumeration d
 | `hardware_drift_event_retention_days` | int | `365` | Days of `hardware_drift_events` rows to retain table-wide (Phase 157, HWLC-16) |
 | `motion_concurrency` | int | `50` | Worker count shared by the email and broker ("motion") connector scanners. The dashboard accepts 1-500 |
 | `openapi_spec_path` | string | `null` | OpenAPI spec file or scope-gated URL; equivalent to `--openapi-spec` (see "OpenAPI Spec Analysis") |
-| `nmap_port_scope` | string | `null` | `top1000` or `all`: port-scope hint the dashboard writes into a job's config for nmap discovery. Leave it unset in a hand-written config |
-| `timeouts`, `retry` | tables | see below | Per-scanner timeout and retry sub-tables (see "Timeout & Retry Policy") |
+| `nmap_port_scope` | string | `null` | `top1000`, `all` or `custom`: port-scope hint the dashboard writes into a job's config for nmap discovery. Leave it unset in a hand-written config |
+| `timeouts` | table | see below | Per-scanner timeout sub-table (see "Timeout & Retry Policy"). A `retry` table is retired: it still loads, logs a warning and does nothing |
 
 > **Note:** For large scans (1000+ hosts), lower `fingerprint_concurrency`, `tls_concurrency`, and `ssh_concurrency`, or use `--safe-mode`, which halves each of them (minimum 25) and raises the fingerprint, TLS, and SSH timeouts to at least 4, 6, and 6 seconds.
 
@@ -961,15 +961,33 @@ device, not scoped to a single `(host, port)` pair). Unit is days; default is `3
 
 ### Timeout & Retry Policy
 
-Phase 41 introduced canonical `[scan.timeouts]` and `[scan.retry]` sub-tables that supersede the
-legacy flat fields. The fingerprint, TLS, SSH, JWT, container, source, Vault, database, broker,
-and email scanners read their connection timeout from `scan.timeouts` (canonical source:
-`quirk/config.py` `TimeoutsCfg` / `RetryCfg` dataclasses). The DNSSEC, SAML, and Kerberos scanners
-do not: they use a fixed 10-second timeout, so their three slots below currently have no effect.
-No scanner reads `scan.retry` yet, so no scanner retries a failed probe whatever `retry_count` is
-set to. The flat fields documented above (`timeout_seconds`, `fingerprint_timeout_seconds`, `tls_timeout_seconds`,
-`ssh_timeout_seconds`) remain readable for backward compatibility but emit `DeprecationWarning` on
-read; new configurations should use the sub-tables.
+Phase 41 introduced a canonical `[scan.timeouts]` sub-table that supersedes the legacy flat fields
+(canonical source: `quirk/config.py` `TimeoutsCfg`). Every scanner slot below is read, including
+`dnssec_seconds`, `saml_seconds` and `kerberos_seconds`. A key under `scan.timeouts` that is not a
+slot name is logged as "not a recognized scan.timeouts option" and ignored.
+
+`scan.retry` is retired. No scanner ever retried a failed probe, so the table was removed rather than
+wired. A config that still carries `scan.retry` (or `retry_count`, `backoff_base_seconds`,
+`backoff_max_seconds` under it) still loads: each key logs "`'scan.retry.<key>' has no effect and will
+be removed`" and nothing else happens. The dashboard no longer shows retry controls; a saved job that
+still submits retry fields is accepted and the fields are ignored (their bounds are still validated,
+so an out-of-range value is still a 422). The flat fields documented above (`timeout_seconds`,
+`fingerprint_timeout_seconds`, `tls_timeout_seconds`, `ssh_timeout_seconds`) remain readable for
+backward compatibility but emit `DeprecationWarning` on read; new configurations should use the
+sub-table.
+
+How each slot bounds a probe:
+
+- **DNSSEC** and **SAML**: `dnssec_seconds` and `saml_seconds` are per-target deadlines. DNSSEC shares one
+  deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
+  across every redirect hop of the metadata fetch.
+- **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
+  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP, LDAP connect and LDAP
+  receive legs). The LDAP legs' bound is not verified in CI, because `ldap3` is absent there; the CI test
+  covers the TCP and UDP legs only.
+- **Not bounded by the SAML deadline:** a peer that drip-feeds bytes (the HTTP read timeout restarts on
+  every chunk) and hostname resolution during URL validation (`socket.getaddrinfo`). Neither is capped
+  by `saml_seconds`.
 
 #### `[scan.timeouts]` — per-scanner connection timeouts
 
@@ -982,23 +1000,18 @@ read; new configurations should use the sub-tables.
 | `jwt_seconds` | int | `10` | JWT/REST endpoint probes |
 | `container_seconds` | int | `120` | Container image binary scans (per image) |
 | `source_seconds` | int | `300` | Source-tree crypto scan (per repo) |
-| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (not read: the DNSSEC scanner uses a fixed 10 s) |
-| `saml_seconds` | int | `10` | SAML metadata fetch (not read: the SAML scanner uses a fixed 10 s) |
-| `kerberos_seconds` | int | `10` | Kerberos KDC probe (not read: the Kerberos scanner uses a fixed 10 s) |
+| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (per-target deadline) |
+| `saml_seconds` | int | `10` | SAML metadata fetch (per-target deadline across redirect hops) |
+| `kerberos_seconds` | int | `10` | Kerberos KDC probe (per leg; up to 4 x this value per target) |
 | `vault_seconds` | int | `10` | HashiCorp Vault / KMS API call |
 | `db_connect_seconds` | int | `5` | Database driver connect (Postgres, MySQL, …) |
 | `broker_seconds` | int | `10` | Message broker probe (Kafka, RabbitMQ, Redis) |
 | `email_seconds` | int | `10` | SMTP/IMAP/POP3 STARTTLS probe |
 
-#### `[scan.retry]` — retry/backoff policy
+#### `[scan.retry]` — retired
 
-These three keys load and validate, but no scanner reads them yet, so they currently change nothing.
-
-| Slot | Type | Default | Description |
-|------|------|---------|-------------|
-| `retry_count` | int | `0` | Number of retries after the initial attempt (0 = no retry); not yet read by any scanner |
-| `backoff_base_seconds` | float | `1.0` | Initial backoff before the first retry |
-| `backoff_max_seconds` | float | `5.0` | Backoff ceiling — exponential backoff caps here |
+Retired: `retry_count`, `backoff_base_seconds` and `backoff_max_seconds` have no effect and are logged
+as "has no effect and will be removed" when present (see above). Delete them from your config.
 
 #### Deprecation notice
 
@@ -1075,10 +1088,6 @@ scan:
     db_connect_seconds: 5
     broker_seconds: 10
     email_seconds: 10
-  retry:
-    retry_count: 0
-    backoff_base_seconds: 1.0
-    backoff_max_seconds: 5.0
 ```
 
 See [`docs/timeout-retry-audit.md`](timeout-retry-audit.md) for the per-scanner audit table mapping
@@ -1095,7 +1104,7 @@ Defines what to scan. The block is optional, but give at least one of `fqdns`, `
 | `fqdns` | list[string] | `[]` | Fully qualified domain names to include in the scan |
 | `cidrs` | list[string] | `[]` | CIDR ranges or single IP addresses |
 | `include_ips` | list[string] | `[]` | Additional IPs to append to CIDR results |
-| `exclude_ips` | list[string] | `[]` | IPs to exclude from scanning |
+| `exclude_ips` | list[string] | `[]` | Entries to exclude from scanning: single IPv4/IPv6 addresses, IPv4/IPv6 CIDR ranges (e.g. `10.0.5.0/24`) and exact hostnames (case-insensitive). An entry containing `/` that is not a valid network is logged and ignored |
 
 Example showing a typical client configuration:
 
@@ -1109,6 +1118,8 @@ targets:
     - 192.168.1.0/28
   exclude_ips:
     - 10.0.0.1   # router — no services
+    - 10.0.5.0/24   # a whole range
+    - legacy.acme.com   # an exact hostname
 ```
 
 ---
@@ -1958,16 +1969,23 @@ intelligence:
 
 ### Remediation Aliases (Phase 179; first released in 5.19.0)
 
-Maps an old identity (host or IP from a prior engagement's scan) to its current identity. It is
-meant to let re-scan burndown match findings that moved across DHCP churn, hostname-vs-IP drift,
-VIPs, and container reassignment. **Today the mapping is only parsed and validated: no report,
-burndown, or other code reads it yet, so setting it changes nothing.** Without an alias, a finding
-that "moved" between the baseline scan and the re-scan reads as two unrelated findings — one still
-open on the old identity, one newly discovered on the new identity.
+Maps an old identity (host or IP from a prior engagement's scan) to its current identity, so re-scan
+closure can match findings that moved across DHCP churn, hostname-vs-IP drift, VIPs, and container
+reassignment. Without an alias, a finding that "moved" between the baseline scan and the re-scan reads
+as two unrelated findings: one absent from the old identity, one newly discovered on the new identity.
+
+**What an alias does.** When a scan is compared with its prior scan for closure, the PRIOR scan's hosts
+are rewritten in memory through the map (stored rows are never changed). It applies exactly one hop:
+`A: B` makes a prior `A` match a current `B`, and a chain `A: B, B: C` is not followed. Chains, cycles
+and self-maps (`A: A`) are dropped with a warning when the config loads. Aliases only help when the host
+moved inside an unchanged target list: closure refuses to compare scans whose scope signature differs,
+so after a change to the target list nothing is matched, aliased or not. Aliases affect closure and the
+burndown that follows it; they do **not** affect trend deltas (`finding_key` joins in the trends view do
+not see the config).
 
 | Key | Type | Default | Description |
 |-----|------|---------|--------------|
-| `remediation_aliases` | dict (string → string) | `{}` | Maps a prior-scan identity to its current identity, one entry per known rename/move. Parsed and validated, but not yet applied by any report or burndown |
+| `remediation_aliases` | dict (string → string) | `{}` | Maps a prior-scan identity to its current identity, one entry per known rename/move. Applied by re-scan closure (and so the burndown), one hop; not applied to trend deltas |
 
 ```yaml
 remediation_aliases:
@@ -1983,9 +2001,12 @@ remediation_aliases:
   nested `dict` or `list`, or whose value is `null`, is skipped.
 - Both the key and the value are coerced to strings and `.strip()`-ed. An entry that strips to an
   empty key or empty value is dropped.
-- A dropped or skipped entry does not stop the scan and does not raise — it is silently absent
-  from the alias set, which is why the syntax above should be treated as exact rather than
-  approximate.
+- A malformed entry (nested value, `null`, empty after stripping) does not stop the scan and does not
+  raise — it is silently absent from the alias set. A chain, cycle or self-map is dropped with a
+  warning instead.
+- Hostname keys are matched case-insensitively and the mapped value keeps your spelling, so write the
+  value exactly as the current scan records the host (stored hosts are not case-normalised). IP
+  literals are compared in canonical form.
 
 **Two design constraints, because they are the reason this key exists rather than something
 automatic:**
@@ -2001,7 +2022,7 @@ automatic:**
 
 ### Scan Profiles (`--profile` flag)
 
-The `--profile` flag (`quick`, `standard`, or `deep`; default `standard`) adjusts a few `scan` values and the email and broker connectors for the run — `config.yaml` is not modified. A profile only replaces a value that is unset or still equals its default.
+The `--profile` flag (`quick`, `standard`, or `deep`; default `standard`) adjusts a few `scan` values and the email and broker connectors for the run — `config.yaml` is not modified. A profile only fills a value you did not set: a value written in the config (or the dashboard form) is never overwritten by a profile, even when it equals the default.
 
 | Profile | `fingerprint_timeout_seconds` | `fingerprint_concurrency` | Email and broker connectors | Use case |
 |---------|-------------------------------|---------------------------|------------------------------|----------|
@@ -2009,7 +2030,7 @@ The `--profile` flag (`quick`, `standard`, or `deep`; default `standard`) adjust
 | `standard` | `4` (unchanged) | `200` (unchanged) | enabled unless the YAML sets `enable_email` / `enable_broker` | Default |
 | `deep` | `6` | `150` | enabled unless the YAML sets `enable_email` / `enable_broker` | Slower fingerprinting with fewer workers |
 
-With the current defaults a profile does not change `tls_enum_mode`, the TLS and SSH timeouts, or the TLS and SSH worker counts. Set `tls_enum_mode: deep` and those keys in the `scan` block yourself.
+The table lists only values you left unset. With the current defaults a profile does not change `tls_enum_mode`, the TLS and SSH timeouts, or the TLS and SSH worker counts. Set `tls_enum_mode: deep` and those keys in the `scan` block yourself.
 
 ```bash
 # Discovery pass to find live hosts quickly
@@ -2037,11 +2058,11 @@ Dashboard-initiated scans gain control over **port coverage** via a per-scan "po
 | `top1000` | nmap `--top-ports 1000` — most common 1000 TCP ports | Yes (forces nmap) | **Yes** |
 | `common` | 17 curated `CONSULTING_TLS_PORTS` — fast, targets web/TLS/SSH services | No (builtin or nmap) | No |
 | `all` | nmap `-p-` — all 65535 TCP ports; exhaustive, slow | Yes (forces nmap) | No |
-| `custom` | User-specified port list (e.g. `443,8000-9000,15449`) | Honors nmap checkbox | No |
+| `custom` | User-specified port list (e.g. `443,8000-9000,15449`); sent to nmap exactly as listed | Honors nmap checkbox | No |
 
 **Default is `top1000`** — it covers the most common services via nmap and works well for typical enterprise networks. The `common` scope is suitable when nmap is not installed or speed is the priority.
 
-Port scope is a dashboard (New Scan) setting. The CLI has no port-scope flag: for `top1000` and `all` the dashboard writes `scan.nmap_port_scope` into the job YAML and starts the scan with `--discovery nmap`; for `common` and `custom` it writes the port list into `scan.ports_tls`.
+Port scope is a dashboard (New Scan) setting. The CLI has no port-scope flag: for `top1000` and `all` the dashboard writes `scan.nmap_port_scope` into the job YAML and starts the scan with `--discovery nmap`; for `common` and `custom` it writes the port list into `scan.ports_tls` (and for `custom` also `scan.nmap_port_scope: custom`, a marker the scope signature treats as unset).
 
 #### Wide scopes without nmap installed
 
@@ -2059,7 +2080,7 @@ Rules:
 - Ports must be in the range 1–65535.
 - Ranges must be `low-high` with `low <= high`.
 - The expansion cap is 2048 unique ports — specs that expand to more than 2048 ports are rejected with a 422 error (guards against accidentally specifying `1-65535` in the custom field).
-- The nmap checkbox is honored: if you also enable nmap, your custom ports are passed to nmap as `-p <csv>` together with four extra ports (22, 80, 8000 and 8080) that nmap discovery always adds; if nmap is off, builtin discovery probes the listed ports (plus 502 when Modbus is enabled).
+- The nmap checkbox is honored: if you also enable nmap, your custom ports are passed to nmap as `-p <csv>` exactly as listed, plus 502 only when Modbus is enabled — no extra ports are added. The other scopes, and a YAML-only `scan.ports_tls` narrowing without the `custom` marker, keep the four extra ports (22, 80, 8000 and 8080) that nmap discovery otherwise adds. If nmap is not installed the scan falls back to builtin discovery; if nmap is off, builtin discovery probes the listed ports (plus 502 when Modbus is enabled).
 - **Custom scope turns the email and broker connectors off.** The email and broker connectors (SMTP/IMAP/POP3 and Kafka/AMQP/Redis) probe their own fixed service-port tables, which the `standard` and `deep` profiles normally auto-enable independently of the port list. Under custom scope the dashboard writes `enable_email: false` and `enable_broker: false` into the job, so a 2-port custom scan does not also probe the 7 fixed email ports. Other probes can still reach ports outside your list (see "CLI `scan.ports_tls`" below). To scan email/broker crypto, use the `common`, `top1000`, or `all` scope, or turn the connector back on in the Connectors panel (the `common`/Consulting list already curates in the implicit-TLS email ports 993/995/465 by design).
 
 #### Dashboard form vs. presets precedence
@@ -2087,11 +2108,13 @@ the CLI's scan profiles resolve to a single effective config through one shared 
   Connectors panel always beats the scan profile. The scan profiles are `quick`, `standard` and
   `deep`; `lenient`, `balanced` and `strict` are the scoring calibration, which does not touch scan
   behavior.
-- **Scan fields are different: `apply_profile` only fills a scan value that is unset or equal to
-  the profile's baseline default.** An explicit value that happens to equal that baseline is
-  replaced — for example `scan.fingerprint_concurrency: 200` under `--profile quick` becomes `300`.
-  Treat the Advanced panel's timeout and concurrency values as a request that a profile can
-  override when it equals the baseline default.
+- **Scan fields follow the same rule: `apply_profile` only fills a scan value you did not set.**
+  `load_config` records every `scan` key present in the file (including `timeouts.<slot>` and the
+  legacy flat timeout keys) in `ScanCfg._user_set_fields`, and a profile skips those. So
+  `scan.fingerprint_concurrency: 200` under `--profile quick` stays `200`, and an Advanced-panel
+  value is never replaced by a profile. A value you left unset gets the profile's value exactly as
+  before. `--safe-mode` is different: it still clamps explicit values (halving concurrency, raising
+  timeouts to its floors) regardless of where they came from.
 - **Vertical presets never touch the config.** A vertical's scan preset (for example the Healthcare
   edition's targets, `standard` profile and `strict` calibration) only pre-fills the New Scan
   form; whatever the form submits is what the delta contains.
@@ -2140,27 +2163,26 @@ scan-behavior surface in Phase 198), each following the delta-only precedence ru
 | Default timeout | `scan.timeouts.default_seconds` | integer seconds, 1-300 | `5` |
 | TLS timeout | `scan.timeouts.tls_seconds` | integer seconds, 1-300 | `6` |
 | SSH timeout | `scan.timeouts.ssh_seconds` | integer seconds, 1-300 | `6` |
-| Retry count | `scan.retry.retry_count` | integer attempts, 0-10 (accepted, but no scanner reads `scan.retry` yet, so it changes nothing — see Timeout & Retry Policy) | `0` |
 | Data Classification | `assessment.data_classification` | `public` / `internal` / `confidential` / `regulated` only — see D-21 note below | `confidential` for dashboard-dispatched scans |
 | Fingerprint timeout | `scan.timeouts.fingerprint_seconds` | integer seconds, 1-600 | `4` |
 | JWT timeout | `scan.timeouts.jwt_seconds` | integer seconds, 1-600 | `10` |
 | Container timeout | `scan.timeouts.container_seconds` | integer seconds, 1-600 | `120` |
 | Source timeout | `scan.timeouts.source_seconds` | integer seconds, 1-600 | `300` |
-| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (accepted, but the DNSSEC scanner uses a fixed 10 s, so it has no effect) | `10` |
-| SAML timeout | `scan.timeouts.saml_seconds` | integer seconds, 1-600 (accepted, but the SAML scanner uses a fixed 10 s, so it has no effect) | `10` |
-| Kerberos timeout | `scan.timeouts.kerberos_seconds` | integer seconds, 1-600 (accepted, but the Kerberos scanner uses a fixed 10 s, so it has no effect) | `10` |
+| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (per-target deadline) | `10` |
+| SAML timeout | `scan.timeouts.saml_seconds` | integer seconds, 1-600 (per-target deadline across redirect hops) | `10` |
+| Kerberos timeout | `scan.timeouts.kerberos_seconds` | integer seconds, 1-600 (per leg; up to 4 x this value per target) | `10` |
 | Vault timeout | `scan.timeouts.vault_seconds` | integer seconds, 1-600 | `10` |
 | DB Connect timeout | `scan.timeouts.db_connect_seconds` | integer seconds, 1-600 | `5` |
 | Broker timeout | `scan.timeouts.broker_seconds` | integer seconds, 1-600 | `10` |
 | Email timeout | `scan.timeouts.email_seconds` | integer seconds, 1-600 | `10` |
-| Backoff base | `scan.retry.backoff_base_seconds` | float seconds, must be > 0; server rejects `base > max` naming both fields (no scanner reads `scan.retry` yet, so it changes nothing) | `1.0` |
-| Backoff max | `scan.retry.backoff_max_seconds` | float seconds, must be > 0 and >= backoff base (no scanner reads `scan.retry` yet, so it changes nothing) | `5.0` |
 | Scan concurrency | `scan.concurrency` | integer workers, 1-500; caps nothing (the fingerprint, TLS and SSH phases use their own worker counts below) | `100` for dashboard-dispatched scans (the job YAML always writes it); required in hand-authored YAML, where the shipped template uses `20` |
 | Fingerprint concurrency | `scan.fingerprint_concurrency` | integer workers, 1-500 | `200` |
 | TLS concurrency | `scan.tls_concurrency` | integer workers, 1-500 | `150` |
 | SSH concurrency | `scan.ssh_concurrency` | integer workers, 1-500 | `100` |
 | Motion concurrency | `scan.motion_concurrency` | integer workers, 1-500 — shared pool for email + broker connector scanning | `50` |
 | TLS-Designated Ports | `scan.tls_designated_ports` | Comma-separated ports/ranges (same format as TLS Ports), max 512 characters | empty list (no ports forced TLS-designated) |
+
+**Retired fields.** The former Retry count, Backoff base and Backoff max fields (`scan.retry.*`) were removed with `scan.retry` (see "Timeout & Retry Policy"). `POST /api/jobs` still accepts the three retry keys and ignores them, logging a warning.
 
 **D-11 — the bounds asymmetry between the 3 Phase-194 timeout fields and the 11 new Phase-198
 timeout fields is deliberate, not a typo.** `timeout_default_seconds`, `timeout_tls_seconds`, and
@@ -2652,10 +2674,6 @@ scan:
     db_connect_seconds: 5
     broker_seconds: 10
     email_seconds: 10
-  retry:
-    retry_count: 0
-    backoff_base_seconds: 1.0
-    backoff_max_seconds: 5.0
   tls_designated_ports: []
   hardware_history_retention_days: 180
   hardware_drift_event_retention_days: 365
@@ -2728,7 +2746,7 @@ export QUIRK_DB_PATH=/var/lib/quirk/quirk.db
 quirk scheduler run --config "$QUIRK_DB_PATH"
 ```
 
-`QUIRK_CONFIG_PATH` is required: without it (or if the file has no `notifications:` block) notifications are silently off. `QUIRK_DB_PATH` is only one way to name the scheduler's database; `--config` takes precedence and otherwise the scheduler resolves the database like `quirk db migrate`: `QUIRK_DB_PATH`, else `./quirk-output/quirk.db` (several candidate databases exit `2`).
+`QUIRK_CONFIG_PATH` is required for the scheduler: without it (or if the file has no `notifications:` block) scheduler notifications are silently off. Hardware-lifecycle notifications sent at the end of a scan use the scan's own config file when it has a `notifications:` block, and otherwise fall back to `QUIRK_CONFIG_PATH`; the scheduler path stays environment-only. `QUIRK_DB_PATH` is only one way to name the scheduler's database; `--config` takes precedence and otherwise the scheduler resolves the database like `quirk db migrate`: `QUIRK_DB_PATH`, else `./quirk-output/quirk.db` (several candidate databases exit `2`).
 
 #### Trigger rules (NOTIFY-02)
 
@@ -3954,7 +3972,7 @@ of them.
 See [`docs/configuration.md`](#connector-detail-fields-settable-from-the-dashboard-parity-0506-phase-197)
 for the full 37-field reference (types, defaults, bounds, gating flags).
 
-#### 3.1.5 Advanced scan fields — TLS ports, enumeration depth, timeouts, retry, concurrency, data classification (PARITY-04, Phase 194; PARITY-08/09, Phase 198)
+#### 3.1.5 Advanced scan fields — TLS ports, enumeration depth, timeouts, concurrency, data classification (PARITY-04, Phase 194; PARITY-08/09, Phase 198)
 
 The New Scan page carries an "Advanced" section directly below the Connectors panel (§3.1.4) and
 above the Effective config preview (§3.1.2). **It is collapsed by default** — clicking the
@@ -3962,7 +3980,7 @@ above the Effective config preview (§3.1.2). **It is collapsed by default** —
 open it. It remains a single panel — Phase 198 added two new field groups inside it, not a second
 panel.
 
-Inside, the panel exposes 27 controls, in these groups:
+Inside, the panel exposes 24 controls, in these groups:
 
 - **TLS Ports** — a free-text comma-separated port/range list (e.g. `443,8443,9000-9010`) that
   overrides `scan.ports_tls` for this scan only.
@@ -3970,15 +3988,14 @@ Inside, the panel exposes 27 controls, in these groups:
   [`docs/configuration.md`](#advanced-scan-fields-reference-parity-04-phase-194-parity-0809-phase-198)
   for why (D-19).
 - **Send SNI during TLS probes** — a switch controlling `scan.include_sni`.
-- **Timeouts & Retry** — the original default/TLS/SSH timeout fields (seconds) and retry count,
-  plus two new fields: **Backoff base (seconds)** and **Backoff max (seconds)**, both accepting
-  decimals. Submitting a base greater than max returns a 422 naming both fields. The retry count
-  and both backoff fields are validated and written to the job config, but no scanner reads them
-  yet, so they currently change nothing.
+- **Timeouts** — the original default/TLS/SSH timeout fields (seconds). The retry and backoff
+  controls were removed because `scan.retry` is retired (no scanner ever retried). A saved job or
+  clone that still carries retry fields submits normally; the fields are ignored and a warning is
+  logged.
 - **Per-Scanner Timeouts** — a new compact grid of 11 short-labeled numeric fields (Fingerprint,
   JWT, Container, Source, DNSSEC, SAML, Kerberos, Vault, DB Connect, Broker, Email), each
-  overriding that scanner's individual timeout (the DNSSEC, SAML and Kerberos fields are accepted
-  but those three scanners do not read them yet, so they currently change nothing). Accepted range
+  overriding that scanner's individual timeout (DNSSEC and SAML apply it as a per-target deadline; a
+  Kerberos target can take up to 4 x its value in total). Accepted range
   is 1-600 seconds — wider than the three original timeout fields' 1-300 bound; see D-11 in the
   configuration reference for why the bounds intentionally differ.
 - **Concurrency** — a new group of 5 worker-pool-size fields (Scan, Fingerprint, TLS, SSH, Motion
@@ -4003,10 +4020,10 @@ submit, and a rejected value returns a full-width 422 banner naming the offendin
 **While the Effective Config preview is expanded, every edit updates it live.** A value you set
 appears badged "Overridden" to distinguish it from a built-in default or a scan-profile preset
 (§3.1.2); clearing a field removes the override, and a value the server rejects turns the panel
-into the "Effective config unavailable" notice. The Advanced panel does not share the
-Connectors panel's precedence rule: an explicit connector toggle always beats the scan profile, but
-a scan value that equals the profile's baseline default (for example `fingerprint_concurrency:
-200` under the quick profile) is replaced by the profile. See "Dashboard form vs. presets
+into the "Effective config unavailable" notice. The Advanced panel follows the
+same rule as the Connectors panel: a scan profile never overwrites a value you set, so an explicit
+`fingerprint_concurrency: 200` stays `200` under the quick profile, while a value you left unset
+gets the profile's value as before (`--safe-mode` still clamps explicit values). See "Dashboard form vs. presets
 precedence" in [`docs/configuration.md`](#dashboard-form-vs-presets-precedence)
 for the full mechanism (delta-only writes, `_user_set_fields`, overlay-merged-last).
 
@@ -4395,7 +4412,8 @@ quirk errors --dump-md > docs/error-codes.md
   `CLOSED: TIMEOUT` or `CLOSED: UNREACHABLE`, rather than crashing the scan.
 - **Timeouts** — adjust the relevant `scan.timeouts.<scanner>_seconds` knob
   (`tls_seconds`, `ssh_seconds`, `jwt_seconds`, etc.; the `dnssec_seconds`, `saml_seconds` and
-  `kerberos_seconds` knobs are not read yet). See
+  `kerberos_seconds` knobs are read; DNSSEC and SAML are per-target deadlines and a Kerberos target
+  can take up to 4 x kerberos_seconds). See
   [`docs/timeout-retry-audit.md`](timeout-retry-audit.md) for per-scanner defaults.
 - **`missing_extra` advisory finding** — install the named extra
   (e.g. `pip install 'quirk-scanner[identity]'` for Kerberos). Phase 45 INSTALL-02 surfaces
@@ -6745,8 +6763,9 @@ serves.
 
 QUIRK can notify you when a scan detects that a device's lifecycle posture got *worse*. Enable it
 with the `notify_on_hardware_lifecycle` key in the `notifications:` block of the YAML file that
-`QUIRK_CONFIG_PATH` names in the scanning process's environment — the scan's own `--config` is
-not consulted, so with `QUIRK_CONFIG_PATH` unset nothing is sent and nothing is audited. See
+`QUIRK_CONFIG_PATH` names in the scanning process's environment — the scan's own config file
+is used when it has a `notifications:` block, otherwise `QUIRK_CONFIG_PATH` is consulted, so with
+neither present nothing is sent and nothing is audited. (The scheduler reads `QUIRK_CONFIG_PATH` only.) See
 `docs/configuration.md`. It is **off by default**.
 
 **What triggers a notification**
@@ -6788,8 +6807,8 @@ send is also audited) but
 leaves the scan, the sensor push, or the air-gap import completely unaffected. If you enable
 notifications and see nothing arrive, check the `integration_deliveries` rows first — the attempt
 will be recorded there with its error summary even when delivery failed. No rows at all after a
-qualifying change means `QUIRK_CONFIG_PATH` does not name the config that enables the key, that
-config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
+qualifying change means neither the scan's own config nor `QUIRK_CONFIG_PATH` names a config that
+enables the key, that config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
 YAML file disables notifications silently, with no log line).
 
 ---
@@ -7211,9 +7230,9 @@ Three things operators should understand about how this tracking behaves:
   there".
 
 See `docs/configuration.md` §"Remediation Aliases" for the related `remediation_aliases:` config
-key, which is meant to let an operator manually declare that two identities across engagements
-are the same asset. Today the key is parsed and validated only; nothing applies it yet, so a
-finding that moved to a new host or IP still reads as two unrelated findings.
+key, which lets an operator manually declare that a prior host or IP is now another one. Closure
+(and so the burndown) applies it one hop, and only when the target list is unchanged between the
+two scans; it does not affect trend deltas.
 
 #### Known limitation — sensor-origin findings are excluded from closure tracking
 

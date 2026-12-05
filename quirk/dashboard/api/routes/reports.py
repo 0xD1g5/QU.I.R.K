@@ -129,6 +129,12 @@ def _output_directory() -> Optional[Path]:
         cfg_path = os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
         cfg = load_config(cfg_path)
         return Path(cfg.output.directory)
+    except ValueError as exc:
+        if "CONFIG-005" in str(exc):
+            logger.warning("%s; reports unavailable", exc)
+        else:
+            logger.debug("output.directory unreadable; reports unavailable", exc_info=True)
+        return None
     except Exception:
         logger.debug("output.directory unreadable; reports unavailable", exc_info=True)
         return None

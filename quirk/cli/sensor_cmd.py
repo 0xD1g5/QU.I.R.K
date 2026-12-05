@@ -40,6 +40,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
+
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
+from quirk.errors import format_error
 import zstandard
 from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
@@ -337,7 +340,7 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
     # fresh enroll.  T-115-02: fixed-string message; no exception text.
     if os.path.exists(config_path):
         try:
-            _existing_cfg = yaml.safe_load(Path(config_path).read_text()) or {}
+            _existing_cfg = safe_load_strict(Path(config_path).read_text()) or {}
             if _existing_cfg.get("sensor_id") == sensor_id:
                 # 244-REVIEW WR-01: the kept file wins, so a setting the operator
                 # supplied that differs from it would be silently dropped (an
@@ -852,10 +855,13 @@ def _cmd_push(args: argparse.Namespace) -> None:
     # Read sensor.yaml
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            sensor_cfg = yaml.safe_load(f) or {}
+            sensor_cfg = safe_load_strict(f) or {}
     except FileNotFoundError:
         print(f"ERROR: sensor.yaml not found: {config_path}", file=sys.stderr)
         print("Run 'quirk sensor enroll' first.", file=sys.stderr)
+        sys.exit(1)
+    except DuplicateKeyError as exc:
+        print(f"ERROR: {format_error('CONFIG-005')} ({exc})", file=sys.stderr)
         sys.exit(1)
 
     sensor_id: str = sensor_cfg.get("sensor_id", "")
@@ -1022,10 +1028,13 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
     # Read sensor.yaml
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            sensor_cfg = yaml.safe_load(f) or {}
+            sensor_cfg = safe_load_strict(f) or {}
     except FileNotFoundError:
         print(f"ERROR: sensor.yaml not found: {config_path}", file=sys.stderr)
         print("Run 'quirk sensor enroll' first.", file=sys.stderr)
+        sys.exit(1)
+    except DuplicateKeyError as exc:
+        print(f"ERROR: {format_error('CONFIG-005')} ({exc})", file=sys.stderr)
         sys.exit(1)
 
     sensor_id: str = sensor_cfg.get("sensor_id", "")

@@ -255,6 +255,13 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
         "underscores. Profiles live in ~/.quirk/report_profiles/ (or the "
         "directory named by the QUIRK_PROFILES_DIR environment variable).",
     ),
+    "CONFIG-005": ErrorEntry(
+        code="CONFIG-005",
+        cause="A config file defines the same key twice in one mapping, so one "
+        "block would be silently dropped.",
+        fix="Merge the two blocks into one. The error names the repeated key "
+        "path and both line numbers.",
+    ),
 
     # --- FUZZ domain (fuzz safety errors, Phase 172) ---
     "FUZZ-001": ErrorEntry(
@@ -316,12 +323,12 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
     "TLS-002": ErrorEntry(
         code="TLS-002",
         cause="TLS scanner timed out for a target.",
-        fix="Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
+        fix="Increase `scan.timeouts.tls_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames.",
     ),
     "SSH-002": ErrorEntry(
         code="SSH-002",
         cause="SSH scanner timed out for a target.",
-        fix="Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list single IP addresses in `targets.exclude_ips` (it filters addresses expanded from `targets.cidrs` and `targets.include_ips`, not hostnames or CIDR ranges).",
+        fix="Increase `scan.timeouts.ssh_seconds` in config.yaml. To skip an unreachable host, remove a hostname from `targets.fqdns`, or list it in `targets.exclude_ips`, which accepts single IP addresses, CIDR ranges (IPv4 and IPv6) and exact hostnames.",
     ),
 }
 

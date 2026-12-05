@@ -514,7 +514,14 @@ def test_no_human_assert_closure_key_in_config():
 def test_compute_closure_accepts_no_state_argument():
     from quirk.intelligence.closure import compute_closure
 
-    assert tuple(inspect.signature(compute_closure).parameters) == ("db_path", "scan_run_id")
+    params = list(inspect.signature(compute_closure).parameters.values())
+    # Phase 249 D-05: the positional inputs stay (db_path, scan_run_id); the only extra
+    # parameter is the keyword-only operator config ``aliases`` -- never state.
+    assert tuple(p.name for p in params[:2]) == ("db_path", "scan_run_id")
+    assert all(p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD for p in params[:2])
+    extras = params[2:]
+    assert [p.name for p in extras] == ["aliases"]
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in extras)
 
 
 def test_human_assert_regex_negative_control():

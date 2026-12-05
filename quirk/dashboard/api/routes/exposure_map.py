@@ -48,6 +48,12 @@ def _declared_crown_jewels() -> list:
         cfg_path = os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
         cfg = load_config(cfg_path)
         return list(getattr(cfg.assessment, "crown_jewels", None) or [])
+    except ValueError as exc:
+        if "CONFIG-005" in str(exc):
+            logger.warning("%s; marking no crown jewels", exc)
+        else:
+            logger.debug("crown-jewel declaration unreadable; marking none", exc_info=True)
+        return []
     except Exception:
         logger.debug("crown-jewel declaration unreadable; marking none", exc_info=True)
         return []

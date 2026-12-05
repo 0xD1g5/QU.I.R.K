@@ -22,9 +22,18 @@ from quirk.models import ScheduledScan
 # schedules, which have no target of their own.
 CHECK_IN_TARGET_SENTINEL = "(known fleet)"
 from quirk.otics_cadence import floor_advisory
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 
 # T-63-02: validate name to prevent path traversal (no path separators, bounded length)
 _NAME_RE = re.compile(r"^[A-Za-z0-9_\-\.]{1,255}$")
+
+
+def _duplicate_key_message(exc: DuplicateKeyError) -> str:
+    """One coded line: key path and line numbers only, never a value."""
+    return (
+        f"{format_error('CONFIG-005')} "
+        f"(key={exc.path!r}, lines {exc.first_line} and {exc.second_line})"
+    )
 
 
 def _config_has_authenticated_mode(config_path: str | None) -> bool:
@@ -63,9 +72,8 @@ def _config_has_authenticated_mode(config_path: str | None) -> bool:
         pass
     # D-05: attempt YAML parse for any existing file regardless of extension.
     try:
-        import yaml  # stdlib-safe: PyYAML is a base dependency of quirk
         with open(config_path, encoding="utf-8") as fh:
-            data: Any = yaml.safe_load(fh)
+            data: Any = safe_load_strict(fh)
         if not isinstance(data, dict):
             # Non-dict result (list, scalar, None) — cannot be classified as
             # non-authenticated; fail closed per D-11.
@@ -74,6 +82,10 @@ def _config_has_authenticated_mode(config_path: str | None) -> bool:
         if not isinstance(connectors, dict):
             return False
         return bool(connectors.get("enable_authenticated_mode", False))
+    except DuplicateKeyError:
+        # 249 D-10: a duplicate key is a CONFIG-005 refusal naming the key, not a
+        # fail-closed SCHED-AUTH-001 that hides it. Callers exit non-zero coded.
+        raise
     except Exception:
         # D-11: fail closed — an unreadable or unparseable existing config file
         # cannot be ruled out as authenticated; reject to protect the invariant.
@@ -108,7 +120,12 @@ def _cmd_add(args: argparse.Namespace, console: Console) -> None:
         sys.exit(2)
 
     # T-93-09: reject authenticated-mode configs — credentials are ephemeral (D-11)
-    if _config_has_authenticated_mode(args.config):
+    try:
+        _authenticated = _config_has_authenticated_mode(args.config)
+    except DuplicateKeyError as exc:
+        console.print(f"[red]{_duplicate_key_message(exc)}[/red]", highlight=False)
+        sys.exit(1)
+    if _authenticated:
         console.print(f"[red]{format_error('SCHED-AUTH-001')}[/red]")
         sys.exit(2)
 

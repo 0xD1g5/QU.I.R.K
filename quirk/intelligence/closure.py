@@ -69,9 +69,10 @@ resolve to ``not_run`` and therefore every candidate closure resolve to ``not_ob
 — the honest failure direction (T-180-24).
 
 D-28 — there is NO human-assert path, and its absence is enforced mechanically, not just
-by convention. ``compute_closure``'s only parameters are ``db_path`` and ``scan_run_id``
-— no flag, config key, environment variable, or function parameter anywhere lets a
-caller supply a state (T-180-21). See ``tests/test_closure_verification.py``'s
+by convention. ``compute_closure``'s only positional inputs are ``db_path`` and
+``scan_run_id``; the keyword-only ``aliases`` is operator host-identity config (Phase 249
+D-05), not state — no flag, config key, environment variable, or function parameter
+anywhere lets a caller supply a state (T-180-21). See ``tests/test_closure_verification.py``'s
 ``# CLOSE-01 (D-28)`` section for the falsifiable source-level proof, including a
 negative control.
 
@@ -108,7 +109,7 @@ import json
 import logging
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from sqlalchemy import func
 
@@ -121,6 +122,8 @@ from quirk.intelligence.remediation import (
     RESURFACED_STATE,
 )
 from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS
+from quirk.ticketing.base import TicketingChannel
+from quirk.util.identity_aliases import alias_host, validate_alias_map
 from quirk.util.tls_rows import is_observed_mtls
 from quirk.intelligence.scope_signature import (
     SCOPE_SIGNATURE_VERSION,
@@ -402,10 +405,18 @@ def _host_port_rechecked(
     return True
 
 
-def compute_closure(db_path: str, scan_run_id: str) -> Dict[str, int]:
+def compute_closure(
+    db_path: str,
+    scan_run_id: str,
+    *,
+    aliases: Optional[Mapping[str, str]] = None,
+) -> Dict[str, int]:
     """Compute two-sided closure for `scan_run_id` against its selected prior scan.
 
-    Only parameters are db_path and scan_run_id (D-28) — no caller can supply a state.
+    Only positional inputs are db_path and scan_run_id (D-28) — no caller can supply a
+    state. ``aliases`` (keyword-only) is operator config, not state: an old-host ->
+    current-host map applied one hop to the PRIOR scan's hosts in memory (Phase 249
+    D-05); stored rows are never rewritten.
 
     Returns a counters dict; every key in `_COUNTER_KEYS` is ALWAYS present (never a
     sparse dict — a missing key is indistinguishable from zero to a downstream reader).
@@ -415,6 +426,7 @@ def compute_closure(db_path: str, scan_run_id: str) -> Dict[str, int]:
     zeroed counters (mirrors persist_remediation_snapshot's exception-guard style).
     """
     counters = _zero_counters()
+    aliases = validate_alias_map(aliases or {})[0]
 
     if not db_path or not scan_run_id:
         logger.warning("closure: skipped — missing db_path or scan_run_id")
@@ -539,14 +551,14 @@ def compute_closure(db_path: str, scan_run_id: str) -> Dict[str, int]:
                 .filter(CryptoEndpoint.scan_run_id == prior_scan_run_id)
                 .all()
             ):
-                prior_protocols_at[(ep.host, ep.port)].add(ep.protocol)
+                prior_protocols_at[(alias_host(ep.host, aliases), ep.port)].add(ep.protocol)
                 if (
                     ep.protocol
                     and ep.protocol not in NON_ASSET_PROTOCOLS
                     and ep.scan_error is None
                     and family_for_protocol(ep.protocol) is not None
                 ):
-                    prior_live_families[(ep.host, ep.port)].add(
+                    prior_live_families[(alias_host(ep.host, aliases), ep.port)].add(
                         family_for_protocol(ep.protocol)
                     )
             current_items: Dict[str, RemediationItem] = {
@@ -631,14 +643,30 @@ def compute_closure(db_path: str, scan_run_id: str) -> Dict[str, int]:
                     continue
 
                 # Clause (e): the fingerprint must be GONE from the current scan.
+                # Check the unaliased fingerprint first: an aliased host that is
+                # still scanned and still reports the finding is not closed (and
+                # closing it would collide with the current scan's own row).
                 if (row.slug, row.finding_fingerprint) in current_fingerprints:
+                    counters["unchanged"] += 1
+                    continue
+                aliased_host = alias_host(row.host, aliases)
+                aliased_fp = row.finding_fingerprint
+                if aliased_host != row.host:
+                    aliased_fp = TicketingChannel.compute_fingerprint(
+                        {
+                            "host": aliased_host,
+                            "port": row.port,
+                            "title": row.finding_title,
+                        }
+                    )
+                if (row.slug, aliased_fp) in current_fingerprints:
                     counters["unchanged"] += 1
                     continue
 
                 # Clause (c): a CryptoEndpoint must exist for the CURRENT scan at
                 # this row's host:port. Absence alone is never sufficient (the
                 # Qualys guardrail).
-                endpoint_key = (row.host, row.port)
+                endpoint_key = (aliased_host, row.port)
                 if endpoint_key not in current_present:
                     counters["refused_absent_endpoint"] += 1
                     _carry_forward(row)

@@ -13,6 +13,9 @@ CRITICAL CONSTRAINTS:
   - dispatch_notifications MUST NOT receive or use the scheduler DB path argument.
     The scheduler --config flag is a SQLite .db path — NOT a YAML config file.
     Config is loaded via load_notifications_config() which reads QUIRK_CONFIG_PATH.
+  - Hardware lifecycle dispatch (249 D-13/A-04) prefers the scanning config
+    file's own notifications: block and falls back to QUIRK_CONFIG_PATH; the
+    scheduler path above stays environment-only.
   - error_summary is ALWAYS safe_str(exc) — never str(exc) or repr(exc) (ISEC-02).
   - The scheduler hook wraps the entire call in try/except so delivery failure
     NEVER aborts or corrupts the committed scan record (NOTIFY-07, T-101-10).
@@ -372,6 +375,7 @@ def dispatch_hardware_lifecycle_notifications(
     db: Session,
     *,
     dashboard_base_url: Optional[str] = None,
+    config_path: Optional[str] = None,
 ) -> None:
     """Evaluate the hardware-lifecycle trigger and fan out to email + webhook only.
 
@@ -384,6 +388,9 @@ def dispatch_hardware_lifecycle_notifications(
             produced by this scan/reconcile cycle.
         db: Active DB session — used to write IntegrationDelivery audit rows.
         dashboard_base_url: Optional base URL for the QUIRK dashboard.
+        config_path: The scan's own config file (249 D-13/A-04). Its
+            notifications: block wins when present (even with the key false);
+            otherwise QUIRK_CONFIG_PATH is used.
 
     Returns:
         None. Delivery failures are logged; the function always returns normally.
@@ -393,7 +400,11 @@ def dispatch_hardware_lifecycle_notifications(
     from quirk.scanner.hardware_drift import tier_direction
 
     # Config gate first (mirrors dispatch_notifications lines 157-160).
-    notify_cfg: Optional[NotifyCfg] = load_notifications_config()
+    notify_cfg: Optional[NotifyCfg] = (
+        load_notifications_config(config_path) if config_path else None
+    )
+    if notify_cfg is None:
+        notify_cfg = load_notifications_config()
     if notify_cfg is None or not getattr(notify_cfg, "notify_on_hardware_lifecycle", False):
         return
 

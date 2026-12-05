@@ -11,7 +11,11 @@ import re as _re
 from dataclasses import dataclass
 from typing import Optional
 
+import logging
+
 import yaml
+
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 
 # Jira project keys: uppercase letter followed by 1-99 uppercase letters/digits.
 # Validates at config parse time to prevent JQL injection via project_key (CR-01).
@@ -89,11 +93,18 @@ def load_ticketing_config(path: str | None = None) -> "TicketingCfg | None":
         return None
     try:
         with open(effective_path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f)
+            raw = safe_load_strict(f)
         ticketing_raw = (raw or {}).get("ticketing")
         if not ticketing_raw:
             return None
         return _parse_ticketing_cfg(ticketing_raw)
+    except DuplicateKeyError as exc:
+        # 249 D-10: name the key path and lines (never a value: this file holds
+        # credentials) instead of silently dropping the block.
+        logging.getLogger(__name__).warning(
+            "%s config ignored: CONFIG-005 %s", "ticketing", exc
+        )
+        return None
     except Exception:
         # Binary / malformed / non-YAML files return None silently.
         return None

@@ -12,7 +12,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from quirk.errors import format_error
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.util.target_trust import as_target_list
+from quirk.util.identity_aliases import validate_alias_map
 
 # Phase 184.2 D-14: module-level logger for the unknown-connector-key warning
 # in config_from_dict (mirrors quirk/intelligence/confidence.py's idiom).
@@ -49,7 +51,7 @@ class TimeoutsCfg:
     Per-scanner timeout values, replacing the legacy flat
     ``*_timeout_seconds`` fields on ``ScanCfg``. Defaults match the
     documented effective post-profile values from RESEARCH §"Proposed
-    [scan.timeouts] / [scan.retry] Shape".
+    [scan.timeouts] / [scan.retry] Shape". ([scan.retry] is retired.)
     """
     default_seconds: int = 5
     fingerprint_seconds: int = 4
@@ -65,14 +67,6 @@ class TimeoutsCfg:
     db_connect_seconds: int = 5
     broker_seconds: int = 10
     email_seconds: int = 10
-
-
-@dataclass
-class RetryCfg:
-    """Phase 41 D-06: canonical [scan.retry] sub-table."""
-    retry_count: int = 0
-    backoff_base_seconds: float = 1.0
-    backoff_max_seconds: float = 5.0
 
 
 # Mapping of legacy ScanCfg flat kwargs → TimeoutsCfg field names.
@@ -104,7 +98,6 @@ class ScanCfg:
 
     # Phase 41 D-06: nested canonical sub-tables
     timeouts: TimeoutsCfg = field(default_factory=TimeoutsCfg)
-    retry: RetryCfg = field(default_factory=RetryCfg)
 
     # Phase 94 SPEC-01/02: OpenAPI spec source — local file path or scope-gated URL.
     # Set via --openapi-spec CLI flag or the openapi: config block.
@@ -112,7 +105,9 @@ class ScanCfg:
     openapi_spec_path: Optional[str] = None
 
     # Phase 121: port-scope hint written by _write_job_config for top1000/all scopes.
-    # Values: "top1000" | "all" | None  (common/custom scopes write ports_tls directly).
+    # Values: "top1000" | "all" | "custom" | None. "custom" is set by the dashboard
+    # custom scope alongside ports_tls (Phase 249 A-06) and is treated as unset by
+    # scope_signature; the common scope writes ports_tls directly.
     nmap_port_scope: Optional[str] = None
 
     # Phase 154 HWLC-03 / D-11: bounds how long hardware_devices scan-history
@@ -139,6 +134,13 @@ class ScanCfg:
     # file's behaviour changes.
     tls_designated_ports: List[int] = field(default_factory=list)
 
+    # Phase 249 / D-09: scan keys the operator actually wrote (plus
+    # "timeouts.<k>" for timeouts keys), stamped by config_from_dict so
+    # apply_profile never overrides them. Not a user-facing setting.
+    _user_set_fields: frozenset = field(
+        default_factory=frozenset, repr=False, compare=False
+    )
+
     def __init__(
         self,
         concurrency: int,
@@ -150,7 +152,6 @@ class ScanCfg:
         ssh_concurrency: int = 100,
         motion_concurrency: int = 50,
         timeouts: Optional[TimeoutsCfg] = None,
-        retry: Optional[RetryCfg] = None,
         # Phase 41 D-07: legacy flat kwargs accepted for backward compat
         # (e.g. ``ScanCfg(timeout_seconds=5, ...)``). They are routed to
         # ``self.timeouts.*_seconds`` silently — the DeprecationWarning fires
@@ -179,12 +180,12 @@ class ScanCfg:
         self.ssh_concurrency = ssh_concurrency
         self.motion_concurrency = motion_concurrency
         self.timeouts = timeouts if timeouts is not None else TimeoutsCfg()
-        self.retry = retry if retry is not None else RetryCfg()
         self.openapi_spec_path = openapi_spec_path
         self.nmap_port_scope = nmap_port_scope
         self.hardware_history_retention_days = hardware_history_retention_days
         self.hardware_drift_event_retention_days = hardware_drift_event_retention_days
         self.tls_designated_ports = list(tls_designated_ports) if tls_designated_ports else []
+        self._user_set_fields = frozenset()
         # Route legacy flat kwargs into the nested TimeoutsCfg
         legacy_values = {
             "timeout_seconds": timeout_seconds,
@@ -871,7 +872,7 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             _parse_host_port(_entry, field_name="connectors.broker_targets")
 
     # Phase 41 D-06/D-07: split [scan] into flat ScanCfg kwargs + nested
-    # TimeoutsCfg / RetryCfg sub-tables, with backward-compat for the four
+    # TimeoutsCfg sub-table, with backward-compat for the four
     # legacy flat ``*_timeout_seconds`` keys.
     scan_raw = dict(raw.get("scan") or {})
     # TRIAGE-04 (Phase 189): coerce port-list fields at the single load
@@ -886,27 +887,46 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             scan_raw["tls_designated_ports"], field_name="scan.tls_designated_ports"
         )
     timeouts_raw = scan_raw.pop("timeouts", None) or {}
-    retry_raw = scan_raw.pop("retry", None) or {}
+    # Phase 249 / D-03 / D-04: scan.retry is retired. It still loads (old
+    # configs keep working) but nothing reads it; warn by key name only,
+    # never the value.
+    retry_raw = scan_raw.pop("retry", None)
+    if isinstance(retry_raw, dict):
+        for _retired_key in sorted(str(k) for k in retry_raw):
+            _LOGGER.warning(
+                "'scan.retry.%s' has no effect and will be removed", _retired_key
+            )
+    elif retry_raw is not None:
+        _LOGGER.warning("'scan.retry' has no effect and will be removed")
 
     timeouts_fields = {f.name for f in dataclasses.fields(TimeoutsCfg)}
-    retry_fields = {f.name for f in dataclasses.fields(RetryCfg)}
     timeouts_cfg = TimeoutsCfg(
         **{k: v for k, v in timeouts_raw.items() if k in timeouts_fields}
     )
-    retry_cfg = RetryCfg(
-        **{k: v for k, v in retry_raw.items() if k in retry_fields}
-    )
+    for _unknown_key in sorted(str(k) for k in timeouts_raw if k not in timeouts_fields):
+        _LOGGER.warning(
+            "%r is not a recognized scan.timeouts option — ignored", _unknown_key
+        )
 
     # Legacy flat keys: only consulted when no [scan.timeouts] sub-table
     # was provided. Strip them from scan_raw so they don't get forwarded to
     # ScanCfg(**scan_raw); the constructor now treats them as deprecated
     # and we'd rather route them deterministically here.
     legacy_timeout_present = bool(timeouts_raw)
+    legacy_applied: List[str] = []
     for legacy_kw, target_field in _LEGACY_TIMEOUT_KWARG_MAP.items():
         if legacy_kw in scan_raw:
             value = scan_raw.pop(legacy_kw)
             if not legacy_timeout_present:
                 setattr(timeouts_cfg, target_field, int(value))
+                legacy_applied.append(f"timeouts.{target_field}")
+
+    # Phase 249 / D-09: record which scan fields the operator set.
+    scan_user_set = frozenset(
+        list(scan_raw.keys())
+        + [f"timeouts.{k}" for k in timeouts_raw if k in timeouts_fields]
+        + legacy_applied
+    )
 
     # Phase 57 / D-04: security hardening opt-out knobs
     security_raw = raw.get("security") or {}
@@ -945,6 +965,11 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             if not coerced_key or not coerced_value:
                 continue
             remediation_aliases[coerced_key] = coerced_value
+    # Phase 249 / D-07: one-hop validation once per load; chains, cycles and
+    # self-maps are dropped with one warning each.
+    remediation_aliases, _alias_warnings = validate_alias_map(remediation_aliases)
+    for _alias_warning in _alias_warnings:
+        _LOGGER.warning("%s", _alias_warning)
 
     # Phase 139 SNMPV3-01 / D-01/D-02: per-host SNMPv3 USM credentials, keyed by bare
     # host. auth_key_env/priv_key_env are env-var NAMES only, never inline secrets.
@@ -1039,9 +1064,15 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         + [f"branding.{k}" for k in branding_filtered.keys()]
     )
 
+    # Build assessment first: AppConfig(...) used to evaluate it before scan,
+    # so a config missing `assessment` keeps failing on that, not on scan keys.
+    assessment_cfg = AssessmentCfg(**raw["assessment"])
+    scan_cfg = ScanCfg(timeouts=timeouts_cfg, **scan_raw)
+    scan_cfg._user_set_fields = scan_user_set
+
     return AppConfig(
-        assessment=AssessmentCfg(**raw["assessment"]),
-        scan=ScanCfg(timeouts=timeouts_cfg, retry=retry_cfg, **scan_raw),
+        assessment=assessment_cfg,
+        scan=scan_cfg,
         targets=targets,
         connectors=connectors_cfg,
         output=OutputCfg(**raw["output"]),
@@ -1055,8 +1086,18 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
 
 def load_config(path: str) -> AppConfig:
     with open(path, "r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
-    return config_from_dict(raw)
+        try:
+            raw = safe_load_strict(f)
+        except DuplicateKeyError as exc:
+            raise ValueError(
+                f"{format_error('CONFIG-005')} "
+                f"(key={exc.path!r}, lines {exc.first_line} and {exc.second_line})"
+            ) from exc
+    cfg = config_from_dict(raw)
+    # Plain attribute, not a dataclass field: redaction and effective-config
+    # views iterate dataclasses.fields and never see it.
+    cfg.source_path = os.path.abspath(path)
+    return cfg
 
 
 _ALLOWED_VERTICALS = {"general", "healthcare"}
@@ -1077,10 +1118,16 @@ def get_vertical() -> str:
     if os.path.isfile(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as _f:
-                raw = yaml.safe_load(_f) or {}
+                raw = safe_load_strict(_f) or {}
             candidate = str(raw.get("vertical") or "").strip().lower()
             if candidate in _ALLOWED_VERTICALS:
                 return candidate
+        except DuplicateKeyError as exc:
+            _LOGGER.warning(
+                "config file %s has a duplicate key %r (lines %d and %d); "
+                "vertical falls back to the default",
+                config_path, exc.path, exc.first_line, exc.second_line,
+            )
         except Exception:
             pass
     return _DEFAULT_VERTICAL
@@ -1110,6 +1157,9 @@ def get_cors_origins() -> list:
             cfg = load_config(config_path)
             if cfg.security.cors_origins:
                 return list(cfg.security.cors_origins)
+        except ValueError as exc:
+            if "CONFIG-005" in str(exc):
+                _LOGGER.warning("%s; CORS origins fall back to the defaults", exc)
         except Exception:
             pass
     port = 8512

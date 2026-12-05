@@ -115,7 +115,7 @@ all mapped). Every item was re-verified against `main` at `48a504b2` before scop
 for settings no scanner reads. 251, 252 and 253 are independent of 249–250 and of each other. 254
 depends on all of them, because 5.31.0 ships their fixes.
 
-- [ ] **Phase 248: Release 5.30.1** - Sensors push error fields and the console counts error-only rows as errors; Phase 247 ships with real CHANGELOG notes; the ledger matches main
+- [x] **Phase 248: Release 5.30.1** - Sensors push error fields and the console counts error-only rows as errors; Phase 247 ships with real CHANGELOG notes; the ledger matches main (completed 2026-12-04, PR #117 85e47101, v5.30.1)
 - [ ] **Phase 249: Dead-Setting Truth** - Every documented config setting either takes effect or is retired with a named warning; profiles keep explicit values; duplicate keys and CIDR excludes behave
 - [ ] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way
 - [ ] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason
@@ -139,15 +139,15 @@ depends on all of them, because 5.31.0 ships their fixes.
 **Plans**: 9 plans in 6 waves
 
 Plans:
-- [ ] 248-01-PLAN.md — model-derived sensor wire codec (quirk/sensor_wire.py), run-time column gate, N1 round trip and fleet error counts, Windows smoke rescope (SENSOR-07, SENSOR-08)
-- [ ] 248-02-PLAN.md — per-protocol full-column round trip incl. air-gap, ingest type guards, pre-flight envelope size check (SENSOR-08)
-- [ ] 248-03-PLAN.md — measured payload size vs console caps, console behaviour change, Phase 247 score move (SENSOR-08, REL-18)
-- [ ] 248-04-PLAN.md — confidence formula 2.3.0 with its reason; docs, UAT and doc-claim pins (REL-18)
-- [ ] 248-05-PLAN.md — owned todos for 999.128's five open members; ledger Source cells (LEDGER-02)
-- [ ] 248-06-PLAN.md — operator/architecture/report docs for the full push; Series 248 UAT; vault sync (SENSOR-07, SENSOR-08)
-- [ ] 248-07-PLAN.md — CHANGELOG 5.30.1 + guard test; version bump to 5.30.1 (REL-18)
-- [ ] 248-08-PLAN.md — full suite, PR, branch CI observed green at HEAD (REL-18)
-- [ ] 248-09-PLAN.md — operator merge + tag; published-wheel UAT-1-02; ledger close edits on the next branch (REL-18, LEDGER-02)
+- [x] 248-01-PLAN.md — model-derived sensor wire codec (quirk/sensor_wire.py), run-time column gate, N1 round trip and fleet error counts, Windows smoke rescope (SENSOR-07, SENSOR-08)
+- [x] 248-02-PLAN.md — per-protocol full-column round trip incl. air-gap, ingest type guards, pre-flight envelope size check (SENSOR-08)
+- [x] 248-03-PLAN.md — measured payload size vs console caps, console behaviour change, Phase 247 score move (SENSOR-08, REL-18)
+- [x] 248-04-PLAN.md — confidence formula 2.3.0 with its reason; docs, UAT and doc-claim pins (REL-18)
+- [x] 248-05-PLAN.md — owned todos for 999.128's five open members; ledger Source cells (LEDGER-02)
+- [x] 248-06-PLAN.md — operator/architecture/report docs for the full push; Series 248 UAT; vault sync (SENSOR-07, SENSOR-08)
+- [x] 248-07-PLAN.md — CHANGELOG 5.30.1 + guard test; version bump to 5.30.1 (REL-18)
+- [x] 248-08-PLAN.md — full suite, PR, branch CI observed green at HEAD (REL-18)
+- [x] 248-09-PLAN.md — operator merge + tag; published-wheel UAT-1-02; ledger close edits on the next branch (REL-18, LEDGER-02)
 
 ### Phase 249: Dead-Setting Truth
 **Goal**: No documented setting is silently inert. The DNSSEC, SAML and Kerberos timeouts bound their scanners; `scan.retry` and `remediation_aliases` take effect or are retired with a named warning; a profile never overwrites an explicit value; a repeated top-level YAML key is reported; CIDR excludes work; lifecycle notifications and custom port scopes follow the scan's own config.
@@ -159,7 +159,23 @@ Plans:
   3. A config that sets a scan value equal to the baseline default keeps it after a profile is applied, and a config with two `connectors:` blocks produces a message naming the repeated key.
   4. `targets.exclude_ips: [10.0.0.0/30]` removes all four addresses from an expanded target list.
   5. Lifecycle notifications triggered by a scan use that scan's `--config`, and a custom port scope scans only the listed ports.
-**Plans**: TBD
+**Plans**: 14 plans in 7 waves
+
+Plans:
+- [ ] 249-01-PLAN.md — DNSSEC/SAML/Kerberos read their timeout slots; per-target deadlines; Kerberos 4x bound recorded (CFG-01)
+- [ ] 249-02-PLAN.md — one-hop alias normaliser; closure matches prior hosts through it; A-05 fixture (CFG-02)
+- [ ] 249-03-PLAN.md — shared CIDR/hostname exclude matcher at both expander sites; TLS-002/SSH-002 hints (CFG-05)
+- [ ] 249-04-PLAN.md — job API accepts and ignores retired retry fields; UAT-198-03 re-dispositioned (CFG-02)
+- [ ] 249-05-PLAN.md — retry controls removed from the Advanced panel; bundle rebuilt; vault note draft (CFG-02)
+- [ ] 249-06-PLAN.md — strict YAML loader; CONFIG-005; CLI exit; source_path stamp (CFG-04, CFG-06)
+- [ ] 249-07-PLAN.md — every operator YAML loader strict, with a run-time inventory gate (CFG-04)
+- [ ] 249-08-PLAN.md — custom scope sends nmap exactly the listed ports; _filter_excludes on the shared matcher (CFG-06, CFG-05)
+- [ ] 249-09-PLAN.md — lifecycle notifications follow the scan config's notifications: block (CFG-06)
+- [ ] 249-10-PLAN.md — ScanCfg._user_set_fields; profiles never overwrite explicit values (CFG-03)
+- [ ] 249-11-PLAN.md — scan.retry retired with a named warning; unknown timeouts keys warn; aliases wired to closure (CFG-02)
+- [ ] 249-12-PLAN.md — configuration/operators/timeout-retry docs, master guide, doc-claim re-anchoring, vault sync (CFG-01..06)
+- [ ] 249-13-PLAN.md — CHANGELOG [Unreleased], UAT Series 249, three new LEDGER rows (CFG-01..06)
+- [ ] 249-14-PLAN.md — full suite, PR, branch CI observed green at HEAD, close manifest for Phase 250's branch (CFG-01..06)
 
 ### Phase 250: Dashboard Settings Parity
 **Goal**: A dashboard operator can set everything a YAML operator can, except settings with a recorded server-policy reason. Per-scan settings are on New Scan, server-wide settings are on an admin page behind the API token, no control does nothing, Clone keeps the whole configuration, and a gate test fails when a documented key loses its dashboard home.

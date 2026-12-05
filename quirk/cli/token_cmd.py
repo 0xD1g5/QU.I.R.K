@@ -8,6 +8,9 @@ import tempfile
 
 import yaml
 
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
+from quirk.errors import format_error
+
 from quirk.tokens import mint_token
 
 
@@ -27,7 +30,7 @@ def _write_token_to_config(config_path: str, token: str) -> None:
     """
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+            raw = safe_load_strict(f) or {}
     except FileNotFoundError:
         raw = {}
     if not isinstance(raw.get("security"), dict):
@@ -103,7 +106,12 @@ def run_token(argv: list[str]) -> None:
     if args.action in ("generate", "rotate"):
         token = mint_token()
         config_path = args.config
-        _write_token_to_config(config_path, token)
+        try:
+            _write_token_to_config(config_path, token)
+        except DuplicateKeyError as exc:
+            # Refused before any rewrite: the file is left byte-identical.
+            print(f"{format_error('CONFIG-005')} ({exc})", file=sys.stderr)
+            sys.exit(1)
         print(f"Token written to {config_path} (security.api_token):")
         print(token)
         print(
@@ -118,10 +126,13 @@ def run_token(argv: list[str]) -> None:
         config_path = args.config
         try:
             with open(config_path, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
+                raw = safe_load_strict(f) or {}
             token = (raw.get("security") or {}).get("api_token", "")
         except FileNotFoundError:
             print(f"Config file not found: {config_path}", file=sys.stderr)
+            sys.exit(1)
+        except DuplicateKeyError as exc:
+            print(f"{format_error('CONFIG-005')} ({exc})", file=sys.stderr)
             sys.exit(1)
         env_token = os.environ.get("QUIRK_API_TOKEN", "")
         if env_token:

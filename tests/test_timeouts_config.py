@@ -1,4 +1,4 @@
-"""Phase 41 D-06/D-07: TimeoutsCfg / RetryCfg loading + deprecation aliases.
+"""Phase 41 D-06/D-07: TimeoutsCfg loading + deprecation aliases.
 
 Plan 02 lands the [scan.timeouts] / [scan.retry] sub-tables and the
 deprecation-alias properties on ScanCfg. These tests verify both the
@@ -10,7 +10,7 @@ import warnings
 
 import pytest
 
-from quirk.config import RetryCfg, ScanCfg, TimeoutsCfg, config_from_dict
+from quirk.config import ScanCfg, TimeoutsCfg, config_from_dict
 
 
 def _base_raw(scan_block: dict) -> dict:
@@ -40,14 +40,16 @@ def test_timeouts_cfg_loaded_from_subtable() -> None:
     assert cfg.scan.timeouts.default_seconds == 5  # default
 
 
-def test_retry_cfg_loaded_from_subtable() -> None:
-    """[scan.retry] sub-table populates RetryCfg; unspecified fields keep defaults."""
-    cfg = config_from_dict(
-        _base_raw({"concurrency": 4, "ports_tls": [443], "retry": {"retry_count": 3, "backoff_base_seconds": 2.0}})
-    )
-    assert cfg.scan.retry.retry_count == 3
-    assert cfg.scan.retry.backoff_base_seconds == 2.0
-    assert cfg.scan.retry.backoff_max_seconds == 5.0  # default
+def test_retry_subtable_is_retired(caplog) -> None:
+    """[scan.retry] still loads but is retired: warns by name, no ScanCfg.retry."""
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="quirk.config"):
+        cfg = config_from_dict(
+            _base_raw({"concurrency": 4, "ports_tls": [443], "retry": {"retry_count": 3}})
+        )
+    assert not hasattr(cfg.scan, "retry")
+    assert "'scan.retry.retry_count' has no effect and will be removed" in caplog.text
 
 
 def test_deprecated_timeout_seconds_alias_warns() -> None:

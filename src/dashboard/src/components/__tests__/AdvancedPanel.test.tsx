@@ -39,17 +39,17 @@ describe("AdvancedPanel", () => {
     const onAdvancedChange = vi.fn()
     render(
       <AdvancedPanel
-        {...defaultProps({ advanced: { retry_count: 3 }, onAdvancedChange })}
+        {...defaultProps({ advanced: { timeout_ssh_seconds: 9 }, onAdvancedChange })}
       />,
     )
     fireEvent.click(screen.getByText("Advanced"))
 
-    const retryInput = screen.getByLabelText(/Retry count/)
-    fireEvent.change(retryInput, { target: { value: "" } })
+    const sshInput = screen.getByLabelText(/SSH/i, { selector: "#advanced-timeout-ssh" })
+    fireEvent.change(sshInput, { target: { value: "" } })
 
     expect(onAdvancedChange).toHaveBeenCalledTimes(1)
     const arg = onAdvancedChange.mock.calls[0][0]
-    expect(Object.keys(arg)).not.toContain("retry_count")
+    expect(Object.keys(arg)).not.toContain("timeout_ssh_seconds")
   })
 
   it("the TLS-mode select renders exactly Fast and Deep and no option whose text is Off", () => {
@@ -147,14 +147,15 @@ describe("AdvancedPanel", () => {
     expect(screen.getByText(/Shared worker pool for email and broker connector scanning\./)).toBeInTheDocument()
   })
 
-  it("renders the backoff pair inside the existing Timeouts & Retry group with step 0.1", () => {
+  it("renders no retry or backoff control and labels the timeouts group 'Timeouts'", () => {
     render(<AdvancedPanel {...defaultProps()} />)
     fireEvent.click(screen.getByText("Advanced"))
 
-    const baseInput = screen.getByLabelText(/Backoff base \(seconds\)/)
-    const maxInput = screen.getByLabelText(/Backoff max \(seconds\)/)
-    expect(baseInput).toHaveAttribute("step", "0.1")
-    expect(maxInput).toHaveAttribute("step", "0.1")
+    expect(screen.queryByLabelText(/Retry count/)).toBeNull()
+    expect(screen.queryByLabelText(/Backoff base/)).toBeNull()
+    expect(screen.queryByLabelText(/Backoff max/)).toBeNull()
+    expect(screen.getByText("Timeouts")).toBeInTheDocument()
+    expect(screen.queryByText(/Timeouts\s*&\s*Retry/)).toBeNull()
   })
 
   it("renders 'TLS-Designated Ports' next to TLS Ports and shows the same invalid-format warning", () => {
