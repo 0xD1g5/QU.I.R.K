@@ -252,3 +252,30 @@ def test_both_readers_share_one_notifications_path_resolver(monkeypatch, tmp_pat
     monkeypatch.setattr(server_config, "notifications_config_path", lambda: None)
     assert notify_config.load_notifications_config() is None
     assert ss.resolve_server_settings(_db()).sources["notifications"] == "default"
+
+
+# ---------------------------------------------------------------- IN-03
+
+@pytest.mark.parametrize("raw", [0, -1, 1000000, 3651])
+def test_yaml_retention_out_of_bounds_falls_back_to_default(monkeypatch, tmp_path, caplog, raw):
+    import yaml as _yaml
+
+    path = tmp_path / "server.yaml"
+    path.write_text(_yaml.safe_dump({"scan": {"hardware_history_retention_days": raw}}))
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
+    key = "scan.hardware_history_retention_days"
+    with caplog.at_level("WARNING"):
+        r = ss.resolve_server_settings(_db())
+    assert r.values[key] == ss.ADMIN_KEYS[key].default
+    assert any(key in rec.getMessage() for rec in caplog.records)
+    assert "scan" not in ss.server_job_block(r)
+
+
+def test_yaml_retention_in_bounds_is_kept(monkeypatch, tmp_path):
+    import yaml as _yaml
+
+    path = tmp_path / "server.yaml"
+    path.write_text(_yaml.safe_dump({"scan": {"hardware_drift_event_retention_days": 3650}}))
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
+    r = ss.resolve_server_settings(_db())
+    assert r.values["scan.hardware_drift_event_retention_days"] == 3650

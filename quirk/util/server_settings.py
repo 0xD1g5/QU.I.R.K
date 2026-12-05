@@ -306,7 +306,13 @@ def _coerce_yaml(entry: AdminKey, raw: Any) -> Any:
         return as_target_list(raw)
     if entry.validator is _retention:
         if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
+            if RETENTION_MIN_DAYS <= raw <= RETENTION_MAX_DAYS:
+                return raw
+            # IN-03: an out-of-range value would overflow timedelta in the job.
+            _LOGGER.warning(
+                "server setting %s: config.yaml value is outside %d..%d days; "
+                "using the default", entry.key, RETENTION_MIN_DAYS, RETENTION_MAX_DAYS,
+            )
         return entry.default
     if entry.validator is _aliases:
         return dict(raw) if isinstance(raw, Mapping) else {}
