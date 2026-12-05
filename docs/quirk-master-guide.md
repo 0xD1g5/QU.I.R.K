@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,346 lines, in reading order.
+Five guides, 8,370 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1680,6 +1680,9 @@ two modes, and neither names a server path:
   mapping with no external `$ref`. The server stores it with the job under a server-chosen name
   (`output/jobs/<id>/openapi-spec.json` or `.yaml`) and sets `scan.openapi_spec_path` to that stored copy.
   A Clone does not copy the uploaded file.
+  An uploaded YAML spec may not use aliases (`*name` references to an `&name` anchor): the server refuses it with
+  422 so a small file cannot expand into a huge one. Expand the aliases or upload the spec as JSON. A spec
+  whose `$ref` chain points back to itself is also a 422.
 - **Use a URL** (`openapi_spec_url`, `http` or `https`). The URL must pass the server's target policy
   (`security.allow_internal_targets` and `security.trusted_targets` apply) and its host must equal one of
   the submitted targets, the same scope gate as `--openapi-spec`. Refusals name the rule and never echo
@@ -2463,6 +2466,16 @@ as the credential, and the server would send that variable's value to them. The 
 credential to variables the operator deliberately created for notifications. Notification blocks authored
 in `config.yaml` are unaffected and may use any environment-variable name; only values saved through the
 Server Settings page are prefix-checked.
+
+**Channel validation.** The same save checks each channel's structure: value types must match, `smtp_port` is 1
+to 65535, `timeout_seconds` is 1 to 600, and a channel must carry its required fields (for example
+`smtp_host` for email). An incomplete or mistyped channel is a 422 and nothing is saved.
+
+**Notifications from `config.yaml` appear only when `QUIRK_CONFIG_PATH` is set.** That variable is the file the
+scheduler reads for notifications, so the page shows the `config.yaml` layer only when it is set. Values shown
+from `config.yaml` are filtered first: environment-variable fields must be names, URL userinfo is removed, and
+unknown or nested values are not shown or audited. A `config.yaml` retention value outside 1 to 3650 days is
+ignored for dashboard jobs (the default applies, with a warning naming the key).
 
 Settings that this page does not edit are listed next, with the reason each stays in `config.yaml`.
 
@@ -3887,7 +3900,8 @@ request body, and a blank field keeps the default or the server's `config.yaml` 
 - **OpenAPI Spec** (in the Advanced panel): **No spec**, **Upload a file** (JSON or YAML, up to 5 MiB) or
   **Use a URL**. The browser never names a path on the server: an upload is stored with the job and the
   server derives the path. A URL must pass the server's target policy and its host must be one of the
-  scan's targets. Details and refusal rules are in `docs/configuration.md` ("OpenAPI Spec Analysis").
+  scan's targets. An uploaded YAML spec may not use aliases (expand them or upload JSON). Details and refusal
+  rules are in `docs/configuration.md` ("OpenAPI Spec Analysis").
 - **Remembered port scope.** The page remembers the last Port Scope and custom port list in this browser
   only (`localStorage` key `quirk.newScan.portScope`), saved after a scan is accepted, and shows "Restored
   from your last scan." when it applies a non-default value. It is per browser and never sent to the
@@ -3896,7 +3910,7 @@ request body, and a blank field keeps the default or the server's `config.yaml` 
   restored: targets, profile, calibration, nmap checkbox, port scope and custom ports, connector toggles and
   detail fields, Advanced fields, Additional IPs, Exclude, Report details and an OpenAPI URL. It reads
   `GET /api/jobs/<id>/config`, which is authenticated and redacted. **Credentials are not copied** (a
-  notice says so; re-enter them under Connectors), and an **uploaded OpenAPI spec is not copied** (upload it
+  notice says so, and any `user:pass@` inside a URL is dropped from the form; re-enter them under Connectors), and an **uploaded OpenAPI spec is not copied** (upload it
   again). The server's own block (the Server Settings values) is never put into the form. If the job's
   stored configuration cannot be read, the form falls back to the targets, profile and calibration from the
   history row and says so.
@@ -4462,6 +4476,13 @@ holding the API token could point `smtp_host` or a webhook at a host they contro
 secret, such as a cloud key, as the credential, and the server would send that value to them. Create the
 variable in the environment of the `quirk serve` process and enter only its name on the page. Notification
 blocks authored in `config.yaml` are not affected and may use any name.
+
+**Channel validation and the `config.yaml` layer.** Saving an incomplete or mistyped channel (wrong value
+type, `smtp_port` outside 1 to 65535, `timeout_seconds` outside 1 to 600, or a missing required field such as
+`smtp_host`) is refused with a 422 and nothing is saved. The page shows notifications from `config.yaml` only
+when `QUIRK_CONFIG_PATH` is set, because that is the file the scheduler reads. If the server's settings cannot
+be resolved, starting a scan and the effective-config preview return 503 `DASHBOARD-014` rather than running
+without your admin values.
 
 **Change history.** Every saved change writes one audit row: the key, the old and new value, the time,
 and the **token fingerprint**, the first 12 hex characters of the SHA-256 of the API token that made the
@@ -8432,6 +8453,9 @@ page itself and [Configuration](#configuration) ("Dashboard parity") for the key
   name any process secret (a cloud key, say) as the credential, and the server would send its value there.
   Create the variables (for example `QUIRK_NOTIFY_SMTP_PASSWORD`) in the environment of the `quirk serve`
   process. Blocks authored in `config.yaml` are unaffected and may use any name.
+- **Channels are validated at save.** An incomplete or mistyped channel is a 422. The page shows the
+  `config.yaml` notifications layer only when `QUIRK_CONFIG_PATH` is set, the file the scheduler reads.
+  When server settings cannot be resolved, job submission and the preview return 503 `DASHBOARD-014`.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.
 

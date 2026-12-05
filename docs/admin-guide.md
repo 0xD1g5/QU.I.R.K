@@ -299,6 +299,9 @@ page itself and [Configuration](configuration.md) ("Dashboard parity") for the k
   name any process secret (a cloud key, say) as the credential, and the server would send its value there.
   Create the variables (for example `QUIRK_NOTIFY_SMTP_PASSWORD`) in the environment of the `quirk serve`
   process. Blocks authored in `config.yaml` are unaffected and may use any name.
+- **Channels are validated at save.** An incomplete or mistyped channel is a 422. The page shows the
+  `config.yaml` notifications layer only when `QUIRK_CONFIG_PATH` is set, the file the scheduler reads.
+  When server settings cannot be resolved, job submission and the preview return 503 `DASHBOARD-014`.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.
 

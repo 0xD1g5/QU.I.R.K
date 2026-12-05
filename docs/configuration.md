@@ -930,6 +930,9 @@ two modes, and neither names a server path:
   mapping with no external `$ref`. The server stores it with the job under a server-chosen name
   (`output/jobs/<id>/openapi-spec.json` or `.yaml`) and sets `scan.openapi_spec_path` to that stored copy.
   A Clone does not copy the uploaded file.
+  An uploaded YAML spec may not use aliases (`*name` references to an `&name` anchor): the server refuses it with
+  422 so a small file cannot expand into a huge one. Expand the aliases or upload the spec as JSON. A spec
+  whose `$ref` chain points back to itself is also a 422.
 - **Use a URL** (`openapi_spec_url`, `http` or `https`). The URL must pass the server's target policy
   (`security.allow_internal_targets` and `security.trusted_targets` apply) and its host must equal one of
   the submitted targets, the same scope gate as `--openapi-spec`. Refusals name the rule and never echo
@@ -1713,6 +1716,16 @@ as the credential, and the server would send that variable's value to them. The 
 credential to variables the operator deliberately created for notifications. Notification blocks authored
 in `config.yaml` are unaffected and may use any environment-variable name; only values saved through the
 Server Settings page are prefix-checked.
+
+**Channel validation.** The same save checks each channel's structure: value types must match, `smtp_port` is 1
+to 65535, `timeout_seconds` is 1 to 600, and a channel must carry its required fields (for example
+`smtp_host` for email). An incomplete or mistyped channel is a 422 and nothing is saved.
+
+**Notifications from `config.yaml` appear only when `QUIRK_CONFIG_PATH` is set.** That variable is the file the
+scheduler reads for notifications, so the page shows the `config.yaml` layer only when it is set. Values shown
+from `config.yaml` are filtered first: environment-variable fields must be names, URL userinfo is removed, and
+unknown or nested values are not shown or audited. A `config.yaml` retention value outside 1 to 3650 days is
+ignored for dashboard jobs (the default applies, with a warning naming the key).
 
 Settings that this page does not edit are listed next, with the reason each stays in `config.yaml`.
 
