@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import logging
-import subprocess
+import os
 import sys
 from pathlib import Path
 
 from quirk.config import config_from_dict
+from tests.cli_helpers import run_fork_safe
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SENTINEL = 987654
@@ -82,17 +83,21 @@ def test_warning_reaches_stderr_in_fresh_interpreter(tmp_path):
 
     path = tmp_path / "c.yaml"
     path.write_text(yaml.safe_dump(_raw({"retry": {"retry_count": 3}})))
-    proc = subprocess.run(
+    # fork-safe spawn (no cwd=, close_fds=False): put the repo on PYTHONPATH
+    # instead of chdir-ing into it.
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(REPO_ROOT)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])
+    )
+    proc = run_fork_safe(
         [
             sys.executable,
             "-c",
             "import sys, run_scan; from quirk.config import load_config; load_config(sys.argv[1])",
             str(path),
         ],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
         timeout=120,
+        env=env,
     )
     assert "'scan.retry.retry_count' has no effect and will be removed" in proc.stderr, (
         proc.stdout + proc.stderr

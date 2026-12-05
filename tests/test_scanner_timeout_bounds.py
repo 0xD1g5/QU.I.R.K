@@ -11,7 +11,7 @@ import pytest
 
 from tests import kerberos_wire_helpers as kwh
 
-dns = pytest.importorskip("dns")
+import dns  # noqa: E402,F401  (dnspython is a core dependency)
 import dns.message  # noqa: E402
 import dns.rdata  # noqa: E402
 import dns.rdataclass  # noqa: E402

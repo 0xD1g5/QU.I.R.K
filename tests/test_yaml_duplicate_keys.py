@@ -3,13 +3,13 @@
 import dataclasses
 import logging
 import os
-import subprocess
 import sys
 
 import pytest
 import yaml
 
 from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
+from tests.cli_helpers import run_cli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -102,8 +102,7 @@ def test_load_config_stamps_source_path(tmp_path):
     from quirk.config import load_config
 
     example = os.path.join(ROOT, "config.yaml")
-    if not os.path.isfile(example):
-        pytest.skip("no config.yaml")
+    assert os.path.isfile(example)  # config.yaml is tracked in the repo
     cfg = load_config(example)
     assert cfg.source_path == os.path.abspath(example)
     assert "source_path" not in {f.name for f in dataclasses.fields(cfg)}
@@ -136,10 +135,7 @@ def test_cors_origins_duplicate_warns(tmp_path, monkeypatch, caplog):
 
 def test_cli_duplicate_key_exits_nonzero(tmp_path):
     p = _minimal_valid(tmp_path, DUP_CONNECTORS)
-    r = subprocess.run(
-        [sys.executable, "run_scan.py", "--config", p],
-        cwd=ROOT, capture_output=True, text=True, timeout=60,
-    )
+    r = run_cli(["--config", p], timeout=60)
     assert r.returncode != 0
     assert "CONFIG-005" in r.stderr and "connectors" in r.stderr
     assert "Traceback" not in r.stderr
