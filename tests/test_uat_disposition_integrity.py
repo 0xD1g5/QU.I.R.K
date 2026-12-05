@@ -538,8 +538,25 @@ ACCOUNTING_ONLY_PATTERNS = {
 def parse_pytest_summary(output: str) -> dict:
     """Parse pytest's -q terminal summary line into counts. Does NOT trust
     the return code -- a run containing only passes and skips exits 0, so
-    callers must inspect these counts (especially ``skipped``) directly."""
-    return {key: int(m.group(1)) if (m := pat.search(output)) else 0 for key, pat in SUMMARY_COUNT_PATTERNS.items()}
+    callers must inspect these counts (especially ``skipped``) directly.
+
+    Only pytest's final summary line is read (Phase 249 plan 13): ``-rA`` echoes every passing
+    test's captured output, and a captured log line such as "batch 1 failed" matched
+    ``(\\d+) failed`` and counted a phantom failure, which made a chunk "account for" 501 of 500
+    nodes as soon as a corpus change moved that test into a different chunk."""
+    line = _summary_line(output)
+    return {key: int(m.group(1)) if (m := pat.search(line)) else 0 for key, pat in SUMMARY_COUNT_PATTERNS.items()}
+
+
+_SUMMARY_LINE_RE = re.compile(r"\d+ \w+.* in \d+(?:\.\d+)?s\b")
+
+
+def _summary_line(output: str) -> str:
+    """The last line shaped like pytest's ``N passed, ... in 1.23s`` summary, else the whole output."""
+    for line in reversed(output.splitlines()):
+        if _SUMMARY_LINE_RE.search(line) and not line.startswith(("XPASS", "XFAIL", "PASSED", "FAILED", "SKIPPED")):
+            return line
+    return output
 
 
 def _skipped_report_lines(output: str) -> list[str]:
@@ -626,7 +643,7 @@ def _run_pytest_node_chunks(
             continue
         counts = parse_pytest_summary(output)
         accounted = sum(counts.values()) + sum(
-            int(m.group(1)) for pat in ACCOUNTING_ONLY_PATTERNS.values() if (m := pat.search(output))
+            int(m.group(1)) for pat in ACCOUNTING_ONLY_PATTERNS.values() if (m := pat.search(_summary_line(output)))
         )
         if rc not in (0, 1) or accounted != len(chunk):
             incomplete.append((index, rc, accounted, chunk))
