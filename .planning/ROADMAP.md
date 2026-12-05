@@ -159,7 +159,23 @@ Plans:
   3. A config that sets a scan value equal to the baseline default keeps it after a profile is applied, and a config with two `connectors:` blocks produces a message naming the repeated key.
   4. `targets.exclude_ips: [10.0.0.0/30]` removes all four addresses from an expanded target list.
   5. Lifecycle notifications triggered by a scan use that scan's `--config`, and a custom port scope scans only the listed ports.
-**Plans**: TBD
+**Plans**: 14 plans in 7 waves
+
+Plans:
+- [ ] 249-01-PLAN.md — DNSSEC/SAML/Kerberos read their timeout slots; per-target deadlines; Kerberos 4x bound recorded (CFG-01)
+- [ ] 249-02-PLAN.md — one-hop alias normaliser; closure matches prior hosts through it; A-05 fixture (CFG-02)
+- [ ] 249-03-PLAN.md — shared CIDR/hostname exclude matcher at both expander sites; TLS-002/SSH-002 hints (CFG-05)
+- [ ] 249-04-PLAN.md — job API accepts and ignores retired retry fields; UAT-198-03 re-dispositioned (CFG-02)
+- [ ] 249-05-PLAN.md — retry controls removed from the Advanced panel; bundle rebuilt; vault note draft (CFG-02)
+- [ ] 249-06-PLAN.md — strict YAML loader; CONFIG-005; CLI exit; source_path stamp (CFG-04, CFG-06)
+- [ ] 249-07-PLAN.md — every operator YAML loader strict, with a run-time inventory gate (CFG-04)
+- [ ] 249-08-PLAN.md — custom scope sends nmap exactly the listed ports; _filter_excludes on the shared matcher (CFG-06, CFG-05)
+- [ ] 249-09-PLAN.md — lifecycle notifications follow the scan config's notifications: block (CFG-06)
+- [ ] 249-10-PLAN.md — ScanCfg._user_set_fields; profiles never overwrite explicit values (CFG-03)
+- [ ] 249-11-PLAN.md — scan.retry retired with a named warning; unknown timeouts keys warn; aliases wired to closure (CFG-02)
+- [ ] 249-12-PLAN.md — configuration/operators/timeout-retry docs, master guide, doc-claim re-anchoring, vault sync (CFG-01..06)
+- [ ] 249-13-PLAN.md — CHANGELOG [Unreleased], UAT Series 249, three new LEDGER rows (CFG-01..06)
+- [ ] 249-14-PLAN.md — full suite, PR, branch CI observed green at HEAD, close manifest for Phase 250's branch (CFG-01..06)
 
 ### Phase 250: Dashboard Settings Parity
 **Goal**: A dashboard operator can set everything a YAML operator can, except settings with a recorded server-policy reason. Per-scan settings are on New Scan, server-wide settings are on an admin page behind the API token, no control does nothing, Clone keeps the whole configuration, and a gate test fails when a documented key loses its dashboard home.
