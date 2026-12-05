@@ -8,8 +8,40 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- Dashboard Server Settings page (`/settings`, `DASHBOARD-015`), a new last sidebar item. With an API token configured it
+  shows, edits and clears eight server settings with a source badge on each (environment, admin page, config.yaml or
+  default), asks for confirmation before a loosening change, and lists the last 50 changes. The settings are the trusted
+  targets and the internal-target switch, the broker and JWKS probe switches, hardware history and hardware drift event retention
+  days, `remediation_aliases`, and lifecycle notifications (environment-variable names only, never secret values).
+  Values from the page take effect in dashboard jobs and in scheduled scans; the layering is environment, then the
+  page, then `config.yaml`, then the default. With no token the page refuses and shows why. A `config.yaml` that
+  cannot be read, while the page holds values, fails closed with 503.
+- New Scan has Additional IPs and Exclude fields, a Report details section (assessment name, owner, time zone, crown
+  jewels and data classification), the Kerberos probe principal, Code Signing target, search base and timeout fields,
+  and an OpenAPI Spec control that takes an uploaded file (up to 5 MiB, read when you press Run Scan) or a URL whose
+  host is one of the scan's own targets. There is still no way to type a server path.
+- Clone on Scan History now restores the whole scan configuration (ports, connectors, Advanced, include and exclude,
+  report details, OpenAPI URL) from the new `GET /api/jobs/{id}/config`, which never returns credential values or an
+  uploaded spec. New Scan also remembers the last port scope you submitted.
+- A parity gate (`tests/test_config_parity_gate.py`) that lists every `config.yaml` key and requires it to be set from
+  New Scan, set from the Connectors panel, set on the Server Settings page, or listed as `config.yaml`-only with a
+  reason in `docs/configuration.md`.
+
 ### Changed
 
+- YAML `connectors.enable_nmap: true` and `connectors.enable_codesign: true` now take effect. They were read and
+  ignored. A scheduled scan or CLI run whose config carries either key will now start nmap discovery or the code-signing
+  inventory, which can add scan time and LDAP traffic. An explicit `--discovery` or `--inventory-code-signing` on the
+  command line still wins over the YAML. To keep the old behaviour, set the key to `false` or remove it.
+- Dashboard jobs now inherit the server's `remediation_aliases`, the broker and JWKS probe switches and the hardware
+  retention days, whether they were set in `config.yaml` or on the Server Settings page. Before, a dashboard job
+  carried none of them.
+- The Connectors panel no longer offers switches for nmap, recurring OT/ICS or authenticated mode, because none of the
+  three changed a dashboard scan. An older saved payload that still sends one is accepted, the key is dropped, and one
+  warning naming the key is logged. The nmap checkbox on New Scan is unchanged, and the YAML keys keep their meaning
+  (see the first entry).
 - A duplicate key in a YAML config now refuses to load, at every level, with `QRK-CONFIG-005` naming the key path and both
   line numbers. Before, the last block won silently. To fix it, merge the two blocks into one. This is the mistake behind
   the Phase 239 human UAT case in which a first `connectors:` block with `enable_container: true` was dropped by a second
@@ -22,9 +54,16 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - Lifecycle notifications use the scan config's `notifications:` block when it has one, and otherwise fall back to
   `QUIRK_CONFIG_PATH`.
 
+### Security
+
+- Notification environment-variable names set on the Server Settings page or through `/api/settings` must start with
+  `QUIRK_NOTIFY_`. Any other name, such as `AWS_SECRET_ACCESS_KEY`, is refused with 422, so the admin layer cannot be
+  used to make the server read an unrelated secret into a notification. A `notifications:` block in `config.yaml` is
+  unaffected.
+
 ### Deprecated
 
-- The `scan.retry.*` keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
+- The `scan.retry.* keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
   longer shows retry controls, and the API still accepts the old payload and ignores it. They will be removed.
 
 ### Fixed
