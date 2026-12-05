@@ -33,6 +33,8 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+from quirk.util.yaml_strict import safe_load_strict
+
 from quirk.config import validate_report_path_field
 from quirk.errors import format_error
 
@@ -167,7 +169,7 @@ def load_profile(name: str) -> Dict[str, Any]:
         )
 
     with open(path, "r", encoding="utf-8") as fh:
-        raw = yaml.safe_load(fh)
+        raw = safe_load_strict(fh)
 
     if raw is None:
         raw = {}

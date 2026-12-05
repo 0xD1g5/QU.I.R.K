@@ -70,10 +70,10 @@ def _load_connectors(config_path: str = _CONFIG_DEFAULT_PATH) -> Dict[str, Any]:
     still reports parse errors on its own row.
     """
     try:
-        import yaml
+        from quirk.util.yaml_strict import safe_load_strict
 
         with open(config_path, "r", encoding="utf-8") as fh:
-            data = yaml.safe_load(fh)
+            data = safe_load_strict(fh)
     except Exception:
         return {}
     if not isinstance(data, dict):
@@ -241,13 +241,16 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     if not os.path.exists(config_path):
         return False, "info", f"[yellow][!] {config_path} not found (run `quirk init` to create one)[/yellow]"
     try:
-        import yaml
+        import yaml  # noqa: F401
+        from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
     except ImportError:
         return False, "info", "[yellow][!] PyYAML failed to import (a core dependency; reinstall quirk-scanner) — config validation skipped[/yellow]"
     try:
         with open(config_path, "r", encoding="utf-8") as fh:
-            yaml.safe_load(fh)
+            safe_load_strict(fh)
         return False, None, f"[green][✓][/green] {config_path} parses cleanly"
+    except DuplicateKeyError as exc:
+        return True, None, f"[red][✗] {format_error('CONFIG-005')} ({exc})[/red]"
     except Exception:
         return True, None, f"[red][✗] {format_error('INSTALL-010')}[/red]"
 
