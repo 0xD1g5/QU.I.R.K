@@ -5085,7 +5085,7 @@ def main():
         else:
             try:
                 from quirk.intelligence.closure import compute_closure
-                _closure_counters = compute_closure(cfg.output.db_path, scan_run_id)
+                _closure_counters = compute_closure(cfg.output.db_path, scan_run_id, aliases=cfg.remediation_aliases)
                 logger.info(
                     "closure_verify: closed=%d resurfaced=%d reclosed=%d refused=%d",
                     _closure_counters.get("closed", 0),

@@ -130,3 +130,55 @@ def test_remediation_aliases_does_not_alter_other_fields():
     assert cfg_without.output == cfg_with.output
     assert cfg_without.security == cfg_with.security
     assert cfg_without.broker_credentials == cfg_with.broker_credentials
+
+
+# ---------------------------------------------------------------------------
+# Phase 249 D-05 / D-07: load-time validation + wiring into the matcher.
+# ---------------------------------------------------------------------------
+
+
+def test_remediation_aliases_validated_once_per_load(caplog):
+    """Chain, self-map and cycle entries are dropped with one warning each."""
+    import logging
+
+    raw = dict(_MINIMAL_RAW)
+    raw["remediation_aliases"] = {
+        "a": "b",
+        "b": "c",
+        "x": "x",
+        "p": "q",
+        "q": "p",
+    }
+    with caplog.at_level(logging.WARNING, logger="quirk.config"):
+        cfg = config_from_dict(raw)
+    assert cfg.remediation_aliases == {"b": "c"}
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warns) == 4, [r.getMessage() for r in warns]
+
+
+def test_remediation_aliases_valid_map_logs_nothing(caplog):
+    import logging
+
+    raw = dict(_MINIMAL_RAW)
+    raw["remediation_aliases"] = {"web01.corp.example": "10.0.0.15"}
+    with caplog.at_level(logging.WARNING, logger="quirk.config"):
+        cfg = config_from_dict(raw)
+    assert cfg.remediation_aliases == {"web01.corp.example": "10.0.0.15"}
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_run_scan_passes_aliases_to_matcher():
+    """AST: the matcher call in run_scan.py carries aliases=cfg.remediation_aliases."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path("run_scan.py").read_text(encoding="utf-8"))
+    found = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", getattr(node.func, "attr", "")) == "compute_closure"
+        ):
+            found.append({kw.arg: ast.unparse(kw.value) for kw in node.keywords})
+    assert found, "compute_closure call not found in run_scan.py"
+    assert all(kw.get("aliases") == "cfg.remediation_aliases" for kw in found), found

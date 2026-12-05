@@ -14,6 +14,7 @@ import yaml
 from quirk.errors import format_error
 from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.util.target_trust import as_target_list
+from quirk.util.identity_aliases import validate_alias_map
 
 # Phase 184.2 D-14: module-level logger for the unknown-connector-key warning
 # in config_from_dict (mirrors quirk/intelligence/confidence.py's idiom).
@@ -964,6 +965,11 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             if not coerced_key or not coerced_value:
                 continue
             remediation_aliases[coerced_key] = coerced_value
+    # Phase 249 / D-07: one-hop validation once per load; chains, cycles and
+    # self-maps are dropped with one warning each.
+    remediation_aliases, _alias_warnings = validate_alias_map(remediation_aliases)
+    for _alias_warning in _alias_warnings:
+        _LOGGER.warning("%s", _alias_warning)
 
     # Phase 139 SNMPV3-01 / D-01/D-02: per-host SNMPv3 USM credentials, keyed by bare
     # host. auth_key_env/priv_key_env are env-var NAMES only, never inline secrets.
