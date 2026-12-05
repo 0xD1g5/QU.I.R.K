@@ -67,6 +67,7 @@ def resolve_effective_config(
     ] = None,
     scan_overlay: Optional[Dict[str, object]] = None,
     assessment_overlay: Optional[Dict[str, object]] = None,
+    targets_overlay: Optional[Dict[str, List[str]]] = None,
 ) -> tuple[AppConfig, dict, frozenset[str]]:
     """Resolve the config a `POST /api/jobs` submission with these selections
     would actually run with.
@@ -104,6 +105,10 @@ def resolve_effective_config(
     ("timeouts",) -- otherwise a preset that changes
     `scan.timeouts.tls_seconds` would show no "preset" badge, since those
     sub-tables are excluded from the shallow scalar snapshot.
+
+    Phase 250 / PARITY-10: `targets_overlay` (include_ips / exclude_ips) is
+    forwarded the same way; the assessment overlay may now also carry
+    name/report_owner/timezone/crown_jewels.
     """
     del vertical  # accepted for interface symmetry only; see docstring
     db_path = _default_db_path()
@@ -132,6 +137,7 @@ def resolve_effective_config(
             connectors_overlay=connectors_overlay,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
         )
         config_path = output_dir / "preview-config.yaml"
         with open(config_path, "w", encoding="utf-8") as fh:

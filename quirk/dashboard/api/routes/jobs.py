@@ -36,6 +36,7 @@ from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
+    AssessmentFields,
     JobStatusResponse,
     ScanSubmitRequest,
     validate_connectors_overlay,
@@ -75,7 +76,34 @@ _RETIRED_RETRY_FIELDS = (
     ("retry_backoff_base_seconds", "backoff_base_seconds"),
     ("retry_backoff_max_seconds", "backoff_max_seconds"),
 )
-_KNOWN_ASSESSMENT_OVERLAY_KEYS = frozenset({"data_classification"})
+# Phase 250 / D-02 / A-03: the "Report details" fields join data_classification.
+_KNOWN_ASSESSMENT_OVERLAY_KEYS = frozenset(
+    {"data_classification", "name", "report_owner", "timezone", "crown_jewels"}
+)
+_KNOWN_TARGETS_OVERLAY_KEYS = frozenset({"include_ips", "exclude_ips"})
+
+
+def build_per_scan_overlays(
+    advanced: Optional[AdvancedScanFields],
+    assessment: Optional[AssessmentFields],
+    include_ips: Optional[List[str]],
+    exclude_ips: Optional[List[str]],
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """Phase 250 / PARITY-10: ``(scan_overlay, assessment_overlay,
+    targets_overlay)`` for build_job_config_dict, shared by submit and preview.
+
+    Delta-only: unset / blank fields never appear, so a request that sends
+    none of the new fields yields the same overlays (and job YAML) as before.
+    """
+    scan_overlay, assessment_overlay = build_advanced_overlays(advanced)
+    if assessment is not None:
+        assessment_overlay.update(assessment.model_dump(exclude_none=True))
+    targets_overlay: Dict[str, Any] = {}
+    if include_ips:
+        targets_overlay["include_ips"] = list(include_ips)
+    if exclude_ips:
+        targets_overlay["exclude_ips"] = list(exclude_ips)
+    return scan_overlay, assessment_overlay, targets_overlay
 
 
 def _utcnow_naive() -> datetime:
@@ -195,6 +223,7 @@ def build_job_config_dict(
     scan_overlay: Optional[Dict[str, Any]] = None,
     assessment_overlay: Optional[Dict[str, Any]] = None,
     trusted_targets: Optional[List[str]] = None,
+    targets_overlay: Optional[Dict[str, List[str]]] = None,
 ) -> dict:
     """Build the dict a dashboard-dispatched scan's job config YAML is dumped from.
 
@@ -247,6 +276,11 @@ def build_job_config_dict(
     `TimeoutsCfg`/`RetryCfg`. `assessment_overlay` merges into
     `config["assessment"]`, overriding the hardcoded `"confidential"` only
     when the operator actually set `data_classification`.
+
+    Phase 250 / PARITY-10 / D-01: `targets_overlay` (`include_ips` /
+    `exclude_ips`) replaces the empty defaults only for the keys present; with
+    None the dict is byte-identical to before. The assessment overlay also
+    carries name/report_owner/timezone/crown_jewels (D-02, A-03).
     """
     from quirk.interactive import CONSULTING_TLS_PORTS  # importable side-effect-free
     from quirk.util.port_spec import parse_port_spec
@@ -349,6 +383,14 @@ def build_job_config_dict(
                 scan_block[key] = {**scan_block.get(key, {}), **value}
             else:
                 scan_block[key] = value
+
+    if targets_overlay:
+        for key in targets_overlay:
+            if key not in _KNOWN_TARGETS_OVERLAY_KEYS:
+                raise ValueError(f"{key!r} is not a recognized targets field")
+        config["targets"] = {**config["targets"], **{
+            k: list(v) for k, v in targets_overlay.items()
+        }}
 
     if assessment_overlay:
         for key in assessment_overlay:
@@ -752,6 +794,18 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                     status_code=422,
                     detail=refusal_message(_result),
                 )
+        # Phase 250 / D-01 / Pitfall 5: include_ips are scanned as single
+        # hosts, so they get the same submit-time gate as Targets rather than
+        # failing later inside run_scan.
+        for _target in payload.include_ips or []:
+            _result = is_target_trusted(_target, trusted_targets_cfg)
+            if not _result.ok:
+                raise HTTPException(
+                    status_code=422,
+                    detail=refusal_message(_result, "include_ips").replace(
+                        "(connectors.include_ips)", "(include_ips)"
+                    ),
+                )
         for _field, _host in connector_host_values(payload.connectors or {}):
             _result = is_target_trusted(_host, trusted_targets_cfg)
             if not _result.ok:
@@ -807,7 +861,10 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     # D-08 availability gate evaluates the same fully-resolved config the
     # scan will run with.
     try:
-        scan_overlay, assessment_overlay = build_advanced_overlays(payload.advanced)
+        scan_overlay, assessment_overlay, targets_overlay = build_per_scan_overlays(
+            payload.advanced, payload.assessment,
+            payload.include_ips, payload.exclude_ips,
+        )
         resolved_cfg, _resolved_dict, _preset_changed = resolve_effective_config(
             targets=normalized_targets,
             profile=payload.profile,
@@ -818,6 +875,7 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             connectors_overlay=payload.connectors,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -880,6 +938,7 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             connectors_overlay=payload.connectors,
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
+            targets_overlay=targets_overlay,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
