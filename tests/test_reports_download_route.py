@@ -214,6 +214,7 @@ def test_manifest_docx_missing_extra_reason(tmp_path, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", _fake_find_spec)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
     resp = client.get("/api/reports/latest/manifest")
 
     assert resp.status_code == 200

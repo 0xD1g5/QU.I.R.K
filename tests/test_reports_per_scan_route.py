@@ -180,7 +180,10 @@ def test_per_scan_manifest_wording_says_this_scan(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- containment
 
 _TRAVERSAL_IDS = [
-    "../../etc/passwd",
+    # A raw "../" id is normalised away by httpx before it is sent (same as the
+    # 209 xfail disposition), so only encoded / odd-separator forms are expressible.
+    "..;/..;/etc/passwd",
+    "%252e%252e%252fetc%252fpasswd",
     "..%2F..%2Fetc%2Fpasswd",
     "%2e%2e%2f%2e%2e%2fetc%2fpasswd",
     "20260914-041322",
