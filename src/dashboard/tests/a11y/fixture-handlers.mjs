@@ -62,6 +62,13 @@ export const FIXTURE_HANDLERS = Object.freeze([
       "sidebar.tsx:191,194 (ScanSelector/ScanDateBadge) fetch it on every route; 221-06: default is fixture-scans.json with exactly ONE session, so ScanSelector (sessions.length <= 1 returns null) stays hidden on every route and only ScanDateBadge's label changes",
   },
   {
+    id: "doctor",
+    match: { prefix: "/api/doctor" },
+    default: { file: "fixture-doctor.json" },
+    empty: { body: { checks: [], checked_at: "2026-12-05T10:00:00Z" } },
+    loading: { hold: true },
+  },
+  {
     id: "sensor-registry",
     match: { prefix: "/api/sensor/registry" },
     default: { file: "fixture-sensor-registry.json" },

@@ -1,0 +1,75 @@
+{
+  "checks": [
+    {
+      "name": "Python environment",
+      "status": "ok",
+      "detail": "Python 3.11.9 with all required packages.",
+      "remediation": "",
+      "informational": false
+    },
+    {
+      "name": "Binary: nmap",
+      "status": "ok",
+      "detail": "nmap 7.94 found on PATH.",
+      "remediation": "",
+      "informational": false
+    },
+    {
+      "name": "Binary: syft",
+      "status": "warn",
+      "detail": "syft not found on PATH.",
+      "remediation": "Install syft to scan container images.",
+      "informational": true
+    },
+    {
+      "name": "Binary: semgrep",
+      "status": "warn",
+      "detail": "semgrep not found on PATH.",
+      "remediation": "Install semgrep to enable source code scanning.",
+      "informational": true
+    },
+    {
+      "name": "Compliance freshness",
+      "status": "ok",
+      "detail": "All compliance catalogs are within their review window.",
+      "remediation": "",
+      "informational": false
+    },
+    {
+      "name": "QRAMM module",
+      "status": "ok",
+      "detail": "QRAMM model loaded.",
+      "remediation": "",
+      "informational": false
+    },
+    {
+      "name": "Database (quirk.db)",
+      "status": "ok",
+      "detail": "Database opened and the schema is current.",
+      "remediation": "",
+      "informational": false
+    },
+    {
+      "name": "Configuration",
+      "status": "fail",
+      "detail": "config.yaml could not be parsed.",
+      "remediation": "Fix the YAML syntax in config.yaml, then run the check again.",
+      "informational": false
+    },
+    {
+      "name": "Network connectivity",
+      "status": "warn",
+      "detail": "Public DNS did not answer within 8 seconds.",
+      "remediation": "Check the server's outbound network access.",
+      "informational": false
+    },
+    {
+      "name": "Dashboard process",
+      "status": "n-a",
+      "detail": "You are viewing this page, so the dashboard is running.",
+      "remediation": "",
+      "informational": false
+    }
+  ],
+  "checked_at": "2026-12-05T10:00:00Z"
+}
