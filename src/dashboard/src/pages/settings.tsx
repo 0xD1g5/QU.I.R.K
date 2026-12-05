@@ -100,6 +100,10 @@ const FIELD_IDS: Record<string, string> = {
   ...NOTIFY_FIELD_IDS,
 }
 
+const ALIAS_ROW_PREFIX = "alias-row:"
+const aliasOldId = (host: string) => `alias-old:${host}`
+const aliasErrId = (host: string) => `alias-row-error:${host}`
+
 const SECTION_KEYS: Record<SectionId, string[]> = {
   security: [K.internal, K.trusted, K.cleartext, K.jwks],
   aliases: [K.aliases],
@@ -588,6 +592,7 @@ function AliasSection({ ctx }: { ctx: SectionCtx }) {
     ? entry.value
     : {}) as Record<string, string>
   const next = aliasMap(rows)
+  const rowErrs = ctx.errors.aliases?.fields ?? {}
   const dirty = sortedJson(next) !== sortedJson(loadedMap)
 
   function update(rid: number, patch: Partial<AliasRow>) {
@@ -618,10 +623,16 @@ function AliasSection({ ctx }: { ctx: SectionCtx }) {
             No aliases. Add one when a host changes name or address between scans.
           </p>
         )}
-        {rows.map((r, i) => (
-          <div key={r.rid} className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center">
+        {rows.map((r, i) => {
+          const rowErr = rowErrs[`${ALIAS_ROW_PREFIX}${r.old.trim()}`]
+          return (
+          <div key={r.rid}>
+          <div className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center">
             <Input
+              id={aliasOldId(r.old.trim())}
               className="font-mono"
+              aria-invalid={rowErr ? true : undefined}
+              aria-describedby={rowErr ? aliasErrId(r.old.trim()) : undefined}
               aria-label={`Old host, row ${i + 1}`}
               placeholder="old-name.corp.example"
               value={r.old}
@@ -648,7 +659,14 @@ function AliasSection({ ctx }: { ctx: SectionCtx }) {
               <X className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
-        ))}
+          {rowErr && (
+            <p id={aliasErrId(r.old.trim())} className="text-sm text-destructive mt-1">
+              {rowErr}
+            </p>
+          )}
+          </div>
+          )
+        })}
         <Button
           type="button"
           variant="outline"
@@ -776,6 +794,7 @@ function TextField({
   mono,
   helper,
   error,
+  serverError,
   min,
   max,
 }: {
@@ -789,10 +808,13 @@ function TextField({
   mono?: boolean
   helper?: string
   error?: string | null
+  /** A server 422 for this field: destructive token, not the amber client hint. */
+  serverError?: string | null
   min?: number
   max?: number
 }) {
-  const desc = [helper ? `${id}-help` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ")
+  const shown = serverError ?? error
+  const desc = [helper ? `${id}-help` : "", shown ? `${id}-error` : ""].filter(Boolean).join(" ")
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
@@ -806,7 +828,7 @@ function TextField({
         min={min}
         max={max}
         step={type === "number" ? 1 : undefined}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={shown ? true : undefined}
         aria-describedby={desc || undefined}
         onChange={(ev) => onChange(ev.target.value)}
       />
@@ -815,11 +837,15 @@ function TextField({
           {helper}
         </p>
       )}
-      {error && (
+      {serverError ? (
+        <p id={`${id}-error`} className="text-sm text-destructive mt-1">
+          {serverError}
+        </p>
+      ) : error ? (
         <p id={`${id}-error`} className="text-xs text-[var(--ds-high)] mt-1">
           {error}
         </p>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -854,7 +880,8 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
       mono
       placeholder={placeholder}
       helper={ENV_HELPER}
-      error={serverErrs[key] ?? envNameError(value.trim())}
+      error={envNameError(value.trim())}
+      serverError={serverErrs[key]}
     />
   )
 
@@ -1205,8 +1232,20 @@ export function ServerSettingsPage() {
           }
         }
       }
+      if (resp.status === 422 && section === "aliases") {
+        // UI-5: map a 422 that names an alias entry to that row.
+        const sent = Object.keys((changes[K.aliases] as Record<string, string> | undefined) ?? {})
+        const quoted = [...detail.matchAll(/'([^']+)'/g)].map((m) => m[1])
+        const host = quoted.find((q) => sent.includes(q))
+        if (host) {
+          fields[`${ALIAS_ROW_PREFIX}${host}`] = detail.replace(/^remediation_aliases:\s*/, "")
+        }
+      }
       const fieldKey = Object.keys(fields)[0]
-      if (fieldKey) {
+      if (fieldKey?.startsWith(ALIAS_ROW_PREFIX)) {
+        setErrors((s) => ({ ...s, [section]: { banner: null, fields } }))
+        setFocusId(aliasOldId(fieldKey.slice(ALIAS_ROW_PREFIX.length)))
+      } else if (fieldKey) {
         setErrors((s) => ({ ...s, [section]: { banner: null, fields } }))
         setFocusId(FIELD_IDS[fieldKey] ?? null)
       } else {
@@ -1224,7 +1263,7 @@ export function ServerSettingsPage() {
       setErrors((s) => ({
         ...s,
         [section]: {
-          banner: `${SECTION_TITLES[section]} was not saved: the server could not be reached. Fix the value and save again.`,
+          banner: `${SECTION_TITLES[section]} was not saved. Could not reach the server. Try again.`,
           fields: {},
         },
       }))
