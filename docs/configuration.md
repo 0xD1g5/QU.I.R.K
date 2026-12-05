@@ -233,7 +233,7 @@ How each slot bounds a probe:
 - **DNSSEC** and **SAML**: `dnssec_seconds` and `saml_seconds` are per-target deadlines. DNSSEC shares one
   deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
   across every redirect hop of the metadata fetch.
-- **Kerberos**: a Kerberos target can take up to 4 x `kerberos_seconds` in total
+- **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
   (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP, LDAP connect and LDAP
   receive legs). The LDAP legs' bound is not verified in CI, because `ldap3` is absent there; the CI test
   covers the TCP and UDP legs only.

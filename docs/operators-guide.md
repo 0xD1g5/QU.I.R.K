@@ -524,7 +524,7 @@ of them.
 See [`docs/configuration.md`](configuration.md#connector-detail-fields-settable-from-the-dashboard-parity-0506-phase-197)
 for the full 37-field reference (types, defaults, bounds, gating flags).
 
-### 3.1.5 Advanced scan fields — TLS ports, enumeration depth, timeouts, retry, concurrency, data classification (PARITY-04, Phase 194; PARITY-08/09, Phase 198)
+### 3.1.5 Advanced scan fields — TLS ports, enumeration depth, timeouts, concurrency, data classification (PARITY-04, Phase 194; PARITY-08/09, Phase 198)
 
 The New Scan page carries an "Advanced" section directly below the Connectors panel (§3.1.4) and
 above the Effective config preview (§3.1.2). **It is collapsed by default** — clicking the
@@ -532,7 +532,7 @@ above the Effective config preview (§3.1.2). **It is collapsed by default** —
 open it. It remains a single panel — Phase 198 added two new field groups inside it, not a second
 panel.
 
-Inside, the panel exposes 27 controls, in these groups:
+Inside, the panel exposes 24 controls, in these groups:
 
 - **TLS Ports** — a free-text comma-separated port/range list (e.g. `443,8443,9000-9010`) that
   overrides `scan.ports_tls` for this scan only.
@@ -540,15 +540,14 @@ Inside, the panel exposes 27 controls, in these groups:
   [`docs/configuration.md`](configuration.md#advanced-scan-fields-reference-parity-04-phase-194-parity-0809-phase-198)
   for why (D-19).
 - **Send SNI during TLS probes** — a switch controlling `scan.include_sni`.
-- **Timeouts & Retry** — the original default/TLS/SSH timeout fields (seconds) and retry count,
-  plus two new fields: **Backoff base (seconds)** and **Backoff max (seconds)**, both accepting
-  decimals. Submitting a base greater than max returns a 422 naming both fields. The retry count
-  and both backoff fields are validated and written to the job config, but no scanner reads them
-  yet, so they currently change nothing.
+- **Timeouts** — the original default/TLS/SSH timeout fields (seconds). The retry and backoff
+  controls were removed because `scan.retry` is retired (no scanner ever retried). A saved job or
+  clone that still carries retry fields submits normally; the fields are ignored and a warning is
+  logged.
 - **Per-Scanner Timeouts** — a new compact grid of 11 short-labeled numeric fields (Fingerprint,
   JWT, Container, Source, DNSSEC, SAML, Kerberos, Vault, DB Connect, Broker, Email), each
-  overriding that scanner's individual timeout (the DNSSEC, SAML and Kerberos fields are accepted
-  but those three scanners do not read them yet, so they currently change nothing). Accepted range
+  overriding that scanner's individual timeout (DNSSEC and SAML apply it as a per-target deadline; a
+  Kerberos target can take up to 4 x its value in total). Accepted range
   is 1-600 seconds — wider than the three original timeout fields' 1-300 bound; see D-11 in the
   configuration reference for why the bounds intentionally differ.
 - **Concurrency** — a new group of 5 worker-pool-size fields (Scan, Fingerprint, TLS, SSH, Motion
@@ -573,10 +572,10 @@ submit, and a rejected value returns a full-width 422 banner naming the offendin
 **While the Effective Config preview is expanded, every edit updates it live.** A value you set
 appears badged "Overridden" to distinguish it from a built-in default or a scan-profile preset
 (§3.1.2); clearing a field removes the override, and a value the server rejects turns the panel
-into the "Effective config unavailable" notice. The Advanced panel does not share the
-Connectors panel's precedence rule: an explicit connector toggle always beats the scan profile, but
-a scan value that equals the profile's baseline default (for example `fingerprint_concurrency:
-200` under the quick profile) is replaced by the profile. See "Dashboard form vs. presets
+into the "Effective config unavailable" notice. The Advanced panel follows the
+same rule as the Connectors panel: a scan profile never overwrites a value you set, so an explicit
+`fingerprint_concurrency: 200` stays `200` under the quick profile, while a value you left unset
+gets the profile's value as before (`--safe-mode` still clamps explicit values). See "Dashboard form vs. presets
 precedence" in [`docs/configuration.md`](configuration.md#dashboard-form-vs-presets-precedence)
 for the full mechanism (delta-only writes, `_user_set_fields`, overlay-merged-last).
 
@@ -965,7 +964,8 @@ quirk errors --dump-md > docs/error-codes.md
   `CLOSED: TIMEOUT` or `CLOSED: UNREACHABLE`, rather than crashing the scan.
 - **Timeouts** — adjust the relevant `scan.timeouts.<scanner>_seconds` knob
   (`tls_seconds`, `ssh_seconds`, `jwt_seconds`, etc.; the `dnssec_seconds`, `saml_seconds` and
-  `kerberos_seconds` knobs are not read yet). See
+  `kerberos_seconds` knobs are read; DNSSEC and SAML are per-target deadlines and a Kerberos target
+  can take up to 4 x kerberos_seconds). See
   [`docs/timeout-retry-audit.md`](timeout-retry-audit.md) for per-scanner defaults.
 - **`missing_extra` advisory finding** — install the named extra
   (e.g. `pip install 'quirk-scanner[identity]'` for Kerberos). Phase 45 INSTALL-02 surfaces
@@ -3315,8 +3315,9 @@ serves.
 
 QUIRK can notify you when a scan detects that a device's lifecycle posture got *worse*. Enable it
 with the `notify_on_hardware_lifecycle` key in the `notifications:` block of the YAML file that
-`QUIRK_CONFIG_PATH` names in the scanning process's environment — the scan's own `--config` is
-not consulted, so with `QUIRK_CONFIG_PATH` unset nothing is sent and nothing is audited. See
+`QUIRK_CONFIG_PATH` names in the scanning process's environment — the scan's own config file
+is used when it has a `notifications:` block, otherwise `QUIRK_CONFIG_PATH` is consulted, so with
+neither present nothing is sent and nothing is audited. (The scheduler reads `QUIRK_CONFIG_PATH` only.) See
 `docs/configuration.md`. It is **off by default**.
 
 **What triggers a notification**
@@ -3358,8 +3359,8 @@ send is also audited) but
 leaves the scan, the sensor push, or the air-gap import completely unaffected. If you enable
 notifications and see nothing arrive, check the `integration_deliveries` rows first — the attempt
 will be recorded there with its error summary even when delivery failed. No rows at all after a
-qualifying change means `QUIRK_CONFIG_PATH` does not name the config that enables the key, that
-config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
+qualifying change means neither the scan's own config nor `QUIRK_CONFIG_PATH` names a config that
+enables the key, that config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
 YAML file disables notifications silently, with no log line).
 
 ---
@@ -3781,9 +3782,9 @@ Three things operators should understand about how this tracking behaves:
   there".
 
 See `docs/configuration.md` §"Remediation Aliases" for the related `remediation_aliases:` config
-key, which is meant to let an operator manually declare that two identities across engagements
-are the same asset. Today the key is parsed and validated only; nothing applies it yet, so a
-finding that moved to a new host or IP still reads as two unrelated findings.
+key, which lets an operator manually declare that a prior host or IP is now another one. Closure
+(and so the burndown) applies it one hop, and only when the target list is unchanged between the
+two scans; it does not affect trend deltas.
 
 ### Known limitation — sensor-origin findings are excluded from closure tracking
 
