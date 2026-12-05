@@ -50,7 +50,7 @@ class TimeoutsCfg:
     Per-scanner timeout values, replacing the legacy flat
     ``*_timeout_seconds`` fields on ``ScanCfg``. Defaults match the
     documented effective post-profile values from RESEARCH §"Proposed
-    [scan.timeouts] / [scan.retry] Shape".
+    [scan.timeouts] / [scan.retry] Shape". ([scan.retry] is retired.)
     """
     default_seconds: int = 5
     fingerprint_seconds: int = 4
@@ -66,14 +66,6 @@ class TimeoutsCfg:
     db_connect_seconds: int = 5
     broker_seconds: int = 10
     email_seconds: int = 10
-
-
-@dataclass
-class RetryCfg:
-    """Phase 41 D-06: canonical [scan.retry] sub-table."""
-    retry_count: int = 0
-    backoff_base_seconds: float = 1.0
-    backoff_max_seconds: float = 5.0
 
 
 # Mapping of legacy ScanCfg flat kwargs → TimeoutsCfg field names.
@@ -105,7 +97,6 @@ class ScanCfg:
 
     # Phase 41 D-06: nested canonical sub-tables
     timeouts: TimeoutsCfg = field(default_factory=TimeoutsCfg)
-    retry: RetryCfg = field(default_factory=RetryCfg)
 
     # Phase 94 SPEC-01/02: OpenAPI spec source — local file path or scope-gated URL.
     # Set via --openapi-spec CLI flag or the openapi: config block.
@@ -160,7 +151,6 @@ class ScanCfg:
         ssh_concurrency: int = 100,
         motion_concurrency: int = 50,
         timeouts: Optional[TimeoutsCfg] = None,
-        retry: Optional[RetryCfg] = None,
         # Phase 41 D-07: legacy flat kwargs accepted for backward compat
         # (e.g. ``ScanCfg(timeout_seconds=5, ...)``). They are routed to
         # ``self.timeouts.*_seconds`` silently — the DeprecationWarning fires
@@ -189,7 +179,6 @@ class ScanCfg:
         self.ssh_concurrency = ssh_concurrency
         self.motion_concurrency = motion_concurrency
         self.timeouts = timeouts if timeouts is not None else TimeoutsCfg()
-        self.retry = retry if retry is not None else RetryCfg()
         self.openapi_spec_path = openapi_spec_path
         self.nmap_port_scope = nmap_port_scope
         self.hardware_history_retention_days = hardware_history_retention_days
@@ -882,7 +871,7 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             _parse_host_port(_entry, field_name="connectors.broker_targets")
 
     # Phase 41 D-06/D-07: split [scan] into flat ScanCfg kwargs + nested
-    # TimeoutsCfg / RetryCfg sub-tables, with backward-compat for the four
+    # TimeoutsCfg sub-table, with backward-compat for the four
     # legacy flat ``*_timeout_seconds`` keys.
     scan_raw = dict(raw.get("scan") or {})
     # TRIAGE-04 (Phase 189): coerce port-list fields at the single load
@@ -897,16 +886,26 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             scan_raw["tls_designated_ports"], field_name="scan.tls_designated_ports"
         )
     timeouts_raw = scan_raw.pop("timeouts", None) or {}
-    retry_raw = scan_raw.pop("retry", None) or {}
+    # Phase 249 / D-03 / D-04: scan.retry is retired. It still loads (old
+    # configs keep working) but nothing reads it; warn by key name only,
+    # never the value.
+    retry_raw = scan_raw.pop("retry", None)
+    if isinstance(retry_raw, dict):
+        for _retired_key in sorted(str(k) for k in retry_raw):
+            _LOGGER.warning(
+                "'scan.retry.%s' has no effect and will be removed", _retired_key
+            )
+    elif retry_raw is not None:
+        _LOGGER.warning("'scan.retry' has no effect and will be removed")
 
     timeouts_fields = {f.name for f in dataclasses.fields(TimeoutsCfg)}
-    retry_fields = {f.name for f in dataclasses.fields(RetryCfg)}
     timeouts_cfg = TimeoutsCfg(
         **{k: v for k, v in timeouts_raw.items() if k in timeouts_fields}
     )
-    retry_cfg = RetryCfg(
-        **{k: v for k, v in retry_raw.items() if k in retry_fields}
-    )
+    for _unknown_key in sorted(str(k) for k in timeouts_raw if k not in timeouts_fields):
+        _LOGGER.warning(
+            "%r is not a recognized scan.timeouts option — ignored", _unknown_key
+        )
 
     # Legacy flat keys: only consulted when no [scan.timeouts] sub-table
     # was provided. Strip them from scan_raw so they don't get forwarded to
@@ -1062,7 +1061,7 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
     # Build assessment first: AppConfig(...) used to evaluate it before scan,
     # so a config missing `assessment` keeps failing on that, not on scan keys.
     assessment_cfg = AssessmentCfg(**raw["assessment"])
-    scan_cfg = ScanCfg(timeouts=timeouts_cfg, retry=retry_cfg, **scan_raw)
+    scan_cfg = ScanCfg(timeouts=timeouts_cfg, **scan_raw)
     scan_cfg._user_set_fields = scan_user_set
 
     return AppConfig(

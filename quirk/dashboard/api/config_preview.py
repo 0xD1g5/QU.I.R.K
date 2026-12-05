@@ -33,7 +33,7 @@ from quirk.util.server_config import ServerConfigError, load_server_security
 # Nested dataclass fields on ScanCfg that are walked separately (never part of
 # the shallow per-field snapshot below — apply_profile mutates their PARENT
 # scalar fields, not these container fields themselves).
-_SCAN_CONTAINER_FIELDS = ("timeouts", "retry")
+_SCAN_CONTAINER_FIELDS = ("timeouts",)
 
 
 def _snapshot_scalar_fields(instance) -> dict:
@@ -101,7 +101,7 @@ def resolve_effective_config(
     Phase 194 / PARITY-04: `scan_overlay`/`assessment_overlay` are forwarded
     the same way, BEFORE the round-trip, for the same reason. The
     preset-provenance diff below is extended to walk `_SCAN_CONTAINER_FIELDS`
-    ("timeouts", "retry") -- otherwise a preset that changes
+    ("timeouts",) -- otherwise a preset that changes
     `scan.timeouts.tls_seconds` would show no "preset" badge, since those
     sub-tables are excluded from the shallow scalar snapshot.
     """
@@ -142,7 +142,7 @@ def resolve_effective_config(
     scan_before = _snapshot_scalar_fields(cfg.scan)
     connectors_before = _snapshot_scalar_fields(cfg.connectors)
     # Phase 194 / PARITY-04: nested-container snapshot for the scalar fields
-    # of scan.timeouts / scan.retry, taken separately since
+    # of scan.timeouts, taken separately since
     # _snapshot_scalar_fields skips container fields on the parent.
     scan_containers_before = {
         container_name: _snapshot_scalar_fields(getattr(cfg.scan, container_name))

@@ -72,8 +72,8 @@ def get_config() -> ConfigResponse:
 effective_router = APIRouter(dependencies=[Depends(require_auth)])
 
 # Grouping order + display titles (plan-frozen). Timeout/retry values live
-# under `scan` in the config tree (ScanCfg.timeouts / ScanCfg.retry) — they
-# surface as `scan.timeouts.*` / `scan.retry.*` field names within the `scan`
+# under `scan` in the config tree (ScanCfg.timeouts; scan.retry is retired) — they
+# surface as `scan.timeouts.*` field names within the `scan`
 # section rather than inventing a section the config does not have.
 _SECTION_TITLES: tuple[tuple[str, str], ...] = (
     ("targets", "Targets"),
@@ -105,9 +105,9 @@ def _flatten_paths(value: Any, prefix: str = "") -> set[str]:
 def _flatten_fields(section_dict: dict, prefix: str) -> list[tuple[str, Any]]:
     """Flatten a redacted section dict into (dotted_path, leaf_value) pairs.
 
-    Nested dataclasses (e.g. `scan.timeouts` / `scan.retry`) are dicts in the
-    redaction output and recurse into `scan.timeouts.*` /
-    `scan.retry.*` field names — never a synthetic section. Credential leaves
+    Nested dataclasses (e.g. `scan.timeouts`) are dicts in the
+    redaction output and recurse into `scan.timeouts.*`
+    field names — never a synthetic section. Credential leaves
     are already replaced with a placeholder STRING by the redaction call, so
     any dict value encountered here is a genuine nested structure to descend
     into, never a credential leaf.
