@@ -101,7 +101,16 @@ def _payload(db: Session) -> dict:
 
 
 def _actor() -> str:
-    return token_fingerprint(resolve_operator_token().token)
+    # Re-read, because the file can change between the dependency check and
+    # the write. Never fingerprint an unreadable state as the empty token:
+    # an audit row must name the token that made the change, or nothing is
+    # written at all.
+    state = resolve_operator_token()
+    if state.error or not state.token:
+        if state.error:
+            logger.error("Operator auth configuration could not be read: %s", state.error)
+        raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+    return token_fingerprint(state.token)
 
 
 @router.get("/settings")
