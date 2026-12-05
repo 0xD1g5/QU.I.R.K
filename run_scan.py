@@ -2644,7 +2644,7 @@ def main():
     run_stats["discovery_mode"] = args.discovery
 
     # Phase 250 / D-06: fold --inventory-code-signing into the config before
-    # scope_signature is computed, so the fingerprint sees the family enabled.
+    # the scope fingerprint is computed, so it sees the family enabled.
     if getattr(args, "inventory_code_signing", False):
         cfg.connectors.enable_codesign = True
 
