@@ -42,6 +42,10 @@ LOAD_CONFIG_CALLERS = {
         "coded-exit",
         "startup preflight exit plus failed-run marking",
     ),
+    ("quirk/cli/scheduler_cmd.py", "run_scheduler"): (
+        "coded-exit",
+        "CONFIG-005 preflight before the SCHED-AUTH-001 gate",
+    ),
     ("quirk/cli/report_cmd.py", "_run_save"): (
         "coded-exit",
         "except ValueError -> console message + sys.exit(1)",

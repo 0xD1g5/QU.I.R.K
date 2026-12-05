@@ -362,7 +362,9 @@ def _kubeconfig_server_hosts(path) -> list:
     import os
     import stat
 
-    import yaml
+    import logging
+
+    from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 
     if not isinstance(path, str) or not path.strip():
         return []
@@ -372,7 +374,10 @@ def _kubeconfig_server_hosts(path) -> list:
         if not stat.S_ISREG(st.st_mode) or st.st_size > _KUBECONFIG_MAX_BYTES:
             return [path]
         with open(path, "r", encoding="utf-8") as fh:
-            data = yaml.safe_load(fh)
+            data = safe_load_strict(fh)
+    except DuplicateKeyError as exc:
+        logging.getLogger(__name__).warning("kubeconfig refused: CONFIG-005 %s", exc)
+        return [path]
     except Exception:  # noqa: BLE001 - any unusable file fails closed
         return [path]
     hosts = []

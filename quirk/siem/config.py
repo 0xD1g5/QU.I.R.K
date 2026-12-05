@@ -15,7 +15,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+import logging
+
 import yaml
+
+from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 
 
 # ---------------------------------------------------------------------------
@@ -85,11 +89,18 @@ def load_siem_config(path: str | None = None) -> "SiemCfg | None":
         return None
     try:
         with open(effective_path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f)
+            raw = safe_load_strict(f)
         siem_raw = (raw or {}).get("siem")
         if not siem_raw:
             return None
         return _parse_siem_cfg(siem_raw)
+    except DuplicateKeyError as exc:
+        # 249 D-10: name the key path and lines (never a value: this file holds
+        # credentials) instead of silently dropping the block.
+        logging.getLogger(__name__).warning(
+            "%s config ignored: CONFIG-005 %s", "siem", exc
+        )
+        return None
     except Exception:
         # Binary / malformed / non-YAML files (Pitfall 2) return None silently.
         return None
