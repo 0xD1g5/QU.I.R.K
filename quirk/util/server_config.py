@@ -3,7 +3,11 @@
 Resolves ``security.api_token`` from ``QUIRK_API_TOKEN`` or the server config
 file as a tri-state: a token, auth not configured, or a config file that
 exists but cannot be read. Only ``security.api_token`` is consulted, so a
-file holding just a ``security:`` section is valid. Error reasons are built
+file holding just a ``security:`` section is valid. ``api_token`` is YAML-only
+(Phase 250 D-16): the DB is never read for the token. ``load_server_security``
+reads the security block and, when given a ``db``, layers the dashboard's admin
+rows over it (environment > admin > config.yaml > default; see
+``quirk.util.server_settings``). Error reasons are built
 from an allow-list (path, exception class, line/column) and never carry
 file content or the token.
 
@@ -20,8 +24,8 @@ from __future__ import annotations
 import os
 import stat
 import threading
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Mapping, Optional
 
 import yaml
 
@@ -147,9 +151,12 @@ class ServerSecurity:
     allow_internal_targets: bool
     trusted_targets: list
     error: Optional[str]
+    allow_cleartext_broker_probe: bool = False
+    allow_insecure_jwks: bool = False
+    sources: Mapping[str, str] = field(default_factory=dict)
 
 
-def load_server_security() -> ServerSecurity:
+def load_server_security(db=None) -> ServerSecurity:
     """Tolerant reader for the server's ``security`` block (D-07, D-03).
 
     Supplies ``allow_internal_targets`` and ``trusted_targets`` to dashboard
@@ -157,11 +164,17 @@ def load_server_security() -> ServerSecurity:
     documented default (False, allow-all); a file that exists but cannot be
     read is an ``error`` the caller must refuse on, never an empty list.
     Coercion matches ``quirk/config.py``.
+
+    With ``db`` (Phase 250, ADMIN-04) the dashboard's admin rows overlay the
+    YAML values (see ``quirk.util.server_settings``). Without it the DB is
+    never consulted. A YAML error is returned as-is, never replaced by rows.
     """
     path = server_config_path()
     data, error = read_server_config(path)
     if error:
         return ServerSecurity(False, [], error)
+    if db is not None:
+        return _overlay_admin(db, path)
     if not data:
         return ServerSecurity(False, [], None)
     security = data.get("security")
@@ -173,4 +186,23 @@ def load_server_security() -> ServerSecurity:
         bool(security.get("allow_internal_targets", False)),
         as_target_list(security.get("trusted_targets")),
         None,
+        bool(security.get("allow_cleartext_broker_probe", False)),
+        bool(security.get("allow_insecure_jwks", False)),
+    )
+
+
+def _overlay_admin(db, path: str) -> ServerSecurity:
+    from quirk.util.server_settings import resolve_server_settings
+
+    resolved = resolve_server_settings(db, path)
+    if resolved.error:
+        return ServerSecurity(False, [], resolved.error)
+    v = resolved.values
+    return ServerSecurity(
+        bool(v["security.allow_internal_targets"]),
+        list(v["security.trusted_targets"]),
+        None,
+        bool(v["security.allow_cleartext_broker_probe"]),
+        bool(v["security.allow_insecure_jwks"]),
+        dict(resolved.sources),
     )

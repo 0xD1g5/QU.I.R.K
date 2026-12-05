@@ -1,0 +1,298 @@
+"""Server settings registry and layered resolver (Phase 250, ADMIN-04).
+
+Eight server-wide settings can be set from the dashboard (D-15). They are
+stored in the ``server_settings`` table; the server never writes config.yaml.
+The effective value of each key comes from, highest first:
+
+    environment > admin row > config.yaml > default
+
+``ENV_VARS`` is empty by design (A-04): none of the eight keys has an
+environment variable, and none is introduced here. The layer stays generic so
+a future key that does have one gets the right source label.
+
+Fail closed (D-13): when the server config file cannot be read, the resolver
+returns that error and never falls back to admin rows.
+
+Validation errors name the key only, never the value, and the notifications
+block holds environment-variable NAMES only, never a secret.
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Optional
+
+from quirk.util.identity_aliases import validate_alias_map
+from quirk.util.server_config import read_server_config, server_config_path
+from quirk.util.target_trust import as_target_list
+
+_LOGGER = logging.getLogger(__name__)
+
+SOURCES = ("environment", "admin", "config.yaml", "default")
+AUDIT_ACTIONS = ("set", "clear")
+
+# quirk/config.py has no bound check for the two retention fields (they are
+# rejected only at run time when <= 0), so the admin bound is 1..3650 (A-06).
+RETENTION_MIN_DAYS = 1
+RETENTION_MAX_DAYS = 3650
+
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+# D-16: keys that stay YAML-only, with the reason the settings page shows.
+YAML_ONLY_REASONS: dict[str, str] = {
+    "security.api_token": "This page is protected by the API token, so it cannot change the token.",
+    "security.cors_origins": "Read once at startup. A change needs a server restart.",
+    "scan.openapi_spec_path": (
+        "The browser cannot name files on the server. Upload a spec or use a URL on New Scan."
+    ),
+    "assessment.logo_path": "The browser cannot name files on the server.",
+}
+
+# No D-15 key has an environment variable (A-04).
+ENV_VARS: dict[str, str] = {}
+
+
+def _bool(key: str, value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{key}: must be true or false")
+    return value
+
+
+def _retention(key: str, value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{key}: must be a whole number of days")
+    if not RETENTION_MIN_DAYS <= value <= RETENTION_MAX_DAYS:
+        raise ValueError(
+            f"{key}: must be between {RETENTION_MIN_DAYS} and {RETENTION_MAX_DAYS} days"
+        )
+    return value
+
+
+def _trusted_targets(key: str, value: Any) -> list:
+    if not isinstance(value, list):
+        raise ValueError(f"{key}: must be a list of hosts, IPs or CIDR ranges")
+    for entry in value:
+        if not isinstance(entry, str) or not entry.strip() or not entry.isascii():
+            raise ValueError(f"{key}: every entry must be a non-empty ASCII string")
+        if "/" in entry:
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError:
+                raise ValueError(f"{key}: an entry is not a valid CIDR range") from None
+    return value
+
+
+def _aliases(key: str, value: Any) -> dict:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{key}: must be a mapping of alias to canonical name")
+    _usable, warnings = validate_alias_map(value)
+    if warnings or len(_usable) != len(value):
+        raise ValueError(f"{key}: has entries that are ignored (self-map, chain or cycle)")
+    return dict(value)
+
+
+# notifications: env-var NAME fields only (T-250-05). Anything else is refused.
+_NOTIFY_ENV_NAME_FIELDS = {
+    "slack": {"slack_webhook_env"},
+    "email": {"smtp_password_env"},
+    "webhook": {"url_env", "hmac_key_env"},
+}
+_NOTIFY_SCHEMA = {
+    "slack": {"slack_webhook_env", "dashboard_base_url"},
+    "email": {
+        "smtp_host", "smtp_port", "smtp_from", "recipients", "smtp_user",
+        "smtp_password_env", "use_ssl", "timeout_seconds",
+    },
+    "webhook": {"url_env", "hmac_key_env", "timeout_seconds"},
+}
+_NOTIFY_TOP = {"trigger_score_floor", "notify_on_hardware_lifecycle"}
+
+
+def _notifications(key: str, value: Any) -> dict:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{key}: must be a mapping")
+    for top, sub in value.items():
+        if top in _NOTIFY_TOP:
+            continue
+        if top not in _NOTIFY_SCHEMA:
+            raise ValueError(f"{key}: unknown field {str(top)[:32]!r}")
+        if not isinstance(sub, Mapping):
+            raise ValueError(f"{key}.{top}: must be a mapping")
+        for field_name, field_value in sub.items():
+            if field_name not in _NOTIFY_SCHEMA[top]:
+                raise ValueError(f"{key}.{top}: unknown field {str(field_name)[:32]!r}")
+            if field_name in _NOTIFY_ENV_NAME_FIELDS[top] and field_value not in (None, ""):
+                if not isinstance(field_value, str) or not _ENV_NAME_RE.match(field_value):
+                    raise ValueError(
+                        f"{key}.{top}.{field_name}: must be an environment variable name"
+                    )
+    return json.loads(json.dumps(value))
+
+
+@dataclass(frozen=True)
+class AdminKey:
+    key: str
+    yaml_path: tuple
+    default: Any
+    validator: Callable[[str, Any], Any]
+    secret: bool = False
+
+
+def _k(key, default, validator):
+    return AdminKey(key, tuple(key.split(".")), default, validator)
+
+
+ADMIN_KEYS: dict[str, AdminKey] = {
+    a.key: a
+    for a in (
+        _k("security.allow_internal_targets", False, _bool),
+        _k("security.trusted_targets", [], _trusted_targets),
+        _k("security.allow_cleartext_broker_probe", False, _bool),
+        _k("security.allow_insecure_jwks", False, _bool),
+        _k("notifications", None, _notifications),
+        _k("scan.hardware_history_retention_days", 180, _retention),
+        _k("scan.hardware_drift_event_retention_days", 365, _retention),
+        _k("remediation_aliases", {}, _aliases),
+    )
+}
+
+
+def validate_admin_value(key: str, value: Any) -> Any:
+    """Return the validated value or raise ``ValueError`` (message names the key only)."""
+    entry = ADMIN_KEYS.get(key)
+    if entry is None:
+        raise ValueError("unknown server setting")
+    return entry.validator(key, value)
+
+
+@dataclass(frozen=True)
+class ResolvedServerSettings:
+    values: Mapping[str, Any] = field(default_factory=dict)
+    sources: Mapping[str, str] = field(default_factory=dict)
+    error: Optional[str] = None
+
+
+def token_fingerprint(token: str) -> str:
+    """Non-reversible label for audit rows: sha256 prefix of the operator token."""
+    return "sha256:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+
+
+def _yaml_value(data: Mapping, entry: AdminKey) -> tuple[bool, Any]:
+    node: Any = data
+    for part in entry.yaml_path:
+        if not isinstance(node, Mapping) or part not in node:
+            return False, None
+        node = node[part]
+    return True, node
+
+
+def _coerce_yaml(entry: AdminKey, raw: Any) -> Any:
+    """Tolerant YAML read, matching quirk/config.py's coercion."""
+    if entry.validator is _bool:
+        return bool(raw)
+    if entry.validator is _trusted_targets:
+        return as_target_list(raw)
+    if entry.validator is _retention:
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return raw
+        return entry.default
+    if entry.validator is _aliases:
+        return dict(raw) if isinstance(raw, Mapping) else {}
+    return raw if isinstance(raw, Mapping) else None
+
+
+def _admin_rows(db) -> dict[str, Any]:
+    from quirk.models import ServerSetting
+
+    out: dict[str, Any] = {}
+    for row in db.query(ServerSetting).all():
+        entry = ADMIN_KEYS.get(row.key)
+        if entry is None:
+            continue
+        try:
+            out[row.key] = entry.validator(row.key, json.loads(row.value_json))
+        except (ValueError, TypeError):
+            _LOGGER.warning("server setting %s: stored value is invalid and was ignored", row.key)
+    return out
+
+
+def _env_value(key: str, entry: AdminKey) -> tuple[bool, Any]:
+    name = ENV_VARS.get(key)
+    raw = os.environ.get(name) if name else None
+    if not raw:
+        return False, None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = raw
+    try:
+        return True, entry.validator(key, parsed)
+    except (ValueError, TypeError):
+        _LOGGER.warning("server setting %s: environment value is invalid and was ignored", key)
+        return False, None
+
+
+def resolve_server_settings(db, path: Optional[str] = None) -> ResolvedServerSettings:
+    """Effective value and source for every ``ADMIN_KEYS`` entry (D-13, A-04)."""
+    path = path or server_config_path()
+    data, error = read_server_config(path)
+    if error:
+        return ResolvedServerSettings(error=error)
+    data = data or {}
+    for top in ("security", "scan"):
+        if top in data and data[top] is not None and not isinstance(data[top], Mapping):
+            return ResolvedServerSettings(error=f"{path}: '{top}' is not a mapping")
+    admin = _admin_rows(db) if db is not None else {}
+    values: dict[str, Any] = {}
+    sources: dict[str, str] = {}
+    for key, entry in ADMIN_KEYS.items():
+        value, source = entry.default, "default"
+        found, raw = _yaml_value(data, entry)
+        if found and raw is not None:
+            value, source = _coerce_yaml(entry, raw), "config.yaml"
+        if key in admin:
+            value, source = admin[key], "admin"
+        env_found, env_val = _env_value(key, entry)
+        if env_found:
+            value, source = env_val, "environment"
+        values[key] = value
+        sources[key] = source
+    return ResolvedServerSettings(values=values, sources=sources, error=None)
+
+
+def server_job_block(resolved: ResolvedServerSettings) -> dict:
+    """Job-YAML overlay holding only non-default values (empty when all default).
+
+    Emits the two switches a job's scan reads from its own config
+    (allow_cleartext_broker_probe, allow_insecure_jwks), the retention
+    values, aliases, and notifications only when set by an admin row
+    (config.yaml notifications are found by run_scan through QUIRK_CONFIG_PATH).
+    allow_internal_targets / trusted_targets are enforced at submit time, not
+    carried in the job YAML.
+    """
+    v, s = resolved.values, resolved.sources
+    block: dict = {}
+    security = {
+        k: True
+        for k in ("allow_cleartext_broker_probe", "allow_insecure_jwks")
+        if v.get(f"security.{k}")
+    }
+    if security:
+        block["security"] = security
+    scan = {
+        k: v[f"scan.{k}"]
+        for k in ("hardware_history_retention_days", "hardware_drift_event_retention_days")
+        if f"scan.{k}" in v and v[f"scan.{k}"] != ADMIN_KEYS[f"scan.{k}"].default
+    }
+    if scan:
+        block["scan"] = scan
+    if v.get("remediation_aliases"):
+        block["remediation_aliases"] = dict(v["remediation_aliases"])
+    if s.get("notifications") == "admin" and v.get("notifications"):
+        block["notifications"] = v["notifications"]
+    return block
