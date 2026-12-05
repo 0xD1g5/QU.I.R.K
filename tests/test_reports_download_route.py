@@ -30,8 +30,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 from quirk.dashboard.api.app import create_app
+from quirk.dashboard.api.deps import get_db
+from quirk.dashboard.api.routes.reports import ReportFormat  # noqa: F401  (scratch-route hints)
+from quirk.models import Base, CryptoEndpoint
+from tests.conftest import make_isolated_memory_engine
 
 _REPO_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
 
@@ -58,7 +63,19 @@ def _artifact_bytes(stamp: str, fmt: str) -> bytes:
     return f"CONTENT-{stamp}-{fmt}".encode()
 
 
-def _write_stamp_group(outdir: Path, stamp: str, *, formats, run_stats: bool = True) -> None:
+def _synth_started(stamp: str) -> str:
+    """The started_utc _write_stamp_group synthesizes from a stamp by default."""
+    return f"2026-09-14T04:{stamp[-4:-2]}:00.000000+00:00"
+
+
+def _write_stamp_group(
+    outdir: Path,
+    stamp: str,
+    *,
+    formats,
+    run_stats: bool = True,
+    started_utc: str | None = None,
+) -> None:
     """Write real-shaped artifact files for `stamp` into `outdir`.
 
     Only the format kinds named in `formats` are written, so a caller can build
@@ -72,7 +89,7 @@ def _write_stamp_group(outdir: Path, stamp: str, *, formats, run_stats: bool = T
 
     if run_stats:
         run_stats_payload = {
-            "started_utc": f"2026-09-14T04:{stamp[-4:-2]}:00.000000+00:00",
+            "started_utc": started_utc or _synth_started(stamp),
             "ended_utc": f"2026-09-14T04:{stamp[-4:-2]}:13.439767+00:00",
             "profile": "standard",
             "score_profile": "balanced",
@@ -112,11 +129,52 @@ def _write_minimal_config(tmp_path: Path, outdir: Path) -> Path:
     return config_path
 
 
-def _client(monkeypatch, tmp_path: Path, outdir: Path) -> TestClient:
+def _isolated_app(monkeypatch, tmp_path: Path, outdir: Path):
+    """Build an app isolated from the developer's data (Phase 251 Pitfall 1).
+
+    chdir into tmp_path (so CWD-relative output/jobs and ./quirk-output never
+    leak in), point QUIRK_CONFIG_PATH at a tmp config, and override get_db with
+    a private in-memory engine. Returns ``(app, Session)``.
+    """
+    monkeypatch.chdir(tmp_path)
     config_path = _write_minimal_config(tmp_path, outdir)
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(config_path))
+    monkeypatch.setenv("QUIRK_DB_PATH", str(tmp_path / "quirk.db"))
+    from quirk.dashboard.api import report_index
+
+    report_index.clear_cache()
+    engine = make_isolated_memory_engine()
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
     app = create_app()
-    return TestClient(app, headers={"X-Quirk-Request": "1"})
+    app.dependency_overrides[get_db] = _override
+    return app, Session
+
+
+def _client(monkeypatch, tmp_path: Path, outdir: Path) -> TestClient:
+    app, Session = _isolated_app(monkeypatch, tmp_path, outdir)
+    client = TestClient(app, headers={"X-Quirk-Request": "1"})
+    client.session_factory = Session  # type: ignore[attr-defined]
+    return client
+
+
+def _seed_scan_ids(client: TestClient, *ids: str) -> None:
+    """Make scan ids DB-known (A-02): one CryptoEndpoint row per id."""
+    db = client.session_factory()  # type: ignore[attr-defined]
+    try:
+        for i, scan_id in enumerate(ids):
+            db.add(CryptoEndpoint(host=f"h{i}", port=443, scan_run_id=scan_id))
+        db.commit()
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +188,7 @@ def test_manifest_reports_all_five_formats_available(tmp_path, monkeypatch):
     _write_stamp_group(outdir, stamp, formats=_ALL_FORMATS, run_stats=True)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
     resp = client.get("/api/reports/latest/manifest")
 
     assert resp.status_code == 200
@@ -176,6 +235,7 @@ def test_manifest_docx_render_failed_reason(tmp_path, monkeypatch):
     # importlib.util.find_spec unpatched so the "extra missing" branch does
     # not fire, isolating the "render failed" reason instead.
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
     resp = client.get("/api/reports/latest/manifest")
 
     assert resp.status_code == 200
@@ -229,6 +289,7 @@ def test_manifest_picks_newest_run_stats_group_not_newest_file(tmp_path, monkeyp
     _write_stamp_group(outdir, newer_stamp, formats=["html"], run_stats=False)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(older_stamp))
     resp = client.get("/api/reports/latest/manifest")
 
     assert resp.status_code == 200
@@ -248,6 +309,7 @@ def test_download_serves_exact_bytes_for_each_format(tmp_path, monkeypatch, fmt)
     _write_stamp_group(outdir, stamp, formats=_ALL_FORMATS, run_stats=True)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
     resp = client.get(f"/api/reports/latest/{fmt}")
 
     assert resp.status_code == 200
@@ -265,6 +327,7 @@ def test_download_unavailable_format_does_not_serve_a_wrong_file(tmp_path, monke
     _write_stamp_group(outdir, stamp, formats=other_formats, run_stats=True)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
     resp = client.get("/api/reports/latest/docx")
 
     assert resp.status_code == 404
@@ -320,6 +383,7 @@ def test_containment_traversal_payloads_404(tmp_path, monkeypatch, payload):
     _write_stamp_group(outdir, stamp, formats=_ALL_FORMATS, run_stats=True)
 
     client = _client(monkeypatch, tmp_path, outdir)
+    _seed_scan_ids(client, _synth_started(stamp))
 
     resp = client.get(f"/api/reports/latest/{payload}")
     assert resp.status_code == 404
@@ -333,12 +397,55 @@ def test_containment_traversal_payloads_404(tmp_path, monkeypatch, payload):
         assert followed.status_code == 404
 
 
-def test_containment_route_signature_has_no_str_path_param():
-    """Non-vacuity: fails loudly (named message) if no parameterised route is
-    found — a walk that finds nothing must not silently pass. This is the leg
-    that actually goes RED if someone later loosens the enum to a bare str."""
+# Phase 251 A-07: the ONLY bare-str path param the gate admits is the per-scan
+# INDEX KEY ``scan_id``, and only on the per-scan report routes. scan_id is a
+# lookup key into report_index, never a path component; every other param keeps
+# the exact five-member Literal/Enum check.
+INDEX_KEY_PARAMS = {"scan_id"}
+INDEX_KEY_ROUTE_RE = r"^/scans/\{scan_id:path\}/reports/"
+_EXPECTED_MEMBERS = {"html", "pdf", "docx", "cbom-json", "cbom-xml"}
+
+
+def _signature_violations(router, index_key_params=None) -> list[str]:
+    """Return one message per path param on ``router`` that breaks D-04/A-07."""
+    import enum
     import typing
 
+    allowed = INDEX_KEY_PARAMS if index_key_params is None else index_key_params
+    violations: list[str] = []
+    for route in router.routes:
+        path = getattr(route, "path", "")
+        if "{" not in path:
+            continue
+        hints = typing.get_type_hints(route.endpoint, include_extras=True)
+        for name in getattr(route, "param_convertors", {}).keys():
+            annotation = hints.get(name)
+            if (
+                annotation is str
+                and name in allowed
+                and re.match(INDEX_KEY_ROUTE_RE, path)
+            ):
+                continue
+            if annotation is str:
+                violations.append(f"{path!r} param {name!r} is bare str")
+                continue
+            origin = typing.get_origin(annotation)
+            if origin is typing.Literal:
+                members = set(typing.get_args(annotation))
+            elif isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+                members = {m.value for m in annotation}
+            else:
+                violations.append(f"{path!r} param {name!r} annotation {annotation!r}")
+                continue
+            if members != _EXPECTED_MEMBERS:
+                violations.append(f"{path!r} param {name!r} members {members}")
+    return violations
+
+
+def test_containment_route_signature_has_no_str_path_param():
+    """Non-vacuity: fails loudly (named message) if no parameterised route is
+    found. Goes RED if someone loosens fmt to a bare str, adds a second str
+    param, or lets scan_id be a str anywhere but the per-scan report routes."""
     from quirk.dashboard.api.routes import reports
 
     parameterised_routes = [
@@ -348,43 +455,52 @@ def test_containment_route_signature_has_no_str_path_param():
         "VACUOUS GUARD: no parameterised route found on reports.router — "
         "this assertion cannot protect anything if the walk finds zero routes"
     )
+    assert _signature_violations(reports.router) == []
 
-    expected_members = {"html", "pdf", "docx", "cbom-json", "cbom-xml"}
-    for route in parameterised_routes:
-        endpoint = route.endpoint
-        hints = typing.get_type_hints(endpoint, include_extras=True)
-        # Find the path-parameter annotation (skip return annotation).
-        param_names = [p for p in route.param_convertors.keys()] if hasattr(
-            route, "param_convertors"
-        ) else []
-        for name in param_names:
-            annotation = hints.get(name)
-            assert annotation is not str, (
-                f"route {route.path!r} parameter {name!r} is bare `str` — "
-                "containment guard (D-04) requires a Literal/Enum-typed path "
-                "parameter, not a free-form string"
-            )
-            origin = typing.get_origin(annotation)
-            if origin is typing.Literal:
-                members = set(typing.get_args(annotation))
-                assert members == expected_members, (
-                    f"route {route.path!r} parameter {name!r} Literal members "
-                    f"{members} != expected {expected_members}"
-                )
-            else:
-                import enum
 
-                assert isinstance(annotation, type) and issubclass(
-                    annotation, enum.Enum
-                ), (
-                    f"route {route.path!r} parameter {name!r} annotation "
-                    f"{annotation!r} is neither typing.Literal nor an Enum subclass"
-                )
-                members = {member.value for member in annotation}
-                assert members == expected_members, (
-                    f"route {route.path!r} parameter {name!r} Enum members "
-                    f"{members} != expected {expected_members}"
-                )
+def _scratch_router(path: str, endpoint):
+    from fastapi import APIRouter
+
+    r = APIRouter()
+    r.get(path)(endpoint)
+    return r
+
+
+def test_containment_mutation_second_str_param_is_flagged():
+    def ep(scan_id: str, other: str) -> dict:  # pragma: no cover
+        return {}
+
+    r = _scratch_router("/scans/{scan_id:path}/reports/{other:path}", ep)
+    assert _signature_violations(r) == [
+        "'/scans/{scan_id:path}/reports/{other:path}' param 'other' is bare str"
+    ]
+
+
+def test_containment_mutation_str_fmt_is_flagged():
+    def ep(scan_id: str, fmt: str) -> dict:  # pragma: no cover
+        return {}
+
+    r = _scratch_router("/scans/{scan_id:path}/reports/{fmt:path}", ep)
+    assert any("'fmt' is bare str" in v for v in _signature_violations(r))
+
+
+def test_containment_mutation_planted_scan_id_on_other_path_is_flagged():
+    def ep(scan_id: str) -> dict:  # pragma: no cover
+        return {}
+
+    r = _scratch_router("/reports/{scan_id:path}/x", ep)
+    assert _signature_violations(r)
+
+
+def test_containment_mutation_valid_per_scan_shape_passes_and_empty_allowlist_fails():
+    def ep(scan_id: str, fmt: ReportFormat) -> dict:  # pragma: no cover
+        return {}
+
+    r = _scratch_router("/scans/{scan_id:path}/reports/{fmt:path}", ep)
+    assert _signature_violations(r) == []
+    # Emptying the allow-list must make the same router fail: the allow-list is
+    # what admits scan_id, so the gate is genuinely consulting it.
+    assert _signature_violations(r, index_key_params=set()) != []
 
 
 def test_containment_negative_control_naive_join_does_escape(tmp_path):
@@ -415,45 +531,38 @@ def test_containment_negative_control_route_never_takes_naive_join_path():
     reports.py existing, so it is RED (via a named, non-vacuous failure) until
     Plan 03 lands, unlike the sibling test above which is intentionally
     independent of the route module."""
-    route_module_path = (
-        Path(__file__).resolve().parent.parent
-        / "quirk"
-        / "dashboard"
-        / "api"
-        / "routes"
-        / "reports.py"
-    )
-    if not route_module_path.is_file():
-        pytest.fail(
-            "quirk/dashboard/api/routes/reports.py does not exist yet "
-            "(Wave 0 RED scaffolding) — cannot source-check the join pattern "
-            "until Plan 03 lands"
-        )
-    source_text = route_module_path.read_text()
-    assert source_text.strip(), (
-        "VACUOUS SOURCE CHECK: reports.py exists but is empty — "
-        "cannot assert anything about a join pattern in empty source"
-    )
+    api_dir = Path(__file__).resolve().parent.parent / "quirk" / "dashboard" / "api"
+    for module_path in (api_dir / "routes" / "reports.py", api_dir / "report_index.py"):
+        if not module_path.is_file():
+            pytest.fail(f"{module_path} does not exist — cannot source-check the join pattern")
+        source_text = module_path.read_text()
+        assert source_text.strip(), f"VACUOUS SOURCE CHECK: {module_path} is empty"
+        assert _naive_join_offenders(source_text) == []
 
-    import re
 
-    join_calls = re.findall(r"os\.path\.join\(([^)]*)\)", source_text)
-    truediv_calls = re.findall(r"Path\([^)]*\)\s*/\s*(\w+)", source_text)
-    for call_args in join_calls:
-        args = [a.strip() for a in call_args.split(",")]
-        assert "fmt" not in args, (
-            f"reports.py contains os.path.join(...) whose arguments include "
-            f"the route's raw path-parameter name 'fmt': {call_args!r} — "
-            "the module must only join a server-resolved filename looked up "
-            "from its own enum->filename mapping, never the client-supplied "
-            "path segment directly"
-        )
-    for var in truediv_calls:
-        assert var != "fmt", (
-            f"reports.py contains a Path(...) / {var} construction using the "
-            "raw path-parameter name directly — must join a server-resolved "
-            "filename instead"
-        )
+def _naive_join_offenders(source_text: str) -> list[str]:
+    """Joins that put a client-supplied name (fmt / scan_id) into a path."""
+    forbidden = {"fmt", "scan_id"}
+    offenders: list[str] = []
+    for call_args in re.findall(r"os\.path\.join\(([^)]*)\)", source_text):
+        args = {a.strip() for a in call_args.split(",")}
+        if args & forbidden:
+            offenders.append(f"os.path.join({call_args})")
+    for var in re.findall(r"Path\([^)]*\)\s*/\s*(\w+)", source_text):
+        if var in forbidden:
+            offenders.append(f"Path(...) / {var}")
+    for var in re.findall(r"[\w)\]]\s*/\s*(fmt|scan_id)\b", source_text):
+        offenders.append(f"/ {var}")
+    for m in re.findall(r"\b(?:Path|PurePath)\(\s*(fmt|scan_id)\b", source_text):
+        offenders.append(f"Path({m})")
+    return offenders
+
+
+def test_containment_negative_control_mutation_join_is_detected():
+    assert _naive_join_offenders("p = os.path.join(outdir, scan_id)")
+    assert _naive_join_offenders("p = outdir / fmt")
+    assert _naive_join_offenders("p = Path(scan_id)")
+    assert _naive_join_offenders("p = os.path.join(outdir, filename)") == []
 
 
 # ---------------------------------------------------------------------------
@@ -467,9 +576,11 @@ def test_auth_required_without_token_401(tmp_path, monkeypatch):
     _write_stamp_group(outdir, stamp, formats=_ALL_FORMATS, run_stats=True)
     monkeypatch.setenv("QUIRK_API_TOKEN", "test-token")
 
-    config_path = _write_minimal_config(tmp_path, outdir)
-    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(config_path))
-    app = create_app()
+    app, Session = _isolated_app(monkeypatch, tmp_path, outdir)
+    db = Session()
+    db.add(CryptoEndpoint(host="h", port=443, scan_run_id=_synth_started(stamp)))
+    db.commit()
+    db.close()
     client = TestClient(app)  # no X-Quirk-Request / X-API-Key headers
 
     manifest_resp = client.get("/api/reports/latest/manifest")

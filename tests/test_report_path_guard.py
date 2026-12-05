@@ -362,43 +362,97 @@ def test_report_route_enumeration_is_not_vacuous():
     )
 
 
-def test_report_route_path_params_are_enum_constrained():
-    """Every path parameter on reports.router must be Literal- or
-    Enum-typed, never bare str/Path/Any — D-04's containment guard depends
-    on this. The Literal's member set is asserted exactly, so widening the
-    enum (e.g. adding a 6th format) is a deliberate, test-visible act."""
+# Phase 251 A-07: scan_id is the one per-scan INDEX KEY a route may take as a
+# bare str, and only on the per-scan report routes. It is never a path
+# component (report_index treats it as a dict key / SQL bind parameter).
+INDEX_KEY_PARAMS = {"scan_id"}
+INDEX_KEY_ROUTE_RE = r"^/scans/\{scan_id:path\}/reports/"
+
+
+def _param_violations(entries, index_key_params=None) -> list[str]:
+    """One message per ``(path, name, annotation)`` entry that is not Literal/
+    Enum-typed with the exact five-member set (index-key exception aside)."""
     import enum
+    import re as _re
 
+    allowed = INDEX_KEY_PARAMS if index_key_params is None else index_key_params
     expected_members = {"html", "pdf", "docx", "cbom-json", "cbom-xml"}
-    entries = _enumerate_report_route_path_params()
-    assert entries, "enumeration must never be vacuous"
-
+    out: list[str] = []
     for path, name, annotation in entries:
-        assert annotation is not str, (
-            f"route {path!r} parameter {name!r} is bare `str` — RPT-03's "
-            "second axis requires a Literal/Enum-typed path parameter"
-        )
-        assert annotation not in (None, _typing.Any), (
-            f"route {path!r} parameter {name!r} has no usable annotation "
-            f"({annotation!r}) — cannot be a Path/Any-typed free-form param"
-        )
-
+        if annotation is str and name in allowed and _re.match(INDEX_KEY_ROUTE_RE, path):
+            continue
+        if annotation is str:
+            out.append(f"route {path!r} parameter {name!r} is bare `str`")
+            continue
+        if annotation in (None, _typing.Any):
+            out.append(f"route {path!r} parameter {name!r} has no usable annotation")
+            continue
         origin = _typing.get_origin(annotation)
         if origin is _typing.Literal:
             members = set(_typing.get_args(annotation))
         elif isinstance(annotation, type) and issubclass(annotation, enum.Enum):
             members = {member.value for member in annotation}
         else:
-            pytest.fail(
-                f"route {path!r} parameter {name!r} annotation {annotation!r} "
-                "is neither typing.Literal nor an enum.Enum subclass"
-            )
+            out.append(f"route {path!r} parameter {name!r} annotation {annotation!r}")
+            continue
+        if members != expected_members:
+            out.append(f"route {path!r} parameter {name!r} member set {members}")
+    return out
 
-        assert members == expected_members, (
-            f"route {path!r} parameter {name!r} member set {members} != "
-            f"expected {expected_members} — a widened/narrowed enum must be "
-            "a deliberate, test-visible act"
-        )
+
+def test_report_route_path_params_are_enum_constrained():
+    """Every path parameter on reports.router must be Literal- or Enum-typed
+    with the exact five-member set, never bare str/Path/Any, EXCEPT the single
+    index-key param ``scan_id`` on ^/scans/{scan_id:path}/reports/ routes."""
+    entries = _enumerate_report_route_path_params()
+    assert entries, "enumeration must never be vacuous"
+    assert _param_violations(entries) == []
+
+
+def _scratch_entries(path, endpoint):
+    from fastapi import APIRouter
+
+    r = APIRouter()
+    r.get(path)(endpoint)
+    out = []
+    for route in r.routes:
+        hints = _typing.get_type_hints(route.endpoint, include_extras=True)
+        for name in route.param_convertors:
+            out.append((route.path, name, hints.get(name)))
+    return out
+
+
+def test_mutation_second_str_param_is_flagged():
+    def ep(scan_id: str, other: str) -> dict:  # pragma: no cover
+        return {}
+
+    v = _param_violations(_scratch_entries("/scans/{scan_id:path}/reports/{other:path}", ep))
+    assert len(v) == 1 and "'other'" in v[0]
+
+
+def test_mutation_str_fmt_is_flagged():
+    def ep(scan_id: str, fmt: str) -> dict:  # pragma: no cover
+        return {}
+
+    v = _param_violations(_scratch_entries("/scans/{scan_id:path}/reports/{fmt:path}", ep))
+    assert len(v) == 1 and "'fmt'" in v[0]
+
+
+def test_mutation_planted_scan_id_on_other_path_is_flagged():
+    def ep(scan_id: str) -> dict:  # pragma: no cover
+        return {}
+
+    assert _param_violations(_scratch_entries("/reports/{scan_id:path}/x", ep))
+    assert _param_violations(_scratch_entries("/scans/{scan_id:path}/other/x", ep))
+
+
+def test_mutation_empty_allowlist_rejects_the_index_key():
+    def ep(scan_id: str, fmt: _typing.Literal["html", "pdf", "docx", "cbom-json", "cbom-xml"]) -> dict:  # pragma: no cover
+        return {}
+
+    entries = _scratch_entries("/scans/{scan_id:path}/reports/{fmt:path}", ep)
+    assert _param_violations(entries) == []
+    assert _param_violations(entries, index_key_params=set()) != []
 
 
 def test_report_route_exposes_no_branding_or_template_surface():
