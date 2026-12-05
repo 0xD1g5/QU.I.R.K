@@ -60,3 +60,7 @@ Advanced scan fields. Tonight's guidance found what they did not cover.
 threading the two security flags is S, the admin Server settings page is M (auth, persistence of
 `config.yaml`, audit, tests, UAT, docs), and credential references are M. Coordinate with
 `261105-unscanned-surfaces-inflate-score-in-real-engagements.md`, whose interim doc item depends on item 1.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 250 (Dashboard Settings Parity). Every config.yaml setting is now a New Scan field, a connector overlay field, an admin setting, or YAML-only with a written reason, enforced at run time by tests/test_config_parity_gate.py (156 keys at close). The token-gated Server Settings page (`/settings`, `GET/PUT/DELETE /api/settings*`) stores eight server-wide settings with a layered resolver (admin > config.yaml > default), per-key audit and a loosening confirmation (DASHBOARD-015); admin notification env names must start with QUIRK_NOTIFY_. Admin settings reach dashboard jobs, the effective-config preview and scheduled scans. Merged via PR #119 (merge 5b37db3c).

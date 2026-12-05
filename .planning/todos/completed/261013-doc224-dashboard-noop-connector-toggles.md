@@ -29,3 +29,7 @@ effect on a dashboard scan.
 - **Effort: S.**
 - **Unknowns:** whether CLI YAML users also expect `enable_nmap: true` to work (it is ignored there too).
 - **Spike:** no.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 250 (Dashboard Settings Parity). The no-op toggles (enable_nmap panel switch, enable_recurring_otics, enable_authenticated_mode) are no longer offered and old payloads are accepted and ignored with a warning; the Code Signing switch adds `--inventory-code-signing`; YAML `enable_nmap` / `enable_codesign` now take effect unless an explicit flag is given. Evidence: tests/test_dashboard_toggles_reach_scan.py, tests/test_advanced_fields_reach_scan.py, tests/test_codesign_yaml_and_argv.py. Merged via PR #119 (merge 5b37db3c).

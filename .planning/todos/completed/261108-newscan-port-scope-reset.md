@@ -27,3 +27,7 @@ passA.md correction (Phase 235.4 evidence directory, untracked).
 ## Feasibility & Effort
 
 Small to medium (2-3h): persist the form state or warn on reset; relevant to the Phase 121 scope/connector coupling.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 250 (Dashboard Settings Parity). New Scan remembers the port scope and custom list after a successful scan (localStorage `quirk.newScan.portScope`); a clone wins over the remembered value. Evidence: scan-new-port-scope.test.tsx, tests/test_job_config_scope.py. Merged via PR #119 (merge 5b37db3c).

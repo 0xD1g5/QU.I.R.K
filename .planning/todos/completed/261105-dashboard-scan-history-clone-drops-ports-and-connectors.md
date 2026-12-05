@@ -44,3 +44,7 @@ cheat sheet for the New Scan form, and CLI `quirk --config` re-runs.
 **Effort S-M**: a read-only API route for the stored job config, plus mapping its YAML into the form state
 (the Effective config panel already maps the form into config, so the reverse mapping has a reference), plus
 vitest coverage and a UAT case. "Save as preset" would be M, because it needs persistence.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 250 (Dashboard Settings Parity). `GET /api/jobs/{id}/config` returns a redacted form plus notices; Clone pre-fills the full configuration (ports, connectors, Advanced, Report details) and falls back for scans without a stored config; credentials and URL userinfo are never restored. Evidence: tests/test_job_config_clone.py, scan-new-clone.test.tsx. Live walkthrough recommended: 250-HUMAN-UAT.md (UAT-250-26). Merged via PR #119 (merge 5b37db3c).

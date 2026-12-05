@@ -117,7 +117,7 @@ depends on all of them, because 5.31.0 ships their fixes.
 
 - [x] **Phase 248: Release 5.30.1** - Sensors push error fields and the console counts error-only rows as errors; Phase 247 ships with real CHANGELOG notes; the ledger matches main (completed 2026-12-04, PR #117 85e47101, v5.30.1)
 - [x] **Phase 249: Dead-Setting Truth** - Every documented config setting either takes effect or is retired with a named warning; profiles keep explicit values; duplicate keys and CIDR excludes behave (completed 2026-12-05, PR #118 cdc62ec3)
-- [ ] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way
+- [x] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way (completed 2026-12-05, PR #119 5b37db3c)
 - [ ] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason
 - [ ] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host
 - [ ] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id
@@ -191,25 +191,25 @@ Plans:
 **UI hint**: yes
 
 Plans:
-- [ ] 250-01-PLAN.md — run_scan honours YAML enable_nmap / enable_codesign; template re-tag; not-a-connector ledger shrinks to two (PARITY-11)
-- [ ] 250-02-PLAN.md — server_settings + audit tables, layered fail-closed resolver, ServerSecurity db overlay, DASHBOARD-015 (ADMIN-04)
-- [ ] 250-03-PLAN.md — include/exclude, Report details assessment + crown_jewels, Kerberos principal and codesign detail keys through submit and preview (PARITY-10)
-- [ ] 250-04-PLAN.md — hide nmap / recurring OT/ICS / authenticated-mode toggles (accept-and-ignore), codesign argv, every Advanced field reaches the scan (PARITY-11)
-- [ ] 250-05-PLAN.md — OpenAPI spec upload (base64, 5 MiB) or URL under the server target policy; preview lockstep (PARITY-10)
-- [ ] 250-06-PLAN.md — GET /api/jobs/{id}/config with redaction, Python inverse mapping with round-trip proof, ScanSession.job_id (PARITY-12)
-- [ ] 250-07-PLAN.md — token-required /api/settings router: GET, PUT with audit, DELETE, history (ADMIN-04)
-- [ ] 250-08-PLAN.md — dashboard jobs and preview inherit admin aliases, security flags, retention, notifications (closes WR-03) (ADMIN-04)
-- [ ] 250-09-PLAN.md — config-less schedules and scheduler notifications follow the admin layer (ADMIN-04)
-- [ ] 250-10-PLAN.md — ConnectorsPanel: Kerberos/Code Signing fields, no no-op switches, count-free empty state; bundle (PARITY-10, PARITY-11)
-- [ ] 250-11-PLAN.md — New Scan Additional IPs / Exclude and Report details (incl. crown jewels, Data Classification moved); bundle (PARITY-10)
-- [ ] 250-12-PLAN.md — Advanced panel OpenAPI Spec control (upload or URL); bundle (PARITY-10)
-- [ ] 250-13-PLAN.md — full Clone pre-fill with notices; remembered port scope; bundle (PARITY-12)
-- [ ] 250-14-PLAN.md — Server Settings page, data hook, sidebar item and route; bundle (ADMIN-04)
-- [ ] 250-15-PLAN.md — /settings under the axe gate: route, fixtures, four baselines (ADMIN-04)
-- [ ] 250-16-PLAN.md — run-time config parity registry and gate with self-tests; YAML-only reasons in configuration.md (PARITY-13)
-- [ ] 250-17-PLAN.md — configuration / operators / admin / report-interpretation / connector-field-reference docs, master guide, doc-claim anchors, vault sync (all)
-- [ ] 250-18-PLAN.md — CHANGELOG [Unreleased], three new LEDGER rows, UAT Series 250 (all)
-- [ ] 250-19-PLAN.md — full suite, PR, branch CI observed green at HEAD, close manifest for Phase 251's branch, HUMAN-UAT script (all)
+- [x] 250-01-PLAN.md — run_scan honours YAML enable_nmap / enable_codesign; template re-tag; not-a-connector ledger shrinks to two (PARITY-11)
+- [x] 250-02-PLAN.md — server_settings + audit tables, layered fail-closed resolver, ServerSecurity db overlay, DASHBOARD-015 (ADMIN-04)
+- [x] 250-03-PLAN.md — include/exclude, Report details assessment + crown_jewels, Kerberos principal and codesign detail keys through submit and preview (PARITY-10)
+- [x] 250-04-PLAN.md — hide nmap / recurring OT/ICS / authenticated-mode toggles (accept-and-ignore), codesign argv, every Advanced field reaches the scan (PARITY-11)
+- [x] 250-05-PLAN.md — OpenAPI spec upload (base64, 5 MiB) or URL under the server target policy; preview lockstep (PARITY-10)
+- [x] 250-06-PLAN.md — GET /api/jobs/{id}/config with redaction, Python inverse mapping with round-trip proof, ScanSession.job_id (PARITY-12)
+- [x] 250-07-PLAN.md — token-required /api/settings router: GET, PUT with audit, DELETE, history (ADMIN-04)
+- [x] 250-08-PLAN.md — dashboard jobs and preview inherit admin aliases, security flags, retention, notifications (closes WR-03) (ADMIN-04)
+- [x] 250-09-PLAN.md — config-less schedules and scheduler notifications follow the admin layer (ADMIN-04)
+- [x] 250-10-PLAN.md — ConnectorsPanel: Kerberos/Code Signing fields, no no-op switches, count-free empty state; bundle (PARITY-10, PARITY-11)
+- [x] 250-11-PLAN.md — New Scan Additional IPs / Exclude and Report details (incl. crown jewels, Data Classification moved); bundle (PARITY-10)
+- [x] 250-12-PLAN.md — Advanced panel OpenAPI Spec control (upload or URL); bundle (PARITY-10)
+- [x] 250-13-PLAN.md — full Clone pre-fill with notices; remembered port scope; bundle (PARITY-12)
+- [x] 250-14-PLAN.md — Server Settings page, data hook, sidebar item and route; bundle (ADMIN-04)
+- [x] 250-15-PLAN.md — /settings under the axe gate: route, fixtures, four baselines (ADMIN-04)
+- [x] 250-16-PLAN.md — run-time config parity registry and gate with self-tests; YAML-only reasons in configuration.md (PARITY-13)
+- [x] 250-17-PLAN.md — configuration / operators / admin / report-interpretation / connector-field-reference docs, master guide, doc-claim anchors, vault sync (all)
+- [x] 250-18-PLAN.md — CHANGELOG [Unreleased], three new LEDGER rows, UAT Series 250 (all)
+- [x] 250-19-PLAN.md — full suite, PR, branch CI observed green at HEAD, close manifest for Phase 251's branch, HUMAN-UAT script (all)
 
 ### Phase 251: Per-Scan Reports and GUI-First Defaults
 **Goal**: The dashboard serves the reports of any scan, including dashboard-started ones, and the product's entry points follow the dashboard-first positioning: bare `quirk` does what the discuss pass decides, and every CLI-only subcommand has a dashboard surface or a recorded reason.

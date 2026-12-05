@@ -92,20 +92,20 @@ tracked file.
 
 ### Dashboard settings parity (PARITY, ADMIN)
 
-- [ ] **PARITY-10**: An operator can set every documented per-scan key from New Scan, including
+- [x] **PARITY-10**: An operator can set every documented per-scan key from New Scan, including
   `targets.include_ips`/`exclude_ips`, the assessment fields, `connectors.kerberos_probe_principal`,
   the code-signing keys and `openapi_spec_path`. Sources: `261105-dashboard-parity-for-operator-yaml-settings`
   (P1), `261023-detect-kerberos-probe-principal-dashboard-parity`.
-- [ ] **PARITY-11**: No dashboard control does nothing: the `enable_nmap`, `enable_codesign` and
+- [x] **PARITY-11**: No dashboard control does nothing: the `enable_nmap`, `enable_codesign` and
   `enable_recurring_otics` toggles take effect or are removed, and every Advanced field reaches the
   scan. Source: `261013-doc224-dashboard-noop-connector-toggles`.
-- [ ] **PARITY-12**: Scan History's Clone recreates the full scan configuration (ports, connectors,
+- [x] **PARITY-12**: Scan History's Clone recreates the full scan configuration (ports, connectors,
   advanced settings), and New Scan keeps a Custom port scope between scans. Sources:
   `261105-dashboard-scan-history-clone-drops-ports-and-connectors`, `261108-newscan-port-scope-reset`.
-- [ ] **ADMIN-04**: An admin settings page, behind the existing API token, sets the server-wide keys
+- [x] **ADMIN-04**: An admin settings page, behind the existing API token, sets the server-wide keys
   (internal and trusted targets, cleartext broker probe, insecure JWKS, notifications, hardware
   retention); keys that stay YAML-only are listed in the docs with their server-policy reason.
-- [ ] **PARITY-13**: A gate test enumerates every config key from the config model and fails when a
+- [x] **PARITY-13**: A gate test enumerates every config key from the config model and fails when a
   documented key has neither a dashboard control nor a recorded YAML-only reason.
 
 ### Per-scan reports and GUI-first defaults (RPT, GUIFIRST)
@@ -201,11 +201,11 @@ tracked file.
 | CFG-04 | Phase 249 | Complete |
 | CFG-05 | Phase 249 | Complete |
 | CFG-06 | Phase 249 | Complete |
-| PARITY-10 | Phase 250 | Pending |
-| PARITY-11 | Phase 250 | Pending |
-| PARITY-12 | Phase 250 | Pending |
-| ADMIN-04 | Phase 250 | Pending |
-| PARITY-13 | Phase 250 | Pending |
+| PARITY-10 | Phase 250 | Complete |
+| PARITY-11 | Phase 250 | Complete |
+| PARITY-12 | Phase 250 | Complete |
+| ADMIN-04 | Phase 250 | Complete |
+| PARITY-13 | Phase 250 | Complete |
 | RPT-06 | Phase 251 | Pending |
 | RPT-07 | Phase 251 | Pending |
 | GUIFIRST-01 | Phase 251 | Pending |
