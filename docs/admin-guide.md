@@ -275,6 +275,35 @@ See [Configuration](configuration.md) for the other `QUIRK_*` environment variab
 
 ---
 
+## 3.6 Server Settings (dashboard)
+
+An operator who runs `quirk serve` for a team can change eight server-wide scan-policy settings from the
+dashboard's **Server Settings** page (`/settings`) instead of editing `config.yaml` on the host: the four
+target-security switches (`security.allow_internal_targets`, `security.trusted_targets`,
+`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), notifications, remediation
+aliases, and the two hardware retention periods. See [Operator's Guide §3.1.10](operators-guide.md) for the
+page itself and [Configuration](configuration.md) ("Dashboard parity") for the keys.
+
+- **A token is required.** The page and its API (`/api/settings`) refuse when `QUIRK_API_TOKEN` is not set.
+  Deploy the console with a token before relying on this page.
+- **Storage and precedence.** Values are stored in the QUIRK database. The effective value is the admin
+  setting, then `config.yaml`, then the default. The server never rewrites `config.yaml`, and an unreadable
+  `config.yaml` makes the page refuse rather than guess.
+- **Scope.** The values govern dashboard-launched scans and config-less scheduled scans. A CLI scan run with
+  its own `--config`, and a schedule created with an explicit scan config, read their own file instead.
+- **Audit.** Each change writes one audit row with the token fingerprint (`sha256:` plus the first 12 hex
+  characters of the token's SHA-256), never the token or any secret value. Rows are append-only.
+- **Notification environment names must start with `QUIRK_NOTIFY_`.** Notification credentials are stored
+  as the *name* of an environment variable on the console host, and the server refuses any name without
+  that prefix. Otherwise a token holder could point `smtp_host` or a webhook URL at a host they control and
+  name any process secret (a cloud key, say) as the credential, and the server would send its value there.
+  Create the variables (for example `QUIRK_NOTIFY_SMTP_PASSWORD`) in the environment of the `quirk serve`
+  process. Blocks authored in `config.yaml` are unaffected and may use any name.
+- **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
+  report branding, SIEM and ticketing integrations, and install topology.
+
+---
+
 ## 4. SNMP Setup
 
 ### 4.1 Network Requirements

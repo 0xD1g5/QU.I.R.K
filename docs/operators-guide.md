@@ -222,7 +222,8 @@ cannot run is recorded as skipped or failed with a reason (§3.1.3); it is never
    `security.allow_internal_targets: true` there if the engagement includes internal IdPs or
    APIs (for example an IdP at `sso.corp.internal` on a `10.x` address), and scope
    `security.trusted_targets` to the engagement's hosts. Treat the flag as server policy for this
-   engagement, never a blanket default: a browser cannot set it, and only the JWT, SAML, OpenAPI
+   engagement, never a blanket default: the New Scan form cannot set it (a token holder can set it on
+   the Server Settings page, §3.1.10, which asks for confirmation), and only the JWT, SAML, OpenAPI
    and REST fuzz scanners apply the guard (TLS and SSH scans are unaffected). Without it those
    connectors read `skipped` / `internal-target-refused`.
 2. **Credentials in the server's shell.** Start `quirk serve` in a shell that already holds the
@@ -261,7 +262,8 @@ There is no `docs/api-reference.md` yet, so this endpoint is documented here.
    comma-separated list; a newline-separated list is rejected), **Scan Profile** (Quick,
    Standard or Deep), **Calibration** (Strict, Balanced or Lenient), **Port Scope** (Top 1000
    ports, Common TLS ports, All ports or Custom) and the **Enable nmap discovery** checkbox
-   (forced on for Top 1000 and All ports). When the active vertical edition has a preset
+   (forced on for Top 1000 and All ports). The **Targets** block also has **Additional IPs** and
+   **Exclude** fields (see "More New Scan fields" below). When the active vertical edition has a preset
    (§2.3), an **Apply** button fills the form from it. The collapsed **Connectors** (§3.1.4),
    **Advanced** (§3.1.5) and **Effective config** (§3.1.2) panels sit between these options
    and the button.
@@ -272,6 +274,38 @@ There is no `docs/api-reference.md` yet, so this endpoint is documented here.
    in. The Executive page's download buttons (§3.1.7) read the latest report set from the output
    directory named by the server's config file instead, so they do not offer the reports of a
    dashboard-started scan.
+
+**More New Scan fields (Phase 250).** Everything below is optional; an untouched form sends today's
+request body, and a blank field keeps the default or the server's `config.yaml` value.
+
+- **Additional IPs** (`include_ips`): extra hosts to scan beyond the targets. Single IP addresses or
+  hostnames only, comma or newline separated. A CIDR range is refused with a message that points you at
+  Targets. Each host passes the same trusted-targets check as Targets.
+- **Exclude** (`exclude_ips`): hosts to skip. IPs, CIDR ranges and hostnames are all accepted, with the
+  same matching the CLI's `targets.exclude_ips` uses. An entry containing `/` that is not a valid network
+  is refused.
+- **Report details** (a collapsed panel; a "Set" badge shows on it when any field is filled): **Assessment
+  Name**, **Report Owner**, **Time Zone** (an IANA name such as `Europe/London`, validated), **Data
+  Classification** (moved here from the Advanced panel) and **Crown Jewels** (comma or newline separated; they
+  get the accent ring on the Exposure Map, see `docs/report-interpretation.md`). Control characters are
+  stripped, each text field is capped at 200 characters, and crown jewels are capped at 256 entries.
+  Blank fields keep the config defaults.
+- **OpenAPI Spec** (in the Advanced panel): **No spec**, **Upload a file** (JSON or YAML, up to 5 MiB) or
+  **Use a URL**. The browser never names a path on the server: an upload is stored with the job and the
+  server derives the path. A URL must pass the server's target policy and its host must be one of the
+  scan's targets. Details and refusal rules are in `docs/configuration.md` ("OpenAPI Spec Analysis").
+- **Remembered port scope.** The page remembers the last Port Scope and custom port list in this browser
+  only (`localStorage` key `quirk.newScan.portScope`), saved after a scan is accepted, and shows "Restored
+  from your last scan." when it applies a non-default value. It is per browser and never sent to the
+  server. A Clone takes precedence over the remembered value.
+- **Clone.** On the scan history page, **Clone** opens New Scan with the whole configuration of that scan
+  restored: targets, profile, calibration, nmap checkbox, port scope and custom ports, connector toggles and
+  detail fields, Advanced fields, Additional IPs, Exclude, Report details and an OpenAPI URL. It reads
+  `GET /api/jobs/<id>/config`, which is authenticated and redacted. **Credentials are not copied** (a
+  notice says so; re-enter them under Connectors), and an **uploaded OpenAPI spec is not copied** (upload it
+  again). The server's own block (the Server Settings values) is never put into the form. If the job's
+  stored configuration cannot be read, the form falls back to the targets, profile and calibration from the
+  history row and says so.
 
 ### 3.0.1 Start a scan from the CLI
 
@@ -522,7 +556,20 @@ of them.
   every accept/reject decision (PARITY-06).
 
 See [`docs/configuration.md`](configuration.md#connector-detail-fields-settable-from-the-dashboard-parity-0506-phase-197)
-for the full 37-field reference (types, defaults, bounds, gating flags).
+for the full detail-field reference (types, defaults, bounds, gating flags).
+
+**Phase 250 changes to this panel.** The **Kerberos** group gains a **Kerberos probe principal** field
+(`kerberos_probe_principal`, a principal name such as `Administrator`, not a password), and a new **Code
+Signing** group offers the switch plus **Code Signing LDAP Targets**, **Code Signing Search Base** and
+**Code Signing Timeout (seconds)** (1 to 300); a dashboard job with the switch on passes
+`--inventory-code-signing`. Three switches no longer appear because they changed nothing on a dashboard
+scan: `enable_nmap` (use the top-level **Enable nmap discovery** checkbox), `enable_recurring_otics`
+(scheduler-only, set it in the schedule's scan config) and `enable_authenticated_mode` (needs the CLI
+`--auth-*` credential references). An old client that still sends one of them inside `connectors` is
+accepted and the key is ignored. In `config.yaml`, `connectors.enable_nmap: true` and
+`connectors.enable_codesign: true` are now honoured (an explicit `--discovery` or
+`--inventory-code-signing` flag still wins), which is a behaviour change: a config that carried them as
+inert values will now run nmap discovery or the code-signing inventory.
 
 ### 3.1.5 Advanced scan fields — TLS ports, enumeration depth, timeouts, concurrency, data classification (PARITY-04, Phase 194; PARITY-08/09, Phase 198)
 
@@ -777,6 +824,65 @@ chip shows it in orange, the detail names each target and what it returned, the 
 reads "a target answered with something other than the expected document", and the skip counts as a
 scan error. Fix the configured URL. Dashboard sentences show the reason in words, never the internal
 outcome code; the raw reason slug appears only in the Scan Coverage detail table.
+
+### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
+
+**Server Settings** (the sixteenth sidebar item, route `/settings`) edits eight server-wide settings
+without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
+change scan policy on the running server.
+
+**It needs an API token.** With no `QUIRK_API_TOKEN` set the page shows "Server settings are turned off"
+and the API refuses; set `QUIRK_API_TOKEN` on the server, restart the dashboard and sign in. Writes also
+need the CSRF header the dashboard already sends.
+
+**Layout.** Each setting shows its effective value and a **source badge**: an admin setting saved on this
+page, the value from `config.yaml`, or the default. (An `environment` source and a locked control appear
+only for a setting that has an environment variable; none of the eight has one today, so you will not see
+it yet.) The page has four editable cards, each saved on its own: **Target security**
+(`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`),
+**Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
+retention, whole days from 1 to 3650). Below them are **Change history** and **Set in config.yaml only**.
+
+**Trade-offs.** Each security switch shows its trade-off beside it. Turning on `allow_internal_targets`
+lets scans reach private and loopback addresses (an SSRF risk if the token is shared),
+`allow_cleartext_broker_probe` allows plain-HTTP broker probes, and `allow_insecure_jwks` turns off
+certificate verification for JWKS fetches. Saving a change that loosens one of these asks for
+confirmation first ("Loosen target security?"). **Clear override** removes the admin value, so the setting
+goes back to its `config.yaml` value, or the default if `config.yaml` sets none.
+
+**Precedence is admin setting, then `config.yaml`, then default.** The server never rewrites
+`config.yaml`; saved values live in the QUIRK database. If the server's `config.yaml` cannot be read the
+page refuses to resolve (fail closed) instead of showing admin values over an unknown file.
+
+**What the values govern.** They apply to scans started from the dashboard and to scheduled scans that
+use no scan config of their own, and `allow_internal_targets` and `trusted_targets` are checked when a scan
+or schedule is submitted. They do **not** change a CLI scan that you run with its own `--config`, and
+they do not change a schedule created with an explicit scan config; those read their own file.
+Dashboard-launched jobs now also inherit the server's remediation aliases and the two hardware retention
+periods.
+
+**Notification environment names must start with `QUIRK_NOTIFY_`.** In the admin layer a notification
+credential is the *name* of an environment variable on the server (for example
+`QUIRK_NOTIFY_SMTP_PASSWORD`), and the server refuses any other name with a 422. Without the rule, anyone
+holding the API token could point `smtp_host` or a webhook at a host they control and name any process
+secret, such as a cloud key, as the credential, and the server would send that value to them. Create the
+variable in the environment of the `quirk serve` process and enter only its name on the page. Notification
+blocks authored in `config.yaml` are not affected and may use any name.
+
+**Change history.** Every saved change writes one audit row: the key, the old and new value, the time,
+and the **token fingerprint**, the first 12 hex characters of the SHA-256 of the API token that made the
+change (shown as `sha256:` plus those 12 characters). It tells two tokens apart without revealing either.
+Secret values are never stored or shown.
+
+**Settings that stay in `config.yaml`**, each with its reason, are listed at the foot of the page and in
+`docs/configuration.md` ("Dashboard parity"): for example `security.api_token` (this page is protected by
+it, so it cannot change it), `security.cors_origins` (read once at startup; a restart is needed), file
+paths such as `assessment.logo_path`, report branding, SIEM and ticketing integrations, and install
+topology.
+
+*New API endpoints from this phase* (`GET /api/jobs/{id}/config`, `GET/PUT /api/settings`,
+`DELETE /api/settings/{key}`, `GET /api/settings/history`) are not yet in an API reference:
+`docs/api-reference.md` does not exist, so they are described here and deferred.
 
 ### 3.2 Active REST fuzzing (`--fuzz`) — interactive-only by design
 

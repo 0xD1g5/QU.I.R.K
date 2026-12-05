@@ -2731,6 +2731,29 @@ sort — a certificate expiring in January 2027 could appear to sort before one 
 column header also exposes `aria-sort` (`none`, then `ascending`, then `descending`) across clicks for
 assistive technology.
 
+## 28b. New Scan Report Details, Clone and the Server Settings page (Phase 250)
+
+These are dashboard surfaces rather than report sections, but they decide what a report says.
+
+**Report details on New Scan.** The collapsed **Report details** panel sets the assessment name, report
+owner, time zone, data classification and crown jewels for that scan. The values land in the scan's
+assessment block, so they appear wherever the report shows values configured on the CLI (the assessment
+name, owner, time zone and data classification), and the crown jewels as the accent-ringed endpoints described in "Crown jewels" in the Exposure Map section above. A blank field
+keeps the `config.yaml` or default value. The old Data Classification control in the Advanced panel moved
+into this panel and writes the same setting.
+
+**Clone and a scan's configuration.** Cloning a scan on the history page restores its whole configuration,
+so a repeat scan is comparable with the original; credentials and an uploaded OpenAPI spec are not copied
+and must be supplied again.
+
+**The Server Settings page.** The **Server Settings** page (sidebar, `/settings`) changes server policy
+that can alter what a scan finds or whether it may run: whether internal addresses may be scanned, the
+trusted-targets allowlist, cleartext broker probes, insecure JWKS fetches, notifications, remediation
+aliases and hardware data retention. Remediation aliases saved there are applied by dashboard-launched
+scans, so re-scan closure and the burndown match moved hosts the same way they do for a CLI scan with the
+same aliases; trend deltas still ignore aliases. The page's Change history shows who (a token fingerprint)
+changed what and when. See `docs/operators-guide.md` §3.1.10.
+
 ## 29. Dashboard Colours Follow the Active Theme (Phase 213, v5.25 — UIFIX-02)
 
 Every dashboard page — including the three Cytoscape-rendered graph pages (Roadmap, CBOM's Graph
