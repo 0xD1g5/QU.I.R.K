@@ -2,9 +2,11 @@
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 
 try:
+    import dns.exception
     import dns.message
     import dns.query
     import dns.rdatatype
@@ -83,6 +85,18 @@ def _parse_resolver(resolver: str):
     return resolver, 53
 
 
+def _remaining(deadline: float) -> float:
+    """Seconds left before the monotonic *deadline*.
+
+    Raises ``dns.exception.Timeout`` once the budget is spent, so an exhausted
+    per-domain budget is classified exactly like a query timeout (249-01 D-02).
+    """
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise dns.exception.Timeout()
+    return left
+
+
 def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = None) -> list:
     """Resolve authoritative nameserver IPs for a domain.
 
@@ -99,12 +113,16 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
     if diag is None:
         diag = {}
     resolver_host, resolver_port = _parse_resolver(resolver)
+    # 249-01 D-02: *timeout* bounds the whole NS + per-NS A resolution, not
+    # each query, so a hostile NS fan-out cannot multiply the budget.
+    deadline = time.monotonic() + timeout
     try:
         if resolver_host:
             # Query the custom resolver directly for NS records
             request = dns.message.make_query(domain, dns.rdatatype.NS)
             result = dns.query.udp_with_fallback(
-                request, resolver_host, port=resolver_port, timeout=timeout,
+                request, resolver_host, port=resolver_port,
+                timeout=_remaining(deadline),
             )
             if isinstance(result, tuple):
                 result = result[0]
@@ -117,10 +135,13 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
             # Resolve each NS name via the same custom resolver
             ips = []
             for ns_name in ns_names:
+                if deadline - time.monotonic() <= 0:
+                    break  # budget gone: keep the NS IPs already resolved
                 try:
                     a_request = dns.message.make_query(ns_name, dns.rdatatype.A)
                     a_result = dns.query.udp_with_fallback(
-                        a_request, resolver_host, port=resolver_port, timeout=timeout,
+                        a_request, resolver_host, port=resolver_port,
+                        timeout=_remaining(deadline),
                     )
                     if isinstance(a_result, tuple):
                         a_result = a_result[0]
@@ -137,13 +158,17 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 ips = [resolver_host]
             return ips
         else:
-            ns_answer = dns.resolver.resolve(domain, "NS", lifetime=timeout)
+            ns_answer = dns.resolver.resolve(domain, "NS", lifetime=_remaining(deadline))
             diag["kind"] = OUTCOME_ANSWERED
             ips = []
             for rdata in ns_answer:
+                if deadline - time.monotonic() <= 0:
+                    break  # budget gone: keep the NS IPs already resolved
                 ns_name = str(rdata.target)
                 try:
-                    a_answer = dns.resolver.resolve(ns_name, "A", lifetime=timeout)
+                    a_answer = dns.resolver.resolve(
+                        ns_name, "A", lifetime=_remaining(deadline),
+                    )
                     for a_rdata in a_answer:
                         ips.append(a_rdata.address)
                 except Exception:
@@ -297,6 +322,16 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     Returns list of CryptoEndpoint objects for this domain.
     """
     resolver_host, resolver_port = _parse_resolver(resolver)
+    # 249-01 D-02: one deadline for every query this domain issues.
+    deadline = time.monotonic() + timeout
+
+    def _left():
+        """Remaining budget, or None when it is spent (treated as a silent server)."""
+        try:
+            return _remaining(deadline)
+        except dns.exception.Timeout:
+            return None
+
     if outcomes is None:
         ns_ips = _resolve_ns(domain, timeout, resolver=resolver)
     else:
@@ -324,7 +359,11 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     ns_ip = ns_ips[0]
 
     # Query DNSKEY (use resolver_port when a custom resolver is configured)
-    dnskey_response = _query_rrset(domain, dns.rdatatype.DNSKEY, ns_ip, timeout, ns_port=resolver_port)
+    _t = _left()
+    dnskey_response = (
+        _query_rrset(domain, dns.rdatatype.DNSKEY, ns_ip, _t, ns_port=resolver_port)
+        if _t else None
+    )
 
     if outcomes is not None:
         if dnskey_response is None:
@@ -378,7 +417,10 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     dnskeys = _parse_dnskeys(dnskey_rrset)
 
     # Detect NSEC type
-    nsec_type = _detect_nsec_type(domain, ns_ip, timeout, ns_port=resolver_port)
+    _t = _left()
+    nsec_type = (
+        _detect_nsec_type(domain, ns_ip, _t, ns_port=resolver_port) if _t else None
+    )
 
     # Query DS records — may be in the same response or separate
     ds_records = []
@@ -389,7 +431,11 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
                 break
 
     if not ds_records:
-        ds_response = _query_rrset(domain, dns.rdatatype.DS, ns_ip, timeout, ns_port=resolver_port)
+        _t = _left()
+        ds_response = (
+            _query_rrset(domain, dns.rdatatype.DS, ns_ip, _t, ns_port=resolver_port)
+            if _t else None
+        )
         if ds_response:
             for rrset in ds_response.answer:
                 if rrset.rdtype == dns.rdatatype.DS:
