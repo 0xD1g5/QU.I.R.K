@@ -113,7 +113,9 @@ class ScanCfg:
     openapi_spec_path: Optional[str] = None
 
     # Phase 121: port-scope hint written by _write_job_config for top1000/all scopes.
-    # Values: "top1000" | "all" | None  (common/custom scopes write ports_tls directly).
+    # Values: "top1000" | "all" | "custom" | None. "custom" is set by the dashboard
+    # custom scope alongside ports_tls (Phase 249 A-06) and is treated as unset by
+    # scope_signature; the common scope writes ports_tls directly.
     nmap_port_scope: Optional[str] = None
 
     # Phase 154 HWLC-03 / D-11: bounds how long hardware_devices scan-history
@@ -139,6 +141,13 @@ class ScanCfg:
     # root cause TRIAGE-176-02 fixes. Defaults to empty so no existing config
     # file's behaviour changes.
     tls_designated_ports: List[int] = field(default_factory=list)
+
+    # Phase 249 / D-09: scan keys the operator actually wrote (plus
+    # "timeouts.<k>" for timeouts keys), stamped by config_from_dict so
+    # apply_profile never overrides them. Not a user-facing setting.
+    _user_set_fields: frozenset = field(
+        default_factory=frozenset, repr=False, compare=False
+    )
 
     def __init__(
         self,
@@ -186,6 +195,7 @@ class ScanCfg:
         self.hardware_history_retention_days = hardware_history_retention_days
         self.hardware_drift_event_retention_days = hardware_drift_event_retention_days
         self.tls_designated_ports = list(tls_designated_ports) if tls_designated_ports else []
+        self._user_set_fields = frozenset()
         # Route legacy flat kwargs into the nested TimeoutsCfg
         legacy_values = {
             "timeout_seconds": timeout_seconds,
@@ -903,11 +913,20 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
     # ScanCfg(**scan_raw); the constructor now treats them as deprecated
     # and we'd rather route them deterministically here.
     legacy_timeout_present = bool(timeouts_raw)
+    legacy_applied: List[str] = []
     for legacy_kw, target_field in _LEGACY_TIMEOUT_KWARG_MAP.items():
         if legacy_kw in scan_raw:
             value = scan_raw.pop(legacy_kw)
             if not legacy_timeout_present:
                 setattr(timeouts_cfg, target_field, int(value))
+                legacy_applied.append(f"timeouts.{target_field}")
+
+    # Phase 249 / D-09: record which scan fields the operator set.
+    scan_user_set = frozenset(
+        list(scan_raw.keys())
+        + [f"timeouts.{k}" for k in timeouts_raw if k in timeouts_fields]
+        + legacy_applied
+    )
 
     # Phase 57 / D-04: security hardening opt-out knobs
     security_raw = raw.get("security") or {}
@@ -1040,9 +1059,12 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         + [f"branding.{k}" for k in branding_filtered.keys()]
     )
 
+    scan_cfg = ScanCfg(timeouts=timeouts_cfg, retry=retry_cfg, **scan_raw)
+    scan_cfg._user_set_fields = scan_user_set
+
     return AppConfig(
         assessment=AssessmentCfg(**raw["assessment"]),
-        scan=ScanCfg(timeouts=timeouts_cfg, retry=retry_cfg, **scan_raw),
+        scan=scan_cfg,
         targets=targets,
         connectors=connectors_cfg,
         output=OutputCfg(**raw["output"]),
