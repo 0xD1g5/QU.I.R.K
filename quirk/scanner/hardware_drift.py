@@ -438,7 +438,12 @@ def persist_and_reconcile(
         # advisory-only and can never abort a scan, a sensor push, or an
         # air-gap import. D-03's contract is preserved: the signature and the
         # returned tuple are unchanged.
-        _notify_hardware_lifecycle(session, events, logger)
+        _notify_hardware_lifecycle(
+            session,
+            events,
+            logger,
+            config_path=getattr(cfg, "source_path", None) if cfg is not None else None,
+        )
         return (purged, events)
     except Exception as exc:
         if owns_session:
@@ -466,10 +471,15 @@ def persist_and_reconcile(
         return (0, [])
 
 
-def _notify_hardware_lifecycle(session, events, logger=None) -> None:
+def _notify_hardware_lifecycle(
+    session, events, logger=None, *, config_path: Optional[str] = None
+) -> None:
     """Phase 161 HWLC-14: offer this cycle's drift events to the notifier.
 
     Called as the terminal step of ``persist_and_reconcile()``'s success path.
+    ``config_path`` is the scan's own config file (249 D-13/A-04); the
+    dispatcher prefers its ``notifications:`` block and falls back to
+    ``QUIRK_CONFIG_PATH``.
     Filters ``events`` to ``HardwareDriftEvent`` rows only —
     ``VendorPqcTrendEvent`` rows are catalog-level and sit outside HWLC-14's
     trigger (D-02) — and returns without calling the dispatcher when nothing
@@ -493,7 +503,9 @@ def _notify_hardware_lifecycle(session, events, logger=None) -> None:
         drift_only = [e for e in events if isinstance(e, HardwareDriftEvent)]
         if not drift_only:
             return
-        dispatch_hardware_lifecycle_notifications(drift_only, session)
+        dispatch_hardware_lifecycle_notifications(
+            drift_only, session, config_path=config_path
+        )
     except Exception as exc:
         if logger:
             logger.warning(
