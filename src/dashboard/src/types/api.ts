@@ -851,3 +851,17 @@ export interface ServerSettingHistoryEntry {
   changed_by: string
   action: "set" | "clear"
 }
+
+// Phase 251 D-13: GET /api/doctor (plain-text rows, no markup).
+export interface DoctorCheck {
+  name: string
+  status: "ok" | "warn" | "fail" | "n-a"
+  detail: string
+  remediation: string
+  informational: boolean
+}
+
+export interface DoctorResponse {
+  checks: DoctorCheck[]
+  checked_at: string
+}
