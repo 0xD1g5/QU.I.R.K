@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1247
-- Disposition counts: DEFERRED 46, FAIL 7, GAP 31, OBSOLETE 2, PASS 1078, SKIP_OTHER 83
-- Open GAP (drainable) cases: 44
+- Total case headings: 1273
+- Disposition counts: DEFERRED 48, FAIL 7, GAP 32, OBSOLETE 2, PASS 1101, SKIP_OTHER 83
+- Open GAP (drainable) cases: 45
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (44 cases, all series)
+## Open GAP Worklist (45 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -62,6 +62,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-217-07 | 217 | Certificates Safe/At Risk Badges Confirmed — The 30-89-Day Amber Expiry Text Leg Has No Fixture Row | no fixture row: covered by the automated D-09 guard |
 | UAT-217-08 | 217 | Findings/Trends Amber Badges Confirmed — No Chart-TLS (Blue) Badge Rows In The Canonical DB | no fixture row: covered by badge-contrast-guard + CI axe baselines |
 | UAT-221-06 | 221 | Loading-Leg Mutation Goes Red | no substitute coverage |
+| UAT-250-23 | 250 | The /settings route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
