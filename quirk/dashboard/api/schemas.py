@@ -1364,14 +1364,16 @@ class AdvancedScanFields(BaseModel):
     - `tls_designated_ports` (D-03): a port-spec string in, parsed by the
       same `parse_port_spec` the existing `ports_tls` field already uses --
       no second parser.
-    - **D-04 intentional gaps** (no field exists on this model for any of
-      the following three `ScanCfg`/live-config fields, by design):
-      `scan.openapi_spec_path` (local-path / scope-gated-URL -- a
-      path-traversal surface, same rationale class as
-      `assessment.logo_path`), `scan.hardware_history_retention_days` and
-      `scan.hardware_drift_event_retention_days` (install-scoped
-      engagement-history retention policy, not per-scan behavior -- setting
-      these per-scan would be operationally meaningless).
+    - **D-04 intentional non-fields** (no field exists on this model for the
+      following three `ScanCfg` fields, by design, and none is a gap):
+      `scan.hardware_history_retention_days` and
+      `scan.hardware_drift_event_retention_days` are set on the Server
+      Settings page (ADMIN-04), injected into the job YAML by the server
+      block, and never operator-submittable per scan.
+      `scan.openapi_spec_path` is set on New Scan through the
+      `openapi_spec_url` / `openapi_spec_upload` request fields (Phase 250
+      D-04); a raw server path stays YAML-only (path-traversal surface, same
+      rationale class as `assessment.logo_path`).
     - Phase 249 D-03: `retry_count`, `retry_backoff_base_seconds` and
       `retry_backoff_max_seconds` are DEPRECATED -- accepted so old saved
       jobs and clones never 422, ignored by `build_advanced_overlays`

@@ -38,7 +38,9 @@ SECRETS = ("s3cr3t-pass", "tok-abc-999", "comm-xyz-777", "hunter2-key")
 # Helpers
 # --------------------------------------------------------------------------
 
-def _config_for(form: dict, job_id: str = "job-1") -> tuple[dict, ScanJob]:
+def _config_for(
+    form: dict, job_id: str = "job-1", server_settings: dict | None = None
+) -> tuple[dict, ScanJob]:
     """Build the job YAML dict for ``form`` the way create_job does."""
     scan_overlay, assessment_overlay, targets_overlay = build_per_scan_overlays(
         AdvancedScanFields(**form["advanced"]) if form.get("advanced") else None,
@@ -58,6 +60,7 @@ def _config_for(form: dict, job_id: str = "job-1") -> tuple[dict, ScanJob]:
         assessment_overlay=assessment_overlay,
         targets_overlay=targets_overlay,
         openapi_spec_path=form.get("openapi_spec_url"),
+        server_settings=server_settings,
     )
     row = ScanJob(
         job_id=job_id,
@@ -302,6 +305,36 @@ def test_server_block_keys_never_mapped(name: str) -> None:
         assert key not in blob
 
 
+ADMIN_BLOCK = {
+    "remediation_aliases": {"old.corp": "new.corp"},
+    "notifications": {"slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK_URL"}},
+    "security": {"allow_cleartext_broker_probe": True, "allow_insecure_jwks": True},
+    "scan": {
+        "hardware_history_retention_days": 90,
+        "hardware_drift_event_retention_days": 400,
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(ROUND_TRIP_FORMS))
+def test_clone_round_trip_with_admin_block(name: str) -> None:
+    """W1 (250-08): a job YAML written WITH the admin server block still
+    inverts to exactly the per-scan form that produced it."""
+    form = ROUND_TRIP_FORMS[name]
+    config, row = _config_for(form, server_settings=ADMIN_BLOCK)
+    assert config["remediation_aliases"] == {"old.corp": "new.corp"}
+    got, notices = job_config_to_form(config, row)
+    assert got == form
+    assert notices == {"credentials_omitted": False, "uploaded_spec_omitted": False}
+    blob = json.dumps(got)
+    for key in (
+        "remediation_aliases", "notifications", "allow_cleartext_broker_probe",
+        "allow_insecure_jwks", "hardware_history_retention_days",
+        "hardware_drift_event_retention_days",
+    ):
+        assert key not in blob
+
+
 def test_server_block_registry_names_every_admin_owned_key() -> None:
     assert {
         "remediation_aliases", "notifications",
@@ -391,6 +424,21 @@ def test_config_endpoint_returns_config_form_notices(harness) -> None:
     assert body["form"] == form_in
     assert body["notices"] == {"credentials_omitted": False, "uploaded_spec_omitted": False}
     assert body["config"]["scan"]["ports_tls"]
+
+
+def test_config_endpoint_with_admin_block_returns_same_form(harness) -> None:
+    """W1 (250-08): endpoint form for a job carrying the admin block."""
+    client, seed, _ = harness
+    form_in = ROUND_TRIP_FORMS["advanced_everything"]
+    config, row = _config_for(form_in, "job-adm", server_settings=ADMIN_BLOCK)
+    seed.add(row)
+    seed.commit()
+    d = Path("output/jobs") / "job-adm"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "config.yaml").write_text(yaml.dump(config))
+    body = client.get("/api/jobs/job-adm/config").json()
+    assert body["form"] == form_in
+    assert "hardware_history_retention_days" not in json.dumps(body["form"])
 
 
 def test_config_endpoint_never_returns_credential_values(harness) -> None:

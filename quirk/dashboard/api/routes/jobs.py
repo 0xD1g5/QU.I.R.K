@@ -233,6 +233,7 @@ def build_job_config_dict(
     trusted_targets: Optional[List[str]] = None,
     targets_overlay: Optional[Dict[str, List[str]]] = None,
     openapi_spec_path: Optional[str] = None,
+    server_settings: Optional[Dict[str, Any]] = None,
 ) -> dict:
     """Build the dict a dashboard-dispatched scan's job config YAML is dumped from.
 
@@ -296,6 +297,14 @@ def build_job_config_dict(
     dir, an already-gated http(s) URL, or a preview label). It is set only when
     not None, so the dict is byte-identical otherwise. It is deliberately NOT a
     scan_overlay key: no browser value may name a server path.
+
+    Phase 250 / ADMIN-04 / D-15 / A-07: `server_settings` is the output of
+    `quirk.util.server_settings.server_job_block` (the server's effective
+    aliases, security switches, retention and admin notifications). run_scan
+    reads only this YAML, so this is how admin values reach a dashboard scan.
+    It is a dedicated, server-sourced kwarg, never a scan_overlay key, so no
+    operator input can set retention or security flags. With None or an empty
+    block the dict is byte-identical to before.
     """
     from quirk.interactive import CONSULTING_TLS_PORTS  # importable side-effect-free
     from quirk.util.port_spec import parse_port_spec
@@ -417,6 +426,15 @@ def build_job_config_dict(
                     f"{key!r} is not a recognized advanced scan field"
                 )
         config["assessment"] = {**config["assessment"], **assessment_overlay}
+
+    if server_settings:
+        # Deep copies: the caller's block must never alias the job dict.
+        server_block = copy.deepcopy(dict(server_settings))
+        config["security"].update(server_block.get("security") or {})
+        scan_block.update(server_block.get("scan") or {})
+        for top in ("remediation_aliases", "notifications"):
+            if top in server_block:
+                config[top] = server_block[top]
 
     return config
 
@@ -1034,10 +1052,13 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
         is_target_trusted,
         refusal_message,
     )
-    sec = load_server_security()
+    from quirk.util.server_settings import resolve_server_settings, server_job_block
+    # Phase 250 / D-13: admin-aware, and still fail-closed on a YAML read error.
+    sec = load_server_security(db=db)
     if sec.error:
         logger.error("Server security configuration could not be read: %s", sec.error)
         raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+    server_block = server_job_block(resolve_server_settings(db))
     trusted_targets_cfg: list = sec.trusted_targets
     if trusted_targets_cfg:
         for _target in all_valid_tokens:
@@ -1154,6 +1175,7 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             openapi_spec_path=spec_path_value or (
                 "uploaded file" if spec_upload_bytes is not None else None
             ),
+            db=db,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -1225,6 +1247,7 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             assessment_overlay=assessment_overlay,
             targets_overlay=targets_overlay,
             openapi_spec_path=spec_path_value,
+            server_settings=server_block,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
