@@ -65,6 +65,7 @@ from quirk.scanner.target_expander import (
     _chunked,
     _expand_and_dedup_hosts,
     _MAX_HOSTS_PER_CIDR,
+    build_exclude_matcher,
 )
 from quirk.scanner.fingerprint import fingerprint_service
 from quirk.scanner.tls_scanner import scan_tls_targets
@@ -112,7 +113,7 @@ from quirk import __version__
 from quirk.cli.banner import print_banner
 from quirk.errors import format_error
 from quirk.util.targets import apply_targets_file_override  # D-03
-from quirk.util.optional_extra import is_extra_available, select_nmap_port_list  # D-08/D-09
+from quirk.util.optional_extra import is_extra_available, nmap_ports_for_scope  # D-08/D-09
 from quirk.cli.job_progress import (  # Phase 65 — best-effort job progress updates
     update_job_stage,
     mark_job_completed,
@@ -162,8 +163,8 @@ def _build_nmap_target_list(cfg) -> List[str]:
 def _filter_excludes(targets: List[Tuple[str, int]], exclude_ips: List[str]) -> List[Tuple[str, int]]:
     if not exclude_ips:
         return targets
-    ex = set(exclude_ips)
-    return [(h, p) for (h, p) in targets if h not in ex]
+    is_excluded = build_exclude_matcher(exclude_ips)  # Phase 249 A-03: CIDR + hostname
+    return [(h, p) for (h, p) in targets if not is_excluded(h)]
 
 
 def _get_scan_int(cfg, attr: str, fallback: int) -> int:
@@ -2825,17 +2826,10 @@ def main():
             ports_for_probe_guard = list(range(65535))  # synthetic for budget guard (Pitfall 3)
             ports_for_nmap = []
         else:
-            # D-11: use post-config resolved port list; select_nmap_port_list handles fallback.
+            # D-11/D-12: one tested helper builds the list; "custom" scope sends
+            # exactly the listed ports (Phase 249 A-06), 502 only with Modbus.
             port_spec_override = None
-            _base_ports = select_nmap_port_list(cfg, nmap_binary_available) + [22, 80, 8080, 8000]
-            # Phase 141 OTICS-01/D-04: inject 502 (Modbus/TCP) into the TCP scan list only
-            # when --enable-modbus is set, so Step 4's port-502 open-port gate has evidence
-            # to check. The BACnet/IP UDP port is deliberately NOT added — it is UDP and
-            # the TCP scanner cannot observe it; BACnet gating is handled entirely by the
-            # Who-Is/I-Am round-trip in Step 5.
-            if getattr(cfg.connectors, "enable_modbus", False):
-                _base_ports = _base_ports + [502]
-            ports_for_nmap = sorted(set(_base_ports))  # D-08/D-11
+            ports_for_nmap = nmap_ports_for_scope(cfg, nmap_binary_available)
             ports_for_probe_guard = ports_for_nmap
         extra_args = args.nmap_extra_args.strip()
 

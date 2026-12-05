@@ -77,3 +77,15 @@ def test_matcher_unit():
     assert m("HOST.x") is True
     assert m("::1") is False
     assert callable(target_expander.build_exclude_matcher)
+
+
+def test_run_scan_filter_excludes_uses_shared_matcher():
+    """Phase 249 A-03: run_scan._filter_excludes drops CIDR members and
+    case-insensitive hostnames, like expand_targets."""
+    import run_scan
+
+    pairs = [("10.0.0.1", 443), ("10.0.0.9", 443), ("h.example", 443)]
+    assert run_scan._filter_excludes(pairs, ["10.0.0.0/30", "H.example"]) == [
+        ("10.0.0.9", 443)
+    ]
+    assert run_scan._filter_excludes(pairs, []) == pairs
