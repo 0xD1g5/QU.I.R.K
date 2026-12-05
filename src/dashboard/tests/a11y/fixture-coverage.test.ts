@@ -61,6 +61,7 @@ const UNFIXTURED: Record<string, string> = {
   "/api/exposure-map": "pages/exposure-map.tsx; /exposure-map is not a swept route in routes.json (un-swept page)",
   "/api/jobs": "scan-job, scan-new and ScanCoverageChip job polling; those pages are not swept and the chip only fires for an active job",
   "/api/jobs/1": "useJobStatus.ts / scan-job.tsx job polling for /scan/job/:id, which is not a swept route in routes.json",
+  "/api/jobs/1/config": "scan-new.tsx clone pre-fill (GET /api/jobs/{id}/config); only requested when /scan/new is opened with ?clone=<id>, and /scan/new is not a swept route in routes.json",
   "/api/jobs/1/coverage": "ScanCoverageChip.tsx:76 job-scoped coverage; the chip only renders inside an expanded scan-history row or an active job page, neither swept (UX-13)",
   "/api/jobs/1/result-summary": "useJobStatus.ts:72 result summary for /scan/job/:id, which is not a swept route in routes.json",
   "/api/merge/latest": "useMergeLatest, consumed by pages not in the sweep set of routes.json (un-swept page)",

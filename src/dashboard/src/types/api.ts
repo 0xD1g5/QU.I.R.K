@@ -311,6 +311,8 @@ export interface ScanSession {
   rating_cap_reason?: string | null
   // Phase 237 D-09: absent (older server) is treated as "complete".
   status?: "complete" | "running" | "incomplete"
+  // Phase 250 D-09: the owning job id; absent for CLI-run scans (no config to clone).
+  job_id?: string | null
 }
 
 export interface CompareScanSummary {

@@ -51,6 +51,8 @@ interface AdvancedPanelProps {
   openapi?: OpenApiState
   onOpenApiChange?: (next: OpenApiState) => void
   openapiError?: string | null
+  // D-09: lets Clone auto-open the panel when a cloned value lands inside it.
+  defaultOpen?: boolean
 }
 
 const PORT_SPEC_HINT_RE = /^[0-9,\-\s]*$/
@@ -104,7 +106,13 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
   const { advanced, onAdvancedChange, presetState, disabled } = props
   const openapi = props.openapi ?? EMPTY_OPENAPI
   const openapiError = props.openapiError ?? null
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(props.defaultOpen ?? false)
+  // Adjust state during render (no effect) when defaultOpen flips to true later.
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(props.defaultOpen ?? false)
+  if ((props.defaultOpen ?? false) !== prevDefaultOpen) {
+    setPrevDefaultOpen(props.defaultOpen ?? false)
+    if (props.defaultOpen) setOpen(true)
+  }
   const fileInputRef = useRef<HTMLInputElement>(null)
   const specSet = (openapi.mode === "upload" && openapi.file !== null)
     || (openapi.mode === "url" && openapi.url.trim() !== "")

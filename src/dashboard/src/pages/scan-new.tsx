@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { fetchApi } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -51,6 +51,58 @@ const TEXTAREA_CLASS = [
   "disabled:cursor-not-allowed disabled:opacity-50 resize-none",
 ].join(" ")
 
+// Phase 250 Plan 13 (PARITY-12; D-09/D-11, UI-6/UI-7).
+const PORT_SCOPE_STORAGE_KEY = "quirk.newScan.portScope"
+const PORT_SCOPES: ReadonlyArray<ScanSubmitRequest["port_scope"]> = ["common", "top1000", "all", "custom"]
+
+// T-250-51: localStorage is untrusted; unreadable, malformed or unknown-scope
+// values are ignored silently (the server still validates ports on submit).
+function readRememberedPortScope(): { scope: ScanSubmitRequest["port_scope"]; customPorts: string } | null {
+  try {
+    const raw = window.localStorage.getItem(PORT_SCOPE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== "object" || parsed === null) return null
+    const { scope, customPorts } = parsed as { scope?: unknown; customPorts?: unknown }
+    if (typeof scope !== "string" || !PORT_SCOPES.includes(scope as ScanSubmitRequest["port_scope"])) return null
+    return {
+      scope: scope as ScanSubmitRequest["port_scope"],
+      customPorts: typeof customPorts === "string" ? customPorts : "",
+    }
+  } catch {
+    return null
+  }
+}
+
+function rememberPortScope(scope: ScanSubmitRequest["port_scope"], customPorts: string): void {
+  try {
+    window.localStorage.setItem(PORT_SCOPE_STORAGE_KEY, JSON.stringify({ scope, customPorts }))
+  } catch {
+    // storage unavailable (private mode): not an error
+  }
+}
+
+// GET /api/jobs/{id}/config -> form (keys equal ScanSubmitRequest fields, delta-only).
+interface CloneForm {
+  targets?: string
+  profile?: ScanSubmitRequest["profile"]
+  calibration?: ScanSubmitRequest["calibration"]
+  enable_nmap?: boolean
+  port_scope?: ScanSubmitRequest["port_scope"]
+  custom_ports?: string
+  connectors?: Record<string, ConnectorOverlayValue>
+  advanced?: AdvancedScanFields
+  include_ips?: string[]
+  exclude_ips?: string[]
+  assessment?: AssessmentRequestFields
+  openapi_spec_url?: string
+}
+interface CloneConfigResponse {
+  form: CloneForm
+  notices?: { credentials_omitted?: boolean; uploaded_spec_omitted?: boolean }
+}
+type CloneState = "idle" | "loading" | "success" | "failed"
+
 export function ScanNewPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -63,8 +115,19 @@ export function ScanNewPage() {
   const [calibration, setCalibration] = useState<ScanSubmitRequest["calibration"]>(
     () => (searchParams.get("calibration") as ScanSubmitRequest["calibration"]) ?? "balanced",
   )
-  const [portScope, setPortScope] = useState<ScanSubmitRequest["port_scope"]>("top1000")
-  const [customPorts, setCustomPorts] = useState("")
+  const cloneId = searchParams.get("clone")
+  // UI-7 precedence: Clone pre-fill > remembered value > top1000.
+  const [remembered] = useState(() => (cloneId ? null : readRememberedPortScope()))
+  const [portScope, setPortScope] = useState<ScanSubmitRequest["port_scope"]>(() => remembered?.scope ?? "top1000")
+  const [customPorts, setCustomPorts] = useState(() => remembered?.customPorts ?? "")
+  const [portScopeRestored, setPortScopeRestored] = useState(() => remembered !== null && remembered.scope !== "top1000")
+  const [cloneState, setCloneState] = useState<CloneState>(cloneId ? "loading" : "idle")
+  const [cloneNotices, setCloneNotices] = useState<{ credentials_omitted: boolean; uploaded_spec_omitted: boolean }>(
+    { credentials_omitted: false, uploaded_spec_omitted: false },
+  )
+  const [connectorsOpen, setConnectorsOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const cloneLoading = cloneState === "loading"
   const [customPortsError, setCustomPortsError] = useState<string | null>(null)
   const [enableNmap, setEnableNmap] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -101,6 +164,55 @@ export function ScanNewPage() {
   const [openapiError, setOpenapiError] = useState<string | null>(null)
 
   const nmapForced = portScope === "top1000" || portScope === "all"
+
+  // D-09/D-10: fetch the full job configuration once per clone id. A failure of
+  // any kind falls back to the URL parameters (already applied by initialisers).
+  useEffect(() => {
+    if (!cloneId) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const resp = await fetchApi(`/api/jobs/${encodeURIComponent(cloneId)}/config`)
+        if (!resp.ok) throw new Error(`status ${resp.status}`)
+        const data = (await resp.json()) as CloneConfigResponse
+        if (cancelled) return
+        const f = data.form ?? {}
+        if (typeof f.targets === "string") setTargets(f.targets)
+        if (f.profile) setProfile(f.profile)
+        if (f.calibration) setCalibration(f.calibration)
+        setEnableNmap(f.enable_nmap === true)
+        setPortScope(f.port_scope ?? "top1000")
+        setCustomPorts(f.custom_ports ?? "")
+        setPortScopeRestored(false)
+        const cloneConnectors = f.connectors ?? {}
+        const cloneAdvanced = f.advanced ?? {}
+        const cloneAssessment = f.assessment ?? {}
+        setConnectors(cloneConnectors)
+        setAdvanced(cloneAdvanced)
+        setIncludeIps((f.include_ips ?? []).join(", "))
+        setExcludeIps((f.exclude_ips ?? []).join(", "))
+        setReportDetails({
+          name: cloneAssessment.name ?? "",
+          reportOwner: cloneAssessment.report_owner ?? "",
+          timezone: cloneAssessment.timezone ?? "",
+          crownJewels: (cloneAssessment.crown_jewels ?? []).join(", "),
+        })
+        setOpenapi(f.openapi_spec_url ? { mode: "url", file: null, url: f.openapi_spec_url } : EMPTY_OPENAPI)
+        // UI-6 [UI decision]: open the collapsibles that received a value.
+        setConnectorsOpen(Object.keys(cloneConnectors).length > 0)
+        setAdvancedOpen(Object.keys(cloneAdvanced).length > 0 || Boolean(f.openapi_spec_url))
+        setReportOpen(Object.keys(cloneAssessment).length > 0 || Boolean(cloneAdvanced.data_classification))
+        setCloneNotices({
+          credentials_omitted: data.notices?.credentials_omitted === true,
+          uploaded_spec_omitted: data.notices?.uploaded_spec_omitted === true,
+        })
+        setCloneState("success")
+      } catch {
+        if (!cancelled) setCloneState("failed")
+      }
+    })()
+    return () => { cancelled = true }
+  }, [cloneId])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -226,6 +338,8 @@ export function ScanNewPage() {
       // D-12: credentials are request-scoped only — clear them after a
       // successful submit so a repeat visit (or "Run again") re-opens empty.
       setCredentials({})
+      // D-11: remember the port scope only after a 2xx submit.
+      rememberPortScope(portScope, customPorts)
       // Phase 193 review WR-01: navigation unmounts this page, so warnings
       // rendered here were never visible. D-15 warnings ride the navigation
       // state and are rendered on the job page instead.
@@ -288,7 +402,36 @@ export function ScanNewPage() {
 
       <Separator className="my-4" />
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit}>
+       {/* UI-6: a disabled fieldset disables every native control while the clone loads. */}
+       <fieldset disabled={cloneLoading} className="space-y-6 min-w-0 border-0 p-0 m-0">
+        {cloneState === "success" && (
+          <div role="status" className="rounded-md border border-border bg-secondary px-4 py-3 text-sm">
+            <p className="text-base font-semibold">Cloned from a previous scan</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              Ports, connectors and Advanced settings are copied. Credentials are not copied. Re-enter them under Connectors before you run the scan.
+            </p>
+            {cloneNotices.uploaded_spec_omitted && (
+              <p className="text-sm text-muted-foreground mt-1">
+                The uploaded OpenAPI spec is not copied. Upload it again under Advanced if you need it.
+              </p>
+            )}
+          </div>
+        )}
+        {cloneState === "failed" && (
+          <div
+            role="status"
+            className="rounded-md border px-4 py-3 text-sm"
+            style={{
+              backgroundColor: "hsl(var(--ds-high-dim, 30 80% 50% / 0.10))",
+              borderColor: "hsl(var(--ds-high-bdr, 30 80% 50% / 0.30))",
+              color: "hsl(var(--ds-high, 30 80% 50%))",
+            }}
+          >
+            <p className="font-semibold">Scan configuration not available</p>
+            <p className="text-xs mt-1">Only targets, profile and calibration were copied. Review the form before you run the scan.</p>
+          </div>
+        )}
         {/* Targets field */}
         <div className="space-y-2">
           {isReconstructed && (
@@ -428,9 +571,12 @@ export function ScanNewPage() {
         {/* Port Scope selector */}
         <div className="space-y-2">
           <Label>Port Scope</Label>
+          {portScopeRestored && (
+            <p className="text-xs text-muted-foreground">Restored from your last scan.</p>
+          )}
           <RadioGroup
             value={portScope}
-            onValueChange={(v) => setPortScope(v as ScanSubmitRequest["port_scope"])}
+            onValueChange={(v) => { setPortScope(v as ScanSubmitRequest["port_scope"]); setPortScopeRestored(false) }}
             className="space-y-2"
           >
             <div className="flex items-start gap-3">
@@ -510,6 +656,7 @@ export function ScanNewPage() {
           credentials={credentials}
           onCredentialsChange={setCredentials}
           presetState={null}
+          defaultOpen={connectorsOpen}
         />
 
         <AdvancedPanel
@@ -517,6 +664,7 @@ export function ScanNewPage() {
           onAdvancedChange={setAdvanced}
           presetState={null}
           disabled={submitting}
+          defaultOpen={advancedOpen}
           openapi={openapi}
           onOpenApiChange={(next) => { setOpenapi(next); setOpenapiError(null) }}
           openapiError={openapiError}
@@ -573,12 +721,13 @@ export function ScanNewPage() {
           className="w-full h-11"
           disabled={submitting}
         >
-          {submitting ? "Starting scan..." : "Run Scan"}
+          {cloneLoading ? "Loading scan configuration..." : submitting ? "Starting scan..." : "Run Scan"}
         </Button>
 
         {error && (
           <p className="text-sm text-destructive mt-2">{error}</p>
         )}
+       </fieldset>
       </form>
     </Card>
   )
