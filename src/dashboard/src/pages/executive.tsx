@@ -18,6 +18,14 @@ import {
 import { Download, Loader2, AlertTriangle } from "lucide-react"
 import { Link } from "react-router-dom"
 import { useEffect, useRef, useState } from "react"
+import {
+  REPORT_FORMATS,
+  reportsBase,
+  useReportBlobDownloads,
+  type ReportFormatAvailability,
+  type ReportFormatKey,
+  type ReportManifest,
+} from "@/lib/report-downloads"
 import { useMergeLatest } from "@/hooks/useMergeLatest"
 import { RegressionAlertChip } from "@/components/RegressionAlertChip"
 import { ExecutiveVerdict } from "@/components/ExecutiveVerdict"
@@ -42,43 +50,31 @@ const SEVERITY_COLORS: Record<string, string> = {
   INFO: "hsl(var(--status-neutral))",
 }
 
-// Phase 209 DELIV-02: the report-download control. Matches the manifest shape
-// locked in 209-UI-SPEC.md's Interaction Contract (implemented by 209-03's
-// GET /api/reports/latest/manifest).
-type ReportFormatKey = "html" | "pdf" | "docx" | "cbom-json" | "cbom-xml"
+// Phase 251 D-07: formats, manifest types, URL base and the blob download live in
+// lib/report-downloads.ts (shared with Scan History).
+const SCAN_NOT_FOUND_REASON = "No report files were found for this scan on the server."
+const FETCH_FAILED_REASON = "The report list could not be loaded."
 
-interface ReportFormatAvailability {
-  available: boolean
-  reason: string | null
-}
-
-interface ReportManifest {
-  scan_time: string | null
-  stamp: string | null
-  formats: Record<ReportFormatKey, ReportFormatAvailability>
-}
-
-const REPORT_FORMATS: { key: ReportFormatKey; label: string; extension: string }[] = [
-  { key: "html", label: "HTML", extension: "html" },
-  { key: "pdf", label: "PDF", extension: "pdf" },
-  { key: "docx", label: "DOCX", extension: "docx" },
-  { key: "cbom-json", label: "CBOM (JSON)", extension: "cdx.json" },
-  { key: "cbom-xml", label: "CBOM (XML)", extension: "cdx.xml" },
-]
-
-// D-10: the honest pre-scan/degrade-to-safe-empty-value manifest — never a
-// blank control, never a silent crash.
-const NO_SCAN_REASON = "No scan has run yet."
-
-function fallbackManifest(): ReportManifest {
+// A manifest with every format unavailable for one honest reason. Used only
+// for the 404-for-the-selected-scan state; a fetch FAILURE is its own state
+// (251 UI-2) and never borrows this "no scan yet" shape.
+function unavailableManifest(reason: string): ReportManifest {
   return {
     scan_time: null,
     stamp: null,
     formats: REPORT_FORMATS.reduce((acc, f) => {
-      acc[f.key] = { available: false, reason: NO_SCAN_REASON }
+      acc[f.key] = { available: false, reason }
       return acc
     }, {} as Record<ReportFormatKey, ReportFormatAvailability>),
   }
+}
+
+// Manifest result keyed by the scan id it was fetched for, so "loading" is
+// derived (result id !== selected id) instead of set synchronously in an effect.
+interface ManifestResult {
+  forScanId: string | null
+  manifest: ReportManifest | null
+  failed: boolean
 }
 
 function allFormatsUnavailable(manifest: ReportManifest | null): boolean {
@@ -195,9 +191,13 @@ export function ExecutivePage() {
   // Phase 209 DELIV-02: report-download control state. Per-format loading is
   // a Set (not a single nullable string) — the concurrency leg requires two
   // simultaneous in-flight downloads to be independently observable.
-  const [manifest, setManifest] = useState<ReportManifest | null>(null)
-  const [downloadingFormats, setDownloadingFormats] = useState<Set<string>>(new Set())
-  const [downloadMessage, setDownloadMessage] = useState<string | null>(null)
+  const [manifestResult, setManifestResult] = useState<ManifestResult | null>(null)
+  const { downloading: downloadingFormats, message: downloadMessage, download } = useReportBlobDownloads()
+  const manifestLoading = !manifestResult || manifestResult.forScanId !== selectedScanId
+  const manifest = manifestLoading ? null : manifestResult.manifest
+  const manifestFailed = !manifestLoading && manifestResult.failed
+  const loadingRef = useRef<HTMLSpanElement | null>(null)
+  const focusInGroupRef = useRef(false)
 
   // D-06 (WR-05): track revoke timer + blob URL in refs so a useEffect
   // cleanup releases both on unmount. Prevents the setTimeout from firing
@@ -206,14 +206,7 @@ export function ExecutivePage() {
   const revokeTimerRef = useRef<number | null>(null)
   const blobUrlRef = useRef<string | null>(null)
 
-  // Phase 209 DELIV-02: generalizes the single blob/timer ref pair above to a
-  // per-format map, since up to five downloads can be in flight/pending
-  // revocation at once. The single-pair refs above are NOT removed — the
-  // Export PDF button still uses them.
-  const downloadBlobsRef = useRef<Map<string, { url: string; timer: number }>>(new Map())
-
   useEffect(() => {
-    const downloadBlobs = downloadBlobsRef.current
     return () => {
       if (revokeTimerRef.current !== null) {
         clearTimeout(revokeTimerRef.current)
@@ -223,78 +216,47 @@ export function ExecutivePage() {
         URL.revokeObjectURL(blobUrlRef.current)
         blobUrlRef.current = null
       }
-      for (const { url, timer } of downloadBlobs.values()) {
-        clearTimeout(timer)
-        URL.revokeObjectURL(url)
-      }
-      downloadBlobs.clear()
     }
   }, [])
 
   useEffect(() => {
     let cancelled = false
     async function loadManifest() {
+      let result: ManifestResult = { forScanId: selectedScanId, manifest: null, failed: true }
       try {
-        const resp = await fetchApi("/api/reports/latest/manifest")
+        const resp = await fetchApi(`${reportsBase(selectedScanId)}/manifest`)
         if (resp.ok) {
-          const data = (await resp.json()) as ReportManifest
-          if (!cancelled) setManifest(data)
-          return
+          const body = (await resp.json()) as ReportManifest
+          // A body without a formats map is a malformed response, not "no reports".
+          if (body && typeof body === "object" && body.formats) {
+            result = { forScanId: selectedScanId, manifest: body, failed: false }
+          }
+        } else if (resp.status === 404 && selectedScanId) {
+          result = { forScanId: selectedScanId, manifest: unavailableManifest(SCAN_NOT_FOUND_REASON), failed: false }
         }
       } catch {
-        // fall through to the honest degrade below
+        // stays failed: a fetch failure is not "no scan yet"
       }
-      if (!cancelled) setManifest(fallbackManifest())
+      if (!cancelled) setManifestResult(result)
     }
     loadManifest()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [selectedScanId])
 
-  async function handleDownloadFormat(fmt: ReportFormatKey, extension: string) {
-    setDownloadingFormats((prev) => {
-      const next = new Set(prev)
-      next.add(fmt)
-      return next
-    })
-    setDownloadMessage(null)
-    try {
-      const resp = await fetchApi(`/api/reports/latest/${fmt}`)
-      if (!resp.ok) {
-        const body = await resp.json().catch(() => null)
-        const detail = coerceErrorDetail(body)
-        const looksUseful =
-          body && typeof body === "object" && typeof (body as { detail?: unknown }).detail === "string"
-        setDownloadMessage(
-          looksUseful
-            ? `Download failed: ${detail}`
-            : "Could not reach the report file. Try again."
-        )
-        return
-      }
-      const blob = await resp.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `quirk-report.${extension}`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      const timer = window.setTimeout(() => {
-        URL.revokeObjectURL(url)
-        downloadBlobsRef.current.delete(fmt)
-      }, 100)
-      downloadBlobsRef.current.set(fmt, { url, timer })
-    } catch {
-      setDownloadMessage("Could not reach the report file. Try again.")
-    } finally {
-      setDownloadingFormats((prev) => {
-        const next = new Set(prev)
-        next.delete(fmt)
-        return next
-      })
+  // UI-2 focus rule: a focused download button unmounts while the manifest for a
+  // newly selected scan loads; hand focus to the loading span so it never falls
+  // to <body>. Only when focus was inside the download group.
+  useEffect(() => {
+    if (manifestLoading && focusInGroupRef.current && document.activeElement === document.body) {
+      loadingRef.current?.focus()
     }
+    if (manifestLoading) focusInGroupRef.current = false
+  }, [manifestLoading])
+
+  function handleDownloadFormat(fmt: ReportFormatKey, extension: string) {
+    return download(reportsBase(selectedScanId), fmt, extension, manifest?.stamp)
   }
 
   async function handleExportPdf() {
@@ -407,19 +369,47 @@ export function ExecutivePage() {
               so a button's accessible name never exists in the DOM before its
               real availability is known — avoids a stale-click race against
               the async manifest fetch. */}
-          {manifest && (
+          {manifestLoading && (
+            <span
+              ref={loadingRef}
+              role="status"
+              tabIndex={-1}
+              className="text-sm text-muted-foreground"
+            >
+              {selectedScanId ? "Checking reports for this scan..." : "Checking for reports..."}
+            </span>
+          )}
+          {(manifest || manifestFailed) && (
           <>
-          <span className="text-sm text-muted-foreground">
-            {allFormatsUnavailable(manifest)
-              ? "No report artifacts yet — run a scan first."
-              : manifest.scan_time
-                ? `Report from scan: ${formatInstantDate(manifest.scan_time)}`
-                : "Report artifacts found — scan time unknown"}
-          </span>
+          {manifestFailed ? (
+            <span role="alert" className="text-sm text-destructive">
+              The report list could not be loaded. Reload the page to try again.
+            </span>
+          ) : (
+            <span className="text-sm text-muted-foreground">
+              {allFormatsUnavailable(manifest)
+                ? selectedScanId
+                  ? "No report files for this scan. Select another scan or run a new one."
+                  : "No report artifacts yet — run a scan first."
+                : manifest?.scan_time
+                  ? `Report from scan: ${formatInstantDate(manifest.scan_time)}`
+                  : "Report artifacts found — scan time unknown"}
+            </span>
+          )}
           <UiTooltipProvider>
-          <div className="flex items-center gap-2" aria-label="Download report artifacts" role="group">
+          <div
+            className="flex items-center gap-2"
+            aria-label="Download report artifacts"
+            role="group"
+            onFocus={() => {
+              focusInGroupRef.current = true
+            }}
+            onBlur={(e) => {
+              if (e.relatedTarget) focusInGroupRef.current = false
+            }}
+          >
             {REPORT_FORMATS.map(({ key, label, extension }) => {
-              const avail = manifest.formats[key]
+              const avail = (manifest ?? unavailableManifest(FETCH_FAILED_REASON)).formats[key]
               const isAvailable = avail?.available ?? false
               const isLoading = downloadingFormats.has(key)
               const reason = avail?.reason ?? null
@@ -464,7 +454,7 @@ export function ExecutivePage() {
           </>
           )}
           {downloadMessage && (
-            <span className="text-sm text-muted-foreground">{downloadMessage}</span>
+            <span role="alert" className="text-sm text-destructive">{downloadMessage}</span>
           )}
           {pdfMessage && (
             <span className="text-sm text-muted-foreground">{pdfMessage}</span>

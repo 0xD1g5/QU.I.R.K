@@ -410,3 +410,203 @@ describe("ExecutivePage — DELIV-02 report download group (interaction state ma
     expect(revokeSpy).toHaveBeenCalledWith("blob:fake-1")
   })
 })
+
+// ---------------------------------------------------------------------------
+// Phase 251 Plan 07 (RPT-06/RPT-07): the group follows the selected scan
+// ---------------------------------------------------------------------------
+
+const ISO_ID = "2026-12-05T18:36:03.339699+00:00"
+const ISO_ID_ENCODED = "2026-12-05T18%3A36%3A03.339699%2B00%3A00"
+const LEGACY_ID = "2026-05-14 11:51:54"
+
+function allUnavailable(reason: string): Manifest {
+  const entry = { available: false, reason }
+  return makeManifest({
+    scan_time: null,
+    formats: { html: entry, pdf: entry, docx: entry, "cbom-json": entry, "cbom-xml": entry },
+  })
+}
+
+async function renderForScan(id: string | null) {
+  const { ScanContext } = await import("@/context/ScanContext")
+  const { ExecutivePage } = await import("@/pages/executive")
+  const Wrap = ({ scanId }: { scanId: string | null }) => (
+    <ScanContext.Provider value={{ selectedScanId: scanId, setSelectedScanId: () => {} }}>
+      <ExecutivePage />
+    </ScanContext.Provider>
+  )
+  const result = render(<Wrap scanId={id} />)
+  return { ...result, Wrap }
+}
+
+function manifestUrls(): string[] {
+  return fetchApiMock.mock.calls
+    .map(([u]) => u as string)
+    .filter((u) => typeof u === "string" && u.endsWith("/manifest"))
+}
+
+describe("ExecutivePage — 251-07 per-scan report downloads", () => {
+  it("fetches the per-scan manifest with the encoded scan id", async () => {
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (url === `/api/scans/${ISO_ID_ENCODED}/reports/manifest`) {
+        return Promise.resolve({ ok: true, json: async () => manifest })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) })
+    })
+    await renderForScan(ISO_ID)
+    await screen.findByRole("button", { name: "HTML" })
+    expect(manifestUrls()).toEqual([`/api/scans/${ISO_ID_ENCODED}/reports/manifest`])
+    expect(manifestUrls()[0]).not.toContain("+")
+  })
+
+  it("encodes a legacy space-separated scan id", async () => {
+    await renderForScan(LEGACY_ID)
+    await waitFor(() => expect(manifestUrls().length).toBeGreaterThan(0))
+    expect(manifestUrls()[0]).toBe("/api/scans/2026-05-14%2011%3A51%3A54/reports/manifest")
+  })
+
+  it("downloads from the per-scan route and names the file with the stamp", async () => {
+    const originalCreateElement = document.createElement.bind(document)
+    const anchors: HTMLAnchorElement[] = []
+    const spy = vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+      const el = originalCreateElement(tag)
+      if (tag === "a") anchors.push(el as HTMLAnchorElement)
+      return el
+    })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (typeof url === "string" && url.endsWith("/manifest")) {
+        return Promise.resolve({ ok: true, json: async () => manifest })
+      }
+      return defaultDownloadImpl()
+    })
+    await renderForScan(ISO_ID)
+    fireEvent.click(await screen.findByRole("button", { name: "CBOM (JSON)" }))
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
+    expect(fetchApiMock).toHaveBeenCalledWith(`/api/scans/${ISO_ID_ENCODED}/reports/cbom-json`)
+    expect(anchors[anchors.length - 1].download).toBe("quirk-report-20260914T091200Z.cdx.json")
+    spy.mockRestore()
+    clickSpy.mockRestore()
+  })
+
+  it("refetches on a scan change and ignores a stale response for the previous id", async () => {
+    const slowA: { fn: ((v: unknown) => void) | null } = { fn: null }
+    const manifestB = makeManifest({ scan_time: "2026-11-01T00:00:00Z" })
+    const manifestA = makeManifest({ scan_time: "2020-01-01T00:00:00Z" })
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (typeof url === "string" && url.includes("A-scan")) {
+        return new Promise((resolve) => {
+          slowA.fn = () => resolve({ ok: true, json: async () => manifestA })
+        })
+      }
+      if (typeof url === "string" && url.includes("B-scan")) {
+        return Promise.resolve({ ok: true, json: async () => manifestB })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) })
+    })
+    const { rerender, Wrap } = await renderForScan("A-scan")
+    await waitFor(() => expect(slowA.fn).not.toBeNull())
+    rerender(<Wrap scanId="B-scan" />)
+    await screen.findByText(/^Report from scan: /)
+    const shown = screen.getByText(/^Report from scan: /).textContent
+    slowA.fn?.(undefined)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByText(/^Report from scan: /).textContent).toBe(shown)
+    expect(shown).not.toContain("2020")
+    expect(manifestUrls()).toEqual([
+      "/api/scans/A-scan/reports/manifest",
+      "/api/scans/B-scan/reports/manifest",
+    ])
+  })
+
+  it("shows the loading status with no buttons while the manifest is in flight", async () => {
+    fetchApiMock.mockImplementation(() => new Promise(() => {}))
+    await renderForScan(ISO_ID)
+    const status = await screen.findByRole("status")
+    expect(status.textContent).toBe("Checking reports for this scan...")
+    expect(screen.queryByRole("button", { name: "HTML" })).not.toBeInTheDocument()
+  })
+
+  it("uses the no-selection loading copy and the latest manifest URL", async () => {
+    fetchApiMock.mockImplementation(() => new Promise(() => {}))
+    await renderForScan(null)
+    const status = await screen.findByRole("status")
+    expect(status.textContent).toBe("Checking for reports...")
+    expect(manifestUrls()).toEqual(["/api/reports/latest/manifest"])
+  })
+
+  it("says the selected scan has no report files when every format is unavailable", async () => {
+    manifest = allUnavailable("No report files were found for this scan on the server.")
+    fetchApiMock.mockImplementation(() => Promise.resolve({ ok: true, json: async () => manifest }))
+    await renderForScan(ISO_ID)
+    await screen.findByText("No report files for this scan. Select another scan or run a new one.")
+    expect(screen.getByRole("button", { name: "HTML" })).toBeDisabled()
+    expect(screen.queryByText("No report artifacts yet — run a scan first.")).not.toBeInTheDocument()
+  })
+
+  it("treats a 404 manifest for the selected scan as no report files", async () => {
+    fetchApiMock.mockImplementation(() =>
+      Promise.resolve({ ok: false, status: 404, json: async () => ({ detail: "nope" }) }),
+    )
+    await renderForScan(ISO_ID)
+    await screen.findByText("No report files for this scan. Select another scan or run a new one.")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("shows a destructive alert and disabled buttons when the manifest fetch fails with a 500", async () => {
+    fetchApiMock.mockImplementation(() =>
+      Promise.resolve({ ok: false, status: 500, json: async () => ({ detail: "boom" }) }),
+    )
+    await renderForScan(ISO_ID)
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe("The report list could not be loaded. Reload the page to try again.")
+    expect(alert.className).toContain("text-destructive")
+    expect(screen.getByRole("button", { name: "HTML" })).toBeDisabled()
+    expect(document.querySelector('[title="The report list could not be loaded."]')).not.toBeNull()
+    expect(screen.queryByText("No report artifacts yet — run a scan first.")).not.toBeInTheDocument()
+  })
+
+  it("shows the fetch-failed alert on a network error rather than the no-scan copy", async () => {
+    fetchApiMock.mockImplementation(() => Promise.reject(new Error("network")))
+    await renderForScan(null)
+    await screen.findByText("The report list could not be loaded. Reload the page to try again.")
+    expect(screen.queryByText("No report artifacts yet — run a scan first.")).not.toBeInTheDocument()
+  })
+
+  it("renders a per-scan download 404 as a destructive alert", async () => {
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (typeof url === "string" && url.endsWith("/manifest")) {
+        return Promise.resolve({ ok: true, json: async () => manifest })
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({ detail: "report file not found" }) })
+    })
+    await renderForScan(ISO_ID)
+    fireEvent.click(await screen.findByRole("button", { name: "PDF" }))
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe("Download failed: report file not found")
+    expect(alert.className).toContain("text-destructive")
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
+  it("moves focus to the loading status when a focused download button unmounts on a scan change", async () => {
+    const slowB: { fn: (() => void) | null } = { fn: null }
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (typeof url === "string" && url.includes("B-scan")) {
+        return new Promise((resolve) => {
+          slowB.fn = () => resolve({ ok: true, json: async () => manifest })
+        })
+      }
+      return Promise.resolve({ ok: true, json: async () => manifest })
+    })
+    const { rerender, Wrap } = await renderForScan("A-scan")
+    const button = await screen.findByRole("button", { name: "HTML" })
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    rerender(<Wrap scanId="B-scan" />)
+    const status = await screen.findByRole("status")
+    await waitFor(() => expect(document.activeElement).toBe(status))
+    expect(status.getAttribute("tabindex")).toBe("-1")
+    slowB.fn?.()
+    await screen.findByRole("button", { name: "HTML" })
+  })
+})
