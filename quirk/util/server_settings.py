@@ -43,6 +43,14 @@ RETENTION_MAX_DAYS = 3650
 
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+# An admin-layer notification may only name env vars under this prefix.
+# Without it, a token holder could set smtp_host (or a webhook URL env) to a
+# host they control and smtp_password_env / hmac_key_env to ANY process
+# variable (a cloud secret, a DB password), and the server would send that
+# value to them. YAML-authored notification blocks are not affected: the
+# operator who edits config.yaml already controls the process environment.
+ADMIN_NOTIFY_ENV_PREFIX = "QUIRK_NOTIFY_"
+
 # D-16: keys that stay YAML-only, with the reason the settings page shows.
 YAML_ONLY_REASONS: dict[str, str] = {
     "security.api_token": "This page is protected by the API token, so it cannot change the token.",
@@ -130,6 +138,11 @@ def _notifications(key: str, value: Any) -> dict:
                 if not isinstance(field_value, str) or not _ENV_NAME_RE.match(field_value):
                     raise ValueError(
                         f"{key}.{top}.{field_name}: must be an environment variable name"
+                    )
+                if not field_value.startswith(ADMIN_NOTIFY_ENV_PREFIX):
+                    raise ValueError(
+                        f"{key}.{top}.{field_name}: must be an environment variable "
+                        f"name starting with {ADMIN_NOTIFY_ENV_PREFIX}"
                     )
     return json.loads(json.dumps(value))
 

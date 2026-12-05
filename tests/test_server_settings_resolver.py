@@ -138,6 +138,14 @@ def test_stale_admin_row_is_ignored(db, monkeypatch, tmp_path):
         ("notifications", {"slack": {"slack_webhook": "https://hooks"}}),
         ("notifications", {"email": {"smtp_host": "h", "smtp_password": "x"}}),
         ("notifications", {"webhook": {"url_env": "1BAD"}}),
+        # Security review 2026-12-05: an admin must not name an arbitrary
+        # process env var (e.g. a cloud secret) as a credential source and
+        # point smtp_host/webhook at a host they control. Admin-layer env
+        # names must carry the QUIRK_NOTIFY_ prefix.
+        ("notifications", {"email": {"smtp_host": "evil.example", "smtp_password_env": "AWS_SECRET_ACCESS_KEY"}}),
+        ("notifications", {"slack": {"slack_webhook_env": "QUIRK_API_TOKEN"}}),
+        ("notifications", {"webhook": {"url_env": "QUIRK_NOTIFY_URL", "hmac_key_env": "DATABASE_PASSWORD"}}),
+        ("notifications", {"slack": {"slack_webhook_env": "quirk_notify_lower"}}),
         ("no.such.key", 1),
     ],
 )
@@ -155,7 +163,7 @@ def test_validate_rejects(key, value):
         ("security.allow_internal_targets", True),
         ("security.trusted_targets", ["a.example.com", "10.0.0.0/8"]),
         ("remediation_aliases", {"a": "b"}),
-        ("notifications", {"slack": {"slack_webhook_env": "SLACK_URL"}, "trigger_score_floor": -5}),
+        ("notifications", {"slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK_URL"}, "trigger_score_floor": -5}),
     ],
 )
 def test_validate_accepts(key, value):
@@ -180,9 +188,9 @@ def test_server_job_block_values(db, monkeypatch, tmp_path):
     block = ss.server_job_block(_resolved(db))
     assert block["remediation_aliases"] == {"a": "b"}
     assert block["security"] == {"allow_insecure_jwks": True}
-    _row(db, "notifications", {"slack": {"slack_webhook_env": "SLACK_URL"}})
+    _row(db, "notifications", {"slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK_URL"}})
     assert ss.server_job_block(_resolved(db))["notifications"] == {
-        "slack": {"slack_webhook_env": "SLACK_URL"}
+        "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK_URL"}
     }
 
 
