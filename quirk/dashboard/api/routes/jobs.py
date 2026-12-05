@@ -34,6 +34,12 @@ from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
 from quirk.dashboard.api.deps import get_db, _default_db_path
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
+from quirk.dashboard.api.openapi_spec_input import (
+    SpecInputError,
+    decode_spec_upload,
+    http_detail,
+    validate_spec_url_policy,
+)
 from quirk.dashboard.api.schemas import (
     AdvancedScanFields,
     AssessmentFields,
@@ -224,6 +230,7 @@ def build_job_config_dict(
     assessment_overlay: Optional[Dict[str, Any]] = None,
     trusted_targets: Optional[List[str]] = None,
     targets_overlay: Optional[Dict[str, List[str]]] = None,
+    openapi_spec_path: Optional[str] = None,
 ) -> dict:
     """Build the dict a dashboard-dispatched scan's job config YAML is dumped from.
 
@@ -281,6 +288,12 @@ def build_job_config_dict(
     `exclude_ips`) replaces the empty defaults only for the keys present; with
     None the dict is byte-identical to before. The assessment overlay also
     carries name/report_owner/timezone/crown_jewels (D-02, A-03).
+
+    Phase 250 / PARITY-10 / D-04: `openapi_spec_path` is a dedicated,
+    server-generated value (an absolute path to an uploaded spec in the job
+    dir, an already-gated http(s) URL, or a preview label). It is set only when
+    not None, so the dict is byte-identical otherwise. It is deliberately NOT a
+    scan_overlay key: no browser value may name a server path.
     """
     from quirk.interactive import CONSULTING_TLS_PORTS  # importable side-effect-free
     from quirk.util.port_spec import parse_port_spec
@@ -383,6 +396,9 @@ def build_job_config_dict(
                 scan_block[key] = {**scan_block.get(key, {}), **value}
             else:
                 scan_block[key] = value
+
+    if openapi_spec_path is not None:
+        scan_block["openapi_spec_path"] = openapi_spec_path
 
     if targets_overlay:
         for key in targets_overlay:
@@ -814,6 +830,28 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                     detail=refusal_message(_result, _field),
                 )
 
+    # Phase 250 / PARITY-10 / D-04: OpenAPI spec gates. Everything is validated
+    # (and an upload decoded to memory) BEFORE any file is written, so a 422
+    # leaves no stored spec. The scan-time fetch check stays authoritative.
+    spec_upload_bytes: Optional[bytes] = None
+    spec_upload_ext = "json"
+    spec_path_value: Optional[str] = None
+    try:
+        if payload.openapi_spec_url:
+            validate_spec_url_policy(
+                payload.openapi_spec_url,
+                all_valid_tokens,
+                sec.trusted_targets,
+                sec.allow_internal_targets,
+            )
+            spec_path_value = payload.openapi_spec_url
+        elif payload.openapi_spec_upload is not None:
+            spec_upload_bytes, spec_upload_ext = decode_spec_upload(
+                payload.openapi_spec_upload.content_b64
+            )
+    except SpecInputError as exc:
+        raise HTTPException(status_code=422, detail=http_detail(exc)) from None
+
     # Phase 144 / D-02: large ranges are now chunked, not rejected. nmap
     # discovery used to run as a single subprocess covering the entire target
     # set with one hardcoded 300s timeout — an oversized CIDR would grind
@@ -876,6 +914,9 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
             targets_overlay=targets_overlay,
+            openapi_spec_path=spec_path_value or (
+                "uploaded file" if spec_upload_bytes is not None else None
+            ),
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)
@@ -906,6 +947,13 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     db_path = _default_db_path()
     output_dir = _job_output_dir(job_id)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if spec_upload_bytes is not None:
+        # Server-chosen name inside the job dir; the client filename is never used.
+        # The bytes are written only after every later 422 gate (config build,
+        # credentials), just before config.yaml, so a rejected submit leaves
+        # no stored spec.
+        spec_file = output_dir / f"openapi-spec.{spec_upload_ext}"
+        spec_path_value = str(spec_file.resolve())
 
     row = ScanJob(
         job_id=job_id,
@@ -939,6 +987,7 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
             targets_overlay=targets_overlay,
+            openapi_spec_path=spec_path_value,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -981,6 +1030,9 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
                 **config_dict.get("connectors", {}),
                 **connectors_fragment,
             }
+
+    if spec_upload_bytes is not None:
+        spec_file.write_bytes(spec_upload_bytes)
 
     config_path = str(output_dir / "config.yaml")
     with open(config_path, "w") as fh:

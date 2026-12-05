@@ -38,9 +38,15 @@ from quirk.util.url_allowlist import (
 )
 from quirk.scanner.target_outcome import redact_target
 from quirk.dashboard.api.config_preview import resolve_effective_config
+from quirk.dashboard.api.openapi_spec_input import (
+    SpecInputError,
+    http_detail,
+    upload_display_name,
+)
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
 from quirk.dashboard.api.routes.jobs import (
+    validate_spec_url_policy,
     build_advanced_overlays,
     build_per_scan_overlays,
 )
@@ -215,6 +221,20 @@ def get_effective_config(
             "validated through the SAME model POST /api/jobs uses."
         ),
     ),
+    openapi_spec_url: Optional[str] = Query(
+        None,
+        description=(
+            "http(s) OpenAPI spec URL (Phase 250 / D-04); validated by the "
+            "same gate POST /api/jobs uses."
+        ),
+    ),
+    openapi_spec_upload_name: Optional[str] = Query(
+        None,
+        description=(
+            "Display name of an uploaded OpenAPI spec (Phase 250 / D-04). "
+            "Spec content is never accepted by this route."
+        ),
+    ),
     credential_keys: Optional[str] = Query(
         None,
         description=(
@@ -342,6 +362,38 @@ def get_effective_config(
         if extra_assessment:
             assessment_overlay = {**(assessment_overlay or {}), **extra_assessment}
 
+    openapi_display: Optional[str] = None
+    if openapi_spec_url:
+        from quirk.util.server_config import load_server_security
+        from quirk.util.targets import parse_target_tokens
+
+        _sec = load_server_security()
+        if _sec.error:
+            logger.error("Server security configuration could not be read: %s", _sec.error)
+            raise HTTPException(status_code=503, detail=format_error("DASHBOARD-014"))
+        try:
+            _fq, _ci = parse_target_tokens(targets or "")
+        except ValueError:
+            _fq = []
+        try:
+            validate_spec_url_policy(
+                openapi_spec_url, list(_fq), _sec.trusted_targets,
+                _sec.allow_internal_targets,
+            )
+        except SpecInputError as exc:
+            raise HTTPException(status_code=422, detail=http_detail(exc)) from None
+        openapi_display = openapi_spec_url.strip()
+        if openapi_spec_upload_name:
+            raise HTTPException(
+                status_code=422,
+                detail=http_detail(SpecInputError(
+                    "openapi_spec_url",
+                    "openapi_spec_url and openapi_spec_upload are mutually exclusive",
+                )),
+            )
+    elif openapi_spec_upload_name:
+        openapi_display = f"uploaded file: {upload_display_name(openapi_spec_upload_name)}"
+
     try:
         resolved_cfg, overlay_dict, preset_changed = resolve_effective_config(
             targets=targets,
@@ -355,6 +407,7 @@ def get_effective_config(
             scan_overlay=scan_overlay,
             assessment_overlay=assessment_overlay,
             targets_overlay=targets_overlay,
+            openapi_spec_path=openapi_display,
         )
     except ServerConfigError as exc:
         logger.error("Server security configuration could not be read: %s", exc)

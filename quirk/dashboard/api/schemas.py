@@ -16,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # to every instant-bearing field at the JSON serialization boundary only —
 # see quirk/dashboard/api/_timestamp_utils.py for the full rationale.
 from ._timestamp_utils import UTCDateTime
+from .openapi_spec_input import MAX_UPLOAD_B64_CHARS as _OPENAPI_UPLOAD_B64_MAX
+from .openapi_spec_input import validate_spec_url_shape
 
 logger = logging.getLogger(__name__)
 
@@ -1417,6 +1419,19 @@ class AdvancedScanFields(BaseModel):
 
 
 # Phase 65 UI-SCAN-01: dashboard-initiated scan submission
+class OpenApiSpecUpload(BaseModel):
+    """Phase 250 / PARITY-10 / D-04, A-07: an OpenAPI spec uploaded from the
+    browser as base64 inside the JSON body (fetchApi forces JSON on mutations).
+
+    ``filename`` is display-only and never used to name a stored file.
+    ``max_length`` rejects an oversize payload before any base64 decode.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_b64: str = Field(..., min_length=1, max_length=_OPENAPI_UPLOAD_B64_MAX)
+
+
 class ScanSubmitRequest(BaseModel):
     """POST /api/jobs request body. Pydantic is authoritative validation.
 
@@ -1468,6 +1483,27 @@ class ScanSubmitRequest(BaseModel):
     include_ips: Optional[List[str]] = None
     exclude_ips: Optional[List[str]] = None
     assessment: Optional[AssessmentFields] = None
+
+    # Phase 250 / PARITY-10 / D-04, A-07: OpenAPI spec by URL or upload. There
+    # is deliberately NO path-shaped field (Phase 198 D-04); create_job derives
+    # scan.openapi_spec_path server-side. See openapi_spec_input.py.
+    openapi_spec_url: Optional[str] = Field(default=None, max_length=2048)
+    openapi_spec_upload: Optional[OpenApiSpecUpload] = None
+
+    @field_validator("openapi_spec_url", mode="before")
+    @classmethod
+    def _validate_openapi_spec_url(cls, v: Any) -> Optional[str]:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return validate_spec_url_shape(v)
+
+    @model_validator(mode="after")
+    def _openapi_spec_exclusive(self) -> "ScanSubmitRequest":
+        if self.openapi_spec_url and self.openapi_spec_upload is not None:
+            raise ValueError(
+                "openapi_spec_url and openapi_spec_upload are mutually exclusive"
+            )
+        return self
 
     @field_validator("include_ips", mode="before")
     @classmethod
