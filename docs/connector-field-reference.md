@@ -290,9 +290,14 @@ the main list, gate on an external binary, or are pure behaviour switches:
 `enable_email` · `enable_nmap` · `enable_modbus` · `enable_bacnet` · `enable_codesign` ·
 `enable_authenticated_mode` · `enable_recurring_otics`
 
-`enable_codesign` changes nothing on its own: code-signing inventory runs only with the
-`--inventory-code-signing` CLI flag, which a dashboard job never passes (see
-[configuration.md](configuration.md)).
+Phase 250 corrected two of those. `enable_codesign` is honoured, from YAML or from the dashboard's Code
+Signing switch (which makes the job pass `--inventory-code-signing`), and now has dashboard detail fields
+`codesign_targets`, `codesign_search_base` and `codesign_timeout` (1 to 300 seconds); see
+[configuration.md](configuration.md). `enable_nmap` is honoured from YAML with an explicit `--discovery`
+flag winning, but the Connectors panel offers no switch for it: the New Scan page's top-level "Enable nmap
+discovery" checkbox is the only dashboard nmap control. The panel also hides `enable_recurring_otics`
+(scheduler-only) and `enable_authenticated_mode` (needs CLI `--auth-*` credential references); an old
+client that still sends one of the three inside `connectors` is accepted and the key is ignored.
 
 ---
 
