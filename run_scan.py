@@ -2140,7 +2140,7 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="Verbose output during scan")
     parser.add_argument("--progress", action="store_true", help="Show progress bars during scan")
 
-    parser.add_argument("--discovery", choices=["builtin", "nmap"], default="builtin",
+    parser.add_argument("--discovery", choices=["builtin", "nmap"], default=None,
                         help="Discovery mode: builtin fingerprinting or nmap pre-scan")
     parser.add_argument("--nmap-path", default="nmap", help="Path to nmap executable (default: nmap)")
     parser.add_argument(
@@ -2632,8 +2632,21 @@ def main():
     # Phase 47 / D-09: reflect --discovery flag onto cfg.connectors.enable_nmap for
     # --config / CLI mode. In interactive mode the wizard already set enable_nmap via
     # interactive_config(); overwriting here would silently discard the user's y/N answer.
+    # Phase 250 / D-05: YAML connectors.enable_nmap is honoured when --discovery is
+    # not passed; an explicit --discovery wins in both directions.
     if used_config_file:
-        setattr(cfg.connectors, "enable_nmap", args.discovery == "nmap")  # D-09
+        if args.discovery is None:
+            args.discovery = "nmap" if getattr(cfg.connectors, "enable_nmap", False) else "builtin"
+        else:
+            setattr(cfg.connectors, "enable_nmap", args.discovery == "nmap")  # D-09
+    elif args.discovery is None:
+        args.discovery = "nmap" if getattr(cfg.connectors, "enable_nmap", False) else "builtin"
+    run_stats["discovery_mode"] = args.discovery
+
+    # Phase 250 / D-06: fold --inventory-code-signing into the config before
+    # scope_signature is computed, so the fingerprint sees the family enabled.
+    if getattr(args, "inventory_code_signing", False):
+        cfg.connectors.enable_codesign = True
 
     # Score profile (calibration) — independent from scan profile
     if getattr(args, "score_profile", None):
@@ -4613,8 +4626,12 @@ def main():
         # (scan_codesign_from_tls_endpoints) can operate on already-captured certs.
         def _run_codesign_phase():
             _recorder = run_stats["phase_records"]
-            if not getattr(args, "inventory_code_signing", False):
-                return _recorder.skip("disabled-by-config", "--inventory-code-signing not set")
+            if not (getattr(args, "inventory_code_signing", False)
+                    or bool(getattr(cfg.connectors, "enable_codesign", False))):
+                return _recorder.skip(
+                    "disabled-by-config",
+                    "neither --inventory-code-signing nor connectors.enable_codesign is set",
+                )
             from quirk.scanner.codesign_scanner import (
                 LDAP3_AVAILABLE,
                 scan_codesign_from_ldap,
