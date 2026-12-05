@@ -1005,6 +1005,11 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
         # enforces the 300s ceiling now, not a static CLI flag.
         cmd += ["--discovery", "nmap"]
 
+    # Phase 250 / D-06: the Code Signing switch must reach run_scan. The flag
+    # derives only from the validated, resolved boolean (T-250-16).
+    if getattr(resolved_cfg.connectors, "enable_codesign", False):
+        cmd.append("--inventory-code-signing")
+
     # Pitfall 2: non-blocking — do not call communicate or proc.wait.
     # stdin=DEVNULL prevents the subprocess from inheriting the server's TTY;
     # without this, probe-budget and fuzz-gate input() prompts block silently.

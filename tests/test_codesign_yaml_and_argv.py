@@ -54,3 +54,53 @@ def test_neither_skips_and_reason_names_both_controls():
     src = open(run_scan.__file__, encoding="utf-8").read()
     assert "--inventory-code-signing" in src and "connectors.enable_codesign" in src
     assert "neither --inventory-code-signing nor connectors.enable_codesign" in src
+
+
+def _argv_for(monkeypatch, connectors):
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+    from tests.conftest import make_isolated_memory_engine
+
+    captured = {}
+
+    class _P:
+        pid = 99999
+        returncode = None
+
+        def poll(self):
+            return None
+
+    def _popen(cmd, *a, **k):
+        captured["cmd"] = cmd
+        return _P()
+
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _popen)
+    Session = sessionmaker(bind=make_isolated_memory_engine(), autoflush=False, autocommit=False)
+
+    def override():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = override
+    body = {"targets": "example.com", "profile": "quick"}
+    if connectors is not None:
+        body["connectors"] = connectors
+    resp = TestClient(app, raise_server_exceptions=False).post(
+        "/api/jobs", json=body, headers={"X-Quirk-Request": "1"})
+    assert resp.status_code == 201, resp.text
+    return captured["cmd"]
+
+
+def test_dashboard_job_argv_carries_inventory_code_signing_when_enabled(monkeypatch):
+    assert "--inventory-code-signing" in _argv_for(monkeypatch, {"enable_codesign": True})
+
+
+def test_dashboard_job_argv_omits_inventory_code_signing_when_off_or_absent(monkeypatch):
+    assert "--inventory-code-signing" not in _argv_for(monkeypatch, {"enable_codesign": False})
+    assert "--inventory-code-signing" not in _argv_for(monkeypatch, None)

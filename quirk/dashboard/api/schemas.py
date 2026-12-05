@@ -5,6 +5,7 @@ TypeScript types in src/dashboard/src/types/api.ts must mirror these exactly.
 """
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Literal, Optional, Union
@@ -15,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # to every instant-bearing field at the JSON serialization boundary only —
 # see quirk/dashboard/api/_timestamp_utils.py for the full rationale.
 from ._timestamp_utils import UTCDateTime
+
+logger = logging.getLogger(__name__)
 
 
 class HealthResponse(BaseModel):
@@ -1032,6 +1035,17 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
     unknown = sorted(k for k in v if k not in _KNOWN_CONNECTOR_KEYS)
     if unknown:
         raise ValueError(f"Unknown connector key(s): {', '.join(unknown)}")
+
+    # Phase 250 / A-05: old clients may still send the toggles the dashboard
+    # no longer offers. Accept, strip, warn (key only, never the value) here
+    # so submit, YAML merge and preview stay in lockstep.
+    from quirk.dashboard.api.connector_availability import DASHBOARD_HIDDEN_TOGGLES
+
+    hidden = sorted(k for k in v if k in DASHBOARD_HIDDEN_TOGGLES)
+    if hidden:
+        v = {k: val for k, val in v.items() if k not in DASHBOARD_HIDDEN_TOGGLES}
+        for key in hidden:
+            logger.warning("connectors.%s is not a dashboard control and was ignored", key)
 
     for key, value in v.items():
         if key.startswith("enable_"):
