@@ -138,7 +138,9 @@ def test_dispatch_http_mgmt_does_not_call_scan_ssh_one_uses_synthetic_endpoint()
     assert ep_arg.service_detail == ""
 
 
-def test_dispatch_snmp_uses_skip_http_mgmt_true() -> None:
+def test_dispatch_snmp_uses_skip_http_mgmt_true(monkeypatch) -> None:
+    # CI has no pysnmp; the snmp dispatch needs it to be able to send (WR-08).
+    monkeypatch.setattr("quirk.scanner.snmp_scanner._PYSNMP_AVAILABLE", True)
     known = _known(fingerprint_method="snmp")
     with patch("quirk.scanner.hardware_scanner.fingerprint_one") as mock_fp:
         mock_fp.return_value = HardwareDevice(
@@ -154,6 +156,22 @@ def test_dispatch_snmp_uses_skip_http_mgmt_true() -> None:
 
     call_args = mock_fp.call_args
     assert call_args[1].get("skip_http_mgmt") is True
+
+
+def test_dispatch_snmp_without_pysnmp_skips_device_entirely(monkeypatch) -> None:
+    # 252 review WR-08: enable_snmp on but pysnmp missing sends nothing, so the
+    # device is skipped like the disabled case, not stored as a failed re-probe.
+    monkeypatch.setattr("quirk.scanner.snmp_scanner._PYSNMP_AVAILABLE", False)
+    known = _known(fingerprint_method="snmp")
+    with patch("quirk.scanner.snmp_scanner.probe_snmp_target") as probe, patch(
+        "quirk.scanner.hardware_scanner._probe_http_mgmt", return_value=None
+    ):
+        result = check_in_fingerprint_devices(
+            [known], cfg=_Cfg(enable_snmp=True), timeout=1
+        )
+
+    assert result == []
+    probe.assert_not_called()
 
 
 def test_dispatch_snmp_disabled_skips_device_entirely() -> None:
@@ -262,7 +280,8 @@ def test_dispatch_none_method_full_waterfall() -> None:
     assert mock_fp.called
 
 
-def test_dispatch_no_port_zero_used_for_synthetic_endpoints() -> None:
+def test_dispatch_no_port_zero_used_for_synthetic_endpoints(monkeypatch) -> None:
+    monkeypatch.setattr("quirk.scanner.snmp_scanner._PYSNMP_AVAILABLE", True)
     known = _known(host="10.0.0.13", port=22, fingerprint_method="snmp")
     with patch("quirk.scanner.hardware_scanner.fingerprint_one") as mock_fp:
         mock_fp.return_value = HardwareDevice(

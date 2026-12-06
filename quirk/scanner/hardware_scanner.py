@@ -852,7 +852,7 @@ def check_in_fingerprint_devices(
         cfg: Optional ``AppConfig`` — forwarded to ``fingerprint_one`` and
             used to read ``cfg.connectors.enable_modbus``/``enable_bacnet``/
             ``enable_snmp`` (Phase 252 D-01: ``snmp``-method devices are
-            skipped when SNMP is off).
+            skipped when SNMP is off or pysnmp is missing, WR-08).
         timeout: Per-probe timeout in seconds (default 3 s).
         logger: Optional structured logger for verbose output.
 
@@ -870,7 +870,8 @@ def check_in_fingerprint_devices(
     _connectors = getattr(cfg, "connectors", None) if cfg is not None else None
     _enable_modbus = getattr(_connectors, "enable_modbus", False)
     _enable_bacnet = getattr(_connectors, "enable_bacnet", False)
-    _enable_snmp = _snmp_enabled(cfg)
+    # WR-08: like the disabled case, pysnmp missing is a skip, not a failed row.
+    _enable_snmp = _snmp_can_send(cfg)
     _cache = _OtProbeCache()
 
     for known in known_devices:
@@ -886,8 +887,8 @@ def check_in_fingerprint_devices(
                 if not _enable_snmp:
                     if logger:
                         logger.v(
-                            f"Check-in skip {host}:{port} — snmp device but "
-                            f"enable_snmp is off"
+                            f"Check-in skip {host}:{port} — snmp device but SNMP "
+                            f"cannot send (enable_snmp off or pysnmp missing)"
                         )
                     continue
                 ep = CryptoEndpoint(host=host, port=port, service_detail="")
