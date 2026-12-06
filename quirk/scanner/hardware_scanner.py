@@ -16,11 +16,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import urllib.request
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, date as _date, timezone
-from typing import Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set
 
 from quirk.models import CryptoEndpoint, HardwareDevice
 from quirk.scanner.hardware_meta import HARDWARE_MATRIX
@@ -320,6 +321,35 @@ def _confirm_bridge_evidence(device: HardwareDevice, timeout: int, cfg=None) -> 
         )
 
 
+class _OtProbeCache:
+    """One per fingerprint_hardware / check-in call; a per-host lock covers
+    Modbus and BACnet so no two OT probes against one host overlap; each
+    (host, kind) is probed at most once and its result or exception is reused
+    (D-15). Different hosts never share a lock, so they still probe
+    concurrently (D-16).
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._host_locks: Dict[str, threading.Lock] = {}
+        self._results: Dict[tuple, tuple] = {}
+
+    def get_or_probe(self, host: str, kind: str, probe_fn: Callable[[str], dict]) -> dict:
+        with self._guard:
+            lock = self._host_locks.setdefault(host, threading.Lock())
+        with lock:
+            key = (host, kind)
+            if key not in self._results:
+                try:
+                    self._results[key] = (probe_fn(host), None)
+                except Exception as exc:  # noqa: BLE001 - stored and re-raised
+                    self._results[key] = (None, exc)
+            result, exc = self._results[key]
+        if exc is not None:
+            raise exc
+        return dict(result)
+
+
 def fingerprint_one(
     ep: CryptoEndpoint,
     timeout: int = 3,
@@ -328,6 +358,8 @@ def fingerprint_one(
     confirmed_open_ports: Optional[Dict[str, Set[int]]] = None,
     ot_only: bool = False,
     skip_http_mgmt: bool = False,
+    *,
+    ot_probe_cache: Optional["_OtProbeCache"] = None,
 ) -> HardwareDevice:
     """Fingerprint a single ``CryptoEndpoint`` against the HARDWARE_MATRIX.
 
@@ -337,6 +369,9 @@ def fingerprint_one(
     Pipeline:
     1. Read SSH banner from ``ep.service_detail`` (D-03).
     2. Match against HARDWARE_MATRIX; assign confidence grade (D-05).
+    ot_probe_cache: keyword-only per-call cache that serialises and
+    de-duplicates Modbus/BACnet probes per host (None -> private cache).
+
     3. If banner yielded no known vendor, probe HTTP management interfaces (D-04).
     4. Return device — never raises (exceptions are logged via safe_str).
 
@@ -588,6 +623,7 @@ def fingerprint_one(
         # the SSH endpoint's own port equaling 502, which was structurally
         # unsatisfiable — fingerprint_hardware only ever receives
         # SSH-classified endpoints, whose port is never 502.
+        _cache = ot_probe_cache or _OtProbeCache()
         _connectors = getattr(cfg, "connectors", None) if cfg is not None else None
         _enable_modbus = getattr(_connectors, "enable_modbus", False)
         _host = getattr(ep, "host", "")
@@ -595,7 +631,7 @@ def fingerprint_one(
         if _enable_modbus and 502 in _open_ports:
             from quirk.scanner.modbus_scanner import probe_modbus_target
 
-            _modbus_result = probe_modbus_target(_host)
+            _modbus_result = _cache.get_or_probe(_host, "modbus", probe_modbus_target)
             if _modbus_result.get("modbus_probe_state") not in (None, "no_response"):
                 observed = True
             try:
@@ -622,7 +658,7 @@ def fingerprint_one(
         if _enable_bacnet:
             from quirk.scanner.bacnet_scanner import probe_bacnet_target
 
-            _bacnet_result = probe_bacnet_target(_host)
+            _bacnet_result = _cache.get_or_probe(_host, "bacnet", probe_bacnet_target)
             if _bacnet_result.get("bacnet_probe_state") not in (None, "no_response"):
                 observed = True
             try:
@@ -728,10 +764,12 @@ def fingerprint_hardware(
     if logger:
         logger.stamp(f"Starting hardware fingerprint: {len(endpoints)} endpoints")
 
+    _cache = _OtProbeCache()
     with ThreadPoolExecutor(max_workers=min(8, len(endpoints))) as ex:
         futures = {
             ex.submit(
-                fingerprint_one, ep, timeout, logger, cfg, confirmed_open_ports, ot_only
+                fingerprint_one, ep, timeout, logger, cfg, confirmed_open_ports,
+                ot_only, ot_probe_cache=_cache,
             ): ep
             for ep in endpoints
         }
@@ -813,6 +851,7 @@ def check_in_fingerprint_devices(
     _enable_modbus = getattr(_connectors, "enable_modbus", False)
     _enable_bacnet = getattr(_connectors, "enable_bacnet", False)
     _enable_snmp = _snmp_enabled(cfg)
+    _cache = _OtProbeCache()
 
     for known in known_devices:
         try:
@@ -822,7 +861,7 @@ def check_in_fingerprint_devices(
 
             if method == "ssh_banner":
                 ep = scan_ssh_one(host, port, timeout, logger)
-                device = fingerprint_one(ep, timeout, logger, cfg)
+                device = fingerprint_one(ep, timeout, logger, cfg, ot_probe_cache=_cache)
             elif method == "snmp":
                 if not _enable_snmp:
                     if logger:
@@ -832,7 +871,9 @@ def check_in_fingerprint_devices(
                         )
                     continue
                 ep = CryptoEndpoint(host=host, port=port, service_detail="")
-                device = fingerprint_one(ep, timeout, logger, cfg, skip_http_mgmt=True)
+                device = fingerprint_one(
+                    ep, timeout, logger, cfg, skip_http_mgmt=True, ot_probe_cache=_cache
+                )
             elif method == "modbus":
                 if not _enable_modbus:
                     if logger:
@@ -849,6 +890,7 @@ def check_in_fingerprint_devices(
                     cfg,
                     confirmed_open_ports={host: {502}},
                     ot_only=True,
+                    ot_probe_cache=_cache,
                 )
             elif method == "bacnet":
                 if not _enable_bacnet:
@@ -859,18 +901,23 @@ def check_in_fingerprint_devices(
                         )
                     continue
                 ep = CryptoEndpoint(host=host, port=port, service_detail="")
-                device = fingerprint_one(ep, timeout, logger, cfg, ot_only=True)
+                device = fingerprint_one(ep, timeout, logger, cfg, ot_only=True, ot_probe_cache=_cache)
             else:
                 # "http_mgmt", "unknown", None, or any unrecognized value —
                 # full waterfall via a synthetic empty-banner endpoint.
                 ep = CryptoEndpoint(host=host, port=port, service_detail="")
-                device = fingerprint_one(ep, timeout, logger, cfg)
+                device = fingerprint_one(ep, timeout, logger, cfg, ot_probe_cache=_cache)
 
             try:
                 device.is_partial_scan = True
             except AttributeError:
                 # ORM column not yet migrated — skip assignment
                 pass
+            # D-14: tier computed exactly as a full scan does.
+            apply_eol_date(device)
+            from quirk.scanner.hardware_tier import assign_tier
+
+            device.remediation_tier = assign_tier(device)
             results.append(device)
         except Exception as exc:
             if logger:
