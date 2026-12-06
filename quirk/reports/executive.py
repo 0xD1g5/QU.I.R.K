@@ -15,6 +15,7 @@ from quirk.reports.html_renderer import build_algorithm_inventory  # Phase 81 / 
 from quirk.reports.content_model import ExecContent  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import NOT_COMPUTED_STATEMENT, effective_score_divisor  # Phase 188 SCORE-06 / 188-03
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 
 # D-07 / WR-09 (Phase 73): fallback bullet when score dict is malformed.
 _INTERPRETATION_UNAVAILABLE = "Score data unavailable for this run."
@@ -625,10 +626,10 @@ def build_exec_markdown(
         lines.append(
             f"> **Advisory only — not included in readiness score.** "
             f"{len(hw_devs)} hardware device(s) fingerprinted. "
-            f"Tier 1 (replace by 2030): {tier_counts.get('Tier 1', 0)}, "
-            f"Tier 2 (firmware upgrade 2030–2033): {tier_counts.get('Tier 2', 0)}, "
-            f"Tier 3 (monitor, re-evaluate 2033+): {tier_counts.get('Tier 3', 0)}, "
-            f"N/A (EOL before migration window): {tier_counts.get('Tier N/A', 0)}. "
+            f"Tier 1 ({TIER_PLANNING_WINDOW['Tier 1']}): {tier_counts.get('Tier 1', 0)}, "
+            f"Tier 2 ({TIER_PLANNING_WINDOW['Tier 2']}): {tier_counts.get('Tier 2', 0)}, "
+            f"Tier 3 ({TIER_PLANNING_WINDOW['Tier 3']}): {tier_counts.get('Tier 3', 0)}, "
+            f"N/A ({TIER_PLANNING_WINDOW['Tier N/A']}): {tier_counts.get('Tier N/A', 0)}. "
             f"See full report for device-level detail."
         )
         lines.append("")

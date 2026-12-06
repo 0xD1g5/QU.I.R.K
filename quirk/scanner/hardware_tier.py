@@ -1,4 +1,4 @@
-"""CNSA 2.0 remediation tier assignment for hardware devices — Phase 128 (HWCOMPAT-04).
+"""PQC remediation tier assignment for hardware devices — Phase 128 (HWCOMPAT-04).
 
 Pure function ``assign_tier()`` maps a HardwareDevice ORM object to one of four
 consulting-grade tiers (D-05) with a confidence cap at Tier 2 for low/unknown
@@ -23,8 +23,19 @@ from quirk.models import HardwareDevice
 
 _LOG = logging.getLogger(__name__)
 
-# PQC migration window boundary (D-05: EOL before 2030 → Tier N/A)
+# Start of QU.I.R.K.'s PQC migration planning window (D-05: EOL before 2030 → Tier N/A)
 _PQC_WINDOW_START = _date(2030, 1, 1)
+
+# Phase 253 D-11: the planning window shown for each tier on every surface (HTML, API,
+# writer JSON, executive prose). These are QU.I.R.K.'s own PQC migration planning windows,
+# not NSA CNSA 2.0 deadlines: quirk/scanner/pqc_deadlines.py forbids secondary-source
+# CNSA dates, so no year here is attributed to NSA. Keyed like TIER_ORDER.
+TIER_PLANNING_WINDOW: dict[str, str] = {
+    "Tier 1": "Replace by 2030",
+    "Tier 2": "Firmware upgrade 2030–2033",
+    "Tier 3": "Monitor; re-evaluate 2033+",
+    "Tier N/A": "EOL before PQC migration window",
+}
 
 # Tier severity ordering (lower int = more urgent). Promoted from
 # quirk/dashboard/api/routes/scan.py's local _TIER_ORDER (Phase 155 D-04) —
@@ -33,7 +44,7 @@ TIER_ORDER: dict[str, int] = {"Tier 1": 0, "Tier 2": 1, "Tier 3": 2, "Tier N/A":
 
 
 def assign_tier(device: HardwareDevice) -> str:
-    """Return CNSA-2.0 remediation tier for *device* (D-05, D-04).
+    """Return the PQC remediation tier for *device* (D-05, D-04).
 
     Pure function — no DB calls, no I/O, no side effects.
     Confidence cap: low/unknown confidence → Tier 2 max (D-04 HWCOMPAT-CONFIDENCE-CAP).

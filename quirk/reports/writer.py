@@ -26,6 +26,7 @@ from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_
 from quirk.cbom import build_cbom, write_cbom_files
 from quirk.cbom.bridge import _detect_crypto_bridges, _confirm_upstream_mitigation  # Phase 129 HWCOMPAT-03 / Phase 140 BRIDGE-01
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
+from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11 / A-03
 from quirk.reports.html_renderer import render_html_report, render_pdf_report
 from quirk.reports.docx_renderer import render_docx_report
 
@@ -722,12 +723,7 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
                         "confidence":         _d.confidence,
                         "fingerprint_method": _d.fingerprint_method,
                         "eol_date":           _d.eol_date.isoformat() if _d.eol_date else None,
-                        "cnsa_deadline":      {
-                            "Tier 1": "Replace by 2030",
-                            "Tier 2": "Upgrade firmware 2030–2033",
-                            "Tier 3": "Accept + monitor, re-evaluate 2033+",
-                            "Tier N/A": "EOL before PQC migration window",
-                        }.get(_tier, ""),
+                        "planning_window":    TIER_PLANNING_WINDOW.get(_tier, ""),
                         # SNMP-02 / Phase 133: nullable SNMP fingerprint fields
                         "snmp_sysdescr":      getattr(_d, "snmp_sysdescr", None),
                         "snmp_sysname":       getattr(_d, "snmp_sysname", None),

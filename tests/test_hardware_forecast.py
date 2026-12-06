@@ -31,7 +31,7 @@ def _device(eol_date, tier="Tier 1", **overrides) -> dict:
         "pqc_status": "unsupported",
         "remediation_tier": tier,
         "eol_date": eol_date,
-        "cnsa_deadline": None,
+        "planning_window": None,
     }
     row.update(overrides)
     return row

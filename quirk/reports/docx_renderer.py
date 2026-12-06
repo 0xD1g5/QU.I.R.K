@@ -820,7 +820,8 @@ def render_docx_report(
         doc.add_heading("Hardware PQC Advisory (Not Scored)", level=2)
         doc.add_paragraph(
             "Advisory only — hardware findings do not affect the readiness score."
-            " Listed for CNSA 2.0 migration planning purposes only.",
+            " Listed for post-quantum migration planning only. Planning windows are"
+            " QU.I.R.K. targets, not NSA CNSA 2.0 deadlines.",
             style="Normal",
         )
         # Phase 159 HWLC-13/D-159-P: independently gated on this section's own list.

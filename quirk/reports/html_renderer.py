@@ -16,6 +16,7 @@ from quirk.util.sanitize import sanitize_scanner_text
 from quirk.reports.content_model import ExecContent, assert_congruent, NOT_COMPUTED_STATEMENT, effective_score_divisor, effective_domain_counts  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: NVD link helper
+from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 from quirk.severity_bands import band_for_score, cap_band_for_severity, cap_reason  # Phase 184.4 D-05
 
 
@@ -388,12 +389,6 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
         "Tier 3":   "#3b82f6",  # blue
         "Tier N/A": "#6b7280",  # gray
     }
-    CNSA_DEADLINE = {
-        "Tier 1":   "Replace by 2030 (CNSA 2.0 deadline)",
-        "Tier 2":   "Firmware upgrade target: 2030-2033",
-        "Tier 3":   "Accept and monitor; re-evaluate by 2033",
-        "Tier N/A": "EOL before PQC migration window",
-    }
 
     sorted_devs = sorted(
         devices,
@@ -411,7 +406,7 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
         )
         host_port = f"{_html.escape(str(d.get('host', '')))}:{_html.escape(str(d.get('port', '')))}"
         eol = _html.escape(str(d.get("eol_date") or "—"))
-        cnsa = _html.escape(CNSA_DEADLINE.get(tier, ""))
+        planning_window = _html.escape(TIER_PLANNING_WINDOW.get(tier, ""))
         snmp_label = _html.escape(_snmp_badge_label(d))
         modbus_label = _html.escape(_modbus_badge_label(d))
         bacnet_label = _html.escape(_bacnet_badge_label(d))
@@ -436,7 +431,7 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
             f"<td>{_html.escape(str(d.get('pqc_status', '')))}</td>"
             f"<td>{_html.escape(str(d.get('confidence', '')))}</td>"
             f"<td>{eol}</td>"
-            f"<td>{cnsa}</td>"
+            f"<td>{planning_window}</td>"
             f"<td>{snmp_label}</td>"
             f"<td>{modbus_label}</td>"
             f"<td>{bacnet_label}</td>"
@@ -493,7 +488,8 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
         '<div style="margin-top:12px">'
         '<p style="font-size:12px;color:#888;margin-bottom:8px">'
         "Advisory only — hardware findings are not scored and do not affect the"
-        " readiness score. Listed for CNSA 2.0 migration planning purposes only."
+        " readiness score. Listed for post-quantum migration planning only. Planning windows"
+        " are QU.I.R.K. targets, not NSA CNSA 2.0 deadlines."
         f"{caveat_html}</p>"
         f"{otics_caveat_html}"
         f"{cve_note_html}"
@@ -507,7 +503,7 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">PQC Status</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Confidence</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">EOL Date</th>'
-        '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">CNSA 2.0 Timeline</th>'
+        '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Planning Window</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">SNMP</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Modbus</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">BACnet</th>'

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,509 lines, in reading order.
+Five guides, 8,511 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -6483,7 +6483,7 @@ rows are in the HTML and DOCX reports and on the dashboard's Hardware page:
 ```text
 ### Hardware PQC Advisory
 
-> **Advisory only — not included in readiness score.** 3 hardware device(s) fingerprinted. Tier 1 (replace by 2030): 1, Tier 2 (firmware upgrade 2030–2033): 1, Tier 3 (monitor, re-evaluate 2033+): 1, N/A (EOL before migration window): 0. See full report for device-level detail.
+> **Advisory only — not included in readiness score.** 3 hardware device(s) fingerprinted. Tier 1 (Replace by 2030): 1, Tier 2 (Firmware upgrade 2030–2033): 1, Tier 3 (Monitor; re-evaluate 2033+): 1, N/A (EOL before PQC migration window): 0. See full report for device-level detail.
 ```
 
 For the full config-key reference (all `scan.*` defaults, type constraints, and
@@ -6547,16 +6547,18 @@ genuine v3 credential failure (`v3-failed-fell-back`).
 #### 9.2 CNSA 2.0 Remediation Tiers
 
 Each hardware device fingerprinted from an SSH endpoint or by the Modbus/BACnet OT pass is
-assigned a tier derived from CNSA 2.0 (Commercial National Security Algorithm Suite 2.0)
-guidance on post-quantum migration timelines. A device found only by the SNMP probe, and every device re-probed by a check-in scan, goes
+assigned a QU.I.R.K. remediation tier, and each tier carries a QU.I.R.K. post-quantum
+migration planning window. A device found only by the SNMP probe, and every device re-probed by a check-in scan, goes
 through the same derivation (EOL date first, then the tier rules below).
 
-| Tier | Severity | Deadline | Meaning |
+| Tier | Severity | Planning window | Meaning |
 |------|----------|----------|---------|
 | Tier 1 | HIGH | Replace by 2030 | No PQC upgrade path — device must be replaced |
-| Tier 2 | MEDIUM | Upgrade firmware 2030-2033 | PQC firmware upgrade path exists |
-| Tier 3 | LOW | Accept + monitor, re-evaluate 2033+ | The catalog records PQC support (or the vendor is silent and the match is high confidence) |
+| Tier 2 | MEDIUM | Firmware upgrade 2030–2033 | PQC firmware upgrade path exists |
+| Tier 3 | LOW | Monitor; re-evaluate 2033+ | The catalog records PQC support (or the vendor is silent and the match is high confidence) |
 | Tier N/A | INFO | EOL before PQC migration window | Device won't survive to the migration deadline |
+
+The planning windows are QU.I.R.K.'s own migration targets, not NSA CNSA 2.0 deadlines; QU.I.R.K. does not ship CNSA 2.0 dates (see `quirk/scanner/pqc_deadlines.py`).
 
 **How the tier is derived** (`quirk/scanner/hardware_tier.py`). A device whose EOL date is
 before 2030-01-01 is Tier N/A, checked first. Otherwise a low or unknown fingerprint
