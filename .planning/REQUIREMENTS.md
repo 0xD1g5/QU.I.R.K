@@ -144,21 +144,21 @@ tracked file.
 
 ### Hardware surfaces and catalog identity (HWSURF, HWCAT)
 
-- [ ] **HWSURF-01**: Reports and the CBOM name hardware states truthfully: no "no correlation attempted"
+- [x] **HWSURF-01**: Reports and the CBOM name hardware states truthfully: no "no correlation attempted"
   label after a CVE lookup ran, a readable Modbus error-response state, no literal `None` model, and the
   Hardware PQC Advisory printed open in the PDF. Sources:
   `261012-doc224-cve-no-correlation-attempted-label-after-a-lookup`,
   `261012-doc224-modbus-error-response-state-renders-raw`, `261013-doc224-cbom-hardware-null-model-rendered-as-none`,
   `261013-doc224-html-report-hardware-advisory-collapsed-in-pdf`.
-- [ ] **HWSURF-02**: The dashboard hardware table marks check-in rows, and the hardware page survives an
+- [x] **HWSURF-02**: The dashboard hardware table marks check-in rows, and the hardware page survives an
   unknown lifecycle event type. Sources: `261013-doc224-dashboard-hardware-table-has-no-checkin-marker`,
   `lifecycle-event-row-unknown-event-type-crash` (P2).
-- [ ] **HWSURF-03**: `quirk cve status --format json` reports the same verdict as its exit code under a
+- [x] **HWSURF-03**: `quirk cve status --format json` reports the same verdict as its exit code under a
   date override. Source: `261012-doc224-cve-status-json-verdict-ignores-override-date`.
-- [ ] **HWSURF-04**: No report, API or dashboard surface presents the CNSA 2.0 2030/2033 years as verified
+- [x] **HWSURF-04**: No report, API or dashboard surface presents the CNSA 2.0 2030/2033 years as verified
   deadlines unless they are sourced the way `pqc_deadlines.py` requires. Source:
   `261012-doc224-cnsa-2030-2033-dates-hardcoded-in-hardware-advisory`.
-- [ ] **HWCAT-01**: Every `HARDWARE_MATRIX` entry carries a stable document identity independent of its
+- [x] **HWCAT-01**: Every `HARDWARE_MATRIX` entry carries a stable document identity independent of its
   URL, enforced by the hardware staleness gate. Source: `hardware-matrix-doc-id-decouple-url-from-identity` (P2).
 
 ### Release 5.31.0 (LAB, REL)
@@ -217,11 +217,11 @@ tracked file.
 | SNMP-08 | Phase 252 | Complete |
 | HWFP-01 | Phase 252 | Complete |
 | HWFP-02 | Phase 252 | Complete |
-| HWSURF-01 | Phase 253 | Pending |
-| HWSURF-02 | Phase 253 | Pending |
-| HWSURF-03 | Phase 253 | Pending |
-| HWSURF-04 | Phase 253 | Pending |
-| HWCAT-01 | Phase 253 | Pending |
+| HWSURF-01 | Phase 253 | Complete |
+| HWSURF-02 | Phase 253 | Complete |
+| HWSURF-03 | Phase 253 | Complete |
+| HWSURF-04 | Phase 253 | Complete |
+| HWCAT-01 | Phase 253 | Complete |
 | LAB-07 | Phase 254 | Pending |
 | REL-19 | Phase 254 | Pending |
 | REL-20 | Phase 254 | Pending |

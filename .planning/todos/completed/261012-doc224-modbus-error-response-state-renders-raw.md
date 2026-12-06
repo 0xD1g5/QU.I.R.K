@@ -34,3 +34,7 @@ the error-response case none of that happens: the column shows the raw state nam
 **CONFIRMED** by reading the four files above (no mapping for the string exists anywhere under `quirk/` or
 `src/dashboard/src/`; `grep -rn aborted_error_response` finds only `modbus_scanner.py:109`). Effort **S**.
 Unknown: the intended semantics of an error response from a device that did answer. **Spike**: not needed.
+
+## Resolution
+
+`aborted_error_response` is a second aborted state: HTML, DOCX and the dashboard render "Probe aborted", and the abort caveat is widened to cover an error response. Each renderer drives both its label map and its caveat from one `_ABORTED_PROBE_STATES` set, and a parity gate (mutation-proven) keeps HTML, DOCX and TS equal. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_report_render_otics_columns.py error-response tests, tests/test_hardware_state_label_parity.py, hardware-badge-labels.test.ts.

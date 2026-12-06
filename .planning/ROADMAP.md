@@ -120,7 +120,7 @@ depends on all of them, because 5.31.0 ships their fixes.
 - [x] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way (completed 2026-12-05, PR #119 5b37db3c)
 - [x] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason (completed 2026-12-06, PR #120 b54edd3c)
 - [x] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host (completed 2026-12-06, PR #121 0ebaedf3)
-- [ ] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id
+- [x] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id (completed 2026-12-06, PR #122 749897b6)
 - [ ] **Phase 254: Release 5.31.0** - Lab docs match the lab, every catalog is re-verified (hw_cve by 2027-01-02), the CISA/NIST CBOM guidance is checked, and 5.31.0 is published
 
 ## Phase Details
@@ -276,14 +276,14 @@ Plans:
 
 Plans:
 
-- [ ] 253-01-PLAN.md — report and CBOM hardware states: "no CVE match in curated catalog", shared aborted-probe set so a Modbus error response reads "Probe aborted" with a wider caveat, CBOM null-model guard, HTML/DOCX parity gate (HWSURF-01)
-- [ ] 253-02-PLAN.md — `cve status` JSON verdict uses the resolved date; DOC_ID_SCHEMES and required `doc_ids` on every HARDWARE_MATRIX entry, gated by the hardware staleness test (HWSURF-03, HWCAT-01)
-- [ ] 253-03-PLAN.md — PDF prints the Hardware PQC Advisory expanded via a print-only open seam; interactive HTML stays collapsed (HWSURF-01)
-- [ ] 253-04-PLAN.md — API `is_partial_scan`, dashboard Check-in badge, three-state CVE cell, Modbus error label, LifecycleEventRow fallbacks, bundle and a11y (HWSURF-02, HWSURF-01)
-- [ ] 253-05-PLAN.md — one shared tier planning-window constant, CNSA attribution removed, "Planning Window" header, CNSA source-scan gate (HWSURF-04)
-- [ ] 253-06-PLAN.md — report-interpretation, operators-guide and architecture docs; doc-claim ledger, master guide, vault sync (all)
-- [ ] 253-07-PLAN.md — CHANGELOG, deferred-idea ledger rows, UAT Series 253, coverage gaps, vault UAT sync (all)
-- [ ] 253-08-PLAN.md — full suite, PR, branch CI dispatch, VALIDATION finalized, close manifest for Phase 254's branch, HUMAN-UAT script (all)
+- [x] 253-01-PLAN.md — report and CBOM hardware states: "no CVE match in curated catalog", shared aborted-probe set so a Modbus error response reads "Probe aborted" with a wider caveat, CBOM null-model guard, HTML/DOCX parity gate (HWSURF-01)
+- [x] 253-02-PLAN.md — `cve status` JSON verdict uses the resolved date; DOC_ID_SCHEMES and required `doc_ids` on every HARDWARE_MATRIX entry, gated by the hardware staleness test (HWSURF-03, HWCAT-01)
+- [x] 253-03-PLAN.md — PDF prints the Hardware PQC Advisory expanded via a print-only open seam; interactive HTML stays collapsed (HWSURF-01)
+- [x] 253-04-PLAN.md — API `is_partial_scan`, dashboard Check-in badge, three-state CVE cell, Modbus error label, LifecycleEventRow fallbacks, bundle and a11y (HWSURF-02, HWSURF-01)
+- [x] 253-05-PLAN.md — one shared tier planning-window constant, CNSA attribution removed, "Planning Window" header, CNSA source-scan gate (HWSURF-04)
+- [x] 253-06-PLAN.md — report-interpretation, operators-guide and architecture docs; doc-claim ledger, master guide, vault sync (all)
+- [x] 253-07-PLAN.md — CHANGELOG, deferred-idea ledger rows, UAT Series 253, coverage gaps, vault UAT sync (all)
+- [x] 253-08-PLAN.md — full suite, PR, branch CI dispatch, VALIDATION finalized, close manifest for Phase 254's branch, HUMAN-UAT script (all)
 **UI hint**: yes
 
 ### Phase 254: Release 5.31.0

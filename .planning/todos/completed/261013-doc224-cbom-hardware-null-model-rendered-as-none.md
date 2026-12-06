@@ -23,3 +23,7 @@ When fixed, update docs/report-interpretation.md §10.1 DEVICE parent component 
 
 - **Verdict: CONFIRMED, effort S.** `builder.py:1100`, `:1200`, `:1202`; `writer.py:717`; `merge/scan.py:265`.
 - Fix: `dev.get("model") or "Unknown"`; add a fixture with `model=None`.
+
+## Resolution
+
+The CBOM builder uses `dev.get("model") or "Unknown"`, so a device with no model is named "Unknown Device at host:port" (unknown vendor) or "<Vendor> Unknown"; `quirk:hw-model` and `quirk:hw-vendor` never carry a literal None. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_cbom_pass4_hardware.py::test_device_name_unknown_fallback_when_model_is_none, ::test_known_vendor_with_model_none_is_named_vendor_unknown.

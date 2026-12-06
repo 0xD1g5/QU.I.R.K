@@ -234,3 +234,7 @@ at a live page.** The content-aware check then has something real to assert agai
   ahead of verification (fails safe — see the other todo), but the structural cipher-suite claim is
   **still unverified** and `last_verified` is deliberately not bumped.
 - Bumping any `last_verified`. The gate stays red on IPMI alone.
+
+## Resolution
+
+Every HARDWARE_MATRIX entry carries `doc_ids`, a non-empty list of `{scheme, id}` from the closed `DOC_ID_SCHEMES` set (f5-kb, fortinet-docid, hpe-docid, spec, title), taken only from each entry's recorded `source_url` and `notes` (nothing fetched; no `last_verified` or `source_url` changed). `tests/test_hardware_staleness.py`, the gate CLAUDE.md names for this catalog, fails on a missing, empty or malformed entry or an unknown scheme, with one permanent violation test per branch. Nothing reads `doc_ids` at runtime yet (D-18). Claim evidence and a browser link check are the OPEN rows `261206-hardware-catalog-claim-evidence-and-plane` and `261206-hardware-catalog-browser-link-check`. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_hardware_staleness.py doc_ids tests.

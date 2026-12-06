@@ -26,3 +26,7 @@ When fixed, update docs/report-interpretation.md §10 "The PDF shows the hardwar
 - **Verdict: CONFIRMED, effort S.** `html_renderer.py:443` (details, no open); `:1383` (JS off); `:1389` (page.pdf). Only one `<details` in the renderer.
 - Fix: emit `<details open>` (or a print stylesheet `details{display:block}` plus summary handling); rerun the PDF probe.
 - Unknown: whether the collapsed default is wanted in the interactive HTML; `open` changes that too.
+
+## Resolution
+
+The Hardware PQC Advisory `<details>` carries a `data-quirk-print-open` marker. `render_pdf_report` prints from a temporary copy (`.quirk-print-*.html` next to the report, deleted afterwards) in which only marked tags are opened, so the PDF shows the device table while the interactive HTML stays collapsed. JS stays off and `set_content` is not used. If the copy cannot be prepared it prints the original and says so on stderr. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_pdf_hardware_print_transform.py (8 tests), tests/test_pdf_hardware_advisory_render.py::test_pdf_prints_hardware_advisory_rows (passed with real local Chromium; registered skip without it). Live walkthrough: 253-HUMAN-UAT.md Part 1 (PASS 2026-12-06; UAT-253-15).

@@ -24,3 +24,7 @@ When fixed, update docs/report-interpretation.md §10.9 banner paragraph ("the `
 
 - **Verdict: LIKELY, effort S.** `schemas.py:316` vs `:381`; `scan.py:898`; `models.py:609`; no `is_partial_scan` in `src/dashboard/src/pages/hardware.tsx`.
 - Fix: add the field and a badge/banner mirroring the report (`quirk/reports/html_renderer.py:433` comment).
+
+## Resolution
+
+`HardwareFinding.is_partial_scan` (bool, NULL reads False) is projected onto the dashboard API, and /hardware shows a neutral "Check-in" badge in the Host:Port cell of a check-in row, titled with the partial re-probe banner text. Drift rows keep the "Partial re-probe" wording (A-07). Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_hardware_projection_sites.py::test_dashboard_projection_carries_is_partial_scan, hardware-device-table.test.tsx. Live walkthrough: 253-HUMAN-UAT.md Part 2 (PASS 2026-12-06; UAT-253-15).
