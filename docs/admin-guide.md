@@ -344,8 +344,8 @@ For SNMPv3 credentials and sample output, see
 QUIRK attempts SNMPv3 first (when a per-host or `default` credential is configured), falls
 back to SNMPv2c, then to no SNMP, and records the outcome in the SNMP column. That label is
 not always the tier that answered: `v3 failed → v2c` is shown whether or not the v2c fallback
-answered, and an authenticated v3 session without privacy (authNoPriv) is labelled
-`v3 noAuthNoPriv`. See
+answered. An authenticated v3 session without privacy is labelled `v3 authNoPriv`
+(rows stored by earlier versions may show it as `v3 noAuthNoPriv`). See
 [Operator's Guide §9.1.1](operators-guide.md#911-snmpv3-authpriv-scanning-phase-139) for
 configuring per-host SNMPv3 credentials.
 
