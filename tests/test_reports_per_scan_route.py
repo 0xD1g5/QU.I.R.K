@@ -294,3 +294,50 @@ def test_per_scan_schemas_expose_no_path_field(tmp_path, monkeypatch):
     assert str(tmp_path) not in text
     assert set(client.get(_url(ID, "manifest")).json()) == {"scan_time", "stamp", "formats"}
     _ = CryptoEndpoint  # imported for fixtures symmetry
+
+
+# ---------------------------------------------------------------- 251 review WR-07
+
+
+def _add_endpoint(client, scan_id: str, scanned_at: datetime) -> None:
+    db = client.session_factory()
+    try:
+        db.add(CryptoEndpoint(host="h", port=443, scan_run_id=scan_id, scanned_at=scanned_at))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_wr07_latest_follows_the_shown_scan_not_the_newest_render(tmp_path, monkeypatch):
+    outdir = tmp_path / "quirk-output"
+    outdir.mkdir()
+    ja, jb = str(uuid.uuid4()), str(uuid.uuid4())
+    _write_stamp_group(tmp_path / "output" / "jobs" / ja, "20261205-123000",
+                       formats=_ALL_FORMATS, started_utc=ID)
+    _write_stamp_group(tmp_path / "output" / "jobs" / jb, "20261205-130000",
+                       formats=_ALL_FORMATS, started_utc=ID2)
+    client = _client(monkeypatch, tmp_path, outdir)
+    _add_job(client, ja, ID)
+    _add_job(client, jb, ID2)
+    _add_endpoint(client, ID2, datetime(2026, 12, 5, 11, 0))
+    _add_endpoint(client, ID, datetime(2026, 12, 5, 12, 5))
+
+    assert client.get("/api/reports/latest/manifest").json()["stamp"] == "20261205-123000"
+    dl = client.get("/api/reports/latest/pdf")
+    assert dl.status_code == 200 and dl.content == _artifact_bytes("20261205-123000", "pdf")
+
+
+def test_wr07_shown_scan_without_files_is_unavailable_not_another_scan(tmp_path, monkeypatch):
+    outdir = tmp_path / "quirk-output"
+    _write_stamp_group(outdir, "20261205-130000", formats=_ALL_FORMATS, started_utc=ID2)
+    client = _client(monkeypatch, tmp_path, outdir)
+    _add_endpoint(client, ID2, datetime(2026, 12, 5, 11, 0))
+    _add_endpoint(client, ID, datetime(2026, 12, 5, 12, 5))
+
+    data = client.get("/api/reports/latest/manifest").json()
+    assert data["stamp"] is None
+    for f in _ALL_FORMATS:
+        assert data["formats"][f] == {
+            "available": False, "reason": reports.REASON_NO_FILES_FOR_LATEST,
+        }
+    assert client.get("/api/reports/latest/html").status_code == 404

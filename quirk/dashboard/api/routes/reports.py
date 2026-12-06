@@ -1,8 +1,8 @@
 """Read-only serving of report artifacts already on disk (Phase 209 DELIV-01,
 extended per-scan in Phase 251 RPT-06/RPT-07).
 
-Routes: ``/reports/latest/{manifest,fmt}`` (the newest report across every known
-scan) and ``/scans/{scan_id}/reports/{manifest,fmt}`` (one specific scan).
+Routes: ``/reports/latest/{manifest,fmt}`` (the report of the scan the Executive
+page shows) and ``/scans/{scan_id}/reports/{manifest,fmt}`` (one specific scan).
 
 This module introduces NO rendering path and never imports from
 `quirk.reports.writer` — every artifact it serves already exists on disk by
@@ -18,8 +18,10 @@ field inside each ``run-stats-{stamp}.json`` (the same string stored as
 ``scan_run_id``). `quirk.dashboard.api.report_index` resolves a ``scan_id`` to
 a directory and stamp from three server-controlled candidate sources:
 dashboard job directories (ScanJob rows), scheduled-run output paths, and the
-configured output directory. "Latest" means the newest DB-known stamp across
-all three.
+configured output directory. "Latest" means the scan ``/api/scan/latest``
+shows (newest ``scanned_at``, complete runs only), so the Executive buttons
+never serve another scan's report (251 review WR-07); only when no run-id scan
+is shown does it fall back to the newest DB-known stamp across all three.
 
 Containment (D-04, restated). ``scan_id`` is an INDEX KEY only: it is looked up
 in the index and never becomes a path component. Filenames come solely from
@@ -124,6 +126,7 @@ REASON_DOCX_EXTRA_MISSING = "DOCX requires the optional extra: pip install 'quir
 REASON_RENDER_FAILED = "This format failed to render for the latest scan. Check server logs."
 # Phase 251 per-scan wording (Pitfall 7: never say "latest scan" for a specific scan).
 REASON_NO_FILES_FOR_SCAN = "No report files were found for this scan on the server."
+REASON_NO_FILES_FOR_LATEST = "No report files were found for the latest scan on the server."
 REASON_SCAN_RUNNING = "This scan is still running. Reports appear here when it finishes."
 REASON_RENDER_FAILED_FOR_SCAN = "This format failed to render for this scan. Check server logs."
 
@@ -292,16 +295,22 @@ def _manifest_for(
 
 def _resolve_latest_location(
     db: Session, outdir: Optional[Path]
-) -> tuple[Optional[Path], Optional[str], Optional[str]]:
-    """``(directory, stamp, scan_time)`` of the latest report, or all None.
+) -> tuple[Optional[Path], Optional[str], Optional[str], str]:
+    """``(directory, stamp, scan_time, reason)`` of the latest report.
 
-    Uses the report index. The legacy no-run-stats ``report-*.html`` fallback
-    applies to the configured directory only, and only when it holds no
-    run-stats at all (a run-stats group unknown to the DB is not served).
+    Uses the report index. Latest is the scan the Executive page shows (251
+    review WR-07); when that scan has no report files the location is empty
+    with ``REASON_NO_FILES_FOR_LATEST`` and no other scan's report is used.
+    The legacy no-run-stats ``report-*.html`` fallback applies to the
+    configured directory only, only when no run-id scan is shown, and only
+    when it holds no run-stats at all (a run-stats group unknown to the DB is
+    not served).
     """
     hit = report_index.resolve_latest(db, outdir)
     if hit is not None and hit.directory is not None:
-        return hit.directory, hit.stamp, hit.scan_time
+        return hit.directory, hit.stamp, hit.scan_time, REASON_NO_SCAN
+    if hit is not None and hit.shown_scan_id is not None:
+        return None, None, None, REASON_NO_FILES_FOR_LATEST
     if outdir is not None and outdir.is_dir():
         try:
             has_run_stats = bool(glob.glob(str(outdir / "run-stats-*.json")))
@@ -310,8 +319,8 @@ def _resolve_latest_location(
         if not has_run_stats:
             stamp, scan_time = _select_stamp(outdir)
             if stamp is not None:
-                return outdir, stamp, scan_time
-    return None, None, None
+                return outdir, stamp, scan_time, REASON_NO_SCAN
+    return None, None, None, REASON_NO_SCAN
 
 
 # ---------------------------------------------------------------------------
@@ -329,13 +338,14 @@ def get_report_manifest(db: Session = Depends(get_db)) -> ReportManifestResponse
     unreadable config or missing output directory degrades to a manifest
     where every format is unavailable with REASON_NO_SCAN, exactly the
     fail-to-safe-empty-value discipline exposure_map.py's crown-jewel loader
-    uses. "Latest" is the newest report across dashboard jobs, the configured
-    output directory and scheduled runs (Phase 251 D-03).
+    uses. "Latest" is the report of the scan the Executive page shows (251
+    review WR-07); with no run-id scan shown it is the newest report across
+    dashboard jobs, the configured output directory and scheduled runs (D-03).
     """
     try:
-        directory, stamp, scan_time = _resolve_latest_location(db, _output_directory())
+        directory, stamp, scan_time, reason = _resolve_latest_location(db, _output_directory())
         if directory is None or stamp is None:
-            return _all_unavailable(REASON_NO_SCAN)
+            return _all_unavailable(reason)
         return _manifest_for(
             directory, stamp, scan_time,
             no_scan_reason=REASON_NO_SCAN, render_failed_reason=REASON_RENDER_FAILED,
@@ -372,9 +382,13 @@ def download_report(fmt: ReportFormat, db: Session = Depends(get_db)) -> FileRes
 
     Auth: inherited from router-level require_auth (do NOT add per-route).
     """
-    directory, stamp, _scan_time = _resolve_latest_location(db, _output_directory())
+    directory, stamp, _scan_time, reason = _resolve_latest_location(db, _output_directory())
     if directory is None or stamp is None:
-        raise HTTPException(status_code=404, detail="No report artifacts are available yet.")
+        detail = (
+            reason if reason == REASON_NO_FILES_FOR_LATEST
+            else "No report artifacts are available yet."
+        )
+        raise HTTPException(status_code=404, detail=detail)
 
     path = _resolve_artifact_path(directory, stamp, fmt)
     if not path.is_file():

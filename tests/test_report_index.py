@@ -305,3 +305,52 @@ def test_wr05_relative_scheduled_path_resolves_against_server_cwd_and_warns(env,
     assert hit is not None
     assert Path(hit.directory).resolve() == sdir.resolve()
     assert any("nowhere/scheduled/n/gone" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------- 251 review WR-07: latest == shown scan
+
+def _endpoint(db, scan_id, scanned_at):
+    db.add(CryptoEndpoint(host="h", port=443, scan_run_id=scan_id, scanned_at=scanned_at))
+    db.commit()
+
+
+def test_wr07_latest_is_the_scan_the_executive_page_shows(env):
+    """Scan A has the newest endpoints (what /api/scan/latest shows); scan B
+    started earlier but finished rendering later. Latest must be A's report."""
+    db, outdir, tmp = env
+    ja, jb = str(uuid.uuid4()), str(uuid.uuid4())
+    _stamp_group(tmp / "output" / "jobs" / ja, "20261205-123000", ID)
+    _stamp_group(tmp / "output" / "jobs" / jb, "20261205-130000", ID2)
+    _job(db, ja, ID)
+    _job(db, jb, ID2)
+    _endpoint(db, ID2, datetime(2026, 12, 5, 11, 0))
+    _endpoint(db, ID, datetime(2026, 12, 5, 12, 5))
+    hit = report_index.resolve_latest(db, outdir)
+    assert hit is not None and hit.directory is not None
+    assert hit.stamp == "20261205-123000"
+    assert Path(hit.directory).resolve() == (tmp / "output" / "jobs" / ja).resolve()
+
+
+def test_wr07_shown_scan_without_files_never_serves_another_scan(env):
+    db, outdir, _ = env
+    _stamp_group(outdir, "20261205-130000", ID2)
+    _endpoint(db, ID2, datetime(2026, 12, 5, 11, 0))
+    _endpoint(db, ID, datetime(2026, 12, 5, 12, 5))  # shown, but no report files
+    hit = report_index.resolve_latest(db, outdir)
+    assert hit is not None
+    assert hit.directory is None and hit.stamp is None
+    assert hit.shown_scan_id == ID
+
+
+def test_wr07_shown_scan_excludes_incomplete_runs(env):
+    from quirk.models import ScanCheckpoint
+
+    db, outdir, _ = env
+    _stamp_group(outdir, "20261205-130000", ID2)
+    _endpoint(db, ID2, datetime(2026, 12, 5, 11, 0))
+    _endpoint(db, ID, datetime(2026, 12, 5, 12, 5))
+    db.add(ScanCheckpoint(scan_run_id=ID, stage="tls", status="completed",
+                          completed_at=datetime(2026, 12, 5, 12, 6)))
+    db.commit()
+    hit = report_index.resolve_latest(db, outdir)
+    assert hit is not None and hit.stamp == "20261205-130000"

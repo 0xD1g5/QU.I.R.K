@@ -68,6 +68,9 @@ class ReportHit:
     stamp: Optional[str]
     scan_time: Optional[str]
     running: bool = False
+    # resolve_latest only: the scan the Executive page shows, set when that
+    # scan has no report files (WR-07), so no other scan's report is served.
+    shown_scan_id: Optional[str] = None
 
 
 def clear_cache() -> None:
@@ -301,8 +304,50 @@ def resolve_scan(scan_id: str, db: Session, outdir: Optional[Path]) -> Optional[
     return None
 
 
+def _shown_latest_scan_id(db: Session) -> Optional[str]:
+    """The scan ``GET /api/scan/latest`` shows with no ``scan_id`` (WR-07).
+
+    Same rule as that route: the ``scan_run_id`` of the endpoint row with the
+    newest ``scanned_at``, skipping incomplete runs (Phase 237 COUNT-06). None
+    when there is no such row or it predates scan run ids.
+    """
+    from quirk.intelligence.scan_completion import incomplete_scan_run_ids
+
+    query = db.query(CryptoEndpoint.scan_run_id).filter(CryptoEndpoint.scanned_at.isnot(None))
+    try:
+        incomplete = incomplete_scan_run_ids(db)
+    except Exception:
+        logger.debug("completion query failed (non-fatal)", exc_info=True)
+        incomplete = set()
+    if incomplete:
+        query = query.filter(
+            or_(
+                CryptoEndpoint.scan_run_id.is_(None),
+                CryptoEndpoint.scan_run_id.notin_(incomplete),
+            )
+        )
+    row = query.order_by(CryptoEndpoint.scanned_at.desc()).first()
+    return row[0] if row is not None else None
+
+
 def resolve_latest(db: Session, outdir: Optional[Path]) -> Optional[ReportHit]:
-    """Newest DB-known stamp across dashboard jobs, the output dir and schedules."""
+    """The latest report: the reports of the scan the Executive page shows.
+
+    251 review WR-07: when ``/api/scan/latest`` resolves to a scan with a run
+    id, "latest" is that scan's reports, so the download buttons can never
+    serve a different scan from the one on screen. If that scan has no report
+    files, the hit has no directory and carries ``shown_scan_id``. Only when no
+    scan with a run id is shown (no endpoint rows, or legacy rows) does it fall
+    back to the newest DB-known stamp across dashboard jobs, the output dir and
+    schedules (D-03).
+    """
+    shown = _shown_latest_scan_id(db)
+    if shown is not None:
+        hit = resolve_scan(shown, db, outdir)
+        if hit is not None and hit.directory is not None and hit.stamp is not None:
+            return hit
+        return ReportHit(directory=None, stamp=None, scan_time=None, shown_scan_id=shown)
+
     dirs: list[Path] = []
     jobs = (
         db.query(ScanJob)
