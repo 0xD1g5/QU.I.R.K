@@ -1380,7 +1380,10 @@ def run_snmp_sweep_and_persist(
     ``hw_batch`` has EVERY row updated, filling only fields still empty and
     never overriding a banner/HTTP-derived vendor or model (D-06); a host with
     ANY row already carrying a Step 3 ``snmp_version`` is not re-probed,
-    and such a row is never overwritten (A-07). Updated and new rows are persisted by ONE
+    and such a row is never overwritten (A-07); instead its Step 3 result is
+    copied, with no new packet, onto the host's rows that have none, under
+    the same fill-only-empty rules (252 review WR-07). Updated and new rows
+    are persisted by ONE
     ``persist_and_reconcile`` call (A-08) and every one passes
     ``apply_eol_date`` then ``assign_tier`` (D-08). The community comes from
     ``resolve_snmp_community`` and is never logged (T-140-03, D-04).
@@ -1417,6 +1420,42 @@ def run_snmp_sweep_and_persist(
         )
         from quirk.scanner.hardware_tier import assign_tier
 
+        def _apply_snmp(_row, _res, _answered, fill_only_empty=False):
+            """Record one SNMP outcome on an existing row (D-06). Fills only
+            empty fields; never overrides a banner/HTTP vendor or model."""
+            if _answered:
+                for _col in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid"):
+                    if _res.get(_col) is not None and not (
+                        fill_only_empty and getattr(_row, _col, None) is not None
+                    ):
+                        setattr(_row, _col, _res.get(_col))
+                _row.snmp_vendor = _res.get("vendor", "Unknown")
+                _row.snmp_version = _res.get("snmp_version")
+                _row.snmp_auth_protocol = _res.get("snmp_auth_protocol")
+                _row.snmp_priv_protocol = _res.get("snmp_priv_protocol")
+                # Phase 154 D-07, as for a new row: an SNMP answer is a real
+                # observation, so consumers that read only successful rows
+                # (dashboard, drift, check-in) see it.
+                _row.probe_status = "success"
+                _pv = _res.get("vendor", "Unknown")
+                _vendor_filled = False
+                if _pv and _pv != "Unknown" and (
+                    getattr(_row, "vendor", None) in (None, "", "Unknown")
+                ):
+                    _row.vendor = _pv
+                    _vendor_filled = True
+                # D-06: an SNMP model only joins its own vendor, never a
+                # banner/HTTP vendor from another catalog entry.
+                if _res.get("model") and not getattr(_row, "model", None) and (
+                    _vendor_filled or getattr(_row, "vendor", None) == _pv
+                ):
+                    _row.model = _res.get("model")
+            else:
+                _row.snmp_version = _res.get("snmp_version")
+            apply_eol_date(_row)
+            _row.remediation_tier = assign_tier(_row)
+            _snmp_updated.append(_row)
+
         # D-04: unique hosts from all scanned endpoints
         _unique_hosts: list = []
         _seen: set = set()
@@ -1439,6 +1478,41 @@ def run_snmp_sweep_and_persist(
                 for r in _rows_by_host.get(h, [])
             )
         ]
+
+        # WR-07 (A-07 "results apply to every row of a host"): a skipped host
+        # still gets its Step 3 outcome on its other rows. No packet is sent.
+        _snmp_cols = ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid")
+        for _h in _unique_hosts:
+            if _h in _hosts:
+                continue
+            _host_rows = _rows_by_host.get(_h, [])
+            _probed_rows = [
+                r for r in _host_rows if getattr(r, "snmp_version", None) is not None
+            ]
+            _targets = [
+                r for r in _host_rows if getattr(r, "snmp_version", None) is None
+            ]
+            if not _probed_rows or not _targets:
+                continue
+            _src = next(
+                (r for r in _probed_rows
+                 if _snmp_answered({c: getattr(r, c, None) for c in _snmp_cols})),
+                _probed_rows[0],
+            )
+            _src_res = {c: getattr(_src, c, None) for c in _snmp_cols}
+            _src_parsed = _parse_snmp_sysdescr(_src_res["snmp_sysdescr"])
+            _src_res.update({
+                "vendor": getattr(_src, "snmp_vendor", None)
+                or _src_parsed.get("vendor", "Unknown"),
+                "model": _src_parsed.get("model"),
+                "snmp_version": _src.snmp_version,
+                "snmp_auth_protocol": getattr(_src, "snmp_auth_protocol", None),
+                "snmp_priv_protocol": getattr(_src, "snmp_priv_protocol", None),
+            })
+            _src_answered = _snmp_answered(_src_res)
+            for _row in _targets:
+                _apply_snmp(_row, _src_res, _src_answered, fill_only_empty=True)
+
         if not _hosts:
             if _recorder is not None:
                 return _recorder.skip(
@@ -1524,39 +1598,10 @@ def run_snmp_sweep_and_persist(
             _answered = _snmp_answered(_res)
             _existing = _rows_by_host.get(_host) or []
             if _existing:
+                # Every row here has snmp_version None: a host with a Step 3
+                # row never reaches _results (A-07 filter above).
                 for _row in _existing:
-                    if getattr(_row, "snmp_version", None) is not None:
-                        continue  # never replace a Step 3 result (A-07)
-                    if _answered:
-                        for _col in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid"):
-                            if _res.get(_col) is not None:
-                                setattr(_row, _col, _res.get(_col))
-                        _row.snmp_vendor = _res.get("vendor", "Unknown")
-                        _row.snmp_version = _res.get("snmp_version")
-                        _row.snmp_auth_protocol = _res.get("snmp_auth_protocol")
-                        _row.snmp_priv_protocol = _res.get("snmp_priv_protocol")
-                        # Phase 154 D-07, as for a new row: an SNMP answer is
-                        # a real observation, so consumers that read only
-                        # successful rows (dashboard, drift, check-in) see it.
-                        _row.probe_status = "success"
-                        _pv = _res.get("vendor", "Unknown")
-                        _vendor_filled = False
-                        if _pv and _pv != "Unknown" and (
-                            getattr(_row, "vendor", None) in (None, "", "Unknown")
-                        ):
-                            _row.vendor = _pv
-                            _vendor_filled = True
-                        # D-06: an SNMP model only joins its own vendor, never
-                        # a banner/HTTP vendor from another catalog entry.
-                        if _res.get("model") and not getattr(_row, "model", None) and (
-                            _vendor_filled or getattr(_row, "vendor", None) == _pv
-                        ):
-                            _row.model = _res.get("model")
-                    else:
-                        _row.snmp_version = _res.get("snmp_version")
-                    apply_eol_date(_row)
-                    _row.remediation_tier = assign_tier(_row)
-                    _snmp_updated.append(_row)
+                    _apply_snmp(_row, _res, _answered)
             elif _answered:
                 # SNMP-only hit: create new HardwareDevice row
                 _snmp_dev = _HWDevice(

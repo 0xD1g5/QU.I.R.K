@@ -284,7 +284,8 @@ def test_step3_row_on_mixed_host_not_reprobed_or_clobbered(db_path, snmp_stubs):
         probe_status="success",
         scanned_at=_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None),
         snmp_version="v3 auth+priv", snmp_auth_protocol="SHA",
-        snmp_priv_protocol="AES",
+        snmp_priv_protocol="AES", snmp_sysdescr=CISCO_DESCR,
+        snmp_sysname="edge-1", snmp_vendor="Cisco",
     )
     with get_session(db_path) as s:
         s.add(step3)
@@ -299,6 +300,33 @@ def test_step3_row_on_mixed_host_not_reprobed_or_clobbered(db_path, snmp_stubs):
     assert by_port[2222].snmp_version == "v3 auth+priv"
     assert by_port[2222].snmp_auth_protocol == "SHA"
     assert by_port[2222].snmp_priv_protocol == "AES"
+    # WR-07: the Step 3 result reaches the banner row without a new packet,
+    # and the banner vendor is never overwritten.
+    banner_row = by_port[22]
+    assert banner_row.snmp_version == "v3 auth+priv"
+    assert banner_row.snmp_auth_protocol == "SHA"
+    assert banner_row.snmp_priv_protocol == "AES"
+    assert banner_row.snmp_sysdescr == CISCO_DESCR
+    assert banner_row.snmp_sysname == "edge-1"
+    assert banner_row.vendor == "Juniper"
+    assert banner_row.model is None
+    assert banner_row.probe_status == "success"
+
+
+def test_step3_silent_result_copies_label_only(db_path, snmp_stubs):
+    # WR-07 with an unanswered Step 3 ("none"): the sibling gets the label
+    # (SNMP really was sent to this host) but no fields and no "success".
+    banner = _prefingerprinted(db_path, "10.0.0.14", 22, vendor="Juniper",
+                               probe_status="failed")
+    step3 = _prefingerprinted(db_path, "10.0.0.14", 443, vendor="Unknown",
+                              snmp_version="none")
+    _sweep(db_path, ["10.0.0.14"], hw_batch=[banner, step3])
+    assert snmp_stubs.calls == [] and snmp_stubs.v3_calls == []
+    by_port = {r.port: r for r in _rows(db_path, "10.0.0.14")}
+    assert by_port[22].snmp_version == "none"
+    assert by_port[22].snmp_sysdescr is None
+    assert by_port[22].probe_status == "failed"
+    assert by_port[22].vendor == "Juniper"
 
 
 def test_silent_probe_never_overwrites_existing_sysdescr(db_path, snmp_stubs):
