@@ -295,7 +295,20 @@ Plans:
   2. Every date-gated catalog's staleness test is green at the release commit, each with a re-verification against its `source_url` recorded (`hw_cve` before 2027-01-02).
   3. The CISA/NIST CBOM minimum-elements guidance status is recorded, and if it has been published, every gap against QUIRK's CBOM output has a ledger row.
   4. `v5.31.0` is on PyPI and GitHub Releases, and UAT-1-02 passes on the published wheel.
-**Plans**: TBD
+**Plans**: 10 plans in 8 waves
+
+Plans:
+
+- [ ] 254-01-PLAN.md — chaos-lab doc drift part A: core config gets every oracle port, README profile count, retired flags, compare_discovery path, distributed oracle project name; new drift gate (LAB-07)
+- [ ] 254-02-PLAN.md — hw_cve re-verified entry by entry against NVD (incl. affected product) before its date moves; trip-date table for all nine catalogs (REL-19)
+- [ ] 254-03-PLAN.md — CISA/NIST CBOM minimum-elements guidance checked on primary sources; watch-row evidence and due date corrected (REL-19)
+- [ ] 254-04-PLAN.md — chaos-lab doc drift part B: labs/ docs, chaos-lab.md §3.1, UAT steps; gate extended (LAB-07)
+- [ ] 254-05-PLAN.md — live core-lab scan on a scratch DB (10 of 10 ports), segmented and compare_discovery commands; UAT Series 254 (LAB-07, REL-19)
+- [ ] 254-06-PLAN.md — CHANGELOG [5.31.0], release notes, version bump, README pins, dependency caps and fresh-venv wheel smoke (REL-19, REL-20)
+- [ ] 254-07-PLAN.md — ledger branch evidence, close manifest, vault sync, full local suite (all)
+- [ ] 254-08-PLAN.md — checkpoint: operator approves push and PR; branch CI green at HEAD; operator merges (REL-20)
+- [ ] 254-09-PLAN.md — post-merge gate on main: CI, staleness, Dependabot, release.yml dry-run; GO on a gated sha (REL-19, REL-20)
+- [ ] 254-10-PLAN.md — checkpoint: operator pushes v5.31.0; verify PyPI, GitHub Release, attestations; UAT-1-02 on the published wheel (REL-20)
 
 ## Previous Milestone: v5.30 Operator Path Truth — SHIPPED 2026-12-03 (tag `v5.30.0`; Phase 247 on main, unreleased)
 
