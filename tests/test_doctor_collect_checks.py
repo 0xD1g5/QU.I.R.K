@@ -169,6 +169,7 @@ def test_network_timeout_is_bounded(monkeypatch):
         rows = dc.collect_checks("stub.yaml")
     finally:
         release.set()
+        _join_probe()  # WR-03: let the probe finish before the next test
     assert time.monotonic() - t0 < 5.0
     net = {r.name: r for r in rows}["Network connectivity"]
     assert net.status == "warn"
@@ -191,6 +192,7 @@ def test_real_network_check_slow_resolver_returns_within_bound(monkeypatch):
         rows = dc.collect_checks("stub.yaml")
     finally:
         release.set()
+        _join_probe()  # WR-03: let the probe finish before the next test
     assert time.monotonic() - t0 < 5.0
     assert {r.name: r for r in rows}["Network connectivity"].detail.startswith("DNS lookup timed out")
 
@@ -313,3 +315,48 @@ def test_wr02_a_raising_check_becomes_one_fail_row(monkeypatch, target):
         assert _SECRET not in r.detail and _SECRET not in r.markup
         assert "RuntimeError" not in r.detail and "Traceback" not in r.detail
     assert sum(r.status == "ok" for r in rows) >= len(_NAMES) - 3
+
+
+# ------------------------------------------------- 251 review WR-03: one probe at a time
+
+def _join_probe():
+    t = getattr(dc, "_network_probe_thread", None)
+    if t is not None:
+        t.join(5)
+
+
+def test_wr03_hung_probe_is_not_restarted(monkeypatch):
+    _patch_all(monkeypatch, "ok")
+    _join_probe()
+    release = threading.Event()
+    starts = []
+
+    def _hung():
+        starts.append(1)
+        release.wait(30)
+        return {"ok": True, "detail": "late", "remediation": ""}
+
+    monkeypatch.setattr(dc, "_check_network", _hung)
+    monkeypatch.setattr(dc, "_NETWORK_CHECK_TIMEOUT_S", 0.3)
+    before = threading.active_count()
+    try:
+        t0 = time.monotonic()
+        for _ in range(4):
+            rows = dc.collect_checks("stub.yaml")
+        elapsed = time.monotonic() - t0
+        net = {r.name: r for r in rows}["Network connectivity"]
+        assert len(starts) == 1, starts
+        assert threading.active_count() <= before + 1
+        assert net.status == "warn"
+        assert net.detail.startswith("DNS lookup timed out")
+        assert "still pending" in net.detail
+        assert elapsed < 0.3 + 2.0  # only the first call waits the full bound
+    finally:
+        release.set()
+        _join_probe()
+    # Once the hung probe finishes, the next run probes again.
+    monkeypatch.setattr(dc, "_check_network", lambda: starts.append(2) or {
+        "ok": True, "detail": "DNS lookup succeeded for example.com", "remediation": ""})
+    rows = dc.collect_checks("stub.yaml")
+    assert starts[-1] == 2
+    assert {r.name: r for r in rows}["Network connectivity"].status == "ok"

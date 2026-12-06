@@ -163,6 +163,9 @@ def test_slow_resolver_is_bounded(client, monkeypatch):
         r = client.get("/api/doctor", headers=HK)
     finally:
         release.set()
+        t = dc._network_probe_thread  # WR-03: let the probe finish first
+        if t is not None:
+            t.join(5)
     assert time.monotonic() - t0 < 8
     assert r.status_code == 200
     net = next(c for c in r.json()["checks"] if c["name"] == "Network connectivity")

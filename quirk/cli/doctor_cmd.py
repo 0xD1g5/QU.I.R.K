@@ -395,8 +395,18 @@ def _make_check(
     )
 
 
+# WR-03: gethostbyname has no timeout, so a timed-out probe thread can stay
+# blocked for 30 s or more. At most one probe runs per process: while an
+# earlier one is still alive, a new run reports a timeout without starting
+# another thread, so repeated runs during a DNS outage never pile threads up.
+_network_probe_lock = threading.Lock()
+_network_probe_thread: Optional[threading.Thread] = None
+_NETWORK_PENDING_DETAIL = "DNS lookup timed out (an earlier lookup is still pending)"
+
+
 def _run_network_check() -> dict:
     """Run _check_network in a daemon thread joined with a bound (A-01)."""
+    global _network_probe_thread
     box: Dict[str, Any] = {}
 
     def _worker() -> None:
@@ -411,8 +421,17 @@ def _run_network_check() -> dict:
                 "remediation": "Check this host's network reachability.",
             }
 
-    thread = threading.Thread(target=_worker, name="doctor-network", daemon=True)
-    thread.start()
+    with _network_probe_lock:
+        previous = _network_probe_thread
+        if previous is not None and previous.is_alive():
+            return {
+                "ok": False,
+                "detail": _NETWORK_PENDING_DETAIL,
+                "remediation": "Check this host's DNS resolver settings and network reachability.",
+            }
+        thread = threading.Thread(target=_worker, name="doctor-network", daemon=True)
+        _network_probe_thread = thread
+        thread.start()
     thread.join(_NETWORK_CHECK_TIMEOUT_S)
     if thread.is_alive() or "result" not in box:
         return {
