@@ -1547,11 +1547,17 @@ def run_snmp_sweep_and_persist(
                         # successful rows (dashboard, drift, check-in) see it.
                         _row.probe_status = "success"
                         _pv = _res.get("vendor", "Unknown")
+                        _vendor_filled = False
                         if _pv and _pv != "Unknown" and (
                             getattr(_row, "vendor", None) in (None, "", "Unknown")
                         ):
                             _row.vendor = _pv
-                        if _res.get("model") and not getattr(_row, "model", None):
+                            _vendor_filled = True
+                        # D-06: an SNMP model only joins its own vendor, never
+                        # a banner/HTTP vendor from another catalog entry.
+                        if _res.get("model") and not getattr(_row, "model", None) and (
+                            _vendor_filled or getattr(_row, "vendor", None) == _pv
+                        ):
                             _row.model = _res.get("model")
                     else:
                         _row.snmp_version = _res.get("snmp_version")

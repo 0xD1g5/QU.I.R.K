@@ -83,7 +83,8 @@ def db_path(tmp_path):
 @pytest.fixture
 def snmp_stubs(monkeypatch):
     """pysnmp 'present'; answers keyed by host. Returns a state object."""
-    state = SimpleNamespace(answers={}, v3_answers={}, calls=[], communities=[], v3_calls=[])
+    state = SimpleNamespace(answers={}, v3_answers={}, calls=[], communities=[], v3_calls=[],
+                            models={})
     monkeypatch.setattr(_snmp, "_PYSNMP_AVAILABLE", True)
 
     def scan(hosts, community="public", timeout=3, logger=None):
@@ -99,7 +100,7 @@ def snmp_stubs(monkeypatch):
                 "snmp_sysname": f"name-{h}" if descr else None,
                 "snmp_sysobjectid": "1.3.6.1.4.1.9.1.1" if descr else None,
                 "vendor": parsed.get("vendor", "Unknown"),
-                "model": parsed.get("model"),
+                "model": state.models.get(h, parsed.get("model")),
             })
         return out
 
@@ -185,6 +186,7 @@ def test_silent_host_creates_no_row(db_path, snmp_stubs):
 def test_update_lands_for_prefingerprinted_device(db_path, snmp_stubs):
     dev = _prefingerprinted(db_path, "10.0.0.4", 22, vendor="Juniper")
     snmp_stubs.answers = {"10.0.0.4": CISCO_DESCR}
+    snmp_stubs.models = {"10.0.0.4": "C2960"}  # SNMP parses a Cisco model
     _sweep(db_path, ["10.0.0.4"], hw_batch=[dev])
     rows = _rows(db_path, "10.0.0.4")
     assert len(rows) == 1  # updated in place, not duplicated
@@ -192,6 +194,20 @@ def test_update_lands_for_prefingerprinted_device(db_path, snmp_stubs):
     assert rows[0].snmp_version == "v2c"
     assert rows[0].snmp_sysdescr == CISCO_DESCR
     assert rows[0].vendor == "Juniper"  # banner vendor never overridden
+    assert rows[0].model is None  # WR-03: no Cisco model on a Juniper row
+
+
+@pytest.mark.parametrize("vendor", ["Unknown", "Cisco"])
+def test_snmp_model_fills_matching_identity(db_path, snmp_stubs, vendor):
+    # WR-03: the SNMP model lands when SNMP also supplied the vendor, or when
+    # it parsed the same vendor the row already has.
+    dev = _prefingerprinted(db_path, "10.0.0.13", 22, vendor=vendor)
+    snmp_stubs.answers = {"10.0.0.13": CISCO_DESCR}
+    snmp_stubs.models = {"10.0.0.13": "C2960"}
+    _sweep(db_path, ["10.0.0.13"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.0.13")[0]
+    assert row.vendor == parse_sysdescr(CISCO_DESCR)["vendor"]
+    assert row.model == "C2960"
 
 
 def test_unknown_vendor_is_filled_from_snmp(db_path, snmp_stubs):
