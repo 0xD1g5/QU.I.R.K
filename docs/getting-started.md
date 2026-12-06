@@ -106,7 +106,9 @@ A scan writes its report files (HTML, DOCX and the CBOM as JSON and XML, plus a 
 - **CLI scans** write them to the output directory in `config.yaml`, `./quirk-output/` by default.
 - **Scans started from New Scan** write them to `output/jobs/<job-id>/`, relative to the directory where you ran `quirk serve`.
 
-On the dashboard home page, the buttons in the page header download the newest report files found in the output directory of the `config.yaml` in the directory where `quirk serve` is running, which is where CLI scans put them. A button is greyed out, with the reason as a tooltip, when its file does not exist. These buttons do not list reports from scans started with New Scan; open those files from `output/jobs/<job-id>/` on disk.
+On the dashboard home page, the buttons in the page header download the report files of the scan you have selected. When no scan is selected they download the newest report set across every scan this server knows: scans started from New Scan, scans that wrote to the output directory in the `config.yaml` where `quirk serve` is running, and scheduled runs. A button is greyed out, with the reason as a tooltip, when its file does not exist.
+
+Every row on the **Scan History** page also has a **Reports** button. It opens a dialog that lists the formats written for that scan and downloads any of them. A scan appears there only when this server's database knows it, so a report written by a scan this server never recorded is not offered. A scan that is still running says so, and a scan whose files are not on the server shows "No report files were found for this scan on the server."
 
 **Export PDF**, in the same page header, is a separate feature: it prints the dashboard's own print view to a PDF and saves it to your browser's downloads folder as `quirk-report-<date>.pdf`. It needs the one-time Chromium step from section 1. It is a snapshot of the dashboard view, not the generated report file.
 

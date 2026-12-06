@@ -2506,8 +2506,8 @@ at all, so there is no lift number to show."
 
 The Executive page's header row carries a button group — **HTML, PDF, DOCX, CBOM (JSON), CBOM
 (XML)** — beside the existing Export PDF button. Each button downloads a file `write_reports()`
-already wrote to the server's configured output directory during the scan itself (see "Only the
-newest report set is reachable" below for which scans that covers). **There is no second
+already wrote to the server's configured output directory during the scan itself (see "Which scan's
+reports you get" below for which scans that covers). **There is no second
 rendering path.** Clicking a button does not generate anything new; it retrieves a file that has
 existed on disk since the scan completed.
 
@@ -2588,24 +2588,31 @@ report, not an expected artifact difference.
 
 ### Formats can be unavailable, with a reason
 
-Any of the five formats may be shown disabled, with the reason visible in a tooltip. The three
-reasons you may see, quoted verbatim from the UI:
+Any of the five formats may be shown disabled, with the reason visible in a tooltip (Executive page)
+or beside the format (Reports dialog). The reasons you may see, quoted verbatim from the UI:
 
-- `No scan has run yet.` — the configured output directory holds no report set yet (no
-  `run-stats-*.json` and no `report-*.html`). This is the state a fresh install shows; it is not an
-  error. A scan started from the dashboard does not clear it: those scans write their reports to
-  `output/jobs/<job-id>/`, which these routes do not read.
+- `No scan has run yet.` — no scan this server knows has a report set yet. This is the state a fresh
+  install shows; it is not an error.
+- `No report files were found for this scan on the server.` — you asked for a specific scan and the
+  server has no report files for it: the scan was pushed by a sensor (its reports were never on this
+  server), its files were deleted, or its run-stats file is missing.
+- `This scan is still running. Reports appear here when it finishes.` — the selected scan has not
+  finished.
 - `DOCX requires the optional extra: pip install 'quirk-scanner[docx]'` — the server does not have the
   `[docx]` optional extra installed. Every other format is unaffected. Install `'quirk-scanner[docx]'` on the server.
-- `This format failed to render for the latest scan. Check server logs.` — the latest scan's
-  report set exists, but this format's file is missing from it: it failed to render or was skipped
-  (for example, PDF rendering requires Playwright, which can fail independently of everything else).
+- `This format failed to render for the latest scan. Check server logs.` (latest) or `This format
+  failed to render for this scan. Check server logs.` (a specific scan) — the report set exists, but
+  this format's file is missing from it: it failed to render or was skipped (for example, PDF
+  rendering requires Playwright, which can fail independently of everything else).
+- `This report was not written for this scan.` — the Reports dialog's fallback when a format is
+  unavailable and the server gave no reason.
 
 A disabled button with a reason is never a silent empty control, and a failed download is never
 saved as a file: the page checks the response status first and shows a failure message instead.
 The manifest that drives this button group always lists all five formats, each either available or
 with one of the reasons above; if the server cannot read its config or output directory, every
-format shows `No scan has run yet.`
+format shows `No scan has run yet.` If the list itself cannot be loaded (network error or a server
+error), the page says so and offers **Reload Report List** instead of showing a misleading list.
 
 ### The scan-time line
 
@@ -2620,20 +2627,28 @@ Above the button group, a line discloses which scan's artifacts you are about to
   normally means no artifacts exist at all (the same condition as the `No scan has run yet.`
   per-format reason above).
 
-### Only the newest report set is reachable, and why
+### Which scan's reports you get, and why
 
-These downloads always serve the **newest report set** in the configured output directory (the
-directory set by `output.directory` in the config file `QUIRK_CONFIG_PATH` names, default
-`./config.yaml`): the newest `run-stats-{stamp}.json` group, or the newest `report-{stamp}.html`
-when no run-stats file exists. There is no way to download a
-report from an older scan through the dashboard: the download routes take a format and nothing
-else. The newest set is not always the most recent scan: scans started from the dashboard write to
-`output/jobs/<job-id>/`, which these routes never read. The files `write_reports()` writes are named with the moment the report was *rendered*
-(`report-{stamp}.html`, etc.), not the scan's own identifier (`scan_run_id`); on a long scan those
-two instants can differ by the scan's full duration. The `run-stats-{stamp}.json` file written in
-the same set does record the scan's `started_utc`, which is the value stored as `scan_run_id`, but
-the report routes do not use it to look up older scans. See `docs/operators-guide.md` for the
-endpoint-level documentation of the latest-only behaviour.
+**Executive page.** The five buttons follow the scan selected on the page. With no scan selected they
+download the **newest report set across every scan this server's database knows**: scans started
+from New Scan (`output/jobs/<job-id>/`), scheduled runs, and scans that wrote to the configured output
+directory (`output.directory` in the config file `QUIRK_CONFIG_PATH` names, default `./config.yaml`).
+Within a directory the newest `run-stats-{stamp}.json` group wins. When no known set is found and the
+configured output directory holds no run-stats file at all, the newest `report-{stamp}.html` is served
+(then the scan-time line reads "scan time unknown").
+
+**Scan History.** Every row, including running and incomplete scans, has a **Reports** button. It opens
+a dialog that lists the five formats for that scan and downloads any available one. Formats that were
+not written are disabled with the reason shown.
+
+**How the scan and its files are tied together.** The files are named with the moment the report was
+*rendered* (`report-{stamp}.html`, etc.), not the scan's own identifier (`scan_run_id`); on a long scan
+those two instants can differ by the scan's full duration. The `run-stats-{stamp}.json` file written
+in the same set records the scan's `started_utc`, which is the value stored as `scan_run_id`, and the
+server uses it to find the files for a scan. **A report set is offered only when this server's
+database knows that scan.** Report files copied in from elsewhere, or left by a scan the database has
+no record of, are not listed even though they sit in the output directory. See
+`docs/operators-guide.md` §3.1.7 for the per-scan endpoints.
 
 ### Auth when a token is configured — a plain browser link will fail
 
@@ -2646,6 +2661,31 @@ yourself with a bare `curl` command or a plain browser navigation to the URL, yo
 response instead of a file — and a saved
 `401` response body looks exactly like a corrupt or truncated download. See
 `docs/operators-guide.md` for the correct authenticated `curl` invocation.
+
+---
+
+## 26b. Health Check page (Phase 251, GUIFIRST-02)
+
+The **Health Check** page (sidebar, `/health`) shows whether the machine running the dashboard server is
+ready to scan. It runs the same ten checks as `quirk doctor`, on the server and not in your browser,
+and it reads `GET /api/doctor`, which needs the operator token when one is configured. It checks only
+when you open it or select **Run Health Check Again**.
+
+The summary at the top reads one of three ways:
+
+- `All checks passed` — every check is OK or Not applicable. The server is ready to scan.
+- `Ready, with N warnings` — nothing failed. Scans run, but the areas a warning names (for example, a
+  missing `syft` or `semgrep`, or a network lookup that timed out) may read `Not assessed` in reports.
+- `N checks failed` — fix the failed checks below. Scans may not run correctly until they pass.
+
+Each row has one of four statuses: **OK**, **Warning**, **Failed** and **Not applicable**. The Details
+column says what was found, and a `Fix:` line gives the remediation when there is one. A row with an
+**Informational** badge (the `nmap`, `syft` and `semgrep` binaries, the QRAMM module and network
+connectivity) can warn but never counts as a failure. The Dashboard process row is always Not
+applicable here: "You are viewing this page, so the dashboard is running." The network check gives up
+after about five seconds and reports a Warning rather than hanging the page. Run it again after you
+install a missing tool or fix the configuration. See `docs/operators-guide.md` §3.1.11 for the
+endpoint.
 
 ---
 
