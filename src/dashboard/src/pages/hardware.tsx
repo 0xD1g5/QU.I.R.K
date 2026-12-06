@@ -3,7 +3,7 @@ import { useScanData } from "@/hooks/useScanData"
 import { useHardwareDrift } from "@/hooks/useHardwareDrift"
 import { useVendorPqcTrends } from "@/hooks/useVendorPqcTrends"
 import type { HardwareFinding } from "@/types/api"
-import { modbusLabel, bacnetLabel, bridgeLabel, snmpLabel } from "./hardware-badge-labels"
+import { CVE_NO_MATCH_TEXT, modbusLabel, bacnetLabel, bridgeLabel, snmpLabel } from "./hardware-badge-labels"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -105,8 +105,10 @@ const BACNET_STYLES: Record<string, string> = {
   "Probe aborted":  "bg-[hsl(var(--status-critical))] text-white",
 }
 
+// Phase 253 A-05: Modbus has two abort states (aborted_anomalous_response and
+// aborted_error_response), so its tooltip names both; BACnet has only one.
 const MODBUS_ABORT_TOOLTIP =
-  "Modbus probe aborted — anomalous response. The device returned a malformed frame, reset the connection, or timed out; QU.I.R.K. stopped probing this host per its one-strike safety policy. Worth a closer manual look."
+  "Modbus probe aborted — error or anomalous response. The device returned an error response or a malformed frame, reset the connection, or timed out; QU.I.R.K. stopped probing this host after one request per its one-strike safety policy. Worth a closer manual look."
 
 const BACNET_ABORT_TOOLTIP =
   "BACnet probe aborted — anomalous response. The device returned a malformed frame, reset the connection, or timed out; QU.I.R.K. stopped probing this host per its one-strike safety policy. Worth a closer manual look."
@@ -118,6 +120,13 @@ const BACNET_ABORT_TOOLTIP =
 // per-CVE NVD links rendered directly beneath it, so the badge didn't read as
 // a distinct element (human UAT, 142-06).
 const CVE_BADGE_STYLE = "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]"
+
+// Phase 253 D-06 / A-07 — neutral marker on device rows that came from a
+// --check-in partial re-probe. Badge text is "Check-in"; the title is the
+// verbatim quirk/reports/html_renderer.py PARTIAL_SCAN_BANNER (drift rows keep
+// the "Partial re-probe" wording). Plain string, not a Record style map.
+const CHECKIN_BADGE_STYLE = "bg-[hsl(var(--status-neutral))] text-white"
+const CHECKIN_BADGE_TITLE = "Partial re-probe — check-in scan; not a full assessment."
 
 export function HardwarePage() {
   const { data, loading, error } = useScanData()
@@ -216,7 +225,14 @@ export function HardwarePage() {
                     </TableCell>
                     <TableCell className="text-sm">{f.vendor}</TableCell>
                     <TableCell className="text-sm">{f.model ?? "Unknown"}</TableCell>
-                    <TableCell className="text-sm font-mono">{f.host}:{f.port}</TableCell>
+                    <TableCell className="text-sm font-mono">
+                      {f.host}:{f.port}
+                      {f.is_partial_scan && (
+                        <Badge className={`${CHECKIN_BADGE_STYLE} font-semibold text-xs ml-2`} title={CHECKIN_BADGE_TITLE}>
+                          Check-in
+                        </Badge>
+                      )}
+                    </TableCell>
                     <TableCell className="text-sm">
                       <Badge className={`${PQC_STYLES[f.pqc_status] ?? "bg-muted text-muted-foreground"} font-semibold text-xs`}>
                         {f.pqc_status}
@@ -339,6 +355,8 @@ export function HardwarePage() {
                             </ul>
                           </CollapsibleContent>
                         </Collapsible>
+                      ) : f.cve_attempted ? (
+                        <span className="text-muted-foreground text-xs">{CVE_NO_MATCH_TEXT}</span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

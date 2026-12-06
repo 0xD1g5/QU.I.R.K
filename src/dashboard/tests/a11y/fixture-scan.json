@@ -326,7 +326,8 @@
       "fingerprint_method": "ssh_banner",
       "eol_date": "2027-01-31",
       "snmp_version": "v3 auth+priv",
-      "bridge_status": null
+      "bridge_status": null,
+      "is_partial_scan": true
     },
     {
       "host": "10.0.0.5",
@@ -344,7 +345,8 @@
       "fingerprint_method": "http_mgmt",
       "eol_date": null,
       "snmp_version": "v2c",
-      "bridge_status": "upstream_mitigated"
+      "bridge_status": "upstream_mitigated",
+      "modbus_probe_state": "aborted_error_response"
     },
     {
       "host": "10.0.0.8",
@@ -387,7 +389,9 @@
       "snmp_version": "v3-failed-fell-back",
       "bridge_status": "partial_only",
       "modbus_probe_state": "no_response",
-      "bacnet_probe_state": "no_match"
+      "bacnet_probe_state": "no_match",
+      "cve_attempted": true,
+      "cve_matches": []
     },
     {
       "host": "10.0.0.10",

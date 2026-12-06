@@ -7,6 +7,7 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  CircleHelp,
 } from "lucide-react"
 import type { HardwareDriftEventItem } from "@/types/api"
 import { formatInstantDate } from "@/lib/datetime"
@@ -22,8 +23,12 @@ import { formatInstantDate } from "@/lib/datetime"
 // use any of the app's severity-coded hsl() literals — enforced mechanically
 // by lifecycle-advisory-guard.test.ts.
 
+// Phase 253 D-07 (HWSURF-02): keyed by string, not the wire union, because a
+// newer server or scanner can send an event_type/direction this build does not
+// know. Unknown values fall back to their raw text with a neutral icon below
+// instead of throwing and taking the whole /hardware page down.
 const EVENT_TYPE_META: Record<
-  HardwareDriftEventItem["event_type"],
+  string,
   { icon: ComponentType<{ className?: string }>; label: string }
 > = {
   tier_crossing: { icon: Layers, label: "Tier crossing" },
@@ -33,7 +38,7 @@ const EVENT_TYPE_META: Record<
 }
 
 const DIRECTION_META: Record<
-  HardwareDriftEventItem["direction"],
+  string,
   { icon: ComponentType<{ className?: string }>; label: string; colorClass: string }
 > = {
   improved: {
@@ -60,9 +65,16 @@ export function LifecycleEventRow({
   event: HardwareDriftEventItem
   muted?: boolean
 }) {
-  const typeMeta = EVENT_TYPE_META[event.event_type]
+  const typeMeta = EVENT_TYPE_META[event.event_type] ?? {
+    icon: CircleHelp,
+    label: String(event.event_type),
+  }
   const TypeIcon = typeMeta.icon
-  const dirMeta = DIRECTION_META[event.direction]
+  const dirMeta = DIRECTION_META[event.direction] ?? {
+    icon: Minus,
+    label: String(event.direction),
+    colorClass: "text-muted-foreground",
+  }
   const DirIcon = dirMeta.icon
 
   return (
