@@ -234,6 +234,34 @@ def test_step3_answer_not_clobbered(db_path, snmp_stubs):
     assert rows[0].snmp_sysdescr == "step3 descr"
 
 
+def test_step3_row_on_mixed_host_not_reprobed_or_clobbered(db_path, snmp_stubs):
+    # 252 review WR-01: a banner row (Step 3 never ran, snmp_version None) next
+    # to a Step 3 v3 auth+priv row. ONE Step 3 row is enough to skip the host,
+    # so the sweep's failing v3 + answering v2c can never replace it (A-07).
+    banner = _prefingerprinted(db_path, "10.0.0.10", 22, vendor="Juniper")
+    step3 = HardwareDevice(
+        host="10.0.0.10", port=2222, vendor="Unknown", model=None,
+        pqc_status="unknown", confidence="low", fingerprint_method="none",
+        probe_status="success",
+        scanned_at=_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None),
+        snmp_version="v3 auth+priv", snmp_auth_protocol="SHA",
+        snmp_priv_protocol="AES",
+    )
+    with get_session(db_path) as s:
+        s.add(step3)
+        s.commit()
+    cred = SimpleNamespace(auth_protocol="SHA", priv_protocol="AES")
+    snmp_stubs.answers = {"10.0.0.10": CISCO_DESCR}
+    _sweep(db_path, ["10.0.0.10"], cfg=_cfg(v3={"10.0.0.10": cred}),
+           hw_batch=[banner, step3])
+    assert snmp_stubs.v3_calls == []  # no second round of SNMP traffic
+    assert all("10.0.0.10" not in c for c in snmp_stubs.calls)
+    by_port = {r.port: r for r in _rows(db_path, "10.0.0.10")}
+    assert by_port[2222].snmp_version == "v3 auth+priv"
+    assert by_port[2222].snmp_auth_protocol == "SHA"
+    assert by_port[2222].snmp_priv_protocol == "AES"
+
+
 def test_silent_probe_never_overwrites_existing_sysdescr(db_path, snmp_stubs):
     # snmp_version None but a sysdescr present: a silent sweep must not null it.
     dev = _prefingerprinted(db_path, "10.0.0.9", 22, snmp_sysdescr="kept descr")

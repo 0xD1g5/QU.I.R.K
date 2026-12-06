@@ -1386,9 +1386,9 @@ def run_snmp_sweep_and_persist(
     A host that answered with none of sysDescr / sysName / sysObjectID creates
     no ``hardware_devices`` row (D-05). A host that already has rows in
     ``hw_batch`` has EVERY row updated, filling only fields still empty and
-    never overriding a banner/HTTP-derived vendor or model (D-06); hosts whose
-    every row already carries a Step 3 ``snmp_version`` are not re-probed
-    (A-07). Updated and new rows are persisted by ONE
+    never overriding a banner/HTTP-derived vendor or model (D-06); a host with
+    ANY row already carrying a Step 3 ``snmp_version`` is not re-probed,
+    and such a row is never overwritten (A-07). Updated and new rows are persisted by ONE
     ``persist_and_reconcile`` call (A-08) and every one passes
     ``apply_eol_date`` then ``assign_tier`` (D-08). The community comes from
     ``resolve_snmp_community`` and is never logged (T-140-03, D-04).
@@ -1433,15 +1433,17 @@ def run_snmp_sweep_and_persist(
                 _seen.add(_h)
                 _unique_hosts.append(_h)
 
-        # Every row per host (D-06), and A-07: skip hosts Step 3 already probed.
+        # Every row per host (D-06), and A-07: skip hosts Step 3 already
+        # probed. ONE row with a Step 3 snmp_version is enough: re-probing
+        # would send a second round of SNMP and could replace that answer.
         _rows_by_host: dict = {}
         for _dev in hw_batch:
             _rows_by_host.setdefault(getattr(_dev, "host", ""), []).append(_dev)
         _hosts = [
             h for h in _unique_hosts
-            if not (
-                _rows_by_host.get(h)
-                and all(getattr(r, "snmp_version", None) is not None for r in _rows_by_host[h])
+            if not any(
+                getattr(r, "snmp_version", None) is not None
+                for r in _rows_by_host.get(h, [])
             )
         ]
         if not _hosts:
@@ -1530,6 +1532,8 @@ def run_snmp_sweep_and_persist(
             _existing = _rows_by_host.get(_host) or []
             if _existing:
                 for _row in _existing:
+                    if getattr(_row, "snmp_version", None) is not None:
+                        continue  # never replace a Step 3 result (A-07)
                     if _answered:
                         for _col in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid"):
                             if _res.get(_col) is not None:
@@ -1545,7 +1549,7 @@ def run_snmp_sweep_and_persist(
                             _row.vendor = _pv
                         if _res.get("model") and not getattr(_row, "model", None):
                             _row.model = _res.get("model")
-                    elif getattr(_row, "snmp_version", None) is None:
+                    else:
                         _row.snmp_version = _res.get("snmp_version")
                     apply_eol_date(_row)
                     _row.remediation_tier = assign_tier(_row)
