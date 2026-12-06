@@ -28,9 +28,27 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - A parity gate (`tests/test_config_parity_gate.py`) that lists every `config.yaml` key and requires it to be set from
   New Scan, set from the Connectors panel, set on the Server Settings page, or listed as `config.yaml`-only with a
   reason in `docs/configuration.md`.
+- Per-scan report downloads. Each row on Scan History has a `Reports` button that opens a dialog listing that scan's
+  HTML, PDF, DOCX, CBOM (JSON) and CBOM (XML) files, with the reason shown beside any format that is not available.
+  The Executive page download buttons now follow the scan selected there instead of always serving the newest scan.
+  The new `GET /api/scans/{scan_id}/reports/manifest` and `GET /api/scans/{scan_id}/reports/{fmt}` routes serve a scan's
+  own files. A report set is served only when the database knows the scan, and `latest` now means the newest known set
+  across dashboard jobs, scheduled runs and the configured output directory, not only the last job.
+- A Health Check page (`/health`, the sixteenth sidebar item) that runs the ten `quirk doctor` checks on the server and
+  shows each as Pass, Warning, Fail or Informational, with a `Run Health Check Again` button. It reads the new
+  authenticated `GET /api/doctor`. The terminal `quirk doctor` output is unchanged.
+- `quirk wizard`, the guided terminal scan setup that bare `quirk` used to start (see Changed below).
+- A CLI triage gate (`tests/test_cli_triage_gate.py`, registry in `quirk/cli_triage.py`) that lists every top-level
+  subcommand as dashboard, partial or CLI-only, checks the claim against the dashboard routes, the operators guide
+  table and the master ledger, and fails when a new subcommand is added without a disposition.
 
 ### Changed
 
+- Bare `quirk` now starts the dashboard (`quirk serve`) when run in a terminal, and prints usage and exits 2 when no
+  terminal is attached. The guided setup moved to `quirk wizard`. Migration: replace bare `quirk` in scripts with
+  `quirk wizard` (interactive) or `quirk --config FILE` (unattended). Cron jobs, Task Scheduler entries and other
+  unattended callers of bare `quirk` now exit 2 instead of silently scanning with empty wizard defaults, so a
+  scheduler that relied on the old behaviour will report a failed run until it is changed.
 - YAML `connectors.enable_nmap: true` and `connectors.enable_codesign: true` now take effect. They were read and
   ignored. A scheduled scan or CLI run whose config carries either key will now start nmap discovery or the code-signing
   inventory, which can add scan time and LDAP traffic. An explicit `--discovery` or `--inventory-code-signing` on the
