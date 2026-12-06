@@ -2,7 +2,9 @@
 import base64
 import html as _html
 import os
+import re
 import sys
+import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -340,10 +342,38 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
     return f'{badge}<br/><span style="font-size:11px">{", ".join(links)}</span>'
 
 
-def render_hardware_section(devices: list) -> str:
+# Phase 253 D-05 / A-01: the PDF is printed from the written HTML with JavaScript off, so a
+# collapsed <details> prints only its <summary>. The hardware advisory's <details> carries this
+# marker; render_pdf_report opens every marked tag in a temporary copy, never in the HTML file.
+_PRINT_OPEN_MARKER = "data-quirk-print-open"
+_MARKED_DETAILS_RE = re.compile(
+    r"<details\b[^>]*\b" + re.escape(_PRINT_OPEN_MARKER) + r"\b[^>]*>", re.IGNORECASE
+)
+_OPEN_ATTR_RE = re.compile(r"\sopen(?=[\s>=/])", re.IGNORECASE)
+
+
+def _open_details_for_print(html: str) -> str:
+    """Add ``open`` to every ``<details>`` opening tag carrying the print-open marker.
+
+    Unmarked ``<details>`` are left alone, and a marked tag that is already open is unchanged,
+    so the transform is idempotent.
+    """
+
+    def _open(match: "re.Match[str]") -> str:
+        tag = match.group(0)
+        if _OPEN_ATTR_RE.search(tag):
+            return tag
+        return "<details open" + tag[len("<details"):]
+
+    return _MARKED_DETAILS_RE.sub(_open, html)
+
+
+def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
     """Generate HTML advisory table for hardware devices (Phase 128 D-10).
 
-    Returns a collapsible <details> block with tier-colored badges.
+    Returns a collapsible <details> block with tier-colored badges. The block is collapsed
+    unless ``expanded`` is True; it always carries the print-open marker so the PDF path can
+    open it (Phase 253 D-05).
     Tier 1 = red, Tier 2 = orange, Tier 3 = blue, N/A = gray.
     Advisory-only — clearly labeled; never in the score section.
     Returns "" when no devices are present.
@@ -455,7 +485,7 @@ def render_hardware_section(devices: list) -> str:
         )
     return (
         f"{partial_scan_banner_html}"
-        '<details style="margin:24px 0">'
+        f'<details{" open" if expanded else ""} {_PRINT_OPEN_MARKER} style="margin:24px 0">'
         '<summary style="cursor:pointer;font-weight:600;color:#3b9dff">'
         "Hardware PQC Advisory &#x25BC; &nbsp;"
         '<span style="font-weight:400;color:#888;font-size:12px">'
@@ -1391,6 +1421,7 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
     browser = None
     context = None
     driver_started = False
+    tmp_html = None
     try:
         with sync_playwright() as p:
             driver_started = True
@@ -1402,7 +1433,28 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
                 bypass_csp=False,
             )
             page = context.new_page()
-            page.goto(f"file://{os.path.abspath(html_path)}")
+            # Phase 253 D-05 / A-01: print from a temporary copy with the marked <details>
+            # opened, so the hardware advisory table reaches the PDF while the interactive HTML
+            # stays collapsed. The copy sits next to the report (same permissions domain, and
+            # relative assets keep resolving); mkstemp gives it an unpredictable O_EXCL name.
+            # If the HTML cannot be read or the copy cannot be written, load the original.
+            goto_path = os.path.abspath(html_path)
+            try:
+                with open(html_path, encoding="utf-8") as fh:
+                    printable = _open_details_for_print(fh.read())
+                fd, tmp_html = tempfile.mkstemp(dir=os.path.dirname(goto_path), suffix=".html")
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(printable)
+                goto_path = tmp_html
+            except (OSError, UnicodeDecodeError):
+                if tmp_html is not None:
+                    try:
+                        os.unlink(tmp_html)
+                    except OSError:
+                        pass
+                    tmp_html = None
+                goto_path = os.path.abspath(html_path)
+            page.goto(f"file://{goto_path}")
             page.pdf(
                 path=pdf_path,
                 format="A4",
@@ -1442,4 +1494,9 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
             try:
                 browser.close()
             except Exception:
+                pass
+        if tmp_html is not None:
+            try:
+                os.unlink(tmp_html)
+            except OSError:
                 pass
