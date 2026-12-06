@@ -73,6 +73,9 @@ function unavailableManifest(reason: string): ReportManifest {
 // derived (result id !== selected id) instead of set synchronously in an effect.
 interface ManifestResult {
   forScanId: string | null
+  // 251 review IN-05: the reload generation it was fetched for, so an
+  // in-place retry for the same scan reads as loading too.
+  forReload: number
   manifest: ReportManifest | null
   failed: boolean
 }
@@ -192,12 +195,17 @@ export function ExecutivePage() {
   // a Set (not a single nullable string) — the concurrency leg requires two
   // simultaneous in-flight downloads to be independently observable.
   const [manifestResult, setManifestResult] = useState<ManifestResult | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const { downloading: downloadingFormats, message: downloadMessage, download } = useReportBlobDownloads()
-  const manifestLoading = !manifestResult || manifestResult.forScanId !== selectedScanId
+  const manifestLoading =
+    !manifestResult || manifestResult.forScanId !== selectedScanId || manifestResult.forReload !== reloadKey
   const manifest = manifestLoading ? null : manifestResult.manifest
   const manifestFailed = !manifestLoading && manifestResult.failed
   const loadingRef = useRef<HTMLSpanElement | null>(null)
   const focusInGroupRef = useRef(false)
+  const retryRef = useRef<HTMLButtonElement | null>(null)
+  const captionRef = useRef<HTMLSpanElement | null>(null)
+  const retryingRef = useRef(false)
 
   // D-06 (WR-05): track revoke timer + blob URL in refs so a useEffect
   // cleanup releases both on unmount. Prevents the setTimeout from firing
@@ -222,17 +230,22 @@ export function ExecutivePage() {
   useEffect(() => {
     let cancelled = false
     async function loadManifest() {
-      let result: ManifestResult = { forScanId: selectedScanId, manifest: null, failed: true }
+      let result: ManifestResult = { forScanId: selectedScanId, forReload: reloadKey, manifest: null, failed: true }
       try {
         const resp = await fetchApi(`${reportsBase(selectedScanId)}/manifest`)
         if (resp.ok) {
           const body = (await resp.json()) as ReportManifest
           // A body without a formats map is a malformed response, not "no reports".
           if (body && typeof body === "object" && body.formats) {
-            result = { forScanId: selectedScanId, manifest: body, failed: false }
+            result = { forScanId: selectedScanId, forReload: reloadKey, manifest: body, failed: false }
           }
         } else if (resp.status === 404 && selectedScanId) {
-          result = { forScanId: selectedScanId, manifest: unavailableManifest(SCAN_NOT_FOUND_REASON), failed: false }
+          result = {
+            forScanId: selectedScanId,
+            forReload: reloadKey,
+            manifest: unavailableManifest(SCAN_NOT_FOUND_REASON),
+            failed: false,
+          }
         }
       } catch {
         // stays failed: a fetch failure is not "no scan yet"
@@ -243,7 +256,27 @@ export function ExecutivePage() {
     return () => {
       cancelled = true
     }
-  }, [selectedScanId])
+  }, [selectedScanId, reloadKey])
+
+  // IN-05 focus rule (mirrors ReportsDialog's Reload Report List): the retry
+  // button unmounts while the manifest reloads, so focus moves to the loading
+  // status, then to the result caption on success or back to the retry button
+  // on failure. Never left on a removed node.
+  useEffect(() => {
+    if (!retryingRef.current) return
+    if (manifestLoading) {
+      loadingRef.current?.focus()
+      return
+    }
+    retryingRef.current = false
+    if (manifestFailed) retryRef.current?.focus()
+    else captionRef.current?.focus()
+  }, [manifestLoading, manifestFailed])
+
+  function handleRetryManifest() {
+    retryingRef.current = true
+    setReloadKey((k) => k + 1)
+  }
 
   // UI-2 focus rule: a focused download button unmounts while the manifest for a
   // newly selected scan loads; hand focus to the loading span so it never falls
@@ -382,11 +415,16 @@ export function ExecutivePage() {
           {(manifest || manifestFailed) && (
           <>
           {manifestFailed ? (
-            <span role="alert" className="text-sm text-destructive">
-              The report list could not be loaded. Reload the page to try again.
-            </span>
+            <>
+              <span role="alert" className="text-sm text-destructive">
+                The report list could not be loaded. Select Reload Report List to try again.
+              </span>
+              <Button ref={retryRef} variant="outline" size="sm" onClick={handleRetryManifest}>
+                Reload Report List
+              </Button>
+            </>
           ) : (
-            <span className="text-sm text-muted-foreground">
+            <span ref={captionRef} tabIndex={-1} className="text-sm text-muted-foreground">
               {allFormatsUnavailable(manifest)
                 ? selectedScanId
                   ? "No report files for this scan. Select another scan or run a new one."

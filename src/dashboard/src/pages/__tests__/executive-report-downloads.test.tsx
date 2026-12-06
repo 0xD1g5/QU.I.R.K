@@ -559,7 +559,7 @@ describe("ExecutivePage — 251-07 per-scan report downloads", () => {
     )
     await renderForScan(ISO_ID)
     const alert = await screen.findByRole("alert")
-    expect(alert.textContent).toBe("The report list could not be loaded. Reload the page to try again.")
+    expect(alert.textContent).toBe("The report list could not be loaded. Select Reload Report List to try again.")
     expect(alert.className).toContain("text-destructive")
     expect(screen.getByRole("button", { name: "HTML" })).toBeDisabled()
     expect(document.querySelector('[title="The report list could not be loaded."]')).not.toBeNull()
@@ -569,7 +569,7 @@ describe("ExecutivePage — 251-07 per-scan report downloads", () => {
   it("shows the fetch-failed alert on a network error rather than the no-scan copy", async () => {
     fetchApiMock.mockImplementation(() => Promise.reject(new Error("network")))
     await renderForScan(null)
-    await screen.findByText("The report list could not be loaded. Reload the page to try again.")
+    await screen.findByText("The report list could not be loaded. Select Reload Report List to try again.")
     expect(screen.queryByText("No report artifacts yet — run a scan first.")).not.toBeInTheDocument()
   })
 
@@ -608,5 +608,49 @@ describe("ExecutivePage — 251-07 per-scan report downloads", () => {
     expect(status.getAttribute("tabindex")).toBe("-1")
     slowB.fn?.()
     await screen.findByRole("button", { name: "HTML" })
+  })
+
+  // 251 review IN-05: the fetch-failed state offers an in-place retry, like
+  // ReportsDialog's Reload Report List, instead of "reload the page".
+  it("retries the manifest in place from the fetch-failed alert", async () => {
+    let calls = 0
+    const pending: { fn: (() => void) | null } = { fn: null }
+    fetchApiMock.mockImplementation((url: unknown) => {
+      if (typeof url === "string" && url.endsWith("/manifest")) {
+        calls += 1
+        if (calls === 1) return Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
+        return new Promise((resolve) => {
+          pending.fn = () => resolve({ ok: true, json: async () => manifest })
+        })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) })
+    })
+    await renderForScan(ISO_ID)
+    const retry = await screen.findByRole("button", { name: "Reload Report List" })
+    expect(screen.getByRole("button", { name: "HTML" })).toBeDisabled()
+    fireEvent.click(retry)
+    const status = await screen.findByRole("status")
+    await waitFor(() => expect(document.activeElement).toBe(status))
+    expect(screen.queryByRole("button", { name: "Reload Report List" })).not.toBeInTheDocument()
+    pending.fn?.()
+    await waitFor(() => expect(screen.getByRole("button", { name: "HTML" })).toBeEnabled())
+    expect(manifestUrls()).toHaveLength(2)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    const caption = screen.getByText(/^Report from scan:/)
+    await waitFor(() => expect(document.activeElement).toBe(caption))
+  })
+
+  it("returns focus to Reload Report List when the retry fails again", async () => {
+    fetchApiMock.mockImplementation(() =>
+      Promise.resolve({ ok: false, status: 500, json: async () => ({}) }),
+    )
+    await renderForScan(null)
+    fireEvent.click(await screen.findByRole("button", { name: "Reload Report List" }))
+    await waitFor(() => expect(manifestUrls()).toHaveLength(2))
+    const again = await screen.findByRole("button", { name: "Reload Report List" })
+    await waitFor(() => expect(document.activeElement).toBe(again))
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The report list could not be loaded. Select Reload Report List to try again.",
+    )
   })
 })
