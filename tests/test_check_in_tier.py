@@ -101,4 +101,3 @@ def test_pre_fix_tier_na_mutant_does_emit_tier_crossing(tmp_path) -> None:
     assert statuses == ["success"] * 3
     assert tiers == ["Tier 2", "Tier N/A", "Tier N/A"]
     assert len(events) >= 1, "mutant produced no tier_crossing: the gate is vacuous"
-
