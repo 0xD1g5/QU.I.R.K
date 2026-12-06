@@ -110,15 +110,17 @@ tracked file.
 
 ### Per-scan reports and GUI-first defaults (RPT, GUIFIRST)
 
-- [ ] **RPT-06**: Reports from dashboard-started scans are downloadable from the dashboard. Source:
+- [x] **RPT-06**: Reports from dashboard-started scans are downloadable from the dashboard. Source:
   `261012-doc224-dashboard-job-reports-not-downloadable`.
-- [ ] **RPT-07**: An operator can download the reports of any scan, not only the latest, and the reports
+- [x] **RPT-07**: An operator can download the reports of any scan, not only the latest, and the reports
   route's docstring describes what it does. Sources: `261012-gui-first-per-scan-report-download`,
   `261013-doc224-reports-route-latest-only-premise-is-false`.
-- [ ] **GUIFIRST-01**: Bare `quirk` follows the dashboard-first positioning chosen in the Phase 251
+- [x] **GUIFIRST-01**: Bare `quirk` follows the dashboard-first positioning chosen in the Phase 251
   discuss pass, and the CLI wizard stays reachable. Source: `261012-gui-first-bare-quirk-launches-cli-wizard`.
-- [ ] **GUIFIRST-02**: Each of the 12 CLI-only subcommands has a dashboard surface or a recorded reason
-  to stay CLI-only. Source: `261012-gui-first-cli-only-admin-commands-triage`.
+- [x] **GUIFIRST-02**: Every CLI subcommand has a dashboard surface or a recorded reason
+  to stay CLI-only. Source: `261012-gui-first-cli-only-admin-commands-triage`. (Corrected at the Phase 251
+  close: the premise "12 CLI-only subcommands" was stale; the live CLI had 18 subcommands, and
+  `tests/test_cli_triage_gate.py` enumerates them at run time.)
 
 ### SNMP and fingerprint truth (SNMP, HWFP)
 
@@ -206,10 +208,10 @@ tracked file.
 | PARITY-12 | Phase 250 | Complete |
 | ADMIN-04 | Phase 250 | Complete |
 | PARITY-13 | Phase 250 | Complete |
-| RPT-06 | Phase 251 | Pending |
-| RPT-07 | Phase 251 | Pending |
-| GUIFIRST-01 | Phase 251 | Pending |
-| GUIFIRST-02 | Phase 251 | Pending |
+| RPT-06 | Phase 251 | Complete |
+| RPT-07 | Phase 251 | Complete |
+| GUIFIRST-01 | Phase 251 | Complete |
+| GUIFIRST-02 | Phase 251 | Complete |
 | SNMP-06 | Phase 252 | Pending |
 | SNMP-07 | Phase 252 | Pending |
 | SNMP-08 | Phase 252 | Pending |

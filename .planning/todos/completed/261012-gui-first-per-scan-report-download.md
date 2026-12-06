@@ -24,3 +24,7 @@ history cannot download it. A consultant with several engagements has to go to t
 ## Feasibility & Effort
 
 **CONFIRMED** gap (`quirk/dashboard/api/routes/reports.py:155-185` selects the latest stamp only). Effort **M**. Main unknown: no scan↔report association exists. **Spike first.** Full analysis: `.planning/backlog/999.121-gui-first-transition/IDEA.md`.
+
+## Resolution
+
+`GET /api/scans/{scan_id}/reports/manifest` and `/{fmt}` serve any scan's reports (a resumed scan id maps to its newest stamp; legacy scans report no reports with a reason); Scan History rows open a Reports dialog; Executive downloads follow the selected scan. Containment gates widened only for `scan_id`. Merged via PR #120 (merge b54edd3c). Evidence: tests/test_reports_per_scan_route.py, scan-history-reports.test.tsx, executive-report-downloads.test.tsx. Live walkthrough: 251-HUMAN-UAT.md part 2 (deferred to milestone close).

@@ -53,3 +53,7 @@ worked. This is still the first thing a GUI-first operator hits after a successf
 A related hazard came up in the same session: when `quirk serve` starts in a directory its user cannot write
 (the multihost prober runs as `quirk` in a root-owned `/work`), the job output path `output/jobs/<id>` is not
 writable either. Nothing checks for that before a job is accepted.
+
+## Resolution
+
+Reports of dashboard-started scans (output/jobs/<id>) are resolved by the new report index (quirk/dashboard/api/report_index.py) and download from Scan History and Executive; `/api/reports/latest/*` returns the newest report across dashboard jobs, CLI and scheduled runs. The unwritable-output-directory hazard is tracked as 261205-job-output-dir-writability-preflight. Merged via PR #120 (merge b54edd3c). Evidence: tests/test_report_index.py, tests/test_reports_per_scan_route.py.

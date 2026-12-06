@@ -27,3 +27,7 @@ schedule/scheduler and qramm do have GUI surfaces.) Re-enumerate at run time. Do
 ## Feasibility & Effort
 
 **CONFIRMED** gap (11 argv-dispatched subcommands, no matching dashboard route on 2026-10-12). Effort **M-L**, mostly triage. Several are CLI-only by design. No spike. Full analysis: `.planning/backlog/999.121-gui-first-transition/IDEA.md`.
+
+## Resolution
+
+`quirk/cli_triage.py` records a disposition (dashboard / partial / cli-only with reason and ledger id) for every live CLI subcommand, checked against the live CLI at test time: 18 at close (3 dashboard, 4 partial, 11 cli-only); the premise "12" was stale and the gate enumerates them. Eleven triage follow-ups are OPEN LEDGER rows. `schedule` is `partial` (the Schedules page cannot create a schedule; 261205-schedule-create-dashboard), `wizard` is `dashboard:/scan/new`. Merged via PR #120 (merge b54edd3c). Evidence: tests/test_cli_triage_gate.py.

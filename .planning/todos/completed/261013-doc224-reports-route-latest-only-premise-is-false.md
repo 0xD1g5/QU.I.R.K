@@ -37,3 +37,7 @@ behaviour is unchanged and is not a defect.
   scans run without `run_stats` (`writer.py:951-953` only writes run-stats when it is provided), resumed scans
   (`run_scan.py:2078` rewrites `started_utc` to the original id, so two stamp groups can share one `scan_run_id`), and
   the D-04 path-containment review. Spike recommended before building it, not before the wording fix.
+
+## Resolution
+
+The reports route module docstring no longer claims nothing associates a scan with its report stamp; it describes the per-scan lookup and the run-stats key. Merged via PR #120 (merge b54edd3c). Evidence: tests/test_reports_per_scan_route.py::test_module_docstring_describes_per_scan_lookup.
