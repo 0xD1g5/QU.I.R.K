@@ -61,6 +61,8 @@ because `enable_nmap` and `enable_codesign` in YAML now take effect, hardware fi
 
 ### Changed
 
+- The `zstandard` dependency (sensor payload compression) now has an upper bound, `<0.27`, so a future 0.x release
+  cannot change underneath an installed QU.I.R.K.; 0.26.0 is allowed and tested.
 - Bare `quirk` now starts the dashboard (`quirk serve`) when run in a terminal, and prints usage and exits 2 when no
   terminal is attached. The guided setup moved to `quirk wizard`. Migration: replace bare `quirk` in scripts with
   `quirk wizard` (interactive) or `quirk --config FILE` (unattended). Cron jobs, Task Scheduler entries and other
