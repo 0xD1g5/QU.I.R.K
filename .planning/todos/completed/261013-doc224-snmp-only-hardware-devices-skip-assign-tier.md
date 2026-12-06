@@ -40,3 +40,7 @@ needing no remediation, even when `apply_eol_date()` (called at `run_scan.py:307
 imports `TIER_ORDER` (`hardware_drift.py:28`). Effort **S**: a one-line change plus one test. Unknown: whether any
 UAT or chaos-lab oracle expects `Tier N/A` for an SNMP-only device; grep `expected_results_*.md` for `Tier N/A`
 before changing it. No spike needed.
+
+## Resolution
+
+new and changed sweep rows pass `apply_eol_date` then `assign_tier`; no EOL gives `Tier 2`, a pre-2030 EOL gives `Tier N/A`. Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_sweep_persistence.py::test_new_row_tier_2_without_eol, ::test_new_row_tier_na_with_pre_2030_eol.

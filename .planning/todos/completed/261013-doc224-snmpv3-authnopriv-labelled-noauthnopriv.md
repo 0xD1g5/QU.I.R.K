@@ -46,3 +46,7 @@ Second effect: `quirk/scanner/hardware_scanner.py:513-515` copies `_v3_cred.auth
 - **Unknowns:** whether any stored scans already carry `v3 noAuthNoPriv` for authNoPriv devices (no
   back-migration is possible without the original credential).
 - **Spike:** not needed.
+
+## Resolution
+
+a v3 authNoPriv success is labelled `v3 authNoPriv` and records only the auth protocol; noAuthNoPriv records neither; authPriv records both, at Step 3 and in the sweep; the label renders in HTML, DOCX and the dashboard (amber badge) with a key-set parity test. Existing rows are not rewritten (D-13). Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_v3_levels.py, tests/test_snmp_fingerprint_gating.py v3 tests, hardware-badge-labels.test.ts.

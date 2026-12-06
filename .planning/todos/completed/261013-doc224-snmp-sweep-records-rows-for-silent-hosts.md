@@ -41,3 +41,7 @@ Related but distinct: `261013-doc224-snmp-only-hardware-devices-skip-assign-tier
 - Effort **S**: a guard on `_snmp_res.get("snmp_sysdescr")` before the "SNMP-only hit" branch, plus a test.
   **UNKNOWN**: whether the dashboard Hardware page or any chaos-lab oracle (`expected_results_*.md`) counts these rows;
   grep before changing. No spike needed.
+
+## Resolution
+
+the sweep (`run_snmp_sweep_and_persist`) stores no row for a host that never answered SNMP. Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_sweep_persistence.py::test_silent_host_creates_no_row.

@@ -41,3 +41,7 @@ actual behaviour.
 - **Unknowns:** whether any operator relies on the fallback probe to identify devices without enabling the
   sweep (a behaviour change for them).
 - **Spike:** not needed; this is a product decision first.
+
+## Resolution
+
+fingerprint Step 3 and the bridge ARP walk now send SNMP only when `connectors.enable_snmp` is true (`_snmp_can_send`, fail closed when cfg is None) and pysnmp is importable; check-in skips `snmp`-method devices under the same condition. Operator-visible: fingerprint SNMP is no longer on by default. Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_fingerprint_gating.py (disabled / cfg_none / pysnmp-missing legs). Live walkthrough: 252-HUMAN-UAT.md part 1 (UDP/161 wire tap: zero packets; UAT-252-17 PASS).
