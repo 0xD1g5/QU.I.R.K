@@ -72,24 +72,19 @@ _FIELDS = [
 
 
 def _resolve(cfg, field: str, env_var: str, default):
-    """Mirrors the exact resolution expression each run_scan.py site uses.
+    """Resolve one credential field the way production does.
 
     - Password fields (falsy config defaults): getattr with the documented
-      default, plain or-fallback to env.
-    - `snmp_community` (TRUTHY default "public" -- Phase 193 review CR-01):
-      env beats the *default* but never an operator-explicit config value,
-      keyed off `_user_set_fields` exactly as the production sites in
-      run_scan.py and quirk/scanner/hardware_scanner.py do.
+      default, plain or-fallback to env (mirror of the run_scan.py sites).
+    - `snmp_community`: runs the REAL production resolver (Phase 252 A-04),
+      so a drift in precedence fails here instead of passing against a mirror.
     """
     import os
 
     if field == "snmp_community":
-        value = getattr(cfg.connectors, field, default)
-        if not value or field not in getattr(
-            cfg.connectors, "_user_set_fields", frozenset()
-        ):
-            value = os.environ.get(env_var, "") or value or default
-        return value
+        from quirk.scanner.snmp_scanner import resolve_snmp_community
+
+        return resolve_snmp_community(cfg.connectors)
     return getattr(cfg.connectors, field, default) or os.environ.get(env_var, default)
 
 
