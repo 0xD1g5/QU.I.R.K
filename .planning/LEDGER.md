@@ -43,10 +43,12 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (337)
+## Open (338)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261206-snmp-sweep-skips-catalog-pqc-lookup | OPEN | P3 | scanner | The SNMP sweep fills a vendor from sysDescr without the HARDWARE_MATRIX PQC lookup that fingerprint Step 3 applies | Phase 252 research Open Question 1 (252-RESEARCH.md) | run_scan.py:1560 run_snmp_sweep_and_persist builds a new row with pqc_status="unknown" and does not call the catalog match; quirk/scanner/hardware_scanner.py:586-589 Step 3 calls `_match_matrix(_raw)` and `_apply_entry`, so a sweep-only device shows unknown PQC status where fingerprinting would have named it |
+| 261206-snmp-sweep-resume-cannot-update-earlier-devices | OPEN | P3 | scanner | On --resume-scan-id with the SSH stage checkpointed, the SNMP sweep cannot update devices from the earlier run and may add a port-161 row instead | Phase 252 research Pitfall 5 | quirk/models.py:550 HardwareDevice has no scan_run_id column, so earlier-run devices cannot be loaded for update; run_scan.py:3744 `_hw_batch` is empty on the checkpointed-SSH resume path (only OT devices are re-added), so the sweep finds nothing to update |
 | 261205-schedule-create-dashboard | OPEN | P3 | dashboard | The Schedules page cannot create a schedule: its Add Schedule sheet only prints `quirk schedule add`, although POST /api/schedules exists | Phase 251 D-12 triage (251-CONTEXT.md) | src/dashboard/src/pages/schedules.tsx:164,278 print the CLI command; quirk/dashboard/api/routes/schedules.py:169 `POST /schedules` has no caller in the SPA |
 | 261205-qramm-status-dashboard | OPEN | P3 | dashboard | `quirk qramm status` (QRAMM model catalog freshness) has no dashboard page | Phase 251 D-12 triage (251-CONTEXT.md) | quirk/cli/qramm_cmd.py:38 run_qramm_status; /qramm renders the assessment only (App.tsx route) |
 | 261205-scheduler-status-dashboard | OPEN | P3 | dashboard | The Schedules page cannot tell whether the scheduler daemon is running, so a schedule can sit enabled and never dispatch | Phase 251 D-12 triage (251-CONTEXT.md) | quirk/cli/scheduler_cmd.py:530 run_scheduler is a separate long-running process; the dashboard lifespan does not run it |
