@@ -577,7 +577,8 @@ value, and is one of five closed strings:
   (for example `[identity]` or `[hw]`, neither of which is part of `quirk-scanner[all]`). Setting the flag `true` without the extra installed
   does not fail the scan. For `enable_kerberos`, `enable_smime` and `enable_adcs` it emits a
   non-fatal `missing_extra` advisory finding instead (Phase 45 INSTALL-02). For `enable_snmp`
-  there is no advisory: each SNMP probe only logs a warning that `pysnmp` is missing.
+  the `hw-snmp` advisory is emitted the same way (`probe_missing_extras`), and the `snmp_scanning`
+  phase records a `missing-extra` skip.
 - **`probes-live-equipment`** — the connector sends unsolicited protocol traffic at OT/ICS
   equipment that can disrupt production plant hardware. It requires explicit, informed opt-in.
 - **`not-a-connector`** — the field exists on `ConnectorsCfg` but does not gate a scanner by
@@ -606,7 +607,7 @@ The table lists the 25 `enable_*` flags plus `broker_targets`.
 | `enable_kerberos` | `false` | `requires-extra-install` | `quirk-scanner[identity]` (impacket) is not in `[all]`: impacket pulls in pyOpenSSL, which can leave an incrementally-installed environment with an inconsistent `cryptography` version (re-resolve and run `pip check`) |
 | `enable_smime` | `false` | `requires-extra-install` | target-guarded like the identity connectors, but shipped off because `quirk-scanner[adcs]` (ldap3) is not installed by default |
 | `enable_adcs` | `false` | `requires-extra-install` | ldap3 via `quirk-scanner[adcs]`; same pre-gate shape as S/MIME |
-| `enable_snmp` | `false` | `requires-extra-install` | needs `quirk-scanner[hw]` (pysnmp) plus a community string or v3 USM credentials |
+| `enable_snmp` | `false` | `requires-extra-install` | needs `quirk-scanner[hw]` (pysnmp) plus a community string or v3 USM credentials; it gates every SNMP packet, both the bulk sweep and hardware fingerprinting's own SNMP query (Step 3 and the bridge ARP walk) |
 | `enable_aws` | `false` | `requires-credentials` | needs AWS credentials or an IAM profile |
 | `enable_azure` | `false` | `requires-credentials` | needs Azure credentials and an Azure subscription id or Key Vault URLs |
 | `enable_gcp` | `false` | `requires-credentials` | needs a GCP project id, application default credentials, and `quirk-scanner[cloud]` |
@@ -807,7 +808,9 @@ Set the referenced environment variables before scanning (e.g.
 without their own `snmp_v3_credentials` entry use the `"default"` entry when there is one (the
 dashboard stores its single SNMPv3 credential under `"default"`). Otherwise the `--enable-snmp`
 phase scans them with the existing SNMPv2c `connectors.snmp_community` path unchanged; hardware
-fingerprinting's own SNMP query always uses the community `public`. See
+fingerprinting's own SNMP query uses the same resolved community: an explicit
+`connectors.snmp_community`, then the `QUIRK_SNMP_COMMUNITY` environment variable, then
+`public` (the value is never logged). See
 `docs/operators-guide.md` §9 for the full
 v3→v2c→none fallback ladder and the SNMP version labels in `docs/report-interpretation.md`.
 

@@ -199,6 +199,13 @@ both `"v2c"` (no v3 attempted) and `"v3-protocol-mismatch"` (target only offers 
 protocol than requested; not reproducible against this container, which only offers
 SHA/AES — that state is exercised via unit tests / mocked probes per 139-02/139-03).
 
+**Updated 2026-12 (Phase 252).** The expected tables above are unchanged. Four behaviours now apply
+to the hwcompat-snmp rows: (1) SNMP fingerprinting needs `--enable-snmp` as well as the bulk sweep, so
+a scan without the flag sends no SNMP packet; (2) a host that does not answer SNMP and has no other
+hardware row stores no row; (3) an SNMP-only row carries a computed remediation tier from
+`assign_tier()` rather than `Tier N/A`; (4) an `authNoPriv` USM user would be labelled
+`v3 authNoPriv` (the lab's SHA+AES user remains `authPriv`).
+
 ---
 
 ### hwcompat-snmp — ARP-walk / SNMP-confirmed bridge evidence (Phase 140 BRIDGE-01/04)
