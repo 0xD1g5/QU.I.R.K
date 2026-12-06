@@ -2506,7 +2506,7 @@ at all, so there is no lift number to show."
 
 The Executive page's header row carries a button group — **HTML, PDF, DOCX, CBOM (JSON), CBOM
 (XML)** — beside the existing Export PDF button. Each button downloads a file `write_reports()`
-already wrote to the server's configured output directory during the scan itself (see "Which scan's
+already wrote to disk during the scan itself (see "Which scan's
 reports you get" below for which scans that covers). **There is no second
 rendering path.** Clicking a button does not generate anything new; it retrieves a file that has
 existed on disk since the scan completed.
@@ -2610,9 +2610,9 @@ or beside the format (Reports dialog). The reasons you may see, quoted verbatim 
 A disabled button with a reason is never a silent empty control, and a failed download is never
 saved as a file: the page checks the response status first and shows a failure message instead.
 The manifest that drives this button group always lists all five formats, each either available or
-with one of the reasons above; if the server cannot read its config or output directory, every
-format shows `No scan has run yet.` If the list itself cannot be loaded (network error or a server
-error), the page says so and offers **Reload Report List** instead of showing a misleading list.
+with one of the reasons above; if the server cannot read its config or output directory and no known
+dashboard job or scheduled run has a report set, every format shows `No scan has run yet.` If the
+list itself cannot be loaded (network error or a server error), the page says so and offers **Reload Report List** instead of showing a misleading list.
 
 ### The scan-time line
 

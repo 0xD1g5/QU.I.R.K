@@ -679,9 +679,10 @@ never 404/500:
 }
 ```
 
-(The real `docx` reason ends with an install hint that currently spells the package `quirk`; the
-PyPI package is `quirk-scanner`, so install `'quirk-scanner[docx]'`.) An unreadable config or a
-missing output directory degrades to every format reporting `available:
+(The real `docx` reason is `DOCX requires the optional extra: pip install 'quirk-scanner[docx]'`;
+the PyPI package is `quirk-scanner`.) When no known dashboard job or
+scheduled run has a report set, an unreadable config or a missing output directory degrades to every
+format reporting `available:
 false` with reason `"No scan has run yet."` rather than raising an error — the same
 fail-to-safe-empty-value approach the Exposure Map's crown-jewel loader takes
 (`quirk/dashboard/api/routes/exposure_map.py`).
