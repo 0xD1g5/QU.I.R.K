@@ -1,0 +1,54 @@
+"""Phase 253 HWSURF-01 — HTML/DOCX parity gate for hardware state labels.
+
+html_renderer.py and docx_renderer.py each hold an independent per-renderer
+copy of the probe-state label map, the aborted-state set, the CVE no-match
+text and the Modbus/BACnet abort caveat (the established per-renderer-copy
+convention). This gate pins the copies equal so one cannot drift from the
+other, which is how "aborted_error_response" once reached a report raw.
+"""
+from __future__ import annotations
+
+from quirk.reports import docx_renderer, html_renderer
+
+_EXPECTED_ABORTED = frozenset({"aborted_anomalous_response", "aborted_error_response"})
+
+
+def test_aborted_probe_states_match_and_cover_error_response():
+    assert html_renderer._ABORTED_PROBE_STATES == _EXPECTED_ABORTED, (
+        "edit quirk/reports/html_renderer.py _ABORTED_PROBE_STATES"
+    )
+    assert docx_renderer._ABORTED_PROBE_STATES == _EXPECTED_ABORTED, (
+        "edit quirk/reports/docx_renderer.py _ABORTED_PROBE_STATES"
+    )
+
+
+def test_probe_state_label_maps_are_equal():
+    assert html_renderer._PROBE_STATE_LABEL_MAP == docx_renderer._PROBE_STATE_LABEL_MAP, (
+        "quirk/reports/html_renderer.py and quirk/reports/docx_renderer.py"
+        " _PROBE_STATE_LABEL_MAP differ; edit the stale copy"
+    )
+
+
+def test_every_aborted_state_maps_to_probe_aborted():
+    for module in (html_renderer, docx_renderer):
+        for state in module._ABORTED_PROBE_STATES:
+            assert module._PROBE_STATE_LABEL_MAP.get(state) == "Probe aborted", (
+                f"edit {module.__file__} _PROBE_STATE_LABEL_MAP: {state!r}"
+                " must map to 'Probe aborted'"
+            )
+
+
+def test_cve_no_match_text_is_equal():
+    assert html_renderer._CVE_NO_MATCH_TEXT == "no CVE match in curated catalog", (
+        "edit quirk/reports/html_renderer.py _CVE_NO_MATCH_TEXT"
+    )
+    assert docx_renderer._CVE_NO_MATCH_TEXT == "no CVE match in curated catalog", (
+        "edit quirk/reports/docx_renderer.py _CVE_NO_MATCH_TEXT"
+    )
+
+
+def test_otics_abort_caveat_is_equal():
+    assert html_renderer._OTICS_ABORT_CAVEAT == docx_renderer._OTICS_ABORT_CAVEAT, (
+        "quirk/reports/html_renderer.py and quirk/reports/docx_renderer.py"
+        " _OTICS_ABORT_CAVEAT differ; edit the stale copy"
+    )
