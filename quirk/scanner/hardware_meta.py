@@ -111,7 +111,12 @@ HARDWARE_MATRIX = {
             "eol_date": None,
             "last_verified": "2026-11-19",
             "source_url": "https://www.juniper.net/documentation/us/en/software/junos/release-notes/25.4/junos-evo-release-notes-25.4r1/topics/new-features/feature-descriptions/Post-Quantum-Cryptography.html",
-            "doc_ids": [{"scheme": "title", "id": "Post-Quantum Cryptography"}],
+            # 253-REVIEW IN-09: the second id keeps the 25.4R1 release scope the claim
+            # depends on; both are wording already recorded in source_url and notes.
+            "doc_ids": [
+                {"scheme": "title", "id": "Post-Quantum Cryptography"},
+                {"scheme": "title", "id": "Junos OS Evolved 25.4R1 Release Notes"},
+            ],
             "notes": "Junos OS Evolved 25.4R1 introduces PQC on ACX, PTX and QFX Series: ML-DSA-87 with SHA-512 for software-image signatures with off-box verification (CNSA 2.0-aligned), and the hybrid sntrup761x25519-sha512 SSH key exchange (Streamlined NTRU Prime 761 + X25519), configured at [edit system services ssh key-exchange]. Note sntrup761x25519 is Shor-resistant but NOT a NIST selection \u2014 it is neither FIPS 203 nor CNSA 2.0, unlike the ML-DSA-87 image signing. Juniper's 'Quantum Buffer' for JSSH is NOT post-quantum: it refreshes finite-field Diffie-Hellman moduli for group-exchange-sha1/sha2 and is described by the vendor as a phased approach toward PQC. SCOPE CAVEAT: this catalog entry's model_pattern targets JUNOS/SRX/MX, and the cited evidence covers ACX/PTX/QFX on Junos OS Evolved only \u2014 classic Junos OS on SRX and MX is NOT covered by this document. source_url corrected 2026-09-13: the prior supportportal.juniper.net article requires a support login ('You do not have the required access privileges'); this replacement is on the public juniper.net/documentation tree, so the entry is no longer access-gated. notes corrected 2026-09-13: the prior 'Junos OS does not support PQC algorithms as of 2026-Q2; roadmap items pending' was falsified by a shipped-feature release note dated 17-Dec-25. Detected via JUNOS string in SSH banner or management HTTP title.",
         },
         {

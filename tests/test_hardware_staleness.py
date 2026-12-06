@@ -318,6 +318,24 @@ def test_f5_entry_carries_both_kb_ids() -> None:
     assert {"K000136126", "K000149577"} <= ids
 
 
+def test_juniper_doc_ids_pin_the_release_the_claim_depends_on() -> None:
+    """253-REVIEW IN-09: Juniper's claim is scoped to Junos OS Evolved 25.4R1 (see its notes).
+
+    The page-title id alone ("Post-Quantum Cryptography") matches many Juniper pages and drops
+    that scope, so a second title id names the release notes. Both ids are wording the entry
+    already records in its source_url and notes (D-15: never a fresh fetch).
+    """
+    from quirk.scanner.hardware_meta import HARDWARE_MATRIX
+
+    juniper = next(e for e in HARDWARE_MATRIX["entries"] if e["vendor"] == "Juniper")
+    titles = [d["id"] for d in juniper["doc_ids"] if d["scheme"] == "title"]
+    assert "Post-Quantum Cryptography" in titles
+    pinned = [t for t in titles if "Junos OS Evolved 25.4R1" in t]
+    assert pinned, titles
+    assert "Junos OS Evolved 25.4R1" in juniper["notes"]
+    assert "junos-evo-release-notes-25.4r1" in juniper["source_url"]
+
+
 def test_doc_ids_have_no_runtime_reader() -> None:
     """D-18: nothing in quirk/ reads doc_ids this phase; only the catalog names it."""
     repo = Path(__file__).resolve().parent.parent
