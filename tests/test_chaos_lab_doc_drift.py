@@ -18,12 +18,17 @@ Pure file checks, no Docker daemon. Each check is a pure function over text so
 ``test_retired_patterns_self_check`` can feed it planted good and bad lines.
 """
 import re
-import subprocess
+import shutil
 from pathlib import Path
 
 import yaml
 
+from tests.cli_helpers import run_fork_safe
+
 REPO = Path(__file__).resolve().parent.parent
+# Absolute git path: run_fork_safe refuses a bare command name (a PATH lookup
+# falls back to the fork() path that crashes on macOS, 164-FINDING-fork-crash).
+_GIT = shutil.which("git") or "/usr/bin/git"
 LAB = REPO / "quantum-chaos-enterprise-lab"
 COMPOSE_FILE = LAB / "docker-compose.yml"
 LAB_README = LAB / "README.md"
@@ -109,12 +114,8 @@ def logical_lines(text):
 
 
 def _lab_tracked_files():
-    out = subprocess.run(
-        ["git", "ls-files", "quantum-chaos-enterprise-lab"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=True,
+    out = run_fork_safe(
+        [_GIT, "-C", str(REPO), "ls-files", "quantum-chaos-enterprise-lab"], check=True
     ).stdout
     files = [REPO / p for p in out.splitlines() if Path(p).suffix in SCANNED_SUFFIXES]
     assert files, "git ls-files returned no lab-tree docs; the gate would be vacuous"
@@ -395,12 +396,8 @@ _UAT_EXCLUDED_HITS = {"quirk --targets-file with no --config"}
 
 
 def _labs_doc_files():
-    out = subprocess.run(
-        ["git", "ls-files", "labs"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=True,
+    out = run_fork_safe(
+        [_GIT, "-C", str(REPO), "ls-files", "labs"], check=True
     ).stdout
     files = [
         REPO / p
