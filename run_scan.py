@@ -1602,6 +1602,22 @@ def _fuzz_budget_exceeds_ceiling(budget: int) -> bool:
     return budget > MAX_FUZZ_BUDGET
 
 
+def _stdin_is_tty() -> bool:
+    """True only when stdin exists and is a terminal (251 review WR-06).
+
+    CPython sets ``sys.stdin`` to None when fd 0 is closed (``quirk <&-``),
+    under pythonw and in windowed frozen builds; a replaced stream may lack
+    ``isatty`` or raise on a closed file. All of those count as no terminal.
+    """
+    stream = sys.stdin
+    if stream is None:
+        return False
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
 def _fuzz_requires_interactive_refusal(is_tty: bool | None = None) -> bool:
     """Phase 172 D-01: True if ``--fuzz`` must be refused because stdin is not
     a TTY.
@@ -1611,7 +1627,7 @@ def _fuzz_requires_interactive_refusal(is_tty: bool | None = None) -> bool:
     predicate is unit-testable without a real pty.
     """
     if is_tty is None:
-        is_tty = sys.stdin.isatty()
+        is_tty = _stdin_is_tty()
     return not is_tty
 
 
@@ -1643,7 +1659,7 @@ _HELP_EPILOG = (
 def _bare_quirk_is_tty(is_tty: bool | None = None) -> bool:
     """Phase 251 D-08/D-10: True when stdin is a terminal (injectable for tests)."""
     if is_tty is None:
-        is_tty = sys.stdin.isatty()
+        is_tty = _stdin_is_tty()
     return bool(is_tty)
 
 

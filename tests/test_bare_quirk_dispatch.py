@@ -146,3 +146,38 @@ def test_wizard_in_top_level_names():
     from tests.test_operator_hint_resolver import top_level_names
 
     assert "wizard" in top_level_names()
+
+
+# ------------------------------------------------- 251 review WR-06: no stdin object
+
+
+class _NoIsatty:
+    pass
+
+
+class _ClosedStream:
+    def isatty(self):
+        raise ValueError("I/O operation on closed file")
+
+
+@pytest.mark.parametrize("stream", [None, _NoIsatty(), _ClosedStream()])
+def test_wr06_missing_or_closed_stdin_is_not_a_tty(monkeypatch, stream):
+    import run_scan
+
+    monkeypatch.setattr(sys, "stdin", stream)
+    assert run_scan._bare_quirk_is_tty() is False
+    assert run_scan._fuzz_requires_interactive_refusal() is True
+
+
+def test_wr06_bare_quirk_with_stdin_none_exits_2(monkeypatch, capsys):
+    import run_scan
+
+    serve_calls: list = []
+    monkeypatch.setattr("quirk.dashboard.server.serve", lambda **k: serve_calls.append(k))
+    monkeypatch.setattr(sys, "stdin", None)
+    monkeypatch.setattr(sys, "argv", ["run_scan.py"])
+    with pytest.raises(SystemExit) as exc:
+        run_scan.main()
+    assert exc.value.code == 2
+    assert NONTTY in capsys.readouterr().err
+    assert serve_calls == []
