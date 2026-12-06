@@ -188,7 +188,7 @@ def test_community_v3_protocol_mismatch_fallback():
         device = fingerprint_one(_make_ep(), timeout=1, cfg=cfg)
     v2 = [c for c in calls if c.get("version") != "v3"]
     assert v2 and all(c["community"] == SENTINEL for c in v2)
-    assert device.snmp_version == "v3 protocol-mismatch"
+    assert device.snmp_version == "v3-protocol-mismatch"
 
 
 def test_community_v3_failed_fallback():

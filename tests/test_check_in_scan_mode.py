@@ -274,7 +274,7 @@ def test_dispatch_no_port_zero_used_for_synthetic_endpoints() -> None:
             fingerprint_method="snmp",
             probe_status="success",
         )
-        check_in_fingerprint_devices([known], cfg=None, timeout=1)
+        check_in_fingerprint_devices([known], cfg=_Cfg(enable_snmp=True), timeout=1)
 
     ep_arg = mock_fp.call_args[0][0]
     assert ep_arg.port == 22

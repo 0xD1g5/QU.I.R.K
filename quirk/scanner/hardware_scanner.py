@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import urllib.request
 import urllib.error
@@ -221,6 +220,15 @@ def _subnet_24(ip: str) -> str:
     return ip
 
 
+def _snmp_enabled(cfg) -> bool:
+    """Phase 252 D-01: True only when ``cfg.connectors.enable_snmp`` is truthy.
+
+    Fails closed: ``cfg=None`` or a cfg with no connectors means no SNMP.
+    """
+    connectors = getattr(cfg, "connectors", None) if cfg is not None else None
+    return bool(getattr(connectors, "enable_snmp", False))
+
+
 def _local_gateway_candidates(devices: List[HardwareDevice]) -> List[HardwareDevice]:
     """D-03 sensor-local pre-check: flag PQC-capable gateway devices sharing a
     /24 subnet with a legacy backend, scoped to this sensor's own scan batch.
@@ -267,7 +275,7 @@ def _confirm_bridge_evidence(device: HardwareDevice, timeout: int, cfg=None) -> 
     the stored JSON size before writing (V5 input validation / T-140-04).
     """
     try:
-        from quirk.scanner.snmp_scanner import walk_arp_table
+        from quirk.scanner.snmp_scanner import resolve_snmp_community, walk_arp_table
 
         host = getattr(device, "host", "")
         _connectors = getattr(cfg, "connectors", None) if cfg is not None else None
@@ -277,21 +285,9 @@ def _confirm_bridge_evidence(device: HardwareDevice, timeout: int, cfg=None) -> 
         # lacking a host-specific entry).
         _v3_cred = _v3_creds_map.get(host) or _v3_creds_map.get("default")
 
-        # Phase 193 review CR-01: same env-fallback resolution as run_scan.py's
-        # SNMP phase — the injected QUIRK_SNMP_COMMUNITY beats the truthy
-        # "public" DEFAULT but never an operator-explicit config value
-        # (explicitness tracked via _user_set_fields, Phase 72 D-02).
-        _snmp_community = getattr(_connectors, "snmp_community", "public")
-        if (
-            not _snmp_community
-            or "snmp_community"
-            not in getattr(_connectors, "_user_set_fields", frozenset())
-        ):
-            _snmp_community = (
-                os.environ.get("QUIRK_SNMP_COMMUNITY", "")
-                or _snmp_community
-                or "public"
-            )
+        # Phase 252 D-03: shared resolver (explicit config > env > "public").
+        # The community is never logged or stored (T-140-03).
+        _snmp_community = resolve_snmp_community(_connectors)
         raw_entries = walk_arp_table(
             host, community=_snmp_community, timeout=timeout, v3_credential=_v3_cred
         )
@@ -360,8 +356,9 @@ def fingerprint_one(
     Args:
         cfg: Optional ``AppConfig``. When present, ``cfg.connectors.
             snmp_v3_credentials`` drives the Step 3 SNMPv3-first fallback
-            ladder (Phase 139 SNMPV3-02); when absent, Step 3 behaves exactly
-            as before (v2c-only, unauthenticated).
+            ladder (Phase 139 SNMPV3-02). Step 3 runs only when
+            ``cfg.connectors.enable_snmp`` is true (Phase 252 D-01; absent cfg
+            fails closed) and uses the resolved SNMP community.
         confirmed_open_ports: Optional ``dict[host -> set(open TCP ports)]``
             built from the existing port/service scan (Phase 141 Plan 08,
             D-04). Used by Step 4 to gate Modbus fingerprinting on the
@@ -479,12 +476,12 @@ def fingerprint_one(
         # Only attempt if SSH banner + HTTP mgmt both failed to identify a known vendor.
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05).
-        if device.vendor == "Unknown" and not ot_only:
+        if device.vendor == "Unknown" and not ot_only and _snmp_enabled(cfg):
             from quirk.scanner.snmp_scanner import (
+                resolve_snmp_community,
+                v3_success_outcome,
                 probe_snmp_target,
                 parse_sysdescr as _parse_sd,
-                SNMP_MODE_V3_AUTH_PRIV,
-                SNMP_MODE_V3_NOAUTH,
                 SNMP_MODE_V2C,
                 SNMP_MODE_V3_FAILED,
                 SNMP_MODE_V3_PROTOCOL_MISMATCH,
@@ -503,6 +500,8 @@ def fingerprint_one(
             # dashboard's single-slot SNMPv3 credential (applies to any host
             # lacking a host-specific entry).
             _v3_cred = _v3_creds_map.get(host) or _v3_creds_map.get("default")
+            # Phase 252 D-03: resolved once; never logged (T-140-03).
+            _community = resolve_snmp_community(_connectors)
 
             _snmp_version_label = None
             _snmp_result = None
@@ -514,33 +513,28 @@ def fingerprint_one(
                 if _v3_result.get("snmp_version_used") == "v3":
                     # SUCCESS — never collapse noAuthNoPriv into authPriv (D-02/Pitfall 3).
                     _snmp_result = _v3_result
-                    _snmp_version_label = (
-                        SNMP_MODE_V3_AUTH_PRIV
-                        if _v3_result.get("snmp_security_level") == "authPriv"
-                        else SNMP_MODE_V3_NOAUTH
+                    (
+                        _snmp_version_label,
+                        device.snmp_auth_protocol,
+                        device.snmp_priv_protocol,
+                    ) = v3_success_outcome(
+                        _v3_result.get("snmp_security_level"), _v3_cred
                     )
-                    # Protocol names are accurate because 139-02's probe used
-                    # exactly these protocol objects — only on success.
-                    try:
-                        device.snmp_auth_protocol = _v3_cred.auth_protocol
-                        device.snmp_priv_protocol = _v3_cred.priv_protocol
-                    except AttributeError:
-                        pass
                     # Do NOT run the v2c fallback on v3 success.
                 elif _v3_result.get("snmp_v3_failure_kind") == "protocol-mismatch":
                     # D-02: target offered only weaker-than-configured protocols.
                     # Distinct crypto-hygiene state takes precedence over the
                     # benign v2c fallback outcome; still probe v2c for continuity.
                     _snmp_version_label = SNMP_MODE_V3_PROTOCOL_MISMATCH
-                    _snmp_result = probe_snmp_target(host, community="public", timeout=timeout)
+                    _snmp_result = probe_snmp_target(host, community=_community, timeout=timeout)
                 else:
                     # Generic v3 failure (auth-failed or unset). v3 WAS
                     # configured and attempted, so a v2c success must not
                     # masquerade as an intentional v2c-only scan (D-03).
                     _snmp_version_label = SNMP_MODE_V3_FAILED
-                    _snmp_result = probe_snmp_target(host, community="public", timeout=timeout)
+                    _snmp_result = probe_snmp_target(host, community=_community, timeout=timeout)
             else:
-                _snmp_result = probe_snmp_target(host, community="public", timeout=timeout)
+                _snmp_result = probe_snmp_target(host, community=_community, timeout=timeout)
                 _snmp_version_label = (
                     SNMP_MODE_V2C if _snmp_result.get("snmp_sysdescr") else SNMP_MODE_NONE
                 )
@@ -748,8 +742,9 @@ def fingerprint_hardware(
     # Targeted, not run for every SNMP-enabled device — only gateway
     # candidates the local /24 pre-check flags get the extra ARP-table walk.
     _gateway_candidates = _local_gateway_candidates(results)
-    for _gw in _gateway_candidates:
-        _confirm_bridge_evidence(_gw, timeout=timeout, cfg=cfg)
+    if _snmp_enabled(cfg) and not ot_only:
+        for _gw in _gateway_candidates:
+            _confirm_bridge_evidence(_gw, timeout=timeout, cfg=cfg)
 
     if logger:
         identified = sum(1 for d in results if d.vendor != "Unknown")
@@ -817,6 +812,7 @@ def check_in_fingerprint_devices(
     _connectors = getattr(cfg, "connectors", None) if cfg is not None else None
     _enable_modbus = getattr(_connectors, "enable_modbus", False)
     _enable_bacnet = getattr(_connectors, "enable_bacnet", False)
+    _enable_snmp = _snmp_enabled(cfg)
 
     for known in known_devices:
         try:
@@ -828,6 +824,13 @@ def check_in_fingerprint_devices(
                 ep = scan_ssh_one(host, port, timeout, logger)
                 device = fingerprint_one(ep, timeout, logger, cfg)
             elif method == "snmp":
+                if not _enable_snmp:
+                    if logger:
+                        logger.v(
+                            f"Check-in skip {host}:{port} — snmp device but "
+                            f"enable_snmp is off"
+                        )
+                    continue
                 ep = CryptoEndpoint(host=host, port=port, service_detail="")
                 device = fingerprint_one(ep, timeout, logger, cfg, skip_http_mgmt=True)
             elif method == "modbus":
