@@ -363,13 +363,20 @@ def test_phase_record_no_eligible_targets(db_path, snmp_stubs):
     assert row["reason"] == "no-eligible-targets"
 
 
-def test_phase_record_missing_extra(db_path, monkeypatch):
+@pytest.mark.parametrize("probe_reported, expected", [(False, 1), (True, 0)])
+def test_phase_record_missing_extra(db_path, monkeypatch, probe_reported, expected):
+    # IN-06: counted exactly once. When probe_missing_extras did not already
+    # report pysnmp the sweep emits the one advisory; when it did, none.
     monkeypatch.setattr(_snmp, "_PYSNMP_AVAILABLE", False)
+    monkeypatch.setattr(
+        "quirk.util.optional_extra.probe_reports_module",
+        lambda cfg, module: probe_reported,
+    )
     rs, eps = _sweep(db_path, ["10.0.2.5"])
     row = _phase(rs)
     assert row["status"] == "skipped"
     assert row["reason"] == "missing-extra"
-    assert len([e for e in eps if e.scan_error_category == "missing_extra"]) <= 1
+    assert len([e for e in eps if e.scan_error_category == "missing_extra"]) == expected
     assert _rows(db_path) == []
 
 
