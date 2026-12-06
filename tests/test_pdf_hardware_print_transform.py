@@ -165,6 +165,9 @@ def test_pdf_goto_target_is_open_temp_copy_and_is_removed(tmp_path):
         os.path.abspath(html_path)
     )
     assert "<details open" in seen["content"]
+    # 253-REVIEW IN-04: a copy stranded by a hard kill must be identifiable and sweepable, and
+    # must never match the dashboard's ``report-*.html`` listing glob.
+    assert os.path.basename(seen["target"]).startswith(".quirk-print-")
     assert not os.path.exists(seen["target"]), "temporary print copy was not removed"
     with open(html_path, "rb") as fh:
         assert fh.read() == original_bytes
@@ -188,3 +191,39 @@ def test_pdf_missing_html_falls_back_to_original_path(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "could not prepare print copy" in err
     assert "hardware advisory will print collapsed" in err
+
+
+def test_pdf_fdopen_failure_closes_fd_and_removes_copy(tmp_path, capsys):
+    """253-REVIEW IN-04: if os.fdopen raises, the mkstemp descriptor must still be closed."""
+    html_path = _write_report(tmp_path)
+    pdf_path = str(tmp_path / "report.pdf")
+
+    fake_mod, mock_browser, _err, _to = _patch_playwright(None)
+    page = mock_browser.new_context.return_value.new_page.return_value
+
+    real_mkstemp = hr.tempfile.mkstemp
+    real_close = os.close
+    made = {}
+    closed = []
+
+    def _mkstemp(*args, **kwargs):
+        fd, name = real_mkstemp(*args, **kwargs)
+        made["fd"], made["name"] = fd, name
+        return fd, name
+
+    def _close(fd):
+        closed.append(fd)
+        real_close(fd)
+
+    with mock.patch.dict(sys.modules, {"playwright.sync_api": fake_mod}), mock.patch(
+        "quirk.reports.html_renderer._inject_pdf_metadata"
+    ), mock.patch.object(hr.tempfile, "mkstemp", side_effect=_mkstemp), mock.patch.object(
+        hr.os, "fdopen", side_effect=OSError("fdopen refused")
+    ), mock.patch.object(hr.os, "close", side_effect=_close):
+        render_pdf_report(html_path, pdf_path)
+
+    assert "fd" in made, "mkstemp was never called"
+    assert made["fd"] in closed, "the mkstemp descriptor leaked when os.fdopen failed"
+    assert not os.path.exists(made["name"]), "temporary print copy was not removed"
+    page.goto.assert_called_once_with(f"file://{os.path.abspath(html_path)}")
+    assert "could not prepare print copy" in capsys.readouterr().err

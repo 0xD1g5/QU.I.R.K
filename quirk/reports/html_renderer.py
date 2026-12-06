@@ -1438,9 +1438,19 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
             try:
                 with open(html_path, encoding="utf-8") as fh:
                     printable = _open_details_for_print(fh.read())
-                fd, tmp_html = tempfile.mkstemp(dir=os.path.dirname(goto_path), suffix=".html")
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.write(printable)
+                # 253-REVIEW IN-04: the ".quirk-print-" prefix makes a copy stranded by a hard
+                # kill identifiable (and keeps it out of the "report-*.html" listing glob); the
+                # descriptor is closed here if os.fdopen fails before it takes ownership.
+                fd, tmp_html = tempfile.mkstemp(
+                    dir=os.path.dirname(goto_path), prefix=".quirk-print-", suffix=".html"
+                )
+                try:
+                    tmp_fh = os.fdopen(fd, "w", encoding="utf-8")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with tmp_fh:
+                    tmp_fh.write(printable)
                 goto_path = tmp_html
             except (OSError, UnicodeDecodeError) as e:
                 if tmp_html is not None:
