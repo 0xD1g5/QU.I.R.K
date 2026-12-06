@@ -276,3 +276,40 @@ _REAL_COLLECT = dc.collect_checks
 
 def test_wr01_plain_never_raises_on_bad_markup():
     assert dc._plain("[red]x [/etc][/red]") == "[red]x [/etc][/red]"
+
+
+# ------------------------------------------------- 251 review WR-02: per-check guard
+
+_SECRET = "/internal/secret/path token=abc123"
+
+
+@pytest.mark.parametrize("target", [
+    "_check_python_version", "_check_binary", "_check_compliance_freshness",
+    "_check_qramm_present", "_check_db", "_check_config", "_check_network",
+    "_check_dashboard", "_load_connectors",
+])
+def test_wr02_a_raising_check_becomes_one_fail_row(monkeypatch, target):
+    _patch_all(monkeypatch, "ok")
+
+    def _boom(*a, **k):
+        raise RuntimeError(_SECRET)
+
+    monkeypatch.setattr(dc, target, _boom)
+    rows = dc.collect_checks("stub.yaml")
+    assert [r.name for r in rows] == _NAMES
+    failed = [r for r in rows if r.status == "fail"]
+    if target == "_load_connectors":
+        assert failed == []  # binaries fall back to "no connectors"
+    elif target == "_check_network":
+        # Informational: the worker turns a raise into a warn row, no exc text.
+        net = {r.name: r for r in rows}["Network connectivity"]
+        assert net.status == "warn" and net.detail == "network check failed"
+    else:
+        assert failed, target
+        for r in failed:
+            assert r.counts_as_failure is True
+            assert r.detail == dc._CHECK_RAISED_DETAIL
+    for r in rows:
+        assert _SECRET not in r.detail and _SECRET not in r.markup
+        assert "RuntimeError" not in r.detail and "Traceback" not in r.detail
+    assert sum(r.status == "ok" for r in rows) >= len(_NAMES) - 3

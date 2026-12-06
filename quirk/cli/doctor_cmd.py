@@ -23,6 +23,7 @@ Phase 235 D-24 (see above).
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 import shutil
 import socket
@@ -59,6 +60,8 @@ _CONFIG_DEFAULT_PATH = "./config.yaml"
 _DASHBOARD_PORT = 8512
 _DASHBOARD_URL = f"http://127.0.0.1:{_DASHBOARD_PORT}/"
 _NETWORK_PROBE_HOST = "example.com"
+
+logger = logging.getLogger(__name__)
 
 
 def _check_python_version() -> Tuple[bool, str]:
@@ -399,10 +402,12 @@ def _run_network_check() -> dict:
     def _worker() -> None:
         try:
             box["result"] = _check_network()
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception:
+            # WR-02: no exception text in the row; the traceback goes to the log.
+            logger.warning("doctor network check raised", exc_info=True)
             box["result"] = {
                 "ok": False,
-                "detail": f"network check failed: {safe_str(exc)}",
+                "detail": "network check failed",
                 "remediation": "Check this host's network reachability.",
             }
 
@@ -418,56 +423,117 @@ def _run_network_check() -> dict:
     return box["result"]
 
 
-def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool = False) -> list:
-    """Run every doctor check and return them as ``DoctorCheck`` rows (D-13).
+_CHECK_RAISED_DETAIL = "This check could not be completed because of an internal error."
+_CHECK_RAISED_REMEDIATION = "Run the health check again. If it keeps failing, check the QUIRK log."
 
-    Shared by ``run_doctor`` and ``GET /api/doctor``. With ``in_server=True`` the
-    dashboard self-probe is skipped and an ``n-a`` row is emitted instead.
-    """
-    rows: list = []
 
+def _raised_check(name: str) -> DoctorCheck:
+    """WR-02: the row for a check that raised. No exception text (it can carry
+    internals); the traceback goes to the log only."""
+    logger.warning("doctor check %r raised", name, exc_info=True)
+    return DoctorCheck(
+        name=name,
+        status="fail",
+        detail=_CHECK_RAISED_DETAIL,
+        remediation=_CHECK_RAISED_REMEDIATION,
+        counts_as_failure=True,
+        markup=f"[red][✗] {_CHECK_RAISED_DETAIL}[/red]",
+    )
+
+
+def _python_row() -> DoctorCheck:
     ok, markup = _check_python_version()
-    rows.append(_make_check("Python environment", markup, counts_as_failure=not ok))
+    return _make_check("Python environment", markup, counts_as_failure=not ok)
 
-    connectors = _load_connectors(config_path)
-    for binary in ("nmap", "syft", "semgrep"):
-        _ok, markup = _check_binary(binary, connectors)
-        rows.append(_make_check(f"Binary: {binary}", markup, counts_as_failure=False))
 
+def _binary_row(binary: str, connectors: Dict[str, Any]) -> DoctorCheck:
+    _ok, markup = _check_binary(binary, connectors)
+    return _make_check(f"Binary: {binary}", markup, counts_as_failure=False)
+
+
+def _compliance_row() -> DoctorCheck:
     ok, markup = _check_compliance_freshness()
-    rows.append(_make_check("Compliance freshness", markup, counts_as_failure=not ok))
+    return _make_check("Compliance freshness", markup, counts_as_failure=not ok)
 
+
+def _qramm_row() -> DoctorCheck:
     _ok, markup = _check_qramm_present()
-    rows.append(_make_check("QRAMM module", markup, counts_as_failure=False))
+    return _make_check("QRAMM module", markup, counts_as_failure=False)
 
+
+def _db_row() -> DoctorCheck:
     db_result = _check_db()
     if db_result.get("informational"):
         db_markup = f"[yellow][!] {escape(db_result['detail'])} (informational)[/yellow]"
     else:
         db_markup = _render_status(db_result)
-    rows.append(
-        _make_check(
-            "Database (quirk.db)",
-            db_markup,
-            counts_as_failure=not db_result["ok"],
-            detail=db_result["detail"],
-            remediation=db_result.get("remediation", ""),
-        )
+    return _make_check(
+        "Database (quirk.db)",
+        db_markup,
+        counts_as_failure=not db_result["ok"],
+        detail=db_result["detail"],
+        remediation=db_result.get("remediation", ""),
     )
 
+
+def _config_row(config_path: str) -> DoctorCheck:
     cfg_failed, _info, markup = _check_config(config_path)
-    rows.append(_make_check("Configuration", markup, counts_as_failure=cfg_failed))
+    return _make_check("Configuration", markup, counts_as_failure=cfg_failed)
 
+
+def _network_row() -> DoctorCheck:
     net_result = _run_network_check()
-    rows.append(
-        _make_check(
-            "Network connectivity",
-            _render_status_informational(net_result),
-            counts_as_failure=False,
-            detail=net_result["detail"],
-            remediation=net_result.get("remediation", ""),
-        )
+    return _make_check(
+        "Network connectivity",
+        _render_status_informational(net_result),
+        counts_as_failure=False,
+        detail=net_result["detail"],
+        remediation=net_result.get("remediation", ""),
     )
+
+
+def _dashboard_row() -> DoctorCheck:
+    dash_result = _check_dashboard()
+    return _make_check(
+        "Dashboard process",
+        _render_status_informational(dash_result),
+        counts_as_failure=False,
+        detail=dash_result["detail"],
+        remediation=dash_result.get("remediation", ""),
+    )
+
+
+def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool = False) -> list:
+    """Run every doctor check and return them as ``DoctorCheck`` rows (D-13).
+
+    Shared by ``run_doctor`` and ``GET /api/doctor``. With ``in_server=True`` the
+    dashboard self-probe is skipped and an ``n-a`` row is emitted instead.
+    A check that raises becomes one ``fail`` row and the others still run
+    (251 review WR-02), so neither caller loses the whole report.
+    """
+    rows: list = []
+
+    def _add(name: str, build) -> None:
+        try:
+            rows.append(build())
+        except Exception:
+            rows.append(_raised_check(name))
+
+    _add("Python environment", _python_row)
+
+    try:
+        connectors = _load_connectors(config_path)
+    except Exception:
+        logger.warning("doctor connector load raised", exc_info=True)
+        connectors = {}
+    for binary in ("nmap", "syft", "semgrep"):
+        _add(f"Binary: {binary}", lambda b=binary: _binary_row(b, connectors))
+
+    _add("Compliance freshness", _compliance_row)
+    _add("QRAMM module", _qramm_row)
+    _add("Database (quirk.db)", _db_row)
+    _add("Configuration", lambda: _config_row(config_path))
+    _add("Network connectivity", _network_row)
 
     if in_server:
         rows.append(
@@ -479,16 +545,7 @@ def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool =
             )
         )
     else:
-        dash_result = _check_dashboard()
-        rows.append(
-            _make_check(
-                "Dashboard process",
-                _render_status_informational(dash_result),
-                counts_as_failure=False,
-                detail=dash_result["detail"],
-                remediation=dash_result.get("remediation", ""),
-            )
-        )
+        _add("Dashboard process", _dashboard_row)
     return rows
 
 

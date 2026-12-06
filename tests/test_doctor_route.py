@@ -198,3 +198,20 @@ def test_wr01_bracketed_detail_is_served_as_literal_text(client, monkeypatch):
     by = {c["name"]: c for c in r.json()["checks"]}
     assert by["Binary: nmap"]["detail"] == "/Users/a/[dev]/bin/nmap"
     assert by["Database (quirk.db)"]["detail"] == "DB at /srv/[/etc]/q.db not reachable"
+
+
+# ---------------------------------------------------------------- 251 review WR-02
+
+def test_wr02_a_raising_check_is_a_fail_row_not_a_500(client, monkeypatch):
+    def _boom():
+        raise KeyError("internal-key-name")
+
+    monkeypatch.setattr(dc, "_check_compliance_freshness", _boom)
+    r = client.get("/api/doctor", headers=HK)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [c["name"] for c in body["checks"]] == EXPECTED_NAMES
+    by = {c["name"]: c for c in body["checks"]}
+    assert by["Compliance freshness"]["status"] == "fail"
+    assert "internal-key-name" not in r.text and "KeyError" not in r.text
+    assert by["Python environment"]["status"] == "ok"
