@@ -1,5 +1,62 @@
 # Milestones
 
+## v5.31 Settings Truth (Shipped: 2026-12-04 → 2026-12-06 — tags `v5.30.1`, `v5.31.0`; closed 2026-12-06)
+
+**Phases completed:** 7 phases (248–254), 83 plans, 82 SUMMARY files (254-08, the push-and-PR checkpoint, has
+none; its outcome is recorded in 254-09-SUMMARY and 254-VERIFICATION)
+**Requirements:** **32/32 satisfied** (SENSOR-07/08, REL-18, LEDGER-02; CFG-01..06; PARITY-10..13, ADMIN-04;
+RPT-06/07, GUIFIRST-01/02; SNMP-06..08, HWFP-01/02; HWSURF-01..04, HWCAT-01; LAB-07, REL-19, REL-20).
+**Audit:** `tech_debt` (`.planning/milestones/v5.31-MILESTONE-AUDIT.md`, 2026-12-06), no blockers.
+- Phases 7/7 (251 `human_needed` on UAT-251-17/18), integration 20/25 (5 partial, 0 broken), flows 8/10
+  (2 partial, 0 broken), Nyquist 7/7.
+- W-1 sensor-ingest lifecycle alerts ignore Server Settings notifications, W-2 Clone drops env-injected
+  single-value credentials without the notice, W-3 dashboard Export PDF has no Hardware PQC Advisory: filed as
+  P3 ledger rows. W-4, the CHANGELOG overstating the Server Settings scope, was fixed on the close branch
+  (`969ea3b6`); the published 5.31.0 GitHub Release body keeps the earlier wording.
+- The operator chose to complete the milestone and accept this debt rather than add a cleanup phase.
+
+**Released:**
+- `v5.30.1` on `85e47101` (PR #117, 2026-12-04, release run 47433376527): Phase 248, which carried Phase 247's
+  v5.30 audit cleanup and the N1 sensor-push fix.
+- `v5.31.0`, annotated tag `44037f5d` on `8541b5be` (PR #123, 2026-12-06, release run 47708652967): Phases
+  249–254.
+- Both on PyPI with attestations and GitHub Releases with the Windows zip; UAT-1-02 PASS on each published wheel.
+
+**Scale:** 262 commits (254 non-merge), 316 files, +28,613 / -2,633, 2026-12-04 -> 2026-12-06
+(range `48a504b2..969ea3b6`). Merged to `main` through PRs #116–#123.
+
+**What it was about:** every setting an operator is told to set is read, honoured and settable from the
+dashboard (or carries a recorded server-policy reason), every hardware and SNMP opt-out is respected, and
+Phase 247 plus the N1 sensor fix reach users early as 5.30.1.
+
+**Highlights:**
+- **Release 5.30.1 (248).** Sensor pushes carry every data column through a model-derived wire codec with a
+  run-time column gate, so an error-only row is never counted clean; Phase 247 shipped with real CHANGELOG notes.
+- **Dead-setting truth (249).** Timeouts bound their scanners, `scan.retry` retired with a named warning,
+  profiles keep explicit values, strict YAML loading reports repeated keys, CIDR excludes work.
+- **Dashboard settings parity (250).** New Scan carries every per-scan setting, an API-token Server Settings page
+  holds the server-wide ones, no control does nothing, Clone keeps everything, and a run-time parity gate.
+- **Per-scan reports and GUI-first defaults (251).** Reports for any scan, bare `quirk` opens the dashboard on a
+  TTY, a Health Check page, and a triage gate over all 18 CLI subcommands.
+- **SNMP and fingerprint truth (252)** and **hardware surfaces and catalog identity (253).** `enable_snmp` and
+  the configured community honoured; only real, tiered sweep answers stored; truthful hardware states; CNSA
+  2030/2033 labelled planning windows; `doc_ids` on every `HARDWARE_MATRIX` entry.
+- **Release 5.31.0 (254).** Lab docs match the lab, every catalog re-verified against its source, the CISA/NIST
+  CBOM guidance checked (unpublished, due 2027-03-19).
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.31). Counted from disk:
+- 135 pending todos, 39 with no owner field, 2 high priority.
+- 0 open debug sessions.
+- `.planning/LEDGER.md`: 327 open (0 P1, 0 P0); the hw_cve version-range reach gap
+  (`261206-hw-cve-version-ranges-unreachable-for-snmp-ssh-http-devices`, P2) and W-1..W-3 (P3) are among them.
+- Pending HUMAN-UAT: UAT-251-17 and UAT-251-18 (`251-HUMAN-UAT.md`), 252-HUMAN-UAT Part 3 (SNMPv3 authNoPriv
+  badge); still open from v5.30: the cloud-init VM boot (`261201`, P2).
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`,
+`milestone.complete`, or mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was
+asserted byte-identical, and every removed line is in the archive except the rewritten index line. No milestone
+tag was created: `v5.30.1` and `v5.31.0` are the release tags.
+
 ## v5.30 Operator Path Truth (Shipped: 2026-12-03 — tag `v5.30.0`; Phase 247 on main, unreleased; closed 2026-12-03)
 
 **Phases completed:** 7 phases (241–247), 69 plans, 69 SUMMARY files

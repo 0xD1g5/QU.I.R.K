@@ -1,6 +1,53 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-04)
+## Current State (updated 2026-12-06)
+
+**v5.31 Settings Truth CLOSED 2026-12-06, shipped as `v5.30.1` and `v5.31.0`.** 7 phases (248–254), 83 plans,
+**32/32 requirements**. Audit `tech_debt`, no blockers: phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7.
+The operator completed the milestone and accepted the audit's tech debt. Archive:
+`.planning/milestones/v5.31-ROADMAP.md`. No milestone is open; the next is chosen at `/gsd-new-milestone` after
+the PM review of `.planning/LEDGER.md`.
+
+**Releases:** `v5.30.1` (2026-12-04, tag on `85e47101`, PR #117, release run 47433376527) and `v5.31.0`
+(2026-12-06, tag `44037f5d` on `8541b5be`, PR #123, release run 47708652967), each on PyPI with attestations and
+on GitHub Releases with the Windows zip; UAT-1-02 PASS on each published wheel. Every commit after `8541b5be` is
+planning or docs (the W-4 CHANGELOG and release-notes wording, `969ea3b6`).
+
+**What shipped:**
+- **Release 5.30.1 (248).** Phase 247's v5.30 audit cleanup with real CHANGELOG notes, and the N1 fix: sensor
+  pushes carry every data column through a model-derived wire codec, so an error-only row is never counted clean.
+- **Dead-setting truth (249).** DNSSEC/SAML/Kerberos timeouts bound their scanners, `scan.retry` is retired with a
+  named warning, profiles keep explicit values, repeated YAML keys are reported, CIDR excludes work.
+- **Dashboard settings parity (250).** Every per-scan setting is on New Scan, server-wide settings are on an
+  API-token admin page, no control does nothing, Clone keeps the whole configuration, and a run-time parity gate
+  holds it.
+- **Per-scan reports and GUI-first defaults (251).** Any scan's reports download from the dashboard, bare `quirk`
+  opens the dashboard on a TTY (`quirk wizard` keeps the wizard), a Health Check page ports `doctor`, and every
+  CLI-only subcommand has a recorded reason.
+- **SNMP and fingerprint truth (252).** Fingerprinting honours `enable_snmp` and the configured community; the
+  bulk sweep stores only real, tiered answers; SNMPv3 levels are named right; OT probes run one at a time per host.
+- **Hardware surfaces and catalog identity (253).** Truthful hardware states in reports, CBOM and dashboard; CNSA
+  2030/2033 labelled as planning windows, not verified deadlines; every `HARDWARE_MATRIX` entry has a `doc_ids`.
+- **Release 5.31.0 (254).** Lab docs match the lab, every catalog re-verified, the CISA/NIST CBOM guidance checked
+  (not yet published), 5.31.0 published.
+
+**What to carry forward:**
+- **P2:** firmware CVE version ranges never match SNMP/SSH/HTTP-identified devices
+  (`261206-hw-cve-version-ranges-unreachable-for-snmp-ssh-http-devices`), disclosed in the 5.31.0 CHANGELOG.
+- **Audit W-1..W-3 (P3):** `261206-sensor-ingest-lifecycle-alerts-ignore-admin-notifications`,
+  `261206-clone-drops-single-value-credentials-silently`, `261206-dashboard-export-pdf-has-no-hardware-advisory`.
+  W-4's CHANGELOG wording is fixed in `969ea3b6`; the published 5.31.0 GitHub Release body keeps the old wording.
+- **HUMAN-UAT:** UAT-251-17 and UAT-251-18 (`251-HUMAN-UAT.md`), 252-HUMAN-UAT Part 3 (SNMPv3 authNoPriv badge),
+  and the cloud-init VM boot (`261201-cloud-init-venv-vm-boot-unverified`, P2).
+- **Watch:** CISA/NIST CBOM minimum-elements guidance, due 2027-03-19 (`cbom-cisa-minimum-elements-watch`).
+- Deferred at the v5.31 open: the `999.136` detection-quality members and the P2 clusters `999.131`–`999.135`,
+  `999.137`–`999.139`.
+- Human dates: `hw_cve` was re-verified 2026-12-06 for 5.31.0 (30-day cadence); recompute ages rather than
+  reading this line.
+- 135 pending todos, 39 with no owner field, 2 high priority. `.planning/LEDGER.md`: 327 open, 0 P1, 0 P0.
+
+<details>
+<summary>Current State at the v5.31 open (2026-12-04) — superseded</summary>
 
 **v5.31 Settings Truth is OPEN (2026-12-04, Phases 248–254).** See `## Current Milestone` below.
 It opened after the PM review of `.planning/LEDGER.md` and a re-verification of every candidate against
@@ -43,6 +90,8 @@ attestations and on GitHub Releases with the Windows zip; UAT-1-02 PASS on the p
   `999.121`, and hardware-matrix document ids (P1).
 - Human dates: `hw_cve` was re-verified for 5.30.0 (30-day cadence); recompute ages rather than reading this line.
 - 171 pending todos, 44 with no owner field, 4 high priority. `.planning/LEDGER.md`: 325 open, 4 P1, 0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.30 open (2026-11-30) — superseded</summary>
@@ -597,7 +646,12 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.31 Settings Truth (opened 2026-12-04, Phases 248–254)
+## Previous Milestone: v5.31 Settings Truth — SHIPPED 2026-12-04 → 2026-12-06 (tags `v5.30.1`, `v5.31.0`; opened 2026-12-04, Phases 248–254)
+
+**Outcome:** all 32 requirements satisfied; shipped as 5.30.1 (2026-12-04, Phase 248) and 5.31.0 (2026-12-06,
+Phases 249–254). Audit `tech_debt`, no blockers; the operator accepted W-1..W-3 as P3 ledger rows, W-4 was fixed
+on the close branch, and the hw_cve version-range reach gap (P2) is carried. Archive:
+`.planning/milestones/v5.31-ROADMAP.md`.
 
 **Goal:** every setting an operator is told to set is read, honoured and settable from the dashboard (or
 carries a recorded server-policy reason), every hardware and SNMP opt-out is respected, and Phase 247 plus
@@ -2235,9 +2289,16 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Dismiss the dev-only Dependabot alerts with no in-range fix as tolerable_risk (Phase 246-07) | They reach only the a11y/E2E harness through puppeteer-core 24, not the shipped bundle | ✓ Good — 0 open alerts; the puppeteer 24→26 lockfile tangle is ledgered |
 | Close a phase as the first commit on the next branch, recorded against `main`'s post-merge CI, instead of a separate close PR (2026-12-02, after CI sharding, PR #109) | Each close PR waited on the full suite again for a planning-only change | ✓ Good — used for 245, 246 and 247 |
 | Fix the first v5.30 audit's five warnings as Phase 247 before completing the milestone, rather than carry them as debt (2026-12-03) | W1 made a read-only CLI command create a second DB that then blocked `db migrate` and the dashboard | ✓ Good — W1–W5 CLOSED on re-audit; the re-check found one new seam (N1, sensor push) |
+| Ship Phase 247 and the N1 sensor fix early as 5.30.1, before the milestone's own work (v5.31 open, 2026-12-04) | 247's fixes sat unreleased on `main`, and N1 made the console count error-only rows as clean endpoints | ✓ Good — 5.30.1 published 2026-12-04, the first day of the milestone |
+| Derive the sensor wire format from the `CryptoEndpoint` model with a run-time column gate, instead of a hand-kept field list (Phase 248) | N1 happened because a hand-kept serialiser had never carried the error fields | ✓ Good — a new column fails the gate until it is pushed or excluded with a reason |
+| Add dashboard controls only for settings that take effect: Phase 249 before Phase 250 (v5.31 open) | A control for an inert setting is a no-op control, the defect class 250 was removing | ✓ Good — `scan.retry` retired with a named warning rather than given a control |
+| Keep server-wide settings on a token-protected admin page with a layered, fail-closed resolver, separate from per-scan New Scan fields (Phase 250) | Server policy must not be settable per scan, and a missing or bad value must not open anything up | ✓ Good — admin notification env names are limited to `QUIRK_NOTIFY_` (A-08); W-1 found one ingest path that skips the layer (P3) |
+| Bare `quirk` opens the dashboard on a TTY and exits 2 without one; the wizard moves to `quirk wizard` (operator, Phase 251) | The product is dashboard-first, CLI-complete | ✓ Good — documented as a migration note in the 5.31.0 CHANGELOG |
+| Label CNSA 2.0 2030/2033 as QU.I.R.K. planning windows rather than verified deadlines (Phase 253 D-10) | The primary source returns 403 to non-browser agents and secondary sources are not accepted | ✓ Good — a source-scan gate stops the claim from returning; primary-source verification ledgered (P3) |
+| Complete v5.31 and accept the audit's W-1..W-3 as P3 debt rather than add a cleanup phase (operator, 2026-12-06) | No blocker and no broken flow; each warning was a partial surface, not a failed requirement | — Pending; W-1..W-3 and the hw_cve P2 are ledgered for the next milestone |
 
 ---
-*Last updated: 2026-12-04 at the v5.31 Settings Truth milestone open; previously 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased)*
+*Last updated: 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open; previously 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased)*
 
 ## Evolution
 
