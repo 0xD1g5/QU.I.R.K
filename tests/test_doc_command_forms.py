@@ -232,8 +232,13 @@ def test_findings_empty_state_command_is_real() -> None:
     """D-11: findings.tsx's locked empty-state command stays pinned against regression."""
     findings_tsx = REPO_ROOT / "src" / "dashboard" / "src" / "pages" / "findings.tsx"
     text = findings_tsx.read_text(encoding="utf-8")
-    assert "quirk --targets-file targets.txt" in text, (
-        "findings.tsx must instruct the real quirk --targets-file invocation"
+    # 251 follow-up: the empty state points at New Scan, or the real
+    # `quirk --config FILE` invocation for CLI users.
+    assert "open New Scan in the dashboard" in text, (
+        "findings.tsx must point at New Scan in the dashboard"
+    )
+    assert "quirk --config FILE" in text, (
+        "findings.tsx must instruct the real quirk --config invocation"
     )
     assert "quirk scan" not in text, (
         "findings.tsx must not regress to the nonexistent quirk scan form"
