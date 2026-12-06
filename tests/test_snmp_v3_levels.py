@@ -77,3 +77,40 @@ def test_resolve_snmp_community_none_connectors(monkeypatch):
 def test_resolve_snmp_community_empty_explicit_falls_to_env(monkeypatch):
     monkeypatch.setenv("QUIRK_SNMP_COMMUNITY", "fromenv")
     assert resolve_snmp_community(_conn("", True)) == "fromenv"
+
+
+def _mode_values():
+    from quirk.scanner import snmp_scanner
+
+    return {
+        getattr(snmp_scanner, n)
+        for n in dir(snmp_scanner)
+        if n.startswith("SNMP_MODE_")
+    }
+
+
+def test_label_map_key_set_parity():
+    import re
+    from pathlib import Path
+
+    from quirk.reports import docx_renderer, html_renderer
+
+    ts = Path("src/dashboard/src/pages/hardware-badge-labels.ts").read_text(
+        encoding="utf-8"
+    )
+    start = ts.index("export function snmpLabel")
+    body = ts[start:].split("\n}\n", 1)[0]
+    ts_keys = set(re.findall(r'case "([^"]+)"', body))
+    modes = _mode_values()
+    assert set(html_renderer._SNMP_LABEL_MAP) == modes
+    assert set(docx_renderer._SNMP_LABEL_MAP) == modes
+    assert ts_keys == modes
+
+
+def test_auth_no_priv_renders_in_html_and_docx():
+    from quirk.reports import docx_renderer, html_renderer
+
+    for mod in (html_renderer, docx_renderer):
+        assert mod._snmp_badge_label({"snmp_version": "v3 authNoPriv"}) == "v3 authNoPriv"
+        assert mod._snmp_badge_label({"snmp_version": None}) == "—"
+        assert mod._snmp_badge_label({"snmp_version": ""}) == "—"
