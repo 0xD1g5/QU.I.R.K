@@ -29,7 +29,7 @@ from typing import Optional
 STALENESS_THRESHOLD_DAYS: int = 30
 
 CVE_TABLE_META = {
-    "last_verified": "2026-12-02",
+    "last_verified": "2026-12-06",
     "source": "NVD",
     "source_url": "https://nvd.nist.gov",
 }
@@ -105,6 +105,16 @@ def _cve(
 # Re-verified 2026-12-02 (246-01) against the live NVD REST API (cveId lookups,
 # all 6 IDs): none REJECTED; baseSeverity and published match for all 6; version
 # ranges unchanged. No new-CVE delta query was run.
+# Re-verified 2026-12-06 (254-02): 6 entries re-verified against the NVD API
+# (cveId lookups, all 6 IDs); none REJECTED; baseSeverity and published match
+# for all 6. Two boundary corrections: CVE-2017-12240 affected_before
+# "15.6" -> "15.7" (NVD versionEndIncluding 15.6, "IOS 12.2 through 15.6") and
+# CVE-2016-6382 "15.6" -> "15.6(3)" (NVD lists 15.6(1)S..15.6(2)T as
+# vulnerable). The exclusive "15.6" bound flagged no 15.6(x) release.
+# CVE-2021-0283's single bound covers only the 12.3 branch (NVD also lists
+# 15.1-21.2); a schema limit, not corrected. Explicit mapping: NVD files
+# CVE-2017-16744 under tridium:niagara / tridium:niagara_ax_framework, keyed
+# here as ("Johnson Controls", "Facility Explorer") on purpose (see below).
 CVE_TABLE: dict = {
     ("Schneider Electric", "M221"): [
         _cve(
@@ -125,13 +135,13 @@ CVE_TABLE: dict = {
             "CVE-2017-12240", "CRITICAL",
             "Buffer overflow in the DHCP relay subsystem allows unauthenticated "
             "remote code execution via crafted DHCPv4 packets (Cisco IOS 12.2-15.6).",
-            affected_before="15.6", published="2017-09-29",
+            affected_before="15.7", published="2017-09-29",
         ),
         _cve(
             "CVE-2016-6382", "HIGH",
             "Malformed IPv6 PIM register packet causes unauthenticated remote "
             "device restart / DoS (Cisco IOS 15.2-15.6).",
-            affected_before="15.6", published="2016-10-05",
+            affected_before="15.6(3)", published="2016-10-05",
         ),
     ],
     ("Juniper", "Junos"): [
