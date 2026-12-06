@@ -13,8 +13,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import configure_mappers
 
 from quirk.models import CryptoEndpoint, HardwareDevice
+
+# _make_ep builds endpoints with __new__; ORM attribute access needs configured
+# mappers, otherwise the bridge-walk tests fail when run on their own.
+configure_mappers()
 
 SENTINEL = "s3ntinel-c0mmunity-252"
 _SYSDESCR = "Cisco IOS Software, C2960 Software, Version 15.2(2)E"
