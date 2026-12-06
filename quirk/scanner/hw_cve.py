@@ -111,6 +111,9 @@ def _cve(
 # "15.6" -> "15.7" (NVD versionEndIncluding 15.6, "IOS 12.2 through 15.6") and
 # CVE-2016-6382 "15.6" -> "15.6(3)" (NVD lists 15.6(1)S..15.6(2)T as
 # vulnerable). The exclusive "15.6" bound flagged no 15.6(x) release.
+# Both bounds over-approximate: the version comparison ignores Cisco train
+# letters and has no lower bound, so some 15.6(x) trains NVD does not list
+# (and older 12.x / IOS-XE 03.x strings) also compare as affected.
 # CVE-2021-0283's single bound covers only the 12.3 branch (NVD also lists
 # 15.1-21.2); a schema limit, not corrected. Explicit mapping: NVD files
 # CVE-2017-16744 under tridium:niagara / tridium:niagara_ax_framework, keyed

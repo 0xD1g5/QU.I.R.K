@@ -356,8 +356,11 @@ def _lab_tree_is_dockerignored():
 
 
 def test_no_doc_cites_dockerignored_in_image_path():
-    if not _lab_tree_is_dockerignored():
-        return  # the path exists in the image again; nothing to police
+    # Precondition, asserted rather than silently passed: if the lab tree is ever
+    # shipped in the image again, revisit this check instead of letting it pass vacuously.
+    assert _lab_tree_is_dockerignored(), (
+        ".dockerignore no longer excludes quantum-chaos-enterprise-lab; revisit this check"
+    )
     offenders = []
     for path in _lab_tracked_files():
         for lineno, line in enumerate(_read(path).splitlines(), 1):

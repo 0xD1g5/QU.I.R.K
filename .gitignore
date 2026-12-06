@@ -94,3 +94,6 @@ AGENTS.md
 
 # Local browser-automation artifacts (Claude Code Playwright MCP)
 .playwright-mcp/
+
+# compare_discovery.py copy-back output (Phase 254 review IN-06)
+quantum-chaos-enterprise-lab/segmented-network/runs/
