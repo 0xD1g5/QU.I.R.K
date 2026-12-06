@@ -245,4 +245,23 @@ describe("EmptyStateCard tone", () => {
     expect(card.querySelector("p")?.className).toContain("text-destructive")
     expect(card.querySelector("p")?.className).not.toContain("text-muted-foreground")
   })
+
+  it("re-announces a repeated first-load failure on retry (alert re-mounts)", async () => {
+    let n = 0
+    server.use(
+      http.get("/api/doctor", async () => {
+        n += 1
+        if (n > 1) await delay(50)
+        return new HttpResponse(null, { status: 503 })
+      }),
+    )
+    renderPage()
+    const first = await screen.findByRole("alert")
+    fireEvent.click(screen.getByRole("button", { name: "Run Health Check Again" }))
+    await waitFor(() => expect(n).toBe(2))
+    await screen.findByRole("button", { name: "Run Health Check Again" })
+    const second = screen.getByRole("alert")
+    expect(second.textContent).toBe(first.textContent)
+    expect(second).not.toBe(first)
+  })
 })

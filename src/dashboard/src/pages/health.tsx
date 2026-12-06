@@ -61,7 +61,7 @@ function HealthSkeleton() {
 }
 
 export function HealthCheckPage() {
-  const { data, loading, running, error, refreshFailed, refreshStatus, refetch } = useDoctor()
+  const { data, loading, running, error, refreshFailed, refreshStatus, errorSeq, refetch } = useDoctor()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const bannerRef = useRef<HTMLDivElement>(null)
   const rerunRequested = useRef(false)
@@ -127,7 +127,7 @@ export function HealthCheckPage() {
       {loading ? (
         <HealthSkeleton />
       ) : error || !data ? (
-        <EmptyStateCard tone="error" message={loadErrorCopy(error?.status ?? null)} />
+        <EmptyStateCard key={errorSeq} tone="error" message={loadErrorCopy(error?.status ?? null)} />
       ) : data.checks.length === 0 ? (
         <EmptyStateCard emptyFor="doctor" message={EMPTY_COPY} />
       ) : (

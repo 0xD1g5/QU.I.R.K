@@ -14,6 +14,8 @@ export interface UseDoctorResult {
   refreshFailed: boolean
   /** HTTP status of the failed re-run (null = network error). */
   refreshStatus: number | null
+  /** Bumps on every first-load failure so a repeat failure can re-mount (re-announce) its alert. */
+  errorSeq: number
   refetch: () => void
 }
 
@@ -30,6 +32,7 @@ export function useDoctor(): UseDoctorResult {
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [refreshStatus, setRefreshStatus] = useState<number | null>(null)
   const [fetchCount, setFetchCount] = useState(0)
+  const [errorSeq, setErrorSeq] = useState(0)
   const loadedOnce = useRef(false)
 
   useEffect(() => {
@@ -45,6 +48,7 @@ export function useDoctor(): UseDoctorResult {
               setRefreshStatus(resp.status)
             } else {
               setError({ status: resp.status })
+              setErrorSeq((n) => n + 1)
             }
           }
           return
@@ -64,6 +68,7 @@ export function useDoctor(): UseDoctorResult {
             setRefreshStatus(null)
           } else {
             setError({ status: null })
+            setErrorSeq((n) => n + 1)
           }
         }
       } finally {
@@ -85,5 +90,5 @@ export function useDoctor(): UseDoctorResult {
     setFetchCount((c) => c + 1)
   }, [])
 
-  return { data, loading, running, error, refreshFailed, refreshStatus, refetch }
+  return { data, loading, running, error, refreshFailed, refreshStatus, errorSeq, refetch }
 }
