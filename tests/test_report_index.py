@@ -213,3 +213,40 @@ def test_cache_invalidates_and_avoids_rereads(env, monkeypatch):
     hit = report_index.resolve_scan(ID, db, outdir)
     assert hit is not None and hit.stamp == "20261205-120000"
     assert reads  # re-indexed after the dir changed
+
+
+# ------------------------------------------------- 251 review WR-04: in-place rewrites
+
+def _pin_dir_mtime(directory: Path, st) -> None:
+    os.utime(directory, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def test_wr04_truncated_run_stats_is_retried_after_completion(env):
+    db, outdir, _ = env
+    _known(db, ID)
+    rs = outdir / "run-stats-20261205-120000.json"
+    rs.write_text('{"started_utc": "2026-12')  # create, half-written
+    st = os.stat(outdir)
+    assert report_index.resolve_scan(ID, db, outdir) is None
+    # json.dump finishes in place: the directory mtime does not move.
+    rs.write_text(json.dumps({"started_utc": ID, "ended_utc": "2026-12-05T12:30:00+00:00"}))
+    _pin_dir_mtime(outdir, st)
+    assert os.stat(outdir).st_mtime_ns == st.st_mtime_ns
+    hit = report_index.resolve_scan(ID, db, outdir)
+    assert hit is not None and hit.stamp == "20261205-120000"
+
+
+def test_wr04_in_place_rewrite_of_valid_run_stats_is_seen(env):
+    db, outdir, _ = env
+    _known(db, ID)
+    _known(db, ID2)
+    rs = outdir / "run-stats-20261205-120000.json"
+    rs.write_text(json.dumps({"started_utc": ID2}))
+    st = os.stat(outdir)
+    assert report_index.resolve_scan(ID2, db, outdir) is not None
+    rs.write_text(json.dumps({"started_utc": ID, "ended_utc": "2026-12-05T12:30:00+00:00"}))
+    fst = os.stat(rs)
+    os.utime(rs, ns=(fst.st_atime_ns, fst.st_mtime_ns + 2_000_000_000))
+    _pin_dir_mtime(outdir, st)
+    assert report_index.resolve_scan(ID, db, outdir) is not None
+    assert report_index.resolve_scan(ID2, db, outdir) is None

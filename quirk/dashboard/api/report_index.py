@@ -19,7 +19,9 @@ exists in the server DB (``CryptoEndpoint.scan_run_id`` or
 surface. When several stamp groups share one scan id (a resumed scan) the newest
 stamp wins across all sources (stamps sort lexically == chronologically).
 
-Per-directory run-stats indexes are cached by ``os.stat(dir).st_mtime_ns``.
+Per-directory run-stats indexes are cached by the directory mtime plus each
+run-stats file's mtime and size (WR-04); an index with an unparseable file is
+not cached.
 No FastAPI import: this module is pure and unit-testable.
 """
 from __future__ import annotations
@@ -46,8 +48,9 @@ _LATEST_JOB_LIMIT = 20
 _SCHEDULED_ROW_LIMIT = 200
 _SQL_CHUNK = 500
 
-# resolved dir -> (st_mtime_ns, {started_utc: (stamp, ended_utc)})
-_DIR_CACHE: dict[str, tuple[int, dict[str, tuple[str, Optional[str]]]]] = {}
+# dir -> ((dir st_mtime_ns, ((file, st_mtime_ns, st_size), ...)),
+#         {started_utc: (stamp, ended_utc)})
+_DIR_CACHE: dict[str, tuple[tuple, dict[str, tuple[str, Optional[str]]]]] = {}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -68,23 +71,39 @@ def clear_cache() -> None:
 
 
 def _index_dir(directory: Path) -> dict[str, tuple[str, Optional[str]]]:
-    """Return ``{started_utc: (newest_stamp, ended_utc)}`` for one directory."""
+    """Return ``{started_utc: (newest_stamp, ended_utc)}`` for one directory.
+
+    The cache key is the directory mtime plus every run-stats file's
+    ``(name, st_mtime_ns, st_size)``: ``writer._json_dump`` rewrites a file in
+    place, which moves the file's mtime and size but not the directory's
+    (251 review WR-04). An index built while any file failed to parse (a
+    half-written file) is never cached, so the next request retries it.
+    """
     key = str(directory)
     try:
-        mtime = os.stat(key).st_mtime_ns
+        dir_mtime = os.stat(key).st_mtime_ns
     except OSError:
         return {}
-    with _CACHE_LOCK:
-        cached = _DIR_CACHE.get(key)
-        if cached is not None and cached[0] == mtime:
-            return cached[1]
-
-    index: dict[str, tuple[str, Optional[str]]] = {}
     try:
         files = sorted(glob.glob(os.path.join(glob.escape(key), _RUN_STATS_PREFIX + "*.json")))
     except Exception:
         files = []
+    stats: list[tuple[str, int, int]] = []
     for path in files:
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        stats.append((path, st.st_mtime_ns, st.st_size))
+    fingerprint = (dir_mtime, tuple(stats))
+    with _CACHE_LOCK:
+        cached = _DIR_CACHE.get(key)
+        if cached is not None and cached[0] == fingerprint:
+            return cached[1]
+
+    index: dict[str, tuple[str, Optional[str]]] = {}
+    had_error = False
+    for path, _mtime, _size in stats:
         stamp = Path(path).stem[len(_RUN_STATS_PREFIX):]
         try:
             with open(path, encoding="utf-8") as fh:
@@ -93,14 +112,16 @@ def _index_dir(directory: Path) -> dict[str, tuple[str, Optional[str]]]:
             ended = payload.get("ended_utc")
         except Exception:
             logger.debug("run-stats unreadable: %s", path, exc_info=True)
+            had_error = True
             continue
         if not isinstance(started, str) or not started:
             continue
         prior = index.get(started)
         if prior is None or stamp > prior[0]:
             index[started] = (stamp, ended if isinstance(ended, str) else None)
-    with _CACHE_LOCK:
-        _DIR_CACHE[key] = (mtime, index)
+    if not had_error:
+        with _CACHE_LOCK:
+            _DIR_CACHE[key] = (fingerprint, index)
     return index
 
 
