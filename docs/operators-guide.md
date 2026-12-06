@@ -41,8 +41,8 @@ and `dnspython`, which are core dependencies.
 ## 2. Configure
 
 The CLI takes its settings from a YAML config file passed with `--config <path>`. It does not
-read `./config.yaml` on its own: run without `--config` and the interactive wizard starts
-instead. The dashboard's New Scan page does not build the scan from that file; it generates
+read `./config.yaml` on its own: bare `quirk` on a terminal opens the dashboard instead (with no
+terminal it prints usage and exits 2), and the guided terminal setup is `quirk wizard`. The dashboard's New Scan page does not build the scan from that file; it generates
 a per-job config from the form (§3.1.2 previews it) and launches the scanner with it. Only the
 `security.allow_internal_targets` and `security.trusted_targets` policy keys are read from the
 server's own config file (`QUIRK_CONFIG_PATH`, default `./config.yaml`). A config file must
@@ -207,7 +207,7 @@ authenticated mode that returns real credential values.
 ## 3. Scan
 
 There are three ways to start a scan: the dashboard's **New Scan** page (§3.0), the
-interactive CLI wizard, and the CLI against a pre-authored config file (§3.0.1). All three run
+guided CLI setup (`quirk wizard`), and the CLI against a pre-authored config file (§3.0.1). All three run
 the same scanner.
 
 ### 3.0 Start a scan from the dashboard
@@ -310,9 +310,18 @@ request body, and a blank field keeps the default or the server's `config.yaml` 
 
 ### 3.0.1 Start a scan from the CLI
 
-Run `quirk` with no arguments to launch the interactive wizard (recommended for first use), or
-`quirk --config config.yaml` to run non-interactively against a pre-authored config
-(recommended for CI and customer engagements). Targets accept a comma-separated list,
+Run `quirk --config config.yaml` to run non-interactively against a pre-authored config
+(recommended for CI and customer engagements), or `quirk wizard` for the guided terminal setup.
+Bare `quirk` is not the wizard: on a terminal it starts the dashboard (the same defaults as
+`quirk serve`) and prints `No command given, so starting the dashboard. For the guided terminal
+setup, run: quirk wizard`; with no terminal attached (a pipe, cron, CI) it prints usage to stderr
+and exits 2 without running anything. If the `[dashboard]` extra is not installed, bare `quirk`
+prints INSTALL-002 followed by `Or run quirk wizard for the guided terminal setup.` and exits 1.
+
+`quirk wizard` needs a terminal; without one it prints `quirk wizard needs a terminal. Use quirk
+--config FILE to run a scan without one.` and exits 2. `quirk wizard --help` works without a
+terminal. The wizard takes no scan arguments: `quirk wizard --config FILE` (or any other option)
+is rejected with exit 2, so use `quirk --config FILE` for unattended runs. Targets accept a comma-separated list,
 `@filepath` indirection (the file must sit under the current directory),
 `--targets-file <path>`, and CIDR ranges (Phase 47). `--targets-file` replaces `targets.fqdns` and
 `targets.cidrs` from the config (it does not merge); `targets.include_ips`, `targets.exclude_ips`
@@ -2363,7 +2372,7 @@ On Windows, stop it with Ctrl+C instead of SIGTERM.
 
 **nmap dependency:** `nmap` is used only when nmap discovery is selected: `--discovery nmap`
 (which the dashboard passes for its nmap and wide port-scope options), or a yes to the
-interactive wizard's nmap prompt, whose default is yes. The default built-in discovery of a
+`quirk wizard` nmap prompt, whose default is yes. The default built-in discovery of a
 `--config` scan needs no `nmap` binary. If you use it, download the Windows
 installer from https://nmap.org/download.html and confirm `nmap.exe` is accessible on `PATH`:
 

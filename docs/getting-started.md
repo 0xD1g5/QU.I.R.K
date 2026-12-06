@@ -59,7 +59,7 @@ quirk --help
 
 ## 2. First Scan in the dashboard
 
-With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
+Run `quirk` on its own in a terminal and the dashboard opens (bare `quirk` uses the `quirk serve` defaults and prints the URL). With no terminal attached, such as a pipe or cron job, it prints usage and exits 2 instead. With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
 
 - **Targets** — one or more IPs, CIDR ranges or hostnames, for example `192.168.1.0/24, api.example.com`.
 - **Scan Profile** — Quick, Standard or Deep.
@@ -85,6 +85,8 @@ quirk --config config.yaml
 ```
 
 QU.I.R.K. will probe the configured targets for TLS and SSH services. The default `127.0.0.1` target completes in a few seconds. Results are written to `./quirk-output/`. Run `quirk serve` afterwards to browse them in the dashboard.
+
+**Prefer a guided terminal setup?** Run `quirk wizard`. It asks for targets and options step by step, and it needs a terminal. It takes no scan arguments: `quirk wizard --config FILE` is rejected with exit status 2, so use `quirk --config FILE` for unattended runs. Bare `quirk` no longer starts the wizard. If the dashboard extra is missing, bare `quirk` prints the INSTALL-002 hint and points at `quirk wizard`.
 
 **Re-checking known hardware between full scans?** If you've already fingerprinted a hardware
 fleet (§ Optional: Hardware Scanning below) and just want to see whether anything drifted, use

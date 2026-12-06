@@ -13,7 +13,7 @@ QUIRK is **outbound-only at scan time** (it reaches scan targets and optionally 
 ```mermaid
 flowchart LR
   User[Enterprise Operator] -->|quirk command| CLI[run_scan:_run_main_with_job_guard<br/>calls main]
-  CLI --> Wizard[interactive.py wizard]
+  CLI -->|quirk wizard| Wizard[interactive.py wizard]
   CLI --> Discovery[quirk/discovery/ nmap]
   CLI --> Scanners[quirk/scanner/* scanner and connector modules]
   CLI --> HardwareScan[quirk/scanner/hardware_scanner.py SSH/HTTP/SNMP/OT]

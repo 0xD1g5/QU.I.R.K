@@ -1440,8 +1440,8 @@ name from the directory and tags a different image (`quantum-chaos-enterprise-la
 the running `chaoslab-mh-prober-1` container never picks up — the rebuild appears to succeed and
 changes nothing.
 
-`--config` is **required** — `quirk` has no `scan` subcommand and no `--targets` flag, and without
-`--config` it drops into the interactive wizard.
+`--config` is **required** — `quirk` has no `scan` subcommand and no `--targets` flag, and bare
+`quirk` opens the dashboard on a terminal (`quirk wizard` is the guided terminal setup).
 
 **`--allow-internal-targets` is not required with this config.** `10.80.0.0/24` is RFC1918 space,
 which the scanner refuses by default (`security.allow_internal_targets` defaults to false), but
