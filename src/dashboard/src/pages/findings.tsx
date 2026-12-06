@@ -20,6 +20,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { FindingsSkeleton } from "./findings.skeleton"
+import { Link } from "react-router-dom"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
 import { StorylineSections } from "@/components/FindingStorylineSections"
 import { useFindingStoryline } from "@/hooks/useFindingStoryline"
@@ -209,7 +210,7 @@ export function FindingsPage() {
 
   if (!data?.findings?.length) {
     return (
-      <EmptyStateCard emptyFor="scan-latest" message="No findings recorded in this scan — run a scan first: quirk --targets-file targets.txt. Results will appear here automatically." />
+      <EmptyStateCard emptyFor="scan-latest" message={<>No findings recorded in this scan — run a scan first: open <Link to="/scan/new" className="underline">New Scan</Link> in the dashboard, or run <code>quirk --config FILE</code> from a terminal. Results will appear here automatically.</>} />
     )
   }
 

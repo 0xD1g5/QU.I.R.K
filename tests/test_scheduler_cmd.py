@@ -681,3 +681,25 @@ def test_materialize_explicit_scan_config_keeps_own_db_path(tmp_path, monkeypatc
     )
     data = _db_path_gen(tmp_path, monkeypatch, scan_config=str(scan), db_path="/x/other.db")
     assert data["output"]["db_path"] == "/own/scan.db"
+
+
+def test_wr05_scan_output_path_is_stored_absolute(tmp_path, monkeypatch):
+    """251 review WR-05: a relative QUIRK_OUTPUT_DIR is stored resolved, so
+    `quirk serve` started from another directory still finds the reports."""
+    from pathlib import Path
+
+    db_path = _make_db(tmp_path)
+    _add_schedule(db_path, name="scan-abs", cron_expr="* * * * *", target="127.0.0.1")
+    monkeypatch.setattr(
+        "quirk.cli.scheduler_cmd.subprocess.Popen", lambda cmd, **kw: FakePopen(returncode=0)
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("QUIRK_OUTPUT_DIR", "output")
+
+    run_scheduler(["run", "--once", "--config", db_path])
+
+    (run,) = _all_runs(db_path)
+    stored = Path(run.scan_output_path)
+    assert stored.is_absolute(), run.scan_output_path
+    assert stored.is_dir()
+    assert stored.parent == (tmp_path / "output" / "scheduled" / "scan-abs").resolve()

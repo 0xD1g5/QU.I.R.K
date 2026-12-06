@@ -6,6 +6,7 @@
       "scan-latest": ".recharts-wrapper"
     },
     "unmarkedEndpoints": {
+      "report-manifest-latest": "the empty variant serves scan-latest {} so executive.tsx returns its no-scan-data early page and never renders the download group; no empty-state witness can exist for the manifest (251-07, UX-18)",
       "trends": "root also requests /api/trends but its chart cannot be isolated from the scan-latest chart by selector (marker probe: svg.recharts-surface and .recharts-wrapper vanish together); no distinguishing selector, 221-06 records the exclusion"
     }
   },
@@ -104,6 +105,11 @@
     "slug": "scan-history",
     "path": "/scans",
     "contentMarker": "table tbody tr",
+    "interaction": {
+      "slug": "scan-history-reports",
+      "trigger": "table tbody button[aria-haspopup=\"dialog\"]",
+      "awaitSelector": "[role=\"dialog\"] ul li"
+    },
     "variantMarkers": {
       "scans": "table tbody tr"
     },
@@ -124,6 +130,14 @@
     "variantMarkers": {
       "settings-history": "table tbody tr",
       "settings": "[aria-label^=\"Clear override for\"]"
+    }
+  },
+  {
+    "slug": "health",
+    "path": "/health",
+    "contentMarker": "table tbody tr",
+    "variantMarkers": {
+      "doctor": "table tbody tr"
     }
   }
 ]

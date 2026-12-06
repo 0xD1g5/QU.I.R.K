@@ -19,12 +19,34 @@ const NA_QRAMM =
 const NA_FINDINGS =
   "only requested by the storyline drawer, which opens from a findings table row; empty/loading render no rows, so the interaction is skipped by design (run-a11y.mjs F10c)"
 
+const REPORT_MANIFEST_EMPTY = {
+  scan_time: null,
+  stamp: null,
+  formats: Object.fromEntries(
+    ["html", "pdf", "docx", "cbom-json", "cbom-xml"].map((k) => [k, { available: false, reason: "No scan has run yet." }]),
+  ),
+}
+
 export const FIXTURE_HANDLERS = Object.freeze([
   {
     id: "scan-latest",
     match: { prefix: "/api/scan/latest" },
     default: { file: "fixture-scan.json" },
     empty: { body: {} },
+    loading: { hold: true },
+  },
+  {
+    id: "report-manifest-scan",
+    match: { regex: "^/api/scans/[^?]+/reports/manifest(?:\\?|$)", example: "/api/scans/1/reports/manifest" },
+    default: { file: "fixture-report-manifest.json" },
+    empty: { body: REPORT_MANIFEST_EMPTY },
+    loading: { hold: true },
+  },
+  {
+    id: "report-manifest-latest",
+    match: { prefix: "/api/reports/latest/manifest" },
+    default: { file: "fixture-report-manifest.json" },
+    empty: { body: REPORT_MANIFEST_EMPTY },
     loading: { hold: true },
   },
   {
@@ -38,6 +60,13 @@ export const FIXTURE_HANDLERS = Object.freeze([
     scope: "chrome",
     scopeReason:
       "sidebar.tsx:191,194 (ScanSelector/ScanDateBadge) fetch it on every route; 221-06: default is fixture-scans.json with exactly ONE session, so ScanSelector (sessions.length <= 1 returns null) stays hidden on every route and only ScanDateBadge's label changes",
+  },
+  {
+    id: "doctor",
+    match: { prefix: "/api/doctor" },
+    default: { file: "fixture-doctor.json" },
+    empty: { body: { checks: [], checked_at: "2026-12-05T10:00:00Z" } },
+    loading: { hold: true },
   },
   {
     id: "sensor-registry",

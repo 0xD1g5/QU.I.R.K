@@ -1,23 +1,35 @@
-"""GET /api/reports/latest/* — read-only serving of the report artifacts
-`write_reports()` already wrote to `cfg.output.directory` (Phase 209, DELIV-01).
+"""Read-only serving of report artifacts already on disk (Phase 209 DELIV-01,
+extended per-scan in Phase 251 RPT-06/RPT-07).
+
+Routes: ``/reports/latest/{manifest,fmt}`` (the report of the scan the Executive
+page shows) and ``/scans/{scan_id}/reports/{manifest,fmt}`` (one specific scan).
 
 This module introduces NO rendering path and never imports from
 `quirk.reports.writer` — every artifact it serves already exists on disk by
 the time a request reaches here. It re-derives availability independently
 (existence checks + `importlib.util.find_spec`) rather than importing writer
-internals, consistent with the phase boundary: `write_reports()` and
-everything it calls are SHARED with the CLI path, and this module must never
-change naming, stamping, or emission to make serving easier.
+internals: `write_reports()` and everything it calls are SHARED with the CLI
+path, and this module must never change naming, stamping, or emission to make
+serving easier.
 
-D-06 history constraint (recorded verbatim so a future reader does not have
-to rediscover it): the fixed `ReportFormat` enum below is correct ONLY while
-scope is latest-scan-only (D-02: the report stamp is render time, not
-`scan_run_id`, and nothing on disk associates them). Any future per-scan
-history feature would need a filename or scan-id path parameter, which would
-reintroduce a validated (not structurally-closed) path component — that is a
-new containment decision, not a trivial extension of D-04, and must revisit
-D-04 explicitly rather than inheriting this module's guarantees by
-assumption.
+Per-scan lookup (Phase 251 D-01..D-05). A report stamp is render time, not the
+scan id, so the join key between a scan and its files is the ``started_utc``
+field inside each ``run-stats-{stamp}.json`` (the same string stored as
+``scan_run_id``). `quirk.dashboard.api.report_index` resolves a ``scan_id`` to
+a directory and stamp from three server-controlled candidate sources:
+dashboard job directories (ScanJob rows), scheduled-run output paths, and the
+configured output directory. "Latest" means the scan ``/api/scan/latest``
+shows (newest ``scanned_at``, complete runs only), so the Executive buttons
+never serve another scan's report (251 review WR-07); only when no run-id scan
+is shown does it fall back to the newest DB-known stamp across all three.
+
+Containment (D-04, restated). ``scan_id`` is an INDEX KEY only: it is looked up
+in the index and never becomes a path component. Filenames come solely from
+`_FORMAT_FILENAME_TEMPLATES`, joined by `_resolve_artifact_path` onto a
+directory the index chose. ``fmt`` stays the closed `ReportFormat` Literal.
+The gates in `tests/test_reports_download_route.py` and
+`tests/test_report_path_guard.py` allow exactly one bare-str path param,
+``scan_id``, and only on ``/scans/{scan_id:path}/reports/*`` routes.
 
 Naming hazard (209-PATTERNS.md): `quirk.reports` (the writer package,
 `quirk/reports/writer.py`) and `quirk.dashboard.api.routes.reports` (this
@@ -42,6 +54,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
+from sqlalchemy.orm import Session
+
+from quirk.dashboard.api import report_index
+from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.schemas import ReportFormatAvailability, ReportManifestResponse
 
@@ -108,6 +124,11 @@ _FORMAT_MEDIA_TYPES: dict[str, str] = {
 REASON_NO_SCAN = "No scan has run yet."
 REASON_DOCX_EXTRA_MISSING = "DOCX requires the optional extra: pip install 'quirk-scanner[docx]'"
 REASON_RENDER_FAILED = "This format failed to render for the latest scan. Check server logs."
+# Phase 251 per-scan wording (Pitfall 7: never say "latest scan" for a specific scan).
+REASON_NO_FILES_FOR_SCAN = "No report files were found for this scan on the server."
+REASON_NO_FILES_FOR_LATEST = "No report files were found for the latest scan on the server."
+REASON_SCAN_RUNNING = "This scan is still running. Reports appear here when it finishes."
+REASON_RENDER_FAILED_FOR_SCAN = "This format failed to render for this scan. Check server logs."
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +193,7 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
     pdf/docx/cbom are each independently skippable.
     """
     try:
-        run_stats_files = sorted(glob.glob(str(outdir / "run-stats-*.json")))
+        run_stats_files = sorted(_glob_in(outdir, "run-stats-*.json"))
     except Exception:
         run_stats_files = []
 
@@ -188,7 +209,7 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
         return stamp, scan_time
 
     try:
-        html_files = sorted(glob.glob(str(outdir / "report-*.html")))
+        html_files = sorted(_glob_in(outdir, "report-*.html"))
     except Exception:
         html_files = []
 
@@ -200,12 +221,23 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
     return None, None
 
 
+def _glob_in(outdir: Path, pattern: str) -> list[str]:
+    """``glob`` for ``pattern`` inside ``outdir`` with ``outdir`` escaped, so a
+    ``[`` in the output path is literal (251 review IN-03)."""
+    return glob.glob(os.path.join(glob.escape(str(outdir)), pattern))
+
+
 def _format_availability(
-    outdir: Path, stamp: Optional[str], fmt: str
+    outdir: Path,
+    stamp: Optional[str],
+    fmt: str,
+    *,
+    no_scan_reason: str = REASON_NO_SCAN,
+    render_failed_reason: str = REASON_RENDER_FAILED,
 ) -> tuple[bool, Optional[str]]:
     """D-09 three-way distinction: no scan / extra missing / render failed."""
     if stamp is None:
-        return False, REASON_NO_SCAN
+        return False, no_scan_reason
 
     path = _resolve_artifact_path(outdir, stamp, fmt)
     if path.is_file():
@@ -214,7 +246,7 @@ def _format_availability(
     if fmt == "docx" and not _docx_extra_available():
         return False, REASON_DOCX_EXTRA_MISSING
 
-    return False, REASON_RENDER_FAILED
+    return False, render_failed_reason
 
 
 def _resolve_artifact_path(outdir: Path, stamp: str, fmt: str) -> Path:
@@ -230,12 +262,80 @@ def _resolve_artifact_path(outdir: Path, stamp: str, fmt: str) -> Path:
 
 
 # ---------------------------------------------------------------------------
+# Latest-stamp resolution (D-03: across every candidate source)
+# ---------------------------------------------------------------------------
+
+
+def _all_unavailable(reason: str) -> ReportManifestResponse:
+    return ReportManifestResponse(
+        scan_time=None,
+        stamp=None,
+        formats={
+            fmt: ReportFormatAvailability(available=False, reason=reason)
+            for fmt in REPORT_FORMATS
+        },
+    )
+
+
+def _manifest_for(
+    directory: Path,
+    stamp: Optional[str],
+    scan_time: Optional[str],
+    *,
+    no_scan_reason: str,
+    render_failed_reason: str,
+) -> ReportManifestResponse:
+    """One availability loop shared by the latest and per-scan manifests."""
+    formats = {}
+    for fmt in REPORT_FORMATS:
+        available, reason = _format_availability(
+            directory,
+            stamp,
+            fmt,
+            no_scan_reason=no_scan_reason,
+            render_failed_reason=render_failed_reason,
+        )
+        formats[fmt] = ReportFormatAvailability(available=available, reason=reason)
+    return ReportManifestResponse(scan_time=scan_time, stamp=stamp, formats=formats)
+
+
+def _resolve_latest_location(
+    db: Session, outdir: Optional[Path]
+) -> tuple[Optional[Path], Optional[str], Optional[str], str]:
+    """``(directory, stamp, scan_time, reason)`` of the latest report.
+
+    Uses the report index. Latest is the scan the Executive page shows (251
+    review WR-07); when that scan has no report files the location is empty
+    with ``REASON_NO_FILES_FOR_LATEST`` and no other scan's report is used.
+    The legacy no-run-stats ``report-*.html`` fallback applies to the
+    configured directory only, only when no run-id scan is shown, and only
+    when it holds no run-stats at all (a run-stats group unknown to the DB is
+    not served).
+    """
+    hit = report_index.resolve_latest(db, outdir)
+    if hit is not None and hit.directory is not None:
+        return hit.directory, hit.stamp, hit.scan_time, REASON_NO_SCAN
+    if hit is not None and hit.shown_scan_id is not None:
+        return None, None, None, REASON_NO_FILES_FOR_LATEST
+    if outdir is not None and outdir.is_dir():
+        try:
+            has_run_stats = bool(_glob_in(outdir, "run-stats-*.json"))
+        except Exception:
+            has_run_stats = True
+        if not has_run_stats:
+            stamp, scan_time = _select_stamp(outdir)
+            if stamp is not None:
+                return outdir, stamp, scan_time, REASON_NO_SCAN
+    return None, None, None, REASON_NO_SCAN
+
+
+# ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
 
 
 @router.get("/reports/latest/manifest", response_model=ReportManifestResponse)
-def get_report_manifest() -> ReportManifestResponse:
+def get_report_manifest(db: Session = Depends(get_db)) -> ReportManifestResponse:
     """GET /api/reports/latest/manifest — every format with available+reason.
 
     Auth: inherited from router-level require_auth (do NOT add per-route).
@@ -244,37 +344,21 @@ def get_report_manifest() -> ReportManifestResponse:
     unreadable config or missing output directory degrades to a manifest
     where every format is unavailable with REASON_NO_SCAN, exactly the
     fail-to-safe-empty-value discipline exposure_map.py's crown-jewel loader
-    uses.
+    uses. "Latest" is the report of the scan the Executive page shows (251
+    review WR-07); with no run-id scan shown it is the newest report across
+    dashboard jobs, the configured output directory and scheduled runs (D-03).
     """
     try:
-        outdir = _output_directory()
-        if outdir is None or not outdir.is_dir():
-            return ReportManifestResponse(
-                scan_time=None,
-                stamp=None,
-                formats={
-                    fmt: ReportFormatAvailability(available=False, reason=REASON_NO_SCAN)
-                    for fmt in REPORT_FORMATS
-                },
-            )
-
-        stamp, scan_time = _select_stamp(outdir)
-        formats = {}
-        for fmt in REPORT_FORMATS:
-            available, reason = _format_availability(outdir, stamp, fmt)
-            formats[fmt] = ReportFormatAvailability(available=available, reason=reason)
-
-        return ReportManifestResponse(scan_time=scan_time, stamp=stamp, formats=formats)
+        directory, stamp, scan_time, reason = _resolve_latest_location(db, _output_directory())
+        if directory is None or stamp is None:
+            return _all_unavailable(reason)
+        return _manifest_for(
+            directory, stamp, scan_time,
+            no_scan_reason=REASON_NO_SCAN, render_failed_reason=REASON_RENDER_FAILED,
+        )
     except Exception:
         logger.exception("report manifest derivation failed; surfacing as unavailable")
-        return ReportManifestResponse(
-            scan_time=None,
-            stamp=None,
-            formats={
-                fmt: ReportFormatAvailability(available=False, reason=REASON_NO_SCAN)
-                for fmt in REPORT_FORMATS
-            },
-        )
+        return _all_unavailable(REASON_NO_SCAN)
 
 
 # IMPORTANT route ordering: /reports/latest/manifest is declared BEFORE
@@ -284,7 +368,7 @@ def get_report_manifest() -> ReportManifestResponse:
 
 
 @router.get("/reports/latest/{fmt:path}")
-def download_report(fmt: ReportFormat) -> FileResponse:
+def download_report(fmt: ReportFormat, db: Session = Depends(get_db)) -> FileResponse:
     """GET /api/reports/latest/{fmt} — stream an on-disk artifact.
 
     `fmt` is `Literal`-typed, and the route uses Starlette's `:path`
@@ -304,18 +388,76 @@ def download_report(fmt: ReportFormat) -> FileResponse:
 
     Auth: inherited from router-level require_auth (do NOT add per-route).
     """
-    outdir = _output_directory()
-    if outdir is None or not outdir.is_dir():
-        raise HTTPException(status_code=404, detail="No report artifacts are available yet.")
+    directory, stamp, _scan_time, reason = _resolve_latest_location(db, _output_directory())
+    if directory is None or stamp is None:
+        detail = (
+            reason if reason == REASON_NO_FILES_FOR_LATEST
+            else "No report artifacts are available yet."
+        )
+        raise HTTPException(status_code=404, detail=detail)
 
-    stamp, _scan_time = _select_stamp(outdir)
-    if stamp is None:
-        raise HTTPException(status_code=404, detail="No report artifacts are available yet.")
-
-    path = _resolve_artifact_path(outdir, stamp, fmt)
+    path = _resolve_artifact_path(directory, stamp, fmt)
     if not path.is_file():
         raise HTTPException(
             status_code=404, detail=f"The {fmt} report is not available for the latest scan."
         )
 
+    return FileResponse(path, media_type=_FORMAT_MEDIA_TYPES[fmt], filename=path.name)
+
+
+# Per-scan routes (Phase 251 D-01, A-07). ``{scan_id:path}`` so every shaped id
+# (slashes, encoded dots, empty) reaches the handler and simply misses the
+# index; scan_id is a lookup key only and never joins a filesystem path.
+# manifest is declared BEFORE {fmt:path} so it is not swallowed by it.
+
+
+@router.get("/scans/{scan_id:path}/reports/manifest", response_model=ReportManifestResponse)
+def get_scan_report_manifest(
+    scan_id: str, db: Session = Depends(get_db)
+) -> ReportManifestResponse:
+    """GET /api/scans/{scan_id}/reports/manifest — one scan's formats.
+
+    Never 500s: an index miss, a legacy id, a running scan or an unreadable
+    config all answer 200 with every format unavailable and a reason.
+    """
+    try:
+        hit = report_index.resolve_scan(scan_id, db, _output_directory())
+        if hit is None:
+            return _all_unavailable(REASON_NO_FILES_FOR_SCAN)
+        if hit.running or hit.directory is None or hit.stamp is None:
+            return _all_unavailable(REASON_SCAN_RUNNING)
+        return _manifest_for(
+            hit.directory, hit.stamp, hit.scan_time,
+            no_scan_reason=REASON_NO_FILES_FOR_SCAN,
+            render_failed_reason=REASON_RENDER_FAILED_FOR_SCAN,
+        )
+    except Exception:
+        logger.exception("per-scan report manifest failed; surfacing as unavailable")
+        return _all_unavailable(REASON_NO_FILES_FOR_SCAN)
+
+
+@router.get("/scans/{scan_id:path}/reports/{fmt:path}")
+def download_scan_report(
+    scan_id: str, fmt: ReportFormat, db: Session = Depends(get_db)
+) -> FileResponse:
+    """GET /api/scans/{scan_id}/reports/{fmt} — stream one scan's artifact.
+
+    The file is found only through ``report_index.resolve_scan``; the filename
+    comes only from ``_FORMAT_FILENAME_TEMPLATES``. Any miss is a 404.
+
+    Auth: inherited from router-level require_auth (do NOT add per-route).
+    """
+    try:
+        hit = report_index.resolve_scan(scan_id, db, _output_directory())
+    except Exception:
+        logger.exception("per-scan report lookup failed")
+        hit = None
+    if hit is None or hit.directory is None or hit.stamp is None:
+        raise HTTPException(status_code=404, detail=REASON_NO_FILES_FOR_SCAN)
+
+    path = _resolve_artifact_path(hit.directory, hit.stamp, fmt)
+    if not path.is_file():
+        raise HTTPException(
+            status_code=404, detail=f"The {fmt} report is not available for this scan."
+        )
     return FileResponse(path, media_type=_FORMAT_MEDIA_TYPES[fmt], filename=path.name)

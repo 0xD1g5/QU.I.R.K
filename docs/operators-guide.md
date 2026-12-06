@@ -41,8 +41,8 @@ and `dnspython`, which are core dependencies.
 ## 2. Configure
 
 The CLI takes its settings from a YAML config file passed with `--config <path>`. It does not
-read `./config.yaml` on its own: run without `--config` and the interactive wizard starts
-instead. The dashboard's New Scan page does not build the scan from that file; it generates
+read `./config.yaml` on its own: bare `quirk` on a terminal opens the dashboard instead (with no
+terminal it prints usage and exits 2), and the guided terminal setup is `quirk wizard`. The dashboard's New Scan page does not build the scan from that file; it generates
 a per-job config from the form (§3.1.2 previews it) and launches the scanner with it. Only the
 `security.allow_internal_targets` and `security.trusted_targets` policy keys are read from the
 server's own config file (`QUIRK_CONFIG_PATH`, default `./config.yaml`). A config file must
@@ -58,6 +58,10 @@ engine has targets configured and its driver is absent. The `[hw]` connectors (S
 and BACnet) emit an advisory too, when their `enable_*` flag is on and the module is absent:
 it says to run `pip install 'quirk-scanner[hw]'`. The dashboard's New Scan page shows the same
 install hint beside the SNMP, Modbus and BACnet toggles when the server lacks the module.
+
+A command line that has options but no `--config` (`quirk --quiet`, `--verbose`, `--profile`,
+`--targets-file`) still goes to the guided setup on a terminal; with no terminal it prints usage and
+exits 2.
 
 ### 2.0 What a stock install scans out of the box (v5.19 — Phase 184.2)
 
@@ -207,7 +211,7 @@ authenticated mode that returns real credential values.
 ## 3. Scan
 
 There are three ways to start a scan: the dashboard's **New Scan** page (§3.0), the
-interactive CLI wizard, and the CLI against a pre-authored config file (§3.0.1). All three run
+guided CLI setup (`quirk wizard`), and the CLI against a pre-authored config file (§3.0.1). All three run
 the same scanner.
 
 ### 3.0 Start a scan from the dashboard
@@ -271,9 +275,9 @@ There is no `docs/api-reference.md` yet, so this endpoint is documented here.
    and opens the job page (`/scan/job/<job id>`), which shows progress and, once the scan has
    completed, its Scan Coverage chips (§3.1.3). A dashboard-started scan writes its config, log
    and reports under `output/jobs/<job id>/`, relative to the directory `quirk serve` was started
-   in. The Executive page's download buttons (§3.1.7) read the latest report set from the output
-   directory named by the server's config file instead, so they do not offer the reports of a
-   dashboard-started scan.
+   in. The Executive page's download buttons (§3.1.7) follow the scan selected on that page, and the
+   **Reports** button on each Scan History row (§3.1.7) lists that scan's files, so a
+   dashboard-started scan's reports can be downloaded from the dashboard.
 
 **More New Scan fields (Phase 250).** Everything below is optional; an untouched form sends today's
 request body, and a blank field keeps the default or the server's `config.yaml` value.
@@ -310,9 +314,23 @@ request body, and a blank field keeps the default or the server's `config.yaml` 
 
 ### 3.0.1 Start a scan from the CLI
 
-Run `quirk` with no arguments to launch the interactive wizard (recommended for first use), or
-`quirk --config config.yaml` to run non-interactively against a pre-authored config
-(recommended for CI and customer engagements). Targets accept a comma-separated list,
+Run `quirk --config config.yaml` to run non-interactively against a pre-authored config
+(recommended for CI and customer engagements), or `quirk wizard` for the guided terminal setup.
+Bare `quirk` is not the wizard: on a terminal it starts the dashboard (the same defaults as
+`quirk serve`) and prints `No command given, so starting the dashboard. For the guided terminal
+setup, run: quirk wizard`; with no terminal attached (a pipe, cron, CI) it prints usage to stderr
+and exits 2 without running anything. The refusal is not limited to bare `quirk`: any invocation
+without `--config` that would reach the guided setup, including `quirk --quiet`, `quirk --verbose`,
+`quirk --profile quick` and `quirk --targets-file FILE`, prints `No --config given and no terminal
+attached, so nothing was run.` plus usage to stderr and exits 2 when there is no terminal (a missing
+or closed stdin counts as no terminal). On a terminal those invocations are unchanged. If the
+`[dashboard]` extra is not installed (bare `quirk` checks for both `uvicorn` and `fastapi`), bare `quirk`
+prints INSTALL-002 followed by `Or run quirk wizard for the guided terminal setup.` and exits 1.
+
+`quirk wizard` needs a terminal; without one it prints `quirk wizard needs a terminal. Use quirk
+--config FILE to run a scan without one.` and exits 2. `quirk wizard --help` works without a
+terminal. The wizard takes no scan arguments: `quirk wizard --config FILE` (or any other option)
+is rejected with exit 2, so use `quirk --config FILE` for unattended runs. Targets accept a comma-separated list,
 `@filepath` indirection (the file must sit under the current directory),
 `--targets-file <path>`, and CIDR ranges (Phase 47). `--targets-file` replaces `targets.fqdns` and
 `targets.cidrs` from the config (it does not merge); `targets.include_ips`, `targets.exclude_ips`
@@ -653,8 +671,12 @@ client:
 ### 3.1.7 Report deliverable downloads (DELIV-01/DELIV-02, Phase 209, first released in 5.25.0)
 
 The Executive page's header row carries a five-format download button group — HTML, PDF, DOCX,
-CBOM (JSON), CBOM (XML) — beside the pre-existing Export PDF button. It is backed by two
-auth-gated endpoints under `quirk/dashboard/api/routes/reports.py`. See
+CBOM (JSON), CBOM (XML) — beside the pre-existing Export PDF button. The buttons follow the scan
+selected on the page; with no scan selected they use the reports of the scan the page shows (the
+latest complete scan, see "What latest means now" below). Every Scan History row also has a
+**Reports** button that opens a dialog listing that scan's formats (loading, no-reports and load-error states included) and downloads any available
+one. The group is backed by two latest routes and two per-scan routes, all auth-gated, under
+`quirk/dashboard/api/routes/reports.py`. See
 `docs/report-interpretation.md` §26 for what each format contains and the difference between these
 downloads and the Export PDF button; this section documents the endpoints themselves.
 
@@ -675,9 +697,10 @@ never 404/500:
 }
 ```
 
-(The real `docx` reason ends with an install hint that currently spells the package `quirk`; the
-PyPI package is `quirk-scanner`, so install `'quirk-scanner[docx]'`.) An unreadable config or a
-missing output directory degrades to every format reporting `available:
+(The real `docx` reason is `DOCX requires the optional extra: pip install 'quirk-scanner[docx]'`;
+the PyPI package is `quirk-scanner`.) When no known dashboard job or
+scheduled run has a report set, an unreadable config or a missing output directory degrades to every
+format reporting `available:
 false` with reason `"No scan has run yet."` rather than raising an error — the same
 fail-to-safe-empty-value approach the Exposure Map's crown-jewel loader takes
 (`quirk/dashboard/api/routes/exposure_map.py`).
@@ -688,8 +711,7 @@ values: `html`, `pdf`, `docx`, `cbom-json`, `cbom-xml`, returning `text/html`,
 respectively. **Any other value returns 404, by design** — the route never accepts a filename or
 path fragment from the client; it resolves the on-disk filename itself from a fixed
 format-to-template map, so an unlisted or malformed value is a routing miss, not a validation
-error to work around. There is no way to request an older scan's artifacts through this route (see
-below).
+error to work around. An older scan's artifacts are requested through the per-scan routes below.
 
 **Auth is required once a dashboard API token is configured, same as every other dashboard API
 route except `/api/health` and `/api/config`** (see `docs/configuration.md` § Dashboard
@@ -706,14 +728,51 @@ curl -H "Authorization: Bearer $QUIRK_API_TOKEN" \
   "http://127.0.0.1:8512/api/reports/latest/pdf"
 ```
 
-**Latest-scan-only, and why.** Both endpoints resolve to the newest `run-stats-<stamp>.json` group
-in the output directory named by the server's config file (`QUIRK_CONFIG_PATH`, default
-`./config.yaml`). If that directory has no `run-stats-*.json` file, they fall back to the newest
-`report-<stamp>.html` group and report `scan_time` as `null`. There is no scan-id or filename parameter. The report artifacts are stamped with
-the moment `write_reports()` rendered them, not with `scan_run_id` (the scan's own start time); on
-a long scan those two instants can differ by the scan's full duration. `run-stats-<stamp>.json`
-records `started_utc`, which equals the scan's `scan_run_id`, but these routes never read it, so
-serving "the report for scan X" would need a route built on that field.
+**`GET /api/scans/{scan_id}/reports/manifest`** and **`GET /api/scans/{scan_id}/reports/{format}`**
+(Phase 251) — the same two answers for one specific scan. `{scan_id}` is the scan's run id, the
+`scan_run_id` string the Scan History page and `GET /api/scans` return. The manifest has the same
+shape as the latest one and never 404s or 500s: an unknown id, a scan that is still running, a scan
+recorded by a sensor push (its report files are not on this server) and a scan whose files were
+removed all answer 200 with every format `available: false` and a reason, either `"This scan is
+still running. Reports appear here when it finishes."` or `"No report files were found for this scan
+on the server."`. A format that failed to render for the scan reads `"This format failed to render
+for this scan. Check server logs."`. The download route accepts the same five `{format}` values
+and returns 404 for any other value or when the file is not there. Auth is the same as the latest
+routes.
+
+```bash
+curl -H "Authorization: Bearer $QUIRK_API_TOKEN" \
+  -o report.pdf \
+  "http://127.0.0.1:8512/api/scans/<scan_id>/reports/pdf"
+```
+
+**How a scan is matched to its files, and why only known scans are served.** The files are stamped
+with the moment `write_reports()` rendered them, not with `scan_run_id`; on a long scan the two
+instants can differ by the scan's full duration. `run-stats-<stamp>.json` records `started_utc`,
+which equals the scan's `scan_run_id`, and that field is the join key. The server looks the id up in
+an index of three places it controls: dashboard job directories (`output/jobs/<job id>/`, from the
+database's job rows), the output path of each scheduled run, and the configured output directory
+(`output.directory` of the config named by `QUIRK_CONFIG_PATH`, default `./config.yaml`, plus its
+`scheduled/` subfolders). A run-stats group is served only when its `started_utc` matches a scan
+this server's database knows; a report set the database has no record of is never served, by id or as
+"latest". The id is only a lookup key: it is never used to build a file path, and the filenames come
+from the fixed format-to-template map. Job directories are resolved relative to the server's working
+directory, so run `quirk serve` from the same directory that started the jobs. Run the scheduler
+and `quirk serve` from the same directory too, so that scheduled runs recorded with a relative output
+path by an older version still resolve (new scheduled runs store an absolute path). A relative path
+that does not resolve is logged once as a warning and that run's reports are not served.
+
+**What "latest" means now.** `GET /api/reports/latest/manifest` and `/latest/{format}` return the
+reports of the scan the Executive page shows, the same scan `GET /api/scan/latest` resolves: the one
+with the newest `scanned_at`, counting complete runs only. Its files are looked up across dashboard
+jobs, scheduled runs and the configured output directory. If that scan has no report files on the
+server, every format is unavailable with the reason "No report files were found for the latest scan
+on the server." and `/latest/{format}` answers 404 with that text; no other scan's report is
+served in its place. Only when no scan with a run id is shown (no endpoint rows, or rows that
+predate scan run ids) do the latest routes use the newest database-known report set across those
+three places. If that also finds nothing and the configured output directory holds no
+`run-stats-*.json` file at all, they fall back to its newest `report-<stamp>.html` group and report
+`scan_time` as `null`. There is still no filename parameter on either route family.
 
 **Score parity across the two pipelines (Phase 210 XSURF-01..04, Phase 211 legacy-TLS/plaintext-HTTP
 fix).** These download endpoints and the Export PDF button read different artifacts (see
@@ -828,7 +887,7 @@ outcome code; the raw reason slug appears only in the Scan Coverage detail table
 
 ### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
-**Server Settings** (the sixteenth sidebar item, route `/settings`) edits eight server-wide settings
+**Server Settings** (the seventeenth sidebar item, route `/settings`) edits eight server-wide settings
 without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
 change scan policy on the running server.
 
@@ -891,6 +950,33 @@ topology.
 *New API endpoints from this phase* (`GET /api/jobs/{id}/config`, `GET/PUT /api/settings`,
 `DELETE /api/settings/{key}`, `GET /api/settings/history`) are not yet in an API reference:
 `docs/api-reference.md` does not exist, so they are described here and deferred.
+
+### 3.1.11 Health Check page (Phase 251, GUIFIRST-02)
+
+**Health Check** (route `/health`, the sixteenth sidebar item, just before Server Settings) runs the same ten checks
+as `quirk doctor` on the machine that runs the dashboard server (§6, `quirk doctor`): Python
+environment, the `nmap`, `syft` and `semgrep` binaries, compliance freshness, the QRAMM module, the
+database, configuration, network connectivity and the dashboard process. The checks run only when you
+open the page or select **Run Health Check Again**; the page does not poll. The network check is bounded
+at about five seconds. A summary reads "All checks passed", "Ready, with N warnings" or "N checks
+failed", and a table lists each check with its status, details and a `Fix:` line when there is one.
+Statuses are OK, Warning, Failed and Not applicable. The server has no dashboard probe of itself, so
+the Dashboard process row is Not applicable and reads "You are viewing this page, so the dashboard is
+running." Checks that `quirk doctor` treats as informational (the three binaries, QRAMM, network)
+carry an Informational badge and never count as failures.
+
+Two row details come from the server guarding the checks. If a check itself raises an error, that one
+check shows Failed with "This check could not be completed because of an internal error." and the
+other rows are unaffected; the error text is written to the server log, not shown. If an earlier
+network lookup is still waiting on DNS, the next network check does not start another one and shows
+Warning with "DNS lookup timed out (an earlier lookup is still pending)", so repeated runs against a
+hung resolver do not pile up threads.
+
+The page reads **`GET /api/doctor`**, which requires the operator token like the other dashboard API
+routes when a token is configured (details such as paths and versions are server internals, so it is
+never served unauthenticated). It returns `{"checks": [{"name", "status", "detail", "remediation",
+"informational"}], "checked_at"}` and reads the server's own config (`QUIRK_CONFIG_PATH`, default
+`./config.yaml`).
 
 ### 3.2 Active REST fuzzing (`--fuzz`) — interactive-only by design
 
@@ -2310,7 +2396,7 @@ On Windows, stop it with Ctrl+C instead of SIGTERM.
 
 **nmap dependency:** `nmap` is used only when nmap discovery is selected: `--discovery nmap`
 (which the dashboard passes for its nmap and wide port-scope options), or a yes to the
-interactive wizard's nmap prompt, whose default is yes. The default built-in discovery of a
+`quirk wizard` nmap prompt, whose default is yes. The default built-in discovery of a
 `--config` scan needs no `nmap` binary. If you use it, download the Windows
 installer from https://nmap.org/download.html and confirm `nmap.exe` is accessible on `PATH`:
 
@@ -4443,13 +4529,14 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | Command | Purpose | Key flags | Dashboard counterpart |
 |---------|---------|-----------|-----------------------|
 | `quirk init` | Generate a starter config.yaml | `--output` | CLI only |
+| `quirk wizard` | Guided scan setup in the terminal (what bare `quirk` used to run); accepts the scan flags | `--config`, `--profile`, `--targets-file` | New Scan page (`/scan/new`) |
 | `quirk serve` | Start the QU.I.R.K. web dashboard | `--port`, `--host`, `--no-open`, `--insecure` | This command starts the dashboard |
-| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | CLI only |
-| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | CLI only |
+| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
 | `quirk compliance cmvp status` | Print CMVP cache freshness (read-only) | `--format` (`text` or `json`) | CLI only |
 | `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
-| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | CLI only |
+| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
 | `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
 | `quirk schedule add` | Add a new scheduled scan | `--name`, `--cron`, `--target`, `--check-in` | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
 | `quirk schedule list` | List all scheduled scans | `--config` | Schedules page: `GET /api/schedules` |
@@ -4486,6 +4573,33 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk report profile list` | List saved report profile names | none | CLI only |
 | `quirk db` | Database maintenance subcommands (action `migrate`) | `migrate` | CLI only |
 | `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | `--db`, `--config`, `--dry-run` | CLI only |
+
+**Dashboard triage.**
+
+<!-- cli-triage:start -->
+Every top-level command has a recorded dashboard surface or a written reason it has none. `tests/test_cli_triage_gate.py` checks this table against the live CLI, the dashboard routes and `.planning/LEDGER.md`, and prints the counts when it runs; they are deliberately not written here.
+
+| Command | Disposition | Dashboard surface | Reason | Ledger row |
+|---|---|---|---|---|
+| `quirk serve` | dashboard | `/` | It starts the dashboard itself. | none |
+| `quirk wizard` | dashboard | `/scan/new` | The New Scan page is the graphical counterpart of the guided terminal setup. | none |
+| `quirk doctor` | dashboard | `/health` | The Health Check page runs the same checks (Phase 251, D-16). | none |
+| `quirk schedule` | partial | `/schedules` | The Schedules page lists, enables, disables and deletes schedules but cannot create one: its Add Schedule sheet prints `quirk schedule add`. | `261205-schedule-create-dashboard` |
+| `quirk qramm` | partial | `/qramm` | The QRAMM pages run the assessment; `quirk qramm status` (model catalog freshness) has no page. | `261205-qramm-status-dashboard` |
+| `quirk sensor` | partial | `/sensors` | The Sensors page lists enrolled sensors; `enroll`, `push` and `export-results` run on the sensor host. | `261205-sensor-enroll-dashboard` |
+| `quirk compliance` | partial | `/health` | The Health Check page shows compliance freshness; `status` detail and `cmvp` have no page (`cmvp refresh` is maintainer-only and has corrupted the cache). | `261205-compliance-dashboard` |
+| `quirk scheduler` | cli-only | none | A long-running dispatch daemon that the dashboard does not run; the Schedules page cannot tell whether it is running. | `261205-scheduler-status-dashboard` |
+| `quirk cve` | cli-only | none | `cve status` reports firmware CVE catalog freshness for operators; no page shows it. | `261205-cve-status-dashboard` |
+| `quirk token` | cli-only | none | Mints and rotates the API token the dashboard itself requires (bootstrap); the server refuses a non-loopback bind without it. | `261205-token-dashboard` |
+| `quirk export` | cli-only | none | SIEM CEF push from a findings file. | `261205-export-dashboard` |
+| `quirk ticket` | cli-only | none | Jira or ServiceNow ticket creation from a findings file. | `261205-ticket-dashboard` |
+| `quirk report` | cli-only | none | Report branding and template profiles; RPT-03 forbids dashboard path fields (logo_path, template_dir). | `261205-report-profiles-dashboard` |
+| `quirk console` | cli-only | none | Console-side sensor provisioning (enroll, revoke, import-results) on the console host. | `261205-console-dashboard` |
+| `quirk analyze-token` | cli-only | none | Takes a live bearer token; a web form would add a secret-handling surface. The CLI is passive and never persists the token. | none |
+| `quirk init` | cli-only | none | Writes a starter config.yaml into the operator's working directory; the dashboard configures scans per job and server keys on Settings. | none |
+| `quirk errors` | cli-only | none | Error-code reference, also published as docs/error-codes.md. | none |
+| `quirk db` | cli-only | none | `db migrate` alters the schema of a database a running server holds open; it must run with the server stopped. | none |
+<!-- cli-triage:end -->
 
 **`doctor`, `qramm` and `cve` parse their arguments (Phase 231, QRAMM-20).** All three now parse arguments like the other subcommands. `--help` works at both levels (`quirk qramm --help`, `quirk qramm status --help`, `quirk cve status --help`) and prints usage without running anything. An unknown action or an extra argument is a usage error with exit status 2. `quirk cve status --format=json` now emits JSON (before Phase 231 it printed the text table), and an invalid `--format` value exits 2. Scripts that passed extra arguments to `quirk doctor` now fail with exit status 2; no script in this repository did.
 

@@ -59,7 +59,7 @@ quirk --help
 
 ## 2. First Scan in the dashboard
 
-With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
+Run `quirk` on its own in a terminal and the dashboard opens (bare `quirk` uses the `quirk serve` defaults and prints the URL). With no terminal attached, such as a pipe or cron job, it prints usage and exits 2 instead. The same refusal applies to any command line without `--config` that would otherwise open the guided terminal setup, such as `quirk --quiet`, `quirk --verbose`, `quirk --profile quick` or `quirk --targets-file targets.txt`: with no terminal they print "No --config given and no terminal attached, so nothing was run." followed by usage, and exit 2. For an unattended run, pass `--config FILE`. With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
 
 - **Targets** — one or more IPs, CIDR ranges or hostnames, for example `192.168.1.0/24, api.example.com`.
 - **Scan Profile** — Quick, Standard or Deep.
@@ -86,6 +86,8 @@ quirk --config config.yaml
 
 QU.I.R.K. will probe the configured targets for TLS and SSH services. The default `127.0.0.1` target completes in a few seconds. Results are written to `./quirk-output/`. Run `quirk serve` afterwards to browse them in the dashboard.
 
+**Prefer a guided terminal setup?** Run `quirk wizard`. It asks for targets and options step by step, and it needs a terminal. It takes no scan arguments: `quirk wizard --config FILE` is rejected with exit status 2, so use `quirk --config FILE` for unattended runs. Bare `quirk` no longer starts the wizard. If the dashboard extra is missing, bare `quirk` prints the INSTALL-002 hint and points at `quirk wizard`.
+
 **Re-checking known hardware between full scans?** If you've already fingerprinted a hardware
 fleet (§ Optional: Hardware Scanning below) and just want to see whether anything drifted, use
 the lightweight `--check-in` re-probe instead of a full re-scan:
@@ -106,7 +108,9 @@ A scan writes its report files (HTML, DOCX and the CBOM as JSON and XML, plus a 
 - **CLI scans** write them to the output directory in `config.yaml`, `./quirk-output/` by default.
 - **Scans started from New Scan** write them to `output/jobs/<job-id>/`, relative to the directory where you ran `quirk serve`.
 
-On the dashboard home page, the buttons in the page header download the newest report files found in the output directory of the `config.yaml` in the directory where `quirk serve` is running, which is where CLI scans put them. A button is greyed out, with the reason as a tooltip, when its file does not exist. These buttons do not list reports from scans started with New Scan; open those files from `output/jobs/<job-id>/` on disk.
+On the dashboard home page, the buttons in the page header download the report files of the scan you have selected. When no scan is selected they download the reports of the scan the page itself shows, the latest complete scan the dashboard displays (the scan with the newest scan time). That scan's files are looked up among scans started from New Scan, scans that wrote to the output directory in the `config.yaml` where `quirk serve` is running, and scheduled runs. If that scan has no report files on the server, every button is greyed out with "No report files were found for the latest scan on the server." rather than serving another scan's report. A button is greyed out, with the reason as a tooltip, when its file does not exist.
+
+Every row on the **Scan History** page also has a **Reports** button. It opens a dialog that lists the formats written for that scan and downloads any of them. A scan appears there only when this server's database knows it, so a report written by a scan this server never recorded is not offered. A scan that is still running says so, and a scan whose files are not on the server shows "No report files were found for this scan on the server."
 
 **Export PDF**, in the same page header, is a separate feature: it prints the dashboard's own print view to a PDF and saves it to your browser's downloads folder as `quirk-report-<date>.pdf`. It needs the one-time Chromium step from section 1. It is a snapshot of the dashboard view, not the generated report file.
 

@@ -23,17 +23,23 @@ Phase 235 D-24 (see above).
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 import shutil
 import socket
 import sqlite3
 import sys
+import threading
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from rich.console import Console
+from rich.errors import MarkupError
+from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from quirk.errors import format_error
 from quirk.util.safe_exc import safe_str
@@ -54,6 +60,8 @@ _CONFIG_DEFAULT_PATH = "./config.yaml"
 _DASHBOARD_PORT = 8512
 _DASHBOARD_URL = f"http://127.0.0.1:{_DASHBOARD_PORT}/"
 _NETWORK_PROBE_HOST = "example.com"
+
+logger = logging.getLogger(__name__)
 
 
 def _check_python_version() -> Tuple[bool, str]:
@@ -85,7 +93,7 @@ def _load_connectors(config_path: str = _CONFIG_DEFAULT_PATH) -> Dict[str, Any]:
 def _check_binary(name: str, connectors: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
     path = shutil.which(name)
     if path:
-        return True, f"[green][✓][/green] {path}"
+        return True, f"[green][✓][/green] {escape(path)}"
     code = _BINARY_TO_CODE.get(name, "INSTALL-006")
     sb = SCANNER_BINARIES.get(name)
     if sb is not None and connectors:
@@ -105,7 +113,7 @@ def _check_compliance_freshness() -> Tuple[bool, str]:
     try:
         from quirk.compliance import COMPLIANCE_MAP, STALENESS_THRESHOLD_DAYS
     except Exception as exc:  # pragma: no cover - import guard
-        return False, f"[red][✗] cannot import quirk.compliance: {exc}[/red]"
+        return False, f"[red][✗] cannot import quirk.compliance: {escape(str(exc))}[/red]"
     today = datetime.date.today()
     stale: list[str] = []
     for title, entries in COMPLIANCE_MAP.items():
@@ -239,7 +247,7 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     If file absent -> informational [!]; if file present but malformed -> fail.
     """
     if not os.path.exists(config_path):
-        return False, "info", f"[yellow][!] {config_path} not found (run `quirk init` to create one)[/yellow]"
+        return False, "info", f"[yellow][!] {escape(config_path)} not found (run `quirk init` to create one)[/yellow]"
     try:
         import yaml  # noqa: F401
         from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
@@ -248,9 +256,9 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     try:
         with open(config_path, "r", encoding="utf-8") as fh:
             safe_load_strict(fh)
-        return False, None, f"[green][✓][/green] {config_path} parses cleanly"
+        return False, None, f"[green][✓][/green] {escape(config_path)} parses cleanly"
     except DuplicateKeyError as exc:
-        return True, None, f"[red][✗] {format_error('CONFIG-005')} ({exc})[/red]"
+        return True, None, f"[red][✗] {format_error('CONFIG-005')} ({escape(str(exc))})[/red]"
     except Exception:
         return True, None, f"[red][✗] {format_error('INSTALL-010')}[/red]"
 
@@ -314,19 +322,250 @@ def _check_dashboard() -> dict:
 def _render_status(result: dict) -> str:
     """Render a typed status dict (D-01) into a Rich-coloured cell."""
     if result["ok"]:
-        return f"[green][✓][/green] {result['detail']}"
+        return f"[green][✓][/green] {escape(result['detail'])}"
     rem = result.get("remediation", "")
-    rem_suffix = f" — {rem}" if rem else ""
-    return f"[red][✗][/red] {result['detail']}{rem_suffix}"
+    rem_suffix = f" — {escape(rem)}" if rem else ""
+    return f"[red][✗][/red] {escape(result['detail'])}{rem_suffix}"
 
 
 def _render_status_informational(result: dict) -> str:
     """Same as _render_status but yellow on failure (informational checks)."""
     if result["ok"]:
-        return f"[green][✓][/green] {result['detail']}"
+        return f"[green][✓][/green] {escape(result['detail'])}"
     rem = result.get("remediation", "")
-    rem_suffix = f" — {rem}" if rem else ""
-    return f"[yellow][!] {result['detail']}{rem_suffix} (informational)[/yellow]"
+    rem_suffix = f" — {escape(rem)}" if rem else ""
+    return f"[yellow][!] {escape(result['detail'])}{rem_suffix} (informational)[/yellow]"
+
+
+_NETWORK_CHECK_TIMEOUT_S = 5.0
+_DASHBOARD_N_A_DETAIL = "You are viewing this page, so the dashboard is running."
+_GLYPH_STATUS = {"[✓]": "ok", "[!]": "warn", "[✗]": "fail"}
+
+
+@dataclass(frozen=True)
+class DoctorCheck:
+    """One health-check row, as plain data (D-13)."""
+
+    name: str
+    status: str  # "ok" | "warn" | "fail" | "n-a"
+    detail: str
+    remediation: str = ""
+    informational: bool = False
+    counts_as_failure: bool = False
+    markup: str = ""
+
+
+def _plain(markup: str) -> str:
+    """Plain text of a row's markup. Interpolated values are ``escape``d where
+    the markup is built (251 review WR-01); a markup error still never raises."""
+    try:
+        return Text.from_markup(markup).plain
+    except MarkupError:
+        return markup
+
+
+def _make_check(
+    name: str,
+    markup: str,
+    *,
+    counts_as_failure: bool,
+    detail: Optional[str] = None,
+    remediation: str = "",
+) -> DoctorCheck:
+    plain = _plain(markup)
+    status = "fail"
+    for glyph, st in _GLYPH_STATUS.items():
+        if plain.startswith(glyph):
+            status = st
+            plain = plain[len(glyph):].lstrip()
+            break
+    if detail is None:
+        detail = plain
+        suffix = " (informational)"
+        if detail.endswith(suffix):
+            detail = detail[: -len(suffix)]
+    return DoctorCheck(
+        name=name,
+        status=status,
+        detail=detail,
+        remediation=remediation,
+        informational=status == "warn",
+        counts_as_failure=counts_as_failure,
+        markup=markup,
+    )
+
+
+# WR-03: gethostbyname has no timeout, so a timed-out probe thread can stay
+# blocked for 30 s or more. At most one probe runs per process: while an
+# earlier one is still alive, a new run reports a timeout without starting
+# another thread, so repeated runs during a DNS outage never pile threads up.
+_network_probe_lock = threading.Lock()
+_network_probe_thread: Optional[threading.Thread] = None
+_NETWORK_PENDING_DETAIL = "DNS lookup timed out (an earlier lookup is still pending)"
+
+
+def _run_network_check() -> dict:
+    """Run _check_network in a daemon thread joined with a bound (A-01)."""
+    global _network_probe_thread
+    box: Dict[str, Any] = {}
+
+    def _worker() -> None:
+        try:
+            box["result"] = _check_network()
+        except Exception:
+            # WR-02: no exception text in the row; the traceback goes to the log.
+            logger.warning("doctor network check raised", exc_info=True)
+            box["result"] = {
+                "ok": False,
+                "detail": "network check failed",
+                "remediation": "Check this host's network reachability.",
+            }
+
+    with _network_probe_lock:
+        previous = _network_probe_thread
+        if previous is not None and previous.is_alive():
+            return {
+                "ok": False,
+                "detail": _NETWORK_PENDING_DETAIL,
+                "remediation": "Check this host's DNS resolver settings and network reachability.",
+            }
+        thread = threading.Thread(target=_worker, name="doctor-network", daemon=True)
+        _network_probe_thread = thread
+        thread.start()
+    thread.join(_NETWORK_CHECK_TIMEOUT_S)
+    if thread.is_alive() or "result" not in box:
+        return {
+            "ok": False,
+            "detail": "DNS lookup timed out",
+            "remediation": "Check this host's DNS resolver settings and network reachability.",
+        }
+    return box["result"]
+
+
+_CHECK_RAISED_DETAIL = "This check could not be completed because of an internal error."
+_CHECK_RAISED_REMEDIATION = "Run the health check again. If it keeps failing, check the QUIRK log."
+
+
+def _raised_check(name: str) -> DoctorCheck:
+    """WR-02: the row for a check that raised. No exception text (it can carry
+    internals); the traceback goes to the log only."""
+    logger.warning("doctor check %r raised", name, exc_info=True)
+    return DoctorCheck(
+        name=name,
+        status="fail",
+        detail=_CHECK_RAISED_DETAIL,
+        remediation=_CHECK_RAISED_REMEDIATION,
+        counts_as_failure=True,
+        markup=f"[red][✗] {_CHECK_RAISED_DETAIL}[/red]",
+    )
+
+
+def _python_row() -> DoctorCheck:
+    ok, markup = _check_python_version()
+    return _make_check("Python environment", markup, counts_as_failure=not ok)
+
+
+def _binary_row(binary: str, connectors: Dict[str, Any]) -> DoctorCheck:
+    _ok, markup = _check_binary(binary, connectors)
+    return _make_check(f"Binary: {binary}", markup, counts_as_failure=False)
+
+
+def _compliance_row() -> DoctorCheck:
+    ok, markup = _check_compliance_freshness()
+    return _make_check("Compliance freshness", markup, counts_as_failure=not ok)
+
+
+def _qramm_row() -> DoctorCheck:
+    _ok, markup = _check_qramm_present()
+    return _make_check("QRAMM module", markup, counts_as_failure=False)
+
+
+def _db_row() -> DoctorCheck:
+    db_result = _check_db()
+    if db_result.get("informational"):
+        db_markup = f"[yellow][!] {escape(db_result['detail'])} (informational)[/yellow]"
+    else:
+        db_markup = _render_status(db_result)
+    return _make_check(
+        "Database (quirk.db)",
+        db_markup,
+        counts_as_failure=not db_result["ok"],
+        detail=db_result["detail"],
+        remediation=db_result.get("remediation", ""),
+    )
+
+
+def _config_row(config_path: str) -> DoctorCheck:
+    cfg_failed, _info, markup = _check_config(config_path)
+    return _make_check("Configuration", markup, counts_as_failure=cfg_failed)
+
+
+def _network_row() -> DoctorCheck:
+    net_result = _run_network_check()
+    return _make_check(
+        "Network connectivity",
+        _render_status_informational(net_result),
+        counts_as_failure=False,
+        detail=net_result["detail"],
+        remediation=net_result.get("remediation", ""),
+    )
+
+
+def _dashboard_row() -> DoctorCheck:
+    dash_result = _check_dashboard()
+    return _make_check(
+        "Dashboard process",
+        _render_status_informational(dash_result),
+        counts_as_failure=False,
+        detail=dash_result["detail"],
+        remediation=dash_result.get("remediation", ""),
+    )
+
+
+def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool = False) -> list:
+    """Run every doctor check and return them as ``DoctorCheck`` rows (D-13).
+
+    Shared by ``run_doctor`` and ``GET /api/doctor``. With ``in_server=True`` the
+    dashboard self-probe is skipped and an ``n-a`` row is emitted instead.
+    A check that raises becomes one ``fail`` row and the others still run
+    (251 review WR-02), so neither caller loses the whole report.
+    """
+    rows: list = []
+
+    def _add(name: str, build) -> None:
+        try:
+            rows.append(build())
+        except Exception:
+            rows.append(_raised_check(name))
+
+    _add("Python environment", _python_row)
+
+    try:
+        connectors = _load_connectors(config_path)
+    except Exception:
+        logger.warning("doctor connector load raised", exc_info=True)
+        connectors = {}
+    for binary in ("nmap", "syft", "semgrep"):
+        _add(f"Binary: {binary}", lambda b=binary: _binary_row(b, connectors))
+
+    _add("Compliance freshness", _compliance_row)
+    _add("QRAMM module", _qramm_row)
+    _add("Database (quirk.db)", _db_row)
+    _add("Configuration", lambda: _config_row(config_path))
+    _add("Network connectivity", _network_row)
+
+    if in_server:
+        rows.append(
+            DoctorCheck(
+                name="Dashboard process",
+                status="n-a",
+                detail=_DASHBOARD_N_A_DETAIL,
+                markup=_DASHBOARD_N_A_DETAIL,
+            )
+        )
+    else:
+        _add("Dashboard process", _dashboard_row)
+    return rows
 
 
 def run_doctor() -> None:
@@ -341,51 +580,9 @@ def run_doctor() -> None:
     table.add_column("Check", style="bold")
     table.add_column("Status")
 
-    failed = False
-
-    # 1. Python environment (non-informational)
-    ok, status = _check_python_version()
-    failed = failed or (not ok)
-    table.add_row("Python environment", status)
-
-    # 2. Scanner binaries (informational — Phase 235 D-24)
-    connectors = _load_connectors()
-    for binary in ("nmap", "syft", "semgrep"):
-        _ok, status = _check_binary(binary, connectors)
-        table.add_row(f"Binary: {binary}", status)
-
-    # 3. Compliance framework freshness (non-informational)
-    ok, status = _check_compliance_freshness()
-    failed = failed or (not ok)
-    table.add_row("Compliance freshness", status)
-
-    # 4. QRAMM module (informational only — D-11)
-    _ok, status = _check_qramm_present()
-    table.add_row("QRAMM module", status)
-
-    # 5. Database connectivity (non-informational) — Phase 75 D-02 typed dict
-    db_result = _check_db()
-    failed = failed or (not db_result["ok"])
-    if db_result.get("informational"):
-        table.add_row(
-            "Database (quirk.db)",
-            f"[yellow][!] {db_result['detail']} (informational)[/yellow]",
-        )
-    else:
-        table.add_row("Database (quirk.db)", _render_status(db_result))
-
-    # 6. Configuration validity
-    cfg_failed, _info, status = _check_config()
-    failed = failed or cfg_failed
-    table.add_row("Configuration", status)
-
-    # 7. Network connectivity (informational only — D-14 cat 7) — Phase 75 D-01
-    net_result = _check_network()
-    table.add_row("Network connectivity", _render_status_informational(net_result))
-
-    # 8. Dashboard process (informational only — D-14 cat 8) — Phase 75 D-01
-    dash_result = _check_dashboard()
-    table.add_row("Dashboard process", _render_status_informational(dash_result))
+    checks = collect_checks()
+    for c in checks:
+        table.add_row(c.name, c.markup)
 
     console.print(table)
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if any(c.counts_as_failure for c in checks) else 0)

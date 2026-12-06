@@ -32,3 +32,7 @@ guide row says "YAML only" for this key.
 - **LIKELY** effort **S**: the Tier 2 connector parity mechanism (Phase 197) was built for exactly this shape; one key, one field.
 - **UNKNOWN**: whether a lockstep test enumerates connector fields against the overlay map and would flag the omission; it did not go red in Phase 230, so none does.
 - **Spike**: no. Owner 999.121 is OPEN (read 2026-10-23) and takes GUI-parity members.
+
+## Resolution
+
+Closed 2026-12-05 by Phase 250 (Dashboard Settings Parity). `connectors.kerberos_probe_principal` is a connector detail key: job YAML merge, effective-config preview and the Kerberos group of the Connectors panel. Evidence: tests/test_connector_detail_overlay_lockstep.py, tests/test_new_scan_per_scan_fields.py. Merged via PR #119 (merge 5b37db3c).
