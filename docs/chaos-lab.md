@@ -120,10 +120,15 @@ targets:
 
 # REQUIRED — ScanCfg.concurrency and ScanCfg.ports_tls have no defaults.
 # ports_tls below is the shipped 17-port CONSULTING_TLS_PORTS default
-# (defined in quirk/interactive.py). Port 9443 is the lab's tls-expired service.
+# (defined in quirk/interactive.py) plus every host port a core (profile-less)
+# lab service publishes in docker-compose.yml: 11443 tls-mtls-required,
+# 8444 http-on-8444, 8000 legacy-http, 2222 ssh-alt, 5555 unknown-port,
+# 12443 tls-slow-proxy (443/8443/9443/10443 are already in the default).
+# Keep the list on ONE line: scripts/release_smoke.sh reads it with a
+# one-line regex. tests/test_chaos_lab_doc_drift.py gates both facts.
 scan:
   concurrency: 50
-  ports_tls: [443, 8443, 9443, 10443, 4433, 5001, 636, 3269, 993, 995, 465, 6443, 2376, 5432, 3306, 1433, 8200]
+  ports_tls: [443, 8443, 9443, 10443, 4433, 5001, 636, 3269, 993, 995, 465, 6443, 2376, 5432, 3306, 1433, 8200, 11443, 8444, 8000, 2222, 5555, 12443]
 
 output:
   directory: "./quirk-output"
@@ -133,6 +138,9 @@ output:
 ```bash
 quirk --config config-lab-core.yaml
 ```
+
+This `ports_tls` list includes the host port of every one of the ten core services in the table
+above, so the core scan probes all of them.
 
 ---
 
@@ -1009,7 +1017,7 @@ docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -
 name from the directory and does not find the running containers.
 
 > **Risk note (macOS host-routing):** unlike every other profile in this document, this
-> profile's scan commands must run with `docker compose ... exec segnet-prober ...` — never
+> profile's scan commands must run with `docker compose -p chaoslab --profile segmented-network exec segnet-prober ...` — never
 > as a scan of `127.0.0.1` from the host shell. macOS Docker Desktop's
 > VM-based networking model cannot route host traffic into custom bridge networks (the lab's compose file records this),
 > and no service in this profile publishes a host port, so the host has no path to `segnet-live`/`segnet-dead`;

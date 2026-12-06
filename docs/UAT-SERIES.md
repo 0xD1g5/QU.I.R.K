@@ -8391,7 +8391,9 @@ The compliance map maintenance cadence and upgrade procedure for regulator revis
 **Prerequisites:** Repo on `QUIRK-v4`; `.venv` with all dependencies installed; a reachable TLS endpoint (localhost:443 or chaos lab `tls-modern` profile).
 
 **Steps:**
-1. Run `.venv/bin/python3 run_scan.py --target localhost --ports 443 --output-dir /tmp/uat52a`
+1. Write a scratch config with `.venv/bin/quirk init --output /tmp/uat52a.yaml`; in it set `scan.ports_tls: [443]`,
+   `output.directory: /tmp/uat52a` and `output.db_path: /tmp/uat52a/quirk.db` (`targets.include_ips` already lists
+   `127.0.0.1`). Then run `.venv/bin/python3 run_scan.py --config /tmp/uat52a.yaml`
 2. Locate the generated CBOM JSON: `ls /tmp/uat52a/cbom-*.json`
 3. Parse it: `.venv/bin/python3 -c "import json,sys; d=json.load(open(sys.argv[1])); alg=[c for c in d['components'] if c.get('cryptoProperties',{}).get('assetType')=='algorithm']; print(len(alg),'algorithm components'); bad=[c for c in alg if not any(p['name']=='quirk:fips140-3-status' and p['value'] in ('approved','non-approved') for p in c.get('properties',[]))]; print('bad:',len(bad))" /tmp/uat52a/cbom-*.json`
 4. Check that `certified` never appears as a value: `grep '"quirk:fips140-3-status"' /tmp/uat52a/cbom-*.json | grep '"certified"'`
@@ -8406,7 +8408,7 @@ The compliance map maintenance cadence and upgrade procedure for regulator revis
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-06  **Tester:** Digs
-**Notes:** 2 passed in 0.59s. Both FIPS pytest gates green.
+**Notes:** 2 passed in 0.59s. Both FIPS pytest gates green. 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ---
 
@@ -8557,7 +8559,7 @@ The compliance map maintenance cadence and upgrade procedure for regulator revis
 **ID:** UAT-Q-53-01
 **Title:** A consultant creating a fresh QRAMM session against a database with recent scan data sees 30 CVI questions pre-filled with suggestion values
 
-**Prerequisites:** `quirk serve` running; `quirk.db` contains `crypto_endpoints` rows from a recent scan (e.g., chaos lab `all` profile run followed by `python run_scan.py --target localhost ...`).
+**Prerequisites:** `quirk serve` running; `quirk.db` contains `crypto_endpoints` rows from a recent scan (e.g., chaos lab `all` profile run followed by `quirk --config quantum-chaos-enterprise-lab/scan-configs/config-lab-core.yaml`).
 
 **Steps:**
 1. `curl -X POST http://localhost:8000/api/qramm/sessions -H 'Content-Type: application/json' -d '{"org_name":"UAT-Q-53-01"}'`
@@ -8575,7 +8577,7 @@ The compliance map maintenance cadence and upgrade procedure for regulator revis
 
 **Result:** - [x] PASS (2026-08-27 tests/test_qramm_evidence_bridge.py::test_bridge_populates_on_session_create exit 0)  - [ ] FAIL  - [ ] SKIP
 **Date:** __________  **Tester:** __________
-**Notes:** UAT-Q-53-01
+**Notes:** UAT-Q-53-01. 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ---
 
@@ -12977,9 +12979,12 @@ findings without `quantum_risk` show the fallback string (truncated to 120 chars
 2. Run a scan against the chaos lab `ldaps` profile (or any target producing findings):
    ```bash
    PROFILE_ARGS="--profile ldaps" ./quantum-chaos-enterprise-lab/lab.sh up
-   python run_scan.py --target localhost --inventory-code-signing ...
+   quirk init --output /tmp/uat99.yaml   # targets.include_ips lists 127.0.0.1; scan.ports_tls includes 636
+   quirk --config /tmp/uat99.yaml --inventory-code-signing
    ```
-3. Open the generated HTML report in a browser.
+   Set `output.directory` and `output.db_path` in `/tmp/uat99.yaml` to a scratch directory such as `/tmp/uat99`
+   first. The code-signing LDAP leg also needs `connectors.codesign_targets` (see `docs/chaos-lab.md` §3.11).
+3. Open the generated HTML report (in `output.directory`) in a browser.
 4. In the **Technical Appendix → All Findings** table, verify there is a `Quantum Risk` column (7th column).
 5. In the **Executive Summary → Top Findings** table, expand a finding's Description cell and confirm the `QUANTUM RISK:` label appears below the description text.
 6. (Optional) Export as PDF and confirm the same structure appears.
@@ -12998,7 +13003,7 @@ HTML rendering via Playwright (no separate PDF work).
 
 **Result:** - [x] PASS (2026-08-27 tests/test_quantum_risk_render_parity.py exit 0, 5 passed -- automated leg only, HTML/PDF manual visual leg not exercised)  - [ ] FAIL  - [ ] SKIP
 **Date:**   **Tester:**
-**Notes:**
+**Notes:** 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ---
 
@@ -14757,10 +14762,12 @@ startup. Run from the `quantum-chaos-enterprise-lab/` directory.
    - `./lab.sh distributed e2e`
    - The script enrolls sensor-a and sensor-b, pushes findings from both sensors (each scanning `crypto.internal:443`), then merges into a unified CBOM on the console.
 3. Inspect the merged CBOM for two distinct components:
-   - `docker exec <console-container> quirk sensor merge --output-dir /tmp/merge-out 2>&1`
-   - Open or `cat` the merged CBOM JSON/XML; confirm exactly **2 CryptoEndpoint components** both with `host=crypto.internal:443`, differing only by `sensor_id` (`sensor-a` / `sensor-b`)
+   - `docker exec <console-container> quirk sensor merge 2>&1` (its only options are `--db` and `--stale-days`;
+     it prints `Merged scan_id:`, `Score:` and the paths of the merged CBOM JSON/XML, written beside the console DB)
+   - Open or `cat` the merged CBOM JSON/XML at the printed path; confirm exactly **2 CryptoEndpoint components** both with `host=crypto.internal:443`, differing only by `sensor_id` (`sensor-a` / `sensor-b`)
 4. Confirm coverage_warning is null (both sensors contributed):
-   - In the merge output, `coverage_warning` is absent or null (no missing sensors)
+   - The merge output has no `WARNING:` line listing missing sensors (`quirk sensor merge` prints the coverage
+     warning that way)
 5. Inspect the unified score (one overall readiness score, not per-sensor):
    - The merge summary line shows one `Score:` value
 6. Tear down:
@@ -14783,7 +14790,7 @@ startup. Run from the `quantum-chaos-enterprise-lab/` directory.
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by tests/test_distributed_topology.py::test_e2e_script_enroll_push_merge_order, tests/test_distributed_topology.py::test_both_sensors_scan_crypto_internal, and tests/test_distributed_topology.py::test_crypto_internal_alias_per_segment, all run 2026-08-28 and passing -- proving the enroll-then-push-then-merge script ordering and per-segment sensor isolation structurally. The live Docker bring-up leg, an actual container start plus a real HTTP enroll/push/merge round trip against the distributed compose stack, is not exercised -- Docker daemon unavailable for a multi-container distributed bring-up in this environment, consistent with the D-01 constraint not to bring the chaos lab up)
 **Date:**   **Tester:**
-**Notes:**
+**Notes:** 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged. The `./lab.sh distributed e2e` script is itself known broken (OPEN ledger row 261110-reg-distributed-e2e-non-uuid-ids-and-shared-token); the merge step above follows `quirk sensor merge --help`, not that script.
 
 ---
 
@@ -16125,7 +16132,9 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 
 **Steps:**
 1. Run `python -m pytest tests/test_132_cover_page.py::test_cover_meta_block_no_margin_auto -v` → should PASS.
-2. Generate a sample report: `python run_scan.py --host localhost --output /tmp/test_cover.html` (or use the test render command).
+2. Generate a sample report: write a scratch config with `quirk init --output /tmp/uat132.yaml`, set
+   `output.directory: /tmp/uat132` and `output.db_path: /tmp/uat132/quirk.db` in it, run
+   `quirk --config /tmp/uat132.yaml`, and use the `.html` report it writes under `/tmp/uat132/` (or use the test render command).
 3. Open the HTML report in a browser at full screen on a 1080p display.
 4. Confirm the cover title, org name, and REPORT OWNER metadata box are all visible without scrolling.
 5. Confirm no large empty gap exists between the CONFIDENTIAL banner and the Executive Summary section.
@@ -16139,7 +16148,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-06-15  **Tester:** human (visual review on 1080p — Phase 132 Plan 02)
-**Notes:** AUDIT-15 closed. User confirmed "approved" after visual review of rendered cover. Both `margin-top: auto` (original bug) and `min-height: 100vh` (gap regression) fixed.
+**Notes:** AUDIT-15 closed. User confirmed "approved" after visual review of rendered cover. Both `margin-top: auto` (original bug) and `min-height: 100vh` (gap regression) fixed. 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ---
 
@@ -16299,7 +16308,9 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 **Steps:**
 1. Start the hwcompat chaos lab: `./lab.sh up hwcompat`
 2. Run a scan including the hwcompat targets with SNMP enabled:
-   `python run_scan.py --targets 127.0.0.1:20221,127.0.0.1:20222,127.0.0.1:20223 --enable-snmp`
+   from `quantum-chaos-enterprise-lab/`, `quirk --config scan-configs/config-lab-core.yaml --enable-snmp`.
+   The SNMP probe uses UDP 161 on each scanned host, which the hwcompat profile publishes besides 20223
+   (`docs/chaos-lab.md` §3.22).
 3. Open the dashboard (`http://localhost:8000`) and navigate to the CBOM tab → Table sub-tab.
 4. Scroll below the Algorithm Components table.
 5. Confirm the "Hardware Inventory" section is present with `[DEVICE]` and `[FIRMWARE]` badge rows.
@@ -16314,7 +16325,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage; the case's core assertion is the React HardwareInventory component's rendering behavior in src/dashboard/src/pages/cbom.tsx -- two badge rows per device, DEVICE and FIRMWARE badge colors, tier-based row coloring, and complete section absence when hardware_devices is empty. No vitest test file anywhere under src/dashboard/src/pages/__tests__/ references HardwareInventory or hardwareDevices; the only related coverage is the backend data-shape unit test tests/test_dashboard_api.py::test_derive_hw_components_bridge_status_promoted_and_null, which proves the API payload shape but not the frontend render. A live hwcompat chaos-lab scan plus browser walkthrough, or a new HardwareInventory vitest test, is needed to close this gap)
 **Date:** (deferred — requires Docker environment + hwcompat lab)
-**Notes:** CBOM-02. React component: `HardwareInventory` in `src/dashboard/src/pages/cbom.tsx`. Uses `React.Fragment key={...}` for two-row-per-device pattern.
+**Notes:** CBOM-02. React component: `HardwareInventory` in `src/dashboard/src/pages/cbom.tsx`. Uses `React.Fragment key={...}` for two-row-per-device pattern. 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ### UAT-134-02: API `hardware_devices` field on scan summary — Automated
 
@@ -18321,9 +18332,9 @@ documented in `docs/chaos-lab.md` §3.24.
 1. From `quantum-chaos-enterprise-lab/`, run
    `PROFILE_ARGS="--profile segmented-network" ./lab.sh up`.
 2. Run `./lab.sh profiles | grep segmented-network` and confirm the profile is listed.
-3. Run the `docker compose exec segnet-prober` smoke test from Plan 152-01:
-   `docker compose exec segnet-prober nmap -sT -Pn -p 443 10.71.0.50` (dead-subnet address) and
-   `docker compose exec segnet-prober nmap -sT -Pn -p 443 10.70.0.10` (live-subnet
+3. Run the segnet-prober smoke test from Plan 152-01 (`-p chaoslab` is the project `lab.sh` starts the lab under):
+   `docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -sT -Pn -p 443 10.71.0.50` (dead-subnet address) and
+   `docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -sT -Pn -p 443 10.70.0.10` (live-subnet
    `segnet-live-tls`).
 
 **Pass criteria:**
@@ -18335,7 +18346,7 @@ documented in `docs/chaos-lab.md` §3.24.
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage; this case's assertion is real network-layer behavior, an iptables-REJECT gateway producing genuine TCP RST on the dead subnet versus a genuine open TLS port on the live subnet, observed via nmap against live containers on the segmented-network chaos-lab profile. No unit test in tests/test_nmap_provider.py, tests/test_nmap_parser.py, or elsewhere exercises real network RST/timeout behavior -- those tests parse pre-canned nmap output text, not live network responses, so none can substitute for this case's live-fire assertion. The segmented-network profile and its segnet-gateway/segnet-live-tls/segnet-prober services are confirmed present in quantum-chaos-enterprise-lab/docker-compose.yml and expected_results_segmented_network.md exists, but the live smoke test itself requires the Docker daemon, unavailable this plan per D-01)
 **Date:** __________  **Tester:** __________
-**Notes:** DISC-09. Requirement: DISC-09.
+**Notes:** DISC-09. Requirement: DISC-09. 2026-12-06 Phase 254 LAB-07: steps corrected to the real CLI; Result unchanged.
 
 ---
 

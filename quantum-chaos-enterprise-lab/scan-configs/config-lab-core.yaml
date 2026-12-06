@@ -9,7 +9,7 @@ targets:
 
 # REQUIRED — ScanCfg.concurrency and ScanCfg.ports_tls have no defaults.
 # ports_tls below is the shipped 17-port CONSULTING_TLS_PORTS default
-# (quirk/interactive.py:21) plus every host port a core (profile-less)
+# (defined in quirk/interactive.py) plus every host port a core (profile-less)
 # lab service publishes in docker-compose.yml: 11443 tls-mtls-required,
 # 8444 http-on-8444, 8000 legacy-http, 2222 ssh-alt, 5555 unknown-port,
 # 12443 tls-slow-proxy (443/8443/9443/10443 are already in the default).
