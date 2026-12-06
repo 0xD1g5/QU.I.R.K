@@ -40,6 +40,8 @@ export function ReportsDialog({ session }: { session: ScanSession }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" })
   const [results, setResults] = useState<Partial<Record<ReportFormatKey, RowResult>>>({})
   const token = useRef(0)
+  const openGen = useRef(0)  // bumped on every open: drops download results from a previous session
+  const isOpen = useRef(false)
   const focusAfterLoad = useRef(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const loadingRef = useRef<HTMLDivElement>(null)
@@ -67,7 +69,9 @@ export function ReportsDialog({ session }: { session: ScanSession }) {
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
+    isOpen.current = next
     if (next) {
+      openGen.current++
       setResults({})
       focusAfterLoad.current = false
       void load()
@@ -81,6 +85,16 @@ export function ReportsDialog({ session }: { session: ScanSession }) {
     void load()
   }
 
+  // UI-1 focus rule: if the row (and so this dialog) is removed while open, Radix has no
+  // trigger to return focus to, so hand focus to the page h1 instead of letting it fall to <body>.
+  useEffect(() => () => {
+    if (!isOpen.current) return
+    window.setTimeout(() => {
+      const a = document.activeElement
+      if (!a || a === document.body) document.querySelector<HTMLElement>("h1")?.focus()
+    }, 0)
+  }, [])
+
   // Reload focus rules: loading region while it runs, title on success, Reload button on failure.
   useEffect(() => {
     if (!focusAfterLoad.current) return
@@ -93,8 +107,10 @@ export function ReportsDialog({ session }: { session: ScanSession }) {
   }, [state])
 
   async function handleDownload(fmt: ReportFormatKey, label: string, extension: string, stamp: string | null) {
+    const gen = openGen.current
     setResults((r) => ({ ...r, [fmt]: undefined }))
     const res = await download(reportsBase(session.scan_id), fmt, extension, stamp)
+    if (gen !== openGen.current) return  // dialog was closed and reopened: stale completion
     setResults((r) => ({
       ...r,
       [fmt]: res.ok
@@ -209,9 +225,14 @@ export function ReportsDialog({ session }: { session: ScanSession }) {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={!available || busy}
+                        disabled={!available}
+                        aria-disabled={busy ? true : undefined}
                         aria-describedby={!available ? reasonId : undefined}
-                        onClick={() => void handleDownload(f.key, f.label, f.extension, stamp)}
+                        onClick={() => {
+                          // aria-disabled (not disabled) keeps focus on the button while it downloads.
+                          if (busy) return
+                          void handleDownload(f.key, f.label, f.extension, stamp)
+                        }}
                       >
                         {busy ? (
                           <>

@@ -85,7 +85,7 @@ export function ScanHistoryPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">Scan History</h1>
+        <h1 className="text-xl font-semibold" tabIndex={-1}>Scan History</h1>
         <p className="text-sm text-muted-foreground">All scans — select any two to compare</p>
         {hasNonComplete && (
           <p className="text-sm text-muted-foreground">Scores and finding counts are shown only for completed scans.</p>
@@ -93,7 +93,7 @@ export function ScanHistoryPage() {
       </div>
 
       {sessions.length === 0 ? (
-        <EmptyStateCard emptyFor="scans" message="No scans yet — run your first scan from the CLI or the New Scan form to see history here." />
+        <EmptyStateCard emptyFor="scans" message="No scans yet — open New Scan in the dashboard, or run quirk --config FILE from a terminal, to see history here." />
       ) : (
         <Table>
           <TableHeader>
