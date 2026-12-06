@@ -1645,6 +1645,11 @@ _BARE_NON_TTY_USAGE = (
     "  quirk --config FILE       run a scan from a config file\n"
     "  quirk --help              list every command and option"
 )
+# 251 review WR-08: options but no --config, and no terminal for the wizard.
+_FLAGS_NON_TTY_USAGE = _BARE_NON_TTY_USAGE.replace(
+    "No command given and no terminal attached, so nothing was run.",
+    "No --config given and no terminal attached, so nothing was run.",
+)
 _WIZARD_DESCRIPTION = "Guided scan setup in the terminal (what bare quirk used to run)"
 _WIZARD_NON_TTY = (
     "quirk wizard needs a terminal. Use quirk --config FILE to run a scan "
@@ -2627,6 +2632,13 @@ def main():
             _sys.exit(1)
         used_config_file = True
     else:
+        # 251 review WR-08: without --config the scan settings come from the
+        # interactive wizard, which needs a terminal. With no TTY (CI, cron,
+        # quirk --quiet </dev/null) refuse with usage + exit 2 instead of
+        # silently running on wizard defaults (D-10's hazard, for every path).
+        if not _bare_quirk_is_tty():
+            print(_FLAGS_NON_TTY_USAGE, file=_sys.stderr)
+            _sys.exit(2)
         cfg, scan_profile = interactive_config()
 
     # Apply profile defaults (v3.7)

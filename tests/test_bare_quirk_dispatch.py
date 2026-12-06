@@ -181,3 +181,67 @@ def test_wr06_bare_quirk_with_stdin_none_exits_2(monkeypatch, capsys):
     assert exc.value.code == 2
     assert NONTTY in capsys.readouterr().err
     assert serve_calls == []
+
+
+# ------------------------------------------------- 251 review WR-08: flag-only, no TTY
+
+FLAGONLY_NONTTY = "No --config given and no terminal attached, so nothing was run."
+
+
+@pytest.mark.parametrize("argv", [
+    ["--quiet"], ["--verbose"], ["--profile", "quick"], ["--targets-file", "t.txt"],
+])
+def test_wr08_flag_only_non_tty_exits_2_without_wizard(monkeypatch, capsys, tmp_path, argv):
+    if "t.txt" in argv:
+        targets = tmp_path / "t.txt"
+        targets.write_text("127.0.0.1\n", encoding="utf-8")
+        argv = [str(targets) if a == "t.txt" else a for a in argv]
+    code, serve, wiz = _run(argv, monkeypatch, tty=False)
+    err = capsys.readouterr().err
+    assert code == 2
+    assert wiz == [] and serve == []
+    assert FLAGONLY_NONTTY in err and "usage: quirk" in err and "quirk --config FILE" in err
+
+
+def test_wr08_flag_only_on_a_tty_still_runs_the_wizard(monkeypatch):
+    code, serve, wiz = _run(["--quiet"], monkeypatch, tty=True)
+    assert code == "wizard-reached"  # D-11: existing TTY invocations unchanged
+    assert wiz == [1] and serve == []
+
+
+_HARNESS = """
+import sys
+sys.path.insert(0, {root!r})
+import run_scan
+def _never(*a, **k):
+    sys.stderr.write("WIZARD-REACHED\\n")
+    raise SystemExit(99)
+def _no_serve(**k):
+    sys.stderr.write("SERVE-REACHED\\n")
+    raise SystemExit(98)
+run_scan.interactive_config = _never
+import quirk.dashboard.server as _srv
+_srv.serve = _no_serve
+sys.argv = ["quirk", "--quiet"]
+run_scan.main()
+"""
+
+
+def test_wr08_quiet_with_devnull_stdin_subprocess_exits_2():
+    """`quirk --quiet </dev/null`: the wizard and the server are stubbed to
+    exit 99/98 in the child, so even a regression can never start a scan or a
+    server."""
+    import subprocess
+
+    root = str(_RUN_SCAN.parent)
+    result = subprocess.run(
+        [sys.executable, "-c", _HARNESS.format(root=root)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        close_fds=False,
+    )
+    assert result.returncode == 2, (result.returncode, result.stderr[-2000:])
+    assert FLAGONLY_NONTTY in result.stderr
+    assert "WIZARD-REACHED" not in result.stderr and "SERVE-REACHED" not in result.stderr
