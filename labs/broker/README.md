@@ -36,9 +36,18 @@ docker compose --profile broker --file quantum-chaos-enterprise-lab/docker-compo
 # 3. Wait ~30s for healthchecks to pass
 docker compose --profile broker --file quantum-chaos-enterprise-lab/docker-compose.yml ps
 
-# 4. Run the QU.I.R.K. broker scan (standard profile enables broker scanning)
+# 4. Run the QU.I.R.K. broker scan. A targets-file run with no --config
+#    starts the interactive setup wizard, so generate a config first:
+#    `quirk init` writes config.yaml with connectors.enable_broker: true
+#    (the switch the standard profile also sets). The broker drivers probe
+#    their default ports, so to reach this lab's remapped ports add them
+#    under connectors.broker_targets in config.yaml, e.g.
+#      broker_targets: ["localhost:29092", "localhost:29093", "localhost:25671",
+#                       "localhost:25672", "localhost:26379", "localhost:26380"]
+#    (see docs/configuration.md, "connectors.broker_targets").
 echo localhost > targets.txt
-quirk --targets-file targets.txt --profile standard
+quirk init
+quirk --targets-file targets.txt --config config.yaml
 
 # 5. Tear down
 docker compose --profile broker --file quantum-chaos-enterprise-lab/docker-compose.yml down

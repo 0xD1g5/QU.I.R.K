@@ -18,7 +18,7 @@ echo localhost > targets.txt
 # 587, 143, 993, 110, 995 — it is NOT config-overridable (documented gap,
 # see expected_results.md's "Port mapping" section). This lab remaps those
 # to the high ports in the table below to avoid privileged binding, so
-# `quirk --targets-file targets.txt` alone will not reach the lab's
+# a targets-file run alone will not reach the lab's
 # containers; forward the standard ports to the remapped ones first
 # (e.g. `sudo socat tcp-listen:25,fork tcp:localhost:30025` per port). Email
 # scanning also requires connectors.enable_email: true in config.yaml (no

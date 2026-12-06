@@ -67,11 +67,22 @@ RETIRED_PATTERNS = [
 _BARE_TARGETS_FILE = re.compile(r"\bquirk\s+--targets-file\b")
 
 
+# A flag named right after "no" is a negative statement ("takes no
+# `--output-dir`"), not an invocation (254-04: UAT-163-02/-04 steps say so).
+_NEGATED_BEFORE = re.compile(r"\bno\s+`?$")
+
+
+def _affirmative_match(pattern, line):
+    return any(
+        not _NEGATED_BEFORE.search(line[: m.start()]) for m in pattern.finditer(line)
+    )
+
+
 def retired_hits(line):
     """Return the names of every retired CLI form found on one logical line."""
     hits = []
     for name, pattern, requires in RETIRED_PATTERNS:
-        if pattern.search(line) and (requires is None or requires.search(line)):
+        if _affirmative_match(pattern, line) and (requires is None or requires.search(line)):
             hits.append(name)
     if _BARE_TARGETS_FILE.search(line) and "--config" not in line:
         hits.append("quirk --targets-file with no --config")
@@ -357,3 +368,208 @@ def test_no_doc_cites_dockerignored_in_image_path():
         "copy the file in with `docker compose cp` instead:\n  "
         + "\n  ".join(offenders)
     )
+
+
+# ---------------------------------------------------------------------------
+# LAB-07 part B (254-04, D-01..D-03): labs/, docs/chaos-lab.md, UAT steps
+# ---------------------------------------------------------------------------
+CHAOS_LAB_GUIDE = REPO / "docs" / "chaos-lab.md"
+UAT_SERIES = REPO / "docs" / "UAT-SERIES.md"
+
+# Same fence anchor tests/test_chaos_lab_config_example_loads.py uses.
+_CORE_EXAMPLE_RE = re.compile(r"```yaml\n# config-lab-core\.yaml\n(.*?)```", re.DOTALL)
+
+# A case's Prerequisites/Steps block runs from its label line (inclusive,
+# 254-CONTEXT A-06: UAT-Q-53-01's hit sits on the label line itself) to the
+# next `**Label:**` line or `### ` heading. Header history, Notes, Results and
+# Pass Criteria are never scanned, so dated history is never rewritten.
+_UAT_BLOCK_START = re.compile(r"^\*\*(Prerequisites|Steps):\*\*")
+_UAT_BLOCK_END = re.compile(r"^(\*\*[A-Za-z][^*\n]*:\*\*|### )")
+_UAT_HEADING = re.compile(r"^### (UAT-[\w.-]+)")
+
+# 254-CONTEXT A-02: in UAT-SERIES a bare `quirk --targets-file` is a valid
+# interactive-wizard invocation (the scope decision recorded for D-03); only
+# cases that drive the lab expecting an unattended scan were fixed, after an
+# audit of every occurrence. So the UAT leg drops that one pattern.
+_UAT_EXCLUDED_HITS = {"quirk --targets-file with no --config"}
+
+
+def _labs_doc_files():
+    out = subprocess.run(
+        ["git", "ls-files", "labs"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    files = [
+        REPO / p
+        for p in out.splitlines()
+        if Path(p).name in ("README.md", "expected_results.md")
+    ]
+    assert files, "git ls-files found no labs/*/README.md or expected_results.md; vacuous"
+    return files
+
+
+def uat_step_blocks(text):
+    """Return [(case_id, label, [(lineno, line), ...])] for every
+    Prerequisites/Steps block, label line included."""
+    blocks = []
+    case_id = None
+    current = None
+    for lineno, line in enumerate(text.splitlines(), 1):
+        heading = _UAT_HEADING.match(line)
+        start = _UAT_BLOCK_START.match(line)
+        if current is not None and (heading or start or _UAT_BLOCK_END.match(line)):
+            blocks.append(current)
+            current = None
+        if heading:
+            case_id = heading.group(1)
+        if start:
+            current = (case_id, start.group(1), [(lineno, line)])
+        elif current is not None:
+            current[2].append((lineno, line))
+    if current is not None:
+        blocks.append(current)
+    return blocks
+
+
+def uat_step_offenders(text):
+    """Retired CLI forms and project-less segnet-prober commands inside
+    Prerequisites/Steps blocks only."""
+    offenders = []
+    for case_id, label, lines in uat_step_blocks(text):
+        block_text = "\n".join(line for _, line in lines)
+        first = lines[0][0]
+        for rel, line in logical_lines(block_text):
+            hits = [h for h in retired_hits(line) if h not in _UAT_EXCLUDED_HITS]
+            for hit in hits:
+                offenders.append(
+                    "%s %s :%d [%s] %s" % (case_id, label, first + rel - 1, hit, line.strip()[:160])
+                )
+        for rel, line in segmented_lines_missing_project(block_text):
+            offenders.append(
+                "%s %s :%d [segnet-prober without -p chaoslab] %s"
+                % (case_id, label, first + rel - 1, line[:160])
+            )
+    return offenders
+
+
+def _core_example_ports(text):
+    m = _CORE_EXAMPLE_RE.search(text)
+    assert m, "docs/chaos-lab.md has no ```yaml fence starting `# config-lab-core.yaml`"
+    return list(yaml.safe_load(m.group(1))["scan"]["ports_tls"])
+
+
+def test_no_retired_cli_forms_in_labs():
+    offenders = []
+    for path in _labs_doc_files():
+        for lineno, line in logical_lines(_read(path)):
+            for hit in retired_hits(line):
+                offenders.append(
+                    "%s:%d: [%s] %s"
+                    % (path.relative_to(REPO), lineno, hit, line.strip()[:160])
+                )
+    assert not offenders, (
+        "labs/ docs cite CLI forms the live CLI does not have (a bare "
+        "`quirk --targets-file` starts the interactive wizard); use "
+        "`quirk --targets-file <file> --config <config.yaml>`:\n  "
+        + "\n  ".join(offenders)
+    )
+
+
+def test_no_retired_cli_forms_in_chaos_lab_guide():
+    offenders = []
+    text = _read(CHAOS_LAB_GUIDE)
+    for lineno, line in logical_lines(text):
+        for hit in retired_hits(line):
+            offenders.append("docs/chaos-lab.md:%d: [%s] %s" % (lineno, hit, line.strip()[:160]))
+    for lineno, line in segmented_lines_missing_project(text):
+        offenders.append("docs/chaos-lab.md:%d: [segnet-prober without -p chaoslab] %s" % (lineno, line[:160]))
+    assert not offenders, (
+        "docs/chaos-lab.md cites CLI forms the live CLI does not have:\n  "
+        + "\n  ".join(offenders)
+    )
+
+
+def test_no_retired_cli_forms_in_uat_steps():
+    text = _read(UAT_SERIES)
+    blocks = uat_step_blocks(text)
+    steps = [b for b in blocks if b[1] == "Steps"]
+    assert len(steps) > 500, (
+        "the UAT block extractor found only %d Steps blocks; it has stopped "
+        "matching docs/UAT-SERIES.md and the gate would be vacuous" % len(steps)
+    )
+    offenders = uat_step_offenders(text)
+    assert not offenders, (
+        "UAT Prerequisites/Steps cite CLI forms the live CLI does not have; "
+        "rewrite the steps (never the Result line) to the real CLI:\n  "
+        + "\n  ".join(offenders)
+    )
+
+
+def test_chaos_lab_core_example_equals_config():
+    doc_ports = _core_example_ports(_read(CHAOS_LAB_GUIDE))
+    file_ports = list(yaml.safe_load(_read(CORE_SCAN_CONFIG))["scan"]["ports_tls"])
+    assert file_ports, "config-lab-core.yaml has an empty scan.ports_tls; vacuous"
+    assert doc_ports == file_ports, (
+        "docs/chaos-lab.md §3.1's config-lab-core.yaml example lists ports_tls "
+        "%r, but quantum-chaos-enterprise-lab/scan-configs/config-lab-core.yaml "
+        "lists %r" % (doc_ports, file_ports)
+    )
+
+
+def test_lab07_part_b_self_check():
+    """Planted cases for the labs/, guide and UAT legs (254-04)."""
+    allowed = [
+        # docs/UAT-SERIES.md ~:19927 negative statement
+        "`run_scan.py` takes no positional targets and no `--output-dir` — targets come from",
+        # header history at :658 (outside any Steps block in the real file)
+        "scheduler_cmd drops --target/--output from run_scan subprocess (unrecognized arguments)",
+        # reworded labs/email/README.md comment
+        "# a targets-file run alone will not reach the lab's",
+    ]
+    flagged = [
+        "quirk sensor merge --output-dir /tmp/x",
+        "python run_scan.py --host localhost --output /tmp/r.html",
+    ]
+    # The negation exemption is per match: an affirmative use on the same
+    # line is still caught.
+    flagged.append("run_scan.py takes no `--output-dir`; quirk --config c --output-dir x")
+    wrongly = [(a, retired_hits(a)) for a in allowed if retired_hits(a)]
+    missed = [f for f in flagged if not retired_hits(f)]
+    assert not wrongly, "allowed lines wrongly flagged: %r" % wrongly
+    assert not missed, "retired lines not flagged: %r" % missed
+
+    planted = "\n".join([
+        "**Last Updated:** 2026-01-01 — run_scan.py --target x --ports 443 was retired",
+        "",
+        "### UAT-900-01: planted",
+        "",
+        "**Prerequisites:** run `python run_scan.py --target localhost` first",
+        "",
+        "**Steps:**",
+        "1. Run: `quirk sensor merge --output-dir /tmp/m`",
+        "2. Run: `docker compose exec segnet-prober nmap x`",
+        "3. Run: `quirk --targets-file t.txt`",
+        "",
+        "**Expected:** nothing; `run_scan.py --targets t` in Expected is not scanned",
+        "**Notes:** quirk --snmp-community public was the old form",
+        "**Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP",
+    ])
+    blocks = uat_step_blocks(planted)
+    assert [(b[0], b[1]) for b in blocks] == [
+        ("UAT-900-01", "Prerequisites"),
+        ("UAT-900-01", "Steps"),
+    ]
+    offenders = uat_step_offenders(planted)
+    joined = "\n".join(offenders)
+    assert "run_scan.py --target/--targets" in joined and ":5 " in joined  # label line counts
+    assert "sensor merge --output-dir" in joined
+    assert "segnet-prober without -p chaoslab" in joined
+    assert "targets-file" not in joined  # A-02: wizard form allowed in UAT
+    assert "snmp-community" not in joined  # Notes never scanned
+    assert len(offenders) == 3, offenders
+
+    example = "```yaml\n# config-lab-core.yaml\nscan:\n  ports_tls: [443, 8443]\n```\n"
+    assert _core_example_ports(example) == [443, 8443]
