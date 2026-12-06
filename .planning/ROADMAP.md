@@ -118,7 +118,7 @@ depends on all of them, because 5.31.0 ships their fixes.
 - [x] **Phase 248: Release 5.30.1** - Sensors push error fields and the console counts error-only rows as errors; Phase 247 ships with real CHANGELOG notes; the ledger matches main (completed 2026-12-04, PR #117 85e47101, v5.30.1)
 - [x] **Phase 249: Dead-Setting Truth** - Every documented config setting either takes effect or is retired with a named warning; profiles keep explicit values; duplicate keys and CIDR excludes behave (completed 2026-12-05, PR #118 cdc62ec3)
 - [x] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way (completed 2026-12-05, PR #119 5b37db3c)
-- [ ] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason
+- [x] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason (completed 2026-12-06, PR #120 b54edd3c)
 - [ ] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host
 - [ ] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id
 - [ ] **Phase 254: Release 5.31.0** - Lab docs match the lab, every catalog is re-verified (hw_cve by 2027-01-02), the CISA/NIST CBOM guidance is checked, and 5.31.0 is published
@@ -219,25 +219,25 @@ Plans:
   1. A scan started from the dashboard has its HTML, PDF and CBOM reports downloadable from the dashboard.
   2. An operator can download the reports of an older scan from Scan History, and the reports route's docstring describes that behaviour.
   3. Bare `quirk` behaves as recorded in 251-CONTEXT.md, and the CLI wizard is still reachable by a documented command.
-  4. A triage table lists all 12 CLI-only subcommands, each with a dashboard surface or a recorded CLI-only reason, and is checked against the live CLI at test time.
+  4. A triage table lists every CLI subcommand (18 at close; the premise of 12 was stale), each with a dashboard surface or a recorded CLI-only reason, and is checked against the live CLI at test time.
 **Plans**: 14 plans in 11 waves
 **UI hint**: yes
 
 Plans:
-- [ ] 251-01-PLAN.md — report index: scan id to report dir/stamp via ScanJob, ScheduledRun and a cached run-stats index; latest across all; DB-known ids only (RPT-06, RPT-07)
-- [ ] 251-02-PLAN.md — per-scan manifest/download routes, latest across all scans, reports docstring, containment gates widened for scan_id with mutation legs, isolated fixtures (RPT-06, RPT-07)
-- [ ] 251-03-PLAN.md — doctor collect_checks shared by CLI and API, byte-identical CLI, bounded network check (GUIFIRST-02)
-- [ ] 251-04-PLAN.md — authenticated GET /api/doctor with plain-text checks and UTC checked_at (GUIFIRST-02)
-- [ ] 251-05-PLAN.md — bare quirk opens the dashboard on a TTY, exits 2 without one; quirk wizard (GUIFIRST-01)
-- [ ] 251-06-PLAN.md — CLI triage registry and run-time gate over every live subcommand; docs triage table; OPEN ledger rows (GUIFIRST-02)
-- [ ] 251-07-PLAN.md — shared report-downloads module; Executive buttons follow the selected scan; manifest fixtures; bundle (RPT-06, RPT-07)
-- [ ] 251-08-PLAN.md — Scan History Reports dialog with blob downloads; a11y interaction and baselines; bundle (RPT-07)
-- [ ] 251-09-PLAN.md — Health Check page, useDoctor hook, status badge, EmptyStateCard error tone; doctor fixture; bundle (GUIFIRST-02)
-- [ ] 251-10-PLAN.md — /health route, 17th sidebar item, order guard and UAT-39-07, axe sweep with four baselines; bundle (GUIFIRST-02)
-- [ ] 251-11-PLAN.md — per-scan reports and Health Check docs, doc-claim rows, master guide, vault sync (RPT-06, RPT-07, GUIFIRST-02)
-- [ ] 251-12-PLAN.md — bare quirk / quirk wizard docs, doc-claim rows, master guide, vault sync (GUIFIRST-01)
-- [ ] 251-13-PLAN.md — CHANGELOG [Unreleased] Added + Changed (migration note), UAT-2/47 step rewording, UAT Series 251, vault UAT sync (all)
-- [ ] 251-14-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 252's branch, HUMAN-UAT script (all)
+- [x] 251-01-PLAN.md — report index: scan id to report dir/stamp via ScanJob, ScheduledRun and a cached run-stats index; latest across all; DB-known ids only (RPT-06, RPT-07)
+- [x] 251-02-PLAN.md — per-scan manifest/download routes, latest across all scans, reports docstring, containment gates widened for scan_id with mutation legs, isolated fixtures (RPT-06, RPT-07)
+- [x] 251-03-PLAN.md — doctor collect_checks shared by CLI and API, byte-identical CLI, bounded network check (GUIFIRST-02)
+- [x] 251-04-PLAN.md — authenticated GET /api/doctor with plain-text checks and UTC checked_at (GUIFIRST-02)
+- [x] 251-05-PLAN.md — bare quirk opens the dashboard on a TTY, exits 2 without one; quirk wizard (GUIFIRST-01)
+- [x] 251-06-PLAN.md — CLI triage registry and run-time gate over every live subcommand; docs triage table; OPEN ledger rows (GUIFIRST-02)
+- [x] 251-07-PLAN.md — shared report-downloads module; Executive buttons follow the selected scan; manifest fixtures; bundle (RPT-06, RPT-07)
+- [x] 251-08-PLAN.md — Scan History Reports dialog with blob downloads; a11y interaction and baselines; bundle (RPT-07)
+- [x] 251-09-PLAN.md — Health Check page, useDoctor hook, status badge, EmptyStateCard error tone; doctor fixture; bundle (GUIFIRST-02)
+- [x] 251-10-PLAN.md — /health route, 17th sidebar item, order guard and UAT-39-07, axe sweep with four baselines; bundle (GUIFIRST-02)
+- [x] 251-11-PLAN.md — per-scan reports and Health Check docs, doc-claim rows, master guide, vault sync (RPT-06, RPT-07, GUIFIRST-02)
+- [x] 251-12-PLAN.md — bare quirk / quirk wizard docs, doc-claim rows, master guide, vault sync (GUIFIRST-01)
+- [x] 251-13-PLAN.md — CHANGELOG [Unreleased] Added + Changed (migration note), UAT-2/47 step rewording, UAT Series 251, vault UAT sync (all)
+- [x] 251-14-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 252's branch, HUMAN-UAT script (all)
 
 ### Phase 252: SNMP and Fingerprint Truth
 **Goal**: Hardware discovery respects the operator's SNMP choices and records only what devices actually answered. Fingerprinting sends no SNMP when `enable_snmp` is false and uses the configured community when it is true; the bulk sweep skips silent hosts, keeps results for already-identified devices, tiers every stored device and records its phase; SNMPv3 levels are named right; OT/ICS probes run one at a time per host.
@@ -248,7 +248,19 @@ Plans:
   2. A bulk sweep over one answering and one silent host stores exactly one row, updates an already-fingerprinted device, assigns a remediation tier, and writes a `scan_phase_records` row for the SNMP phase.
   3. An authNoPriv SNMPv3 result is labelled authNoPriv and lists only the negotiated protocols.
   4. A check-in re-probe row carries a remediation tier, and two Modbus/BACnet probes against one host never overlap in time.
-**Plans**: TBD
+**Plans**: 9 plans in 7 waves
+
+Plans:
+
+- [ ] 252-01-PLAN.md — shared SNMP helpers: resolve_snmp_community (explicit > env > default, never logged) and v3_success_outcome with SNMP_MODE_V3_AUTH_NO_PRIV (SNMP-06, SNMP-08)
+- [ ] 252-02-PLAN.md — `v3 authNoPriv` in the HTML/DOCX/dashboard label maps with a key-set parity test, SNMP_STYLES amber, a11y fixture row, snmpLabel vitest, bundle (SNMP-08)
+- [ ] 252-03-PLAN.md — enable_snmp gates fingerprint Step 3, the bridge ARP walk and check-in snmp devices (fail closed); resolved community; three-way v3 mapping; no-leak tests (SNMP-06, SNMP-08)
+- [ ] 252-04-PLAN.md — per-host OT probe cache and lock (one Modbus/BACnet probe per host, never overlapping), shared by check-in; check-in rows tiered (HWFP-01, HWFP-02)
+- [ ] 252-05-PLAN.md — run_snmp_sweep_and_persist: snmp_scanning phase record, no row for silent hosts, persisted updates to fingerprinted devices, every stored row tiered (SNMP-07, SNMP-06, SNMP-08)
+- [ ] 252-06-PLAN.md — affected-test sweep after waves 1-3; report-interpretation §10.3/§10.4 and operators-guide §9 docs, doc-claim rows, master guide, vault sync (all)
+- [ ] 252-07-PLAN.md — configuration, architecture, getting-started and admin-guide docs; hwcompat oracle note; doc-claim rows, master guide, vault sync (SNMP-06, SNMP-07, SNMP-08, HWFP-01)
+- [ ] 252-08-PLAN.md — CHANGELOG [Unreleased], two deferred P3 ledger rows, UAT Series 252, coverage gaps regenerated, vault UAT sync (all)
+- [ ] 252-09-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 253's branch, HUMAN-UAT script (all)
 
 ### Phase 253: Hardware Surfaces and Catalog Identity
 **Goal**: Every hardware surface tells the truth: reports, CBOM and dashboard render real states, the CVE status JSON agrees with its exit code, CNSA 2.0 years are not shown as verified deadlines, and every hardware catalog entry has a document identity that survives its URL moving.

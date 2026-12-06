@@ -38,10 +38,12 @@ _COLOPHON_PNG = os.path.join(os.path.dirname(__file__), "assets", "quirk-logo.pn
 
 _SNMP_LABEL_MAP = {
     "v3 auth+priv": "v3 auth+priv",
+    "v3 authNoPriv": "v3 authNoPriv",
     "v3 noAuthNoPriv": "v3 noAuthNoPriv",
     "v2c": "v2c",
     "v3-failed-fell-back": "v3 failed → v2c",
     "none": "No SNMP",
+    "v3-protocol-mismatch": "v3-protocol-mismatch",
 }
 
 

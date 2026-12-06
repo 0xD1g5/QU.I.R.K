@@ -2799,7 +2799,7 @@ tiers, and annotates crypto-bridge topology. Two fingerprinting methods need no 
 no flag: SSH-banner matching runs for every SSH endpoint a scan finds, and HTTP-management
 probing follows for each one whose banner names no known vendor. The SNMP sweep, Modbus/TCP and BACnet/IP probing are opt-in and need
 the `[hw]` extra; with `[hw]` installed, an SSH host those two methods leave unidentified also
-gets an SNMP probe even when SNMP is off (§9.1). Operators who have not installed the `[hw]` extra and do not manage network
+gets an SNMP probe only when SNMP is on (§9.1). Operators who have not installed the `[hw]` extra and do not manage network
 hardware can complete §1–§8 without interruption — the scanner runs cleanly with the
 extra absent.
 
@@ -2833,15 +2833,27 @@ Under `scan:` these keys do not load: the config loader rejects them with
 `enable_snmp` defaults to `false`. If you omit the key or leave it as `false`, the
 scan runs cleanly with no error and the SNMP sweep of every scanned host does not run.
 Devices fingerprinted from SSH banners or HTTP management pages still appear. With `[hw]`
-installed, though, `enable_snmp: false` does not stop all SNMP traffic: hardware
-fingerprinting still probes each SSH host whose banner and management page identified no
-vendor (SNMPv2c with the community `public`, or SNMPv3 when a credential matches the host),
-and records any vendor it reads. Without `[hw]` no SNMP probe is sent.
+installed, `enable_snmp: false` stops all SNMP traffic: neither the bulk sweep nor hardware
+fingerprinting sends an SNMP probe, and the crypto-bridge ARP-table walk (§9.3) does not run.
+With `enable_snmp: true`, hardware fingerprinting also probes each SSH host whose banner and
+management page identified no vendor (SNMPv3 when a credential matches the host, otherwise
+SNMPv2c with the configured community, which is `snmp_community` when you set it explicitly,
+then the `QUIRK_SNMP_COMMUNITY` environment variable, then `public`), and records any vendor it
+reads. Without `[hw]` no SNMP probe is sent.
 
 **Step 3 — Run the scan.** The SNMP probe executes **after the TLS, SSH and PQC-probe phases
 complete** and targets every unique host that produced a TLS, SSH or PQC-probe endpoint,
 not just SSH hosts. No additional target list is required. Each probe uses the
-`scan.timeouts.default_seconds` timeout (5 seconds unless you change it).
+`scan.timeouts.default_seconds` timeout (5 seconds unless you change it). A host that
+hardware fingerprinting already probed over SNMP in the same scan is not probed again.
+
+**SNMP phase record.** The sweep runs as its own scan phase, `snmp_scanning` (coverage label
+"SNMP"), and always leaves one phase record: `ran`; skipped `disabled-by-config` ("enable_snmp
+is false"); skipped `missing-extra` (`pysnmp` not installed, extras: hw); or skipped
+`no-eligible-targets` ("no TLS, SSH or PQC host to sweep"). A host that does not answer and has
+no hardware row creates no row. A host that already has a hardware row, for example one
+fingerprinted from an SSH banner, is updated in place with the SNMP result, including `none`
+when nothing answered.
 
 **What QUIRK probes.** Three SNMP OIDs are queried per host:
 
@@ -2903,14 +2915,16 @@ environment, never from the command line.
    than requested, QUIRK falls back to the SNMPv2c community-string probe (§9.1) so the
    vendor/model identification can still succeed.
 3. **none** — if neither v3 nor v2c gets a response, no vendor or model is identified from
-   SNMP. The host still gets a hardware row: an existing fingerprinted row whose vendor is
-   still `Unknown` has its SNMP column set (`none`, or `v3-failed-fell-back` /
-   `v3-protocol-mismatch` when v3 was tried), and a host with no row gets a new `Unknown`
-   device row on port 161 marked Tier N/A.
+   SNMP. A host that already has a hardware row has its SNMP column set when it is still
+   unset (`none`, or `v3-failed-fell-back` / `v3-protocol-mismatch` when v3 was tried). A silent
+   host with no row gets no row; only a host that answered gets a new device row on port 161.
 
 Each outcome gets its own label rather than a generic "SNMP succeeded", with one known
-exception: an authenticated but unencrypted v3 session (authNoPriv) is labelled
-`v3 noAuthNoPriv`, the same as an unauthenticated one. See
+exception: none. A v3 session is labelled by the level actually negotiated: `v3 auth+priv`,
+`v3 authNoPriv` (authenticated, not encrypted) or `v3 noAuthNoPriv`, and the auth and priv
+protocol names are listed only for the keys that were negotiated. Rows stored by earlier
+versions may label an authNoPriv result `v3 noAuthNoPriv` and may list a priv protocol that was
+not negotiated; they are not rewritten. See
 `docs/report-interpretation.md` for the distinct labels this produces in reports and the
 dashboard, including the important distinction between an intentional v2c-only scan and a
 genuine v3 credential failure (`v3-failed-fell-back`).
@@ -2921,8 +2935,8 @@ genuine v3 credential failure (`v3-failed-fell-back`).
 
 Each hardware device fingerprinted from an SSH endpoint or by the Modbus/BACnet OT pass is
 assigned a tier derived from CNSA 2.0 (Commercial National Security Algorithm Suite 2.0)
-guidance on post-quantum migration timelines. A device found only by the SNMP probe skips this derivation and is stored as
-Tier N/A whatever its vendor or EOL date, so read Tier N/A on a port-161 row as "not tiered".
+guidance on post-quantum migration timelines. A device found only by the SNMP probe, and every device re-probed by a check-in scan, goes
+through the same derivation (EOL date first, then the tier rules below).
 
 | Tier | Severity | Deadline | Meaning |
 |------|----------|----------|---------|
@@ -2979,7 +2993,8 @@ network-path signal, not active traffic tracing or packet-level flow confirmatio
 still does not perform active path verification (e.g. traceroute-style probing or traffic
 inspection) to confirm data actually crosses the gateway.
 
-The confirmation probe is **targeted, not exhaustive** (D-03): it only runs against
+The confirmation probe needs `enable_snmp` on, and never runs on an OT-only batch (one whose
+devices were all found by the Modbus/BACnet probes). It is **targeted, not exhaustive** (D-03): it only runs against
 devices the sensor's own scan batch has already pre-flagged as a `partial_only` gateway
 candidate (a PQC-capable device sharing a /24 with a legacy backend in the same batch) —
 it does not walk the ARP table of every SNMP-enabled device on every scan. It reuses the
@@ -3047,10 +3062,10 @@ UDP).
   sends only FC 43/14 (Read Device Identification); BACnet sends only Who-Is/I-Am
   discovery plus ReadProperty — no WriteProperty, no broadcast beyond the single
   directed-unicast Who-Is.
-- **One request at a time per fingerprinted endpoint.** For each endpoint it fingerprints,
-  QUIRK runs the Modbus probe and then the BACnet probe in sequence, each sending one request
-  at a time. Endpoints are fingerprinted in parallel, though, so a host with more than one
-  SSH endpoint is probed once per endpoint and can have two OT/ICS probes outstanding at once.
+- **One request at a time per host.** QUIRK sends one Modbus probe and one BACnet probe per
+  host per scan pass, never overlapping. Endpoints are fingerprinted in parallel, but a host
+  with more than one SSH endpoint is probed once, and every endpoint of that host shares the
+  result.
 - **One-strike circuit breaker.** Any anomalous response — a timeout after contact was
   made, a malformed frame, a connection reset, or an exception — ends that probe on the
   spot and records "Probe aborted". There is no retry and no backoff, deliberately
@@ -3372,13 +3387,17 @@ connector defaults a profile sets are read by the check-in re-probe.
 - **The device's stored `fingerprint_method` decides where re-probing starts.** An `ssh_banner`
   device gets a fresh SSH banner grab followed by the normal fingerprint waterfall, so the
   HTTP-management and SNMP probes still fire when the new banner no longer identifies the
-  vendor; an `snmp` device skips the HTTP-management probe; a `modbus` or `bacnet` device gets
+  vendor; an `snmp` device skips the HTTP-management probe, and is skipped altogether when
+  `connectors.enable_snmp` is off; a `modbus` or `bacnet` device gets
   only the OT/ICS probes; an `http_mgmt` device, or one with no recorded method, gets the full
   waterfall. With `connectors.enable_bacnet` on, the BACnet probe also runs against every
   re-probed device, as it does in a normal scan.
 - **`modbus`/`bacnet` devices are skipped** when `connectors.enable_modbus` /
   `connectors.enable_bacnet` are off, exactly as they are during a normal scan — a check-in never
   force-enables OT/ICS probing.
+- **Check-in rows get a computed tier.** Each re-probed row goes through the EOL-date and
+  tier derivation (§9.2) before it is stored, so a check-in no longer writes `Tier N/A` over a
+  device a full scan had tiered.
 - **An empty fleet is a clean no-op.** If no `HardwareDevice` rows exist yet (no prior scan has
   ever fingerprinted a device), `--check-in` prints an operator message and exits `0` with **zero
   hardware or drift rows written** — it never errors out (the database file itself is still
@@ -3545,8 +3564,8 @@ either configured changes nothing.
 
 Every delivery attempt — success or failure — is recorded in the `integration_deliveries` table
 (one row per configured channel). Qualifying events from one hardware-persistence batch are sent
-as one summary (a scan run with SNMP enabled persists, and notifies, its SNMP-only devices as a
-second batch), and the `scan_id` column carries a composite identifier of the form
+as one summary (a scan run with SNMP enabled persists, and notifies, the SNMP batch as a second batch: new
+answering devices, and updates to devices fingerprinted earlier in the same scan), and the `scan_id` column carries a composite identifier of the form
 `{host}:{port}:{event_type}:{event_id}` naming the first qualifying drift event of that
 summary, so an alert can be traced back to the drift event that produced it.
 

@@ -193,8 +193,7 @@ With `[hw]` installed and SNMP enabled (the `--enable-snmp` flag, or `enable_snm
 sysObjectID) in addition to SSH banner and HTTP management interface fingerprinting. In a full
 scan, devices fingerprinted from an SSH banner or HTTP management interface are classified with a
 CNSA 2.0 remediation tier. A device found only through SNMP, and a device re-probed by `--check-in`,
-is not classified yet: it is stored with the label `Tier N/A`, which otherwise means end-of-life
-before 2030, so read that label with care.
+is classified the same way (`Tier N/A` is kept for end-of-life before 2030).
 
 Fingerprinted devices whose vendor was identified are also checked against QU.I.R.K.'s curated,
 NVD-cited firmware CVE catalog — an advisory-only signal that never affects your readiness score. See

@@ -79,6 +79,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   file the scheduler actually reads. Before, the page could show notifications from a file the scheduler ignored.
 - A `config.yaml` retention value outside 1 to 3650 days no longer reaches dashboard jobs. It falls back to the default
   and logs a warning naming the key only.
+- Hardware fingerprinting now sends SNMP only when `connectors.enable_snmp` is on. Before, the fingerprint step probed
+  SNMP on every host it could not identify, and walked bridge ARP tables, whether or not `enable_snmp` was set. The
+  scheduled hardware check-in now skips `snmp` devices when `enable_snmp` is off. To keep SNMP identification, set
+  `enable_snmp: true` (or pass `--enable-snmp`).
 
 ### Fixed
 
@@ -134,6 +138,20 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   cannot be resolved, instead of dropping the admin values from the job without a message.
 - Clone on Scan History drops credentials embedded in URLs (`user:pass@host`) from the restored form and shows the
   credentials notice. Before, a masked value could be resubmitted as the username.
+- Fingerprint SNMP and the bridge ARP walk now use the configured SNMP community (`connectors.snmp_community`, then
+  `QUIRK_SNMP_COMMUNITY`, then `public`). Before, both always sent `public`, so a device with a custom community was
+  reported as silent.
+- The bulk SNMP sweep no longer stores a row for a host that does not answer SNMP. It now also updates devices that
+  fingerprinting found earlier (every row of the host) and saves the update, where before the update was lost. SNMP-only
+  rows now get a PQC tier, and the sweep writes an `snmp_scanning` phase record, so the coverage table shows whether SNMP
+  ran, was disabled, had no targets or lacked the `[hw]` extra.
+- An SNMPv3 `authNoPriv` success is now labelled `v3 authNoPriv` (reports, dashboard and DOCX) and records only the
+  protocols that were negotiated. Before, it was labelled `v3 noAuthNoPriv`. Rows stored by earlier scans keep their
+  old labels; there is no backfill.
+- Check-in rows now get an end-of-life date and a tier, as full scans do. A database that already holds `Tier N/A`
+  check-in rows may record one tier-crossing event while the comparison window refills.
+- Modbus and BACnet fingerprint probes now run once per host and kind, never overlapping, including when several devices
+  share a host. Before, two devices on one host could probe it at the same time.
 
 ## [5.30.1] - 2026-12-04
 

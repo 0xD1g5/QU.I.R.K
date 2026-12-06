@@ -102,6 +102,16 @@ def test_advisory_import_guard() -> None:
         # Restore sys.modules so we don't poison other tests
         sys.modules.clear()
         sys.modules.update(saved)
+        # The re-import above also rebound the ``quirk.scanner.snmp_scanner``
+        # package attribute to the throwaway module. Restoring sys.modules
+        # alone leaves that attribute stale, so a later
+        # monkeypatch.setattr("quirk.scanner.snmp_scanner.X", ...) patches
+        # the throwaway module while function-local imports read the live
+        # one (order-dependent failure of
+        # test_default_host_credential_fallback.py when it runs after this).
+        import quirk.scanner as _scanner_pkg
+
+        _scanner_pkg.snmp_scanner = sys.modules["quirk.scanner.snmp_scanner"]
 
 
 # ---------------------------------------------------------------------------
@@ -536,12 +546,13 @@ def test_v3_timeout_budget_differs_from_v2c() -> None:
 
 
 def test_v3_security_level_labels_distinct() -> None:
-    """The five SNMP mode labels the scanner exposes must be five distinct strings
+    """The six SNMP mode labels the scanner exposes must be six distinct strings
     (SNMPV3-02 / Pitfall 3) — noAuthNoPriv must never equal authPriv, and a
     failed-fallback state must be distinguishable from every other state.
     """
     from quirk.scanner.snmp_scanner import (  # noqa — will fail until Plan 139-02/03
         SNMP_MODE_V3_AUTH_PRIV,
+        SNMP_MODE_V3_AUTH_NO_PRIV,
         SNMP_MODE_V3_NO_AUTH_PRIV,
         SNMP_MODE_V2C,
         SNMP_MODE_NONE,
@@ -550,14 +561,15 @@ def test_v3_security_level_labels_distinct() -> None:
 
     labels = {
         SNMP_MODE_V3_AUTH_PRIV,
+        SNMP_MODE_V3_AUTH_NO_PRIV,
         SNMP_MODE_V3_NO_AUTH_PRIV,
         SNMP_MODE_V2C,
         SNMP_MODE_NONE,
         SNMP_MODE_V3_FAILED,
     }
-    assert len(labels) == 5, (
-        f"All five SNMP mode labels must be distinct strings; got {len(labels)} unique "
-        f"values out of 5: {labels}"
+    assert len(labels) == 6, (
+        f"All six SNMP mode labels must be distinct strings; got {len(labels)} unique "
+        f"values out of 6: {labels}"
     )
 
 

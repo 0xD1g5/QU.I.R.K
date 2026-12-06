@@ -329,7 +329,7 @@ def test_run_scan_hooks_reconcile_at_both_commit_sites() -> None:
 
 
 def test_snmp_only_bulk_path_calls_apply_eol_date() -> None:
-    """CR-01 regression: the standalone SNMP-only bulk-fingerprint block in
+    """CR-01 regression: run_snmp_sweep_and_persist's SNMP-only bulk-fingerprint block in
     run_scan.py (a separate code path from fingerprint_one()'s waterfall)
     must call apply_eol_date() on every newly-constructed HardwareDevice row,
     or eol_date silently stays None forever for devices discovered

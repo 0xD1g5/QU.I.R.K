@@ -23,3 +23,7 @@ In a dashboard-first product, a new user who types `quirk` should land in the da
 ## Feasibility & Effort
 
 **CONFIRMED** gap (wizard path near `run_scan.py:1840`). Effort **S-M**. Unknown: how many tests/docs pin the wizard default. No spike, it's a compatibility decision. Full analysis: `.planning/backlog/999.121-gui-first-transition/IDEA.md`.
+
+## Resolution
+
+Bare `quirk` on a terminal starts the dashboard with the `quirk serve` defaults; without a TTY it prints usage to stderr and exits 2; the guided terminal setup moved to `quirk wizard` (exit 2 without a TTY). Breaking change for anyone who relied on bare `quirk` running the wizard; documented in CHANGELOG and the guides. Merged via PR #120 (merge b54edd3c). Evidence: tests/test_bare_quirk_dispatch.py. Live walkthrough: 251-HUMAN-UAT.md part 1 (deferred to milestone close).

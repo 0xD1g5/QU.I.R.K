@@ -72,24 +72,19 @@ _FIELDS = [
 
 
 def _resolve(cfg, field: str, env_var: str, default):
-    """Mirrors the exact resolution expression each run_scan.py site uses.
+    """Resolve one credential field the way production does.
 
     - Password fields (falsy config defaults): getattr with the documented
-      default, plain or-fallback to env.
-    - `snmp_community` (TRUTHY default "public" -- Phase 193 review CR-01):
-      env beats the *default* but never an operator-explicit config value,
-      keyed off `_user_set_fields` exactly as the production sites in
-      run_scan.py and quirk/scanner/hardware_scanner.py do.
+      default, plain or-fallback to env (mirror of the run_scan.py sites).
+    - `snmp_community`: runs the REAL production resolver (Phase 252 A-04),
+      so a drift in precedence fails here instead of passing against a mirror.
     """
     import os
 
     if field == "snmp_community":
-        value = getattr(cfg.connectors, field, default)
-        if not value or field not in getattr(
-            cfg.connectors, "_user_set_fields", frozenset()
-        ):
-            value = os.environ.get(env_var, "") or value or default
-        return value
+        from quirk.scanner.snmp_scanner import resolve_snmp_community
+
+        return resolve_snmp_community(cfg.connectors)
     return getattr(cfg.connectors, field, default) or os.environ.get(env_var, default)
 
 
@@ -153,12 +148,14 @@ def test_negative_control_adcs_password_config_wins_over_env(tmp_path, monkeypat
 # the production code has drifted or been reverted.
 # ---------------------------------------------------------------------------
 
-_EXPECTED_ENV_NAMES = {
+_EXPECTED_ENV_NAMES = {  # read by run_scan.py itself
     "QUIRK_ADCS_PASSWORD",
     "QUIRK_PG_SCANNER_PASSWORD",
     "QUIRK_MYSQL_SCANNER_PASSWORD",
-    "QUIRK_SNMP_COMMUNITY",
 }
+_SNMP_ENV_NAME = "QUIRK_SNMP_COMMUNITY"  # read once, in snmp_scanner.resolve_snmp_community
+_SNMP_SCANNER_PATH = _REPO_ROOT / "quirk" / "scanner" / "snmp_scanner.py"
+_HARDWARE_SCANNER_PATH = _REPO_ROOT / "quirk" / "scanner" / "hardware_scanner.py"
 
 
 def _find_environ_get_string_args(tree: ast.AST) -> set[str]:
@@ -188,7 +185,19 @@ def _find_environ_get_string_args(tree: ast.AST) -> set[str]:
     return found
 
 
-def test_all_four_env_fallback_names_present_in_run_scan_py():
+def _calls_named(tree: ast.AST, name: str) -> list:
+    """Every Call whose func is the bare name or an attribute called *name*."""
+    return [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and getattr(n.func, "id", getattr(n.func, "attr", None)) == name
+    ]
+
+
+def test_env_fallback_names_present_at_their_resolvers():
+    """252-05 A-04: the three password names stay in run_scan.py; the SNMP
+    community env fallback lives ONCE in snmp_scanner.resolve_snmp_community
+    and both consumers (run_scan's sweep, hardware_scanner's Step 3) call it."""
     tree = ast.parse(_RUN_SCAN_PATH.read_text(encoding="utf-8"), filename=str(_RUN_SCAN_PATH))
     found = _find_environ_get_string_args(tree)
     missing = _EXPECTED_ENV_NAMES - found
@@ -196,6 +205,17 @@ def test_all_four_env_fallback_names_present_in_run_scan_py():
         f"run_scan.py is missing os.environ.get(...) call(s) for: {missing}. "
         "Production sites may have drifted or been reverted."
     )
+    assert _SNMP_ENV_NAME not in found, (
+        "run_scan.py must not keep a second copy of the QUIRK_SNMP_COMMUNITY "
+        "fallback; use resolve_snmp_community"
+    )
+    snmp_tree = ast.parse(_SNMP_SCANNER_PATH.read_text(encoding="utf-8"))
+    assert _SNMP_ENV_NAME in _find_environ_get_string_args(snmp_tree)
+    for path in (_RUN_SCAN_PATH, _HARDWARE_SCANNER_PATH):
+        consumer = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        assert _calls_named(consumer, "resolve_snmp_community"), (
+            f"{path.name} no longer calls resolve_snmp_community"
+        )
 
 
 def test_ast_pin_would_fail_on_a_synthetic_snippet_missing_the_call():

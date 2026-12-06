@@ -186,10 +186,12 @@ def _load_logo_b64(logo_path):
 
 _SNMP_LABEL_MAP = {
     "v3 auth+priv": "v3 auth+priv",
+    "v3 authNoPriv": "v3 authNoPriv",
     "v3 noAuthNoPriv": "v3 noAuthNoPriv",
     "v2c": "v2c",
     "v3-failed-fell-back": "v3 failed → v2c",
     "none": "No SNMP",
+    "v3-protocol-mismatch": "v3-protocol-mismatch",
 }
 
 
@@ -198,7 +200,7 @@ def _snmp_badge_label(d: Dict[str, Any]) -> str:
 
     Returns "—" (em dash) when snmp_version is absent/null (SNMP never
     attempted for this device), reserving "No SNMP" for attempted-no-response.
-    Reuses the exact five label strings from the UI-SPEC Copywriting Contract
+    Reuses the exact label strings from the UI-SPEC Copywriting Contract
     (Phase 139 SNMPV3-02) — no report-only synonyms.
     """
     raw = d.get("snmp_version")
