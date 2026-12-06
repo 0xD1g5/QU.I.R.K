@@ -96,8 +96,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   Timeline"), and the HTML and DOCX advisory note says "Planning windows are QU.I.R.K. targets, not NSA CNSA 2.0
   deadlines." For API consumers, the `remediation` value of a hardware finding changed: Tier 2 is now "Firmware upgrade
   2030–2033" (was "Upgrade firmware 2030-2033") and Tier 3 is "Monitor; re-evaluate 2033+" (was "Accept + monitor,
-  re-evaluate 2033+"); Tier 1 "Replace by 2030" and Tier N/A are unchanged. The writer's hardware JSON key
-  `cnsa_deadline` is now `planning_window`.
+  re-evaluate 2033+"); Tier 1 "Replace by 2030" and Tier N/A are unchanged. The unread per-device
+  `cnsa_deadline` key in the report writer's internal hardware device list was removed.
 
 ### Fixed
 
