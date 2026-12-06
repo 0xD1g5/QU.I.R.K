@@ -248,7 +248,19 @@ Plans:
   2. A bulk sweep over one answering and one silent host stores exactly one row, updates an already-fingerprinted device, assigns a remediation tier, and writes a `scan_phase_records` row for the SNMP phase.
   3. An authNoPriv SNMPv3 result is labelled authNoPriv and lists only the negotiated protocols.
   4. A check-in re-probe row carries a remediation tier, and two Modbus/BACnet probes against one host never overlap in time.
-**Plans**: TBD
+**Plans**: 9 plans in 7 waves
+
+Plans:
+
+- [ ] 252-01-PLAN.md — shared SNMP helpers: resolve_snmp_community (explicit > env > default, never logged) and v3_success_outcome with SNMP_MODE_V3_AUTH_NO_PRIV (SNMP-06, SNMP-08)
+- [ ] 252-02-PLAN.md — `v3 authNoPriv` in the HTML/DOCX/dashboard label maps with a key-set parity test, SNMP_STYLES amber, a11y fixture row, snmpLabel vitest, bundle (SNMP-08)
+- [ ] 252-03-PLAN.md — enable_snmp gates fingerprint Step 3, the bridge ARP walk and check-in snmp devices (fail closed); resolved community; three-way v3 mapping; no-leak tests (SNMP-06, SNMP-08)
+- [ ] 252-04-PLAN.md — per-host OT probe cache and lock (one Modbus/BACnet probe per host, never overlapping), shared by check-in; check-in rows tiered (HWFP-01, HWFP-02)
+- [ ] 252-05-PLAN.md — run_snmp_sweep_and_persist: snmp_scanning phase record, no row for silent hosts, persisted updates to fingerprinted devices, every stored row tiered (SNMP-07, SNMP-06, SNMP-08)
+- [ ] 252-06-PLAN.md — affected-test sweep after waves 1-3; report-interpretation §10.3/§10.4 and operators-guide §9 docs, doc-claim rows, master guide, vault sync (all)
+- [ ] 252-07-PLAN.md — configuration, architecture, getting-started and admin-guide docs; hwcompat oracle note; doc-claim rows, master guide, vault sync (SNMP-06, SNMP-07, SNMP-08, HWFP-01)
+- [ ] 252-08-PLAN.md — CHANGELOG [Unreleased], two deferred P3 ledger rows, UAT Series 252, coverage gaps regenerated, vault UAT sync (all)
+- [ ] 252-09-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 253's branch, HUMAN-UAT script (all)
 
 ### Phase 253: Hardware Surfaces and Catalog Identity
 **Goal**: Every hardware surface tells the truth: reports, CBOM and dashboard render real states, the CVE status JSON agrees with its exit code, CNSA 2.0 years are not shown as verified deadlines, and every hardware catalog entry has a document identity that survives its URL moving.
