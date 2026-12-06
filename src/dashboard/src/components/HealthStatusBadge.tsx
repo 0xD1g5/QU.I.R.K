@@ -1,8 +1,10 @@
 import { Badge } from "@/components/ui/badge"
 import type { DoctorCheck } from "@/types/api"
 
-// Phase 251 UI-3: reuses the existing Sensors Current/Stale, CBOM Vulnerable and
-// Sensors Unknown pairs. No new colour pair.
+// Phase 251 UI-3: reuses existing colour pairs, no new one. OK is --quantum-safe, Warning is
+// --status-warning / --status-warning-foreground (the Scan History MEDIUM pair; the earlier
+// --ds-high pair failed AA in the light theme), Fail is --status-critical, N/A the
+// Sensors Unknown pair.
 export function HealthStatusBadge({ status }: { status: DoctorCheck["status"] }) {
   if (status === "ok") {
     return (
