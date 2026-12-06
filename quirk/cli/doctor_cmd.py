@@ -35,6 +35,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from rich.console import Console
+from rich.errors import MarkupError
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
@@ -88,7 +90,7 @@ def _load_connectors(config_path: str = _CONFIG_DEFAULT_PATH) -> Dict[str, Any]:
 def _check_binary(name: str, connectors: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
     path = shutil.which(name)
     if path:
-        return True, f"[green][✓][/green] {path}"
+        return True, f"[green][✓][/green] {escape(path)}"
     code = _BINARY_TO_CODE.get(name, "INSTALL-006")
     sb = SCANNER_BINARIES.get(name)
     if sb is not None and connectors:
@@ -108,7 +110,7 @@ def _check_compliance_freshness() -> Tuple[bool, str]:
     try:
         from quirk.compliance import COMPLIANCE_MAP, STALENESS_THRESHOLD_DAYS
     except Exception as exc:  # pragma: no cover - import guard
-        return False, f"[red][✗] cannot import quirk.compliance: {exc}[/red]"
+        return False, f"[red][✗] cannot import quirk.compliance: {escape(str(exc))}[/red]"
     today = datetime.date.today()
     stale: list[str] = []
     for title, entries in COMPLIANCE_MAP.items():
@@ -242,7 +244,7 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     If file absent -> informational [!]; if file present but malformed -> fail.
     """
     if not os.path.exists(config_path):
-        return False, "info", f"[yellow][!] {config_path} not found (run `quirk init` to create one)[/yellow]"
+        return False, "info", f"[yellow][!] {escape(config_path)} not found (run `quirk init` to create one)[/yellow]"
     try:
         import yaml  # noqa: F401
         from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
@@ -251,9 +253,9 @@ def _check_config(config_path: str = _CONFIG_DEFAULT_PATH) -> Tuple[bool, str, s
     try:
         with open(config_path, "r", encoding="utf-8") as fh:
             safe_load_strict(fh)
-        return False, None, f"[green][✓][/green] {config_path} parses cleanly"
+        return False, None, f"[green][✓][/green] {escape(config_path)} parses cleanly"
     except DuplicateKeyError as exc:
-        return True, None, f"[red][✗] {format_error('CONFIG-005')} ({exc})[/red]"
+        return True, None, f"[red][✗] {format_error('CONFIG-005')} ({escape(str(exc))})[/red]"
     except Exception:
         return True, None, f"[red][✗] {format_error('INSTALL-010')}[/red]"
 
@@ -317,19 +319,19 @@ def _check_dashboard() -> dict:
 def _render_status(result: dict) -> str:
     """Render a typed status dict (D-01) into a Rich-coloured cell."""
     if result["ok"]:
-        return f"[green][✓][/green] {result['detail']}"
+        return f"[green][✓][/green] {escape(result['detail'])}"
     rem = result.get("remediation", "")
-    rem_suffix = f" — {rem}" if rem else ""
-    return f"[red][✗][/red] {result['detail']}{rem_suffix}"
+    rem_suffix = f" — {escape(rem)}" if rem else ""
+    return f"[red][✗][/red] {escape(result['detail'])}{rem_suffix}"
 
 
 def _render_status_informational(result: dict) -> str:
     """Same as _render_status but yellow on failure (informational checks)."""
     if result["ok"]:
-        return f"[green][✓][/green] {result['detail']}"
+        return f"[green][✓][/green] {escape(result['detail'])}"
     rem = result.get("remediation", "")
-    rem_suffix = f" — {rem}" if rem else ""
-    return f"[yellow][!] {result['detail']}{rem_suffix} (informational)[/yellow]"
+    rem_suffix = f" — {escape(rem)}" if rem else ""
+    return f"[yellow][!] {escape(result['detail'])}{rem_suffix} (informational)[/yellow]"
 
 
 _NETWORK_CHECK_TIMEOUT_S = 5.0
@@ -351,7 +353,12 @@ class DoctorCheck:
 
 
 def _plain(markup: str) -> str:
-    return Text.from_markup(markup).plain
+    """Plain text of a row's markup. Interpolated values are ``escape``d where
+    the markup is built (251 review WR-01); a markup error still never raises."""
+    try:
+        return Text.from_markup(markup).plain
+    except MarkupError:
+        return markup
 
 
 def _make_check(
@@ -435,7 +442,7 @@ def collect_checks(config_path: str = _CONFIG_DEFAULT_PATH, *, in_server: bool =
 
     db_result = _check_db()
     if db_result.get("informational"):
-        db_markup = f"[yellow][!] {db_result['detail']} (informational)[/yellow]"
+        db_markup = f"[yellow][!] {escape(db_result['detail'])} (informational)[/yellow]"
     else:
         db_markup = _render_status(db_result)
     rows.append(

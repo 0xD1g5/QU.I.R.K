@@ -213,3 +213,66 @@ def test_glyph_prefixes_all_mapped():
     assert found <= mapped, f"unmapped glyph prefix: {found - mapped}"
     assert not hasattr(dc, "ThreadPoolExecutor")
     assert "ThreadPoolExecutor" not in _DOCTOR_SRC.replace("ThreadPoolExecutor context", "")
+
+
+# ------------------------------------------------- 251 review WR-01: markup escape
+
+_BRACKET_PATH = "/Users/a/[dev]/bin/nmap"
+_BRACKET_DB = "DB at /srv/[/etc]/quirk.db reachable"
+
+
+def _patch_bracketed(monkeypatch, tmp_path):
+    """Real _check_binary/_check_config with bracketed values; DB detail too."""
+    _patch_all(monkeypatch, "ok")
+    monkeypatch.setattr(dc, "_check_binary", _REAL_BINARY)
+    monkeypatch.setattr(dc, "_check_config", _REAL_CONFIG)
+    monkeypatch.setattr(dc.shutil, "which", lambda name: _BRACKET_PATH)
+    monkeypatch.setattr(
+        dc, "_check_db", lambda: {"ok": False, "detail": _BRACKET_DB, "remediation": "fix [/x] now"}
+    )
+    cfg_dir = tmp_path / "[dev]"
+    cfg_dir.mkdir()
+    cfg = cfg_dir / "c.yaml"
+    cfg.write_text('"[/etc]": 1\n"[/etc]": 2\n', encoding="utf-8")
+    return str(cfg)
+
+
+_REAL_BINARY = dc._check_binary
+_REAL_CONFIG = dc._check_config
+
+
+def test_wr01_bracketed_values_are_literal_text(monkeypatch, tmp_path):
+    cfg = _patch_bracketed(monkeypatch, tmp_path)
+    rows = {r.name: r for r in dc.collect_checks(cfg)}
+    assert rows["Binary: nmap"].detail == _BRACKET_PATH
+    assert rows["Binary: nmap"].status == "ok"
+    assert rows["Database (quirk.db)"].status == "fail"
+    assert rows["Database (quirk.db)"].detail == _BRACKET_DB
+    conf = rows["Configuration"]
+    assert conf.status == "fail"
+    assert "duplicate key '[/etc]'" in conf.detail
+
+
+def test_wr01_cli_renders_bracketed_values_without_raising(monkeypatch, tmp_path):
+    cfg = _patch_bracketed(monkeypatch, tmp_path)
+    monkeypatch.setattr(dc, "_CONFIG_DEFAULT_PATH", cfg)
+    monkeypatch.setattr(dc, "collect_checks", lambda: _REAL_COLLECT(cfg))
+    buf = io.StringIO()
+    monkeypatch.setattr(
+        dc, "Console",
+        lambda *a, **k: Console(file=buf, width=400, color_system=None, force_terminal=False),
+    )
+    with pytest.raises(SystemExit) as exc:
+        dc.run_doctor()
+    out = buf.getvalue()
+    assert exc.value.code == 1
+    assert _BRACKET_PATH in out
+    assert "/srv/[/etc]/quirk.db" in out
+    assert "fix [/x] now" in out
+
+
+_REAL_COLLECT = dc.collect_checks
+
+
+def test_wr01_plain_never_raises_on_bad_markup():
+    assert dc._plain("[red]x [/etc][/red]") == "[red]x [/etc][/red]"

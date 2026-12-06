@@ -175,3 +175,26 @@ def test_parity_with_cli_collect_checks(client, tmp_path):
     cli = [c.name for c in dc.collect_checks(str(tmp_path / "cfg.yaml"), in_server=True)]
     api = [c["name"] for c in client.get("/api/doctor", headers=HK).json()["checks"]]
     assert api == cli == EXPECTED_NAMES
+
+
+# ---------------------------------------------------------------- 251 review WR-01
+
+_REAL_BINARY = dc._check_binary
+
+
+def test_wr01_bracketed_detail_is_served_as_literal_text(client, monkeypatch):
+    monkeypatch.setattr(dc, "_check_binary", _REAL_BINARY)
+    monkeypatch.setattr(dc.shutil, "which", lambda name: "/Users/a/[dev]/bin/nmap")
+    monkeypatch.setattr(
+        dc, "_check_db",
+        lambda: {"ok": False, "detail": "DB at /srv/[/etc]/q.db not reachable", "remediation": ""},
+    )
+    monkeypatch.setattr(
+        dc, "_check_config",
+        lambda p=None: (True, None, "[red][✗] CONFIG-005 (duplicate key [/etc])[/red]"),
+    )
+    r = client.get("/api/doctor", headers=HK)
+    assert r.status_code == 200, r.text
+    by = {c["name"]: c for c in r.json()["checks"]}
+    assert by["Binary: nmap"]["detail"] == "/Users/a/[dev]/bin/nmap"
+    assert by["Database (quirk.db)"]["detail"] == "DB at /srv/[/etc]/q.db not reachable"
