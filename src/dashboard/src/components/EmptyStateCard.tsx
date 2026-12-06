@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 
 // 221 WR-02/WR-13: `emptyFor` is the fixture handler id whose EMPTY response this card proves
@@ -11,7 +12,7 @@ export function EmptyStateCard({
   emptyFor,
   tone,
 }: {
-  message: string
+  message: ReactNode
   emptyFor?: string
   tone?: "error"
 }) {
