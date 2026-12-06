@@ -549,15 +549,15 @@ The dashboard's QRAMM Assessment page uses the same states on its Compliance Map
 
 QUIRK fingerprints network and IoT devices — switches, routers, and similar equipment — on every SSH endpoint a fresh scan finds (the SSH banner first, then, while the vendor is still unidentified, the HTTP management page and then an SNMP probe; a resumed run that reloads the SSH stage from the database does not re-fingerprint), and on more hosts when the Modbus, BACnet or bulk SNMP probes are enabled. Fingerprinted devices are recorded in the CBOM and surfaced in the dashboard as a structured DEVICE/FIRMWARE component hierarchy alongside the algorithm inventory.
 
-**The PDF shows the hardware section collapsed.** The PDF report is a print of the HTML report, and the HTML report's Hardware PQC Advisory section is a collapsed `<details>` block.
-The PDF therefore carries only that section's one-line heading: not the device table, its SNMP, Modbus, BACnet, Bridge Status and CVEs columns, or the caveat paragraphs described in §10.4–§10.7.
-Use the HTML report (expand the section) or the DOCX report to read them.
+**The PDF prints the hardware section expanded.** The PDF report is a print of the HTML report. In the HTML report the Hardware PQC Advisory section is a collapsed `<details>` block that you click to open.
+The PDF prints that section expanded: the device table, its SNMP, Modbus, BACnet, Bridge Status and CVEs columns, and the caveat paragraphs described in §10.4–§10.7 all appear in the PDF.
+The HTML report file itself stays collapsed.
 
 ### 10.1 The DEVICE / FIRMWARE Component Hierarchy
 
 Each hardware device found during a scan is represented by two linked components in the CBOM:
 
-**DEVICE parent component** — the device identity. The CBOM component name is formatted as `"{vendor} {model}"` (for example, `"Cisco Catalyst 9300"`). The `"Unknown Device at {host}:{port}"` fallback applies only when both values are the literal string `Unknown`. A device with no recorded model, which includes every unidentified device, currently gets the literal text `None` in the model's place (for example `"Unknown None"`, with `quirk:hw-model` set to `None`). The DEVICE component carries the `quirk:hw-tier` property, which holds the CNSA 2.0 remediation tier assigned to that device class.
+**DEVICE parent component** — the device identity. The CBOM component name is formatted as `"{vendor} {model}"` (for example, `"Cisco Catalyst 9300"`). A missing vendor or model is treated as `Unknown`, so the name never contains the literal text `None`. A device with neither an identified vendor nor a model is named `"Unknown Device at {host}:{port}"`. A known vendor with no recorded model is named `"<Vendor> Unknown"` (for example `"Cisco Unknown"`), and `quirk:hw-model` is set to `Unknown`. The DEVICE component carries the `quirk:hw-tier` property, which holds the CNSA 2.0 remediation tier assigned to that device class.
 
 **FIRMWARE child component** — the endpoint detail found at the probe address. The CBOM component name is formatted as `"hw:{host}:{port}"` (for example, `"hw:192.168.1.1:443"`; an IPv6 host is bracketed, `"hw:[host]:port"`). The FIRMWARE component carries these properties:
 
@@ -622,7 +622,7 @@ probed endpoint. This reflects the v3 → v2c → none fallback ladder documente
 As of Phase 140, the crypto-bridge annotation introduced in §9.3 of `docs/operators-guide.md`
 has a second, stronger status alongside `partial_only`: `upstream_mitigated`. Both values are
 advisory-only and both appear in the same Bridge Status column/badge across the HTML, DOCX
-and dashboard `/hardware` surfaces (the PDF omits the table; see the note at the top of §10).
+and dashboard `/hardware` surfaces, and in the PDF, which prints the hardware table expanded (see the note at the top of §10).
 
 | `bridge_status` | Badge label | Color | What it means |
 |------------------|-------------|-------|----------------|
@@ -679,7 +679,8 @@ one of the states below, independently for its own protocol:
 | No match | Gray | A response was received but carried no usable vendor identity. |
 | **Probe aborted** | Red | The scanner's one-strike circuit breaker (`docs/operators-guide.md` §9.4) fired — a real anomalous response (timeout mid-exchange, malformed frame, connection reset), not "nothing happened." |
 | — (em dash) | none | Not attempted — the corresponding `--enable-modbus`/`--enable-bacnet` flag was off, or (Modbus only) port 502 was never observed open on that host. |
-| `aborted_error_response` (Modbus only) | none (no label defined) | The device answered the identification request with a Modbus error response. No label exists for this state, so every surface shows the raw value. |
+
+A Modbus device that answers the identification request with a Modbus error response (raw state `aborted_error_response`) is also shown as **Probe aborted** on every surface, and triggers the abort caveat below.
 
 **The "Probe aborted" state is deliberately distinct** from both "No response" and the
 em-dash not-attempted state — mirroring the Phase 139 SNMPv3 `v3 failed → v2c` precedent
@@ -690,12 +691,12 @@ before any follow-up querying, rather than being dismissed as simply unreachable
 
 **Abort caveat.** When any row in the Hardware Inventory table carries a "Probe aborted"
 Modbus or BACnet state, a persistent caveat sentence renders near the table in the HTML and
-DOCX reports as a paragraph, not a hover-only tooltip (the PDF omits the table and this
-caveat; see the note at the top of §10):
+DOCX reports as a paragraph, not a hover-only tooltip (the PDF prints it too, because it prints the
+hardware section expanded; see the note at the top of §10):
 
-> "Modbus/BACnet probe aborted — anomalous response. The device returned a malformed frame,
-> reset the connection, or timed out; QU.I.R.K. stopped probing this host per its one-strike
-> safety policy. Worth a closer manual look."
+> "Modbus/BACnet probe aborted — error or anomalous response. The device returned an error
+> response or a malformed frame, reset the connection, or timed out; QU.I.R.K. stopped probing
+> this host after one request per its one-strike safety policy. Worth a closer manual look."
 
 **Score impact: none.** Like all hardware fingerprinting signals (§10.2, §9.4 of
 `docs/operators-guide.md`), Modbus and BACnet findings are advisory-only and never affect
@@ -733,7 +734,7 @@ matched CVE as a link to its NVD detail page plus the overall confidence label.
 |------------|---------|
 | high | The device's parsed firmware version falls inside a curated CVE entry's documented affected-version range. |
 | medium | Only a vendor+model match exists: the matching curated entry carries no version boundary. When an entry does carry an affected-version range and the device's firmware string is missing or cannot be parsed, that entry does not match at all, so QUIRK never guesses whether the specific firmware is affected. |
-| *(no badge)* | Either the device's vendor is unidentified ("Unknown") or absent, so no lookup was made and every surface shows an em dash; or a lookup was made and the curated catalog has no matching entry for the vendor and model (or none matching the firmware). In the second case the HTML and DOCX cells read **"no CVE correlation attempted"** (despite the wording, the lookup did run and nothing matched) and the dashboard shows an em dash. Neither case means the device has no vulnerabilities, only that the curated catalog has no match. |
+| *(no badge)* | Either the device's vendor is unidentified ("Unknown") or absent, so no lookup was made and every surface shows an em dash; or a lookup was made and the curated catalog has no matching entry for the vendor and model (or none matching the firmware). In the second case the HTML, DOCX and PDF cells and the dashboard CVEs cell read **"no CVE match in curated catalog"**. Neither case means the device has no vulnerabilities, only that the curated catalog has no match. |
 
 **Advisory-only — never a score or remediation-tier input.** Like every other hardware
 fingerprinting signal in this guide, firmware CVE matches never affect the quantum-readiness
@@ -975,8 +976,9 @@ As of Phase 159 (HWLC-13), every rendered report displays a **Partial re-probe**
 any device or drift row it is showing came from a `--check-in` run (see
 `docs/operators-guide.md` §9.9) rather than a full scan. The banner text is locked verbatim
 across every report format. The dashboard does not show the banner: a check-in drift event gets a
-short "Partial re-probe" badge (the full text is its tooltip), and the `/hardware` device table
-carries no check-in marker. The report banner:
+short "Partial re-probe" badge (the full text is its tooltip), and each `/hardware` device row
+that came from a check-in carries a neutral **Check-in** badge next to its Host:Port, whose tooltip
+is the banner text below. The report banner:
 
 > Partial re-probe — check-in scan; not a full assessment.
 
@@ -2515,7 +2517,7 @@ existed on disk since the scan completed.
 | Format | Contents |
 |---|---|
 | HTML | The full consulting-grade report as one self-contained HTML file. **Executive Summary:** scan coverage, readiness assessment, score and score decomposition, priority business risks, findings breakdown, score drivers, top findings (risks, drivers and top findings are left out when the scan has none). **Transition Roadmap:** NOW / NEXT / LATER items, then the hardware advisory, lifecycle-change, EOL/Tier forecast, vendor-trend, burndown and key-reuse sections when the scan has data for them. **Technical Appendix:** coverage gaps, all findings, compliance summary, endpoint inventory, algorithm inventory (FIPS 140-3 coverage). |
-| PDF | The HTML report printed to PDF: headless Chromium (Playwright) loads the HTML file and prints it, so the PDF carries the same sections, except that the Hardware PQC Advisory section is a collapsed block and prints as its heading only (see §10). No PDF is written when Playwright is unavailable. |
+| PDF | The HTML report printed to PDF: headless Chromium (Playwright) loads the HTML file and prints it, so the PDF carries the same sections. The Hardware PQC Advisory section, collapsed in the HTML report, prints expanded with its device table (see §10). No PDF is written when Playwright is unavailable. |
 | DOCX | A shorter, editable Word report. It is built from the same scan data and the same shared content model as the HTML, but by its own renderer, not by converting the HTML. It has the executive summary, scan coverage, readiness assessment, score decomposition, priority business risks, top findings, the full findings table, the remediation roadmap, a score breakdown, and the same conditional hardware, lifecycle, forecast, vendor-trend, burndown and key-reuse sections. It has **no** findings breakdown, score drivers, coverage-gaps table, compliance summary, endpoint inventory or algorithm inventory. Requires the server to have the `[docx]` optional extra installed; see the unavailable-reasons table below for what happens when it is not. |
 | CBOM (JSON) | The CycloneDX Cryptography Bill of Materials, JSON encoding. |
 | CBOM (XML) | The same CBOM, XML encoding. |

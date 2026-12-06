@@ -93,6 +93,36 @@ _HW_MODBUS_ABORTED = {
     "bacnet_probe_state": None,
 }
 
+# Phase 253 D-03: a Modbus device that answered with an exception PDU. The
+# scanner records "aborted_error_response" (a one-strike abort, like the
+# anomalous case); it must never reach a report as the raw string.
+_HW_MODBUS_ERROR_RESPONSE = {
+    "remediation_tier": "Tier 3",
+    "vendor": "Unknown",
+    "model": None,
+    "host": "10.0.2.6",
+    "port": 502,
+    "pqc_status": "unknown",
+    "confidence": "low",
+    "eol_date": None,
+    "modbus_probe_state": "aborted_error_response",
+    "bacnet_probe_state": None,
+}
+
+# Phase 253 D-01: a CVE lookup that ran and matched nothing.
+_HW_CVE_NO_MATCH = {
+    "remediation_tier": "Tier 2",
+    "vendor": "Schneider Electric",
+    "model": "M221",
+    "host": "10.0.2.7",
+    "port": 502,
+    "pqc_status": "unknown",
+    "confidence": "high",
+    "eol_date": None,
+    "cve_attempted": True,
+    "cve_matches": [],
+}
+
 _HW_NOT_ATTEMPTED = {
     "remediation_tier": "Tier N/A",
     "vendor": "HP",
@@ -118,11 +148,13 @@ _HW_NO_RESPONSE = {
     "bacnet_probe_state": "no_match",
 }
 
+# Phase 253 A-05: widened from the Phase 141 "anomalous response" copy so it
+# also covers a Modbus exception (error) response.
 _OTICS_ABORT_CAVEAT_TEXT = (
-    "Modbus/BACnet probe aborted — anomalous response. The device returned a"
-    " malformed frame, reset the connection, or timed out; QU.I.R.K. stopped"
-    " probing this host per its one-strike safety policy. Worth a closer"
-    " manual look."
+    "Modbus/BACnet probe aborted — error or anomalous response. The device"
+    " returned an error response or a malformed frame, reset the connection,"
+    " or timed out; QU.I.R.K. stopped probing this host after one request per"
+    " its one-strike safety policy. Worth a closer manual look."
 )
 
 
@@ -251,3 +283,59 @@ def test_otics_content_model_parity_html_docx(tmp_path):
         assert label in docx_text, f"{label!r} missing from DOCX"
     assert _OTICS_ABORT_CAVEAT_TEXT in html, "caveat missing from HTML"
     assert _OTICS_ABORT_CAVEAT_TEXT in docx_text, "caveat missing from DOCX"
+
+
+# ---------------------------------------------------------------------------
+# Phase 253 D-01 / D-03: error-response state and CVE no-match text
+# ---------------------------------------------------------------------------
+
+
+def _docx_texts(tmp_path, devices):
+    from docx import Document
+
+    from quirk.reports.docx_renderer import render_docx_report
+
+    path = str(tmp_path / "report.docx")
+    result = render_docx_report(
+        path=path,
+        cfg=_make_minimal_cfg(),
+        findings=[],
+        exec_content=_make_exec_content(devices),
+    )
+    assert result is True
+    doc = Document(path)
+    table_text = "\n".join(
+        cell.text
+        for table in doc.tables
+        for row in table.rows
+        for cell in row.cells
+    )
+    body_text = "\n".join(p.text for p in doc.paragraphs)
+    return table_text, body_text
+
+
+def test_html_modbus_error_response_renders_probe_aborted_and_caveat():
+    """D-03: aborted_error_response shows "Probe aborted", never the raw state,
+    and that device alone triggers the abort caveat."""
+    from quirk.reports.html_renderer import render_hardware_section
+
+    html = render_hardware_section([_HW_MODBUS_ERROR_RESPONSE])
+    assert "Probe aborted" in html
+    assert "aborted_error_response" not in html
+    assert _OTICS_ABORT_CAVEAT_TEXT in html
+
+
+def test_docx_modbus_error_response_renders_probe_aborted_and_caveat(tmp_path):
+    """D-03: DOCX mirrors HTML for aborted_error_response."""
+    table_text, body_text = _docx_texts(tmp_path, [_HW_MODBUS_ERROR_RESPONSE])
+    assert "Probe aborted" in table_text
+    assert "aborted_error_response" not in table_text
+    assert "aborted_error_response" not in body_text
+    assert _OTICS_ABORT_CAVEAT_TEXT in body_text
+
+
+def test_docx_cve_attempted_no_match_text(tmp_path):
+    """D-01: the DOCX CVE cell after a lookup with no match reads the no-match text."""
+    table_text, _body = _docx_texts(tmp_path, [_HW_CVE_NO_MATCH])
+    assert "no CVE match in curated catalog" in table_text
+    assert "no CVE correlation attempted" not in table_text

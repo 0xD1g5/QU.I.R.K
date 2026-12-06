@@ -2870,7 +2870,7 @@ rows are in the HTML and DOCX reports and on the dashboard's Hardware page:
 ```text
 ### Hardware PQC Advisory
 
-> **Advisory only — not included in readiness score.** 3 hardware device(s) fingerprinted. Tier 1 (replace by 2030): 1, Tier 2 (firmware upgrade 2030–2033): 1, Tier 3 (monitor, re-evaluate 2033+): 1, N/A (EOL before migration window): 0. See full report for device-level detail.
+> **Advisory only — not included in readiness score.** 3 hardware device(s) fingerprinted. Tier 1 (Replace by 2030): 1, Tier 2 (Firmware upgrade 2030–2033): 1, Tier 3 (Monitor; re-evaluate 2033+): 1, N/A (EOL before PQC migration window): 0. See full report for device-level detail.
 ```
 
 For the full config-key reference (all `scan.*` defaults, type constraints, and
@@ -2934,16 +2934,18 @@ genuine v3 credential failure (`v3-failed-fell-back`).
 ### 9.2 CNSA 2.0 Remediation Tiers
 
 Each hardware device fingerprinted from an SSH endpoint or by the Modbus/BACnet OT pass is
-assigned a tier derived from CNSA 2.0 (Commercial National Security Algorithm Suite 2.0)
-guidance on post-quantum migration timelines. A device found only by the SNMP probe, and every device re-probed by a check-in scan, goes
+assigned a QU.I.R.K. remediation tier, and each tier carries a QU.I.R.K. post-quantum
+migration planning window. A device found only by the SNMP probe, and every device re-probed by a check-in scan, goes
 through the same derivation (EOL date first, then the tier rules below).
 
-| Tier | Severity | Deadline | Meaning |
+| Tier | Severity | Planning window | Meaning |
 |------|----------|----------|---------|
 | Tier 1 | HIGH | Replace by 2030 | No PQC upgrade path — device must be replaced |
-| Tier 2 | MEDIUM | Upgrade firmware 2030-2033 | PQC firmware upgrade path exists |
-| Tier 3 | LOW | Accept + monitor, re-evaluate 2033+ | The catalog records PQC support (or the vendor is silent and the match is high confidence) |
+| Tier 2 | MEDIUM | Firmware upgrade 2030–2033 | PQC firmware upgrade path exists |
+| Tier 3 | LOW | Monitor; re-evaluate 2033+ | The catalog records PQC support (or the vendor is silent and the match is high confidence) |
 | Tier N/A | INFO | EOL before PQC migration window | Device won't survive to the migration deadline |
+
+The planning windows are QU.I.R.K.'s own migration targets, not NSA CNSA 2.0 deadlines; QU.I.R.K. does not ship CNSA 2.0 dates (see `quirk/scanner/pqc_deadlines.py`).
 
 **How the tier is derived** (`quirk/scanner/hardware_tier.py`). A device whose EOL date is
 before 2030-01-01 is Tier N/A, checked first. Otherwise a low or unknown fingerprint
@@ -3091,7 +3093,7 @@ scanned" binary):
 | Identified (Modbus / BACnet badge) | Vendor/model/firmware successfully read |
 | No response | Nothing usable answered: for Modbus the TCP connection was never established (port closed or host unreachable); for BACnet no I-Am came back within the timeout |
 | No match | A response was received but carried no usable vendor identity |
-| **Probe aborted** | The one-strike circuit breaker fired — a real anomalous response, including a timeout after the Modbus connection opened or during the BACnet ReadProperty, not "nothing happened" |
+| **Probe aborted** | The one-strike circuit breaker fired — a real anomalous response, including a timeout after the Modbus connection opened or during the BACnet ReadProperty, or (Modbus only) an error response to the identification request; not "nothing happened" |
 | Not attempted (em dash) | The flag was off, or (Modbus only) port 502 was never observed open |
 
 The **"Probe aborted" state is operationally significant** — it tells the consultant the
@@ -3136,10 +3138,8 @@ pre-engagement scripts can gate on it. All four catalog status commands (`quirk 
 compliance map's own CI gate (`tests/test_compliance_freshness.py`) and the Compliance freshness
 row of `quirk doctor` do not read it; they always use the real date. A malformed
 override value is logged as a warning and ignored, falling back to the real system date
-rather than crashing the command. For `quirk cve status` the override moves the text output and
-the exit code, but
-the `verdict` printed by `--format json` always uses the real date, so read the exit code when
-you use the override. `quirk compliance status` always exits `0`; when a mapping is stale (under
+rather than crashing the command. For `quirk cve status` the text output, the `verdict` printed by
+`--format json` and the exit code all follow the same override date. `quirk compliance status` always exits `0`; when a mapping is stale (under
 the real date or the override) it prints a `WARNING:` line, above the table in text mode and on
 stderr with `--format json`, so stdout stays valid JSON.
 
@@ -3424,7 +3424,7 @@ connector defaults a profile sets are read by the check-in re-probe.
 check-in carry `is_partial_scan=True`. They stay visible where the equivalent full-scan data
 would be — the `/hardware` and `/compare` dashboard pages, `GET /api/hardware/drift`, and
 `CompareResponse.hardware_drift` — marked rather than filtered out: drift events show a
-"Partial re-probe" badge on the dashboard, and the HTML and DOCX reports and the executive
+"Partial re-probe" badge on the dashboard, device rows on `/hardware` show a "Check-in" badge, and the HTML and DOCX reports and the executive
 summary add a partial re-probe banner when check-in device rows are present (see
 `docs/report-interpretation.md`'s check-in section for the exact reader-facing wording). A
 check-in never writes a scan record (no `crypto_endpoints` rows), so it does not appear in the
@@ -4287,9 +4287,11 @@ QRAMM and CMVP catalogs described in §7.
 **CNSA 2.0 dates are a deliberate, documented omission, not a gap that was missed.**
 `media.defense.gov` returns HTTP 403 to non-browser user agents, so no CNSA 2.0 date literal has
 been added to this catalog or to the burndown. The hardware PQC advisory is separate and does carry
-years: its tier text hard-codes 2030 and 2033 targets (labelled "CNSA 2.0 deadline" in the HTML
-report, and used as the remediation text of the dashboard's hardware advisory findings), so do not
-read those as catalog dates. Do not fill this in from a secondary source — a
+years: its tier text carries 2030 and 2033 targets, shown in the HTML report's "Planning Window"
+column and used as the remediation text of the dashboard's hardware advisory findings. Those are
+QU.I.R.K.'s own planning windows, not CNSA 2.0 dates: the HTML and DOCX advisory note says "Listed
+for post-quantum migration planning only. Planning windows are QU.I.R.K. targets, not NSA CNSA 2.0
+deadlines." Do not read them as catalog dates. Do not fill this in from a secondary source — a
 transcription error in a compliance-adjacent date is the exact failure class this catalog exists to
 prevent. If CNSA 2.0 dates become genuinely needed, they must be re-sourced directly and added with
 the same `source_url` discipline the EO 14412 dates already follow.

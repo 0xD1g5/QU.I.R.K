@@ -246,7 +246,8 @@ export interface HardwareFinding {
   bridge_status?: string | null
   // Phase 141 OTICS-05 — Modbus/TCP + BACnet/IP fingerprint fields; matches
   // quirk/dashboard/api/schemas.py HardwareFinding modbus_*/bacnet_* wire names.
-  // probe_state: "identified" | "no_response" | "no_match" | "aborted_anomalous_response" | null.
+  // probe_state: "identified" | "no_response" | "no_match" | "aborted_anomalous_response"
+  //   | "aborted_error_response" (Phase 253 D-03) | null.
   modbus_vendor?: string | null
   modbus_model?: string | null
   modbus_firmware?: string | null
@@ -260,6 +261,11 @@ export interface HardwareFinding {
   cve_matches?: { cve_id: string; severity: string; source_url: string }[] | null
   cve_confidence?: string | null
   cve_attempted?: boolean | null
+  // Phase 253 D-06 / A-07 — matches quirk/dashboard/api/schemas.py
+  // HardwareFinding.is_partial_scan wire name. True when the device row came from
+  // a --check-in partial re-probe (rendered as a "Check-in" badge); NULL device
+  // rows are projected as false by the API.
+  is_partial_scan?: boolean
 }
 
 // Phase 39 GAP-04

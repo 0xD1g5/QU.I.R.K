@@ -28,7 +28,7 @@ def _hw_dict(
     snmp_sysdescr=None,
     snmp_sysobjectid=None,
     vendor: str = "Cisco",
-    model: str = "ASA-5506",
+    model: str | None = "ASA-5506",
 ) -> dict:
     d = {
         "host": host,
@@ -96,6 +96,32 @@ def test_device_name_unknown_fallback():
     bom = build_cbom([], hw_devices=[_hw_dict(vendor="Unknown", model="Unknown")])
     device = next(c for c in bom.components if c.type == ComponentType.DEVICE)
     assert device.name == "Unknown Device at 192.168.1.22:22"
+
+
+def test_device_name_unknown_fallback_when_model_is_none():
+    """Phase 253 D-04: a real unidentified device has model=None, not the
+    literal "Unknown"; the fallback name must still fire and never print None."""
+    bom = build_cbom([], hw_devices=[_hw_dict(vendor="Unknown", model=None)])
+    device = next(c for c in bom.components if c.type == ComponentType.DEVICE)
+    assert device.name == "Unknown Device at 192.168.1.22:22"
+    assert "None" not in device.name
+
+
+def test_known_vendor_with_model_none_is_named_vendor_unknown():
+    """Phase 253 D-04 / A-06: a known vendor with model=None is "<Vendor> Unknown"
+    and the firmware child's quirk:hw-model reads "Unknown", never "None"."""
+    bom = build_cbom([], hw_devices=[_hw_dict(vendor="Cisco", model=None)])
+    device = next(c for c in bom.components if c.type == ComponentType.DEVICE)
+    assert device.name == "Cisco Unknown"
+    fw = _firmware_child(bom)
+    props = {p.name: p.value for p in fw.properties}
+    assert props.get("quirk:hw-model") == "Unknown"
+    for comp in (device, fw):
+        assert "None" not in str(comp.name), f"{comp.bom_ref} name carries None"
+        for prop in comp.properties:
+            assert "None" not in str(prop.value), (
+                f"{comp.bom_ref} property {prop.name} carries None: {prop.value!r}"
+            )
 
 
 def test_firmware_properties_present():

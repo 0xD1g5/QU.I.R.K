@@ -323,11 +323,19 @@ def correlate_device(
 # ---------------------------------------------------------------------------
 
 
-def status_report(fmt: str = "text") -> None:
+def status_report(
+    fmt: str = "text", today: Optional[datetime.date] = None
+) -> None:
     """Prints ``CVE_TABLE_META`` version/last_verified/verdict plus a
     per-entry (vendor, model, cve_id, severity, affected_before, source_url)
-    table. Used by ``quirk cve status`` (D-10, wired in Plan 02)."""
-    verdict = "STALE" if is_cve_table_stale() else "FRESH"
+    table. Used by ``quirk cve status`` (D-10, wired in Plan 02).
+
+    The verdict is judged against ``today`` (default: the real clock). Phase
+    253 HWSURF-03: ``quirk cve status`` passes the date it resolved from
+    ``QUIRK_CI_STALENESS_OVERRIDE_DATE`` so the printed verdict and the exit
+    code come from one date.
+    """
+    verdict = "STALE" if is_cve_table_stale(today) else "FRESH"
 
     rows = []
     for (vendor, model), entries in CVE_TABLE.items():

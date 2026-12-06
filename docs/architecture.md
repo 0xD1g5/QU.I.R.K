@@ -239,10 +239,10 @@ Each device receives a confidence grade (`high`, `medium`, `low`, or `unknown`).
 
 Devices identified by the per-device signal chain (and by the OT/ICS supplement) are classified by `assign_tier()` into one of QUIRK's remediation tiers (`quirk/scanner/hardware_tier.py`), which reflect its quantum-readiness migration path. A device created only by the bulk SNMP sweep, and a row re-probed by `--check-in`, are also tiered by `assign_tier()`; `Tier N/A` is reserved for end-of-life devices. The 2030 and 2033 years in the tier labels are QUIRK's own target windows; QUIRK does not compute or assert NSA CNSA 2.0 deadline dates. Lower tier numbers are more urgent:
 
-- **Tier 1 (HIGH — replace by 2030)** — No PQC upgrade path (`pqc_status = unsupported`) and confidence of at least `medium`. The device cannot be made quantum-safe by firmware and should be replaced.
-- **Tier 2 (MEDIUM — upgrade firmware 2030–2033)** — Hardware with a PQC firmware or configuration upgrade path (`pqc_status = partial`) that avoids hardware replacement. Also the conservative default for low-/unknown-confidence matches and for vendor-silent devices below high confidence.
-- **Tier 3 (LOW — accept + monitor, re-evaluate 2033+)** — Hardware that is already PQC-capable (`pqc_status = supported`), or a vendor-silent device identified with high confidence.
-- **Tier N/A (INFO — no remediation deadline)** — Devices whose end-of-life date falls before the PQC migration window opens (2030-01-01). That date is the `_PQC_WINDOW_START` constant in `hardware_tier.py`. They reach end-of-life before that window, so they belong in the client's decommission plan rather than the remediation backlog.
+- **Tier 1 (HIGH — Replace by 2030)** — No PQC upgrade path (`pqc_status = unsupported`) and confidence of at least `medium`. The device cannot be made quantum-safe by firmware and should be replaced.
+- **Tier 2 (MEDIUM — Firmware upgrade 2030–2033)** — Hardware with a PQC firmware or configuration upgrade path (`pqc_status = partial`) that avoids hardware replacement. Also the conservative default for low-/unknown-confidence matches and for vendor-silent devices below high confidence.
+- **Tier 3 (LOW — Monitor; re-evaluate 2033+)** — Hardware that is already PQC-capable (`pqc_status = supported`), or a vendor-silent device identified with high confidence.
+- **Tier N/A (INFO — EOL before PQC migration window)** — Devices whose end-of-life date falls before the PQC migration window opens (2030-01-01). That date is the `_PQC_WINDOW_START` constant in `hardware_tier.py`. They reach end-of-life before that window, so they belong in the client's decommission plan rather than the remediation backlog.
 
 Low- and unknown-confidence matches are capped at Tier 2 (conservative default) to avoid over-crediting uncertain identification. The one exception is that `pqc_status = supported` still earns Tier 3.
 

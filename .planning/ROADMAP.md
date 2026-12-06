@@ -119,7 +119,7 @@ depends on all of them, because 5.31.0 ships their fixes.
 - [x] **Phase 249: Dead-Setting Truth** - Every documented config setting either takes effect or is retired with a named warning; profiles keep explicit values; duplicate keys and CIDR excludes behave (completed 2026-12-05, PR #118 cdc62ec3)
 - [x] **Phase 250: Dashboard Settings Parity** - Every per-scan setting is on New Scan, server-wide settings get an admin page, no control does nothing, Clone keeps everything, and a gate keeps it that way (completed 2026-12-05, PR #119 5b37db3c)
 - [x] **Phase 251: Per-Scan Reports and GUI-First Defaults** - Any scan's reports download from the dashboard, bare `quirk` follows the dashboard-first positioning, and every CLI-only command has a recorded reason (completed 2026-12-06, PR #120 b54edd3c)
-- [ ] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host
+- [x] **Phase 252: SNMP and Fingerprint Truth** - Fingerprinting honours `enable_snmp` and the configured community, the bulk sweep stores only real answers with tiers, SNMPv3 levels are named right, OT probes are serialised per host (completed 2026-12-06, PR #121 0ebaedf3)
 - [ ] **Phase 253: Hardware Surfaces and Catalog Identity** - Hardware states render truthfully in reports, CBOM and dashboard, CNSA dates are not presented as verified, and catalog entries carry a URL-independent document id
 - [ ] **Phase 254: Release 5.31.0** - Lab docs match the lab, every catalog is re-verified (hw_cve by 2027-01-02), the CISA/NIST CBOM guidance is checked, and 5.31.0 is published
 
@@ -252,15 +252,15 @@ Plans:
 
 Plans:
 
-- [ ] 252-01-PLAN.md — shared SNMP helpers: resolve_snmp_community (explicit > env > default, never logged) and v3_success_outcome with SNMP_MODE_V3_AUTH_NO_PRIV (SNMP-06, SNMP-08)
-- [ ] 252-02-PLAN.md — `v3 authNoPriv` in the HTML/DOCX/dashboard label maps with a key-set parity test, SNMP_STYLES amber, a11y fixture row, snmpLabel vitest, bundle (SNMP-08)
-- [ ] 252-03-PLAN.md — enable_snmp gates fingerprint Step 3, the bridge ARP walk and check-in snmp devices (fail closed); resolved community; three-way v3 mapping; no-leak tests (SNMP-06, SNMP-08)
-- [ ] 252-04-PLAN.md — per-host OT probe cache and lock (one Modbus/BACnet probe per host, never overlapping), shared by check-in; check-in rows tiered (HWFP-01, HWFP-02)
-- [ ] 252-05-PLAN.md — run_snmp_sweep_and_persist: snmp_scanning phase record, no row for silent hosts, persisted updates to fingerprinted devices, every stored row tiered (SNMP-07, SNMP-06, SNMP-08)
-- [ ] 252-06-PLAN.md — affected-test sweep after waves 1-3; report-interpretation §10.3/§10.4 and operators-guide §9 docs, doc-claim rows, master guide, vault sync (all)
-- [ ] 252-07-PLAN.md — configuration, architecture, getting-started and admin-guide docs; hwcompat oracle note; doc-claim rows, master guide, vault sync (SNMP-06, SNMP-07, SNMP-08, HWFP-01)
-- [ ] 252-08-PLAN.md — CHANGELOG [Unreleased], two deferred P3 ledger rows, UAT Series 252, coverage gaps regenerated, vault UAT sync (all)
-- [ ] 252-09-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 253's branch, HUMAN-UAT script (all)
+- [x] 252-01-PLAN.md — shared SNMP helpers: resolve_snmp_community (explicit > env > default, never logged) and v3_success_outcome with SNMP_MODE_V3_AUTH_NO_PRIV (SNMP-06, SNMP-08)
+- [x] 252-02-PLAN.md — `v3 authNoPriv` in the HTML/DOCX/dashboard label maps with a key-set parity test, SNMP_STYLES amber, a11y fixture row, snmpLabel vitest, bundle (SNMP-08)
+- [x] 252-03-PLAN.md — enable_snmp gates fingerprint Step 3, the bridge ARP walk and check-in snmp devices (fail closed); resolved community; three-way v3 mapping; no-leak tests (SNMP-06, SNMP-08)
+- [x] 252-04-PLAN.md — per-host OT probe cache and lock (one Modbus/BACnet probe per host, never overlapping), shared by check-in; check-in rows tiered (HWFP-01, HWFP-02)
+- [x] 252-05-PLAN.md — run_snmp_sweep_and_persist: snmp_scanning phase record, no row for silent hosts, persisted updates to fingerprinted devices, every stored row tiered (SNMP-07, SNMP-06, SNMP-08)
+- [x] 252-06-PLAN.md — affected-test sweep after waves 1-3; report-interpretation §10.3/§10.4 and operators-guide §9 docs, doc-claim rows, master guide, vault sync (all)
+- [x] 252-07-PLAN.md — configuration, architecture, getting-started and admin-guide docs; hwcompat oracle note; doc-claim rows, master guide, vault sync (SNMP-06, SNMP-07, SNMP-08, HWFP-01)
+- [x] 252-08-PLAN.md — CHANGELOG [Unreleased], two deferred P3 ledger rows, UAT Series 252, coverage gaps regenerated, vault UAT sync (all)
+- [x] 252-09-PLAN.md — full suite, VALIDATION finalized, PR, branch CI observed green at HEAD, close manifest for Phase 253's branch, HUMAN-UAT script (all)
 
 ### Phase 253: Hardware Surfaces and Catalog Identity
 **Goal**: Every hardware surface tells the truth: reports, CBOM and dashboard render real states, the CVE status JSON agrees with its exit code, CNSA 2.0 years are not shown as verified deadlines, and every hardware catalog entry has a document identity that survives its URL moving.
@@ -272,7 +272,18 @@ Plans:
   3. `quirk cve status --format json` under a date override reports the same verdict as its exit code.
   4. No report, API or dashboard surface shows 2030/2033 as verified CNSA 2.0 deadlines, per the decision recorded in 253-CONTEXT.md.
   5. Every `HARDWARE_MATRIX` entry has a document id, and the hardware staleness gate fails on an entry without one.
-**Plans**: TBD
+**Plans**: 8 plans in 6 waves
+
+Plans:
+
+- [ ] 253-01-PLAN.md — report and CBOM hardware states: "no CVE match in curated catalog", shared aborted-probe set so a Modbus error response reads "Probe aborted" with a wider caveat, CBOM null-model guard, HTML/DOCX parity gate (HWSURF-01)
+- [ ] 253-02-PLAN.md — `cve status` JSON verdict uses the resolved date; DOC_ID_SCHEMES and required `doc_ids` on every HARDWARE_MATRIX entry, gated by the hardware staleness test (HWSURF-03, HWCAT-01)
+- [ ] 253-03-PLAN.md — PDF prints the Hardware PQC Advisory expanded via a print-only open seam; interactive HTML stays collapsed (HWSURF-01)
+- [ ] 253-04-PLAN.md — API `is_partial_scan`, dashboard Check-in badge, three-state CVE cell, Modbus error label, LifecycleEventRow fallbacks, bundle and a11y (HWSURF-02, HWSURF-01)
+- [ ] 253-05-PLAN.md — one shared tier planning-window constant, CNSA attribution removed, "Planning Window" header, CNSA source-scan gate (HWSURF-04)
+- [ ] 253-06-PLAN.md — report-interpretation, operators-guide and architecture docs; doc-claim ledger, master guide, vault sync (all)
+- [ ] 253-07-PLAN.md — CHANGELOG, deferred-idea ledger rows, UAT Series 253, coverage gaps, vault UAT sync (all)
+- [ ] 253-08-PLAN.md — full suite, PR, branch CI dispatch, VALIDATION finalized, close manifest for Phase 254's branch, HUMAN-UAT script (all)
 **UI hint**: yes
 
 ### Phase 254: Release 5.31.0

@@ -193,3 +193,73 @@ describe("HardwarePage — device table (UAT-7-41)", () => {
     expect(within(zebraRow).getAllByRole("cell")[2]).toHaveTextContent("Unknown")
   })
 })
+
+// Phase 253 D-06 / A-07 and D-02 — device-table markers added after UAT-7-41. These cases build
+// their own fixture objects (the UAT-7-41 fixture above stays untouched) and match rows by vendor,
+// never by position.
+const EMPTY_DRIFT = { has_prior_scan: false, latest_scan_at: null, latest_events: [], historical_events: [], historical_truncated: false }
+const EMPTY_TRENDS = { events: [], truncated: false }
+const CHECKIN_TITLE = "Partial re-probe — check-in scan; not a full assessment."
+
+function device(vendor: string, host: string, extra: Record<string, unknown>) {
+  return {
+    host,
+    port: 502,
+    severity: "HIGH",
+    title: `${vendor} controller`,
+    vendor,
+    model: null,
+    pqc_status: "unsupported",
+    remediation_tier: "Tier 1",
+    confidence: "high",
+    fingerprint_method: "modbus_probe",
+    eol_date: null,
+    ...extra,
+  }
+}
+
+async function renderDevices(devices: unknown[]) {
+  scanDataReturn = { data: { hardware_findings: devices }, loading: false, error: null }
+  driftReturn = { data: EMPTY_DRIFT, loading: false, error: null }
+  vendorTrendsReturn = { data: EMPTY_TRENDS, loading: false, error: null }
+  const { HardwarePage } = await import("@/pages/hardware")
+  render(<HardwarePage />)
+  const table = screen.getByRole("table")
+  const bodyRows = within(table).getAllByRole("row").slice(1)
+  return (vendor: string) => {
+    const row = bodyRows.find((r) => within(r).getAllByRole("cell")[1].textContent?.trim() === vendor)
+    expect(row, `no rendered row for vendor ${vendor}`).toBeDefined()
+    return row!
+  }
+}
+
+describe("HardwarePage — device table markers (Phase 253)", () => {
+  it("marks check-in rows with a Check-in badge and its title", async () => {
+    const rowFor = await renderDevices([
+      device("Alpha", "10.20.0.1", { is_partial_scan: true }),
+      device("Bravo", "10.20.0.2", { is_partial_scan: false }),
+      device("Charlie", "10.20.0.3", {}),
+    ])
+
+    const checkinCell = within(rowFor("Alpha")).getAllByRole("cell")[3]
+    expect(checkinCell).toHaveTextContent("10.20.0.1:502")
+    const badge = within(checkinCell).getByText("Check-in")
+    expect(badge).toHaveAttribute("title", CHECKIN_TITLE)
+
+    expect(rowFor("Bravo")).not.toHaveTextContent("Check-in")
+    expect(rowFor("Charlie")).not.toHaveTextContent("Check-in")
+  })
+
+  it("shows the curated-catalog no-match text only after a lookup", async () => {
+    const rowFor = await renderDevices([
+      device("Delta", "10.20.0.4", { cve_attempted: true, cve_matches: [] }),
+      device("Echo", "10.20.0.5", { cve_attempted: null, cve_matches: null }),
+    ])
+
+    const attempted = within(rowFor("Delta")).getAllByRole("cell")[12]
+    expect(attempted).toHaveTextContent("no CVE match in curated catalog")
+
+    const notAttempted = within(rowFor("Echo")).getAllByRole("cell")[12]
+    expect(notAttempted.textContent?.trim()).toBe("—")
+  })
+})

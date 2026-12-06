@@ -14,7 +14,7 @@ from __future__ import annotations
 
 def test_unknown_vendor_yields_no_annotation() -> None:
     """D-03: a device with vendor == 'Unknown' must be silently skipped —
-    no 'no CVE correlation attempted' caveat, no CVE annotation at all.
+    no 'no CVE match in curated catalog' text, no CVE annotation at all.
     This is a call-site gate (checked BEFORE invoking correlate_device),
     not internal correlate_device logic — verified here via the documented
     helper/gate pattern: correlate_device should only ever be invoked for

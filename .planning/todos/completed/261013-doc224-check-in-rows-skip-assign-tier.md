@@ -46,3 +46,7 @@ device would show `Tier N/A` ("EOL before 2030"); and the drift engine's `tier_c
 - **Unknowns:** whether `assign_tier` needs `apply_eol_date()` first on this path (the SNMP-only path calls it at
   `run_scan.py:3074`); check whether `fingerprint_one` already applies EOL.
 - **Spike:** no.
+
+## Resolution
+
+`check_in_fingerprint_devices` passes each re-probed row through `assign_tier`, so a no-EOL unknown device is `Tier 2` and two consecutive check-ins emit no `tier_crossing` (the pre-fix mutant is shown to emit one). Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_check_in_tier.py.
