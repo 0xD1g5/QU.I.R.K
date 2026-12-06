@@ -34,14 +34,15 @@ def _known(host="10.0.0.1", port=22, fingerprint_method="ssh_banner"):
 
 
 class _Connectors:
-    def __init__(self, enable_modbus=False, enable_bacnet=False):
+    def __init__(self, enable_modbus=False, enable_bacnet=False, enable_snmp=False):
         self.enable_modbus = enable_modbus
         self.enable_bacnet = enable_bacnet
+        self.enable_snmp = enable_snmp
 
 
 class _Cfg:
-    def __init__(self, enable_modbus=False, enable_bacnet=False):
-        self.connectors = _Connectors(enable_modbus, enable_bacnet)
+    def __init__(self, enable_modbus=False, enable_bacnet=False, enable_snmp=False):
+        self.connectors = _Connectors(enable_modbus, enable_bacnet, enable_snmp)
 
 
 # ---------------------------------------------------------------------------
@@ -149,10 +150,20 @@ def test_dispatch_snmp_uses_skip_http_mgmt_true() -> None:
             fingerprint_method="snmp",
             probe_status="success",
         )
-        check_in_fingerprint_devices([known], cfg=None, timeout=1)
+        check_in_fingerprint_devices([known], cfg=_Cfg(enable_snmp=True), timeout=1)
 
     call_args = mock_fp.call_args
     assert call_args[1].get("skip_http_mgmt") is True
+
+
+def test_dispatch_snmp_disabled_skips_device_entirely() -> None:
+    known = _known(fingerprint_method="snmp")
+    cfg = _Cfg(enable_snmp=False)
+    with patch("quirk.scanner.hardware_scanner.fingerprint_one") as mock_fp:
+        result = check_in_fingerprint_devices([known], cfg=cfg, timeout=1)
+
+    assert not mock_fp.called
+    assert result == []
 
 
 def test_dispatch_modbus_enabled_seeds_confirmed_open_ports_and_ot_only() -> None:
