@@ -209,7 +209,7 @@ export function FindingsPage() {
 
   if (!data?.findings?.length) {
     return (
-      <EmptyStateCard emptyFor="scan-latest" message="No findings recorded in this scan — run a scan first: quirk --targets-file targets.txt. Results will appear here automatically." />
+      <EmptyStateCard emptyFor="scan-latest" message="No findings recorded in this scan — run a scan first: open New Scan in the dashboard, or run quirk --config FILE from a terminal. Results will appear here automatically." />
     )
   }
 

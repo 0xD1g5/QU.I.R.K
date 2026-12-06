@@ -352,7 +352,7 @@ export function ExecutivePage() {
       <div className="space-y-4 py-8">
         <h1 style={{ fontSize: 20, fontWeight: 600 }}>Executive Summary</h1>
         <p className="text-muted-foreground text-sm" data-a11y-empty="scan-latest">
-          No scan data available. Run a scan first: <code>quirk --targets-file targets.txt</code>
+          No scan data available. Run a scan first: open <Link to="/scan/new" className="underline">New Scan</Link> in the dashboard, or run <code>quirk --config FILE</code> from a terminal.
         </p>
       </div>
     )
