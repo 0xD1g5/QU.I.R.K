@@ -19,9 +19,11 @@ Design rules this file keeps:
   from ITS OWN catalog. All four agree only at the all-stale date.
 * ``compliance status`` always exits 0 (documented); its verdict is the
   ``Compliance map has`` warning. The other three exit 0 FRESH / 1 STALE.
-  Text format is used for all of them (``cve status --format json`` has a
-  separately filed verdict defect, LEDGER
-  261025-cve-status-json-verdict-ignores-date-override).
+  Text format is used for all of them. (``cve status --format json`` once
+  read the real clock for its verdict, LEDGER
+  261025-cve-status-json-verdict-ignores-date-override; Phase 253 HWSURF-03
+  fixed it, and its JSON verdict now follows the override too. The two-leg
+  guard for that lives in tests/test_cve_staleness.py.)
 """
 from __future__ import annotations
 
