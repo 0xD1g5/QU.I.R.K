@@ -148,12 +148,14 @@ def test_negative_control_adcs_password_config_wins_over_env(tmp_path, monkeypat
 # the production code has drifted or been reverted.
 # ---------------------------------------------------------------------------
 
-_EXPECTED_ENV_NAMES = {
+_EXPECTED_ENV_NAMES = {  # read by run_scan.py itself
     "QUIRK_ADCS_PASSWORD",
     "QUIRK_PG_SCANNER_PASSWORD",
     "QUIRK_MYSQL_SCANNER_PASSWORD",
-    "QUIRK_SNMP_COMMUNITY",
 }
+_SNMP_ENV_NAME = "QUIRK_SNMP_COMMUNITY"  # read once, in snmp_scanner.resolve_snmp_community
+_SNMP_SCANNER_PATH = _REPO_ROOT / "quirk" / "scanner" / "snmp_scanner.py"
+_HARDWARE_SCANNER_PATH = _REPO_ROOT / "quirk" / "scanner" / "hardware_scanner.py"
 
 
 def _find_environ_get_string_args(tree: ast.AST) -> set[str]:
@@ -183,7 +185,19 @@ def _find_environ_get_string_args(tree: ast.AST) -> set[str]:
     return found
 
 
-def test_all_four_env_fallback_names_present_in_run_scan_py():
+def _calls_named(tree: ast.AST, name: str) -> list:
+    """Every Call whose func is the bare name or an attribute called *name*."""
+    return [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and getattr(n.func, "id", getattr(n.func, "attr", None)) == name
+    ]
+
+
+def test_env_fallback_names_present_at_their_resolvers():
+    """252-05 A-04: the three password names stay in run_scan.py; the SNMP
+    community env fallback lives ONCE in snmp_scanner.resolve_snmp_community
+    and both consumers (run_scan's sweep, hardware_scanner's Step 3) call it."""
     tree = ast.parse(_RUN_SCAN_PATH.read_text(encoding="utf-8"), filename=str(_RUN_SCAN_PATH))
     found = _find_environ_get_string_args(tree)
     missing = _EXPECTED_ENV_NAMES - found
@@ -191,6 +205,17 @@ def test_all_four_env_fallback_names_present_in_run_scan_py():
         f"run_scan.py is missing os.environ.get(...) call(s) for: {missing}. "
         "Production sites may have drifted or been reverted."
     )
+    assert _SNMP_ENV_NAME not in found, (
+        "run_scan.py must not keep a second copy of the QUIRK_SNMP_COMMUNITY "
+        "fallback; use resolve_snmp_community"
+    )
+    snmp_tree = ast.parse(_SNMP_SCANNER_PATH.read_text(encoding="utf-8"))
+    assert _SNMP_ENV_NAME in _find_environ_get_string_args(snmp_tree)
+    for path in (_RUN_SCAN_PATH, _HARDWARE_SCANNER_PATH):
+        consumer = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        assert _calls_named(consumer, "resolve_snmp_community"), (
+            f"{path.name} no longer calls resolve_snmp_community"
+        )
 
 
 def test_ast_pin_would_fail_on_a_synthetic_snippet_missing_the_call():

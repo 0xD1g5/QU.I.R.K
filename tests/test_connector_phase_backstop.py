@@ -59,6 +59,10 @@ NON_CONNECTOR = {
         "module-level _wrapped_phase site (outside main), does not use _recorder; "
         "derived from discovery, not a cfg.connectors target list"
     ),
+    "snmp_scanning": (
+        "host set derived from TLS/SSH/PQC discovery, not a cfg.connectors target list; "
+        "module-level _wrapped_phase site"
+    ),
 }
 
 EXEMPT = {
