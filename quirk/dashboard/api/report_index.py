@@ -9,7 +9,9 @@ three server-controlled candidate sources:
    canonical lowercase uuid, then resolved through ``_job_output_dir``. The
    ``output/jobs/*`` tree is never walked.
 2. ``ScheduledRun.scan_output_path`` rows with status ``completed`` (the
-   ``INTERRUPTED`` sentinel, NULL and non-directory values are skipped).
+   ``INTERRUPTED`` sentinel, NULL and non-directory values are skipped). A
+   per-scan lookup selects rows by ``scan_id`` or by the run's time window,
+   never a newest-N cap; relative paths follow ``_scheduled_rows_to_dirs``.
 3. The configured output directory and ``<outdir>/scheduled/*/*``.
 
 The join key between a directory and a scan is the ``started_utc`` field inside
@@ -33,9 +35,11 @@ import os
 import threading
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from quirk.models import CryptoEndpoint, ScanJob, ScheduledRun
@@ -45,7 +49,9 @@ logger = logging.getLogger(__name__)
 _RUN_STATS_PREFIX = "run-stats-"
 _SCHEDULED_SENTINEL = "INTERRUPTED"
 _LATEST_JOB_LIMIT = 20
-_SCHEDULED_ROW_LIMIT = 200
+_SCHEDULED_WINDOW_SLACK = timedelta(minutes=2)
+_SCHEDULED_NULL_END_SPAN = timedelta(days=1)
+_WARNED_RELATIVE: set[str] = set()
 _SQL_CHUNK = 500
 
 # dir -> ((dir st_mtime_ns, ((file, st_mtime_ns, st_size), ...)),
@@ -68,6 +74,7 @@ def clear_cache() -> None:
     """Drop the per-directory run-stats cache (tests)."""
     with _CACHE_LOCK:
         _DIR_CACHE.clear()
+        _WARNED_RELATIVE.clear()
 
 
 def _index_dir(directory: Path) -> dict[str, tuple[str, Optional[str]]]:
@@ -143,14 +150,16 @@ def _job_dir(job_id: str) -> Optional[Path]:
     return path if path.is_dir() else None
 
 
-def _scheduled_dirs(db: Session, limit: int) -> list[Path]:
-    rows = (
-        db.query(ScheduledRun)
-        .filter(ScheduledRun.status == "completed")
-        .order_by(ScheduledRun.id.desc())
-        .limit(limit)
-        .all()
-    )
+def _scheduled_rows_to_dirs(rows) -> list[Path]:
+    """Usable directories from ``ScheduledRun`` rows.
+
+    Path rule (251 review WR-05): the scheduler stores an absolute
+    ``scan_output_path`` (resolved when the run finishes). A relative value
+    can only come from a run recorded before that, and it is resolved against
+    this server's working directory, which is right when the scheduler daemon
+    and ``quirk serve`` were started in the same directory. A relative value
+    that does not resolve is logged once at warning level, never guessed at.
+    """
     out: list[Path] = []
     for row in rows:
         raw = row.scan_output_path
@@ -159,7 +168,67 @@ def _scheduled_dirs(db: Session, limit: int) -> list[Path]:
         path = Path(raw)
         if path.is_dir():
             out.append(path)
+        elif not path.is_absolute() and raw not in _WARNED_RELATIVE:
+            _WARNED_RELATIVE.add(raw)
+            logger.warning(
+                "scheduled run output path %r is relative and does not exist under "
+                "the server's working directory; its reports cannot be served",
+                raw,
+            )
     return out
+
+
+def _scheduled_dirs(db: Session, limit: int) -> list[Path]:
+    rows = (
+        db.query(ScheduledRun)
+        .filter(ScheduledRun.status == "completed")
+        .order_by(ScheduledRun.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return _scheduled_rows_to_dirs(rows)
+
+
+def _scan_time_naive_utc(scan_id: str) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(scan_id.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def _scheduled_dirs_for(db: Session, scan_id: str) -> list[Path]:
+    """Scheduled runs that can hold ``scan_id`` (WR-05): no newest-N row cap.
+
+    A run matches on its ``scan_id`` column, or when the scan's start time
+    falls inside the run's ``dispatched_at``..``completed_at`` window (both
+    stored as naive UTC by the scheduler, compared with two minutes' slack).
+    """
+    conds = [ScheduledRun.scan_id == scan_id]
+    started = _scan_time_naive_utc(scan_id)
+    if started is not None:
+        dispatched_before = ScheduledRun.dispatched_at <= started + _SCHEDULED_WINDOW_SLACK
+        conds.append(
+            and_(dispatched_before, ScheduledRun.completed_at >= started - _SCHEDULED_WINDOW_SLACK)
+        )
+        # A completed row without completed_at (not written by the scheduler,
+        # which sets both together): dispatched within a day before the scan.
+        conds.append(
+            and_(
+                dispatched_before,
+                ScheduledRun.completed_at.is_(None),
+                ScheduledRun.dispatched_at >= started - _SCHEDULED_NULL_END_SPAN,
+            )
+        )
+    rows = (
+        db.query(ScheduledRun)
+        .filter(ScheduledRun.status == "completed", or_(*conds))
+        .order_by(ScheduledRun.id.desc())
+        .all()
+    )
+    return _scheduled_rows_to_dirs(rows)
 
 
 def _outdir_dirs(outdir: Optional[Path]) -> list[Path]:
@@ -219,7 +288,7 @@ def resolve_scan(scan_id: str, db: Session, outdir: Optional[Path]) -> Optional[
         jd = _job_dir(job.job_id)
         if jd is not None:
             dirs.append(jd)
-    dirs.extend(_scheduled_dirs(db, _SCHEDULED_ROW_LIMIT))
+    dirs.extend(_scheduled_dirs_for(db, scan_id))
     dirs.extend(_outdir_dirs(outdir))
 
     cands = _best(dirs, scan_id)

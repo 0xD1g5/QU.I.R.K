@@ -250,3 +250,58 @@ def test_wr04_in_place_rewrite_of_valid_run_stats_is_seen(env):
     _pin_dir_mtime(outdir, st)
     assert report_index.resolve_scan(ID, db, outdir) is not None
     assert report_index.resolve_scan(ID2, db, outdir) is None
+
+
+# ------------------------------------------------- 251 review WR-05: scheduled lookup
+
+def _sched_run(db, path, *, dispatched, completed):
+    db.add(ScheduledRun(schedule_id=1, dispatched_at=dispatched, completed_at=completed,
+                        status="completed", scan_output_path=path))
+
+
+def test_wr05_older_scheduled_run_beyond_newest_200_resolves(env):
+    db, outdir, tmp = env
+    sdir = tmp / "elsewhere" / "scheduled" / "n" / "old"
+    _stamp_group(sdir, "20261205-120000", ID)
+    _known(db, ID)
+    # The matching run is the OLDEST row; 250 newer runs point elsewhere.
+    _sched_run(db, str(sdir), dispatched=datetime(2026, 12, 5, 11, 59, 58),
+               completed=datetime(2026, 12, 5, 12, 31))
+    for i in range(250):
+        _sched_run(db, str(tmp / "missing" / str(i)),
+                   dispatched=datetime(2026, 12, 6, 0, 0), completed=datetime(2026, 12, 6, 0, 1))
+    db.commit()
+    hit = report_index.resolve_scan(ID, db, outdir)
+    assert hit is not None
+    assert Path(hit.directory).resolve() == sdir.resolve()
+
+
+def test_wr05_scheduled_run_matched_by_scan_id_column(env):
+    db, outdir, tmp = env
+    sdir = tmp / "elsewhere" / "by-id"
+    _stamp_group(sdir, "20261205-120000", ID)
+    _known(db, ID)
+    db.add(ScheduledRun(schedule_id=1, dispatched_at=datetime(2020, 1, 1), status="completed",
+                        completed_at=datetime(2020, 1, 1), scan_output_path=str(sdir), scan_id=ID))
+    for i in range(250):
+        _sched_run(db, str(tmp / "missing" / str(i)),
+                   dispatched=datetime(2026, 12, 6, 0, 0), completed=datetime(2026, 12, 6, 0, 1))
+    db.commit()
+    assert report_index.resolve_scan(ID, db, outdir) is not None
+
+
+def test_wr05_relative_scheduled_path_resolves_against_server_cwd_and_warns(env, caplog):
+    db, outdir, tmp = env
+    sdir = tmp / "output" / "scheduled" / "n" / "rel"
+    _stamp_group(sdir, "20261205-120000", ID)
+    _known(db, ID)
+    _sched_run(db, "output/scheduled/n/rel", dispatched=datetime(2026, 12, 5, 11, 59),
+               completed=datetime(2026, 12, 5, 12, 31))
+    _sched_run(db, "nowhere/scheduled/n/gone", dispatched=datetime(2026, 12, 5, 11, 59),
+               completed=datetime(2026, 12, 5, 12, 31))
+    db.commit()
+    with caplog.at_level("WARNING", logger="quirk.dashboard.api.report_index"):
+        hit = report_index.resolve_scan(ID, db, outdir)
+    assert hit is not None
+    assert Path(hit.directory).resolve() == sdir.resolve()
+    assert any("nowhere/scheduled/n/gone" in r.getMessage() for r in caplog.records)

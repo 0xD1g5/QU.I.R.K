@@ -450,7 +450,9 @@ def _dispatch_schedule(
         )
 
     run.completed_at = _utcnow_naive()
-    run.scan_output_path = str(output_dir)
+    # 251 review WR-05: store the resolved path. The dashboard server reads it
+    # from its own working directory, which can differ from this daemon's.
+    run.scan_output_path = str(output_dir.resolve())
     schedule.last_run_at = now
     db.commit()
 
