@@ -199,18 +199,31 @@ def _bridge_badge_label(d: Dict[str, Any]) -> str:
 # by the same established per-renderer-copy convention as SNMP/bridge above.
 # ---------------------------------------------------------------------------
 
+# Phase 253 D-03: every one-strike abort state. Modbus records
+# "aborted_error_response" for an exception PDU as well as
+# "aborted_anomalous_response"; both render "Probe aborted" and both trigger
+# the abort caveat. One set feeds the label map and the caveat condition.
+_ABORTED_PROBE_STATES: frozenset[str] = frozenset(
+    {"aborted_anomalous_response", "aborted_error_response"}
+)
+
 _PROBE_STATE_LABEL_MAP = {
     "no_response": "No response",
     "no_match": "No match",
-    "aborted_anomalous_response": "Probe aborted",
+    **{state: "Probe aborted" for state in sorted(_ABORTED_PROBE_STATES)},
 }
 
+# Phase 253 A-05: widened from the Phase 141 UI-SPEC copy ("anomalous
+# response" only) so it also covers a Modbus error response.
 _OTICS_ABORT_CAVEAT = (
-    "Modbus/BACnet probe aborted — anomalous response. The device returned a"
-    " malformed frame, reset the connection, or timed out; QU.I.R.K. stopped"
-    " probing this host per its one-strike safety policy. Worth a closer"
-    " manual look."
+    "Modbus/BACnet probe aborted — error or anomalous response. The device"
+    " returned an error response or a malformed frame, reset the connection,"
+    " or timed out; QU.I.R.K. stopped probing this host after one request per"
+    " its one-strike safety policy. Worth a closer manual look."
 )
+
+# Phase 253 D-01: CVE cell text after a lookup that matched nothing.
+_CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
 
 def _probe_state_label(raw: Any, identified_label: str) -> str:
@@ -845,7 +858,7 @@ def render_docx_report(
                     m["cve_id"] for m in _d.get("cve_matches", []) or []
                 )
             elif _d.get("cve_attempted"):
-                _row[11].text = "no CVE correlation attempted"
+                _row[11].text = _CVE_NO_MATCH_TEXT
             else:
                 _row[11].text = "—"
         _set_col_widths(
@@ -854,8 +867,8 @@ def render_docx_report(
         if any(_d.get("bridge_status") == "upstream_mitigated" for _d in hardware_devices):
             doc.add_paragraph(_BRIDGE_CAVEAT, style="Normal")
         if any(
-            _d.get("modbus_probe_state") == "aborted_anomalous_response"
-            or _d.get("bacnet_probe_state") == "aborted_anomalous_response"
+            _d.get("modbus_probe_state") in _ABORTED_PROBE_STATES
+            or _d.get("bacnet_probe_state") in _ABORTED_PROBE_STATES
             for _d in hardware_devices
         ):
             doc.add_paragraph(_OTICS_ABORT_CAVEAT, style="Normal")

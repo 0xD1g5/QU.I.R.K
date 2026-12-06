@@ -241,17 +241,27 @@ def _bridge_badge_label(d: Dict[str, Any]) -> str:
 # Phase 141 OTICS-05 — Modbus/TCP + BACnet/IP fingerprint badge labels.
 # Both columns share one probe_state vocabulary (UI-SPEC); the "identified"
 # label is column-specific ("Modbus" or "BACnet").
+# Phase 253 D-03: every one-strike abort state. Modbus records
+# "aborted_error_response" for an exception PDU as well as
+# "aborted_anomalous_response"; both render "Probe aborted" and both trigger
+# the abort caveat. One set feeds the label map and the caveat condition.
+_ABORTED_PROBE_STATES: frozenset[str] = frozenset(
+    {"aborted_anomalous_response", "aborted_error_response"}
+)
+
 _PROBE_STATE_LABEL_MAP = {
     "no_response": "No response",
     "no_match": "No match",
-    "aborted_anomalous_response": "Probe aborted",
+    **{state: "Probe aborted" for state in sorted(_ABORTED_PROBE_STATES)},
 }
 
+# Phase 253 A-05: widened from the Phase 141 UI-SPEC copy ("anomalous
+# response" only) so it also covers a Modbus error response.
 _OTICS_ABORT_CAVEAT = (
-    "Modbus/BACnet probe aborted — anomalous response. The device returned a"
-    " malformed frame, reset the connection, or timed out; QU.I.R.K. stopped"
-    " probing this host per its one-strike safety policy. Worth a closer"
-    " manual look."
+    "Modbus/BACnet probe aborted — error or anomalous response. The device"
+    " returned an error response or a malformed frame, reset the connection,"
+    " or timed out; QU.I.R.K. stopped probing this host after one request per"
+    " its one-strike safety policy. Worth a closer manual look."
 )
 
 
@@ -284,7 +294,9 @@ _CVE_BADGE_COLOR = "hsl(38 92% 50%)"  # amber — distinct from --accent blue (r
 # use the same blue family as the old badge hue, hsl(213...), so the badge blended into the CVE-ID
 # links directly beneath it; amber matches the docx_renderer palette precedent and stays non-severity
 
-_CVE_NO_CORRELATION_CAVEAT = "no CVE correlation attempted"
+# Phase 253 D-01: the lookup ran and matched nothing; say so (the old
+# "no CVE correlation attempted" wording was false for this state).
+_CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
 _CVE_STALENESS_CAVEAT = (
     "CVE snapshot last verified {last_verified} — may be outdated (re-verified"
@@ -303,7 +315,8 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
     Three distinguishable states (Pitfall 4 — never collapsed):
     (a) cve_attempted falsy -> "" (D-03 silent skip, vendor unidentified —
         callers render an em-dash cell in that case, matching other columns).
-    (b) cve_attempted True and matches empty -> literal caveat text (CVE-03).
+    (b) cve_attempted True and matches empty -> the no-match text
+        (_CVE_NO_MATCH_TEXT, CVE-03 / Phase 253 D-01).
     (c) matches present -> neutral badge + per-CVE clickable NVD links.
     """
     if not d.get("cve_attempted"):
@@ -311,7 +324,7 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
 
     matches = d.get("cve_matches") or []
     if not matches:
-        return f'<span style="color:#888;font-size:11px">{_html.escape(_CVE_NO_CORRELATION_CAVEAT)}</span>'
+        return f'<span style="color:#888;font-size:11px">{_html.escape(_CVE_NO_MATCH_TEXT)}</span>'
 
     confidence = _html.escape(str(d.get("cve_confidence") or ""))
     badge = (
@@ -408,8 +421,8 @@ def render_hardware_section(devices: list) -> str:
         caveat_html = f" {_html.escape(_BRIDGE_CAVEAT)}"
     otics_caveat_html = ""
     if any(
-        d.get("modbus_probe_state") == "aborted_anomalous_response"
-        or d.get("bacnet_probe_state") == "aborted_anomalous_response"
+        d.get("modbus_probe_state") in _ABORTED_PROBE_STATES
+        or d.get("bacnet_probe_state") in _ABORTED_PROBE_STATES
         for d in devices
     ):
         otics_caveat_html = (

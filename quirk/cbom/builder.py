@@ -1108,8 +1108,8 @@ def build_cbom(
             fw_props = [
                 # CR-01: use _sanitize_hw_str() not safe_str() — safe_str() is for
                 # BaseException objects only and corrupts plain strings.
-                Property(name="quirk:hw-vendor",           value=_sanitize_hw_str(str(dev.get("vendor", "Unknown")))),
-                Property(name="quirk:hw-model",            value=_sanitize_hw_str(str(dev.get("model", "Unknown")))),
+                Property(name="quirk:hw-vendor",           value=_sanitize_hw_str(str(dev.get("vendor") or "Unknown"))),
+                Property(name="quirk:hw-model",            value=_sanitize_hw_str(str(dev.get("model") or "Unknown"))),
                 Property(name="quirk:hw-pqc-supported",    value=_sanitize_hw_str(str(dev.get("pqc_status", "unknown")))),
                 Property(name="quirk:hw-remediation-tier", value=_sanitize_hw_str(str(dev.get("remediation_tier", "Tier N/A")))),
             ]
@@ -1208,8 +1208,10 @@ def build_cbom(
 
             # --- Build DEVICE parent (identity/summary layer) ---
             # D-05: name = "Vendor Model"; fallback when both are "Unknown" (D-05).
-            vendor_raw = str(dev.get("vendor", "Unknown"))
-            model_raw = str(dev.get("model", "Unknown"))
+            # Phase 253 D-04: a missing model/vendor is None, not absent;
+            # `or` (not a .get default) keeps "None" out of the name.
+            vendor_raw = str(dev.get("vendor") or "Unknown")
+            model_raw = str(dev.get("model") or "Unknown")
             if vendor_raw == "Unknown" and model_raw == "Unknown":
                 device_name = f"Unknown Device at {host}:{port}"
             else:
