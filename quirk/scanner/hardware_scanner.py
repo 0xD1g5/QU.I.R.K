@@ -383,9 +383,6 @@ def fingerprint_one(
     Pipeline:
     1. Read SSH banner from ``ep.service_detail`` (D-03).
     2. Match against HARDWARE_MATRIX; assign confidence grade (D-05).
-    ot_probe_cache: keyword-only per-call cache that serialises and
-    de-duplicates Modbus/BACnet probes per host (None -> private cache).
-
     3. If banner yielded no known vendor, probe HTTP management interfaces (D-04).
     4. Return device — never raises (exceptions are logged via safe_str).
 
@@ -424,6 +421,9 @@ def fingerprint_one(
             identifying probe family runs without a redundant HTTP-management
             sweep. Default ``False`` preserves current behavior byte-for-byte
             for every existing caller.
+        ot_probe_cache: Keyword-only per-call ``_OtProbeCache`` that
+            serialises and de-duplicates Modbus/BACnet probes per host
+            (Phase 252 D-15/D-16). ``None`` uses a private cache.
     """
     # Default: Unknown device — always returned on any code path (D-06)
     # match_confidence="low" is the Phase 154 D-05 baseline — every device
@@ -850,14 +850,16 @@ def check_in_fingerprint_devices(
     Args:
         known_devices: Rows from ``latest_successful_hardware_devices()``.
         cfg: Optional ``AppConfig`` — forwarded to ``fingerprint_one`` and
-            used to read ``cfg.connectors.enable_modbus``/``enable_bacnet``.
+            used to read ``cfg.connectors.enable_modbus``/``enable_bacnet``/
+            ``enable_snmp`` (Phase 252 D-01: ``snmp``-method devices are
+            skipped when SNMP is off).
         timeout: Per-probe timeout in seconds (default 3 s).
         logger: Optional structured logger for verbose output.
 
     Returns:
         List of re-probed ``HardwareDevice`` rows — may be shorter than
-        ``known_devices`` when modbus/bacnet devices are skipped due to a
-        disabled connector flag.
+        ``known_devices`` when snmp/modbus/bacnet devices are skipped due to
+        a disabled connector flag.
     """
     from quirk.scanner.ssh_scanner import scan_ssh_one
 
