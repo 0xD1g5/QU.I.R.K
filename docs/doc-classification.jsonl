@@ -63,6 +63,7 @@
 {"path": "docs/release-notes/5.12.0.md", "class": "historical", "reason": "dated per-release notes, fixed at publication", "gate": null, "master_guide_source": false, "claims": "n/a", "no_claims_reason": null}
 {"path": "docs/release-notes/5.15.0.md", "class": "historical", "reason": "dated per-release notes, fixed at publication", "gate": null, "master_guide_source": false, "claims": "n/a", "no_claims_reason": null}
 {"path": "docs/release-notes/5.30.0.md", "class": "historical", "reason": "dated per-release notes, fixed at publication", "gate": null, "master_guide_source": false, "claims": "n/a", "no_claims_reason": null}
+{"path": "docs/release-notes/5.31.0.md", "class": "historical", "reason": "dated per-release notes, fixed at publication", "gate": null, "master_guide_source": false, "claims": "n/a", "no_claims_reason": null}
 {"path": "docs/release-notes/5.6.0.md", "class": "historical", "reason": "dated per-release notes, fixed at publication", "gate": null, "master_guide_source": false, "claims": "n/a", "no_claims_reason": null}
 {"path": "docs/release-process.md", "class": "user-facing", "reason": "release runbook with version policy and verification commands", "gate": null, "master_guide_source": false, "claims": "ledger", "no_claims_reason": null}
 {"path": "docs/report-interpretation.md", "class": "user-facing", "reason": "explains report sections, scores and findings to operators", "gate": null, "master_guide_source": false, "claims": "ledger", "no_claims_reason": null}

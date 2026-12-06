@@ -8,6 +8,15 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.31.0] - 2026-12-06
+
+Settings Truth. This release makes what the dashboard and `config.yaml` say match what a scan does: a Server
+Settings page for the server-wide settings, New Scan and Clone that carry the whole scan configuration, YAML keys
+that were read and ignored now taking effect, per-scan report downloads, a Health Check page, and bare `quirk`
+starting the dashboard. The readiness score formula is unchanged. A scan can still read differently from 5.30.1
+because `enable_nmap` and `enable_codesign` in YAML now take effect, hardware fingerprinting sends SNMP only when
+`enable_snmp` is on, and two Cisco IOS entries in the firmware CVE catalog now match more releases.
+
 ### Added
 
 - Dashboard Server Settings page (`/settings`, `DASHBOARD-015`), a new last sidebar item. With an API token configured it
@@ -72,8 +81,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   warning naming the key is logged. The nmap checkbox on New Scan is unchanged, and the YAML keys keep their meaning
   (see the first entry).
 - A duplicate key in a YAML config now refuses to load, at every level, with `QRK-CONFIG-005` naming the key path and both
-  line numbers. Before, the last block won silently. To fix it, merge the two blocks into one. This is the mistake behind
-  the Phase 239 human UAT case in which a first `connectors:` block with `enable_container: true` was dropped by a second
+  line numbers. Before, the last block won silently. To fix it, merge the two blocks into one. This is the mistake in which
+  a first `connectors:` block with `enable_container: true` was dropped by a second
   `connectors:` block, so the scan produced no CONTAINER rows and no message. Every operator YAML loader is now strict,
   so a duplicate key in the dashboard server's `config.yaml` makes job submission and preview return 503
   `DASHBOARD-014` until it is fixed.
@@ -98,6 +107,11 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   2030–2033" (was "Upgrade firmware 2030-2033") and Tier 3 is "Monitor; re-evaluate 2033+" (was "Accept + monitor,
   re-evaluate 2033+"); Tier 1 "Replace by 2030" and Tier N/A are unchanged. The unread per-device
   `cnsa_deadline` key in the report writer's internal hardware device list was removed.
+
+### Deprecated
+
+- The `scan.retry.*` keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
+  longer shows retry controls, and the API still accepts the old payload and ignores it. They will be removed.
 
 ### Fixed
 
@@ -132,28 +146,6 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   row shows the raw value instead.
 - `quirk cve status --format json` now judges its `verdict` by the same date as its exit code, including when the
   date is overridden. Before, the JSON could say FRESH while the command exited as stale.
-
-### Security
-
-- Notification environment-variable names set on the Server Settings page or through `/api/settings` must start with
-  `QUIRK_NOTIFY_`. Any other name, such as `AWS_SECRET_ACCESS_KEY`, is refused with 422, so the admin layer cannot be
-  used to make the server read an unrelated secret into a notification. A `notifications:` block in `config.yaml` is
-  unaffected.
-- An uploaded OpenAPI spec can no longer use YAML aliases (`&anchor` and `*alias`); the upload is refused with 422, and
-  a spec whose `$ref` chain refers back to itself is a 422 instead of a 500. Before, a small alias-expansion file
-  could hold a worker at full CPU on `POST /api/jobs`. To upload such a spec, expand the aliases or upload it as JSON.
-  Plain anchors that are never referenced still parse.
-- Values in the `notifications:` block of `config.yaml` are filtered before the Server Settings API shows them or the
-  audit log records them: environment-variable fields must be names, strings lose any `user:pass@` URL userinfo, and
-  unknown or nested values are dropped.
-
-### Deprecated
-
-- The `scan.retry.* keys and the dashboard retry fields have no effect and now warn by name at load. The dashboard no
-  longer shows retry controls, and the API still accepts the old payload and ignores it. They will be removed.
-
-### Fixed
-
 - The DNSSEC, SAML and Kerberos timeout slots in `scan.timeouts` are now read and bound their scanners (DNSSEC and SAML
   per target; Kerberos up to 4 times its slot per target). A SAML slow-drip peer and hostname resolution are still not
   bounded by the deadline.
@@ -184,6 +176,28 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   check-in rows may record one tier-crossing event while the comparison window refills.
 - Modbus and BACnet fingerprint probes now run once per host and kind, never overlapping, including when several devices
   share a host. Before, two devices on one host could probe it at the same time.
+- The hardware firmware CVE catalog now flags the Cisco IOS 15.6 releases that NVD lists as affected by
+  CVE-2017-12240 and CVE-2016-6382. Before, both entries stopped below 15.6, so a device on one of those releases
+  showed no match for either CVE.
+- Chaos lab: the core scan config (`scan-configs/config-lab-core.yaml`) now reaches all ten core services, the
+  lab READMEs, oracles, the chaos-lab guide and the UAT steps name only commands and flags that exist, the lab
+  README counts every profile, and the segmented-network and distributed commands carry the real Docker Compose
+  project.
+
+### Security
+
+- Notification environment-variable names set on the Server Settings page or through `/api/settings` must start with
+  `QUIRK_NOTIFY_`. Any other name, such as `AWS_SECRET_ACCESS_KEY`, is refused with 422, so the admin layer cannot be
+  used to make the server read an unrelated secret into a notification. A `notifications:` block in `config.yaml` is
+  unaffected.
+- An uploaded OpenAPI spec can no longer use YAML aliases (`&anchor` and `*alias`); the upload is refused with 422, and
+  a spec whose `$ref` chain refers back to itself is a 422 instead of a 500. Before, a small alias-expansion file
+  could hold a worker at full CPU on `POST /api/jobs`. To upload such a spec, expand the aliases or upload it as JSON.
+  Plain anchors that are never referenced still parse.
+- Values in the `notifications:` block of `config.yaml` are filtered before the Server Settings API shows them or the
+  audit log records them: environment-variable fields must be names, strings lose any `user:pass@` URL userinfo, and
+  unknown or nested values are dropped.
+- The hardware firmware CVE catalog was re-verified against NVD on 2026-12-06.
 
 ## [5.30.1] - 2026-12-04
 
