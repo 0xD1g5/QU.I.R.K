@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,453 lines, in reading order.
+Five guides, 8,464 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -180,7 +180,7 @@ quirk --help
 
 ### 2. First Scan in the dashboard
 
-With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
+Run `quirk` on its own in a terminal and the dashboard opens (bare `quirk` uses the `quirk serve` defaults and prints the URL). With no terminal attached, such as a pipe or cron job, it prints usage and exits 2 instead. With `quirk serve` running (see the quickstart), open **New Scan** from the sidebar:
 
 - **Targets** — one or more IPs, CIDR ranges or hostnames, for example `192.168.1.0/24, api.example.com`.
 - **Scan Profile** — Quick, Standard or Deep.
@@ -206,6 +206,8 @@ quirk --config config.yaml
 ```
 
 QU.I.R.K. will probe the configured targets for TLS and SSH services. The default `127.0.0.1` target completes in a few seconds. Results are written to `./quirk-output/`. Run `quirk serve` afterwards to browse them in the dashboard.
+
+**Prefer a guided terminal setup?** Run `quirk wizard`. It asks for targets and options step by step, and it needs a terminal. It takes no scan arguments: `quirk wizard --config FILE` is rejected with exit status 2, so use `quirk --config FILE` for unattended runs. Bare `quirk` no longer starts the wizard. If the dashboard extra is missing, bare `quirk` prints the INSTALL-002 hint and points at `quirk wizard`.
 
 **Re-checking known hardware between full scans?** If you've already fingerprinted a hardware
 fleet (§ Optional: Hardware Scanning below) and just want to see whether anything drifted, use
@@ -752,7 +754,7 @@ reports render; the fresh-install validation script under **Verify properly** ab
 
 *Every config key, connector, integration and environment variable.*
 
-QU.I.R.K. is configured through a YAML file, conventionally named `config.yaml` (`quirk init` writes a starter one into the working directory). A CLI scan reads it only when you pass `--config /path/to/config.yaml`; without `--config` the CLI starts the interactive setup wizard and does not pick up a `config.yaml` from the working directory. The dashboard server (`quirk serve`) separately reads `./config.yaml` (or the path in `QUIRK_CONFIG_PATH`) for some settings: it reads `assessment.crown_jewels` on each Exposure Map request, and `security.cors_origins` once at startup (unless `QUIRK_CORS_ORIGINS` is set).
+QU.I.R.K. is configured through a YAML file, conventionally named `config.yaml` (`quirk init` writes a starter one into the working directory). A CLI scan reads it only when you pass `--config /path/to/config.yaml`; without `--config` bare `quirk` opens the dashboard on a terminal (and prints usage, exit 2, without one; the guided terminal setup is `quirk wizard`) and does not pick up a `config.yaml` from the working directory. The dashboard server (`quirk serve`) separately reads `./config.yaml` (or the path in `QUIRK_CONFIG_PATH`) for some settings: it reads `assessment.crown_jewels` on each Exposure Map request, and `security.cors_origins` once at startup (unless `QUIRK_CORS_ORIGINS` is set).
 
 The file has six core top-level blocks: `assessment`, `scan`, `targets`, `connectors`, `output`, and `intelligence`. It also accepts optional `report`, `security`, `broker_credentials`, and `remediation_aliases` blocks, each documented below. Three blocks are required, and a config missing any of them fails to load: `assessment` (all four of `name`, `data_classification`, `report_owner`, `timezone`), `scan` (at least `concurrency` and `ports_tls`, which have no default), and `output` (both `directory` and `db_path`). The loader raises an uncoded `KeyError` or `TypeError` naming the missing block or key. A key repeated within one mapping (for example two `scan:` blocks) refuses to load with `QRK-CONFIG-005`, naming the key path and both line numbers; the sibling server settings that read the same file on their own (vertical, CORS origins, notifications, SIEM, ticketing, target trust) warn and fall back to their defaults instead, and a dashboard request that needs the server config answers 503 `DASHBOARD-014`. `targets`, `connectors`, and `intelligence` use their defaults when omitted.
 
@@ -2535,7 +2537,7 @@ Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in t
 | `-h`, `--help` | | Show the help message and exit |
 | `--version` | | Print the program version and exit |
 | `--quiet` | `false` | Suppress banner and decorative output |
-| `--config PATH` | (interactive) | Path to config.yaml; skips interactive prompts when provided |
+| `--config PATH` | (none; bare `quirk` opens the dashboard, `quirk wizard` is the guided setup) | Path to config.yaml; runs the scan non-interactively |
 | `--targets-file PATH` | none | File of targets, one per line, `#` comments allowed. Replaces the config's `targets.fqdns` and `targets.cidrs` (does not merge); `targets.include_ips` and `targets.exclude_ips` from the config still apply |
 | `--profile` | `standard` | Scan profile: `quick`, `standard`, `deep` |
 | `--score-profile` | unset (the config's `intelligence.profile`, default `balanced`) | Scoring calibration: `lenient`, `balanced`, `strict`. Overrides `intelligence.profile`; does not affect scan behavior |
@@ -3650,8 +3652,8 @@ and `dnspython`, which are core dependencies.
 ### 2. Configure
 
 The CLI takes its settings from a YAML config file passed with `--config <path>`. It does not
-read `./config.yaml` on its own: run without `--config` and the interactive wizard starts
-instead. The dashboard's New Scan page does not build the scan from that file; it generates
+read `./config.yaml` on its own: bare `quirk` on a terminal opens the dashboard instead (with no
+terminal it prints usage and exits 2), and the guided terminal setup is `quirk wizard`. The dashboard's New Scan page does not build the scan from that file; it generates
 a per-job config from the form (§3.1.2 previews it) and launches the scanner with it. Only the
 `security.allow_internal_targets` and `security.trusted_targets` policy keys are read from the
 server's own config file (`QUIRK_CONFIG_PATH`, default `./config.yaml`). A config file must
@@ -3816,7 +3818,7 @@ authenticated mode that returns real credential values.
 ### 3. Scan
 
 There are three ways to start a scan: the dashboard's **New Scan** page (§3.0), the
-interactive CLI wizard, and the CLI against a pre-authored config file (§3.0.1). All three run
+guided CLI setup (`quirk wizard`), and the CLI against a pre-authored config file (§3.0.1). All three run
 the same scanner.
 
 #### 3.0 Start a scan from the dashboard
@@ -3919,9 +3921,18 @@ request body, and a blank field keeps the default or the server's `config.yaml` 
 
 #### 3.0.1 Start a scan from the CLI
 
-Run `quirk` with no arguments to launch the interactive wizard (recommended for first use), or
-`quirk --config config.yaml` to run non-interactively against a pre-authored config
-(recommended for CI and customer engagements). Targets accept a comma-separated list,
+Run `quirk --config config.yaml` to run non-interactively against a pre-authored config
+(recommended for CI and customer engagements), or `quirk wizard` for the guided terminal setup.
+Bare `quirk` is not the wizard: on a terminal it starts the dashboard (the same defaults as
+`quirk serve`) and prints `No command given, so starting the dashboard. For the guided terminal
+setup, run: quirk wizard`; with no terminal attached (a pipe, cron, CI) it prints usage to stderr
+and exits 2 without running anything. If the `[dashboard]` extra is not installed, bare `quirk`
+prints INSTALL-002 followed by `Or run quirk wizard for the guided terminal setup.` and exits 1.
+
+`quirk wizard` needs a terminal; without one it prints `quirk wizard needs a terminal. Use quirk
+--config FILE to run a scan without one.` and exits 2. `quirk wizard --help` works without a
+terminal. The wizard takes no scan arguments: `quirk wizard --config FILE` (or any other option)
+is rejected with exit 2, so use `quirk --config FILE` for unattended runs. Targets accept a comma-separated list,
 `@filepath` indirection (the file must sit under the current directory),
 `--targets-file <path>`, and CIDR ranges (Phase 47). `--targets-file` replaces `targets.fqdns` and
 `targets.cidrs` from the config (it does not merge); `targets.include_ips`, `targets.exclude_ips`
@@ -5972,7 +5983,7 @@ On Windows, stop it with Ctrl+C instead of SIGTERM.
 
 **nmap dependency:** `nmap` is used only when nmap discovery is selected: `--discovery nmap`
 (which the dashboard passes for its nmap and wide port-scope options), or a yes to the
-interactive wizard's nmap prompt, whose default is yes. The default built-in discovery of a
+`quirk wizard` nmap prompt, whose default is yes. The default built-in discovery of a
 `--config` scan needs no `nmap` binary. If you use it, download the Windows
 installer from https://nmap.org/download.html and confirm `nmap.exe` is accessible on `PATH`:
 
