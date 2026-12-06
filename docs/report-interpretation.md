@@ -2630,12 +2630,17 @@ Above the button group, a line discloses which scan's artifacts you are about to
 ### Which scan's reports you get, and why
 
 **Executive page.** The five buttons follow the scan selected on the page. With no scan selected they
-download the **newest report set across every scan this server's database knows**: scans started
-from New Scan (`output/jobs/<job-id>/`), scheduled runs, and scans that wrote to the configured output
-directory (`output.directory` in the config file `QUIRK_CONFIG_PATH` names, default `./config.yaml`).
-Within a directory the newest `run-stats-{stamp}.json` group wins. When no known set is found and the
-configured output directory holds no run-stats file at all, the newest `report-{stamp}.html` is served
-(then the scan-time line reads "scan time unknown").
+download the **reports of the scan the page is showing**, which is the latest complete scan (the one
+with the newest scan time, the same scan the page's score and findings come from). Its files are looked
+up among scans started from New Scan (`output/jobs/<job-id>/`), scheduled runs, and scans that wrote to
+the configured output directory (`output.directory` in the config file `QUIRK_CONFIG_PATH` names,
+default `./config.yaml`). If that scan has no report files on the server, every format is unavailable
+with `No report files were found for the latest scan on the server.`; the page never substitutes a
+different scan's report. Only when the page shows no scan with a run id (no data yet, or data from
+before scan run ids) does it use the newest known report set, where within a directory the newest
+`run-stats-{stamp}.json` group wins; and when that finds nothing and the configured output directory
+holds no run-stats file at all, the newest `report-{stamp}.html` is served (then the scan-time line
+reads "scan time unknown").
 
 **Scan History.** Every row, including running and incomplete scans, has a **Reports** button. It opens
 a dialog that lists the five formats for that scan and downloads any available one. Formats that were
@@ -2683,7 +2688,10 @@ column says what was found, and a `Fix:` line gives the remediation when there i
 **Informational** badge (the `nmap`, `syft` and `semgrep` binaries, the QRAMM module and network
 connectivity) can warn but never counts as a failure. The Dashboard process row is always Not
 applicable here: "You are viewing this page, so the dashboard is running." The network check gives up
-after about five seconds and reports a Warning rather than hanging the page. Run it again after you
+after about five seconds and reports a Warning rather than hanging the page; if an earlier lookup is
+still pending, it reports `DNS lookup timed out (an earlier lookup is still pending)` instead of starting
+another. A check that fails with an internal error shows Failed with `This check could not be completed
+because of an internal error.`, and the other rows still appear. Run it again after you
 install a missing tool or fix the configuration. See `docs/operators-guide.md` §3.1.11 for the
 endpoint.
 

@@ -38100,13 +38100,13 @@ cd src/dashboard && npx vitest run src/pages/__tests__/scan-new-clone.test.tsx -
 **Date:** 2026-12-05  **Tester:** Automated (Phase 251)
 **Notes:** Plan 251-02. Mutation proofs recorded in 251-02-SUMMARY.md.
 
-### UAT-251-04: Latest reports are the newest known set across every scan
+### UAT-251-04: Latest reports follow the scan the Executive page shows
 
 **ID:** UAT-251-04
-**Title:** Latest reports are the newest known set across every scan
+**Title:** Latest reports follow the scan the Executive page shows
 **Maps to:** RPT-06, plans 251-01 and 251-02
 
-**What to test:** /reports/latest resolves across dashboard jobs, scheduled runs and the configured output directory, picks the newest, and is empty when nothing is known.
+**What to test:** /reports/latest resolves across dashboard jobs, scheduled runs and the configured output directory, picks the newest known set when no scan with a run id is shown, and is empty when nothing is known. With a shown scan, WR-07 changes the rule to that scan's own reports (`tests/test_reports_per_scan_route.py::test_wr07_latest_follows_the_shown_scan_not_the_newest_render`).
 
 **Steps:**
 ```

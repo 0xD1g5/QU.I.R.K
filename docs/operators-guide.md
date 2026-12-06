@@ -59,6 +59,10 @@ and BACnet) emit an advisory too, when their `enable_*` flag is on and the modul
 it says to run `pip install 'quirk-scanner[hw]'`. The dashboard's New Scan page shows the same
 install hint beside the SNMP, Modbus and BACnet toggles when the server lacks the module.
 
+A command line that has options but no `--config` (`quirk --quiet`, `--verbose`, `--profile`,
+`--targets-file`) still goes to the guided setup on a terminal; with no terminal it prints usage and
+exits 2.
+
 ### 2.0 What a stock install scans out of the box (v5.19 — Phase 184.2)
 
 Running `quirk init` then `quirk --config config.yaml` with no further edits scans more than
@@ -315,7 +319,12 @@ Run `quirk --config config.yaml` to run non-interactively against a pre-authored
 Bare `quirk` is not the wizard: on a terminal it starts the dashboard (the same defaults as
 `quirk serve`) and prints `No command given, so starting the dashboard. For the guided terminal
 setup, run: quirk wizard`; with no terminal attached (a pipe, cron, CI) it prints usage to stderr
-and exits 2 without running anything. If the `[dashboard]` extra is not installed, bare `quirk`
+and exits 2 without running anything. The refusal is not limited to bare `quirk`: any invocation
+without `--config` that would reach the guided setup, including `quirk --quiet`, `quirk --verbose`,
+`quirk --profile quick` and `quirk --targets-file FILE`, prints `No --config given and no terminal
+attached, so nothing was run.` plus usage to stderr and exits 2 when there is no terminal (a missing
+or closed stdin counts as no terminal). On a terminal those invocations are unchanged. If the
+`[dashboard]` extra is not installed (bare `quirk` checks for both `uvicorn` and `fastapi`), bare `quirk`
 prints INSTALL-002 followed by `Or run quirk wizard for the guided terminal setup.` and exits 1.
 
 `quirk wizard` needs a terminal; without one it prints `quirk wizard needs a terminal. Use quirk
@@ -663,9 +672,9 @@ client:
 
 The Executive page's header row carries a five-format download button group — HTML, PDF, DOCX,
 CBOM (JSON), CBOM (XML) — beside the pre-existing Export PDF button. The buttons follow the scan
-selected on the page; with no scan selected they use the newest report set across every scan the
-server knows. Every Scan History row also has a **Reports** button that opens a dialog listing that
-scan's formats (loading, no-reports and load-error states included) and downloads any available
+selected on the page; with no scan selected they use the reports of the scan the page shows (the
+latest complete scan, see "What latest means now" below). Every Scan History row also has a
+**Reports** button that opens a dialog listing that scan's formats (loading, no-reports and load-error states included) and downloads any available
 one. The group is backed by two latest routes and two per-scan routes, all auth-gated, under
 `quirk/dashboard/api/routes/reports.py`. See
 `docs/report-interpretation.md` §26 for what each format contains and the difference between these
@@ -748,14 +757,22 @@ database's job rows), the output path of each scheduled run, and the configured 
 this server's database knows; a report set the database has no record of is never served, by id or as
 "latest". The id is only a lookup key: it is never used to build a file path, and the filenames come
 from the fixed format-to-template map. Job directories are resolved relative to the server's working
-directory, so run `quirk serve` from the same directory that started the jobs.
+directory, so run `quirk serve` from the same directory that started the jobs. Run the scheduler
+and `quirk serve` from the same directory too, so that scheduled runs recorded with a relative output
+path by an older version still resolve (new scheduled runs store an absolute path). A relative path
+that does not resolve is logged once as a warning and that run's reports are not served.
 
 **What "latest" means now.** `GET /api/reports/latest/manifest` and `/latest/{format}` return the
-newest database-known report set across dashboard jobs, scheduled runs and the configured output
-directory, not only the configured directory. When no database-known report set is found and the
-configured output directory holds no `run-stats-*.json` file at all, the latest routes fall back to
-its newest `report-<stamp>.html` group and report `scan_time` as `null`. There is still no filename
-parameter on either route family.
+reports of the scan the Executive page shows, the same scan `GET /api/scan/latest` resolves: the one
+with the newest `scanned_at`, counting complete runs only. Its files are looked up across dashboard
+jobs, scheduled runs and the configured output directory. If that scan has no report files on the
+server, every format is unavailable with the reason "No report files were found for the latest scan
+on the server." and `/latest/{format}` answers 404 with that text; no other scan's report is
+served in its place. Only when no scan with a run id is shown (no endpoint rows, or rows that
+predate scan run ids) do the latest routes use the newest database-known report set across those
+three places. If that also finds nothing and the configured output directory holds no
+`run-stats-*.json` file at all, they fall back to its newest `report-<stamp>.html` group and report
+`scan_time` as `null`. There is still no filename parameter on either route family.
 
 **Score parity across the two pipelines (Phase 210 XSURF-01..04, Phase 211 legacy-TLS/plaintext-HTTP
 fix).** These download endpoints and the Export PDF button read different artifacts (see
@@ -947,6 +964,13 @@ Statuses are OK, Warning, Failed and Not applicable. The server has no dashboard
 the Dashboard process row is Not applicable and reads "You are viewing this page, so the dashboard is
 running." Checks that `quirk doctor` treats as informational (the three binaries, QRAMM, network)
 carry an Informational badge and never count as failures.
+
+Two row details come from the server guarding the checks. If a check itself raises an error, that one
+check shows Failed with "This check could not be completed because of an internal error." and the
+other rows are unaffected; the error text is written to the server log, not shown. If an earlier
+network lookup is still waiting on DNS, the next network check does not start another one and shows
+Warning with "DNS lookup timed out (an earlier lookup is still pending)", so repeated runs against a
+hung resolver do not pile up threads.
 
 The page reads **`GET /api/doctor`**, which requires the operator token like the other dashboard API
 routes when a token is configured (details such as paths and versions are server internals, so it is
