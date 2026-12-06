@@ -23,24 +23,27 @@ import { formatInstantDate } from "@/lib/datetime"
 // use any of the app's severity-coded hsl() literals — enforced mechanically
 // by lifecycle-advisory-guard.test.ts.
 
-// Phase 253 D-07 (HWSURF-02): keyed by string, not the wire union, because a
-// newer server or scanner can send an event_type/direction this build does not
-// know. Unknown values fall back to their raw text with a neutral icon below
-// instead of throwing and taking the whole /hardware page down.
-const EVENT_TYPE_META: Record<
-  string,
-  { icon: ComponentType<{ className?: string }>; label: string }
-> = {
+// Phase 253 D-07 (HWSURF-02): a newer server or scanner can send an
+// event_type/direction this build does not know. Unknown values fall back to
+// their raw text with a neutral icon below instead of throwing and taking the
+// whole /hardware page down. The maps stay checked against the wire unions
+// with `satisfies` (253-REVIEW WR-02), so a new union member without a meta
+// entry, or a misspelled key, still fails tsc; only the lookup is widened.
+type TypeMeta = { icon: ComponentType<{ className?: string }>; label: string }
+type DirectionMeta = TypeMeta & { colorClass: string }
+
+function ownLookup<M>(map: Record<string, M>, key: unknown): M | undefined {
+  return typeof key === "string" && Object.hasOwn(map, key) ? map[key] : undefined
+}
+
+const EVENT_TYPE_META = {
   tier_crossing: { icon: Layers, label: "Tier crossing" },
   upstream_mitigated_change: { icon: ShieldCheck, label: "Bridge mitigation change" },
   cve_delta: { icon: Bug, label: "CVE correlation change" },
   eol_state_change: { icon: CalendarClock, label: "EOL/EOS state change" },
-}
+} satisfies Record<HardwareDriftEventItem["event_type"], TypeMeta>
 
-const DIRECTION_META: Record<
-  string,
-  { icon: ComponentType<{ className?: string }>; label: string; colorClass: string }
-> = {
+const DIRECTION_META = {
   improved: {
     icon: TrendingUp,
     label: "Improved",
@@ -56,7 +59,7 @@ const DIRECTION_META: Record<
     label: "Changed",
     colorClass: "text-muted-foreground",
   },
-}
+} satisfies Record<HardwareDriftEventItem["direction"], DirectionMeta>
 
 export function LifecycleEventRow({
   event,
@@ -67,16 +70,12 @@ export function LifecycleEventRow({
 }) {
   // Own-key lookups only (253-REVIEW WR-01): a plain-object index returns the inherited member for
   // "constructor", "toString" and friends, which would skip the `??` fallback and crash the render.
-  const typeMeta = (Object.hasOwn(EVENT_TYPE_META, event.event_type)
-    ? EVENT_TYPE_META[event.event_type]
-    : undefined) ?? {
+  const typeMeta: TypeMeta = ownLookup<TypeMeta>(EVENT_TYPE_META, event.event_type) ?? {
     icon: CircleHelp,
     label: String(event.event_type),
   }
   const TypeIcon = typeMeta.icon
-  const dirMeta = (Object.hasOwn(DIRECTION_META, event.direction)
-    ? DIRECTION_META[event.direction]
-    : undefined) ?? {
+  const dirMeta: DirectionMeta = ownLookup<DirectionMeta>(DIRECTION_META, event.direction) ?? {
     icon: Minus,
     label: String(event.direction),
     colorClass: "text-muted-foreground",
