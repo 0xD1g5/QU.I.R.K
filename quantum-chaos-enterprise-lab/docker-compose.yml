@@ -1363,7 +1363,9 @@ services:
   # hwcompat-snmp: Net-SNMP serving Cisco IOS sysDescr → vendor=Cisco, fingerprint_method=snmp
   # Port 20223 UDP (sequential: 20221=ssh, 20222=http, 20223=snmp)
   # Local build — FROM alpine:3.19 satisfies CHAOS-05 pin gate.
-  # Scan with: python run_scan.py --target 127.0.0.1 --enable-snmp --snmp-community public
+  # Scan with: quirk --config <file> --enable-snmp (targets.cidrs: [127.0.0.1];
+  # community from connectors.snmp_community, default public) — see
+  # docs/chaos-lab.md §3.22.
   # lab.sh ALL_PROFILES needs NO edit — _derive_all_profiles discovers hwcompat dynamically.
   # =========================
   hwcompat-snmp:
@@ -1395,7 +1397,8 @@ services:
   # reset/dropped — proving the scanner's D-05 one-strike circuit breaker
   # and OTICS-03 single-in-flight guarantee is what keeps them healthy.
   # Local build — FROM python:3.12-slim (pinned tag) satisfies CHAOS-05.
-  # Scan with: python run_scan.py --target 127.0.0.1 --enable-modbus --enable-bacnet
+  # Scan with: quirk --config <file> --enable-modbus --enable-bacnet
+  # (targets.cidrs: [127.0.0.1]) — see docs/chaos-lab.md §3.23.
   # lab.sh ALL_PROFILES needs NO edit — _derive_all_profiles discovers this
   # profile dynamically by parsing docker-compose.yml at runtime.
   # =========================

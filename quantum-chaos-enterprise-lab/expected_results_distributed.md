@@ -121,7 +121,11 @@ From each sensor's perspective:
 - `sensor-a` resolves `crypto.internal` → `10.10.0.10` (segment-a DNS, TLS scan succeeds)
 - `sensor-b` resolves `crypto.internal` → `10.20.0.10` (segment-b DNS, TLS scan succeeds)
 
-Both sensors run `quirk sensor push --target crypto.internal:443 --allow-self-signed`.
+Both sensors run `quirk sensor push --config <sensor.yaml> --scan-config /quirk/sensor-config.yaml`
+(the real flag set per `quirk sensor push --help`: `--config`, `--scan-config`). There is no
+target flag: the target `crypto.internal:443` comes from the scan config that
+`docker-compose.distributed.yml` mounts at `/quirk/sensor-config.yaml` (`sensor-config.yaml`
+for sensor-a, `sensor-config-b.yaml` for sensor-b).
 The scanner records `CryptoEndpoint(host="crypto.internal", port=443, sensor_id=<uuid>)`
 (see `tls_scanner.py:188-189` and `:351-352`). The `host` field captures the *configured
 scan-target string*, not the resolved IP, so both sensors record `host="crypto.internal"`.
@@ -148,7 +152,8 @@ differentiator — not the IP alone. The alias approach in this lab faithfully m
 production pattern.
 
 **Human-UAT gate:** The live enroll→push→merge run against the running containers is
-human-UAT (deferred by design; see `distributed-e2e.sh` for the orchestration script).
+human-UAT (deferred by design; see `distributed-e2e.sh` for the orchestration script — note that
+script is tracked as broken by OPEN ledger row `261110-reg-distributed-e2e-non-uuid-ids-and-shared-token`).
 Automated CI floor: `tests/test_distributed_topology.py` (10 static assertions).
 
 The e2e script enrolls both sensors with `--allow-internal-console --allow-insecure-console`: the lab console listens on plain HTTP (`http://console:8512`) inside the isolated `console-net` docker network, and a non-loopback `http://` console URL needs the explicit opt-in.
@@ -222,7 +227,7 @@ before trusting the per-segment filter results.
 
 The `all` command in `lab.sh` sweeps only `docker-compose.yml` (main compose). The
 `distributed` arm uses `docker-compose.distributed.yml` and a separate project name
-(`quirk-distributed`) to avoid name collisions with main-compose services.
+(`quirk-dist`, the same name `scripts/distributed-e2e.sh` uses) to avoid name collisions with main-compose services.
 
 ---
 

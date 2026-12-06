@@ -9,10 +9,15 @@ targets:
 
 # REQUIRED — ScanCfg.concurrency and ScanCfg.ports_tls have no defaults.
 # ports_tls below is the shipped 17-port CONSULTING_TLS_PORTS default
-# (quirk/interactive.py:21). Port 9443 is the lab's tls-expired service.
+# (quirk/interactive.py:21) plus every host port a core (profile-less)
+# lab service publishes in docker-compose.yml: 11443 tls-mtls-required,
+# 8444 http-on-8444, 8000 legacy-http, 2222 ssh-alt, 5555 unknown-port,
+# 12443 tls-slow-proxy (443/8443/9443/10443 are already in the default).
+# Keep the list on ONE line: scripts/release_smoke.sh reads it with a
+# one-line regex. tests/test_chaos_lab_doc_drift.py gates both facts.
 scan:
   concurrency: 50
-  ports_tls: [443, 8443, 9443, 10443, 4433, 5001, 636, 3269, 993, 995, 465, 6443, 2376, 5432, 3306, 1433, 8200]
+  ports_tls: [443, 8443, 9443, 10443, 4433, 5001, 636, 3269, 993, 995, 465, 6443, 2376, 5432, 3306, 1433, 8200, 11443, 8444, 8000, 2222, 5555, 12443]
 
 output:
   directory: "./quirk-output"

@@ -35,11 +35,16 @@ simulators healthy — not a well-behaved responder that only exercises the iden
 
 ## Scan Command
 
+Config-driven, as in `docs/chaos-lab.md` §3.23: a config with `targets.cidrs: [127.0.0.1]`
+(for example `scan-configs/config-lab-core.yaml`), then:
+
 ```bash
-python run_scan.py --target 127.0.0.1 --enable-modbus --enable-bacnet
+quirk --config config.yaml --enable-modbus --enable-bacnet
 ```
 
-(Add `--allow-internal-targets` if the loopback-bind guard requires it, per prior lab runs.)
+`--enable-modbus` adds TCP 502 to the scanned ports itself, and BACnet probes every scanned host
+on UDP 47808. Neither OT scanner consults `security.allow_internal_targets`, so no
+`--allow-internal-targets` is needed.
 
 ---
 

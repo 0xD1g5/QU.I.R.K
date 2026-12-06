@@ -137,7 +137,7 @@ The Net-SNMP container (alpine:3.19 + net-snmp) serves the standard SNMP MIB-II 
 (mapped to host port 20223). The sysDescr string `"Cisco IOS Software, Version 15.2(4)M3..."` matches
 the `HARDWARE_MATRIX` Cisco pattern (substring `"Cisco IOS Software"` or vendor OID prefix `1.3.6.1.4.1.9`).
 
-The scanner (queried with `--enable-snmp --snmp-community public`) retrieves sysDescr via GET
+The scanner (run with `--enable-snmp`; community string from `connectors.snmp_community`, default `public`) retrieves sysDescr via GET
 on OID `1.3.6.1.2.1.1.1.0` → `vendor="Cisco"`, `fingerprint_method="snmp"`, `confidence="high"`.
 
 `pqc_status="partial"` — propagated verbatim from the vendor-scoped `HARDWARE_MATRIX` Cisco entry.
@@ -148,9 +148,23 @@ itself predates that and is not PQC-capable, but as with the HPE row above the c
 so this simulated device inherits the Cisco-wide verdict.
 
 This service exercises the **SNMP positive code path** (sysDescr OID match → Cisco vendor detection).
-Scan command:
+Scan command (config-driven, as in `docs/chaos-lab.md` §3.22). SNMP is probed on **UDP 161**
+of each scanned host that produced a TLS, SSH or PQC endpoint — the scanner hardcodes that
+port, so it reaches the simulator through the lab's `161:161/udp` mapping, not through 20223,
+and there is no flag that points it at 20223. Any `scan.ports_tls` entry that yields an
+endpoint on the host will do (for example the core lab's 443, or `hwcompat-ssh`'s 20221):
+
+```yaml
+targets:
+  cidrs: [127.0.0.1]
+scan:
+  concurrency: 50
+  ports_tls: [443, 20221]
+connectors:
+  snmp_community: public   # the default; QUIRK_SNMP_COMMUNITY also sets it
+```
 ```bash
-python run_scan.py --target 127.0.0.1 --ports 20223 --enable-snmp --snmp-community public
+quirk --config config.yaml --enable-snmp
 ```
 
 **Community string:** `public` (read-only, hardcoded in snmpd.conf for lab-only use)
@@ -181,11 +195,13 @@ values, same posture as the `public` community string).
 | snmp_priv_protocol | `AES` |
 | confidence | high |
 
-Scan command (with a `connectors.snmp_v3_credentials` entry for `127.0.0.1` pointing at
-env vars holding `quirklabauthpass1`/`quirklabprivpass1`):
+Scan command: the same config as above plus a `connectors.snmp_v3_credentials` entry for
+`127.0.0.1` pointing at env vars holding `quirklabauthpass1`/`quirklabprivpass1` (field names
+in `docs/configuration.md`); the scanner tries v3 first and only falls back to v2c per host.
+SNMP again goes to UDP 161, not 20223:
 
 ```bash
-python run_scan.py --target 127.0.0.1 --ports 20223 --enable-snmp
+quirk --config config.yaml --enable-snmp
 ```
 
 **Expected result — scan run WITHOUT v3 credentials configured (v2c fallback, unchanged

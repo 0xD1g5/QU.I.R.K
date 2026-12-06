@@ -10,9 +10,16 @@ suppressed on a mostly-silent host batch) against the DISC-09
 Run INSIDE the lab network (macOS Docker Desktop cannot route host traffic
 into custom bridge networks — see docs/chaos-lab.md 3.24):
 
-    docker compose --profile segmented-network up -d
-    docker compose exec segnet-prober python \
-        /quirk/quantum-chaos-enterprise-lab/segmented-network/compare_discovery.py
+    # from quantum-chaos-enterprise-lab/ (the repo-root .dockerignore keeps
+    # the lab tree out of the prober image, so copy the script in first)
+    docker compose -p chaoslab --profile segmented-network up -d
+    docker compose -p chaoslab --profile segmented-network cp \
+        segmented-network/compare_discovery.py segnet-prober:/tmp/compare_discovery.py
+    docker compose -p chaoslab --profile segmented-network exec segnet-prober \
+        python /tmp/compare_discovery.py
+    # the report lands next to the script (/tmp/runs); copy it back out
+    docker compose -p chaoslab --profile segmented-network cp \
+        segnet-prober:/tmp/runs ./segmented-network/
 
 Topology (see 152-01-SUMMARY.md "Deviations" for the exact routing fix):
   - segnet-live (10.70.0.0/24): segnet-live-tls (10.70.0.10:443),
