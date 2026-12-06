@@ -591,6 +591,8 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
                 cve_matches=cve_matches,
                 cve_confidence=cve_confidence,
                 cve_attempted=cve_attempted,
+                # Phase 253 D-06: check-in marker; NULL reads False.
+                is_partial_scan=bool(getattr(d, "is_partial_scan", False)),
             ))
 
         results.sort(key=lambda f: _TIER_ORDER.get(f.remediation_tier, 99))

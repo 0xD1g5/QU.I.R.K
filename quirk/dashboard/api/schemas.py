@@ -379,6 +379,11 @@ class HardwareFinding(BaseModel):
     cve_matches: Optional[list[dict]] = None
     cve_confidence: Optional[str] = None
     cve_attempted: Optional[bool] = None
+    # Phase 253 D-06 / A-07: True when this device row came from a
+    # --check-in partial re-probe; NULL/absent device rows read as False
+    # (mirrors HardwareDriftEventItem.is_partial_scan). Badge, not filter —
+    # check-in rows stay on /hardware, just labeled "Check-in".
+    is_partial_scan: bool = False
 
 
 # ---- Hardware Lifecycle Drift (Phase 156 HWLC-10/11) ----
