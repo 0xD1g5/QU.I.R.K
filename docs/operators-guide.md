@@ -3093,7 +3093,7 @@ scanned" binary):
 | Identified (Modbus / BACnet badge) | Vendor/model/firmware successfully read |
 | No response | Nothing usable answered: for Modbus the TCP connection was never established (port closed or host unreachable); for BACnet no I-Am came back within the timeout |
 | No match | A response was received but carried no usable vendor identity |
-| **Probe aborted** | The one-strike circuit breaker fired — a real anomalous response, including a timeout after the Modbus connection opened or during the BACnet ReadProperty, not "nothing happened" |
+| **Probe aborted** | The one-strike circuit breaker fired — a real anomalous response, including a timeout after the Modbus connection opened or during the BACnet ReadProperty, or (Modbus only) an error response to the identification request; not "nothing happened" |
 | Not attempted (em dash) | The flag was off, or (Modbus only) port 502 was never observed open |
 
 The **"Probe aborted" state is operationally significant** — it tells the consultant the
@@ -3138,10 +3138,8 @@ pre-engagement scripts can gate on it. All four catalog status commands (`quirk 
 compliance map's own CI gate (`tests/test_compliance_freshness.py`) and the Compliance freshness
 row of `quirk doctor` do not read it; they always use the real date. A malformed
 override value is logged as a warning and ignored, falling back to the real system date
-rather than crashing the command. For `quirk cve status` the override moves the text output and
-the exit code, but
-the `verdict` printed by `--format json` always uses the real date, so read the exit code when
-you use the override. `quirk compliance status` always exits `0`; when a mapping is stale (under
+rather than crashing the command. For `quirk cve status` the text output, the `verdict` printed by
+`--format json` and the exit code all follow the same override date. `quirk compliance status` always exits `0`; when a mapping is stale (under
 the real date or the override) it prints a `WARNING:` line, above the table in text mode and on
 stderr with `--format json`, so stdout stays valid JSON.
 
@@ -3426,7 +3424,7 @@ connector defaults a profile sets are read by the check-in re-probe.
 check-in carry `is_partial_scan=True`. They stay visible where the equivalent full-scan data
 would be — the `/hardware` and `/compare` dashboard pages, `GET /api/hardware/drift`, and
 `CompareResponse.hardware_drift` — marked rather than filtered out: drift events show a
-"Partial re-probe" badge on the dashboard, and the HTML and DOCX reports and the executive
+"Partial re-probe" badge on the dashboard, device rows on `/hardware` show a "Check-in" badge, and the HTML and DOCX reports and the executive
 summary add a partial re-probe banner when check-in device rows are present (see
 `docs/report-interpretation.md`'s check-in section for the exact reader-facing wording). A
 check-in never writes a scan record (no `crypto_endpoints` rows), so it does not appear in the
@@ -4289,9 +4287,11 @@ QRAMM and CMVP catalogs described in §7.
 **CNSA 2.0 dates are a deliberate, documented omission, not a gap that was missed.**
 `media.defense.gov` returns HTTP 403 to non-browser user agents, so no CNSA 2.0 date literal has
 been added to this catalog or to the burndown. The hardware PQC advisory is separate and does carry
-years: its tier text hard-codes 2030 and 2033 targets (labelled "CNSA 2.0 deadline" in the HTML
-report, and used as the remediation text of the dashboard's hardware advisory findings), so do not
-read those as catalog dates. Do not fill this in from a secondary source — a
+years: its tier text carries 2030 and 2033 targets, shown in the HTML report's "Planning Window"
+column and used as the remediation text of the dashboard's hardware advisory findings. Those are
+QU.I.R.K.'s own planning windows, not CNSA 2.0 dates: the HTML and DOCX advisory note says "Listed
+for post-quantum migration planning only. Planning windows are QU.I.R.K. targets, not NSA CNSA 2.0
+deadlines." Do not read them as catalog dates. Do not fill this in from a secondary source — a
 transcription error in a compliance-adjacent date is the exact failure class this catalog exists to
 prevent. If CNSA 2.0 dates become genuinely needed, they must be re-sourced directly and added with
 the same `source_url` discipline the EO 14412 dates already follow.
