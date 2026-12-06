@@ -51,10 +51,14 @@ function coerceDetail(body: unknown): string | null {
 /**
  * Per-format in-flight tracking, blob/object-URL lifecycle (revoke after
  * 100 ms, and on unmount) and the last download error message.
+ *
+ * The message is scoped to the `base` it failed for: pass the current base as
+ * `scope` and a message for another scan is not returned (UI review: a failure
+ * for scan A must not stay on screen once scan B is selected).
  */
-export function useReportBlobDownloads() {
+export function useReportBlobDownloads(scope?: string) {
   const [downloading, setDownloading] = useState<Set<string>>(new Set())
-  const [message, setMessage] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ text: string; base: string } | null>(null)
   const blobsRef = useRef<Map<string, { url: string; timer: number }>>(new Map())
 
   useEffect(() => {
@@ -71,13 +75,13 @@ export function useReportBlobDownloads() {
   const download = useCallback(
     async (base: string, fmt: ReportFormatKey, extension: string, stamp: string | null | undefined): Promise<ReportDownloadResult> => {
       setDownloading((prev) => new Set(prev).add(fmt))
-      setMessage(null)
+      setFailure(null)
       try {
         const resp = await fetchApi(`${base}/${fmt}`)
         if (!resp.ok) {
           const body = await resp.json().catch(() => null)
           const detail = coerceDetail(body)
-          setMessage(detail !== null ? `Download failed: ${detail}` : DOWNLOAD_NETWORK_ERROR)
+          setFailure({ text: detail !== null ? `Download failed: ${detail}` : DOWNLOAD_NETWORK_ERROR, base })
           return { ok: false, detail }
         }
         const blob = await resp.blob()
@@ -95,7 +99,7 @@ export function useReportBlobDownloads() {
         blobsRef.current.set(fmt, { url, timer })
         return { ok: true }
       } catch {
-        setMessage(DOWNLOAD_NETWORK_ERROR)
+        setFailure({ text: DOWNLOAD_NETWORK_ERROR, base })
         return { ok: false, detail: null }
       } finally {
         setDownloading((prev) => {
@@ -108,5 +112,6 @@ export function useReportBlobDownloads() {
     [],
   )
 
+  const message = failure && (scope === undefined || failure.base === scope) ? failure.text : null
   return { downloading, message, download }
 }

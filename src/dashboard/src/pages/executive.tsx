@@ -196,7 +196,7 @@ export function ExecutivePage() {
   // simultaneous in-flight downloads to be independently observable.
   const [manifestResult, setManifestResult] = useState<ManifestResult | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const { downloading: downloadingFormats, message: downloadMessage, download } = useReportBlobDownloads()
+  const { downloading: downloadingFormats, message: downloadMessage, download } = useReportBlobDownloads(reportsBase(selectedScanId))
   const manifestLoading =
     !manifestResult || manifestResult.forScanId !== selectedScanId || manifestResult.forReload !== reloadKey
   const manifest = manifestLoading ? null : manifestResult.manifest
@@ -393,7 +393,7 @@ export function ExecutivePage() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {/* Phase 209 DELIV-02: real report-artifact downloads, distinct from
               the Export PDF button below (which prints the dashboard view).
               Placed to the LEFT per 209-UI-SPEC.md's locked layout. The whole
@@ -456,8 +456,13 @@ export function ExecutivePage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={!isAvailable || isLoading}
-                  onClick={isAvailable ? () => handleDownloadFormat(key, extension) : undefined}
+                  disabled={!isAvailable}
+                  aria-disabled={isLoading ? true : undefined}
+                  onClick={isAvailable ? () => {
+                    // aria-disabled (not disabled) keeps focus on the button while it downloads.
+                    if (isLoading) return
+                    void handleDownloadFormat(key, extension)
+                  } : undefined}
                 >
                   {isLoading ? (
                     <><Loader2 className="mr-1 h-4 w-4 animate-spin" /> Preparing…</>
