@@ -33,11 +33,15 @@ rabbitmq-broker   Up (healthy)   0.0.0.0:25672->5672/tcp,  0.0.0.0:25671->5671/t
 redis-broker      Up (healthy)   0.0.0.0:26379->6379/tcp,  0.0.0.0:26380->6380/tcp
 ```
 
-Boot the QU.I.R.K. scan with broker scanning enabled (standard profile auto-enables broker):
+Boot the QU.I.R.K. scan with broker scanning enabled. `quirk init` writes `config.yaml` with
+`connectors.enable_broker: true` (the switch the standard profile also sets); add the lab's host
+ports under `connectors.broker_targets` (see "Port binding on macOS" below). A targets-file run
+with no `--config` starts the interactive setup wizard instead of scanning:
 
 ```bash
 echo localhost > targets.txt
-quirk --targets-file targets.txt --profile standard
+quirk init
+quirk --targets-file targets.txt --config config.yaml
 ```
 
 ## Port Map

@@ -96,9 +96,9 @@ def test_multi_match_sorted_most_severe_first() -> None:
     most-severe-first (CRITICAL before HIGH before MEDIUM before LOW)."""
     from quirk.scanner.hw_cve import correlate_device
 
-    # Cisco IOS has two seeded entries: CVE-2017-12240 (CRITICAL) and
-    # CVE-2016-6382 (HIGH), both affected_before="15.6" — firmware "15.0"
-    # should match both.
+    # Cisco IOS has two seeded entries: CVE-2017-12240 (CRITICAL,
+    # affected_before="15.7") and CVE-2016-6382 (HIGH, affected_before
+    # "15.6(3)") — firmware "15.0" should match both.
     result = correlate_device("Cisco", "IOS", "15.0")
     assert len(result.matches) >= 2
 
@@ -109,6 +109,23 @@ def test_multi_match_sorted_most_severe_first() -> None:
         f"Matches not sorted most-severe-first: {severities}"
     )
     assert severities[0] == "CRITICAL"
+
+
+def test_cisco_ios_boundaries_cover_nvd_listed_15_6_releases() -> None:
+    """254-02: NVD says both Cisco CVEs affect IOS "through 15.6", and
+    CVE-2016-6382 enumerates 15.6(1)S..15.6(2)T as vulnerable. The old
+    exclusive affected_before="15.6" flagged no 15.6(x) release. Locks the
+    corrected bounds: 15.6(2)T matches both; 15.6(3)M (not NVD-listed for
+    6382) matches only CVE-2017-12240; 15.7(3)M matches neither."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    def ids(fw: str) -> set:
+        return {m["cve_id"] for m in correlate_device("Cisco", "IOS", fw).matches}
+
+    for fw in ("15.6(1)S", "15.6(1)T0a", "15.6(2)T"):
+        assert ids(fw) == {"CVE-2017-12240", "CVE-2016-6382"}, fw
+    assert ids("15.6(3)M") == {"CVE-2017-12240"}
+    assert ids("15.7(3)M") == set()
 
 
 # ---------------- Phase 155 Task 1: firmware_for_correlation() single home ----------------

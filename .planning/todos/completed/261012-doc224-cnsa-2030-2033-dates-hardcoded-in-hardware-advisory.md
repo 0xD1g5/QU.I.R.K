@@ -39,3 +39,7 @@ that stance, and a client report can carry a compliance deadline attributed to N
 **CONFIRMED** (file:line above; HTTP 403 reproduced 2026-10-12). Effort **S** to relabel, **M** if the dates are kept
 and a staleness-gated source catalog is added. Unknown: whether NSA's PDF is reachable without a browser. **Spike
 worthwhile** (a browser-driven fetch) before deciding.
+
+## Resolution
+
+Relabelled, not verified (D-10). 2030 and 2033 are now QU.I.R.K.'s own planning windows held in one read-only constant, `TIER_PLANNING_WINDOW` in quirk/scanner/hardware_tier.py, read by the HTML report ("Planning Window" column), the DOCX note, the executive prose and the API `remediation` field. No report, API or dashboard surface attributes them to CNSA 2.0, and `tests/test_cnsa_deadline_attribution_gate.py` scans shipped source on every run (mutation-proven). API consumers see new `remediation` strings for Tier 2 and Tier 3 (CHANGELOG). Verifying the actual CNSA 2.0 dates against NSA's primary publication is the OPEN row `261206-cnsa-2-0-dates-primary-source-verification`. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: tests/test_cnsa_deadline_attribution_gate.py, tests/test_hardware_tier_planning_window.py, tests/test_phase136_docs_presence.py.

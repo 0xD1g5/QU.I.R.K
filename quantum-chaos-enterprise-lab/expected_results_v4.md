@@ -353,9 +353,10 @@ alter the existing lab fixture's observable findings.
 **Scanner validation command:**
 ```bash
 PROFILE_ARGS="--profile ldaps" ./lab.sh up
-# Then run with --inventory-code-signing and codesign_targets pointing at ldaps:636
-python run_scan.py --target localhost --inventory-code-signing \
-  # (configure codesign_targets: ["ldap://localhost:636"] in scan config)
+# Put codesign_targets in the scan config (there is no target flag):
+#   connectors:
+#     codesign_targets: ["ldap://localhost:636"]
+quirk --config config.yaml --inventory-code-signing
 ```
 **Expected:** CODE_SIGNING scanner returns 1 HIGH `CODE-SIGN/weak-algorithm` finding from the
 ldaps profile (weak-algorithm path). Expiry paths (expired → HIGH, approaching ≤90 days → MEDIUM)
@@ -421,12 +422,19 @@ PROFILE_ARGS="--profile saml" ./lab.sh up
 | 8080 | simplesamlphp | RSA-1024 signing cert | Weak SAML signing certificate: RSA-1024 | CRITICAL |
 | 8080 | simplesamlphp | SHA-1 algorithm URI | SHA-1 algorithm URI detected in SAML metadata | HIGH |
 
-**Scanner validation command:**
+**Scanner validation command:** SAML scanning is config-driven — the scanner reads
+`connectors.saml_targets`, not a targets file. Set these keys in the scan config:
+```yaml
+connectors:
+  enable_saml: true
+  saml_targets:
+    - http://localhost:8080/simplesaml/saml2/idp/metadata.php
+```
 ```
 docker compose --profile saml up -d && sleep 10
-echo http://localhost:8080/simplesaml/saml2/idp/metadata.php > targets.txt
-quirk --targets-file targets.txt
+quirk --config config.yaml --allow-internal-targets
 ```
+(`--allow-internal-targets` is needed because the metadata URL is on loopback.)
 **Expected:** SAML scanner returns 1 CRITICAL finding for RSA-1024 signing certificate and optionally 1 HIGH finding if SHA-1 algorithm URI is present in metadata. Findings appear on the dashboard's Identity page (source="saml") and are merged into its findings list; since Phase 210 the CLI also writes them to `findings-*.json`.
 
 ---
@@ -992,8 +1000,10 @@ echo localhost > targets.txt
 # Ports 13444-13447 come from config, not the targets file (targets.py's
 # RFC-1123 hostname validator rejects host:port tokens). Set
 # scan.ports_tls: [13444, 13445, 13446, 13447] in config.yaml.
-quirk --targets-file targets.txt --config config.yaml --output report.html
+quirk --targets-file targets.txt --config config.yaml
 ```
+
+Reports are written to the config's `output.directory` (there is no output flag on the scan command).
 
 **Expected:** 4 distinct findings, severities CRITICAL / HIGH / MEDIUM / HIGH, no untrusted-CA finding emitted on the self-signed endpoint (D-04 mutual exclusivity), no rollup (D-02 — one finding per defect class).
 

@@ -50,3 +50,7 @@ raw-fallback convention for unmapped wire values (`snmpLabel`, `probeStateLabel`
 
 Phase 206 is test-only by CONTEXT: "if a test reveals a product defect, file it rather than fixing
 it here." No UAT case covers this behaviour today.
+
+## Resolution
+
+`LifecycleEventRow` (and `VendorTrendRow`) look meta up with an own-property check and fall back to a neutral icon and the raw value for an unknown `event_type` or `direction`, including Object.prototype keys such as "constructor". The /hardware page renders instead of crashing. The meta maps use `satisfies` so a missing union member is still a compile error. Merged via PR #122 (merge 749897b6, 2026-12-06). Evidence: lifecycle-event-row-fallback.test.tsx (3 cases incl. the full HardwarePage), vendor-trend-row-fallback.test.tsx.

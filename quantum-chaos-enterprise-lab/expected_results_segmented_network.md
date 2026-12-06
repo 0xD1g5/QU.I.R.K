@@ -15,12 +15,14 @@ producing genuine TCP RST / ICMP host-unreachable responses instead of silent ti
 ## macOS Host-Routing Caveat
 
 **macOS Docker Desktop cannot route host traffic into custom bridge networks.** Every
-command below MUST run via `docker compose exec segnet-prober ...` — never `python
-run_scan.py --target ... ` from the host shell, and never a bare `nmap` invocation from the
+command below MUST run via `docker compose -p chaoslab --profile segmented-network exec segnet-prober ...` — never run the
+scanner from the host shell, and never a bare `nmap` invocation from the
 macOS terminal. `segnet-prober` is an idle in-lab container (`sensor.Dockerfile`) that is
 the only vantage point from which `segnet-live`/`segnet-dead` are reachable at all. This
 constraint holds identically on Linux hosts (the in-container pattern works there too), so
-there is no host-OS branch to reason about — always use `docker compose exec`.
+there is no host-OS branch to reason about — always use `docker compose -p chaoslab --profile segmented-network exec`.
+`-p chaoslab` is required: `lab.sh` starts the lab under that project name, and a bare
+`docker compose` run from this directory would look for a different project.
 
 ## How to Run
 
@@ -48,14 +50,24 @@ No host ports are published for this profile — every service is reachable only
 
 ```bash
 # Live-subnet services (real open ports)
-docker compose exec segnet-prober nmap -sT -Pn -p 443 10.70.0.10
-docker compose exec segnet-prober nmap -sT -Pn -p 2222 10.70.0.11
+docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -sT -Pn -p 443 10.70.0.10
+docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -sT -Pn -p 2222 10.70.0.11
 
 # Dead-range sweep (representative slice, not the full /24)
-docker compose exec segnet-prober nmap -sT -Pn -p 443 10.71.0.0/26
+docker compose -p chaoslab --profile segmented-network exec segnet-prober nmap -sT -Pn -p 443 10.71.0.0/26
 ```
 
-Run these exclusively via `docker compose exec segnet-prober ...` per the macOS caveat above.
+Run these exclusively via `docker compose -p chaoslab --profile segmented-network exec segnet-prober ...` per the macOS caveat above.
+
+**Chunked-vs-direct comparison (`compare_discovery.py`).** The repo-root `.dockerignore`
+keeps `quantum-chaos-enterprise-lab/` out of the prober image, so copy the script in, run it,
+and copy its `runs/` report back out (from `quantum-chaos-enterprise-lab/`):
+
+```bash
+docker compose -p chaoslab --profile segmented-network cp segmented-network/compare_discovery.py segnet-prober:/tmp/compare_discovery.py
+docker compose -p chaoslab --profile segmented-network exec segnet-prober python /tmp/compare_discovery.py
+docker compose -p chaoslab --profile segmented-network cp segnet-prober:/tmp/runs ./segmented-network/
+```
 
 **Note on transcript dates:** the three "Live-fire verification" timestamps below read
 `2026-08-14`, one day after the phase's commit dates (`2026-08-13`, e.g. `b84d927`).

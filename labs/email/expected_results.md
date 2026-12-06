@@ -178,8 +178,9 @@ The sanctioned consulting/CI invocation is the full pipeline:
 
 ```bash
 echo localhost > targets.txt
-quirk --targets-file targets.txt --profile standard
-# Or, equivalent: any invocation that triggers cfg.connectors.enable_email = True
+quirk init   # config.yaml ships connectors.enable_email: true (the standard profile also sets it)
+quirk --targets-file targets.txt --config config.yaml
+# Without --config a targets-file run starts the interactive setup wizard.
 # Requires: sudo socat to forward 25/465/587/143/993/110/995 → 30025/...
 ```
 
