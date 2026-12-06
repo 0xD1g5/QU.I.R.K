@@ -170,7 +170,7 @@ def test_pdf_goto_target_is_open_temp_copy_and_is_removed(tmp_path):
         assert fh.read() == original_bytes
 
 
-def test_pdf_missing_html_falls_back_to_original_path(tmp_path):
+def test_pdf_missing_html_falls_back_to_original_path(tmp_path, capsys):
     html_path = str(tmp_path / "nonexistent.html")
     pdf_path = str(tmp_path / "out.pdf")
 
@@ -184,3 +184,7 @@ def test_pdf_missing_html_falls_back_to_original_path(tmp_path):
 
     page.goto.assert_called_once_with(f"file://{os.path.abspath(html_path)}")
     assert sorted(os.listdir(tmp_path)) == [], "no temp copy may be left behind"
+    # 253-REVIEW WR-03: the fallback prints the advisory collapsed, so it must announce itself.
+    err = capsys.readouterr().err
+    assert "could not prepare print copy" in err
+    assert "hardware advisory will print collapsed" in err

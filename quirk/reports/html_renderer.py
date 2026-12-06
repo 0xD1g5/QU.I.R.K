@@ -1442,7 +1442,7 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     fh.write(printable)
                 goto_path = tmp_html
-            except (OSError, UnicodeDecodeError):
+            except (OSError, UnicodeDecodeError) as e:
                 if tmp_html is not None:
                     try:
                         os.unlink(tmp_html)
@@ -1450,6 +1450,13 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
                         pass
                     tmp_html = None
                 goto_path = os.path.abspath(html_path)
+                # 253-REVIEW WR-03: the original has the advisory collapsed and JS is off, so
+                # the PDF will carry only its heading. Say so rather than fall back silently.
+                print(
+                    f"PDF: could not prepare print copy ({safe_str(e)}); "
+                    "hardware advisory will print collapsed",
+                    file=sys.stderr,
+                )
             page.goto(f"file://{goto_path}")
             page.pdf(
                 path=pdf_path,
