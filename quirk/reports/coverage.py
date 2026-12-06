@@ -124,7 +124,7 @@ def get_phase_entry(coverage: Dict[str, Any] | None, phase_name: str) -> Dict[st
 # gcp_scanning, db_scanning, s3_scanning, blob_scanning, k8s_scanning,
 # dnssec_scanning, saml_scanning, kerberos_scanning, smime_scanning, adcs_scanning,
 # codesign_scanning, vault_scanning, email_scanning, broker_scanning,
-# ot_ics_supplemental.
+# ot_ics_supplemental, snmp_scanning.
 PHASE_TO_REPORT_SECTION: Dict[str, tuple] = {
     "tls_scanning": ("TLS Capabilities",),
 }
