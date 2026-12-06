@@ -115,13 +115,13 @@ def snmp_stubs(monkeypatch):
 
 
 def _prefingerprinted(db_path, host, port, *, vendor="Cisco", snmp_version=None,
-                      snmp_sysdescr=None):
+                      snmp_sysdescr=None, probe_status="success"):
     """Commit a row the way the earlier SSH/hardware persist does, then return
     it DETACHED (get_session uses expire_on_commit=False)."""
     dev = HardwareDevice(
         host=host, port=port, vendor=vendor, model=None,
         pqc_status="unsupported", confidence="high",
-        fingerprint_method="ssh_banner", probe_status="success",
+        fingerprint_method="ssh_banner", probe_status=probe_status,
         scanned_at=_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None),
         remediation_tier="Tier 1",
         snmp_version=snmp_version, snmp_sysdescr=snmp_sysdescr,
@@ -220,6 +220,29 @@ def test_silent_existing_host_records_none(db_path, snmp_stubs):
     assert len(rows) == 1
     assert rows[0].snmp_version == "none"
     assert rows[0].snmp_sysdescr is None
+
+
+def test_answered_update_marks_failed_row_success(db_path, snmp_stubs):
+    # 252 review WR-02: a row that failed every earlier step and then answered
+    # the sweep must read back probe_status="success", or no consumer of
+    # successful rows ever sees the update.
+    dev = _prefingerprinted(db_path, "10.0.0.11", 502, vendor="Unknown",
+                            probe_status="failed")
+    snmp_stubs.answers = {"10.0.0.11": CISCO_DESCR}
+    _sweep(db_path, ["10.0.0.11"], hw_batch=[dev])
+    rows = _rows(db_path, "10.0.0.11")
+    assert len(rows) == 1
+    assert rows[0].snmp_version == "v2c"
+    assert rows[0].probe_status == "success"
+
+
+def test_silent_update_keeps_failed_row_failed(db_path, snmp_stubs):
+    dev = _prefingerprinted(db_path, "10.0.0.12", 502, vendor="Unknown",
+                            probe_status="failed")
+    _sweep(db_path, ["10.0.0.12"], hw_batch=[dev])
+    rows = _rows(db_path, "10.0.0.12")
+    assert rows[0].snmp_version == "none"
+    assert rows[0].probe_status == "failed"
 
 
 def test_step3_answer_not_clobbered(db_path, snmp_stubs):

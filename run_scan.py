@@ -1542,6 +1542,10 @@ def run_snmp_sweep_and_persist(
                         _row.snmp_version = _res.get("snmp_version")
                         _row.snmp_auth_protocol = _res.get("snmp_auth_protocol")
                         _row.snmp_priv_protocol = _res.get("snmp_priv_protocol")
+                        # Phase 154 D-07, as for a new row: an SNMP answer is
+                        # a real observation, so consumers that read only
+                        # successful rows (dashboard, drift, check-in) see it.
+                        _row.probe_status = "success"
                         _pv = _res.get("vendor", "Unknown")
                         if _pv and _pv != "Unknown" and (
                             getattr(_row, "vendor", None) in (None, "", "Unknown")
