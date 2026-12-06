@@ -193,7 +193,7 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
     pdf/docx/cbom are each independently skippable.
     """
     try:
-        run_stats_files = sorted(glob.glob(str(outdir / "run-stats-*.json")))
+        run_stats_files = sorted(_glob_in(outdir, "run-stats-*.json"))
     except Exception:
         run_stats_files = []
 
@@ -209,7 +209,7 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
         return stamp, scan_time
 
     try:
-        html_files = sorted(glob.glob(str(outdir / "report-*.html")))
+        html_files = sorted(_glob_in(outdir, "report-*.html"))
     except Exception:
         html_files = []
 
@@ -219,6 +219,12 @@ def _select_stamp(outdir: Path) -> tuple[Optional[str], Optional[str]]:
         return stamp, None
 
     return None, None
+
+
+def _glob_in(outdir: Path, pattern: str) -> list[str]:
+    """``glob`` for ``pattern`` inside ``outdir`` with ``outdir`` escaped, so a
+    ``[`` in the output path is literal (251 review IN-03)."""
+    return glob.glob(os.path.join(glob.escape(str(outdir)), pattern))
 
 
 def _format_availability(
@@ -313,7 +319,7 @@ def _resolve_latest_location(
         return None, None, None, REASON_NO_FILES_FOR_LATEST
     if outdir is not None and outdir.is_dir():
         try:
-            has_run_stats = bool(glob.glob(str(outdir / "run-stats-*.json")))
+            has_run_stats = bool(_glob_in(outdir, "run-stats-*.json"))
         except Exception:
             has_run_stats = True
         if not has_run_stats:

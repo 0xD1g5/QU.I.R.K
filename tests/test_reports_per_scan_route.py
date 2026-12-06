@@ -341,3 +341,30 @@ def test_wr07_shown_scan_without_files_is_unavailable_not_another_scan(tmp_path,
             "available": False, "reason": reports.REASON_NO_FILES_FOR_LATEST,
         }
     assert client.get("/api/reports/latest/html").status_code == 404
+
+
+# ---------------------------------------------------------------- 251 review IN-03
+
+
+def test_in03_bracketed_outdir_never_takes_the_legacy_branch(tmp_path, monkeypatch):
+    """`out[x]` as a glob is the class `outx`. Unescaped, the has-run-stats
+    check missed out[x]'s own (DB-unknown) run-stats and the legacy branch
+    served its report, bypassing A-02."""
+    outdir = tmp_path / "out[x]"
+    _write_stamp_group(outdir, "20261205-120000", formats=_ALL_FORMATS,
+                       started_utc="2001-01-01T00:00:00+00:00")  # unknown to the DB
+    decoy = tmp_path / "outx"
+    _write_stamp_group(decoy, "20261205-120000", formats=["html"], run_stats=False)
+    client = _client(monkeypatch, tmp_path, outdir)
+
+    data = client.get("/api/reports/latest/manifest").json()
+    assert data["stamp"] is None
+    assert not any(data["formats"][f]["available"] for f in _ALL_FORMATS)
+    assert client.get("/api/reports/latest/html").status_code == 404
+
+
+def test_in03_bracketed_outdir_legacy_reports_still_served(tmp_path, monkeypatch):
+    outdir = tmp_path / "out[x]"
+    _write_stamp_group(outdir, "20261205-120000", formats=_ALL_FORMATS, run_stats=False)
+    client = _client(monkeypatch, tmp_path, outdir)
+    assert client.get("/api/reports/latest/manifest").json()["stamp"] == "20261205-120000"
