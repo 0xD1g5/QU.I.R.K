@@ -230,6 +230,20 @@ def _snmp_enabled(cfg) -> bool:
     return bool(getattr(connectors, "enable_snmp", False))
 
 
+def _snmp_can_send(cfg) -> bool:
+    """Phase 252 review WR-04: SNMP is enabled AND pysnmp is importable.
+
+    Without pysnmp no packet is sent, so callers must record nothing (D-02:
+    ``snmp_version`` stays None, "never attempted") rather than ``"none"``.
+    The flag is read at call time: CI has no pysnmp and tests patch it.
+    """
+    if not _snmp_enabled(cfg):
+        return False
+    from quirk.scanner import snmp_scanner as _snmp_mod
+
+    return bool(getattr(_snmp_mod, "_PYSNMP_AVAILABLE", False))
+
+
 def _local_gateway_candidates(devices: List[HardwareDevice]) -> List[HardwareDevice]:
     """D-03 sensor-local pre-check: flag PQC-capable gateway devices sharing a
     /24 subnet with a legacy backend, scoped to this sensor's own scan batch.
@@ -511,7 +525,8 @@ def fingerprint_one(
         # Only attempt if SSH banner + HTTP mgmt both failed to identify a known vendor.
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05).
-        if device.vendor == "Unknown" and not ot_only and _snmp_enabled(cfg):
+        # WR-04: with pysnmp missing nothing is sent, so nothing is recorded.
+        if device.vendor == "Unknown" and not ot_only and _snmp_can_send(cfg):
             from quirk.scanner.snmp_scanner import (
                 resolve_snmp_community,
                 v3_success_outcome,
@@ -780,7 +795,7 @@ def fingerprint_hardware(
     # Targeted, not run for every SNMP-enabled device — only gateway
     # candidates the local /24 pre-check flags get the extra ARP-table walk.
     _gateway_candidates = _local_gateway_candidates(results)
-    if _snmp_enabled(cfg) and not ot_only:
+    if _snmp_can_send(cfg) and not ot_only:
         for _gw in _gateway_candidates:
             _confirm_bridge_evidence(_gw, timeout=timeout, cfg=cfg)
 

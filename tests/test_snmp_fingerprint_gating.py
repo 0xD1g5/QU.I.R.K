@@ -4,7 +4,9 @@ With enable_snmp false (or cfg absent) no fingerprint path calls an SNMP
 function; with it true every path uses the resolved community, none logs it
 (T-140-03), and Step 3 labels a v3 success by its real security level.
 
-No network and no pysnmp: probe functions are patched at module attribute.
+No network and no pysnmp: probe functions are patched at module attribute,
+and ``snmp_scanner._PYSNMP_AVAILABLE`` is forced True so the stubs are
+reached (CI has no pysnmp; 252 review WR-04 gates sending on that flag).
 """
 from __future__ import annotations
 
@@ -61,6 +63,9 @@ class _RecLogger:
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv("QUIRK_SNMP_COMMUNITY", raising=False)
+    from quirk.scanner import snmp_scanner
+
+    monkeypatch.setattr(snmp_scanner, "_PYSNMP_AVAILABLE", True)
 
 
 @pytest.fixture(autouse=True)
@@ -134,6 +139,15 @@ def test_enabled_runs_step3():
     assert device.snmp_version == "v2c"
 
 
+def test_enabled_without_pysnmp_sends_nothing_and_records_none(monkeypatch):
+    # 252 review WR-04 / D-02: pysnmp missing means no packet left, so Step 3
+    # records snmp_version None (em-dash, never attempted), not "none".
+    from quirk.scanner import snmp_scanner
+
+    monkeypatch.setattr(snmp_scanner, "_PYSNMP_AVAILABLE", False)
+    _assert_no_snmp(_cfg(enable_snmp=True))
+
+
 # ------------------------------------------------------------ bridge walk
 
 def _fp_side_effect(ep, *a, **kw):
@@ -164,6 +178,13 @@ def test_enabled_bridge_walk_called_once_with_resolved_community():
 
 def test_ot_only_bridge_walk_not_called():
     assert not _run_batch(_cfg(enable_snmp=True), ot_only=True).called
+
+
+def test_bridge_walk_not_called_without_pysnmp(monkeypatch):
+    from quirk.scanner import snmp_scanner
+
+    monkeypatch.setattr(snmp_scanner, "_PYSNMP_AVAILABLE", False)
+    assert not _run_batch(_cfg(enable_snmp=True)).called
 
 
 # -------------------------------------------------------------- community
