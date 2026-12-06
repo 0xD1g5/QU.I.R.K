@@ -1922,7 +1922,9 @@ def main():
         print(_BARE_TTY_PREAMBLE)
         import importlib.util as _ilu
 
-        if _ilu.find_spec("uvicorn") is None:
+        # 251 review IN-04: uvicorn alone is not the extra; fastapi missing
+        # would otherwise fail later with an ASGI import error.
+        if any(_ilu.find_spec(_mod) is None for _mod in ("uvicorn", "fastapi")):
             print(format_error("INSTALL-002"), file=_sys.stderr)
             print(
                 "Or run quirk wizard for the guided terminal setup.",

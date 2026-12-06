@@ -245,3 +245,23 @@ def test_wr08_quiet_with_devnull_stdin_subprocess_exits_2():
     assert result.returncode == 2, (result.returncode, result.stderr[-2000:])
     assert FLAGONLY_NONTTY in result.stderr
     assert "WIZARD-REACHED" not in result.stderr and "SERVE-REACHED" not in result.stderr
+
+
+# ------------------------------------------------- 251 review IN-04: fastapi too
+
+
+@pytest.mark.parametrize("missing", ["uvicorn", "fastapi"])
+def test_in04_bare_tty_missing_dashboard_dependency(monkeypatch, capsys, missing):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a, **k: None if name == missing else real(name, *a, **k),
+    )
+    code, serve, wiz = _run([], monkeypatch, tty=True)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "INSTALL-002" in err and "quirk wizard" in err
+    assert serve == []
