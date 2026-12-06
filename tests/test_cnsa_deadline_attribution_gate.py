@@ -13,7 +13,9 @@ at run time (never a hand-written file list), and fails on:
 - R2: the phrase "CNSA 2.0 deadline" unless directly negated ("not CNSA 2.0 deadline",
   "not NSA CNSA 2.0 deadline");
 - R3: the identifier ``cnsa_deadline`` / ``_CNSA_DEADLINE`` / ``CNSA_DEADLINE`` (any case,
-  letter/digit boundaries, because ``\\b`` cannot see the edge between ``_`` and ``C``).
+  letter/digit boundaries, because ``\\b`` cannot see the edge between ``_`` and ``C``);
+- R4: the removed column header "CNSA 2.0 Timeline" (any case or separator), which carries
+  no year and no "deadline" and so passes R1-R3 (253-REVIEW IN-05).
 
 The self-tests below pin each rule against the strings it was written for, and against the
 known-good CNSA lines it must not flag.
@@ -51,6 +53,10 @@ RULES: tuple[tuple[str, "re.Pattern[str]"], ...] = (
     (
         "R3 cnsa_deadline identifier",
         re.compile(r"(?<![a-z0-9])_?cnsa_?deadline(?![a-z0-9])", re.IGNORECASE),
+    ),
+    (
+        "R4 'CNSA 2.0 Timeline' header",
+        re.compile(r"cnsa[\s_-]*2[._]?0[\s_-]*timeline", re.IGNORECASE),
     ),
 )
 
@@ -148,6 +154,19 @@ def test_gate_flags_html_local_constant() -> None:
 def test_gate_flags_cnsa_with_year_on_one_line() -> None:
     hits = _one("CNSA 2.0 Timeline: 2033")
     assert hits and hits[0].endswith(RULES[0][0])
+
+
+def test_gate_flags_returning_cnsa_timeline_header() -> None:
+    # 253-REVIEW IN-05: the removed column header carried no year and no "deadline", so R1-R3
+    # all passed it. R4 catches it in any shipped file, in any spelling.
+    for line in (
+        "<th>CNSA 2.0 Timeline</th>",
+        '        "CNSA 2.0 Timeline",',
+        "cnsa_2_0_timeline = col",
+        "CNSA-2.0-timeline",
+    ):
+        hits = _one(line)
+        assert any(h.endswith(RULES[3][0]) for h in hits), line
 
 
 def test_gate_allows_known_good_cnsa_lines() -> None:
