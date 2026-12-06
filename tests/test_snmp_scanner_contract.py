@@ -102,6 +102,16 @@ def test_advisory_import_guard() -> None:
         # Restore sys.modules so we don't poison other tests
         sys.modules.clear()
         sys.modules.update(saved)
+        # The re-import above also rebound the ``quirk.scanner.snmp_scanner``
+        # package attribute to the throwaway module. Restoring sys.modules
+        # alone leaves that attribute stale, so a later
+        # monkeypatch.setattr("quirk.scanner.snmp_scanner.X", ...) patches
+        # the throwaway module while function-local imports read the live
+        # one (order-dependent failure of
+        # test_default_host_credential_fallback.py when it runs after this).
+        import quirk.scanner as _scanner_pkg
+
+        _scanner_pkg.snmp_scanner = sys.modules["quirk.scanner.snmp_scanner"]
 
 
 # ---------------------------------------------------------------------------
