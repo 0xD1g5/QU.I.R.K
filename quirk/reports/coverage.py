@@ -32,6 +32,7 @@ def _not_recorded_payload() -> Dict[str, Any]:
 # load_scan_coverage below) rather than to a placeholder like "Unknown".
 PHASE_LABELS: Dict[str, str] = {
     "ot_ics_supplemental": "OT/ICS",
+    "snmp_scanning": "SNMP",
     "tls_scanning": "TLS",
     "ssh_scanning": "SSH",
     "pqc_probe": "PQC Probe",

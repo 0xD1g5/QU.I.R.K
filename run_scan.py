@@ -1357,6 +1357,252 @@ def run_ot_supplemental_and_persist(
     return ot_devices
 
 
+def _snmp_answered(result: dict) -> bool:
+    """D-05: a sweep result counts as an answer only when at least one of
+    sysDescr / sysName / sysObjectID came back."""
+    return any(
+        result.get(k) for k in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid")
+    )
+
+
+def run_snmp_sweep_and_persist(
+    *,
+    cfg,
+    tls_endpoints,
+    ssh_endpoints,
+    pqc_endpoints,
+    hw_batch: list,
+    run_stats: dict,
+    error_endpoints: list,
+    logger,
+    db_path,
+) -> None:
+    """Phase 252-05 SNMP-07: the bulk SNMP sweep, extracted from ``main()``.
+
+    Runs under ``_wrapped_phase`` as ``snmp_scanning`` and records ``skipped``
+    ``disabled-by-config`` / ``missing-extra`` / ``no-eligible-targets`` or
+    ``ran`` (including when every host was silent).
+
+    A host that answered with none of sysDescr / sysName / sysObjectID creates
+    no ``hardware_devices`` row (D-05). A host that already has rows in
+    ``hw_batch`` has EVERY row updated, filling only fields still empty and
+    never overriding a banner/HTTP-derived vendor or model (D-06); hosts whose
+    every row already carries a Step 3 ``snmp_version`` are not re-probed
+    (A-07). Updated and new rows are persisted by ONE
+    ``persist_and_reconcile`` call (A-08) and every one passes
+    ``apply_eol_date`` then ``assign_tier`` (D-08). The community comes from
+    ``resolve_snmp_community`` and is never logged (T-140-03, D-04).
+    """
+    _snmp_new_batch: list = []
+    _snmp_updated: list = []
+    _probed_count = [0]
+
+    def _snmp_fn():
+        _recorder = run_stats.get("phase_records")
+        if not getattr(cfg.connectors, "enable_snmp", False):
+            logger.debug("SNMP probe disabled; skipping (enable_snmp=False)")
+            if _recorder is not None:
+                return _recorder.skip("disabled-by-config", "enable_snmp is false")
+            return []
+        # Read at call time: CI has no pysnmp, tests monkeypatch this flag.
+        from quirk.scanner import snmp_scanner as _snmp
+        if not _snmp._PYSNMP_AVAILABLE:
+            if _recorder is not None:
+                return _missing_extra_skip(
+                    cfg, _recorder, "snmp_scanner", "pysnmp", "hw",
+                    "pysnmp not installed (extras: hw)", error_endpoints,
+                )
+            return []
+        from quirk.scanner.snmp_scanner import (
+            SNMP_MODE_NONE,
+            SNMP_MODE_V2C,
+            SNMP_MODE_V3_FAILED,
+            SNMP_MODE_V3_PROTOCOL_MISMATCH,
+            parse_sysdescr as _parse_snmp_sysdescr,
+            resolve_snmp_community,
+            v3_success_outcome,
+        )
+        from quirk.scanner.hardware_tier import assign_tier
+
+        # D-04: unique hosts from all scanned endpoints
+        _unique_hosts: list = []
+        _seen: set = set()
+        for _ep in list(tls_endpoints) + list(ssh_endpoints) + list(pqc_endpoints):
+            _h = getattr(_ep, "host", "")
+            if _h and _h not in _seen:
+                _seen.add(_h)
+                _unique_hosts.append(_h)
+
+        # Every row per host (D-06), and A-07: skip hosts Step 3 already probed.
+        _rows_by_host: dict = {}
+        for _dev in hw_batch:
+            _rows_by_host.setdefault(getattr(_dev, "host", ""), []).append(_dev)
+        _hosts = [
+            h for h in _unique_hosts
+            if not (
+                _rows_by_host.get(h)
+                and all(getattr(r, "snmp_version", None) is not None for r in _rows_by_host[h])
+            )
+        ]
+        if not _hosts:
+            if _recorder is not None:
+                return _recorder.skip(
+                    "no-eligible-targets", "no TLS, SSH or PQC host to sweep",
+                )
+            return []
+
+        hw_timeout = getattr(
+            getattr(getattr(cfg, "scan", None), "timeouts", None), "default_seconds", 3
+        )
+        # D-03: one shared resolver; the value only ever feeds probe calls.
+        _community = resolve_snmp_community(cfg.connectors)
+        # Phase 139 SNMPV3-02: per-host v3 credentials ("default" applies to
+        # every host lacking a host-specific entry, Phase 193 CR-03).
+        _v3_creds = getattr(cfg.connectors, "snmp_v3_credentials", None) or {}
+        _has_default_v3 = "default" in _v3_creds
+        _v3_hosts = [h for h in _hosts if h in _v3_creds or _has_default_v3]
+        _v2c_hosts = [h for h in _hosts if h not in _v3_hosts]
+
+        _results: list = []
+        for _v3_host in _v3_hosts:
+            _cred = _v3_creds.get(_v3_host) or _v3_creds.get("default")
+            try:
+                _v3_result = _snmp.probe_snmp_target(
+                    _v3_host, version="v3", v3_credential=_cred, timeout=hw_timeout
+                )
+            except Exception as _v3_probe_err:
+                logger.debug(
+                    f"SNMPv3 probe {_v3_host} raised (advisory): {safe_str(_v3_probe_err)}"
+                )
+                _v3_result = {}
+
+            _auth_proto = None
+            _priv_proto = None
+            if _v3_result.get("snmp_version_used") == "v3":
+                # D-10/D-11: label by the level actually used, auth/priv
+                # protocols only for the keys that level carries.
+                _version_label, _auth_proto, _priv_proto = v3_success_outcome(
+                    _v3_result.get("snmp_security_level"), _cred
+                )
+                _final_result = _v3_result
+            elif _v3_result.get("snmp_v3_failure_kind") == "protocol-mismatch":
+                _version_label = SNMP_MODE_V3_PROTOCOL_MISMATCH
+                _final_result = _snmp.probe_snmp_target(
+                    _v3_host, community=_community, timeout=hw_timeout
+                )
+            else:
+                _version_label = SNMP_MODE_V3_FAILED
+                _final_result = _snmp.probe_snmp_target(
+                    _v3_host, community=_community, timeout=hw_timeout
+                )
+
+            _raw_descr = _final_result.get("snmp_sysdescr")
+            _parsed_v3 = _parse_snmp_sysdescr(_raw_descr)
+            _results.append({
+                "host": _v3_host,
+                "snmp_sysdescr": _raw_descr,
+                "snmp_sysname": _final_result.get("snmp_sysname"),
+                "snmp_sysobjectid": _final_result.get("snmp_sysobjectid"),
+                "vendor": _parsed_v3.get("vendor", "Unknown"),
+                "model": _parsed_v3.get("model"),
+                "snmp_version": _version_label,
+                "snmp_auth_protocol": _auth_proto,
+                "snmp_priv_protocol": _priv_proto,
+            })
+
+        if _v2c_hosts:
+            _v2c_results = _snmp.scan_snmp_targets(
+                _v2c_hosts, community=_community, timeout=hw_timeout, logger=logger,
+            )
+            for _v2c_res in _v2c_results:
+                _v2c_res["snmp_version"] = (
+                    SNMP_MODE_V2C if _snmp_answered(_v2c_res) else SNMP_MODE_NONE
+                )
+                _v2c_res["snmp_auth_protocol"] = None
+                _v2c_res["snmp_priv_protocol"] = None
+            _results.extend(_v2c_results)
+
+        _probed_count[0] = len(_results)
+        from quirk.models import HardwareDevice as _HWDevice
+        for _res in _results:
+            _host = _res.get("host", "")
+            _answered = _snmp_answered(_res)
+            _existing = _rows_by_host.get(_host) or []
+            if _existing:
+                for _row in _existing:
+                    if _answered:
+                        for _col in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid"):
+                            if _res.get(_col) is not None:
+                                setattr(_row, _col, _res.get(_col))
+                        _row.snmp_vendor = _res.get("vendor", "Unknown")
+                        _row.snmp_version = _res.get("snmp_version")
+                        _row.snmp_auth_protocol = _res.get("snmp_auth_protocol")
+                        _row.snmp_priv_protocol = _res.get("snmp_priv_protocol")
+                        _pv = _res.get("vendor", "Unknown")
+                        if _pv and _pv != "Unknown" and (
+                            getattr(_row, "vendor", None) in (None, "", "Unknown")
+                        ):
+                            _row.vendor = _pv
+                        if _res.get("model") and not getattr(_row, "model", None):
+                            _row.model = _res.get("model")
+                    elif getattr(_row, "snmp_version", None) is None:
+                        _row.snmp_version = _res.get("snmp_version")
+                    apply_eol_date(_row)
+                    _row.remediation_tier = assign_tier(_row)
+                    _snmp_updated.append(_row)
+            elif _answered:
+                # SNMP-only hit: create new HardwareDevice row
+                _snmp_dev = _HWDevice(
+                    host=_host,
+                    port=161,
+                    vendor=_res.get("vendor", "Unknown"),
+                    model=_res.get("model"),
+                    pqc_status="unknown",
+                    confidence="medium",
+                    fingerprint_method="snmp",
+                    scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                    raw_banner=_res.get("snmp_sysdescr"),
+                    snmp_sysdescr=_res.get("snmp_sysdescr"),
+                    snmp_sysname=_res.get("snmp_sysname"),
+                    snmp_sysobjectid=_res.get("snmp_sysobjectid"),
+                    snmp_vendor=_res.get("vendor", "Unknown"),
+                    snmp_version=_res.get("snmp_version"),
+                    snmp_auth_protocol=_res.get("snmp_auth_protocol"),
+                    snmp_priv_protocol=_res.get("snmp_priv_protocol"),
+                    # Phase 154 D-07: an SNMP response was obtained, so this
+                    # is a real observation.
+                    probe_status="success",
+                )
+                # Phase 155-05/CR-01 + 252 D-08: this path builds its own row
+                # outside fingerprint_one()'s waterfall, so it must populate
+                # eol_date and then derive the tier itself.
+                apply_eol_date(_snmp_dev)
+                _snmp_dev.remediation_tier = assign_tier(_snmp_dev)
+                _snmp_new_batch.append(_snmp_dev)
+            # else: silent host with no prior row -> nothing stored (D-05)
+        return _results
+
+    _wrapped_phase(
+        run_stats, "snmp_scanning", "snmp_scanner",
+        _snmp_fn, error_endpoints, logger,
+    )
+
+    if (_snmp_new_batch or _snmp_updated) and db_path:
+        try:
+            with get_session(db_path) as _snmp_sess:
+                # A-08: ONE call; updated rows are re-attached by session.add()
+                # so their in-place changes are UPDATEd.
+                persist_and_reconcile(_snmp_sess, _snmp_new_batch + _snmp_updated, cfg, logger)
+        except Exception as _snmp_db_err:
+            logger.warning(
+                f"SNMP fingerprint DB write failed (advisory-only, non-fatal): "
+                f"{safe_str(_snmp_db_err)}"
+            )
+
+    if _probed_count[0]:
+        logger.info(f"SNMP fingerprint: {_probed_count[0]} host(s) probed")
+
+
 def _print_hardware_summary(devices: list, log) -> None:
     """Print advisory-only hardware tier summary to logger (Phase 128 D-07).
 
@@ -3633,261 +3879,23 @@ def main():
     ) or []
 
     # ==============================
-    # SNMP hardware fingerprint phase (Phase 133 SNMP-01/D-04/D-05/D-06)
-    # Runs after all TLS + SSH + PQC phases so unique_hosts is complete.
-    # Only fires when cfg.connectors.enable_snmp is True (--enable-snmp flag).
-    # Advisory import guard in snmp_scanner.py handles missing pysnmp gracefully.
+    # SNMP hardware fingerprint phase (Phase 133 SNMP-01; Phase 252-05 A-06)
+    # Runs after all TLS + SSH + PQC phases so the host set is complete (D-07:
+    # deliberately NOT reordered ahead of the SSH persistence). The body lives
+    # in run_snmp_sweep_and_persist so it is unit-testable and records its own
+    # `snmp_scanning` phase row in every branch.
     # ==============================
-    if getattr(cfg.connectors, "enable_snmp", False):
-        # D-04: collect unique host IPs from all scanned endpoints
-        _snmp_unique_hosts: set = set()
-        for _ep in list(tls_endpoints) + list(ssh_endpoints) + list(pqc_endpoints):
-            _h = getattr(_ep, "host", "")
-            if _h:
-                _snmp_unique_hosts.add(_h)
-
-        hw_timeout = getattr(
-            getattr(getattr(cfg, "scan", None), "timeouts", None), "default_seconds", 3
-        )
-        # Phase 193 / PARITY-03 / D-09: env fallback for dashboard credential
-        # injection. Unlike adcs/pg/mysql passwords (whose config defaults are
-        # falsy, so a plain `or` works), snmp_community has a TRUTHY default
-        # ("public"), so the env var must beat the *default* — but never an
-        # operator-explicit config value. `_user_set_fields` (Phase 72 D-02)
-        # records which keys appeared in the raw YAML connectors block, which
-        # is exactly the explicit-vs-default distinction needed here
-        # (Phase 193 review CR-01).
-        _snmp_community = getattr(cfg.connectors, "snmp_community", "public")
-        if (
-            not _snmp_community
-            or "snmp_community"
-            not in getattr(cfg.connectors, "_user_set_fields", frozenset())
-        ):
-            _snmp_community = (
-                os.environ.get("QUIRK_SNMP_COMMUNITY", "")
-                or _snmp_community
-                or "public"
-            )
-        # Phase 139 SNMPV3-02: per-host v3 credentials (second required call
-        # site — RESEARCH Anti-Pattern; hardware_scanner.py's Step 3 is the
-        # other one, wired in this same plan).
-        _snmp_v3_creds = getattr(cfg.connectors, "snmp_v3_credentials", None) or {}
-
-        _snmp_results = []
-        try:
-            # D-05: lazy import — avoids ImportError at module load when pysnmp not installed
-            from quirk.scanner.snmp_scanner import (
-                scan_snmp_targets as _scan_snmp_targets,
-                probe_snmp_target as _probe_snmp_target,
-                parse_sysdescr as _parse_snmp_sysdescr,
-                SNMP_MODE_V3_AUTH_PRIV,
-                SNMP_MODE_V3_NOAUTH,
-                SNMP_MODE_V2C,
-                SNMP_MODE_V3_FAILED,
-                SNMP_MODE_V3_PROTOCOL_MISMATCH,
-                SNMP_MODE_NONE,
-            )
-
-            # Hosts with a configured per-host v3 credential run the
-            # v3 -> v2c -> none ladder individually; hosts without one keep
-            # the existing bulk v2c-only scan_snmp_targets path unchanged.
-            # Phase 193 review CR-03: a "default" entry (the dashboard's
-            # single-slot SNMPv3 credential UI) applies to every host lacking
-            # a host-specific entry — documented fallback semantics, mirrored
-            # in hardware_scanner.py's two lookup sites.
-            _has_default_v3 = "default" in _snmp_v3_creds
-            _v3_hosts = [
-                h for h in _snmp_unique_hosts
-                if h in _snmp_v3_creds or _has_default_v3
-            ]
-            _v2c_only_hosts = [h for h in _snmp_unique_hosts if h not in _v3_hosts]
-
-            for _v3_host in _v3_hosts:
-                _cred = _snmp_v3_creds.get(_v3_host) or _snmp_v3_creds.get("default")
-                try:
-                    _v3_result = _probe_snmp_target(
-                        _v3_host, version="v3", v3_credential=_cred, timeout=hw_timeout
-                    )
-                except Exception as _v3_probe_err:
-                    logger.debug(
-                        f"SNMPv3 probe {_v3_host} raised (advisory): {safe_str(_v3_probe_err)}"
-                    )
-                    _v3_result = {}
-
-                _auth_proto = None
-                _priv_proto = None
-                if _v3_result.get("snmp_version_used") == "v3":
-                    # SUCCESS — never collapse noAuthNoPriv into authPriv (D-02/Pitfall 3).
-                    _version_label = (
-                        SNMP_MODE_V3_AUTH_PRIV
-                        if _v3_result.get("snmp_security_level") == "authPriv"
-                        else SNMP_MODE_V3_NOAUTH
-                    )
-                    _final_result = _v3_result
-                    _auth_proto = getattr(_cred, "auth_protocol", None)
-                    _priv_proto = getattr(_cred, "priv_protocol", None)
-                elif _v3_result.get("snmp_v3_failure_kind") == "protocol-mismatch":
-                    # D-02: distinct crypto-hygiene state; still probe v2c for continuity.
-                    _version_label = SNMP_MODE_V3_PROTOCOL_MISMATCH
-                    _final_result = _probe_snmp_target(
-                        _v3_host, community=_snmp_community, timeout=hw_timeout
-                    )
-                else:
-                    # Generic v3 failure — v3 WAS attempted, so a v2c success
-                    # must not masquerade as an intentional v2c-only scan (D-03).
-                    _version_label = SNMP_MODE_V3_FAILED
-                    _final_result = _probe_snmp_target(
-                        _v3_host, community=_snmp_community, timeout=hw_timeout
-                    )
-
-                _raw_descr = _final_result.get("snmp_sysdescr")
-                _parsed_v3 = _parse_snmp_sysdescr(_raw_descr)
-                _snmp_results.append({
-                    "host": _v3_host,
-                    "snmp_sysdescr": _raw_descr,
-                    "snmp_sysname": _final_result.get("snmp_sysname"),
-                    "snmp_sysobjectid": _final_result.get("snmp_sysobjectid"),
-                    "vendor": _parsed_v3.get("vendor", "Unknown"),
-                    "model": _parsed_v3.get("model"),
-                    "snmp_version": _version_label,
-                    "snmp_auth_protocol": _auth_proto,
-                    "snmp_priv_protocol": _priv_proto,
-                })
-
-            if _v2c_only_hosts:
-                _v2c_results = _scan_snmp_targets(
-                    _v2c_only_hosts,
-                    community=_snmp_community,
-                    timeout=hw_timeout,
-                    logger=logger,
-                )
-                for _v2c_res in _v2c_results:
-                    _v2c_res["snmp_version"] = (
-                        SNMP_MODE_V2C if _v2c_res.get("snmp_sysdescr") else SNMP_MODE_NONE
-                    )
-                    _v2c_res["snmp_auth_protocol"] = None
-                    _v2c_res["snmp_priv_protocol"] = None
-                _snmp_results.extend(_v2c_results)
-        except ImportError as _snmp_import_err:
-            logger.info(
-                f"SNMP fingerprint: pysnmp not installed (advisory); "
-                f"run pip install 'quirk-scanner[hw]' to enable. ({safe_str(_snmp_import_err)})"
-            )
-            _snmp_results = []
-
-        if _snmp_results:
-            # D-06: build lookup of existing HardwareDevice rows by host
-            _snmp_hw_lookup: dict = {}
-            for _dev in _hw_batch:
-                _snmp_hw_lookup[getattr(_dev, "host", "")] = _dev
-
-            _snmp_new_batch: list = []
-            for _snmp_res in _snmp_results:
-                _snmp_host = _snmp_res.get("host", "")
-                _existing_dev = _snmp_hw_lookup.get(_snmp_host)
-                if _existing_dev is not None:
-                    # Update existing row if vendor is still Unknown
-                    if getattr(_existing_dev, "vendor", "Unknown") == "Unknown":
-                        _existing_dev.snmp_sysdescr    = _snmp_res.get("snmp_sysdescr")
-                        _existing_dev.snmp_sysname     = _snmp_res.get("snmp_sysname")
-                        _existing_dev.snmp_sysobjectid = _snmp_res.get("snmp_sysobjectid")
-                        _existing_dev.snmp_vendor      = _snmp_res.get("vendor", "Unknown")
-                        # Phase 139 SNMPV3-02: honest fallback-ladder labeling;
-                        # protocol columns only ever populated on v3 success
-                        # (see the ladder above — mismatch/failure leave them None).
-                        _existing_dev.snmp_version = _snmp_res.get("snmp_version")
-                        _existing_dev.snmp_auth_protocol = _snmp_res.get("snmp_auth_protocol")
-                        _existing_dev.snmp_priv_protocol = _snmp_res.get("snmp_priv_protocol")
-                        _snmp_parsed_vendor = _snmp_res.get("vendor", "Unknown")
-                        if _snmp_parsed_vendor and _snmp_parsed_vendor != "Unknown":
-                            _existing_dev.vendor = _snmp_parsed_vendor
-                            if _snmp_res.get("model"):
-                                _existing_dev.model = _snmp_res.get("model")
-                else:
-                    # SNMP-only hit: create new HardwareDevice row
-                    from quirk.models import HardwareDevice as _HWDevice
-                    _snmp_dev = _HWDevice(
-                        host=_snmp_host,
-                        port=161,
-                        vendor=_snmp_res.get("vendor", "Unknown"),
-                        model=_snmp_res.get("model"),
-                        pqc_status="unknown",
-                        confidence="medium",
-                        fingerprint_method="snmp",
-                        scanned_at=datetime.now(timezone.utc).replace(tzinfo=None),
-                        raw_banner=_snmp_res.get("snmp_sysdescr"),
-                        snmp_sysdescr=_snmp_res.get("snmp_sysdescr"),
-                        snmp_sysname=_snmp_res.get("snmp_sysname"),
-                        snmp_sysobjectid=_snmp_res.get("snmp_sysobjectid"),
-                        snmp_vendor=_snmp_res.get("vendor", "Unknown"),
-                        snmp_version=_snmp_res.get("snmp_version"),
-                        snmp_auth_protocol=_snmp_res.get("snmp_auth_protocol"),
-                        snmp_priv_protocol=_snmp_res.get("snmp_priv_protocol"),
-                        remediation_tier="Tier N/A",
-                        # Phase 154 D-07: an SNMP response was obtained, so this
-                        # is a real observation (not legacy/unset data) — same
-                        # "responded but unmatched is still success" rule that
-                        # fingerprint_one() applies elsewhere in this phase.
-                        probe_status="success",
-                    )
-                    # Phase 155-05/CR-01: this bulk SNMP-only path builds its own
-                    # HardwareDevice row outside fingerprint_one()'s waterfall, so
-                    # it must call apply_eol_date() itself — otherwise eol_date
-                    # stays None forever for any device discovered exclusively
-                    # through this path, even when it's a real EOL_TABLE hit.
-                    apply_eol_date(_snmp_dev)
-                    _snmp_new_batch.append(_snmp_dev)
-
-            # Flush new/updated SNMP rows to DB
-            # KNOWN PRE-EXISTING GAP (Phase 155-05 RESEARCH.md Pitfall 2,
-            # tracked separately, NOT fixed here): the in-place mutations to
-            # already-committed _existing_dev objects above (lines ~2177-2192)
-            # are applied to detached ORM instances that are never re-added
-            # to a session, so _snmp_flush_batch is computed but those
-            # mutations are never persisted — only _snmp_new_batch actually
-            # gets flushed below. Re-attaching detached rows is a behavior
-            # change outside HWLC-04..09's scope; reconciliation below reads
-            # freshly-committed rows via a session query so it is unaffected.
-            _snmp_flush_batch = _snmp_new_batch + [
-                _dev for _dev in _hw_batch
-                if getattr(_dev, "snmp_sysdescr", None) is not None
-                and _dev not in _snmp_new_batch
-            ]
-            # WR-01 (Phase 158 review): guard on _snmp_new_batch only —
-            # _snmp_flush_batch also includes already-committed, detached
-            # _existing_dev rows (see the known-gap comment above) that
-            # persist_and_reconcile() never receives and can never persist,
-            # so an `_snmp_flush_batch`-only-nonempty case would otherwise
-            # open a session and call persist_and_reconcile(sess, [], ...),
-            # which is an immediate (0, []) no-op per its own empty-list
-            # guard — wasted session open/close on every such scan.
-            if _snmp_new_batch:
-                try:
-                    with get_session(cfg.output.db_path) as _snmp_sess:
-                        # Phase 158 HWLC-15: purge + add + commit +
-                        # per-(host,port) reconcile delegated to the shared
-                        # persist_and_reconcile() helper. Pass
-                        # _snmp_new_batch (the rows actually committed in
-                        # THIS block), NOT _snmp_flush_batch — the latter
-                        # also includes already-committed, detached
-                        # _existing_dev rows mutated above but never
-                        # re-added to a session (see the known-gap comment
-                        # above), and passing it would both mis-scope the
-                        # purge and reconcile devices this block never
-                        # wrote. D-158-C: this now also applies the
-                        # hardware_history_retention_days purge here — an
-                        # intentional behavior expansion over the previous
-                        # purge-free SNMP-only path (see plan SUMMARY).
-                        persist_and_reconcile(_snmp_sess, _snmp_new_batch, cfg, logger)
-                except Exception as _snmp_db_err:
-                    logger.warning(
-                        f"SNMP fingerprint DB write failed (advisory-only, non-fatal): "
-                        f"{safe_str(_snmp_db_err)}"
-                    )
-
-        logger.info(f"SNMP fingerprint: {len(_snmp_results)} host(s) probed")
-    else:
-        logger.debug("SNMP probe disabled; skipping (enable_snmp=False)")
+    run_snmp_sweep_and_persist(
+        cfg=cfg,
+        tls_endpoints=tls_endpoints,
+        ssh_endpoints=ssh_endpoints,
+        pqc_endpoints=pqc_endpoints,
+        hw_batch=_hw_batch,
+        run_stats=run_stats,
+        error_endpoints=error_endpoints,
+        logger=logger,
+        db_path=cfg.output.db_path,
+    )
 
     # ==============================
     # JWT scan phase
