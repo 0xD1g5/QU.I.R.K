@@ -1,7 +1,7 @@
 # QU.I.R.K. — UAT Test Series (Gating Document)
 
 **Version:** 5.30.1
-**Last Updated:** 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))
+**Last Updated:** 2026-12-06 (Phase 252 -- SNMP and Fingerprint Truth, SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02. Series 252 added: 18 cases, 16 PASS on cited test nodes (and vitest it() names) run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 252-HUMAN-UAT.md); UAT-139-02 carries a Note that authNoPriv is now labelled v3 authNoPriv, Result line unchanged. No version bump. Prior: 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))
 added: 7 cases, six PASS on local evidence and UAT-220-07 (the live D-15 branch demonstration) SKIP
 DEFERRED to a unit-test node, with its live legs recorded in `220-VERIFICATION.md` by 220-08. UAT-28-01
 reworded for the moto S3 server (Result line unchanged), and two historical "permanently withdrawn
@@ -16704,7 +16704,7 @@ conflated with authenticated v3.
 **Date:** 2026-07-31  **Tester:** automated (pytest — Phase 139 Plans 00/02/03) + live human UAT (Plan 08)
 **Notes:** SNMPV3-02. Live-validated end-to-end in Plan 08 against the reconfigured `hwcompat-snmp`
 chaos-lab target — human confirmed the generated HTML report labels the device "v3 auth+priv" for
-host 127.0.0.1.
+host 127.0.0.1. Superseded in part by Series 252: an authNoPriv success is now labelled `v3 authNoPriv` (it was labelled `v3 noAuthNoPriv`), and only the negotiated protocols are recorded; Result line unchanged.
 
 ---
 
@@ -38388,3 +38388,350 @@ cd src/dashboard && npx vitest run src/pages/__tests__/health.test.tsx -t 'rende
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by `tests/test_bare_quirk_dispatch.py::test_bare_tty_starts_serve_with_defaults` and `src/dashboard/src/pages/__tests__/health.test.tsx::"renders rows in server order with badges, informational and fix lines"`, verified pass 2026-12-05 -- 2 passed)
 **Date:** 2026-12-05  **Tester:** Automated (Phase 251)
 **Notes:** Operator walkthrough pending in `251-HUMAN-UAT.md`. The TTY leg stubs the terminal check and serve in-process; a real TTY, a real browser opening and a live /api/doctor run are not exercised.
+
+## Series 252: SNMP and Fingerprint Truth (Phase 252 — v5.31)
+
+**Last Updated:** 2026-12-06 (Phase 252: 18 cases; 16 PASS on cited test nodes run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes with the live legs pending in 252-HUMAN-UAT.md)
+
+### UAT-252-01: Fingerprint SNMP sends nothing unless enable_snmp is on
+
+**ID:** UAT-252-01
+**Title:** Fingerprint SNMP sends nothing unless enable_snmp is on
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** Hardware fingerprinting sends no SNMP packet for an unidentified SSH host when enable_snmp is false, when no config is passed, or when the connectors block lacks the key (fail closed); with the gate on, Step 3 runs.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_disabled_sends_no_snmp_for_unidentified_ssh_host tests/test_snmp_fingerprint_gating.py::test_cfg_none_sends_no_snmp tests/test_snmp_fingerprint_gating.py::test_connectors_without_enable_snmp_sends_no_snmp tests/test_snmp_fingerprint_gating.py::test_snmp_enabled_helper_fails_closed tests/test_snmp_fingerprint_gating.py::test_enabled_runs_step3
+```
+
+**Pass Criteria:** Every cited node passes (5 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 5 passed -- covered by `tests/test_snmp_fingerprint_gating.py::test_disabled_sends_no_snmp_for_unidentified_ssh_host` and `tests/test_snmp_fingerprint_gating.py::test_cfg_none_sends_no_snmp` and `tests/test_snmp_fingerprint_gating.py::test_connectors_without_enable_snmp_sends_no_snmp` and `tests/test_snmp_fingerprint_gating.py::test_snmp_enabled_helper_fails_closed` and `tests/test_snmp_fingerprint_gating.py::test_enabled_runs_step3`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-03.
+
+### UAT-252-02: The bridge ARP walk follows the same gate
+
+**ID:** UAT-252-02
+**Title:** The bridge ARP walk follows the same gate
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** The bridge ARP-table walk does not run when enable_snmp is off or in OT-only mode, and runs once with the resolved community when it is on.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_disabled_bridge_walk_not_called tests/test_snmp_fingerprint_gating.py::test_enabled_bridge_walk_called_once_with_resolved_community tests/test_snmp_fingerprint_gating.py::test_ot_only_bridge_walk_not_called
+```
+
+**Pass Criteria:** Every cited node passes (3 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 3 passed -- covered by `tests/test_snmp_fingerprint_gating.py::test_disabled_bridge_walk_not_called` and `tests/test_snmp_fingerprint_gating.py::test_enabled_bridge_walk_called_once_with_resolved_community` and `tests/test_snmp_fingerprint_gating.py::test_ot_only_bridge_walk_not_called`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-03.
+
+### UAT-252-03: Fingerprint SNMP uses the configured community and no literal public remains
+
+**ID:** UAT-252-03
+**Title:** Fingerprint SNMP uses the configured community and no literal public remains
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** Step 3 and the bridge confirmation use the resolved community: explicit config, then QUIRK_SNMP_COMMUNITY, then public. The v3 mismatch and v3 failed fallbacks still reach a v2c probe with it, and no literal public string stays in the fingerprint source.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_community_plain_v2c tests/test_snmp_fingerprint_gating.py::test_community_v3_protocol_mismatch_fallback tests/test_snmp_fingerprint_gating.py::test_community_v3_failed_fallback tests/test_snmp_fingerprint_gating.py::test_community_env_beats_default tests/test_snmp_fingerprint_gating.py::test_no_literal_public_in_source
+```
+
+**Pass Criteria:** Every cited node passes (5 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 5 passed -- covered by `tests/test_snmp_fingerprint_gating.py::test_community_plain_v2c` and `tests/test_snmp_fingerprint_gating.py::test_community_v3_protocol_mismatch_fallback` and `tests/test_snmp_fingerprint_gating.py::test_community_v3_failed_fallback` and `tests/test_snmp_fingerprint_gating.py::test_community_env_beats_default` and `tests/test_snmp_fingerprint_gating.py::test_no_literal_public_in_source`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-03.
+
+### UAT-252-04: The community string is never logged by fingerprint SNMP
+
+**ID:** UAT-252-04
+**Title:** The community string is never logged by fingerprint SNMP
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** Neither Step 3 nor the bridge walk writes the community into any log record.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_community_never_logged_step3 tests/test_snmp_fingerprint_gating.py::test_community_never_logged_bridge_walk
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 2 passed -- covered by `tests/test_snmp_fingerprint_gating.py::test_community_never_logged_step3` and `tests/test_snmp_fingerprint_gating.py::test_community_never_logged_bridge_walk`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-03.
+
+### UAT-252-05: The community resolver has one precedence and every resolver site calls it
+
+**ID:** UAT-252-05
+**Title:** The community resolver has one precedence and every resolver site calls it
+**Maps to:** SNMP-06, plan 252-01
+
+**What to test:** resolve_snmp_community returns the explicit value, else the environment value, else public (an empty explicit value falls through, absent connectors give public), and an AST pin proves each documented resolver site calls it.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_v3_levels.py::test_resolve_snmp_community_explicit_wins tests/test_snmp_v3_levels.py::test_resolve_snmp_community_env_beats_default tests/test_snmp_v3_levels.py::test_resolve_snmp_community_default_public tests/test_snmp_v3_levels.py::test_resolve_snmp_community_none_connectors tests/test_snmp_v3_levels.py::test_resolve_snmp_community_empty_explicit_falls_to_env tests/test_run_scan_credential_env_fallback.py::test_env_fallback_names_present_at_their_resolvers tests/test_run_scan_credential_env_fallback.py::test_ast_pin_would_fail_on_a_synthetic_snippet_missing_the_call
+```
+
+**Pass Criteria:** Every cited node passes (7 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 7 passed -- covered by `tests/test_snmp_v3_levels.py::test_resolve_snmp_community_explicit_wins` and `tests/test_snmp_v3_levels.py::test_resolve_snmp_community_env_beats_default` and `tests/test_snmp_v3_levels.py::test_resolve_snmp_community_default_public` and `tests/test_snmp_v3_levels.py::test_resolve_snmp_community_none_connectors` and `tests/test_snmp_v3_levels.py::test_resolve_snmp_community_empty_explicit_falls_to_env` and `tests/test_run_scan_credential_env_fallback.py::test_env_fallback_names_present_at_their_resolvers` and `tests/test_run_scan_credential_env_fallback.py::test_ast_pin_would_fail_on_a_synthetic_snippet_missing_the_call`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-01.
+
+### UAT-252-06: Check-in dispatch skips snmp devices when enable_snmp is off
+
+**ID:** UAT-252-06
+**Title:** Check-in dispatch skips snmp devices when enable_snmp is off
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** The scheduled hardware check-in re-probes an snmp device with SNMP-only flags when enable_snmp is on and skips it entirely when it is off.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_check_in_scan_mode.py::test_dispatch_snmp_uses_skip_http_mgmt_true tests/test_check_in_scan_mode.py::test_dispatch_snmp_disabled_skips_device_entirely
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 2 passed -- covered by `tests/test_check_in_scan_mode.py::test_dispatch_snmp_uses_skip_http_mgmt_true` and `tests/test_check_in_scan_mode.py::test_dispatch_snmp_disabled_skips_device_entirely`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-03.
+
+### UAT-252-07: The sweep stores no row for a host that never answered
+
+**ID:** UAT-252-07
+**Title:** The sweep stores no row for a host that never answered
+**Maps to:** SNMP-07, plan 252-05
+
+**What to test:** A silent host creates no hardware row; a silent probe never overwrites an existing sysDescr; an already-fingerprinted silent host is recorded as none rather than dropped.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_sweep_persistence.py::test_silent_host_creates_no_row tests/test_snmp_sweep_persistence.py::test_silent_existing_host_records_none tests/test_snmp_sweep_persistence.py::test_silent_probe_never_overwrites_existing_sysdescr
+```
+
+**Pass Criteria:** Every cited node passes (3 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 3 passed -- covered by `tests/test_snmp_sweep_persistence.py::test_silent_host_creates_no_row` and `tests/test_snmp_sweep_persistence.py::test_silent_existing_host_records_none` and `tests/test_snmp_sweep_persistence.py::test_silent_probe_never_overwrites_existing_sysdescr`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-05.
+
+### UAT-252-08: The sweep updates devices fingerprinting found earlier and persists the update
+
+**ID:** UAT-252-08
+**Title:** The sweep updates devices fingerprinting found earlier and persists the update
+**Maps to:** SNMP-07, plan 252-05
+
+**What to test:** An SNMP answer updates the pre-fingerprinted device (every row of that host), fills an unknown vendor from sysDescr, does not clobber a Step 3 answer, and the update is read back from the database.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_sweep_persistence.py::test_update_lands_for_prefingerprinted_device tests/test_snmp_sweep_persistence.py::test_unknown_vendor_is_filled_from_snmp tests/test_snmp_sweep_persistence.py::test_update_applies_to_every_row_of_a_host tests/test_snmp_sweep_persistence.py::test_step3_answer_not_clobbered
+```
+
+**Pass Criteria:** Every cited node passes (4 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 4 passed -- covered by `tests/test_snmp_sweep_persistence.py::test_update_lands_for_prefingerprinted_device` and `tests/test_snmp_sweep_persistence.py::test_unknown_vendor_is_filled_from_snmp` and `tests/test_snmp_sweep_persistence.py::test_update_applies_to_every_row_of_a_host` and `tests/test_snmp_sweep_persistence.py::test_step3_answer_not_clobbered`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-05.
+
+### UAT-252-09: SNMP-only rows get a PQC tier
+
+**ID:** UAT-252-09
+**Title:** SNMP-only rows get a PQC tier
+**Maps to:** SNMP-07, plan 252-05
+
+**What to test:** A new SNMP-only row is Tier 2 without an end-of-life date and Tier N/A with a pre-2030 end-of-life date.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_sweep_persistence.py::test_new_row_tier_2_without_eol tests/test_snmp_sweep_persistence.py::test_new_row_tier_na_with_pre_2030_eol
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 2 passed -- covered by `tests/test_snmp_sweep_persistence.py::test_new_row_tier_2_without_eol` and `tests/test_snmp_sweep_persistence.py::test_new_row_tier_na_with_pre_2030_eol`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-05.
+
+### UAT-252-10: The sweep writes an snmp_scanning phase record
+
+**ID:** UAT-252-10
+**Title:** The sweep writes an snmp_scanning phase record
+**Maps to:** SNMP-07, plan 252-05
+
+**What to test:** The coverage table can tell ran, ran with all hosts silent, disabled by config, no eligible targets and missing extra apart, and main() records the disabled row and calls the helper.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_sweep_persistence.py::test_phase_record_ran tests/test_snmp_sweep_persistence.py::test_phase_record_ran_when_all_silent tests/test_snmp_sweep_persistence.py::test_phase_record_disabled_by_config tests/test_snmp_sweep_persistence.py::test_phase_record_no_eligible_targets tests/test_snmp_sweep_persistence.py::test_phase_record_missing_extra tests/test_snmp_sweep_persistence.py::test_main_calls_sweep_helper tests/test_snmp_sweep_persistence.py::test_main_records_snmp_disabled_row
+```
+
+**Pass Criteria:** Every cited node passes (7 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 7 passed -- covered by `tests/test_snmp_sweep_persistence.py::test_phase_record_ran` and `tests/test_snmp_sweep_persistence.py::test_phase_record_ran_when_all_silent` and `tests/test_snmp_sweep_persistence.py::test_phase_record_disabled_by_config` and `tests/test_snmp_sweep_persistence.py::test_phase_record_no_eligible_targets` and `tests/test_snmp_sweep_persistence.py::test_phase_record_missing_extra` and `tests/test_snmp_sweep_persistence.py::test_main_calls_sweep_helper` and `tests/test_snmp_sweep_persistence.py::test_main_records_snmp_disabled_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-05.
+
+### UAT-252-11: The sweep resolves its community and never logs it
+
+**ID:** UAT-252-11
+**Title:** The sweep resolves its community and never logs it
+**Maps to:** SNMP-07, plan 252-05
+
+**What to test:** The sweep takes its community from the shared resolver and writes it to no log record.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_sweep_persistence.py::test_sweep_community_resolved_and_never_logged
+```
+
+**Pass Criteria:** Every cited node passes (1 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 1 passed -- covered by `tests/test_snmp_sweep_persistence.py::test_sweep_community_resolved_and_never_logged`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-05.
+
+### UAT-252-12: SNMPv3 authNoPriv is labelled v3 authNoPriv at fingerprint and sweep
+
+**ID:** UAT-252-12
+**Title:** SNMPv3 authNoPriv is labelled v3 authNoPriv at fingerprint and sweep
+**Maps to:** SNMP-08, plans 252-01, 252-03, 252-05
+
+**What to test:** A v3 success is labelled with the negotiated security level (authPriv, authNoPriv, noAuthNoPriv) at Step 3 and in the sweep, and an unknown level takes the conservative label.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_v3_auth_no_priv_step3 tests/test_snmp_fingerprint_gating.py::test_v3_no_auth_no_priv_step3 tests/test_snmp_fingerprint_gating.py::test_v3_auth_priv_step3 tests/test_snmp_sweep_persistence.py::test_sweep_v3_auth_no_priv_label tests/test_snmp_v3_levels.py::test_v3_outcome_auth_priv tests/test_snmp_v3_levels.py::test_v3_outcome_auth_no_priv tests/test_snmp_v3_levels.py::test_v3_outcome_no_auth_no_priv tests/test_snmp_v3_levels.py::test_v3_outcome_unknown_level_is_conservative tests/test_snmp_v3_levels.py::test_v3_outcome_cred_without_protocol_attrs tests/test_snmp_v3_levels.py::test_auth_no_priv_constant_value
+```
+
+**Pass Criteria:** Every cited node passes (11 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 11 passed -- covered by `tests/test_snmp_fingerprint_gating.py::test_v3_auth_no_priv_step3` and `tests/test_snmp_fingerprint_gating.py::test_v3_no_auth_no_priv_step3` and `tests/test_snmp_fingerprint_gating.py::test_v3_auth_priv_step3` and `tests/test_snmp_sweep_persistence.py::test_sweep_v3_auth_no_priv_label` and `tests/test_snmp_v3_levels.py::test_v3_outcome_auth_priv` and `tests/test_snmp_v3_levels.py::test_v3_outcome_auth_no_priv` and `tests/test_snmp_v3_levels.py::test_v3_outcome_no_auth_no_priv` and `tests/test_snmp_v3_levels.py::test_v3_outcome_unknown_level_is_conservative` and `tests/test_snmp_v3_levels.py::test_v3_outcome_cred_without_protocol_attrs` and `tests/test_snmp_v3_levels.py::test_auth_no_priv_constant_value`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plans 252-01, 252-03, 252-05.
+
+### UAT-252-13: Every label surface renders v3 authNoPriv
+
+**ID:** UAT-252-13
+**Title:** Every label surface renders v3 authNoPriv
+**Maps to:** SNMP-08, plan 252-02
+
+**What to test:** The HTML and DOCX label maps and the dashboard snmpLabel carry the same key set as the SNMP_MODE constants, and v3 authNoPriv renders in HTML and DOCX and on the dashboard.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_v3_levels.py::test_label_map_key_set_parity tests/test_snmp_v3_levels.py::test_auth_no_priv_renders_in_html_and_docx
+cd src/dashboard && npx vitest run src/pages/__tests__/hardware-badge-labels.test.ts -t 'labels v3 authNoPriv as v3 authNoPriv|labels v3 noAuthNoPriv as v3 noAuthNoPriv|labels v3-protocol-mismatch as itself'
+```
+
+**Pass Criteria:** Every cited node passes (5 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 5 passed -- covered by `tests/test_snmp_v3_levels.py::test_label_map_key_set_parity` and `tests/test_snmp_v3_levels.py::test_auth_no_priv_renders_in_html_and_docx` and `src/dashboard/src/pages/__tests__/hardware-badge-labels.test.ts::"labels v3 authNoPriv as v3 authNoPriv"` and `src/dashboard/src/pages/__tests__/hardware-badge-labels.test.ts::"labels v3 noAuthNoPriv as v3 noAuthNoPriv"` and `src/dashboard/src/pages/__tests__/hardware-badge-labels.test.ts::"labels v3-protocol-mismatch as itself"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-02.
+
+### UAT-252-14: Check-in rows get a tier and emit no phantom tier crossing
+
+**ID:** UAT-252-14
+**Title:** Check-in rows get a tier and emit no phantom tier crossing
+**Maps to:** HWFP-01, plan 252-04
+
+**What to test:** A check-in re-probe row gets Tier 2 like a full-scan row, and two consecutive check-ins record no tier_crossing event.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_check_in_tier.py::test_check_in_row_gets_tier_2 tests/test_check_in_tier.py::test_two_check_ins_emit_no_tier_crossing
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 2 passed -- covered by `tests/test_check_in_tier.py::test_check_in_row_gets_tier_2` and `tests/test_check_in_tier.py::test_two_check_ins_emit_no_tier_crossing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-04.
+
+### UAT-252-15: Modbus and BACnet probes run once per host and kind, never overlapping
+
+**ID:** UAT-252-15
+**Title:** Modbus and BACnet probes run once per host and kind, never overlapping
+**Maps to:** HWFP-02, plan 252-04
+
+**What to test:** The per-host probe cache sends one probe per host and kind, never overlaps two probes on one host, shares one result between rows, does not retry a failure, probes different hosts concurrently, and leaves a direct call without a cache unchanged.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_ot_probe_serialisation.py::test_one_probe_per_host_per_kind tests/test_ot_probe_serialisation.py::test_no_overlap_on_one_host tests/test_ot_probe_serialisation.py::test_both_rows_get_the_same_result tests/test_ot_probe_serialisation.py::test_failed_probe_not_retried tests/test_ot_probe_serialisation.py::test_two_hosts_probe_concurrently tests/test_ot_probe_serialisation.py::test_direct_fingerprint_one_without_cache_unchanged
+```
+
+**Pass Criteria:** Every cited node passes (6 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 6 passed -- covered by `tests/test_ot_probe_serialisation.py::test_one_probe_per_host_per_kind` and `tests/test_ot_probe_serialisation.py::test_no_overlap_on_one_host` and `tests/test_ot_probe_serialisation.py::test_both_rows_get_the_same_result` and `tests/test_ot_probe_serialisation.py::test_failed_probe_not_retried` and `tests/test_ot_probe_serialisation.py::test_two_hosts_probe_concurrently` and `tests/test_ot_probe_serialisation.py::test_direct_fingerprint_one_without_cache_unchanged`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-04.
+
+### UAT-252-16: Check-in sends one BACnet probe for two devices on one host
+
+**ID:** UAT-252-16
+**Title:** Check-in sends one BACnet probe for two devices on one host
+**Maps to:** HWFP-02, plan 252-04
+
+**What to test:** Two BACnet devices on one host in a check-in batch cause a single probe.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_ot_probe_serialisation.py::test_check_in_two_bacnet_devices_one_host_one_probe
+```
+
+**Pass Criteria:** Every cited node passes (1 passed in total, none skipped).
+
+**Result:** - [x] PASS (2026-12-06 1 passed -- covered by `tests/test_ot_probe_serialisation.py::test_check_in_two_bacnet_devices_one_host_one_probe`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Plan 252-04.
+
+### UAT-252-17: A live scan with enable_snmp off sends no SNMP packet
+
+**ID:** UAT-252-17
+**Title:** A live scan with enable_snmp off sends no SNMP packet
+**Maps to:** SNMP-06, plan 252-03
+
+**What to test:** On a real network scan with enable_snmp off, a packet capture on UDP 161 shows no SNMP traffic from fingerprinting, and the report coverage shows SNMP as disabled.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_disabled_sends_no_snmp_for_unidentified_ssh_host tests/test_snmp_fingerprint_gating.py::test_disabled_bridge_walk_not_called
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by `tests/test_snmp_fingerprint_gating.py::test_disabled_sends_no_snmp_for_unidentified_ssh_host` and `tests/test_snmp_fingerprint_gating.py::test_disabled_bridge_walk_not_called`, verified pass 2026-12-06 -- 2 passed)
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Operator walkthrough pending in `252-HUMAN-UAT.md`. The cited nodes use stubbed SNMP transports; a real packet capture and the live hwcompat lab target are not exercised.
+
+### UAT-252-18: A configured community answers against the hwcompat lab
+
+**ID:** UAT-252-18
+**Title:** A configured community answers against the hwcompat lab
+**Maps to:** SNMP-06, SNMP-07, plans 252-03 and 252-05
+
+**What to test:** With a non-default community configured, a scan of the hwcompat chaos-lab SNMP target identifies the device through fingerprinting and the sweep, labels it with the negotiated version, and the report shows one row for it.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_snmp_fingerprint_gating.py::test_community_plain_v2c tests/test_snmp_sweep_persistence.py::test_update_lands_for_prefingerprinted_device
+```
+
+**Pass Criteria:** Every cited node passes (2 passed in total, none skipped).
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (DEFERRED — covered by `tests/test_snmp_fingerprint_gating.py::test_community_plain_v2c` and `tests/test_snmp_sweep_persistence.py::test_update_lands_for_prefingerprinted_device`, verified pass 2026-12-06 -- 2 passed)
+**Date:** 2026-12-06  **Tester:** Automated (Phase 252)
+**Notes:** Operator walkthrough pending in `252-HUMAN-UAT.md`. The cited nodes use stubbed SNMP transports; a real packet capture and the live hwcompat lab target are not exercised.
