@@ -52,3 +52,62 @@ def test_otics_abort_caveat_is_equal():
         "quirk/reports/html_renderer.py and quirk/reports/docx_renderer.py"
         " _OTICS_ABORT_CAVEAT differ; edit the stale copy"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 253-04 — TS legs: the dashboard's pure label module must agree with
+# the Python renderers. Source-scan style mirrors
+# tests/test_snmp_v3_levels.py::test_label_map_key_set_parity.
+# ---------------------------------------------------------------------------
+
+_TS_LABELS = "src/dashboard/src/pages/hardware-badge-labels.ts"
+
+
+def _ts_source() -> str:
+    from pathlib import Path
+
+    return Path(_TS_LABELS).read_text(encoding="utf-8")
+
+
+def _ts_probe_state_case_labels() -> dict[str, str]:
+    """Map each ``case "x":`` inside probeStateLabel to the string literal its
+    (possibly fall-through) ``return`` yields. Non-literal returns (the
+    ``identified`` case returns the identifiedLabel parameter) are skipped."""
+    import re
+
+    ts = _ts_source()
+    start = ts.index("export function probeStateLabel")
+    body = ts[start:].split("\n}\n", 1)[0]
+    labels: dict[str, str] = {}
+    pending: list[str] = []
+    for line in body.splitlines():
+        case = re.search(r'case "([^"]+)":', line)
+        if case:
+            pending.append(case.group(1))
+            continue
+        ret = re.search(r'return (.+)$', line.strip())
+        if ret and pending:
+            literal = re.fullmatch(r'"([^"]*)"', ret.group(1))
+            if literal:
+                for key in pending:
+                    labels[key] = literal.group(1)
+            pending = []
+    return labels
+
+
+def test_ts_probe_state_label_covers_every_aborted_state():
+    labels = _ts_probe_state_case_labels()
+    for state in html_renderer._ABORTED_PROBE_STATES:
+        assert labels.get(state) == "Probe aborted", (
+            f"edit {_TS_LABELS} probeStateLabel: case {state!r} must return 'Probe aborted'"
+        )
+
+
+def test_ts_cve_no_match_text_matches_python():
+    import re
+
+    match = re.search(r'export const CVE_NO_MATCH_TEXT = "([^"]*)"', _ts_source())
+    assert match, f"edit {_TS_LABELS}: export const CVE_NO_MATCH_TEXT is missing"
+    assert match.group(1) == html_renderer._CVE_NO_MATCH_TEXT, (
+        f"edit {_TS_LABELS} CVE_NO_MATCH_TEXT to match html_renderer._CVE_NO_MATCH_TEXT"
+    )

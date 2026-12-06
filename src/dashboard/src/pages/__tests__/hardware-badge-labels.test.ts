@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { snmpLabel } from "../hardware-badge-labels"
+import { CVE_NO_MATCH_TEXT, probeStateLabel, snmpLabel } from "../hardware-badge-labels"
 import type { HardwareFinding } from "@/types/api"
 
 const f = (v: string | null) => ({ snmp_version: v }) as HardwareFinding
@@ -28,5 +28,27 @@ describe("snmpLabel", () => {
   })
   it("renders an em dash for a null snmp_version", () => {
     expect(snmpLabel(f(null))).toBe("—")
+  })
+})
+
+// Phase 253 D-03 / A-05 — the scanner's second abort state must read "Probe
+// aborted" on the dashboard exactly as it does in the HTML/DOCX reports
+// (tests/test_hardware_state_label_parity.py pins the TS/Python agreement).
+describe("probeStateLabel", () => {
+  it("labels aborted_error_response as Probe aborted", () => {
+    expect(probeStateLabel("aborted_error_response", "Modbus")).toBe("Probe aborted")
+  })
+  it("labels aborted_anomalous_response as Probe aborted", () => {
+    expect(probeStateLabel("aborted_anomalous_response", "Modbus")).toBe("Probe aborted")
+  })
+  it("returns an unknown probe state raw", () => {
+    expect(probeStateLabel("some_future_state", "Modbus")).toBe("some_future_state")
+  })
+})
+
+// Phase 253 D-02 — the CVE cell's lookup-ran-and-found-nothing text.
+describe("CVE_NO_MATCH_TEXT", () => {
+  it("exports the curated-catalog no-match text", () => {
+    expect(CVE_NO_MATCH_TEXT).toBe("no CVE match in curated catalog")
   })
 })
