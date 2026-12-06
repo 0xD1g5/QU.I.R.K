@@ -56,6 +56,7 @@ const METHOD_LABEL: Record<string, string> = {
 // noAuthNoPriv (amber) must never render identically to auth+priv (green) — D-04.
 const SNMP_STYLES: Record<string, string> = {
   "v3 auth+priv":      "bg-[hsl(var(--qs-node-safe))] text-[hsl(var(--qs-node-safe-foreground))]",
+  "v3 authNoPriv":     "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
   "v3 noAuthNoPriv":   "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
   "v2c":               "bg-[hsl(var(--status-neutral))] text-white",
   "v3 failed → v2c":   "bg-[hsl(var(--status-critical))] text-white",

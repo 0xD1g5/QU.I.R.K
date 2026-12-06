@@ -424,7 +424,7 @@
       "confidence": "medium",
       "fingerprint_method": "http_mgmt",
       "eol_date": null,
-      "snmp_version": "v2c",
+      "snmp_version": "v3 authNoPriv",
       "bridge_status": null,
       "modbus_probe_state": "aborted_anomalous_response",
       "bacnet_probe_state": "identified"

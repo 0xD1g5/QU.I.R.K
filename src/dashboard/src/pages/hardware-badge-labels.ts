@@ -63,6 +63,8 @@ export function snmpLabel(f: HardwareFinding): string {
   switch (raw) {
     case "v3 auth+priv":
       return "v3 auth+priv"
+    case "v3 authNoPriv":
+      return "v3 authNoPriv"
     case "v3 noAuthNoPriv":
       return "v3 noAuthNoPriv"
     case "v2c":
@@ -71,6 +73,8 @@ export function snmpLabel(f: HardwareFinding): string {
       return "v3 failed → v2c"
     case "none":
       return "No SNMP"
+    case "v3-protocol-mismatch":
+      return "v3-protocol-mismatch"
     default:
       return raw
   }
