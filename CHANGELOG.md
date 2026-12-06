@@ -42,6 +42,13 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - A CLI triage gate (`tests/test_cli_triage_gate.py`, registry in `quirk/cli_triage.py`) that lists every top-level
   subcommand as dashboard, partial or CLI-only, checks the claim against the dashboard routes, the operators guide
   table and the master ledger, and fails when a new subcommand is added without a disposition.
+- The hardware findings in the dashboard scan API (`hardware_findings` in `GET /api/scan/latest`) carry
+  `is_partial_scan`, which is true for a device row written by a scheduled hardware check-in rather than a full scan.
+  A row stored before the column existed reads `false`.
+- Every entry in the hardware PQC catalog now records `doc_ids`, a document identity that does not depend on the
+  source URL (a vendor KB or doc number, a specification version, or a recorded title), so a moved vendor page can be
+  found again. The hardware staleness gate (`tests/test_hardware_staleness.py`) fails when an entry has none or uses an
+  unknown scheme.
 
 ### Changed
 
@@ -83,6 +90,14 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   SNMP on every host it could not identify, and walked bridge ARP tables, whether or not `enable_snmp` was set. The
   scheduled hardware check-in now skips `snmp` devices when `enable_snmp` is off. To keep SNMP identification, set
   `enable_snmp: true` (or pass `--enable-snmp`).
+- The hardware tier years are now labelled as QU.I.R.K.'s own PQC migration planning windows. The years 2030 and 2033
+  are QU.I.R.K. planning targets, not NSA CNSA 2.0 deadlines, and no report, API value or dashboard text attributes
+  them to CNSA 2.0 any more. The HTML report's hardware table column is now "Planning Window" (it was "CNSA 2.0
+  Timeline"), and the HTML and DOCX advisory note says "Planning windows are QU.I.R.K. targets, not NSA CNSA 2.0
+  deadlines." For API consumers, the `remediation` value of a hardware finding changed: Tier 2 is now "Firmware upgrade
+  2030–2033" (was "Upgrade firmware 2030-2033") and Tier 3 is "Monitor; re-evaluate 2033+" (was "Accept + monitor,
+  re-evaluate 2033+"); Tier 1 "Replace by 2030" and Tier N/A are unchanged. The unread per-device
+  `cnsa_deadline` key in the report writer's internal hardware device list was removed.
 
 ### Fixed
 
@@ -100,6 +115,23 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   instead of a traceback.
 - Bare `quirk` now checks for `fastapi` as well as `uvicorn`, so a partly installed dashboard extra prints the
   INSTALL-002 hint instead of failing later.
+- A hardware device whose firmware was checked against the curated CVE catalog with no match now reads "no CVE match in
+  curated catalog" in the HTML, DOCX and PDF reports and on the dashboard. Before, the reports said "no CVE correlation
+  attempted", which was false because the lookup had run. A device with no lookup still shows an em dash.
+- A Modbus device that answered with an error response (`aborted_error_response`) now shows "Probe aborted" with the
+  abort caveat, which now names error responses as well as anomalous ones. Before, the state printed as a raw value with
+  no caveat.
+- The CBOM no longer names a device with no recorded model `<vendor> None`; it reads `<vendor> Unknown`, and the
+  `quirk:hw-model` and `quirk:hw-vendor` properties say `Unknown` instead of `None`.
+- The PDF report now prints the Hardware PQC Advisory expanded, so its device table (model, host and CVE ids) is in the
+  PDF. Before, the advisory printed as a collapsed heading with no rows. The interactive HTML report keeps it
+  collapsed.
+- The dashboard Hardware page marks a device row written by a scheduled check-in with a "Check-in" badge, and its CVE
+  cell shows "no CVE match in curated catalog" after a lookup with no match.
+- The dashboard Hardware page no longer crashes on a lifecycle drift event whose type or direction it does not know; the
+  row shows the raw value instead.
+- `quirk cve status --format json` now judges its `verdict` by the same date as its exit code, including when the
+  date is overridden. Before, the JSON could say FRESH while the command exited as stale.
 
 ### Security
 

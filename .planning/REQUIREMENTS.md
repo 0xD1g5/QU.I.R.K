@@ -124,22 +124,22 @@ tracked file.
 
 ### SNMP and fingerprint truth (SNMP, HWFP)
 
-- [ ] **SNMP-06**: Hardware fingerprinting sends no SNMP probe when `enable_snmp` is false, and uses
+- [x] **SNMP-06**: Hardware fingerprinting sends no SNMP probe when `enable_snmp` is false, and uses
   the configured community string (never logged) when it is true. Sources:
   `261013-doc224-fingerprint-snmp-probe-ignores-enable-snmp`,
   `261013-doc224-fingerprint-snmp-probe-ignores-configured-community`.
-- [ ] **SNMP-07**: The bulk SNMP sweep stores no row for a host that never answered, persists its
+- [x] **SNMP-07**: The bulk SNMP sweep stores no row for a host that never answered, persists its
   results for devices already fingerprinted, assigns a remediation tier to every device it stores, and
   records its phase in `scan_phase_records`. Sources:
   `261013-doc224-snmp-sweep-records-rows-for-silent-hosts`,
   `261013-doc224-bulk-snmp-sweep-drops-results-for-fingerprinted-devices`,
   `261013-doc224-snmp-only-hardware-devices-skip-assign-tier`, `261106-snmp-phase-writes-no-scan-phase-record`.
-- [ ] **SNMP-08**: An SNMPv3 result names its real security level (noAuthNoPriv, authNoPriv, authPriv)
+- [x] **SNMP-08**: An SNMPv3 result names its real security level (noAuthNoPriv, authNoPriv, authPriv)
   and records only the protocols actually negotiated. Source:
   `261013-doc224-snmpv3-authnopriv-labelled-noauthnopriv`.
-- [ ] **HWFP-01**: Check-in re-probe rows get a remediation tier like full-scan rows. Source:
+- [x] **HWFP-01**: Check-in re-probe rows get a remediation tier like full-scan rows. Source:
   `261013-doc224-check-in-rows-skip-assign-tier`.
-- [ ] **HWFP-02**: OT/ICS (Modbus, BACnet) probes are serialised per host. Source:
+- [x] **HWFP-02**: OT/ICS (Modbus, BACnet) probes are serialised per host. Source:
   `261013-doc224-ot-probes-not-serialised-per-host`.
 
 ### Hardware surfaces and catalog identity (HWSURF, HWCAT)
@@ -212,11 +212,11 @@ tracked file.
 | RPT-07 | Phase 251 | Complete |
 | GUIFIRST-01 | Phase 251 | Complete |
 | GUIFIRST-02 | Phase 251 | Complete |
-| SNMP-06 | Phase 252 | Pending |
-| SNMP-07 | Phase 252 | Pending |
-| SNMP-08 | Phase 252 | Pending |
-| HWFP-01 | Phase 252 | Pending |
-| HWFP-02 | Phase 252 | Pending |
+| SNMP-06 | Phase 252 | Complete |
+| SNMP-07 | Phase 252 | Complete |
+| SNMP-08 | Phase 252 | Complete |
+| HWFP-01 | Phase 252 | Complete |
+| HWFP-02 | Phase 252 | Complete |
 | HWSURF-01 | Phase 253 | Pending |
 | HWSURF-02 | Phase 253 | Pending |
 | HWSURF-03 | Phase 253 | Pending |

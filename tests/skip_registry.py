@@ -689,6 +689,14 @@ ALLOWED_SKIPS = [
         "and locally; recorded in 222 VERIFICATION.",
     ),
     (
+        "test_pdf_hardware_advisory_render.py",
+        "_render_or_skip",
+        "environment_capability",
+        "render_pdf_report() degraded (no Chromium in Linux Full Suite by design), so no PDF exists "
+        "to assert the Phase 253 expanded hardware advisory against. Runs for real in the Browser "
+        "E2E job (advisory) and locally; recorded in 253-03-SUMMARY.",
+    ),
+    (
         "test_brand_assets_freshness.py",
         "_require_renderer",
         "optional_extra",

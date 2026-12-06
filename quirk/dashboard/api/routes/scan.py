@@ -24,6 +24,7 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
 from quirk.scanner.hardware_tier import TIER_ORDER as _TIER_ORDER  # Phase 155 D-04: shared tier ordering
+from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11: one planning-window source
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
     CbomComponent,
@@ -466,13 +467,6 @@ _TIER_SEVERITY = {
     "Tier N/A": "INFO",
 }
 
-_CNSA_DEADLINE = {
-    "Tier 1": "Replace by 2030",
-    "Tier 2": "Upgrade firmware 2030-2033",
-    "Tier 3": "Accept + monitor, re-evaluate 2033+",
-    "Tier N/A": "EOL before PQC migration window",
-}
-
 _METHOD_LABEL = {
     "ssh_banner": "SSH Banner",
     "http_mgmt": "HTTP Mgmt",
@@ -537,7 +531,7 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
                 f"Confidence: {confidence}. "
                 f"Method: {_METHOD_LABEL.get(fp_method, fp_method)}."
             )
-            remediation = _CNSA_DEADLINE.get(tier, "Review device PQC roadmap")
+            remediation = TIER_PLANNING_WINDOW.get(tier, "Review device PQC roadmap")
             quantum_risk = (
                 "quantum-safe" if pqc_status == "supported" else "quantum-vulnerable"
             )
@@ -591,6 +585,8 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
                 cve_matches=cve_matches,
                 cve_confidence=cve_confidence,
                 cve_attempted=cve_attempted,
+                # Phase 253 D-06: check-in marker; NULL reads False.
+                is_partial_scan=bool(getattr(d, "is_partial_scan", False)),
             ))
 
         results.sort(key=lambda f: _TIER_ORDER.get(f.remediation_tier, 99))

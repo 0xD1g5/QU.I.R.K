@@ -233,6 +233,47 @@ def test_dashboard_projection_carries_otics_keys():
         assert getattr(component, key, None) == value, f"HardwareComponent.{key} missing/incorrect"
 
 
+def test_dashboard_projection_carries_is_partial_scan():
+    """Phase 253 D-06 / A-07: _derive_hardware_findings must project
+    HardwareDevice.is_partial_scan onto HardwareFinding so the dashboard can
+    mark check-in rows. The column is nullable (pre-Phase-159 rows are NULL);
+    a NULL row must read False, not None — that leg is the mutation proof of
+    the bool() coercion."""
+    from quirk.dashboard.api.routes.scan import _derive_hardware_findings
+    from quirk.dashboard.api.schemas import HardwareFinding
+
+    assert "is_partial_scan" in HardwareFinding.model_fields
+    assert HardwareFinding.model_fields["is_partial_scan"].default is False
+
+    engine = create_engine("sqlite:///:memory:")
+    m.Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    scanned_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    for host, partial in (("10.0.6.1", True), ("10.0.6.2", None)):
+        session.add(HardwareDevice(
+            host=host,
+            port=502,
+            vendor="Schneider Electric",
+            pqc_status="unsupported",
+            confidence="high",
+            fingerprint_method="modbus_probe",
+            scanned_at=scanned_at,
+            probe_status="success",
+            is_partial_scan=partial,
+        ))
+    session.commit()
+    try:
+        findings = _derive_hardware_findings(session, scanned_at)
+    finally:
+        session.close()
+
+    by_host = {f.host: f for f in findings}
+    assert set(by_host) == {"10.0.6.1", "10.0.6.2"}
+    assert by_host["10.0.6.1"].is_partial_scan is True
+    assert by_host["10.0.6.2"].is_partial_scan is False
+
+
 def test_dashboard_schemas_expose_otics_fields():
     """HardwareFinding/HardwareComponent Pydantic schemas accept and round-trip
     the new modbus_*/bacnet_* Optional[str] fields."""

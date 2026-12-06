@@ -24,3 +24,7 @@ Wrap the SNMP phase in the same recorder used by the other connector phases and 
 ## Feasibility & Effort
 
 Small. Mechanical wrap plus a coverage test; under half a plan.
+
+## Resolution
+
+the SNMP sweep writes an `snmp_scanning` scan_phase_records row in every branch (ran, disabled-by-config, no-eligible-targets, missing-extra), shown as the "SNMP" coverage line; `main()` calls the helper (AST-pinned). Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_sweep_persistence.py phase_record and main_ tests, tests/test_connector_phase_backstop.py.

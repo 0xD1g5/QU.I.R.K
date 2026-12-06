@@ -70,7 +70,7 @@ def test_cve_badge_uses_approved_neutral_color() -> None:
     assert "hsl(142 71% 45%)" not in html
 
 
-# ---------------- CVE-03: attempted but empty -> caveat text ----------------
+# ---------------- CVE-03 / Phase 253 D-01: attempted but empty -> no-match text ----------------
 
 def test_attempted_no_match_renders_no_correlation_caveat() -> None:
     from quirk.reports.html_renderer import render_hardware_section
@@ -82,7 +82,10 @@ def test_attempted_no_match_renders_no_correlation_caveat() -> None:
     )
     html = render_hardware_section([device])
 
-    assert "no CVE correlation attempted" in html
+    # Phase 253 D-01: the lookup DID run and matched nothing, so the cell says
+    # that rather than the old (false) "no correlation attempted" wording.
+    assert "no CVE match in curated catalog" in html
+    assert "no CVE correlation attempted" not in html
 
 
 # ---------------- D-03: vendor Unknown -> no CVE cell/caveat at all ----------------
@@ -98,6 +101,9 @@ def test_unknown_vendor_renders_no_cve_cell() -> None:
     )
     html = render_hardware_section([device])
 
+    # Phase 253 D-01: the not-looked-up case keeps the em dash; the no-match
+    # text belongs only to an attempted lookup.
+    assert "no CVE match in curated catalog" not in html
     assert "no CVE correlation attempted" not in html
     assert "CVE-" not in html
 

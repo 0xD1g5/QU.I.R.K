@@ -40,3 +40,7 @@ device the first one just tripped (the one-strike breaker is per call, not per h
 - Effort **S-M**: restructuring Steps 4-5 out of the per-endpoint function touches the device-row population and
   first-match-wins headline promotion. **UNKNOWN**: whether the check-in re-probe path
   (`check_in_fingerprint_devices`) has the same shape. No spike needed.
+
+## Resolution
+
+OT probes run once per host per kind through `_OtProbeCache` (one Modbus and one BACnet call per host, no overlap on a host, hosts concurrent, both rows get the result, a failed probe is not retried); check-in shares the cache. Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_ot_probe_serialisation.py. Known leftover (OPEN): IN-08 shared exception object across threads.

@@ -3,9 +3,9 @@ Scanning content (OPS-01/02/03) so this section cannot silently regress.
 
 Pattern modelled on tests/test_phase135_docs_presence.py — read source file
 from disk, substring-check the (lower-cased) contents. One additional test
-cross-checks the §9.2 tier Severity/Deadline strings against the live
-_TIER_SEVERITY / _CNSA_DEADLINE constants in
-quirk/dashboard/api/routes/scan.py to guard against future doc drift.
+cross-checks the §9.2 tier Severity/Planning window strings against the live
+_TIER_SEVERITY dict in quirk/dashboard/api/routes/scan.py and
+quirk.scanner.hardware_tier.TIER_PLANNING_WINDOW to guard against future doc drift.
 """
 import os
 import re
@@ -40,8 +40,8 @@ _OPS02_SECTIONS: tuple[str, ...] = (
     "tier 3",
     "tier n/a",
     "replace by 2030",
-    "upgrade firmware 2030-2033",
-    "accept + monitor, re-evaluate 2033+",
+    "firmware upgrade 2030–2033",
+    "monitor; re-evaluate 2033+",
     "eol before pqc migration window",
     "cnsa 2.0",
     "do not affect the quantum-readiness score",
@@ -169,42 +169,43 @@ def test_section9_deferred_topics_absent():
 
 
 def test_tier_table_matches_live_scan_py_constants():
-    """Cross-check: the §9.2 Severity/Deadline strings in the doc must match
-    the live _TIER_SEVERITY / _CNSA_DEADLINE dicts in scan.py verbatim, so a
-    future change to those constants is caught as doc drift here."""
+    """Cross-check: the §9.2 Severity strings must match the live _TIER_SEVERITY
+    dict in scan.py, and the Planning window strings must match
+    quirk.scanner.hardware_tier.TIER_PLANNING_WINDOW (the one source every
+    surface reads since Phase 253 D-11), so a future change to either is caught
+    as doc drift here."""
+    from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW
+
     scan_py_src = _read_raw(_SCAN_ROUTES)
 
     severity_match = re.search(
         r"_TIER_SEVERITY\s*=\s*\{(.*?)\}", scan_py_src, re.DOTALL
     )
-    deadline_match = re.search(
-        r"_CNSA_DEADLINE\s*=\s*\{(.*?)\}", scan_py_src, re.DOTALL
-    )
     assert severity_match, "_TIER_SEVERITY dict not found in scan.py — has it been renamed/removed?"
-    assert deadline_match, "_CNSA_DEADLINE dict not found in scan.py — has it been renamed/removed?"
 
-    # Extract "key": "value" pairs from each dict literal.
+    # Extract "key": "value" pairs from the severity dict literal.
     pair_re = re.compile(r'"([^"]+)"\s*:\s*"([^"]+)"')
     severity_pairs = dict(pair_re.findall(severity_match.group(1)))
-    deadline_pairs = dict(pair_re.findall(deadline_match.group(1)))
+    deadline_pairs = dict(TIER_PLANNING_WINDOW)
 
     expected_tiers = {"Tier 1", "Tier 2", "Tier 3", "Tier N/A"}
     assert set(severity_pairs.keys()) == expected_tiers, (
         f"_TIER_SEVERITY tiers changed: {set(severity_pairs.keys())}"
     )
     assert set(deadline_pairs.keys()) == expected_tiers, (
-        f"_CNSA_DEADLINE tiers changed: {set(deadline_pairs.keys())}"
+        f"TIER_PLANNING_WINDOW tiers changed: {set(deadline_pairs.keys())}"
     )
 
     doc_text = _read_raw(_OPS_GUIDE)
+    doc_lower = doc_text.lower()
     mismatches = []
     for tier in expected_tiers:
         severity = severity_pairs[tier]
         deadline = deadline_pairs[tier]
         if severity not in doc_text:
             mismatches.append((tier, "severity", severity))
-        if deadline not in doc_text:
+        if deadline.lower() not in doc_lower:
             mismatches.append((tier, "deadline", deadline))
     assert not mismatches, (
-        f"docs/operators-guide.md §9.2 table drifted from scan.py constants: {mismatches}"
+        f"docs/operators-guide.md §9.2 table drifted from the live constants: {mismatches}"
     )

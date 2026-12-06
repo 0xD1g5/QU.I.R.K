@@ -24,12 +24,21 @@ export function probeStateLabel(rawState: string | null | undefined, identifiedL
       return "No response"
     case "no_match":
       return "No match"
+    // Phase 253 D-03 / A-05: both scanner abort states read "Probe aborted",
+    // matching quirk/reports/html_renderer.py _ABORTED_PROBE_STATES.
     case "aborted_anomalous_response":
+    case "aborted_error_response":
       return "Probe aborted"
     default:
       return rawState
   }
 }
+
+// Phase 253 D-02 — the CVE cell's text when the curated-catalog lookup ran
+// (cve_attempted) and found nothing. Verbatim copy of
+// quirk/reports/html_renderer.py _CVE_NO_MATCH_TEXT, pinned by
+// tests/test_hardware_state_label_parity.py.
+export const CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
 export function modbusLabel(f: HardwareFinding): string {
   return probeStateLabel(f.modbus_probe_state, "Modbus")

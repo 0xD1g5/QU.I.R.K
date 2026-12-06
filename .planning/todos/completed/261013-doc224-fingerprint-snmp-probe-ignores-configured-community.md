@@ -23,3 +23,7 @@ When fixed, update docs/report-interpretation.md §10.3 ("hardware fingerprintin
 
 - **Verdict: CONFIRMED, effort S.** `hardware_scanner.py:524/530/532` vs `:273-285` and `run_scan.py:2896-2906`.
 - Fix: reuse the bridge-walk resolution; never log the community (T-140-03).
+
+## Resolution
+
+`resolve_snmp_community` (explicit config > `QUIRK_SNMP_COMMUNITY` > default) is used by Step 3 (v2c, protocol-mismatch fallback, failed fallback), the bridge walk and the sweep; the resolved value is never logged. Merged via PR #121 (merge 0ebaedf3, 2026-12-06). Evidence: tests/test_snmp_v3_levels.py resolver tests, tests/test_snmp_fingerprint_gating.py community and no-leak tests. Live walkthrough: 252-HUMAN-UAT.md part 2 (configured community on the wire, 0 leaks; UAT-252-18 PASS).

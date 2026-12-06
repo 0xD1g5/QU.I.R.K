@@ -2,7 +2,9 @@
 import base64
 import html as _html
 import os
+import re
 import sys
+import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +16,7 @@ from quirk.util.sanitize import sanitize_scanner_text
 from quirk.reports.content_model import ExecContent, assert_congruent, NOT_COMPUTED_STATEMENT, effective_score_divisor, effective_domain_counts  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: NVD link helper
+from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 from quirk.severity_bands import band_for_score, cap_band_for_severity, cap_reason  # Phase 184.4 D-05
 
 
@@ -241,17 +244,27 @@ def _bridge_badge_label(d: Dict[str, Any]) -> str:
 # Phase 141 OTICS-05 — Modbus/TCP + BACnet/IP fingerprint badge labels.
 # Both columns share one probe_state vocabulary (UI-SPEC); the "identified"
 # label is column-specific ("Modbus" or "BACnet").
+# Phase 253 D-03: every one-strike abort state. Modbus records
+# "aborted_error_response" for an exception PDU as well as
+# "aborted_anomalous_response"; both render "Probe aborted" and both trigger
+# the abort caveat. One set feeds the label map and the caveat condition.
+_ABORTED_PROBE_STATES: frozenset[str] = frozenset(
+    {"aborted_anomalous_response", "aborted_error_response"}
+)
+
 _PROBE_STATE_LABEL_MAP = {
     "no_response": "No response",
     "no_match": "No match",
-    "aborted_anomalous_response": "Probe aborted",
+    **{state: "Probe aborted" for state in sorted(_ABORTED_PROBE_STATES)},
 }
 
+# Phase 253 A-05: widened from the Phase 141 UI-SPEC copy ("anomalous
+# response" only) so it also covers a Modbus error response.
 _OTICS_ABORT_CAVEAT = (
-    "Modbus/BACnet probe aborted — anomalous response. The device returned a"
-    " malformed frame, reset the connection, or timed out; QU.I.R.K. stopped"
-    " probing this host per its one-strike safety policy. Worth a closer"
-    " manual look."
+    "Modbus/BACnet probe aborted — error or anomalous response. The device"
+    " returned an error response or a malformed frame, reset the connection,"
+    " or timed out; QU.I.R.K. stopped probing this host after one request per"
+    " its one-strike safety policy. Worth a closer manual look."
 )
 
 
@@ -284,7 +297,9 @@ _CVE_BADGE_COLOR = "hsl(38 92% 50%)"  # amber — distinct from --accent blue (r
 # use the same blue family as the old badge hue, hsl(213...), so the badge blended into the CVE-ID
 # links directly beneath it; amber matches the docx_renderer palette precedent and stays non-severity
 
-_CVE_NO_CORRELATION_CAVEAT = "no CVE correlation attempted"
+# Phase 253 D-01: the lookup ran and matched nothing; say so (the old
+# "no CVE correlation attempted" wording was false for this state).
+_CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
 _CVE_STALENESS_CAVEAT = (
     "CVE snapshot last verified {last_verified} — may be outdated (re-verified"
@@ -303,7 +318,8 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
     Three distinguishable states (Pitfall 4 — never collapsed):
     (a) cve_attempted falsy -> "" (D-03 silent skip, vendor unidentified —
         callers render an em-dash cell in that case, matching other columns).
-    (b) cve_attempted True and matches empty -> literal caveat text (CVE-03).
+    (b) cve_attempted True and matches empty -> the no-match text
+        (_CVE_NO_MATCH_TEXT, CVE-03 / Phase 253 D-01).
     (c) matches present -> neutral badge + per-CVE clickable NVD links.
     """
     if not d.get("cve_attempted"):
@@ -311,7 +327,7 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
 
     matches = d.get("cve_matches") or []
     if not matches:
-        return f'<span style="color:#888;font-size:11px">{_html.escape(_CVE_NO_CORRELATION_CAVEAT)}</span>'
+        return f'<span style="color:#888;font-size:11px">{_html.escape(_CVE_NO_MATCH_TEXT)}</span>'
 
     confidence = _html.escape(str(d.get("cve_confidence") or ""))
     badge = (
@@ -327,10 +343,38 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
     return f'{badge}<br/><span style="font-size:11px">{", ".join(links)}</span>'
 
 
-def render_hardware_section(devices: list) -> str:
+# Phase 253 D-05 / A-01: the PDF is printed from the written HTML with JavaScript off, so a
+# collapsed <details> prints only its <summary>. The hardware advisory's <details> carries this
+# marker; render_pdf_report opens every marked tag in a temporary copy, never in the HTML file.
+_PRINT_OPEN_MARKER = "data-quirk-print-open"
+_MARKED_DETAILS_RE = re.compile(
+    r"<details\b[^>]*\b" + re.escape(_PRINT_OPEN_MARKER) + r"\b[^>]*>", re.IGNORECASE
+)
+_OPEN_ATTR_RE = re.compile(r"\sopen(?=[\s>=/])", re.IGNORECASE)
+
+
+def _open_details_for_print(html: str) -> str:
+    """Add ``open`` to every ``<details>`` opening tag carrying the print-open marker.
+
+    Unmarked ``<details>`` are left alone, and a marked tag that is already open is unchanged,
+    so the transform is idempotent.
+    """
+
+    def _open(match: "re.Match[str]") -> str:
+        tag = match.group(0)
+        if _OPEN_ATTR_RE.search(tag):
+            return tag
+        return "<details open" + tag[len("<details"):]
+
+    return _MARKED_DETAILS_RE.sub(_open, html)
+
+
+def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
     """Generate HTML advisory table for hardware devices (Phase 128 D-10).
 
-    Returns a collapsible <details> block with tier-colored badges.
+    Returns a collapsible <details> block with tier-colored badges. The block is collapsed
+    unless ``expanded`` is True; it always carries the print-open marker so the PDF path can
+    open it (Phase 253 D-05).
     Tier 1 = red, Tier 2 = orange, Tier 3 = blue, N/A = gray.
     Advisory-only — clearly labeled; never in the score section.
     Returns "" when no devices are present.
@@ -344,12 +388,6 @@ def render_hardware_section(devices: list) -> str:
         "Tier 2":   "#ea580c",  # orange
         "Tier 3":   "#3b82f6",  # blue
         "Tier N/A": "#6b7280",  # gray
-    }
-    CNSA_DEADLINE = {
-        "Tier 1":   "Replace by 2030 (CNSA 2.0 deadline)",
-        "Tier 2":   "Firmware upgrade target: 2030-2033",
-        "Tier 3":   "Accept and monitor; re-evaluate by 2033",
-        "Tier N/A": "EOL before PQC migration window",
     }
 
     sorted_devs = sorted(
@@ -368,7 +406,7 @@ def render_hardware_section(devices: list) -> str:
         )
         host_port = f"{_html.escape(str(d.get('host', '')))}:{_html.escape(str(d.get('port', '')))}"
         eol = _html.escape(str(d.get("eol_date") or "—"))
-        cnsa = _html.escape(CNSA_DEADLINE.get(tier, ""))
+        planning_window = _html.escape(TIER_PLANNING_WINDOW.get(tier, ""))
         snmp_label = _html.escape(_snmp_badge_label(d))
         modbus_label = _html.escape(_modbus_badge_label(d))
         bacnet_label = _html.escape(_bacnet_badge_label(d))
@@ -393,7 +431,7 @@ def render_hardware_section(devices: list) -> str:
             f"<td>{_html.escape(str(d.get('pqc_status', '')))}</td>"
             f"<td>{_html.escape(str(d.get('confidence', '')))}</td>"
             f"<td>{eol}</td>"
-            f"<td>{cnsa}</td>"
+            f"<td>{planning_window}</td>"
             f"<td>{snmp_label}</td>"
             f"<td>{modbus_label}</td>"
             f"<td>{bacnet_label}</td>"
@@ -408,8 +446,8 @@ def render_hardware_section(devices: list) -> str:
         caveat_html = f" {_html.escape(_BRIDGE_CAVEAT)}"
     otics_caveat_html = ""
     if any(
-        d.get("modbus_probe_state") == "aborted_anomalous_response"
-        or d.get("bacnet_probe_state") == "aborted_anomalous_response"
+        d.get("modbus_probe_state") in _ABORTED_PROBE_STATES
+        or d.get("bacnet_probe_state") in _ABORTED_PROBE_STATES
         for d in devices
     ):
         otics_caveat_html = (
@@ -442,7 +480,7 @@ def render_hardware_section(devices: list) -> str:
         )
     return (
         f"{partial_scan_banner_html}"
-        '<details style="margin:24px 0">'
+        f'<details{" open" if expanded else ""} {_PRINT_OPEN_MARKER} style="margin:24px 0">'
         '<summary style="cursor:pointer;font-weight:600;color:#3b9dff">'
         "Hardware PQC Advisory &#x25BC; &nbsp;"
         '<span style="font-weight:400;color:#888;font-size:12px">'
@@ -450,7 +488,8 @@ def render_hardware_section(devices: list) -> str:
         '<div style="margin-top:12px">'
         '<p style="font-size:12px;color:#888;margin-bottom:8px">'
         "Advisory only — hardware findings are not scored and do not affect the"
-        " readiness score. Listed for CNSA 2.0 migration planning purposes only."
+        " readiness score. Listed for post-quantum migration planning only. Planning windows"
+        " are QU.I.R.K. targets, not NSA CNSA 2.0 deadlines."
         f"{caveat_html}</p>"
         f"{otics_caveat_html}"
         f"{cve_note_html}"
@@ -464,7 +503,7 @@ def render_hardware_section(devices: list) -> str:
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">PQC Status</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Confidence</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">EOL Date</th>'
-        '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">CNSA 2.0 Timeline</th>'
+        '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Planning Window</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">SNMP</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">Modbus</th>'
         '<th style="text-align:left;padding:6px 8px;border-bottom:1px solid #333">BACnet</th>'
@@ -1378,6 +1417,7 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
     browser = None
     context = None
     driver_started = False
+    tmp_html = None
     try:
         with sync_playwright() as p:
             driver_started = True
@@ -1389,7 +1429,45 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
                 bypass_csp=False,
             )
             page = context.new_page()
-            page.goto(f"file://{os.path.abspath(html_path)}")
+            # Phase 253 D-05 / A-01: print from a temporary copy with the marked <details>
+            # opened, so the hardware advisory table reaches the PDF while the interactive HTML
+            # stays collapsed. The copy sits next to the report (same permissions domain, and
+            # relative assets keep resolving); mkstemp gives it an unpredictable O_EXCL name.
+            # If the HTML cannot be read or the copy cannot be written, load the original.
+            goto_path = os.path.abspath(html_path)
+            try:
+                with open(html_path, encoding="utf-8") as fh:
+                    printable = _open_details_for_print(fh.read())
+                # 253-REVIEW IN-04: the ".quirk-print-" prefix makes a copy stranded by a hard
+                # kill identifiable (and keeps it out of the "report-*.html" listing glob); the
+                # descriptor is closed here if os.fdopen fails before it takes ownership.
+                fd, tmp_html = tempfile.mkstemp(
+                    dir=os.path.dirname(goto_path), prefix=".quirk-print-", suffix=".html"
+                )
+                try:
+                    tmp_fh = os.fdopen(fd, "w", encoding="utf-8")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with tmp_fh:
+                    tmp_fh.write(printable)
+                goto_path = tmp_html
+            except (OSError, UnicodeDecodeError) as e:
+                if tmp_html is not None:
+                    try:
+                        os.unlink(tmp_html)
+                    except OSError:
+                        pass
+                    tmp_html = None
+                goto_path = os.path.abspath(html_path)
+                # 253-REVIEW WR-03: the original has the advisory collapsed and JS is off, so
+                # the PDF will carry only its heading. Say so rather than fall back silently.
+                print(
+                    f"PDF: could not prepare print copy ({safe_str(e)}); "
+                    "hardware advisory will print collapsed",
+                    file=sys.stderr,
+                )
+            page.goto(f"file://{goto_path}")
             page.pdf(
                 path=pdf_path,
                 format="A4",
@@ -1429,4 +1507,9 @@ def render_pdf_report(html_path: str, pdf_path: str) -> bool:
             try:
                 browser.close()
             except Exception:
+                pass
+        if tmp_html is not None:
+            try:
+                os.unlink(tmp_html)
+            except OSError:
                 pass

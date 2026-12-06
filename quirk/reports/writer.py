@@ -722,12 +722,6 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
                         "confidence":         _d.confidence,
                         "fingerprint_method": _d.fingerprint_method,
                         "eol_date":           _d.eol_date.isoformat() if _d.eol_date else None,
-                        "cnsa_deadline":      {
-                            "Tier 1": "Replace by 2030",
-                            "Tier 2": "Upgrade firmware 2030–2033",
-                            "Tier 3": "Accept + monitor, re-evaluate 2033+",
-                            "Tier N/A": "EOL before PQC migration window",
-                        }.get(_tier, ""),
                         # SNMP-02 / Phase 133: nullable SNMP fingerprint fields
                         "snmp_sysdescr":      getattr(_d, "snmp_sysdescr", None),
                         "snmp_sysname":       getattr(_d, "snmp_sysname", None),
