@@ -108,3 +108,61 @@ def test_cve_status_cli_smoke_stale_via_override() -> None:
         f"stdout={result.stdout!r} stderr={result.stderr!r}"
     )
     assert "STALE" in result.stdout
+
+
+# ---------------- Phase 253 HWSURF-03 (D-09, A-08): JSON verdict == exit ----------------
+#
+# Both dates derive from CVE_TABLE_META, never the real clock. Two legs are
+# needed: a STALE leg alone only catches the defect while the real catalog is
+# fresh, a FRESH leg alone only while it is stale (253-RESEARCH Pitfall 7).
+
+
+def _cve_override_dates() -> tuple[datetime.date, datetime.date]:
+    from quirk.scanner.hw_cve import CVE_TABLE_META, STALENESS_THRESHOLD_DAYS
+    last_verified = datetime.date.fromisoformat(CVE_TABLE_META["last_verified"])
+    stale_day = last_verified + datetime.timedelta(days=STALENESS_THRESHOLD_DAYS + 1)
+    return last_verified, stale_day
+
+
+def _run_cve_status_json(override: datetime.date):
+    import json
+
+    env = dict(os.environ)
+    env["QUIRK_CI_STALENESS_OVERRIDE_DATE"] = override.isoformat()
+    result = run_cli(["cve", "status", "--format", "json"], timeout=15, env=env)
+    payload = json.loads(result.stdout)
+    return result, payload
+
+
+def test_cve_status_json_verdict_matches_exit_when_override_stale() -> None:
+    _, stale_day = _cve_override_dates()
+    result, payload = _run_cve_status_json(stale_day)
+    assert payload["verdict"] == "STALE", (
+        f"override={stale_day} should be STALE; JSON said {payload['verdict']!r}"
+    )
+    assert result.returncode == 1, (
+        f"exit={result.returncode} stderr={result.stderr!r}"
+    )
+
+
+def test_cve_status_json_verdict_matches_exit_when_override_fresh() -> None:
+    fresh_day, _ = _cve_override_dates()
+    result, payload = _run_cve_status_json(fresh_day)
+    assert payload["verdict"] == "FRESH", (
+        f"override={fresh_day} should be FRESH; JSON said {payload['verdict']!r}"
+    )
+    assert result.returncode == 0, (
+        f"exit={result.returncode} stderr={result.stderr!r}"
+    )
+
+
+def test_status_report_json_uses_given_today(capsys) -> None:
+    import json
+
+    from quirk.scanner.hw_cve import status_report
+
+    fresh_day, stale_day = _cve_override_dates()
+    status_report("json", today=stale_day)
+    assert json.loads(capsys.readouterr().out)["verdict"] == "STALE"
+    status_report("json", today=fresh_day)
+    assert json.loads(capsys.readouterr().out)["verdict"] == "FRESH"
