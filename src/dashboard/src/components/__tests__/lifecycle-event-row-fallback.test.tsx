@@ -44,6 +44,21 @@ describe("LifecycleEventRow — unknown event_type / direction fallback", () => 
     expect(screen.getByText("10.30.0.7:502")).toBeInTheDocument()
   })
 
+  it("falls back for event_type/direction values that are Object.prototype keys", () => {
+    // 253-REVIEW WR-01: a plain-object lookup returns the inherited member for keys like
+    // "constructor" or "toString", so the `??` fallback never ran and <TypeIcon /> threw.
+    for (const [eventType, direction] of [
+      ["constructor", "toString"],
+      ["toString", "constructor"],
+    ]) {
+      const event = { ...UNKNOWN_EVENT, event_type: eventType, direction } as unknown as HardwareDriftEventItem
+      render(<LifecycleEventRow event={event} />)
+      expect(screen.getByText(eventType)).toBeInTheDocument()
+      expect(screen.getByText(direction)).toBeInTheDocument()
+      cleanup()
+    }
+  })
+
   it("renders the hardware page with an unknown drift event", async () => {
     driftReturn = {
       data: {

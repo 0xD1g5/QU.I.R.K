@@ -21,7 +21,11 @@ const EVENT_TYPE_META: Record<string, { icon: ComponentType<{ className?: string
 }
 
 export function VendorTrendRow({ event }: { event: VendorPqcTrendEventItem }) {
-  const typeMeta = EVENT_TYPE_META[event.event_type] ?? {
+  // Own-key lookup only (253-REVIEW WR-01): "constructor"/"toString" must not resolve to the
+  // inherited Object.prototype member and skip the fallback.
+  const typeMeta = (Object.hasOwn(EVENT_TYPE_META, event.event_type)
+    ? EVENT_TYPE_META[event.event_type]
+    : undefined) ?? {
     icon: ShieldCheck,
     label: event.event_type,
   }

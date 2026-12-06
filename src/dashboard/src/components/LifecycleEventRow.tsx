@@ -65,12 +65,18 @@ export function LifecycleEventRow({
   event: HardwareDriftEventItem
   muted?: boolean
 }) {
-  const typeMeta = EVENT_TYPE_META[event.event_type] ?? {
+  // Own-key lookups only (253-REVIEW WR-01): a plain-object index returns the inherited member for
+  // "constructor", "toString" and friends, which would skip the `??` fallback and crash the render.
+  const typeMeta = (Object.hasOwn(EVENT_TYPE_META, event.event_type)
+    ? EVENT_TYPE_META[event.event_type]
+    : undefined) ?? {
     icon: CircleHelp,
     label: String(event.event_type),
   }
   const TypeIcon = typeMeta.icon
-  const dirMeta = DIRECTION_META[event.direction] ?? {
+  const dirMeta = (Object.hasOwn(DIRECTION_META, event.direction)
+    ? DIRECTION_META[event.direction]
+    : undefined) ?? {
     icon: Minus,
     label: String(event.direction),
     colorClass: "text-muted-foreground",
