@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 from datetime import date as _date
+from types import MappingProxyType
+from typing import Mapping
 
 from quirk.models import HardwareDevice
 
@@ -27,15 +29,17 @@ _LOG = logging.getLogger(__name__)
 _PQC_WINDOW_START = _date(2030, 1, 1)
 
 # Phase 253 D-11: the planning window shown for each tier on every surface (HTML, API,
-# writer JSON, executive prose). These are QU.I.R.K.'s own PQC migration planning windows,
+# executive prose). These are QU.I.R.K.'s own PQC migration planning windows,
 # not NSA CNSA 2.0 deadlines: quirk/scanner/pqc_deadlines.py forbids secondary-source
 # CNSA dates, so no year here is attributed to NSA. Keyed like TIER_ORDER.
-TIER_PLANNING_WINDOW: dict[str, str] = {
+# Read-only (253-REVIEW IN-08): several modules share this one object, so a stray
+# write would change every surface process-wide.
+TIER_PLANNING_WINDOW: Mapping[str, str] = MappingProxyType({
     "Tier 1": "Replace by 2030",
     "Tier 2": "Firmware upgrade 2030–2033",
     "Tier 3": "Monitor; re-evaluate 2033+",
     "Tier N/A": "EOL before PQC migration window",
-}
+})
 
 # Tier severity ordering (lower int = more urgent). Promoted from
 # quirk/dashboard/api/routes/scan.py's local _TIER_ORDER (Phase 155 D-04) —

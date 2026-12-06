@@ -12,6 +12,8 @@ import datetime
 import pathlib
 from types import SimpleNamespace
 
+import pytest
+
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _EXPECTED = {
@@ -70,6 +72,17 @@ def test_tier_strings_single_sourced() -> None:
         "Tier planning-window strings must live only in quirk/scanner/hardware_tier.py "
         "(read TIER_PLANNING_WINDOW instead):\n" + "\n".join(offenders)
     )
+
+
+def test_tier_planning_window_is_read_only() -> None:
+    """253-REVIEW IN-08: four modules share this object, so no caller may mutate it."""
+    from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW
+
+    with pytest.raises(TypeError):
+        TIER_PLANNING_WINDOW["Tier 1"] = "Replace by 2099"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        del TIER_PLANNING_WINDOW["Tier 1"]  # type: ignore[attr-defined]
+    assert TIER_PLANNING_WINDOW["Tier 1"] == _EXPECTED["Tier 1"]
 
 
 def test_html_section_renders_planning_windows() -> None:
