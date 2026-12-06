@@ -127,6 +127,7 @@ _NULL_RESULT: Dict[str, Optional[str]] = {
 # v3-failed-fell-back state.
 # ---------------------------------------------------------------------------
 SNMP_MODE_V3_AUTH_PRIV = "v3 auth+priv"
+SNMP_MODE_V3_AUTH_NO_PRIV = "v3 authNoPriv"
 SNMP_MODE_V3_NO_AUTH_PRIV = "v3 noAuthNoPriv"
 # Alias — 139-02 acceptance criteria references this name; same value as
 # SNMP_MODE_V3_NO_AUTH_PRIV (the name the 139-00 RED contract test imports).
@@ -135,6 +136,45 @@ SNMP_MODE_V2C = "v2c"
 SNMP_MODE_V3_FAILED = "v3-failed-fell-back"
 SNMP_MODE_V3_PROTOCOL_MISMATCH = "v3-protocol-mismatch"
 SNMP_MODE_NONE = "none"
+
+_V3_LEVEL_TO_MODE = {
+    "authPriv": SNMP_MODE_V3_AUTH_PRIV,
+    "authNoPriv": SNMP_MODE_V3_AUTH_NO_PRIV,
+    "noAuthNoPriv": SNMP_MODE_V3_NO_AUTH_PRIV,
+}
+
+
+def v3_success_outcome(security_level, credential):
+    """Map a successful v3 probe's security level to (mode, auth, priv).
+
+    Protocols are recorded only for the keys the probe actually used; an
+    unknown or missing level is reported conservatively as noAuthNoPriv.
+    """
+    mode = _V3_LEVEL_TO_MODE.get(security_level, SNMP_MODE_V3_NO_AUTH_PRIV)
+    auth = priv = None
+    if mode in (SNMP_MODE_V3_AUTH_PRIV, SNMP_MODE_V3_AUTH_NO_PRIV):
+        auth = getattr(credential, "auth_protocol", None)
+    if mode == SNMP_MODE_V3_AUTH_PRIV:
+        priv = getattr(credential, "priv_protocol", None)
+    return mode, auth, priv
+
+
+def resolve_snmp_community(connectors) -> str:
+    """Resolve the SNMP community (Phase 193 CR-01 precedence).
+
+    An operator-explicit ``connectors.snmp_community`` wins, then
+    ``QUIRK_SNMP_COMMUNITY``, then "public". T-140-03: the value is returned
+    to the caller only and never logged.
+    """
+    community = (
+        getattr(connectors, "snmp_community", "public")
+        if connectors is not None
+        else "public"
+    )
+    explicit = "snmp_community" in getattr(connectors, "_user_set_fields", frozenset())
+    if not community or not explicit:
+        community = os.environ.get("QUIRK_SNMP_COMMUNITY", "") or community or "public"
+    return community
 
 # ---------------------------------------------------------------------------
 # Phase 139 SNMPV3-04: v3 USM engine-ID discovery round-trip needs a larger
