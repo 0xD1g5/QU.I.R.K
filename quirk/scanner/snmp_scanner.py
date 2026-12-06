@@ -159,6 +159,20 @@ def v3_success_outcome(security_level, credential):
     return mode, auth, priv
 
 
+def snmp_answered(result) -> bool:
+    """Phase 252 D-05: a probe result counts as an SNMP answer only when at
+    least one of sysDescr / sysName / sysObjectID came back.
+
+    The single predicate shared by fingerprint Step 3 and the bulk sweep
+    (252 review WR-05), so both label the same response the same way.
+    """
+    if not result:
+        return False
+    return any(
+        result.get(k) for k in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid")
+    )
+
+
 def resolve_snmp_community(connectors) -> str:
     """Resolve the SNMP community (Phase 193 CR-01 precedence).
 

@@ -529,6 +529,7 @@ def fingerprint_one(
         if device.vendor == "Unknown" and not ot_only and _snmp_can_send(cfg):
             from quirk.scanner.snmp_scanner import (
                 resolve_snmp_community,
+                snmp_answered,
                 v3_success_outcome,
                 probe_snmp_target,
                 parse_sysdescr as _parse_sd,
@@ -585,13 +586,15 @@ def fingerprint_one(
                     _snmp_result = probe_snmp_target(host, community=_community, timeout=timeout)
             else:
                 _snmp_result = probe_snmp_target(host, community=_community, timeout=timeout)
+                # WR-05: the same "answered" predicate as the bulk sweep.
                 _snmp_version_label = (
-                    SNMP_MODE_V2C if _snmp_result.get("snmp_sysdescr") else SNMP_MODE_NONE
+                    SNMP_MODE_V2C if snmp_answered(_snmp_result) else SNMP_MODE_NONE
                 )
 
             _raw = _snmp_result.get("snmp_sysdescr") if _snmp_result else None
+            if snmp_answered(_snmp_result):
+                observed = True  # sysName/sysObjectID alone is still an answer
             if _raw:
-                observed = True
                 _parsed = _parse_sd(_raw)
                 if _parsed.get("vendor") and _parsed["vendor"] != "Unknown":
                     device.vendor = _parsed["vendor"]

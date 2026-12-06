@@ -139,6 +139,36 @@ def test_enabled_runs_step3():
     assert device.snmp_version == "v2c"
 
 
+@pytest.mark.parametrize("answer, label", [
+    ({"snmp_sysdescr": None, "snmp_sysname": "edge-1"}, "v2c"),
+    ({"snmp_sysdescr": None, "snmp_sysobjectid": "1.3.6.1.4.1.9.1.1"}, "v2c"),
+    ({"snmp_sysdescr": None, "snmp_sysname": None, "snmp_sysobjectid": None}, "none"),
+])
+def test_step3_uses_the_sweeps_answered_predicate(answer, label):
+    # 252 review WR-05: Step 3 and the sweep share snmp_answered(), so a host
+    # returning only sysName/sysObjectID is "v2c" in both, not "No SNMP".
+    from quirk.scanner.hardware_scanner import fingerprint_one
+    from quirk.scanner.snmp_scanner import snmp_answered
+
+    stub, _ = _recording_probe(result=answer)
+    with patch("quirk.scanner.snmp_scanner.probe_snmp_target", side_effect=stub):
+        device = fingerprint_one(_make_ep(), timeout=1, cfg=_cfg())
+    assert snmp_answered(answer) is (label == "v2c")
+    assert device.snmp_version == label
+    if label == "v2c":
+        assert device.probe_status == "success"
+        assert device.snmp_sysname == answer.get("snmp_sysname")
+
+
+def test_sweep_and_step3_share_one_predicate():
+    import run_scan
+    from quirk.scanner import snmp_scanner
+
+    assert not hasattr(run_scan, "_snmp_answered")  # no second copy
+    assert snmp_scanner.snmp_answered(None) is False
+    assert snmp_scanner.snmp_answered({}) is False
+
+
 def test_enabled_without_pysnmp_sends_nothing_and_records_none(monkeypatch):
     # 252 review WR-04 / D-02: pysnmp missing means no packet left, so Step 3
     # records snmp_version None (em-dash, never attempted), not "none".

@@ -1357,14 +1357,6 @@ def run_ot_supplemental_and_persist(
     return ot_devices
 
 
-def _snmp_answered(result: dict) -> bool:
-    """D-05: a sweep result counts as an answer only when at least one of
-    sysDescr / sysName / sysObjectID came back."""
-    return any(
-        result.get(k) for k in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid")
-    )
-
-
 def run_snmp_sweep_and_persist(
     *,
     cfg,
@@ -1420,6 +1412,7 @@ def run_snmp_sweep_and_persist(
             SNMP_MODE_V3_PROTOCOL_MISMATCH,
             parse_sysdescr as _parse_snmp_sysdescr,
             resolve_snmp_community,
+            snmp_answered as _snmp_answered,
             v3_success_outcome,
         )
         from quirk.scanner.hardware_tier import assign_tier
