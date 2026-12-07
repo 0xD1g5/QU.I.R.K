@@ -428,10 +428,37 @@ def test_fixture_families_cover_every_title_site():
 _UNIQ = itertools.count()
 
 
-def _mutate_nsec(text: str) -> str:
-    anchor = '"NSEC": ("MEDIUM",'
-    assert text.count(anchor) == 1, "M1 anchor must occur exactly once"
-    return text.replace(anchor, '"NSEC": ("HIGH",')
+def _mutate_drop_dnssec_from_identity_adapter(text: str) -> str:
+    """M1 (retargeted in 256-06): drop the "DNSSEC" element from the identity
+    adapter filter tuple in ``_derive_identity_findings`` so the dashboard no
+    longer feeds DNSSEC rows to the shared evaluator. Located with ast (exactly
+    one Tuple/Set node in that function holds the constant "DNSSEC"), so it does
+    not depend on what else the tuple holds (256-07 appends SMIME/ADCS)."""
+    tree = ast.parse(text)
+    fn = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+          and n.name == "_derive_identity_findings"]
+    assert len(fn) == 1, "_derive_identity_findings must exist exactly once"
+    holders = [
+        n for n in ast.walk(fn[0])
+        if isinstance(n, (ast.Tuple, ast.Set))
+        and any(isinstance(e, ast.Constant) and e.value == "DNSSEC" for e in n.elts)
+    ]
+    assert len(holders) == 1, "M1 anchor: exactly one container holds 'DNSSEC'"
+    elts = holders[0].elts
+    idx = next(i for i, e in enumerate(elts)
+               if isinstance(e, ast.Constant) and e.value == "DNSSEC")
+    el = elts[idx]
+    assert el.lineno == el.end_lineno, "M1 anchor element must sit on one line"
+    if idx + 1 < len(elts) and elts[idx + 1].lineno == el.lineno:
+        start, end = el.col_offset, elts[idx + 1].col_offset
+    elif idx > 0 and elts[idx - 1].end_lineno == el.lineno:
+        start, end = elts[idx - 1].end_col_offset, el.end_col_offset
+    else:
+        start, end = el.col_offset, el.end_col_offset
+    lines = text.splitlines(keepends=True)
+    raw = lines[el.lineno - 1].encode("utf-8")
+    lines[el.lineno - 1] = (raw[:start] + raw[end:]).decode("utf-8")
+    return "".join(lines)
 
 
 def _mutate_drop_scan_error_guard(text: str) -> str:
@@ -474,7 +501,8 @@ def _load_deriver_from_text(text: str, tmp_path: Path) -> Callable:
 
 
 _MUTATIONS = (
-    ("M1_dnssec_nsec_to_high", _mutate_nsec, "dnssec_nsec"),
+    ("M1_dnssec_dropped_from_identity_adapter",
+     _mutate_drop_dnssec_from_identity_adapter, "dnssec_none"),
     ("M2_untrusted_ca_to_high", _mutate_untrusted_ca, "tls_untrusted_ca"),
     ("M3_drop_scan_error_guard", _mutate_drop_scan_error_guard,
      "tls_scan_error_with_fields"),
@@ -584,32 +612,56 @@ def _old_any_title_undisp(family, ledger, dash_deriver) -> List[tuple]:
     return out
 
 
-_SYNTHETIC = {"DNSSEC: ": {
+def test_m1_mutation_survives_tuple_additions():
+    """The M1 anchor must not depend on the tuple's other members (256-07
+    appends "SMIME", "ADCS")."""
+    original = _DERIVATION_PY.read_text()
+    needle = '("SAML", "JWT", "KERBEROS", "DNSSEC")'
+    assert original.count(needle) == 1, "adapter tuple moved: update this test"
+    for tail in ('"SMIME", "ADCS"', ):
+        widened = original.replace(needle, needle[:-1] + ", " + tail + ")")
+        out = _mutate_drop_dnssec_from_identity_adapter(widened)
+        assert '"DNSSEC"' not in out.split("def _derive_identity_findings")[1].split("evaluate_identity_endpoints(")[0]
+        assert '"SMIME"' in out and '"ADCS"' in out
+    first = original.replace(needle, '("DNSSEC", "SAML", "JWT", "KERBEROS")')
+    out = _mutate_drop_dnssec_from_identity_adapter(first)
+    assert '("SAML", "JWT", "KERBEROS")' in out
+
+
+_BASE_TITLE = "Injected base residual"
+_SYNTHETIC = {_BASE_TITLE: {
     "reason": "synthetic", "todo": "x.md", "score_moving": True,
     "side": "dashboard_only", "residuals": {"dnssec_none": 1}}}
 
 
-def _second_residual(title: str) -> Callable:
+def _injecting(*titles: str) -> Callable:
+    """Dashboard deriver that clones the (now shared) DNSSEC: NONE finding once
+    per title: dashboard-only residuals injected by the test itself, so the
+    M5 proof does not rely on any live product divergence (256-06)."""
     def deriver(rows):
         out = derive_dashboard_scoring_findings(rows)
-        base = [f for f in out if f["title"].startswith("DNSSEC: NONE")]
+        base = [f for f in out if f["title"] == "DNSSEC: NONE"]
         assert len(base) == 1
-        extra = dict(base[0])
-        extra["title"] = title
-        return out + [extra]
+        extras = []
+        for t in titles:
+            extra = dict(base[0])
+            extra["title"] = t
+            extras.append(extra)
+        return out + extras
     return deriver
 
 
-@pytest.mark.parametrize("title", ["Injected second residual", "DNSSEC: NONE"],
+@pytest.mark.parametrize("title", ["Injected second residual", _BASE_TITLE],
                          ids=["other_title", "same_title"])
 def test_second_residual_at_a_dispositioned_key_is_red(title):
     """M5: a second residual at a dispositioned (host, port, severity)."""
-    clean, _o, _e = _evaluate("dnssec_none", "score", _SYNTHETIC, {})
+    clean, _o, _e = _evaluate("dnssec_none", "score", _SYNTHETIC, {},
+                              _injecting(_BASE_TITLE))
     assert not clean, "synthetic ledger does not disposition the base residual"
-    deriver = _second_residual(title)
+    deriver = _injecting(_BASE_TITLE, title)
     undisp, _o, every = _evaluate("dnssec_none", "score", _SYNTHETIC, {}, deriver)
     assert len(every) == 2 and undisp, "absorbed: %r" % (undisp,)
-    if title != "DNSSEC: NONE":
+    if title != _BASE_TITLE:
         assert not _old_any_title_undisp("dnssec_none", _SYNTHETIC, deriver), (
             "the pre-WR-04 any-title-at-key rule did NOT absorb it, so M5 proves nothing")
 

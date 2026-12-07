@@ -617,9 +617,12 @@ def test_dispatcher_trend_call_passes_dashboard_deriver():
 def test_dispatcher_score_matches_trends_page_trends_parity(tmp_path, monkeypatch):
     """Phase 236 D-11: Slack drift score == /api/trends current_score on the same DB.
 
-    Non-vacuous: the current session carries Kerberos RC4 and DNSSEC NONE rows, on
-    which the report and dashboard recipes disagree, so the default
-    compute_trend_report score differs from the dashboard one.
+    Non-vacuous (256-06): the test injects its own deriver difference (one extra
+    HIGH finding) into the dashboard deriver both the dispatcher and the Trends
+    page use, so the default report-recipe score differs from the page score
+    without relying on any live product divergence. A final leg shows the real
+    report and dashboard recipes now AGREE on the Kerberos RC4 + DNSSEC rows
+    (AGREE-01 evidence).
     """
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
@@ -634,6 +637,25 @@ def test_dispatcher_score_matches_trends_page_trends_parity(tmp_path, monkeypatc
     from quirk.notify.config import NotifyCfg
     from tests.fixtures import divergence_rows as rows
 
+    import quirk.dashboard.api.finding_derivation as fd
+    import quirk.dashboard.api.routes.trends as trends_route
+
+    real_dash = fd.derive_dashboard_scoring_findings
+
+    def _injected(eps):
+        out = real_dash(eps)
+        base = [f for f in out if f["title"] == "DNSSEC: NONE"]
+        if not base:  # the previous session carries no DNSSEC rows
+            return out
+        extra = dict(base[0])
+        extra["title"] = "Injected deriver difference"
+        return out + [extra]
+
+    # Dispatcher imports the deriver inside the function; the Trends route at
+    # module level. Patch both so the two consumers share the injected recipe.
+    monkeypatch.setattr(fd, "derive_dashboard_scoring_findings", _injected)
+    monkeypatch.setattr(trends_route, "derive_dashboard_scoring_findings", _injected)
+
     prev_ts = datetime(2026, 4, 25, 9, 0, 0)
     curr_ts = datetime(2026, 4, 26, 9, 0, 0)
 
@@ -642,7 +664,7 @@ def test_dispatcher_score_matches_trends_page_trends_parity(tmp_path, monkeypatc
     with get_session(db_path) as db:
         db.add(CryptoEndpoint(host="base.example", port=443, protocol="TLS", scanned_at=prev_ts))
         db.add(CryptoEndpoint(host="base.example", port=443, protocol="TLS", scanned_at=curr_ts))
-        for build in (rows._dnssec_rsasha1, rows._dnssec_none):
+        for build in (rows._kerberos_rc4, rows._dnssec_none):
             for ep in build():
                 ep.id = None
                 ep.scanned_at = curr_ts
@@ -698,3 +720,17 @@ def test_dispatcher_score_matches_trends_page_trends_parity(tmp_path, monkeypatc
 
     assert slack_score == page_score
     assert default_score != page_score, "non-vacuity: report recipe must differ here"
+
+    # AGREE-01: the real recipes agree on Kerberos RC4 + DNSSEC NONE rows.
+    import copy
+
+    from quirk.engine.findings_evaluator import derive_report_findings
+    from quirk.intelligence.evidence import build_evidence_summary
+    from quirk.intelligence.scoring import compute_readiness_score
+
+    eps = rows._kerberos_rc4() + rows._dnssec_none()
+    scores = [
+        compute_readiness_score(copy.deepcopy(build_evidence_summary(eps, fn(eps))))
+        for fn in (derive_report_findings, real_dash)
+    ]
+    assert scores[0] == scores[1]
