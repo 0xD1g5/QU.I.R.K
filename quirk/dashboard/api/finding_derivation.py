@@ -21,7 +21,10 @@ from quirk.engine.findings_evaluator import (
     evaluate_container_endpoints,
     evaluate_identity_endpoints,
     evaluate_protocol_service_endpoints,
+    rewrite_http_findings,
 )
+from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
+from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 # Phase 238 WR-07: the TLS-row predicates shared with the evaluator and closure.
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
 from quirk.dashboard.api.schemas import FindingItem, IdentityFinding
@@ -455,6 +458,27 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
     return findings
 
 
+def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
+    """Phase 256 D-06/D-13: the report's HTTP-finding rewrite, one implementation.
+
+    Dumps the items to dicts, calls ``findings_evaluator.rewrite_http_findings``
+    (the function ``_postprocess_findings`` calls) with the dashboard's HTTP
+    title, the ``remediation`` key and WELL_KNOWN_TLS_PORTS (what
+    ``derive_report_findings(cfg=None)`` uses), and rebuilds the items. Ids and
+    every other field are preserved.
+    """
+    if not any(f.title == "Unencrypted HTTP service" for f in findings):
+        return findings
+    dicts = [f.model_dump() for f in findings]
+    rewritten = rewrite_http_findings(
+        dicts, eps, set(WELL_KNOWN_TLS_PORTS),
+        http_titles=("Unencrypted HTTP service",),
+        rec_key="remediation",
+        drop_duplicate_mtls=True,
+    )
+    return [FindingItem(**d) for d in rewritten]
+
+
 def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     """The ONE finding recipe behind every dashboard score (Phase 228 D-08).
 
@@ -466,7 +490,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     the report's own container evaluator). Router-free: no FastAPI or DB use.
     """
     eps = list(endpoints)
-    findings = _derive_findings(eps)
+    findings = _apply_http_rewrite(eps, _derive_findings(eps))
     for idf in _derive_identity_findings(eps):
         findings.append(FindingItem(
             host=idf.host,
@@ -536,9 +560,32 @@ def finding_by_id_and_title(
     if ep is None:
         return None, None
 
-    for finding in findings_for_endpoint(ep):
+    own = findings_for_endpoint(ep)
+    for finding in own:
         if finding.title == title:
             return ep, finding
+
+    # Phase 256 D-06/D-13: the list view rewrites an HTTP row's finding using
+    # its sibling rows on the same host:port, so the title the client rendered
+    # may be a rewritten one. Re-apply the shared rewrite with that row's
+    # siblings (same scan_run_id, or inside SESSION_BRACKET when it is NULL).
+    if (ep.protocol or "").upper() == "HTTP" and ep.port in WELL_KNOWN_TLS_PORTS:
+        q = db.query(CryptoEndpoint).filter(
+            CryptoEndpoint.host == ep.host,
+            CryptoEndpoint.port == ep.port,
+            CryptoEndpoint.id != ep.id,
+        )
+        siblings: list[CryptoEndpoint] = []
+        if ep.scan_run_id is not None:
+            siblings = q.filter(CryptoEndpoint.scan_run_id == ep.scan_run_id).all()
+        elif ep.scanned_at is not None:
+            siblings = q.filter(
+                CryptoEndpoint.scanned_at >= ep.scanned_at - SESSION_BRACKET,
+                CryptoEndpoint.scanned_at <= ep.scanned_at + SESSION_BRACKET,
+            ).all()
+        for finding in _apply_http_rewrite([ep, *siblings], own):
+            if finding.title == title:
+                return ep, finding
 
     return ep, None
 

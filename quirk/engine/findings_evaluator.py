@@ -520,23 +520,35 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
-def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """
-    Post-processing for findings:
-      - If protocol classifier labels HTTP on ports we *expect* to be TLS, treat as MISCONFIG.
-      - If TLS is blocked due to MTLS_REQUIRED, avoid calling it plaintext.
-    """
-    # Phase 186 / TRIAGE-176-02 / D-07: cfg.scan.ports_tls is the set of ports
-    # the scanner PROBES (nmap_provider.py:37 builds the scan set as
-    # ports_tls ∪ _FIXED_NMAP_PORTS; interactive.py:272 populates it from
-    # CONSULTING_TLS_PORTS), so reading it here meant "we scanned this port"
-    # and fired on every plaintext finding the scanner could produce. The
-    # real TLS-designation signal is the well-known-port default unioned
-    # with the operator's explicit override (D-08).
-    tls_ports = set(WELL_KNOWN_TLS_PORTS) | set(
-        getattr(cfg.scan, "tls_designated_ports", []) or []
-    )
+def rewrite_http_findings(
+    findings: List[Dict[str, Any]],
+    endpoints,
+    tls_ports,
+    *,
+    http_titles: Tuple[str, ...] = ("Plaintext HTTP service detected",),
+    rec_key: str = "recommendation",
+    drop_duplicate_mtls: bool = False,
+) -> List[Dict[str, Any]]:
+    """The ONE HTTP-finding rewrite behind both surfaces (Phase 256 D-06/D-13).
 
+    An HTTP finding on a TLS-designated port is rewritten using the endpoint
+    row at the same (host, port) (last row wins):
+      - TLS sibling with MTLS_REQUIRED -> INFO "mTLS required"
+      - TLS sibling with TLS_HANDSHAKE_FAILED / TIMEOUT -> MEDIUM
+        "TLS handshake blocked assessment"
+      - otherwise -> HIGH "HTTP on TLS-designated port"
+
+    ``_postprocess_findings`` (the report) and ``derive_dashboard_finding_items``
+    (the dashboard, with ``http_titles=("Unencrypted HTTP service",)``,
+    ``rec_key="remediation"`` and WELL_KNOWN_TLS_PORTS) both call it. Findings
+    are rewritten in place (dicts); the list is returned.
+
+    ``drop_duplicate_mtls``: when a rewritten finding becomes "mTLS required"
+    and the list already holds one at the same (host, port) (the TLS sibling's
+    own INFO), drop the rewritten one so the dashboard, which has no dedupe
+    pass, does not hold two INFOs. The report leaves this off because
+    ``_dedupe_findings`` collapses them and which one survives is already fixed.
+    """
     # Map endpoint protocol/detail for quick context
     ep_map: Dict[Tuple[str, int], Any] = {}
     for e in endpoints:
@@ -545,6 +557,7 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
     # Phase 72 D-24 / WR-23: defensive snapshot iteration. Body currently mutates
     # fields of existing finding dicts in-place; the snapshot protects against
     # future maintainers adding append/remove without re-checking iteration safety.
+    dropped: List[Dict[str, Any]] = []
     for f in tuple(findings):
         host = f.get("host", "")
         port = int(f.get("port") or 0)
@@ -557,26 +570,61 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
             detail = getattr(ep, "tls_blocker_reason", None) or getattr(ep, "tls_version", "")
 
         # Upgrade HTTP findings on TLS-designated ports
-        if title == "Plaintext HTTP service detected" and port in tls_ports:
+        if title in http_titles and port in tls_ports:
             # If classifier says TLS but blocked, don't label it as plaintext
             if proto == "TLS" and detail == "MTLS_REQUIRED":
                 f["severity"] = "INFO"
                 f["title"] = "mTLS required"
-                f["recommendation"] = _MTLS_POSTPROCESS_RECOMMENDATION
+                f[rec_key] = _MTLS_POSTPROCESS_RECOMMENDATION
+                if drop_duplicate_mtls and any(
+                    g is not f
+                    and g.get("title") == "mTLS required"
+                    and g.get("host", "") == host
+                    and int(g.get("port") or 0) == port
+                    for g in findings
+                ):
+                    dropped.append(f)
             elif proto == "TLS" and detail in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
                 f["severity"] = "MEDIUM"
                 f["title"] = "TLS handshake blocked assessment"
-                f["recommendation"] = (
+                f[rec_key] = (
                     "TLS handshake failure is blocking accurate cryptographic assessment. "
                     "Validate endpoint handshake policy, SNI expectations, and network path."
                 )
             else:
                 f["severity"] = "HIGH"
                 f["title"] = "HTTP on TLS-designated port"
-                f["recommendation"] = (
+                f[rec_key] = (
                     "A plaintext HTTP service responded on a port expected to be TLS/HTTPS. "
                     "Correct service configuration (enable TLS) or update port policy/registry."
                 )
+
+    if dropped:
+        return [f for f in findings if not any(f is d for d in dropped)]
+    return findings
+
+
+def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Post-processing for findings:
+      - If protocol classifier labels HTTP on ports we *expect* to be TLS, treat as MISCONFIG.
+      - If TLS is blocked due to MTLS_REQUIRED, avoid calling it plaintext.
+
+    The HTTP rewrite itself is ``rewrite_http_findings`` (Phase 256 D-06), shared
+    with the dashboard deriver. It runs BEFORE ``_dedupe_findings``.
+    """
+    # Phase 186 / TRIAGE-176-02 / D-07: cfg.scan.ports_tls is the set of ports
+    # the scanner PROBES (nmap_provider.py:37 builds the scan set as
+    # ports_tls ∪ _FIXED_NMAP_PORTS; interactive.py:272 populates it from
+    # CONSULTING_TLS_PORTS), so reading it here meant "we scanned this port"
+    # and fired on every plaintext finding the scanner could produce. The
+    # real TLS-designation signal is the well-known-port default unioned
+    # with the operator's explicit override (D-08).
+    tls_ports = set(WELL_KNOWN_TLS_PORTS) | set(
+        getattr(cfg.scan, "tls_designated_ports", []) or []
+    )
+
+    findings = rewrite_http_findings(findings, endpoints, tls_ports)
 
     return _dedupe_findings(findings)
 

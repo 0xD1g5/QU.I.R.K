@@ -116,8 +116,9 @@ def _resolve_output_dir() -> Path:
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
-# Phase 38 (D-01): backward bracket from MAX(scanned_at) restores SAML/OIDC visibility under timestamp skew
-SESSION_BRACKET = timedelta(minutes=5)
+# Phase 38 (D-01) / Phase 256 D-06: SESSION_BRACKET moved to the FastAPI-free
+# _timestamp_utils so finding_derivation.py can share it; re-exported here.
+from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET  # noqa: E402,F401
 
 # Phase 236 D-10: the derivation block moved to a FastAPI-free module; re-exported
 # here so existing importers (and test patches by name lookups on scan) keep working.
