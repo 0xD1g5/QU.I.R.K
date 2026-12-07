@@ -136,3 +136,41 @@ def test_cr02_other_advisory_scan_error_still_agrees():
     rep, dash = _both([row])
     assert rep == dash == Counter(
         {("scanner:y", 0, "INFO", "Informational protocol observation"): 1})
+
+
+# ---------------------------------------------------------------------------
+# WR-01: one "mTLS required" per host:port on both surfaces
+# ---------------------------------------------------------------------------
+def _tls_handshake_mtls():
+    return _ep(id=3, scan_error="MTLS_REQUIRED: tlsv13 alert certificate required",
+               tls_blocker_reason="MTLS_REQUIRED")
+
+
+@pytest.mark.parametrize("tls_first", [False, True], ids=["http_first", "tls_first"])
+@pytest.mark.parametrize("tls_row", [_tls_handshake_mtls, _tls_post_handshake_mtls],
+                         ids=["handshake", "post_handshake"])
+def test_wr01_http_mtls_pair_gives_one_info_on_both_surfaces(tls_row, tls_first):
+    rows = [_http(), tls_row()]
+    if tls_first:
+        rows.reverse()
+    rep, dash = _both(rows)
+    want = Counter({("10.256.1.1", 443, "INFO", "mTLS required"): 1})
+    assert rep == want, rep
+    assert dash == want, dash
+
+
+def test_wr01_surviving_report_mtls_info_is_the_tls_rows_own():
+    """The kept INFO is the TLS row's, so it describes the handshake, never
+    plaintext HTTP."""
+    rep = [f for f in derive_report_findings([_http(), _tls_handshake_mtls()])
+           if f["title"] == "mTLS required"]
+    assert len(rep) == 1
+    assert "plaintext" not in rep[0]["description"].lower()
+    assert "client certificate" in rep[0]["description"]
+
+
+def test_wr01_rewrite_has_no_one_sided_flag():
+    import inspect
+
+    from quirk.engine.findings_evaluator import rewrite_http_findings
+    assert "drop_duplicate_mtls" not in inspect.signature(rewrite_http_findings).parameters

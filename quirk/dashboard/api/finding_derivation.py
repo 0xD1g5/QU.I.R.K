@@ -496,7 +496,6 @@ def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
         dicts, eps, set(WELL_KNOWN_TLS_PORTS),
         http_titles=("Unencrypted HTTP service",),
         rec_key="remediation",
-        drop_duplicate_mtls=True,
     )
     return [FindingItem(**d) for d in rewritten]
 

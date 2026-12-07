@@ -553,7 +553,6 @@ def rewrite_http_findings(
     *,
     http_titles: Tuple[str, ...] = ("Plaintext HTTP service detected",),
     rec_key: str = "recommendation",
-    drop_duplicate_mtls: bool = False,
 ) -> List[Dict[str, Any]]:
     """The ONE HTTP-finding rewrite behind both surfaces (Phase 256 D-06/D-13).
 
@@ -571,11 +570,13 @@ def rewrite_http_findings(
     ``rec_key="remediation"`` and WELL_KNOWN_TLS_PORTS) both call it. Findings
     are rewritten in place (dicts); the list is returned.
 
-    ``drop_duplicate_mtls``: when a rewritten finding becomes "mTLS required"
-    and the list already holds one at the same (host, port) (the TLS sibling's
-    own INFO), drop the rewritten one so the dashboard, which has no dedupe
-    pass, does not hold two INFOs. The report leaves this off because
-    ``_dedupe_findings`` collapses them and which one survives is already fixed.
+    When a rewritten finding becomes "mTLS required" and the list already
+    holds one at the same (host, port) (normally the TLS row's own INFO), the
+    rewritten one is dropped, on both surfaces: one condition, one finding,
+    and the kept INFO is the one whose text describes the handshake (256
+    review WR-01). ``_dedupe_findings`` could not do this for the report: its
+    key includes the recommendation, and the handshake-variant INFO from
+    ``scan_error_findings`` carries a different one.
     """
     # 256 review CR-01: one verdict per (host, port) over every TLS sibling,
     # strongest first (mTLS, then blocked), so row order cannot change it.
@@ -605,8 +606,9 @@ def rewrite_http_findings(
                 f["severity"] = "INFO"
                 f["title"] = "mTLS required"
                 f[rec_key] = _MTLS_POSTPROCESS_RECOMMENDATION
-                if drop_duplicate_mtls and any(
+                if any(
                     g is not f
+                    and not any(g is d for d in dropped)
                     and g.get("title") == "mTLS required"
                     and g.get("host", "") == host
                     and int(g.get("port") or 0) == port
