@@ -478,3 +478,65 @@ def test_malformed_markers_exit_2_without_writing(
     assert _run(vault, planning, mode) == 2
     assert "malformed" in capsys.readouterr().err
     assert hub.read_bytes() == before
+
+
+# --- code review IN-06: fences, symlinked / non-UTF-8 / CRLF hubs -----------
+
+@pytest.mark.parametrize("note", [
+    "```\n```python\n[[Missing-Info-String]]\n```\n",
+    "````\n```\n[[Missing-Short-Close]]\n````\n",
+    "~~~\n```\n[[Missing-Other-Char]]\n~~~\n",
+], ids=["info-string-not-a-close", "shorter-close", "other-fence-char"])
+def test_fence_closes_only_on_a_bare_fence_of_at_least_opening_length(
+        vault, planning, capsys, note):
+    _written(vault, planning)
+    _write(vault / "Notes" / "N.md", note)
+    capsys.readouterr()
+    assert _run(vault, planning, "--check") == 0, capsys.readouterr()
+
+
+def test_link_after_a_long_fence_closes_is_checked(vault, planning, capsys):
+    _written(vault, planning)
+    _write(vault / "Notes" / "N.md",
+           "````\n[[Ignored]]\n`````\n[[Missing-After-Fence]]\n")
+    capsys.readouterr()
+    assert _run(vault, planning, "--check") == 1
+    out = capsys.readouterr().out
+    assert "Missing-After-Fence" in out and "Ignored" not in out
+
+
+def test_symlinked_hub_write_exits_2_cleanly(vault, planning, capsys):
+    hub = vault / "_QUIRK-Hub.md"
+    real = _write(vault / "Real-Hub.md", HUB_TEXT)
+    hub.unlink()
+    hub.symlink_to(real)
+    capsys.readouterr()
+    assert _run(vault, planning, "--write") == 2
+    assert "symlink" in capsys.readouterr().err
+    assert hub.is_symlink()
+    assert real.read_text(encoding="utf-8") == HUB_TEXT
+
+
+@pytest.mark.parametrize("mode", ["--check", "--write"])
+def test_non_utf8_hub_exits_2_cleanly(vault, planning, capsys, mode):
+    hub = vault / "_QUIRK-Hub.md"
+    hub.write_bytes(b"# Hub\n\xff\xfe not utf-8\n")
+    capsys.readouterr()
+    assert _run(vault, planning, mode) == 2
+    assert "UTF-8" in capsys.readouterr().err
+    assert hub.read_bytes() == b"# Hub\n\xff\xfe not utf-8\n"
+
+
+def test_crlf_hub_keeps_crlf_line_endings(vault, planning, capsys):
+    hub = vault / "_QUIRK-Hub.md"
+    hub.write_bytes(HUB_TEXT.replace("\n", "\r\n").encode("utf-8"))
+    assert _run(vault, planning, "--write") == 0
+    raw = hub.read_bytes()
+    assert BEGIN.encode() in raw
+    assert b"\n" not in raw.replace(b"\r\n", b"")
+    assert raw.startswith(HUB_TEXT.replace("\n", "\r\n").encode("utf-8"))
+    first = raw
+    assert _run(vault, planning, "--write") == 0
+    assert hub.read_bytes() == first
+    capsys.readouterr()
+    assert _run(vault, planning, "--check") == 0, capsys.readouterr()

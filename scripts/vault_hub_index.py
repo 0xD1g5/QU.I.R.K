@@ -47,8 +47,8 @@ Exit codes:
     2  vault root absent, unreadable or unusable (the filesystem root,
        $HOME or above it, or one level below the filesystem root, with no
        ``.obsidian/`` folder at or above it); or malformed hub markers (not
-       exactly one begin marker followed by one end marker), with nothing
-       written
+       exactly one begin marker followed by one end marker), a hub that is
+       not valid UTF-8, or (--write) a symlinked hub, with nothing written
 """
 
 from __future__ import annotations
@@ -60,7 +60,8 @@ import pathlib
 import re
 import sys
 
-from scripts.sync_vault_guides import DEFAULT_VAULT_ROOT, _atomic_write
+from scripts.sync_vault_guides import (DEFAULT_VAULT_ROOT, VaultPathError,
+                                       _atomic_write)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_MILESTONES = REPO_ROOT / ".planning" / "MILESTONES.md"
@@ -303,12 +304,18 @@ def link_targets(text: str):
     """Yield link targets outside fenced and inline code."""
     fence = None
     for line in text.splitlines():
-        m = FENCE_RE.match(line)
-        if fence is None and m:
-            fence = m.group(1)[0] * 3
-            continue
-        if fence is not None:
-            if line.strip().startswith(fence):
+        if fence is None:
+            m = FENCE_RE.match(line)
+            if m:
+                fence = m.group(1)
+                continue
+        else:
+            # Code review IN-06: only a bare fence of the same character and
+            # at least the opening length closes it ("```python" or a shorter
+            # run inside a longer fence does not).
+            closing = line.strip()
+            if (len(closing) >= len(fence)
+                    and closing == fence[0] * len(closing)):
                 fence = None
             continue
         line = INLINE_CODE_RE.sub("", line)
@@ -417,7 +424,23 @@ def main(argv=None) -> int:
         print(f"hub note missing or outside the vault root: {hub} "
               f"(never created by this script)", file=sys.stderr)
         return 1
-    hub_text = hub.read_text(encoding="utf-8")
+    if args.write and hub.is_symlink():
+        print(f"hub note is a symlink; refusing to write through it: {hub}",
+              file=sys.stderr)
+        return 2
+    try:
+        hub_text = hub.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        print(f"hub note is not valid UTF-8: {hub} ({exc})", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"hub note unreadable: {hub} ({exc})", file=sys.stderr)
+        return 2
+    # Code review IN-06: keep a CRLF hub CRLF. Work on LF text, convert back
+    # on write.
+    crlf = "\r\n" in hub_text
+    if crlf:
+        hub_text = hub_text.replace("\r\n", "\n")
     try:
         block_span(hub_text)
     except MarkerError as exc:
@@ -430,7 +453,12 @@ def main(argv=None) -> int:
     if args.write:
         new_text = splice(hub_text, block)
         if new_text != hub_text:
-            _atomic_write(hub, new_text)
+            try:
+                _atomic_write(hub, new_text.replace("\n", "\r\n")
+                              if crlf else new_text)
+            except VaultPathError as exc:
+                print(f"refusing to write the hub: {exc}", file=sys.stderr)
+                return 2
             print(f"wrote phase index block to {hub}")
         else:
             print("phase index block already current")
