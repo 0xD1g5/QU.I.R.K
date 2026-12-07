@@ -540,3 +540,24 @@ def test_crlf_hub_keeps_crlf_line_endings(vault, planning, capsys):
     assert hub.read_bytes() == first
     capsys.readouterr()
     assert _run(vault, planning, "--check") == 0, capsys.readouterr()
+
+
+def test_mixed_line_endings_hub_is_not_rewritten_as_crlf(vault, planning, capsys):
+    """Code review IN-08: only a uniformly CRLF hub is written back as CRLF;
+    a mixed hub keeps every existing line ending as it was."""
+    hub = vault / "_QUIRK-Hub.md"
+    lines = HUB_TEXT.splitlines(keepends=True)
+    mixed = "".join(ln.replace("\n", "\r\n") if i % 2 else ln
+                    for i, ln in enumerate(lines))
+    assert "\r\n" in mixed and mixed.count("\r\n") < mixed.count("\n")
+    hub.write_bytes(mixed.encode("utf-8"))
+    assert _run(vault, planning, "--write") == 0
+    raw = hub.read_bytes()
+    assert raw.startswith(mixed.encode("utf-8")), "existing endings changed"
+    block = raw[raw.index(BEGIN.encode()):]
+    assert b"\r\n" not in block
+    first = raw
+    assert _run(vault, planning, "--write") == 0
+    assert hub.read_bytes() == first
+    capsys.readouterr()
+    assert _run(vault, planning, "--check") == 0, capsys.readouterr()

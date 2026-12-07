@@ -436,9 +436,11 @@ def main(argv=None) -> int:
     except OSError as exc:
         print(f"hub note unreadable: {hub} ({exc})", file=sys.stderr)
         return 2
-    # Code review IN-06: keep a CRLF hub CRLF. Work on LF text, convert back
-    # on write.
-    crlf = "\r\n" in hub_text
+    # Code review IN-06 / IN-08: keep a CRLF hub CRLF. Only a uniformly CRLF
+    # hub is worked on as LF and converted back on write; a hub with mixed
+    # endings is left as is, so no existing line ending changes.
+    crlf = "\r\n" in hub_text and \
+        hub_text.count("\r\n") == hub_text.count("\n")
     if crlf:
         hub_text = hub_text.replace("\r\n", "\n")
     try:
