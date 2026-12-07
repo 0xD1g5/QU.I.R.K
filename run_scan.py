@@ -101,7 +101,7 @@ from quirk.discovery.nmap_provider import (
 from quirk.discovery.nmap_parser import to_targets as nmap_to_targets
 
 from quirk.assessment.operator_context import attach_context
-from quirk.engine.findings_evaluator import derive_report_findings
+from quirk.engine.findings_evaluator import BROKER_TLS_PROTOCOLS, derive_report_findings
 from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
 
@@ -684,8 +684,16 @@ def _dedupe_broker_api_error_rows(k, r, rd):
     target, which would count one failure twice in probe_error and Trends.
     Keeps the first such row (Kafka, then RabbitMQ, then Redis order) and every
     other row untouched. Idempotent.
+
+    Phase 256 D-20 layer 2: the same shared-override overlap also yields one
+    SUCCESSFUL broker TLS row per driver for one (host, port). Keep the first
+    such row (Kafka, then RabbitMQ, then Redis order) and drop later ones. A row
+    does not record whether its port came from an explicit target or an
+    override, so first-driver-wins is the only rule; plaintext rows and distinct
+    ports are untouched.
     """
     seen = set()
+    seen_ok = set()
 
     def _keep(eps):
         out = []
@@ -698,6 +706,15 @@ def _dedupe_broker_api_error_rows(k, r, rd):
                 if key in seen:
                     continue
                 seen.add(key)
+            elif (
+                getattr(ep, "protocol", None) in BROKER_TLS_PROTOCOLS
+                and getattr(ep, "tls_version", None)
+                and not getattr(ep, "scan_error", None)
+            ):
+                key = (ep.host, ep.port)
+                if key in seen_ok:
+                    continue
+                seen_ok.add(key)
             out.append(ep)
         return out
 

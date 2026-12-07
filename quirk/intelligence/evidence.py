@@ -290,6 +290,7 @@ def build_evidence_summary(
     motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors risk_engine.py:483-489)
     motion_broker_plaintext_count = 0         # KAFKA-PLAIN / AMQP-PLAIN / REDIS-PLAIN
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
+    _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
     motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors risk_engine.py:564-567)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
@@ -642,7 +643,14 @@ def build_evidence_summary(
                 or (any(s in cipher for s in ("AES128-SHA", "AES256-SHA"))
                     and "ECDHE" not in cipher and "DHE" not in cipher)
             ):
-                motion_broker_weak_cipher_count += 1
+                # Phase 256 D-20: one weak-cipher broker endpoint per
+                # (host, port), so a stored scan holding duplicate rows from
+                # the shared override port re-derives like a new scan.
+                _bk = (str(getattr(ep, "host", "") or ""),
+                       int(getattr(ep, "port", 0) or 0))
+                if _bk not in _seen_broker_weak_cipher:
+                    _seen_broker_weak_cipher.add(_bk)
+                    motion_broker_weak_cipher_count += 1
 
         # ---- Motion (Phase 34) — email STARTTLS protocols ----
         elif proto in {"SMTP-STARTTLS", "IMAP-STARTTLS", "POP3-STARTTLS"}:

@@ -1483,6 +1483,16 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
     return findings
 
 
+# Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
+# src/dashboard/src/pages/findings.tsx (tests/test_broker_duplicate_256.py).
+BROKER_TLS_PROTOCOLS = frozenset({
+    "KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS",
+})
+BROKER_PROTOCOLS = BROKER_TLS_PROTOCOLS | frozenset({
+    "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN",
+})
+
+
 def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     """Phase 33: emit broker-specific findings.
 
@@ -1495,6 +1505,19 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
     """
     findings: List[Dict[str, Any]] = []
+    # Phase 256 D-20: one finding per (host, port, title). The three broker
+    # drivers share one port_overrides map, so one endpoint can arrive as rows
+    # under several broker labels.
+    seen: set = set()
+
+    def _emit(finding: Dict[str, Any], label: str) -> None:
+        key = (finding.get("host"), finding.get("port"), finding.get("title"))
+        if key in seen:
+            return
+        seen.add(key)
+        # Phase 256 D-22: broker findings carry the source row's protocol label.
+        findings.append(dict(finding, protocol=label))
+
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
@@ -1503,7 +1526,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
         tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Kafka listener detected",
                 description=(
@@ -1512,10 +1535,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "and are interceptable by anyone on the network path."
                 ),
                 recommendation="Disable PLAINTEXT listener or restrict access; enforce SSL/SASL_SSL on broker port 9092.",
-            ))
+            ), protocol)
             continue
         if protocol == "AMQP-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext AMQP listener detected",
                 description=(
@@ -1524,10 +1547,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "are exposed to any in-path attacker."
                 ),
                 recommendation="Disable plaintext AMQP on port 5672; require AMQPS (port 5671) for all clients.",
-            ))
+            ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Redis listener (no auth)",
                 description=(
@@ -1537,18 +1560,18 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "client."
                 ),
                 recommendation="Enable TLS on port 6380 and require AUTH; bind plaintext port to localhost only or disable.",
-            ))
+            ), protocol)
             continue
 
         # Weak-cipher detection on any broker TLS protocol
-        broker_tls = protocol in {"KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS"}
+        broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
             is_rsa_kex = (
                 cipher.startswith("TLS_RSA_WITH_")
                 or any(s in cipher for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
             ) and "ECDHE" not in cipher and "DHE" not in cipher
             if is_rsa_kex:
-                findings.append(_build_finding(
+                _emit(_build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
                     description=(
@@ -1562,7 +1585,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                         "TLS 1.3. Plan migration to ML-KEM (FIPS 203) for key exchange."
                     ),
                     quantum_vulnerable=True,
-                ))
+                ), protocol)
     return findings
 
 
