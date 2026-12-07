@@ -385,6 +385,11 @@ The lab serves four zones from `bind9/zones.conf`; keys and denial-of-existence 
 | safe.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | (none — clean baseline) | — |
 | broken.chaos.local | ECDSAP256SHA256 | 13 | — | DS key-tag mismatch (`DNSSEC: DS MISMATCH`, HIGH) — not asserted here: the DS record sits at the zone apex rather than in a parent zone, and no lab run has confirmed the scanner reads it | — |
 
+**CBOM note (Phase 255):** the CBOM classifier rates DNSSEC algorithms 13 (`ECDSAP256SHA256`) and
+14 (`ECDSAP384SHA384`) at NIST level 0, so their algorithm components are labelled
+`quantum-vulnerable` (earlier releases rated them level 1 and 3, `quantum-safe`). This adds no
+finding: `safe.chaos.local` stays the clean baseline above, and the readiness score does not move.
+
 **Scanner validation command:** DNSSEC scanning is config-driven — there is no DNSSEC target flag,
 and `--targets-file` does not feed it. Set these keys in the scan config (without
 `dnssec_resolver` every query goes to port 53, not to the lab's 15353):
@@ -1293,6 +1298,7 @@ and `ssl_protocols TLSv1.3` on the TLS server block. Mounted read-only into the 
 |-----:|---------|-------------------|--------------------------|-------|
 | 39444 | oqs-nginx | TLS 1.3 direct | Negotiated group: `X25519MLKEM768` (NamedGroup 4588); Peer signature type: `ML-DSA-65` (`mldsa65`) | Host OpenSSL >= 3.5 required for handshake; see advisory note below |
 | 39444 | oqs-nginx | TLS 1.3 cert | ML-DSA-65 certificate (post-quantum signature algorithm) | Quantum-safe cert chain — no classical RSA/ECDSA fallback |
+| 39444 | oqs-nginx | TLS leaf record | `cert_pubkey_alg=ML-DSA-65`, `cert_pubkey_size` empty, `cert_sig_alg=ML-DSA-65`, `cert_issuer=CN=oqstest CA`, `cert_subject=CN=oqs-nginx`, `cert_not_after=2027-05-18 01:47:42`, `scan_error` empty; MEDIUM "TLS certificate issued by untrusted CA" | Recorded since Phase 255 (measured live 2026-12-06 on sslyze 6.3.1 and 7.0.1); earlier releases wrote a `TLS_ERROR: UnsupportedAlgorithm` scan error with no key or expiry |
 
 **Loopback bind / live scan note:** Like all lab profiles, `oqs-nginx` binds `127.0.0.1:39444`.
 Live scanner runs against this profile require `--allow-internal-targets`.
@@ -1344,6 +1350,21 @@ equivalent classical-TLS-only scan.**  Verified live (2026-05-22, host OpenSSL 3
 > with 4 endpoints in `tests/test_pqc_agility_bonus.py`). The PQC uplift claim holds either way:
 > the live oqs-nginx scan returned agility **25**, strictly exceeding both 17 and 18.  The 18 row
 > above remains the canonical documented reference for the before/after demo.
+
+> **Current reading (2026-12-06, scoring 4.0, Phase 255):** the table above predates scoring 4.0,
+> and its Overall score column (83 / 87) no longer matches any current reading. A live scan of
+> this profile alone, with the ML-DSA-65 leaf now recorded, measured:
+>
+> | Scenario | `pqc_hybrid_endpoint_count` | `cert_key_type_counts` | Agility subscore (/25) | Overall score |
+> |----------|-----------------------------|------------------------|------------------------|---------------|
+> | oqs-nginx alone, ML-DSA-65 leaf recorded (live 2026-12-06, sslyze 6.3.1) | 1 | `{'PQC': 1}` | 25 | 100 (EXCELLENT) |
+> | oqs-nginx alone, before the leaf was recorded (same lab, pre-fix code) | 1 | `{'PQC': 0}` (TLS_ERROR row) | 25 | 97 |
+>
+> The agility column (25 with the hybrid row) still holds. The key exchange and the certificate key
+> share one +8 credit, labelled "Post-quantum key exchange or certificate key" in the report
+> drivers. The only finding is the MEDIUM untrusted-CA finding, which does not move the score.
+> On the sslyze 7.0.1 line the same scan scored 98: that environment lacked two optional extras,
+> and their INFO "Scanner skipped — optional extra not installed" rows count as scan errors.
 
 Score engine details:
 - Bonus weight: `agility_pqc_hybrid_bonus = 8.0` (SCORE_WEIGHTS key #37, Phase 90 PQC-03).

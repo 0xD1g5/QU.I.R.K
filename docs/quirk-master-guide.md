@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,511 lines, in reading order.
+Five guides, 8,517 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -4398,7 +4398,9 @@ plaintext-HTTP vocabulary (`tests/test_evidence_finding_vocabulary_parity.py`).
 **A scoring input changed, which matters if you compare an old scan's score to a new one.** The
 "Legacy TLS versions present" Modern TLS contributor is no longer derived from the count of ALL
 LOW-severity findings (a proxy any newly-added LOW-severity finding class could silently inflate);
-it is now derived from which endpoints actually accept TLS 1.0/1.1. **If you re-run an older scan
+it is now derived from which endpoints actually accept TLS 1.0/1.1, and it also counts endpoints
+that offer only SSLv2 or SSLv3, so an SSLv3-only server no longer scores higher than a TLS 1.0-only
+one. **If you re-run an older scan
 and its Modern TLS subscore moves relative to what was reported before this change, that is
 expected and correct** — not a regression.
 
@@ -5136,8 +5138,11 @@ encryption types and DNSSEC findings remain dashboard-only score contributors.
 
 Runs `ssh-audit` against each target to enumerate KEX algorithms, host-key types, and
 cipher/MAC suites, taking the SSH banner from its output (without `ssh-audit` it grabs the raw
-banner instead; see below). Every SSH endpoint scanned without an error gets an INFO
-"SSH quantum planning advisory", and the CBOM classifier assigns each algorithm a NIST
+banner instead; see below). An SSH endpoint scanned without an error gets an INFO
+"SSH quantum planning advisory" only when the key exchange it offers is classical only. A server
+that also offers a hybrid post-quantum key exchange gets no advisory: OpenSSH has offered
+`mlkem768x25519-sha256` since 9.9 and uses it by default since 10.0. The host key does not affect
+the advisory. The CBOM classifier assigns each algorithm a NIST
 quantum security level (0 for the classical KEX and signature algorithms) and a classical
 strength (e.g. `diffie-hellman-group1-sha1` 80 bits, `ssh-rsa` 112 bits). The per-algorithm
 detail requires the `ssh-audit` binary on `PATH`.
@@ -5153,7 +5158,8 @@ pip install ssh-audit
 ```
 
 If `ssh-audit` is not on `PATH`, the scanner does not fail — it silently falls back to a raw
-SSH banner grab and emits only a single generic "SSH quantum planning advisory" INFO finding,
+SSH banner grab. The key exchange is then not observed, so each such endpoint keeps a single generic
+"SSH quantum planning advisory" INFO finding, whose text says the key exchange was not observed,
 with no per-algorithm KEX/host-key/MAC breakdown or per-algorithm NIST quantum level. Install
 `ssh-audit` before scanning if you need that detail.
 
