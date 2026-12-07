@@ -144,11 +144,14 @@ def test_run_scan_merge_keeps_certificate_observation():
     """A key type seen only by a dropped duplicate still reaches evidence."""
     import run_scan
 
+    # Same certificate (same SPKI fingerprint), so the dropped row's fields
+    # fill the kept one (256 review iteration 3 WR-01: only then).
     k = [_row("h", 9093, "KAFKA-TLS", cipher_suite="TLS_AES_128_GCM_SHA256",
-              cert_sig_alg="sha256")]
+              cert_sig_alg="sha256", cert_spki_fingerprint="cd" * 32)]
     rd = [_row("h", 9093, "REDIS-TLS", cipher_suite="TLS_AES_128_GCM_SHA256",
                cert_pubkey_alg="RSA", cert_pubkey_size=2048,
-               cert_subject="CN=b", cert_issuer="CN=b")]
+               cert_subject="CN=b", cert_issuer="CN=b",
+               cert_spki_fingerprint="cd" * 32)]
     k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, [], rd)
     assert (len(k2), len(r2), len(rd2)) == (1, 0, 0)
     kept = k2[0]
@@ -158,6 +161,91 @@ def test_run_scan_merge_keeps_certificate_observation():
     assert ev["cert_key_type_counts"]["RSA"] == 1
     assert ev["certificate_observations"]["self_signed_count"] == 1
 
+
+
+# 256 review iteration 3 WR-01: one whole certificate, never a chimera.
+_RSA_1024 = dict(cert_pubkey_alg="RSA", cert_pubkey_size=1024, cert_subject="CN=b",
+                 cert_issuer="CN=ca", cert_sig_alg="sha256", cert_sans="b",
+                 cert_not_after=datetime(2030, 1, 1))
+_ECDSA_256 = dict(cert_pubkey_alg="ECDSA", cert_pubkey_size=256,
+                  cert_subject="CN=b", cert_issuer="CN=ca")
+_CERT_FIELDS = ("cert_pubkey_alg", "cert_pubkey_size", "cert_sig_alg", "cert_subject",
+                "cert_issuer", "cert_sans", "cert_not_after")
+
+
+def _cert_of(e):
+    return {f: getattr(e, f, None) for f in _CERT_FIELDS}
+
+
+@pytest.mark.parametrize("drivers", list(itertools.permutations(
+    ("KAFKA-TLS", "AMQPS", "REDIS-TLS"), 2)))
+def test_r3_merge_keeps_one_whole_certificate_undersized_rsa_beats_ecdsa_256(drivers):
+    """Kafka RSA-1024 (full record) + Redis ECDSA-256 (subject only): the kept
+    row is the RSA-1024 certificate field for field, in every driver order, and
+    the undersized RSA key still reaches the evidence counters."""
+    import run_scan
+
+    lists = {"KAFKA-TLS": [], "AMQPS": [], "REDIS-TLS": []}
+    for proto, cert in zip(drivers, (_RSA_1024, _ECDSA_256)):
+        lists[proto].append(_row("h", 25671, proto, cipher_suite="TLS_AES_256_GCM_SHA384",
+                                 **{**{f: None for f in _CERT_FIELDS}, **cert}))
+    out = run_scan._dedupe_broker_api_error_rows(
+        lists["KAFKA-TLS"], lists["AMQPS"], lists["REDIS-TLS"])
+    kept = [e for part in out for e in part]
+    assert len(kept) == 1
+    assert _cert_of(kept[0]) == {f: _RSA_1024.get(f) for f in _CERT_FIELDS}
+    ev = build_evidence_summary(kept, [])
+    assert ev["cert_key_type_counts"].get("RSA") == 1
+
+
+def test_r3_merge_never_fills_a_field_from_a_different_certificate():
+    """Two different certificates with no recorded identity: the kept fields
+    are exactly one input certificate's (no expiry/SAN borrowed)."""
+    import run_scan
+
+    redis = dict(cert_pubkey_alg="RSA", cert_pubkey_size=1024, cert_subject="CN=redis",
+                 cert_issuer="CN=redis", cert_sig_alg=None, cert_sans=None,
+                 cert_not_after=None)
+    kafka = dict(cert_pubkey_alg="RSA", cert_pubkey_size=2048, cert_subject="CN=kafka",
+                 cert_issuer="CN=ca", cert_sig_alg="sha256", cert_sans="kafka.example",
+                 cert_not_after=datetime(2020, 1, 1))
+    for k_cert, rd_cert in ((kafka, redis), (redis, kafka)):
+        k = [_row("h", 9093, "KAFKA-TLS", **k_cert)]
+        rd = [_row("h", 9093, "REDIS-TLS", **rd_cert)]
+        k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, [], rd)
+        assert _cert_of((k2 + r2 + rd2)[0]) == redis
+
+
+
+@pytest.mark.parametrize("small_first", [False, True])
+def test_r3_merge_keeps_the_smaller_of_two_undersized_rsa_keys(small_first):
+    """RSA-512 and RSA-1024 (both undersized): the 512-bit certificate wins in
+    either driver order (numeric, not text, comparison)."""
+    import run_scan
+
+    certs = [dict(cert_pubkey_alg="RSA", cert_pubkey_size=n, cert_subject=f"CN={n}",
+                  cert_issuer="CN=ca") for n in (512, 1024)]
+    if not small_first:
+        certs.reverse()
+    k = [_row("h", 9093, "KAFKA-TLS", **certs[0])]
+    rd = [_row("h", 9093, "REDIS-TLS", **certs[1])]
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, [], rd)
+    kept = (k2 + r2 + rd2)[0]
+    assert (kept.cert_pubkey_size, kept.cert_subject) == (512, "CN=512")
+
+@pytest.mark.parametrize("redis_first", [False, True])
+def test_r3_merge_fills_missing_fields_from_the_same_certificate(redis_first):
+    """The same certificate (same SPKI fingerprint) seen by sslyze in full and
+    by the Redis probe in part: the kept row carries every field."""
+    import run_scan
+
+    full = dict(_RSA_1024, cert_spki_fingerprint="ab" * 32)
+    part = dict(cert_pubkey_alg="RSA", cert_pubkey_size=1024, cert_subject="CN=b",
+                cert_issuer="CN=ca", cert_spki_fingerprint="ab" * 32)
+    k = [_row("h", 9093, "KAFKA-TLS", **(part if redis_first else full))]
+    rd = [_row("h", 9093, "REDIS-TLS", **(full if redis_first else part))]
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, [], rd)
+    assert _cert_of((k2 + r2 + rd2)[0]) == {f: _RSA_1024.get(f) for f in _CERT_FIELDS}
 
 @pytest.mark.parametrize("weak_driver", ["kafka", "redis"])
 def test_distinct_cipher_evidence_gives_one_weak_finding_either_order(weak_driver):

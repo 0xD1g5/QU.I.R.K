@@ -107,7 +107,9 @@ from quirk.engine.findings_evaluator import (
     is_weak_broker_cipher,
 )
 from quirk.intelligence.evidence import is_counted_weak_broker_cipher  # 256 review R2 CR-01
-from quirk.util.weak_crypto import is_weak_signature_hash  # 256 review R2 CR-01
+from quirk.util.weak_crypto import (  # 256 review R2 CR-01 / R3 WR-01
+    is_undersized_ecdsa, is_undersized_rsa, is_weak_signature_hash,
+)
 from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
 
@@ -703,10 +705,11 @@ def _merge_broker_tls_rows(rows):
     ``tls_version`` (lowest), ``cipher_suite`` (one the evaluator's HIGH
     predicate flags, else one the evidence counter flags, else any), the
     derived ``tls_weak_ciphers_present`` (any) / ``tls_pfs_supported`` (all),
-    and the certificate fields (the weakest certificate observed: smallest key,
-    then self-signed, then weak signature hash; empty fields filled from the
-    other rows). Every choice is a function of the set of rows, never of which
-    driver came first, so the kept row is the same whatever the driver order.
+    and the certificate fields (one whole certificate, the weakest observed:
+    an undersized key, then self-signed, then weak signature hash; an empty
+    field is filled only from a row with the same SPKI fingerprint). Every
+    choice is a function of the set of rows, never of which driver came first,
+    so the kept row is the same whatever the driver order.
     """
     kept = rows[0]
 
@@ -737,21 +740,37 @@ def _merge_broker_tls_rows(rows):
     elif any(v is True for v in pfs):
         kept.tls_pfs_supported = True
 
+    # 256 review iteration 3 WR-01: keep ONE whole certificate, the weakest
+    # by a per-algorithm rule (an undersized key per the shared predicates,
+    # then self-signed, then a weak signature hash), never raw bits across
+    # algorithms. Ties: algorithm, then the smaller key, then fewest empty
+    # fields, then every field as text (so the earlier expiry wins), so the
+    # pick is independent of driver order. A missing field is filled only
+    # from a row that recorded the same SPKI fingerprint (the same
+    # certificate); without one nothing is borrowed across rows.
     def _cert_key(e):
+        alg = getattr(e, "cert_pubkey_alg", None)
         size = getattr(e, "cert_pubkey_size", None)
-        size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else 1 << 30
         subj = _s(getattr(e, "cert_subject", None)).strip()
         iss = _s(getattr(e, "cert_issuer", None)).strip()
         sig = _s(getattr(e, "cert_sig_alg", None))
+        undersized = is_undersized_rsa(alg, size) or is_undersized_ecdsa(alg, size)
         empty = sum(1 for f in _BROKER_CERT_FIELDS if not getattr(e, f, None))
-        return (size, not (subj and subj == iss), not is_weak_signature_hash(sig),
-                empty, _s(getattr(e, "cert_pubkey_alg", None)), subj, iss, sig)
+        bits = (size if isinstance(size, int) and not isinstance(size, bool)
+                and size > 0 else 1 << 30)
+        return (not undersized, not (subj and subj == iss),
+                not is_weak_signature_hash(sig), _s(alg).upper(), bits, empty,
+                tuple(_s(getattr(e, f, None)) for f in _BROKER_CERT_FIELDS))
 
     with_cert = [e for e in rows if any(getattr(e, f, None) for f in _BROKER_CERT_FIELDS)]
     if with_cert:
-        ordered = sorted(with_cert, key=_cert_key)
-        for field in _BROKER_CERT_FIELDS:
-            value = next((getattr(e, field, None) for e in ordered
+        chosen = min(with_cert, key=_cert_key)
+        fp = getattr(chosen, "cert_spki_fingerprint", None)
+        same = sorted((e for e in with_cert if e is not chosen and fp
+                       and getattr(e, "cert_spki_fingerprint", None) == fp),
+                      key=_cert_key)
+        for field in _BROKER_CERT_FIELDS + ("cert_spki_fingerprint",):
+            value = next((getattr(e, field, None) for e in [chosen] + same
                           if getattr(e, field, None)), None)
             if value is not None or hasattr(kept, field):
                 setattr(kept, field, value)
