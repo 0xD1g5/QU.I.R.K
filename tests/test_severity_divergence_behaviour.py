@@ -9,18 +9,22 @@ read source to find severities. It RUNS both derivers
 (``tests/fixtures/divergence_rows.py::FAMILY_ROWS``, one family at a time) and
 diffs the per-(host, port) HIGH/CRITICAL multisets in both directions.
 
-Keying is (host, port, severity), not title: the two surfaces use different
-titles on purpose (228 D-02 / 236 D-05), so what must agree is how many
-HIGH/CRITICAL findings each surface raises per host:port. Score-neutral
-findings (category ``coverage_gap`` or any of
-``SCORE_NEUTRAL_FINDING_CATEGORIES``) are excluded, as the evidence builder
-excludes them.
+Keying (D-23, Phase 256) is (host, port, severity, canonical_title): the report
+title as is, a dashboard title through ``canonical_cli_title`` falling back to
+the raw title. A same-severity title substitution on one host:port is therefore
+a residual (the pre-256 key was blind to it). Two legs:
 
-Disposition rule: a surplus residual for key (host, port, severity) on one side
-is dispositioned iff ANY of that side's titles carrying that key maps, by
-longest-prefix match on SEVERITY_DIVERGENCES keys, to an entry whose ``side``
-equals the residual's side AND whose ``families`` list contains the family
-being evaluated. Anything else is undispositioned and fails the gate.
+* score leg: HIGH/CRITICAL, ``coverage_gap`` and score-neutral categories
+  excluded; dispositioned by ``SEVERITY_DIVERGENCES``.
+* population leg: every severity, ``coverage_gap`` excluded (D-16); a
+  HIGH/CRITICAL residual is dispositioned by ``SEVERITY_DIVERGENCES`` (its count
+  must hold on both legs), a below-HIGH one by ``POPULATION_DIVERGENCES``.
+
+Disposition rule (WR-04): each residual is matched on its OWN title, by
+longest-prefix against the ledger for its severity band, to an entry whose
+``side`` equals the residual's side. The entry's ``residuals[family]`` is the
+exact number of residuals it dispositions in that family: surplus residuals are
+undispositioned, and a count that is not observed exactly is stale.
 
 Fixture completeness is also derived at run time: every HIGH/CRITICAL (or
 variable-severity) title prefix that the dashboard derivation module and
@@ -35,6 +39,8 @@ import ast
 import importlib.util
 import inspect
 import itertools
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -42,6 +48,7 @@ import pytest
 
 from quirk.dashboard.api.finding_title_bridge import (
     DASHBOARD_TITLE_BRIDGE,
+    POPULATION_DIVERGENCES,
     SEVERITY_DIVERGENCES,
     UNBRIDGED_DASHBOARD_TITLES,
     canonical_cli_title,
@@ -70,30 +77,46 @@ def _load_attribution():
 
 _SA = _load_attribution()
 
-Key = Tuple[str, int, str]
+Key = Tuple[str, int, str, str]
 Residual = Tuple[Key, str]
+
+_HC = ("HIGH", "CRITICAL")
+_LEDGER_MD = _REPO / ".planning" / "LEDGER.md"
 
 # Titles that no endpoint row can produce (cfg-dependent or externally fed).
 # Value is the reason. A key here that IS emitted by a family fails the gate.
+# The four coverage_gap titles are score- and population-neutral by D-16: the
+# dashboard has no connector-skipped finding (ledger
+# 261116-dashboard-connector-skipped-finding-parity, DEFERRED) and the
+# populations exclude the category on both sides.
+_D16 = ("coverage_gap finding excluded from both populations (D-16), ledger "
+        "261116-dashboard-connector-skipped-finding-parity")
 _COVERAGE_EXEMPT: Dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
-# Core: run both derivers, diff HIGH/CRITICAL multisets
+# Core: run both derivers, diff the finding multisets
 # ---------------------------------------------------------------------------
-def _is_scored(f: dict) -> bool:
+def _in_leg(f: dict, leg: str) -> bool:
     cat = f.get("category")
-    if cat == "coverage_gap" or cat in SCORE_NEUTRAL_FINDING_CATEGORIES:
+    if cat == "coverage_gap":
         return False
-    return str(f.get("severity", "")).upper() in ("HIGH", "CRITICAL")
+    if leg == "population":
+        return True
+    if cat in SCORE_NEUTRAL_FINDING_CATEGORIES:
+        return False
+    return str(f.get("severity", "")).upper() in _HC
 
 
-def _scored(rows: List[dict]) -> List[Tuple[Key, str]]:
+def _items(rows: List[dict], dashboard: bool, leg: str) -> List[Tuple[Key, str]]:
     out = []
     for f in rows:
-        if _is_scored(f):
-            key = (f["host"], int(f.get("port") or 0), str(f["severity"]).upper())
-            out.append((key, f["title"]))
+        if not _in_leg(f, leg):
+            continue
+        title = f["title"]
+        shown = (canonical_cli_title(title) or title) if dashboard else title
+        key = (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(), shown)
+        out.append((key, title))
     return out
 
 
@@ -101,13 +124,14 @@ def _all_titles(findings: List[dict]) -> List[str]:
     return [f["title"] for f in findings]
 
 
-def residuals(rows, dash_deriver: Optional[Callable] = None
+def residuals(rows, leg: str = "score", dash_deriver: Optional[Callable] = None
               ) -> Tuple[List[Residual], List[Residual], List[dict], List[dict]]:
     """(dashboard_only, report_only, dashboard_findings, report_findings)."""
     deriver = dash_deriver or derive_dashboard_scoring_findings
     dash = deriver(rows)
     rep = derive_report_findings(rows)
-    d_only, r_only = _SA.severity_multiset_diff(_scored(dash), _scored(rep))
+    d_only, r_only = _SA.severity_multiset_diff(
+        _items(dash, True, leg), _items(rep, False, leg))
     return d_only, r_only, dash, rep
 
 
@@ -118,42 +142,59 @@ def _longest_prefix_entry(title: str, ledger) -> Optional[str]:
     return None
 
 
-def _disposition_key(side: str, key: Key, family: str, side_findings: List[dict],
-                     ledger) -> Optional[str]:
-    """The SEVERITY_DIVERGENCES key dispositioning this residual, else None."""
-    for k, title in _scored(side_findings):
-        if k != key:
-            continue
-        entry_key = _longest_prefix_entry(title, ledger)
-        if entry_key is None:
-            continue
-        entry = ledger[entry_key]
-        if entry.get("side") == side and family in (entry.get("families") or []):
-            return entry_key
-    return None
+def _evaluate(family: str, leg: str, sev_ledger, pop_ledger, dash_deriver=None):
+    """Returns (undispositioned, observed, all_residuals).
+
+    ``observed`` counts, per (ledger_name, entry_key), every residual whose own
+    title matched that entry on the entry's side; the first ``residuals[family]``
+    are dispositioned and the surplus is undispositioned.
+    """
+    rows = FAMILY_ROWS[family]()
+    d_only, r_only, _dash, _rep = residuals(rows, leg, dash_deriver)
+    undisp: List[tuple] = []
+    every: List[tuple] = []
+    observed: Counter = Counter()
+    for side, items in (("dashboard_only", d_only), ("report_only", r_only)):
+        for key, title in items:
+            every.append((side, key, title))
+            name, ledger = (("sev", sev_ledger) if key[2] in _HC
+                            else ("pop", pop_ledger))
+            ek = _longest_prefix_entry(title, ledger)
+            if ek is None or ledger[ek].get("side") != side:
+                undisp.append((side, key, title))
+                continue
+            allowed = int((ledger[ek].get("residuals") or {}).get(family, 0))
+            if observed[(name, ek)] >= allowed:
+                undisp.append((side, key, title))
+            observed[(name, ek)] += 1
+    return undisp, observed, every
 
 
 def _evaluate_family(family: str, ledger, dash_deriver=None):
-    """Returns (undispositioned, dispositioned_keys, all_residuals)."""
-    rows = FAMILY_ROWS[family]()
-    d_only, r_only, dash, rep = residuals(rows, dash_deriver)
-    undisp, hit, every = [], set(), []
-    for side, items, findings in (("dashboard_only", d_only, dash),
-                                  ("report_only", r_only, rep)):
-        for key, title in items:
-            every.append((side, key, title))
-            dk = _disposition_key(side, key, family, findings, ledger)
-            if dk is None:
-                undisp.append((side, key, title))
-            else:
-                hit.add(dk)
-    return undisp, hit, every
+    """Score-leg shorthand kept for the mutation tests."""
+    undisp, _o, every = _evaluate(family, "score", ledger, {}, dash_deriver)
+    return undisp, every
 
 
 def _fmt(family, side, key, title) -> str:
-    host, port, sev = key
-    canon = canonical_cli_title(title) or title
-    return "%s: %s %s:%s %s %r" % (family, side, host, port, sev, canon)
+    host, port, sev, canon = key
+    return "%s: %s %s:%s %s %r (raw %r)" % (family, side, host, port, sev, canon, title)
+
+
+def _stale_entries(leg: str, ledger_name: str, ledger) -> List[str]:
+    sev_ledger = SEVERITY_DIVERGENCES
+    pop_ledger = POPULATION_DIVERGENCES
+    stale = []
+    seen: Dict[str, Counter] = {}
+    for family in FAMILY_ROWS:
+        _u, observed, _e = _evaluate(family, leg, sev_ledger, pop_ledger)
+        seen[family] = observed
+    for ek, entry in ledger.items():
+        for family, n in (entry.get("residuals") or {}).items():
+            got = seen[family][(ledger_name, ek)]
+            if got != n:
+                stale.append("%r family %r: records %d, observed %d" % (ek, family, n, got))
+    return stale
 
 
 # ---------------------------------------------------------------------------
@@ -161,41 +202,82 @@ def _fmt(family, side, key, title) -> str:
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("family", list(FAMILY_ROWS))
 def test_every_residual_is_dispositioned(family):
-    undisp, _hit, _every = _evaluate_family(family, SEVERITY_DIVERGENCES)
+    undisp, _o, _every = _evaluate(family, "score", SEVERITY_DIVERGENCES,
+                                   POPULATION_DIVERGENCES)
     assert not undisp, (
         "undispositioned dashboard/report HIGH/CRITICAL divergence:\n  "
         + "\n  ".join(_fmt(family, s, k, t) for s, k, t in undisp)
-        + "\nFix the severity, or file a todo and add a SEVERITY_DIVERGENCES entry "
-        "(reason, todo, score_moving, side, families)."
+        + "\nFix it, or file a todo and add a SEVERITY_DIVERGENCES entry "
+        "(reason, todo|ledger, score_moving, side, residuals)."
+    )
+
+
+@pytest.mark.parametrize("family", list(FAMILY_ROWS))
+def test_every_population_residual_is_dispositioned(family):
+    undisp, _o, _every = _evaluate(family, "population", SEVERITY_DIVERGENCES,
+                                   POPULATION_DIVERGENCES)
+    assert not undisp, (
+        "undispositioned dashboard/report finding-population divergence:\n  "
+        + "\n  ".join(_fmt(family, s, k, t) for s, k, t in undisp)
+        + "\nFix it, or add a POPULATION_DIVERGENCES entry (below HIGH) or a "
+        "SEVERITY_DIVERGENCES entry (HIGH/CRITICAL) with exact residual counts."
     )
 
 
 def test_no_stale_disposition():
-    hits = set()
-    for family in FAMILY_ROWS:
-        _u, hit, _e = _evaluate_family(family, SEVERITY_DIVERGENCES)
-        hits |= {(k, family) for k in hit}
-    for key, entry in SEVERITY_DIVERGENCES.items():
-        for family in entry.get("families", []):
-            assert (key, family) in hits, (
-                "stale SEVERITY_DIVERGENCES entry: %r lists family %r but that "
-                "family no longer produces a residual mapped to it. A fixed "
-                "divergence must delete its entry." % (key, family))
+    stale = _stale_entries("score", "sev", SEVERITY_DIVERGENCES)
+    assert not stale, (
+        "stale SEVERITY_DIVERGENCES counts (score leg); a fixed divergence must "
+        "delete its entry or lower its count:\n  " + "\n  ".join(stale))
+
+
+def test_no_stale_population_disposition():
+    stale = _stale_entries("population", "sev", SEVERITY_DIVERGENCES)
+    stale += _stale_entries("population", "pop", POPULATION_DIVERGENCES)
+    assert not stale, (
+        "stale divergence counts (population leg); a fixed divergence must "
+        "delete its entry or lower its count:\n  " + "\n  ".join(stale))
+
+
+def _ledger_rows() -> Dict[str, str]:
+    rows = {}
+    for line in _LEDGER_MD.read_text().splitlines():
+        m = re.match(r"^\|\s*([0-9]{6}-[A-Za-z0-9._-]+)\s*\|\s*([A-Z_]+)\s*\|", line)
+        if m:
+            rows[m.group(1)] = m.group(2)
+    return rows
 
 
 def test_disposition_entries_are_well_formed():
-    assert SEVERITY_DIVERGENCES, "no dispositions at all; the gate would be vacuous"
+    # Non-vacuity comes from the mutation tests below, not from a non-empty
+    # ledger: both dicts are expected to end Phase 256 empty.
     assert _TODOS_PENDING.is_dir(), "%s missing" % _TODOS_PENDING
-    for key, entry in SEVERITY_DIVERGENCES.items():
-        assert str(entry.get("reason", "")).strip(), "%r has no reason" % key
-        todo = str(entry.get("todo", ""))
-        assert todo.endswith(".md") and (_TODOS_PENDING / todo).is_file(), (
-            "%r cites todo %r, not a file in .planning/todos/pending/" % (key, todo))
-        assert isinstance(entry.get("score_moving"), bool), "%r score_moving not bool" % key
-        assert entry.get("side") in ("dashboard_only", "report_only"), "%r bad side" % key
-        fams = entry.get("families") or []
-        assert fams, "%r has no families" % key
-        assert all(f in FAMILY_ROWS for f in fams), "%r names an unknown family" % key
+    ledger_rows = _ledger_rows()
+    assert ledger_rows, "LEDGER.md parse found no rows"
+    for name, ledger in (("SEVERITY_DIVERGENCES", SEVERITY_DIVERGENCES),
+                         ("POPULATION_DIVERGENCES", POPULATION_DIVERGENCES)):
+        for key, entry in ledger.items():
+            where = "%s[%r]" % (name, key)
+            assert str(entry.get("reason", "")).strip(), "%s has no reason" % where
+            has_todo, has_ledger = "todo" in entry, "ledger" in entry
+            assert has_todo != has_ledger, "%s needs exactly one of todo/ledger" % where
+            if has_todo:
+                todo = str(entry["todo"])
+                assert todo.endswith(".md") and (_TODOS_PENDING / todo).is_file(), (
+                    "%s cites todo %r, not a file in .planning/todos/pending/" % (where, todo))
+            else:
+                lid = str(entry["ledger"])
+                assert ledger_rows.get(lid) in ("OPEN", "DEFERRED"), (
+                    "%s cites ledger %r with status %r, need OPEN or DEFERRED"
+                    % (where, lid, ledger_rows.get(lid)))
+            assert isinstance(entry.get("score_moving"), bool), "%s score_moving not bool" % where
+            assert entry.get("side") in ("dashboard_only", "report_only"), "%s bad side" % where
+            res = entry.get("residuals")
+            assert isinstance(res, dict) and res, "%s has no residuals dict" % where
+            for fam, n in res.items():
+                assert fam in FAMILY_ROWS, "%s names unknown family %r" % (where, fam)
+                assert isinstance(n, int) and not isinstance(n, bool) and n > 0, (
+                    "%s family %r count %r is not a positive int" % (where, fam, n))
 
 
 # ---------------------------------------------------------------------------
@@ -224,8 +306,9 @@ def _called_names(func: ast.AST) -> set:
     return names
 
 
-def _sites_in(root: ast.AST) -> set:
-    """Title prefixes whose severity is HIGH/CRITICAL or not a literal."""
+def _sites_in(root: ast.AST, all_severities: bool = False) -> set:
+    """Title prefixes whose severity is HIGH/CRITICAL or not a literal
+    (every severity when ``all_severities``)."""
     found = set()
     for node in ast.walk(root):
         if isinstance(node, ast.Call):
@@ -237,7 +320,8 @@ def _sites_in(root: ast.AST) -> set:
                 continue
             if "severity" in kw:
                 sev = kw["severity"]
-                if (isinstance(sev, ast.Constant) and isinstance(sev.value, str)
+                if (not all_severities and isinstance(sev, ast.Constant)
+                        and isinstance(sev.value, str)
                         and sev.value.upper() not in ("HIGH", "CRITICAL")):
                     continue
             elif not any(k.arg is None for k in node.keywords):
@@ -256,12 +340,12 @@ def _sites_in(root: ast.AST) -> set:
             continue
         if sub.value == "severity":
             last_sev = n.value.value.upper()
-        elif sub.value == "title" and last_sev in ("HIGH", "CRITICAL"):
+        elif sub.value == "title" and (all_severities or last_sev in ("HIGH", "CRITICAL")):
             found.add(n.value.value)
     return found
 
 
-def _dashboard_sites(path: Path) -> set:
+def _dashboard_sites(path: Path, all_severities: bool = False) -> set:
     """Sites in the functions reachable from the dashboard deriver entry points.
 
     Scoped to the call closure so motion/dar/hardware routes that live in the
@@ -282,12 +366,12 @@ def _dashboard_sites(path: Path) -> set:
     assert "findings_for_endpoint" in seen, "closure lost findings_for_endpoint"
     out = set()
     for name in seen:
-        out |= _sites_in(funcs[name])
+        out |= _sites_in(funcs[name], all_severities)
     return out
 
 
-def _evaluator_sites(path: Path) -> set:
-    return _sites_in(ast.parse(path.read_text()))
+def _evaluator_sites(path: Path, all_severities: bool = False) -> set:
+    return _sites_in(ast.parse(path.read_text()), all_severities)
 
 
 def _emitted_titles() -> set:
@@ -299,22 +383,38 @@ def _emitted_titles() -> set:
     return titles
 
 
+def _is_emitted(prefix: str, emitted: set) -> bool:
+    return any(t.startswith(prefix) for t in emitted)
+
+
 def test_fixture_families_cover_every_high_critical_title_site():
     sites = _dashboard_sites(_DERIVATION_PY) | _evaluator_sites(_EVALUATOR_PY)
     assert len(sites) >= 20, "AST extraction found only %d sites: vacuous" % len(sites)
     emitted = _emitted_titles()
-
-    def is_emitted(prefix):
-        return any(t.startswith(prefix) for t in emitted)
-
-    uncovered = sorted(p for p in sites if not is_emitted(p) and p not in _COVERAGE_EXEMPT)
+    uncovered = sorted(p for p in sites
+                       if not _is_emitted(p, emitted) and p not in _COVERAGE_EXEMPT)
     assert not uncovered, (
         "HIGH/CRITICAL (or variable-severity) title sites no FAMILY_ROWS family "
         "emits: %s. Add a family to tests/fixtures/divergence_rows.py, or an "
         "_COVERAGE_EXEMPT entry with a reason." % uncovered)
+
+
+def test_fixture_families_cover_every_title_site():
+    """Every title site at every severity, on both derivers' call closures."""
+    sites = (_dashboard_sites(_DERIVATION_PY, True)
+             | _evaluator_sites(_EVALUATOR_PY, True))
+    assert len(sites) >= 40, "AST extraction found only %d sites: vacuous" % len(sites)
+    emitted = _emitted_titles()
+    uncovered = sorted(p for p in sites
+                       if not _is_emitted(p, emitted) and p not in _COVERAGE_EXEMPT)
+    assert not uncovered, (
+        "title sites (any severity) no FAMILY_ROWS family emits: %s. Add a "
+        "family to tests/fixtures/divergence_rows.py, or an _COVERAGE_EXEMPT "
+        "entry with a reason." % uncovered)
     for prefix, reason in _COVERAGE_EXEMPT.items():
         assert reason.strip(), "exemption %r has no reason" % prefix
-        assert not is_emitted(prefix), "stale exemption: %r IS emitted" % prefix
+        assert not _is_emitted(prefix, emitted), "stale exemption: %r IS emitted" % prefix
+        assert prefix in sites, "stale exemption: %r is no longer a title site" % prefix
 
 
 # ---------------------------------------------------------------------------
@@ -382,10 +482,10 @@ def test_injected_mutations_turn_new_gate_red(label, mutate, family, tmp_path):
     mutated = mutate(original)
     assert mutated != original, "mutation is vacuous"
     # Clean at HEAD for this family, so any residual is the mutation's.
-    base_undisp, _h, base_all = _evaluate_family(family, SEVERITY_DIVERGENCES)
+    base_undisp, base_all = _evaluate_family(family, SEVERITY_DIVERGENCES)
     assert not base_undisp and not base_all, "family %s not clean at HEAD" % family
     deriver = _load_deriver_from_text(mutated, tmp_path)
-    undisp, _h, _all = _evaluate_family(family, SEVERITY_DIVERGENCES, deriver)
+    undisp, _all = _evaluate_family(family, SEVERITY_DIVERGENCES, deriver)
     assert undisp, "%s: the behaviour gate stayed green under the injection" % label
 
 
@@ -393,10 +493,140 @@ def test_injected_mutations_turn_new_gate_red(label, mutate, family, tmp_path):
 def test_gate_is_red_with_empty_dispositions(label, mutate, family, tmp_path):
     """Non-vacuity leg (c): tied to the injected mutations, not to live divergences."""
     deriver = _load_deriver_from_text(mutate(_DERIVATION_PY.read_text()), tmp_path)
-    undisp, _h, _all = _evaluate_family(family, {}, deriver)
+    undisp, _all = _evaluate_family(family, {}, deriver)
     assert undisp, "%s: empty ledger did not turn the gate red" % label
-    clean, _h, _all = _evaluate_family(family, {})
+    clean, _all = _evaluate_family(family, {})
     assert not clean, "%s: family is not residual-free unmutated" % family
+
+
+# -- M4-M6: title substitution, absorption, population-only (D-23) ----------
+def _mutate_dashboard_title(text: str) -> str:
+    """M4: same-severity dashboard title substitution (HIGH self-signed)."""
+    anchor = 'title="TLS certificate is self-signed",'
+    assert text.count(anchor) == 1, "M4 anchor must occur exactly once"
+    return text.replace(anchor, 'title="TLS certificate carries its own signature",')
+
+
+def _mutate_drop_untrusted_ca(text: str) -> str:
+    """M6: drop the MEDIUM untrusted-CA finding, located with ast. Below HIGH,
+    so only the population leg can see it. Permanent: that title and the final
+    return both stay in findings_for_endpoint."""
+    tree = ast.parse(text)
+    fn = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+          and n.name == "findings_for_endpoint"]
+    assert len(fn) == 1
+    last = fn[0].body[-1]
+    assert isinstance(last, ast.Return)
+    lines = text.splitlines(keepends=True)
+    indent = " " * last.col_offset
+    lines[last.lineno - 1:last.lineno - 1] = [
+        indent + "findings[:] = [_f for _f in findings "
+                 "if _f.title != 'TLS certificate issued by untrusted CA']\n"]
+    return "".join(lines)
+
+
+_TITLE_MUTATIONS = (
+    ("M4_dashboard_title_substitution", _mutate_dashboard_title, "tls_self_signed"),
+)
+
+
+def _severity_only_residuals(rows, dash_deriver) -> int:
+    """The pre-256 key: (host, port, severity), titles ignored."""
+    dash = dash_deriver(rows)
+    rep = derive_report_findings(rows)
+    d, r = _SA.severity_multiset_diff(
+        [(k[:3], t) for k, t in _items(dash, True, "score")],
+        [(k[:3], t) for k, t in _items(rep, False, "score")])
+    return len(d) + len(r)
+
+
+@pytest.mark.parametrize("label,mutate,family", _TITLE_MUTATIONS,
+                         ids=[m[0] for m in _TITLE_MUTATIONS])
+def test_title_substitution_is_red_on_new_gate_and_blind_on_old_key(
+        label, mutate, family, tmp_path):
+    original = _DERIVATION_PY.read_text()
+    mutated = mutate(original)
+    assert mutated != original, "mutation is vacuous"
+    base_undisp, _b = _evaluate_family(family, SEVERITY_DIVERGENCES)
+    assert not base_undisp and not _b, "family %s not clean at HEAD" % family
+    deriver = _load_deriver_from_text(mutated, tmp_path)
+    undisp, _all = _evaluate_family(family, SEVERITY_DIVERGENCES, deriver)
+    assert undisp, "%s: the canonical-title gate stayed green" % label
+    assert _severity_only_residuals(FAMILY_ROWS[family](), deriver) == 0, (
+        "%s: the severity-only key saw the substitution, so it is not blind" % label)
+
+
+def _old_any_title_undisp(family, ledger, dash_deriver) -> List[tuple]:
+    """WR-04 as it was: a residual is dispositioned if ANY title at its
+    (host, port, severity) maps to a matching entry."""
+    rows = FAMILY_ROWS[family]()
+    d_only, r_only, dash, rep = residuals(rows, "score", dash_deriver)
+    out = []
+    for side, items, findings in (("dashboard_only", d_only, dash),
+                                  ("report_only", r_only, rep)):
+        at_key = _items(findings, side == "dashboard_only", "score")
+        for key, title in items:
+            hit = False
+            for k, t in at_key:
+                if k[:3] != key[:3]:
+                    continue
+                ek = _longest_prefix_entry(t, ledger)
+                if (ek and ledger[ek].get("side") == side
+                        and family in (ledger[ek].get("residuals") or {})):
+                    hit = True
+            if not hit:
+                out.append((side, key, title))
+    return out
+
+
+_SYNTHETIC = {"DNSSEC: ": {
+    "reason": "synthetic", "todo": "x.md", "score_moving": True,
+    "side": "dashboard_only", "residuals": {"dnssec_none": 1}}}
+
+
+def _second_residual(title: str) -> Callable:
+    def deriver(rows):
+        out = derive_dashboard_scoring_findings(rows)
+        base = [f for f in out if f["title"].startswith("DNSSEC: NONE")]
+        assert len(base) == 1
+        extra = dict(base[0])
+        extra["title"] = title
+        return out + [extra]
+    return deriver
+
+
+@pytest.mark.parametrize("title", ["Injected second residual", "DNSSEC: NONE"],
+                         ids=["other_title", "same_title"])
+def test_second_residual_at_a_dispositioned_key_is_red(title):
+    """M5: a second residual at a dispositioned (host, port, severity)."""
+    clean, _o, _e = _evaluate("dnssec_none", "score", _SYNTHETIC, {})
+    assert not clean, "synthetic ledger does not disposition the base residual"
+    deriver = _second_residual(title)
+    undisp, _o, every = _evaluate("dnssec_none", "score", _SYNTHETIC, {}, deriver)
+    assert len(every) == 2 and undisp, "absorbed: %r" % (undisp,)
+    if title != "DNSSEC: NONE":
+        assert not _old_any_title_undisp("dnssec_none", _SYNTHETIC, deriver), (
+            "the pre-WR-04 any-title-at-key rule did NOT absorb it, so M5 proves nothing")
+
+
+def test_population_only_mutation_is_red_on_population_leg_blind_on_score_leg(tmp_path):
+    """M6: dropping the dashboard's MEDIUM untrusted-CA finding is invisible
+    to the HIGH/CRITICAL score leg, so a zero census below HIGH is not vacuous."""
+    family = "tls_untrusted_ca"
+    original = _DERIVATION_PY.read_text()
+    mutated = _mutate_drop_untrusted_ca(original)
+    assert mutated != original, "mutation is vacuous"
+    deriver = _load_deriver_from_text(mutated, tmp_path)
+    args = (SEVERITY_DIVERGENCES, POPULATION_DIVERGENCES)
+    base_pop, _o, _e = _evaluate(family, "population", *args)
+    base_score, _o, _e = _evaluate(family, "score", *args)
+    assert not base_pop and not base_score, "family not clean at HEAD"
+    pop, _o, _e = _evaluate(family, "population", *args, deriver)
+    score, _o, _e = _evaluate(family, "score", *args, deriver)
+    assert any(t.startswith("TLS certificate issued by untrusted CA")
+               and side == "report_only" for side, _k, t in pop), (
+        "population leg did not see the dropped finding: %r" % (pop,))
+    assert score == base_score, "score leg reacted to a below-HIGH mutation"
 
 
 # -- the retired AST-literal gate, copied verbatim (path constant aside) ------
@@ -469,18 +699,21 @@ def test_old_ast_gate_is_blind_to_the_same_mutations(label, mutate, family):
 # ---------------------------------------------------------------------------
 # Census
 # ---------------------------------------------------------------------------
-def _census() -> List[Tuple[str, str, Key, str]]:
+def _census(leg: str) -> List[Tuple[str, str, Key, str]]:
     out = []
     for family in FAMILY_ROWS:
-        _u, _h, every = _evaluate_family(family, SEVERITY_DIVERGENCES)
+        _u, _o, every = _evaluate(family, leg, SEVERITY_DIVERGENCES,
+                                  POPULATION_DIVERGENCES)
         for side, key, title in every:
             out.append((family, side, key, title))
     return out
 
 
 def test_census_report():
-    rows = _census()
-    print("\nCENSUS (measured): %d residual(s) across %d families"
-          % (len(rows), len(FAMILY_ROWS)))
-    for family, side, (host, port, sev), title in rows:
-        print("  %s | %s | %s:%s | %s | %s" % (family, side, host, port, sev, title))
+    for leg in ("score", "population"):
+        rows = _census(leg)
+        print("\nCENSUS %s leg (measured): %d residual(s) across %d families"
+              % (leg, len(rows), len(FAMILY_ROWS)))
+        for family, side, (host, port, sev, canon), title in rows:
+            print("  %s | %s | %s:%s | %s | %s | canonical %s"
+                  % (family, side, host, port, sev, title, canon))
