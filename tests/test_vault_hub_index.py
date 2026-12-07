@@ -388,3 +388,73 @@ def test_decimal_insert_after_integer_upper_endpoint_is_in_range(tmp_path, vault
     assert "Phase-5.1-Ins" in tail, "narrowest range wins"
     assert "Phase-7.1-End" in exact
     assert "Phase-7.2-After" in other, "decimal upper endpoint is exact"
+
+
+# --- code review WR-03: whole-vault lookup ---------------------------------
+
+def test_whole_vault_is_the_obsidian_ancestor(tmp_path, vault):
+    assert vhi.find_whole_vault(vault) == tmp_path / "vault"
+
+
+def test_root_at_the_vault_itself_never_indexes_above_it(
+        tmp_path, planning, capsys):
+    # --vault-root pointed at the vault (the folder holding .obsidian/): the
+    # old code indexed two levels above it, so a same-named file outside the
+    # vault made a link AMBIGUOUS.
+    whole = tmp_path / "flat-vault"
+    (whole / ".obsidian").mkdir(parents=True)
+    hub = _write(whole / "_QUIRK-Hub.md", HUB_TEXT)
+    _write(whole / "Phases" / "Phase-1-A.md", "x\n")
+    _write(whole / "Phases" / "Phase-10-C.md", "x\n")
+    _write(tmp_path.parent / f"{tmp_path.name}-stray" / "Phase-1-A.md", "x\n")
+    assert main(["--write", "--vault-root", str(whole),
+                 "--milestones", str(planning)]) == 0
+    assert hub.is_file()
+    capsys.readouterr()
+    rc = main(["--check", "--vault-root", str(whole),
+               "--milestones", str(planning)])
+    out = capsys.readouterr().out
+    assert "AMBIGUOUS" not in out
+    assert rc == 0, out
+
+
+def test_no_obsidian_ancestor_falls_back_to_root_with_note(
+        tmp_path, planning, capsys):
+    root = tmp_path / "plain" / "notes" / "QUIRK"
+    _write(root / "_QUIRK-Hub.md", HUB_TEXT)
+    _write(root / "Phases" / "Phase-1-A.md", "x\n")
+    _write(root / "Phases" / "Phase-10-C.md", "x\n")
+    assert vhi.find_whole_vault(root) == root.resolve()
+    assert main(["--write", "--vault-root", str(root),
+                 "--milestones", str(planning)]) == 0
+    capsys.readouterr()
+    assert main(["--check", "--vault-root", str(root),
+                 "--milestones", str(planning)]) == 0
+    assert ".obsidian" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shallow", ["/QUIRK", "/"])
+def test_shallow_root_without_obsidian_is_refused(shallow):
+    with pytest.raises(vhi.VaultRootError):
+        vhi.find_whole_vault(Path(shallow))
+
+
+def test_filesystem_root_exits_2_without_walking(planning, capsys):
+    assert main(["--check", "--vault-root", "/",
+                 "--milestones", str(planning)]) == 2
+    assert "vault" in capsys.readouterr().err
+
+
+def test_lookup_never_goes_above_home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    root = home / "notes" / "QUIRK"
+    root.mkdir(parents=True)
+    # An .obsidian/ above $HOME must not be adopted as the vault.
+    (tmp_path / ".obsidian").mkdir()
+    monkeypatch.setattr(vhi.pathlib.Path, "home",
+                        classmethod(lambda cls: home))
+    assert vhi.find_whole_vault(root) == root.resolve()
+    with pytest.raises(vhi.VaultRootError):
+        vhi.find_whole_vault(home)
+    with pytest.raises(vhi.VaultRootError):
+        vhi.find_whole_vault(tmp_path)

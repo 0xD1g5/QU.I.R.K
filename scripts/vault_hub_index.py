@@ -16,8 +16,10 @@ it at phase close and at milestone boundaries::
 Options:
     --vault-root PATH   the QUIRK vault folder (default: $QUIRK_VAULT_ROOT,
                         else ~/vaults/Digs/20_Dev-Work/QUIRK). Links resolve
-                        across the WHOLE vault (two levels up), as Obsidian
-                        resolves basenames vault-wide.
+                        across the WHOLE vault, as Obsidian resolves
+                        basenames vault-wide. The vault is the nearest folder
+                        at or above the root holding ``.obsidian/`` (never
+                        above $HOME); with none, the root itself.
     --milestones PATH   .planning/MILESTONES.md (default: this repo's). When
                         absent (CI) the block degrades to numeric grouping.
     --roadmaps-dir PATH archived ``v*-ROADMAP.md`` files used as the grouping
@@ -42,7 +44,9 @@ Exit codes:
        note; --write: the block was written (or already current). Links are
        verified by --check only.
     1  block drift (or missing hub), a DEAD link, or an AMBIGUOUS link
-    2  vault root absent or unreadable
+    2  vault root absent, unreadable or unusable (the filesystem root,
+       $HOME or above it, or one level below the filesystem root, with no
+       ``.obsidian/`` folder at or above it)
 """
 
 from __future__ import annotations
@@ -286,8 +290,43 @@ def link_targets(text: str):
                 yield target
 
 
-def check_links(vault_root: pathlib.Path) -> tuple[list[str], list[str]]:
-    whole = vault_root.parents[1]
+class VaultRootError(Exception):
+    """The vault root cannot be used safely (code review WR-03)."""
+
+
+def find_whole_vault(vault_root: pathlib.Path) -> pathlib.Path:
+    """The Obsidian vault that holds ``vault_root``.
+
+    Code review WR-03: the vault is the nearest ancestor (or ``vault_root``
+    itself) holding ``.obsidian/``, never a fixed number of levels up. The
+    search never goes above ``$HOME`` and never looks at the filesystem
+    root. With no ``.obsidian/`` found, ``vault_root`` itself is used, unless
+    it is the filesystem root, ``$HOME`` or above it, or a single directory
+    below the filesystem root: those raise :class:`VaultRootError`.
+    """
+    root = vault_root.resolve()
+    home = pathlib.Path.home().resolve()
+    above_home = root == home or home.is_relative_to(root)
+    if not above_home:
+        for candidate in (root, *root.parents):
+            if candidate == pathlib.Path(candidate.anchor):
+                break
+            if (candidate / ".obsidian").is_dir():
+                return candidate
+            if candidate == home:
+                break
+    if above_home or len(root.parts) < 3:
+        raise VaultRootError(
+            f"refusing to index {root} as the vault: no .obsidian/ folder at "
+            f"or above it, and it is the filesystem root, $HOME or above "
+            f"$HOME, or one level below the filesystem root")
+    return root
+
+
+def check_links(vault_root: pathlib.Path,
+                whole: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
+    if whole is None:
+        whole = find_whole_vault(vault_root)
     index = build_index(whole)
     dead, ambiguous = [], {}
     for p in sorted(_walk(vault_root)):
@@ -329,6 +368,14 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 2
     vault_root = vault_root.resolve()
+    try:
+        whole = find_whole_vault(vault_root)
+    except VaultRootError as exc:
+        print(f"vault root unusable: {exc}", file=sys.stderr)
+        return 2
+    if not (whole / ".obsidian").is_dir():
+        print(f"note: no .obsidian/ folder at or above {vault_root}; "
+              f"resolving links within the vault root only", file=sys.stderr)
     milestones = pathlib.Path(args.milestones or DEFAULT_MILESTONES).expanduser()
     roadmaps = (pathlib.Path(args.roadmaps_dir).expanduser() if args.roadmaps_dir
                 else milestones.parent / "milestones")
@@ -359,7 +406,7 @@ def main(argv=None) -> int:
               f"(fix: {FIX_CMD})")
         rc = 1
 
-    dead, amb = check_links(vault_root)
+    dead, amb = check_links(vault_root, whole)
     for msg in dead + amb:
         print(msg)
     if dead or amb:
