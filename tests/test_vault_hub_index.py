@@ -458,3 +458,23 @@ def test_lookup_never_goes_above_home(tmp_path, monkeypatch):
         vhi.find_whole_vault(home)
     with pytest.raises(vhi.VaultRootError):
         vhi.find_whole_vault(tmp_path)
+
+
+# --- code review WR-04: malformed markers ----------------------------------
+
+@pytest.mark.parametrize("body", [
+    f"{END}\nold\n{BEGIN}\n",                                  # reversed
+    f"{BEGIN}\na\n{END}\n\n{BEGIN}\nstale\n{END}\n",           # duplicated
+    f"{BEGIN}\nno end\n",                                      # BEGIN only
+    f"{END}\nno begin\n",                                      # END only
+    f"quoted `{BEGIN}` in prose\n\n{BEGIN}\nx\n{END}\n",       # extra BEGIN
+], ids=["reversed", "duplicated", "begin-only", "end-only", "quoted-begin"])
+@pytest.mark.parametrize("mode", ["--check", "--write"])
+def test_malformed_markers_exit_2_without_writing(
+        vault, planning, capsys, body, mode):
+    hub = _write(vault / "_QUIRK-Hub.md", HUB_TEXT + "\n" + body)
+    before = hub.read_bytes()
+    capsys.readouterr()
+    assert _run(vault, planning, mode) == 2
+    assert "malformed" in capsys.readouterr().err
+    assert hub.read_bytes() == before

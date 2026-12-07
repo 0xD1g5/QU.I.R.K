@@ -46,7 +46,9 @@ Exit codes:
     1  block drift (or missing hub), a DEAD link, or an AMBIGUOUS link
     2  vault root absent, unreadable or unusable (the filesystem root,
        $HOME or above it, or one level below the filesystem root, with no
-       ``.obsidian/`` folder at or above it)
+       ``.obsidian/`` folder at or above it); or malformed hub markers (not
+       exactly one begin marker followed by one end marker), with nothing
+       written
 """
 
 from __future__ import annotations
@@ -215,20 +217,47 @@ def render_block(vault_root: pathlib.Path, milestones_path: pathlib.Path,
     return "\n".join(out)
 
 
+class MarkerError(Exception):
+    """The hub's index markers are malformed (code review WR-04)."""
+
+
+def block_span(hub_text: str) -> tuple[int, int] | None:
+    """(start, end) of the marker block, or None when both markers are absent.
+
+    Code review WR-04: exactly one BEGIN followed by exactly one END is the
+    only valid block. A reversed pair, a second block, a lone marker, or a
+    marker quoted in prose raises :class:`MarkerError` instead of crashing,
+    reading the wrong block, or overwriting hand text.
+    """
+    n_begin, n_end = hub_text.count(BEGIN), hub_text.count(END)
+    if n_begin == 0 and n_end == 0:
+        return None
+    if n_begin != 1 or n_end != 1:
+        raise MarkerError(
+            f"malformed index markers: {n_begin} begin and {n_end} end "
+            f"marker(s); expected exactly one of each")
+    start = hub_text.find(BEGIN)
+    end = hub_text.find(END, start + len(BEGIN))
+    if end == -1:
+        raise MarkerError("malformed index markers: the end marker comes "
+                          "before the begin marker")
+    return start, end + len(END)
+
+
 def splice(hub_text: str, block: str) -> str:
-    if BEGIN in hub_text and END in hub_text:
-        start = hub_text.index(BEGIN)
-        end = hub_text.index(END, start) + len(END)
+    span = block_span(hub_text)
+    if span is not None:
+        start, end = span
         return hub_text[:start] + block + hub_text[end:]
     sep = "" if hub_text.endswith("\n") else "\n"
     return hub_text + sep + "\n## Phase Index\n\n" + block + "\n"
 
 
 def current_block(hub_text: str) -> str | None:
-    if BEGIN not in hub_text or END not in hub_text:
+    span = block_span(hub_text)
+    if span is None:
         return None
-    start = hub_text.index(BEGIN)
-    return hub_text[start:hub_text.index(END, start) + len(END)]
+    return hub_text[span[0]:span[1]]
 
 
 # --- wikilink resolution ------------------------------------------------------
@@ -389,6 +418,12 @@ def main(argv=None) -> int:
               f"(never created by this script)", file=sys.stderr)
         return 1
     hub_text = hub.read_text(encoding="utf-8")
+    try:
+        block_span(hub_text)
+    except MarkerError as exc:
+        print(f"{HUB_NAME}: {exc}; fix the markers by hand (nothing written)",
+              file=sys.stderr)
+        return 2
     block = render_block(vault_root, milestones, roadmaps)
 
     rc = 0
