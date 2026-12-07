@@ -716,6 +716,35 @@ def _broker_two_endpoints_duplicated():
     return _broker_dup_pair(host, 9093) + _broker_dup_pair(host, 5671)
 
 
+# (j) 256 review CR-02: one coverage-gap ADVISORY row per category. The report
+# emits its INFO coverage_gap finding (excluded from both populations, D-16);
+# the dashboard must emit nothing for these rows on the Findings page.
+_COVERAGE_ADVISORY_CATEGORIES = (
+    ("missing_extra", "pip install 'quirk-scanner[email]'"),
+    ("missing_binary", "semgrep is not installed (QRK-INSTALL-002)"),
+    ("invalid_input", "vault: 1 entry refused"),
+    ("internal_target_refused", "jwks: 1 target refused"),
+    ("auth_failed", "vault: authentication failed"),
+    ("missing_credentials", "aws: no credentials"),
+    ("targets_unreachable", "db: no target answered"),
+    ("unexpected_response", "jwks: unexpected document"),
+    ("scanner_error", "k8s: scanner error"),
+)
+
+
+def _advisory_coverage(n: int, category: str, error: str):
+    def build():
+        return [_ep(_fam_host(n), port=0, protocol="ADVISORY",
+                    scan_error=error, scan_error_category=category)]
+    return build
+
+
+_ADVISORY_FAMILIES = {
+    "advisory_" + cat: _advisory_coverage(100 + i, cat, err)
+    for i, (cat, err) in enumerate(_COVERAGE_ADVISORY_CATEGORIES)
+}
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -824,6 +853,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "closed_port_row": _closed_port_row,
     "broker_duplicate_rows": _broker_duplicate_rows,
     "broker_two_endpoints_duplicated": _broker_two_endpoints_duplicated,
+    # (j)
+    **_ADVISORY_FAMILIES,
 }
 
 

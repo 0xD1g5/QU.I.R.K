@@ -27,7 +27,10 @@ from quirk.reports.content_model import (
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
-from quirk.scanner.target_outcome import SKIP_REASON_TO_ADVISORY_CATEGORY
+from quirk.scanner.target_outcome import (
+    COVERAGE_SKIP_ADVISORY_CATEGORIES,
+    SKIP_REASON_TO_ADVISORY_CATEGORY,
+)
 from quirk.util.jwt_alg import (
     BEARER_ALG_ABSENT_MARKER,
     is_unsigned_jwt_alg,
@@ -777,6 +780,15 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
     port = int(getattr(e, "port", 0))
     proto = getattr(e, "protocol", "UNKNOWN")
     if proto == "CLOSED":
+        return []
+    # 256 review CR-02 / D-16: a coverage-skip ADVISORY row gets its INFO
+    # coverage_gap finding from evaluate_endpoints, which intercepts it before
+    # this builder; the dashboard Findings page shows none (D-16). Without
+    # this, the dashboard (which has no interception) fell through to the
+    # generic "Informational protocol observation" below.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") in COVERAGE_SKIP_ADVISORY_CATEGORIES
+    ):
         return []
     err_cat = _error_category(scan_err)
     if is_post_handshake_failure(e):

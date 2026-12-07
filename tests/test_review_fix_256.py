@@ -100,3 +100,39 @@ def test_cr01_storyline_window_matches_the_list_window():
                       params={"title": "HTTP on TLS-designated port"}).status_code == 200
     assert client.get("/api/findings/%d/storyline" % http_id,
                       params={"title": "mTLS required"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# CR-02: coverage-gap ADVISORY rows yield no dashboard finding (D-16)
+# ---------------------------------------------------------------------------
+def test_cr02_fixture_covers_every_coverage_advisory_category():
+    from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
+    from tests.fixtures.divergence_rows import _COVERAGE_ADVISORY_CATEGORIES
+
+    assert {c for c, _e in _COVERAGE_ADVISORY_CATEGORIES} == set(
+        COVERAGE_SKIP_ADVISORY_CATEGORIES)
+
+
+def _coverage_categories():
+    from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
+    return sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES)
+
+
+@pytest.mark.parametrize("category", _coverage_categories())
+def test_cr02_coverage_advisory_row_has_no_dashboard_finding(category):
+    row = _ep(id=10, host="scanner:x", port=0, protocol="ADVISORY",
+              scan_error="skipped", scan_error_category=category)
+    assert derive_dashboard_scoring_findings([row]) == []
+    rep = derive_report_findings([row])
+    assert [f.get("category") for f in rep] == ["coverage_gap"], rep
+
+
+def test_cr02_other_advisory_scan_error_still_agrees():
+    """An ADVISORY row whose category is not a coverage skip keeps the shared
+    observation INFO on both surfaces."""
+    row = _ep(id=11, host="scanner:y", port=0, protocol="ADVISORY",
+              scan_error="coverage_gap: host OpenSSL < 3.5",
+              scan_error_category="coverage_gap")
+    rep, dash = _both([row])
+    assert rep == dash == Counter(
+        {("scanner:y", 0, "INFO", "Informational protocol observation"): 1})

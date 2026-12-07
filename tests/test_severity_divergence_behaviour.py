@@ -85,18 +85,13 @@ _LEDGER_MD = _REPO / ".planning" / "LEDGER.md"
 
 # Titles that no endpoint row can produce (cfg-dependent or externally fed).
 # Value is the reason. A key here that IS emitted by a family fails the gate.
-# The four coverage_gap titles are score- and population-neutral by D-16: the
-# dashboard has no connector-skipped finding (ledger
+# The four coverage_gap titles used to sit here; since the 256 review (CR-02)
+# the advisory_* families emit them, so the gate sees those rows. They stay
+# score- and population-neutral by D-16: the dashboard has no
+# connector-skipped finding (ledger
 # 261116-dashboard-connector-skipped-finding-parity, DEFERRED) and the
 # populations exclude the category on both sides.
-_D16 = ("coverage_gap finding excluded from both populations (D-16), ledger "
-        "261116-dashboard-connector-skipped-finding-parity")
-_COVERAGE_EXEMPT: Dict[str, str] = {
-    "Connector skipped \u2014 configuration entries refused": _D16,
-    "Connector skipped \u2014 no target answered": _D16,
-    "Scanner skipped \u2014 optional extra not installed": _D16,
-    "Scanner skipped \u2014 required tool not installed": _D16,
-}
+_COVERAGE_EXEMPT: Dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
