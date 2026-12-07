@@ -170,26 +170,10 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
 # TODO. `canonical_cli_title()` returns None for every key here.
 # ---------------------------------------------------------------------------
 UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
-    # scan.py:309-331 fires on `cert_pubkey_alg` truthy and NOT starting
-    # with "RSA", i.e. EVERY non-RSA public-key algorithm the CBOM
-    # classifier (`classify_algorithm`/`quantum_safety_label`) marks
-    # Vulnerable or At-Risk (DSA, DH, Ed25519, and ECDSA all included), with
-    # ONE title regardless of key size.
-    # findings_evaluator.py has algorithm-specific sites ONLY for RSA
-    # (:676-715) and ECDSA (:716-753), and even restricted to the ECDSA
-    # subset the CLI splits into two DIFFERENT titles by key-size threshold
-    # (undersized vs quantum-vulnerable) where the dashboard emits one title
-    # regardless of size. No CLI site covers DSA/DH/Ed25519 at all. No safe
-    # 1:1 mapping exists at any granularity. Confirmed unbridged, matching
-    # the plan's own "suspect unbridged" hypothesis.
-    "Quantum-": (
-        "Fires on any non-RSA cert_pubkey_alg the CBOM classifier scores "
-        "Vulnerable/At-Risk (DSA, DH, Ed25519, ECDSA of 256+ bits, one "
-        "title); ECDSA under 256 bits no longer reaches it (Phase 236 D-04: "
-        "that row gets the HIGH 'TLS certificate uses undersized ECDSA key' "
-        "on both surfaces). The remaining Quantum- finding is MEDIUM and "
-        "therefore not score-moving; the CLI has no 1:1 equivalent."
-    ),
+    # Phase 256-09 (D-14): the "Quantum-" entry is deleted; the dashboard now
+    # takes the report's 'TLS certificate uses quantum-vulnerable <alg> key'
+    # title from the shared findings_evaluator helper. An empty dict is the
+    # expected state: every dashboard title either bridges or is identical.
 }
 
 # ---------------------------------------------------------------------------
@@ -250,54 +234,6 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
 # an empty dict is valid and the gate's non-vacuity comes from its mutations.
 # ---------------------------------------------------------------------------
 POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
-    "Quantum-vulnerable algorithm: ": {
-        "reason": (
-            "Dashboard raises one MEDIUM 'Quantum-vulnerable algorithm: <alg>' "
-            "per non-RSA certificate key (ECDSA, Ed25519, Ed448, DSA, EC); the "
-            "report names the same ECDSA key 'TLS certificate uses quantum- "
-            "vulnerable ECDSA key' and has no finding for Ed25519, Ed448, DSA or "
-            "EC leaves."
-        ),
-        "ledger": "261206-dashboard-ed25519-cert-medium-no-cli-counterpart",
-        "score_moving": False,
-        "side": "dashboard_only",
-        "residuals": {
-            "legacy_max_tls10": 1, "legacy_max_sslv3": 1,
-            "legacy_offered_with_tls12": 1, "weak_cipher": 1, "cert_expired": 1,
-            "cert_near_expiry": 1, "tls_untrusted_ca": 1, "tls_self_signed": 1,
-            "legacy_inconsistent_max": 1, "legacy_supported_only": 1, "ecdsa_256": 1,
-            "cert_sha1_leaf": 1, "cert_sha1_self_signed": 1, "tls_legacy_suites": 1,
-            "ed25519_leaf": 1, "ed448_leaf": 1, "dsa_leaf": 1, "ec_leaf": 1,
-        },
-    },
-    "TLS certificate uses quantum-vulnerable ": {
-        "reason": (
-            "Report raises MEDIUM 'TLS certificate uses quantum-vulnerable "
-            "RSA/ECDSA key' that the dashboard does not derive for RSA, and "
-            "derives under a different title for ECDSA."
-        ),
-        "ledger": "261116-report-only-medium-low-population-gap",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {
-            "legacy_max_tls10": 1, "legacy_max_sslv3": 1,
-            "legacy_offered_with_tls12": 1, "weak_cipher": 1, "cert_expired": 1,
-            "cert_near_expiry": 1, "tls_untrusted_ca": 1, "tls_self_signed": 1,
-            "legacy_inconsistent_max": 1, "legacy_supported_only": 1, "ecdsa_256": 1,
-            "rsa_2048": 1, "cert_sha1_leaf": 1, "cert_sha1_self_signed": 1,
-            "rsa_size_0": 1, "tls_legacy_suites": 1,
-        },
-    },
-    "Legacy TLS cipher suites accepted": {
-        "reason": (
-            "Report raises LOW 'Legacy TLS cipher suites accepted'; the dashboard "
-            "has no LOW legacy-suite finding."
-        ),
-        "ledger": "261116-report-only-medium-low-population-gap",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"tls_legacy_suites": 1},
-    },
     "SSH quantum planning advisory": {
         "reason": (
             "Report raises an INFO SSH quantum planning advisory for classical "

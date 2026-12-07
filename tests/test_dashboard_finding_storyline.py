@@ -602,27 +602,63 @@ def test_true_absence_untrusted_ca_constitutes_no_theme():
         assert data[key] is None
 
 
-def test_unbridged_title_stays_null_and_never_reaches_fingerprint_compute():
+def test_unbridged_title_stays_null_and_never_reaches_fingerprint_compute(monkeypatch):
     """A finding class in UNBRIDGED_DASHBOARD_TITLES gets honest absence --
     never a wrong theme -- and the route must REFUSE before ever computing a
-    fingerprint, not merely miss on the lookup."""
+    fingerprint, not merely miss on the lookup.
+
+    Phase 256-09: the live UNBRIDGED dict is empty (every dashboard title now
+    bridges or matches the report's), so this uses a SYNTHETIC unbridged title
+    emitted by a patched ``findings_for_endpoint``."""
     from unittest.mock import patch
 
+    from quirk.dashboard.api import finding_derivation, finding_title_bridge
+    from quirk.dashboard.api.schemas import FindingItem
+
+    synthetic = "Synthetic unbridged finding"
+    monkeypatch.setitem(
+        finding_title_bridge.UNBRIDGED_DASHBOARD_TITLES, synthetic,
+        "test-only unbridged title (Phase 256-09)",
+    )
     client, TestingSession = _client_and_session()
     ep_id = _seed_endpoint(TestingSession, protocol="TLS", cert_pubkey_alg="Ed25519", cert_pubkey_size=256)
 
+    def _fake(ep):
+        return [FindingItem(id=ep.id, host=ep.host, port=ep.port,
+                            severity="MEDIUM", title=synthetic)]
+
+    monkeypatch.setattr(finding_derivation, "findings_for_endpoint", _fake)
     with patch(
         "quirk.dashboard.api.routes.storyline.TicketingChannel.compute_fingerprint"
     ) as mock_fp:
         resp = client.get(
             f"/api/findings/{ep_id}/storyline",
-            params={"title": "Quantum-vulnerable algorithm: Ed25519"},
+            params={"title": synthetic},
         )
     assert resp.status_code == 200
     data = resp.json()
     for key in ("theme_slug", "theme_title", "theme_score_lift", "theme_finding_count", "theme_closed_count"):
         assert data[key] is None
     mock_fp.assert_not_called()
+
+
+def test_retired_quantum_title_is_honest_absence():
+    """Phase 256-09 D-14: the dashboard no longer emits
+    'Quantum-vulnerable algorithm: <alg>'; asking for it resolves to 404, and
+    the new shared title resolves."""
+    client, TestingSession = _client_and_session()
+    ep_id = _seed_endpoint(TestingSession, protocol="TLS", cert_pubkey_alg="Ed25519", cert_pubkey_size=256)
+
+    gone = client.get(
+        f"/api/findings/{ep_id}/storyline",
+        params={"title": "Quantum-vulnerable algorithm: Ed25519"},
+    )
+    assert gone.status_code == 404
+    live = client.get(
+        f"/api/findings/{ep_id}/storyline",
+        params={"title": "TLS certificate uses quantum-vulnerable Ed25519 key"},
+    )
+    assert live.status_code == 200
 
 
 def test_missing_fingerprint_table_degrades_to_200_with_narrative_intact():
