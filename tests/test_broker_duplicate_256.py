@@ -91,18 +91,41 @@ def _row(host, port, proto, tls="TLSv1.2", **kw):
                            sslyze_fallback=None, **kw)
 
 
-def test_run_scan_dedupes_successful_tls_row_per_host_port():
+def test_run_scan_keeps_every_successful_broker_tls_row():
+    """256 review WR-04: the Kafka/RabbitMQ rows store sslyze's first accepted
+    suite and the Redis row the negotiated one, so two successful rows at one
+    host:port are not duplicates. The scan keeps both (the CBOM and inventory
+    see both observations); the evaluator's (host, port, title) seen-set and
+    the evidence counter make them one finding and one count."""
     import run_scan
 
-    k = [_row("h", 9093, "KAFKA-TLS")]
+    k = [_row("h", 9093, "KAFKA-TLS", cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")]
     r = [_row("h", 9093, "AMQPS"), _row("h", 5671, "AMQPS")]
-    rd = [_row("h", 9093, "REDIS-TLS"), _row("h", 6380, "REDIS-TLS")]
+    rd = [_row("h", 9093, "REDIS-TLS", cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA"),
+          _row("h", 6380, "REDIS-TLS")]
     k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, r, rd)
-    assert [e.protocol for e in k2] == ["KAFKA-TLS"]
-    assert [(e.port, e.protocol) for e in r2] == [(5671, "AMQPS")]
-    assert [(e.port, e.protocol) for e in rd2] == [(6380, "REDIS-TLS")]
+    assert (k2, r2, rd2) == (k, r, rd)
     again = run_scan._dedupe_broker_api_error_rows(k2, r2, rd2)
     assert again == (k2, r2, rd2)
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["kafka_first", "redis_first"])
+def test_distinct_cipher_evidence_gives_one_weak_finding_either_order(reverse):
+    rows = FAMILY_ROWS["broker_duplicate_distinct_ciphers"]()
+    if reverse:
+        rows.reverse()
+    for derive in (derive_report_findings, derive_dashboard_scoring_findings):
+        assert len(_high_weak(derive(rows))) == 1
+    ev = build_evidence_summary(rows, derive_report_findings(rows))
+    assert ev["motion_broker_weak_cipher_count"] == 1
+
+
+def test_evidence_counts_legacy_tls_broker_once_per_host_port():
+    """Kept duplicate rows must not double a per-endpoint counter."""
+    rows = [_row("h", 9093, proto, tls="TLSv1", cipher_suite="")
+            for proto in ("KAFKA-TLS", "AMQPS")]
+    ev = build_evidence_summary(rows, [])
+    assert ev["motion_broker_weak_tls_count"] == 1
 
 
 def test_run_scan_dedupe_leaves_plaintext_and_other_ports_alone():

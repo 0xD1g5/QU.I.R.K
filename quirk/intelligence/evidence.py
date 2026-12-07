@@ -291,6 +291,7 @@ def build_evidence_summary(
     motion_broker_plaintext_count = 0         # KAFKA-PLAIN / AMQP-PLAIN / REDIS-PLAIN
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
     _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
+    _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
     motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors risk_engine.py:564-567)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
@@ -631,7 +632,13 @@ def build_evidence_summary(
         elif proto in {"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
                        "HTTPS/AWS-SQS", "REDIS-TLS"}:
             tls_v = str(getattr(ep, "tls_version", "") or "").upper()
-            if is_legacy_tls_version(tls_v):
+            # 256 review WR-04: the scan keeps every broker row at one
+            # endpoint (they can carry different evidence), so count once per
+            # (host, port), as the weak-cipher counter below does.
+            _bt = (str(getattr(ep, "host", "") or ""),
+                   int(getattr(ep, "port", 0) or 0))
+            if is_legacy_tls_version(tls_v) and _bt not in _seen_broker_weak_tls:
+                _seen_broker_weak_tls.add(_bt)
                 motion_broker_weak_tls_count += 1
             cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
             # Mirrors risk_engine.py:564-567 — HIGH-only weak-cipher predicate (per A5).

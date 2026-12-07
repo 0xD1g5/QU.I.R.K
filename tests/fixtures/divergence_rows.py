@@ -811,6 +811,18 @@ def _ecdsa_size_0():
     return [_tls(_fam_host(116), cert_pubkey_alg="ECDSA", cert_pubkey_size=0)]
 
 
+# (n) 256 review WR-04: two broker rows at one endpoint carrying different
+# cipher evidence (sslyze's first accepted suite on the Kafka row, the
+# negotiated suite on the Redis row). Both are kept; one weak row is enough
+# for the one weak-cipher finding, whatever the order.
+def _broker_duplicate_distinct_ciphers():
+    host = _fam_host(117)
+    return [_ep(host, port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"),
+            _ep(host, port=9093, protocol="REDIS-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -934,6 +946,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
         _http_on_tls_port_with_blocker_only_sibling),
     # (m)
     "ecdsa_size_0": _ecdsa_size_0,
+    # (n)
+    "broker_duplicate_distinct_ciphers": _broker_duplicate_distinct_ciphers,
 }
 
 
