@@ -11,6 +11,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
+from cyclonedx.model.crypto import CryptoPrimitive
+
+# Phase 255-06 (I2): this top-level classifier import is acyclic only because
+# quirk.cbom.classifier imports nothing from the engine, and the builder's
+# evidence import is function-local (255-08). Moving either to module level
+# would close the evaluator -> builder -> evidence -> evaluator cycle.
+from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
@@ -83,6 +90,55 @@ NIST_IR_8547_DEPRECATION = (
     "Per NIST IR 8547, RSA and ECC are deprecated after 2030 and "
     "disallowed after 2035."
 )
+
+
+# Phase 255-06 (CLASS-04): ssh-audit pseudo-algorithms advertise protocol
+# extensions (strict KEX, RFC 8308 ext-info), not key exchanges.
+_SSH_KEX_PSEUDO_PREFIXES = ("kex-strict-", "ext-info-")
+
+
+def _ssh_offered_kex(e: Any) -> Optional[List[str]]:
+    """Return the key-exchange names an SSH row's ssh-audit JSON offered.
+
+    None means the key exchange was not observed: no ssh_audit_json, invalid
+    JSON, no or an empty "kex" list, or only ssh-audit pseudo-entries.
+    """
+    # A-04 / C4: function-local import, first statement, never inside a
+    # branch. A module-level import would close the cycle
+    # findings_evaluator -> cbom.builder -> intelligence.evidence ->
+    # findings_evaluator (evidence imports this module; 255-08 makes the
+    # builder import evidence predicates).
+    from quirk.cbom.builder import _extract_ssh_algorithms
+
+    raw = getattr(e, "ssh_audit_json", None)
+    if not raw:
+        return None
+    try:
+        items = _extract_ssh_algorithms(raw).get("kex")
+    except AttributeError:
+        # Valid JSON that is not an object (null, a list, a scalar):
+        # the builder calls data.get(), so treat it as not observed.
+        return None
+    if not items:
+        return None
+    names: List[str] = []
+    for item in items:
+        name = item.get("algorithm") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not name:
+            continue
+        if name.startswith(_SSH_KEX_PSEUDO_PREFIXES):
+            continue
+        names.append(name)
+    return names or None
+
+
+def _ssh_kex_is_pqc(kex: List[str]) -> bool:
+    """True when any offered KEX classifies as a KEM at NIST level >= 1."""
+    for name in kex:
+        primitive, level, _classical = classify_algorithm(name)
+        if primitive == CryptoPrimitive.KEM and (level or 0) >= 1:
+            return True
+    return False
 
 
 def _build_finding(
@@ -1039,24 +1095,44 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ))
 
         if proto == "SSH":
-            findings.append(_build_finding(
-                severity="INFO",
-                host=host,
-                port=port,
-                title="SSH quantum planning advisory",
-                description=(
-                    "This SSH host key or key-exchange algorithm relies on RSA or "
-                    "classical ECDH, both vulnerable to a sufficiently large quantum "
-                    "computer. Long-lived SSH credentials face 'harvest now, decrypt "
-                    "later' risk."
-                ),
-                recommendation=(
-                    "Inventory SSH host keys and KEX algorithms; plan migration to "
-                    "post-quantum SSH using ML-KEM (FIPS 203) for key exchange when "
-                    "OpenSSH support lands."
-                ),
-                quantum_vulnerable=True,
-            ))
+            # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
+            # exchange only. Host keys never gate the advisory.
+            kex = _ssh_offered_kex(e)
+            if kex is None:
+                ssh_description = (
+                    "The key exchange was not observed because ssh-audit was "
+                    "unavailable, so QU.I.R.K. cannot tell whether this SSH "
+                    "service offers a hybrid post-quantum key exchange. "
+                    "Long-lived SSH sessions face harvest-now, decrypt-later "
+                    "risk if it does not."
+                )
+            else:
+                ssh_description = (
+                    "This SSH service offers only classical key exchange ("
+                    + ", ".join(kex[:3])
+                    + "), which a sufficiently large quantum computer could "
+                    "break, so recorded sessions face harvest-now, "
+                    "decrypt-later risk."
+                )
+            if kex is None or not _ssh_kex_is_pqc(kex):
+                findings.append(_build_finding(
+                    severity="INFO",
+                    host=host,
+                    port=port,
+                    title="SSH quantum planning advisory",
+                    description=ssh_description,
+                    # D-20: OpenSSH 9.9 release notes (2024-09-19) and
+                    # OpenSSH 10.0 release notes (2025-04-09).
+                    recommendation=(
+                        "Enable the hybrid post-quantum key exchange "
+                        "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
+                        "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
+                        "upgrade servers that do not offer it and keep "
+                        "classical host keys until post-quantum host keys "
+                        "are supported."
+                    ),
+                    quantum_vulnerable=True,
+                ))
 
         if proto == "CONTAINER":
             pkg_name = (getattr(e, "cipher_suite", "") or "").strip()

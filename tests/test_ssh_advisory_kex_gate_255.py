@@ -82,7 +82,11 @@ def test_classical_kex_keeps_info_advisory_naming_observed_kex():
     _row("{not json"),
     _row(json.dumps({"kex": []})),
     _row(_ssh_json(["kex-strict-s-v00@openssh.com", "ext-info-s"])),
-], ids=["none", "no-attr", "invalid-json", "empty-kex", "pseudo-only"])
+    _row("null"),
+    _row("[]"),
+    _row(json.dumps({"kex": [1, None, {"algorithm": 5}, {}]})),
+], ids=["none", "no-attr", "invalid-json", "empty-kex", "pseudo-only",
+        "json-null", "json-list", "non-str-entries"])
 def test_unobserved_kex_keeps_advisory_with_not_observed_wording(row):
     adv = _advisories(row)
     assert len(adv) == 1
