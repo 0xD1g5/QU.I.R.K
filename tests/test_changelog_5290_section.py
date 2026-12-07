@@ -2,10 +2,11 @@
 
 ``release.yml`` publishes this section as the public GitHub release body, and README.md is the PyPI long
 description. This file owns the 5.29.0 assertions for both: the section must lead with score movements,
-carry a fix-only ``### Security`` block, disclose exactly the score divergences the code still dispositions
-(the phrase maps are checked for set equality against the live ``SEVERITY_DIVERGENCES`` and
-``UNBRIDGED_DASHBOARD_TITLES``, so fixing or adding a divergence turns this red until the notes follow), and
-state that the divergences fixed in 5.29.0 are withdrawn.
+carry a fix-only ``### Security`` block, disclose exactly the score divergences the 5.29.0 release shipped
+(the phrase maps are checked for set equality against frozen 5.29.0 snapshots of the ``SEVERITY_DIVERGENCES``
+and ``UNBRIDGED_DASHBOARD_TITLES`` keys, not the live dicts: the 5.29.0 section is published history and must not
+track live code, Phase 256 D-28), and state that the divergences fixed in 5.29.0 are withdrawn. The live README
+rule moves to tests/test_readme_known_defects_live.py (256-13).
 
 Reads CHANGELOG.md and README.md only; never touches ``.planning/`` (gitignored, absent in CI). Pinned to
 5.29.0 via ``_PINNED_VERSION``; it does not read pyproject's version, so a later bump cannot repoint it.
@@ -16,10 +17,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from quirk.dashboard.api.finding_title_bridge import (
-    SEVERITY_DIVERGENCES,
-    UNBRIDGED_DASHBOARD_TITLES,
-)
 from tests.test_changelog_5280_section import _parity_violations
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -57,7 +54,21 @@ _REQUIRED_TERMS: tuple[str, ...] = (
     "Junos OS Evolved",
 )
 
-# Live-derived: the key sets must EQUAL the live dicts.
+# The divergence keys as published in 5.29.0 (Phase 256 D-28 / research C4).
+# The 5.29.0 section is published history and must not track live code, so
+# later releases can fix and remove divergences without rewriting these notes.
+# Frozen from the live dicts at 3ff660dc, which still equalled the 5.29.0 set
+# (the phrase-map equality test was green there).
+_RELEASE_5290_DIVERGENCE_KEYS: frozenset[str] = frozenset({
+    "Kerberos weak etype: ",
+    "DNSSEC: ",
+    "Unencrypted HTTP service",
+})
+_RELEASE_5290_DASHBOARD_ONLY_KEYS: frozenset[str] = frozenset({
+    "Quantum-",
+})
+
+# The key sets must EQUAL the 5.29.0 release snapshots above.
 _DIVERGENCE_PHRASES: dict[str, str] = {
     "Kerberos weak etype: ": "Kerberos weak-encryption",
     "DNSSEC: ": "DNSSEC",
@@ -185,11 +196,19 @@ def test_required_terms_present() -> None:
 
 
 def test_divergence_phrase_sets_match_live_code() -> None:
-    assert set(_DIVERGENCE_PHRASES) == set(SEVERITY_DIVERGENCES)
-    assert set(_DASHBOARD_ONLY_PHRASES) == set(UNBRIDGED_DASHBOARD_TITLES)
+    """The phrase maps equal the 5.29.0 release snapshot of the divergence keys.
+
+    The name keeps "live_code" because it is UAT-cited; since Phase 256 D-28 it
+    checks the frozen 5.29.0 snapshot, not the live dicts. The live rule is
+    tests/test_readme_known_defects_live.py (256-13).
+    """
+    assert set(_DIVERGENCE_PHRASES) == set(_RELEASE_5290_DIVERGENCE_KEYS)
+    assert set(_DASHBOARD_ONLY_PHRASES) == set(_RELEASE_5290_DASHBOARD_ONLY_KEYS)
 
 
 def test_known_defects_disclose_live_divergences() -> None:
+    """The 5.29.0 Known defects name every divergence in the 5.29.0 release
+    snapshot (Phase 256 D-28; the name is kept for its citations)."""
     kd = _norm(_known_defects()).lower()
     assert any("dashboard" in ln.lower() and "report" in ln.lower() and re.search(r"differ", ln, re.I)
                for ln in _known_defects().splitlines()) or ("dashboard" in kd and "differ" in kd)
@@ -241,10 +260,13 @@ def _readme_whats_new_v529() -> str:
 
 def test_readme_whats_new_v529_discloses_divergences() -> None:
     """README's version-free "### Known defects" list (under ``## What's New``)
-    discloses every known divergence.
+    discloses every divergence in the 5.29.0 release snapshot.
 
     The name keeps "v529" because the UAT corpus cites this node by name; it
-    has read the version-free list since Phase 255 D-29.
+    has read the version-free list since Phase 255 D-29. Since Phase 256 D-28
+    its phrase maps are the frozen 5.29.0 snapshot, not the live dicts; the
+    rule that README names exactly the live remaining cases moves to
+    tests/test_readme_known_defects_live.py (256-13).
     """
     sec = _norm(_readme_whats_new_v529()).lower()
     phrases = (list(_DIVERGENCE_PHRASES.values()) + list(_DASHBOARD_ONLY_PHRASES.values())
