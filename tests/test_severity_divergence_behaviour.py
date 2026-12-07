@@ -462,9 +462,11 @@ def _mutate_drop_dnssec_from_identity_adapter(text: str) -> str:
 
 
 def _mutate_drop_scan_error_guard(text: str) -> str:
-    """Remove the scan_error guard (236-09, XSURF-09): errored TLS rows then
-    derive dashboard-only HIGH findings again."""
-    anchor = 'if getattr(ep, "scan_error", None):'
+    """Remove the terminal scan-error guard (236-09, XSURF-09; retargeted
+    256-10, pitfall 1): errored TLS rows then derive dashboard-only HIGH
+    findings again. The anchor is the dashboard-only line that 256-11 does not
+    rewrite (it changes only ``scan_error_is_terminal``'s body)."""
+    anchor = "if scan_error_is_terminal(ep):"
     assert text.count(anchor) == 1, "M3 anchor must occur exactly once"
     return text.replace(anchor, "if False:")
 
@@ -505,7 +507,7 @@ _MUTATIONS = (
      _mutate_drop_dnssec_from_identity_adapter, "dnssec_none"),
     ("M2_untrusted_ca_to_high", _mutate_untrusted_ca, "tls_untrusted_ca"),
     ("M3_drop_scan_error_guard", _mutate_drop_scan_error_guard,
-     "tls_scan_error_with_fields"),
+     "tls_handshake_failed"),
 )
 
 

@@ -234,66 +234,9 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
 # an empty dict is valid and the gate's non-vacuity comes from its mutations.
 # ---------------------------------------------------------------------------
 POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
-    "SSH quantum planning advisory": {
-        "reason": (
-            "Report raises an INFO SSH quantum planning advisory for classical "
-            "key exchange; the dashboard raises none."
-        ),
-        "ledger": "261116-report-only-medium-low-population-gap",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"ssh_classical_kex": 1},
-    },
-    "Unknown open service": {
-        "reason": (
-            "Report raises MEDIUM 'Unknown open service' for an unclassified open "
-            "port; the dashboard raises none."
-        ),
-        "ledger": "261116-report-only-medium-low-population-gap",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"unknown_open_service": 1},
-    },
-    "Informational protocol observation": {
-        "reason": (
-            "Report turns every errored, post-handshake-blocked or CLOSED-port "
-            "row into an INFO 'Informational protocol observation' (CLOSED-port "
-            "rows are also named in ledger 261116-report-only-medium-low- "
-            "population-gap); the dashboard derives no finding from an errored or "
-            "closed row."
-        ),
-        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {
-            "container_scan_error": 1, "tls_scan_error_with_fields": 1,
-            "http_scan_error": 1, "kerberos_scan_error": 1, "dnssec_scan_error": 1,
-            "smime_scan_error": 1, "adcs_scan_error": 1,
-            "tls_post_handshake_expired": 1, "closed_port_row": 1,
-        },
-    },
-    "TLS handshake blocked assessment": {
-        "reason": (
-            "Report raises MEDIUM 'TLS handshake blocked assessment' for a "
-            "handshake-failed row; the dashboard derives nothing from an errored "
-            "row."
-        ),
-        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"tls_handshake_failed": 1},
-    },
-    "Source scan incomplete": {
-        "reason": (
-            "Report raises an INFO 'Source scan incomplete for <repo>' for a "
-            "source row with a scan error; the dashboard derives nothing from an "
-            "errored row."
-        ),
-        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"source_scan_error": 1},
-    },
+    # Phase 256-09/10: the key, legacy-suite, SSH advisory, Unknown open
+    # service and errored-row entries are deleted; both surfaces share the
+    # helpers in findings_evaluator (scan_error_findings and friends).
 }
 
 # ---------------------------------------------------------------------------
