@@ -240,11 +240,17 @@ def _readme_whats_new_v529() -> str:
 
 
 def test_readme_whats_new_v529_discloses_divergences() -> None:
+    """README's version-free "### Known defects" list (under ``## What's New``)
+    discloses every known divergence.
+
+    The name keeps "v529" because the UAT corpus cites this node by name; it
+    has read the version-free list since Phase 255 D-29.
+    """
     sec = _norm(_readme_whats_new_v529()).lower()
     phrases = (list(_DIVERGENCE_PHRASES.values()) + list(_DASHBOARD_ONLY_PHRASES.values())
                + [p for _, p in _TODO_DIVERGENCE_PHRASES] + [_HEDGE])
     missing = [p for p in phrases if p.lower() not in sec]
-    assert not missing, f"README What's New v5.29 omits divergence phrases: {missing}"
+    assert not missing, f"README What's New \"### Known defects\" list omits divergence phrases: {missing}"
     assert "semgrep" not in sec and "key vault" not in sec and "sensor identity" not in sec  # fixed in 5.30.0
     assert "cisco" in sec and "firmware cve" in sec
 
