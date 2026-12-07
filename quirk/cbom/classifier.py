@@ -271,9 +271,12 @@ _FALLBACK = (CryptoPrimitive.UNKNOWN, None, None)
 # The CBOM builder registers a certificate key as f"{alg}-{size}" (e.g.
 # "ECDSA-256", "RSA-8192"). Such a name resolves to its family row's primitive
 # at NIST level 0, with the classical level from NIST SP 800-57 Part 1 Table 2.
-# Anchored, one alternation group, no nested quantifiers (T-255-01).
+# One alternation group, no nested quantifiers (T-255-01). The size is
+# ASCII-only and at most six digits, and the name must match in full
+# (fullmatch): names come from scanned hosts, and int() raises on Python 3.11+
+# for more than 4300 digits (code review CR-01).
 # ---------------------------------------------------------------------------
-_SIZED_FAMILY_RE = re.compile(r"^(rsa|ecdsa|ec|ed25519|ed448|dsa)-(\d+)$")
+_SIZED_FAMILY_RE = re.compile(r"(rsa|ecdsa|ec|ed25519|ed448|dsa)-([0-9]{1,6})")
 
 # RSA: floor to the largest listed modulus at or below N (A-15); below 1024
 # the classical level is unknown (A-16).
@@ -292,7 +295,7 @@ _EC_CLASSICAL: dict[int, int] = {192: 96, 224: 112, 256: 128, 384: 192, 521: 256
 
 def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] | None:
     """Resolve ``<family>-<size>`` to (family primitive, 0, classical level)."""
-    match = _SIZED_FAMILY_RE.match(key)
+    match = _SIZED_FAMILY_RE.fullmatch(key)
     if match is None:
         return None
     family, size_text = match.group(1), match.group(2)
