@@ -4,11 +4,11 @@ milestone: v5.32
 milestone_name: Report Truth
 status: planning
 last_updated: "2026-12-07T12:00:00.000Z"
-last_activity: "2026-12-07 -- Phase 255 closed (PR #126, merge 6c6aeec9); Phase 256 discussed, planning next on v532-phase-256"
+last_activity: "2026-12-07 -- Phase 256 planned (17 plans, 14 waves); executing on v532-phase-256"
 progress:
   total_phases: 7
   completed_phases: 1
-  total_plans: 13
+  total_plans: 30
   completed_plans: 13
   percent: 14
 ---
@@ -1602,9 +1602,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 256 of 255–261 (Report and Dashboard Agreement): DISCUSSED. Phase 255 is CLOSED.
-Plan: 0 of TBD
-Status: Ready to plan Phase 256. 256-CONTEXT D-01..D-31 (smart discuss, recommend-and-lock), gathered 2026-12-07 while main CI ran on the 255 merge commit; artifacts untracked.
+Phase: 256 of 255–261 (Report and Dashboard Agreement): PLANNED. Phase 255 is CLOSED.
+Plan: 0 of 17 complete (14 waves)
+Status: Ready to execute Phase 256. 256-CONTEXT D-01..D-31 + A-01..A-05 (A-01: Kerberos AES etypes produce no weak-etype finding on either surface, orchestrator override of a false HIGH). Plan checker: 2 blockers + 8 warnings fixed in one revision; re-check found one import-tier warning, fixed by hand in 256-08.
+- Previous status: Ready to plan Phase 256. 256-CONTEXT D-01..D-31 (smart discuss, recommend-and-lock), gathered 2026-12-07 while main CI ran on the 255 merge commit; artifacts untracked.
 - Previous status: Phase 255 CLOSED 2026-12-07.
 - Verification: passed 5/5 (11/11 requirements). Its `ci:` block comes from `branch_ci_state.py --branch main` at the merge commit 6c6aeec9 (Python CI 47808070758, Dashboard Quality 47808070474, both push, green); pre-merge branch observation green at 03c13fe6.
 - PR #126 merged as 6c6aeec9 (tree identical to the PR head 03c13fe6). CLASS-01..07, CBOM-05 and DOCS-06..08 are complete; CLASS-04's requirement text amended to the A-01 wording (the offered key exchange gates the SSH advisory; host keys do not).

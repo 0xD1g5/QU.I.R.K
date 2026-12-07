@@ -169,7 +169,27 @@ Plans:
   3. A TLS endpoint that fails after a successful handshake keeps its legacy-version and expired-certificate findings and records the error alongside them.
   4. One weak-cipher broker endpoint yields one finding, and History and Trends report the same HIGH count for that scan.
   5. The divergence gate keys on canonical titles, fails when a new residual shares a key with an existing disposition, and reports zero undispositioned divergences; `999.132` is closed or narrowed to named members outside v5.32; the score movement is recorded.
-**Plans**: TBD
+**Plans**: 17 plans in 14 waves
+
+Plans:
+
+- [ ] 256-01-PLAN.md — deferred ledger rows, uncovered fixture families, 5.28.0/5.29.0 changelog snapshots frozen (AGREE-04, AGREE-07)
+- [ ] 256-02-PLAN.md — dashboard S/MIME and AD CS identity cards, SMIME/ADCS/BROKER filter options, bundle (AGREE-02, AGREE-06)
+- [ ] 256-03-PLAN.md — one Kerberos etype predicate; AES etypes produce no weak-etype finding; evidence counter and scanner map (AGREE-01)
+- [ ] 256-04-PLAN.md — divergence gate rebuilt title-aware with exact residual counts, population leg, mutations M1-M6 (AGREE-04, AGREE-07)
+- [ ] 256-05-PLAN.md — Kerberos weak-etype finding in the shared identity evaluator; catalog override bypassed (AGREE-01)
+- [ ] 256-06-PLAN.md — DNSSEC findings in the shared identity evaluator; KSK/ZSK duplicates collapsed (AGREE-01, AGREE-07)
+- [ ] 256-07-PLAN.md — S/MIME and AD CS findings on both surfaces; ESC6 MEDIUM (AGREE-02)
+- [ ] 256-08-PLAN.md — one shared HTTP rewrite beside mTLS-required TLS rows; storyline siblings resolved (AGREE-03, AGREE-04)
+- [ ] 256-09-PLAN.md — report-only MEDIUM/LOW population on both surfaces; quantum-vulnerable key predicate (AGREE-04)
+- [ ] 256-10-PLAN.md — shared scan-error findings for every protocol; CLOSED rows skipped; SSH advisory and unknown service shared (AGREE-04, AGREE-07)
+- [ ] 256-11-PLAN.md — post-handshake TLS failure keeps observed findings plus an incomplete-enumeration finding (AGREE-05)
+- [ ] 256-12-PLAN.md — broker dedupe in evaluator, scanner and counter; History = Trends = Findings; divergence census zero (AGREE-06, AGREE-07)
+- [ ] 256-13-PLAN.md — report-format render test; README :125/:157 rewrite and live README test (AGREE-01, AGREE-02, AGREE-07)
+- [ ] 256-14-PLAN.md — 256-SCORE-MOVEMENT.md with the before/after harness (all)
+- [ ] 256-15-PLAN.md — docs, lab oracles, master guide, vault sync (all)
+- [ ] 256-16-PLAN.md — CHANGELOG [Unreleased] incl. score movements, UAT Series 256, 999.132 narrowed (all)
+- [ ] 256-17-PLAN.md — full suite, PR, branch CI, VALIDATION, close manifest for Phase 257's branch (all)
 **UI hint**: yes
 
 ### Phase 257: Score Inputs
