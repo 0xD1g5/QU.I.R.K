@@ -85,6 +85,85 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
     "ecdh-nistp521-kyber-1024r3-sha512-d00": (CryptoPrimitive.KEM, 5, 256),
     # Weak SSH KEX algorithms (ssh-weak profile — Phase 88 SCORE-CBOM-01)
     "diffie-hellman-group1-sha1": (CryptoPrimitive.KEY_AGREE, 0, 80),
+    # Classical SSH KEX names from ssh-audit's algorithm database (code
+    # review WR-05). GENERATED, not hand-picked, from ssh-audit 3.9.0
+    # ssh_audit/ssh2_kexdb.py, SSH2_KexDB.get_db()["kex"]: every name that
+    # carries WARN_NOT_PQ_SAFE ("does not provide protection against
+    # post-quantum attacks") and no post-quantum/hybrid note, minus wildcard
+    # gss-*-* patterns and names already listed above. The key is the name
+    # with its vendor suffix stripped and lowercased, as classify_algorithm
+    # looks it up. Level 0 (Shor-breakable); the classical level is left
+    # unknown (None) because the database does not give one. RFC 4432 RSA key
+    # transport (rsa*-sha*) is PKE, everything else KEY_AGREE.
+    # tests/test_classifier_ssh_audit_kexdb_255.py re-checks this against the
+    # installed ssh-audit.
+    "curve25519sha256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "curve448-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group14-sha224": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group15-sha256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group15-sha384": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group15-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group16-sha256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group16-sha384": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group17-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman_group17-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group18-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group1-sha256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group-exchange-sha1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group-exchange-sha224": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group-exchange-sha384": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "diffie-hellman-group-exchange-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.2.840.10045.3.1.1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.2.840.10045.3.1.7": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.10": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.16": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.26": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.27": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.33": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.34": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.35": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.36": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.37": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-1.3.132.0.38": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-4mhb+nbt3alasrq7mnb4cg==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-5pprsuqtiatjust5vznbjg==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-9uzncgwtlenscecza7v1mw==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-brainpoolp256r1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-brainpoolp384r1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-brainpoolp521r1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-curve25519": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-d3fefcjyoj/kfxgaylddya==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-h/ssxnlctrbh7i9atyeb3a==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-m/ftsamrv4j/wy6rvuak7a==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-mnvwcxaos1hgmhplvbc94w==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistb233": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistb409": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistk163": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistk233": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistk283": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistk409": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistp192": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistp224": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-nistt571": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-qcbg5cn/jjsz7nber7enoa==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-qcfqamamghtzimt0z+tuzw==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-vqbg4qrpjxx1exzdv0gdwq==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-wiriu8tkjmz418smqlqtvq==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecdh-sha2-zd/b3hu/71952arpug4ojq==": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "ecmqv-sha2": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgocurve25519sha256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgodh14sha1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgodh1sha1": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgoecdh256": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgoecdh384": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexalgoecdh521": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "kexguess2": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "m383-sha384": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "m511-sha512": (CryptoPrimitive.KEY_AGREE, 0, None),
+    "rsa1024-sha1": (CryptoPrimitive.PKE, 0, None),
+    "rsa2048-sha256": (CryptoPrimitive.PKE, 0, None),
+    "sm2kep-sha2-nistp256": (CryptoPrimitive.KEY_AGREE, 0, None),
     # ------------------------------------------------------------------
     # SSH host key algorithms
     # ------------------------------------------------------------------

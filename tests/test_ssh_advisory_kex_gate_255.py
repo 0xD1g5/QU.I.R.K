@@ -215,3 +215,59 @@ def test_truncated_unrecognised_list_counts_omitted_names():
     kex = [f"vendor-kex-{i}@example.com" for i in range(4)]
     desc = _advisories(_row(_ssh_json(kex)))[0]["description"]
     assert "and 1 more" in desc
+
+
+# ---------------------------------------------------------------------------
+# Code review WR-05 (iteration 2): every classical KEX name in ssh-audit's
+# database has a level-0 row, so stock classical servers read "only
+# classical" and the hedge is kept for names that are genuinely unknown.
+# ---------------------------------------------------------------------------
+
+# OpenSSH 8.x sshd default KexAlgorithms (sshd_config(5)), plus the strict-KEX
+# pseudo-entry a patched server adds.
+_OPENSSH_8_DEFAULT = [
+    "curve25519-sha256", "curve25519-sha256@libssh.org",
+    "ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
+    "diffie-hellman-group-exchange-sha256",
+    "diffie-hellman-group16-sha512", "diffie-hellman-group18-sha512",
+    "diffie-hellman-group14-sha256", "kex-strict-s-v00@openssh.com",
+]
+# OpenSSH 9.x default with its hybrid entry, and the same list with the
+# hybrid removed (a 9.x server configured classical-only).
+_OPENSSH_9_DEFAULT = ["sntrup761x25519-sha512@openssh.com"] + _OPENSSH_8_DEFAULT
+_OPENSSH_9_CLASSICAL = [k for k in _OPENSSH_9_DEFAULT if "sntrup" not in k]
+# Chaos lab ssh-weak profile (expected_results_v4.md, port 20022).
+_SSH_WEAK_LAB = ["diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1",
+                 "diffie-hellman-group-exchange-sha1"]
+
+
+@pytest.mark.parametrize("kex", [
+    _OPENSSH_8_DEFAULT, _OPENSSH_9_CLASSICAL, _SSH_WEAK_LAB,
+    ["curve448-sha512", "diffie-hellman-group15-sha512",
+     "diffie-hellman-group17-sha512", "ecdh-sha2-brainpoolp256r1@genua.de",
+     "ecdh-sha2-1.3.132.0.10", "diffie-hellman-group-exchange-sha512@ssh.com"],
+], ids=["openssh-8-default", "openssh-9-classical-only", "chaos-ssh-weak",
+        "other-classical-families"])
+def test_stock_classical_kex_reads_only_classical(kex):
+    adv = _advisories(_row(_ssh_json(kex)))
+    assert len(adv) == 1
+    desc = adv[0]["description"]
+    assert "offers only classical key exchange" in desc
+    assert "not recognised" not in desc
+
+
+def test_openssh_9_default_with_hybrid_has_no_advisory():
+    assert _advisories(_row(_ssh_json(_OPENSSH_9_DEFAULT))) == []
+
+
+@pytest.mark.parametrize("kex,unknown", [
+    (["sntrup4591761x25519-sha512@tinyssh.org"],
+     "sntrup4591761x25519-sha512@tinyssh.org"),
+    (_OPENSSH_8_DEFAULT + ["vendor-kex-sha256@example.com"],
+     "vendor-kex-sha256@example.com"),
+], ids=["withdrawn-sntrup", "classical-plus-one-unknown"])
+def test_one_genuinely_unknown_name_keeps_the_hedge(kex, unknown):
+    desc = _advisories(_row(_ssh_json(kex)))[0]["description"]
+    assert "not recognised as post-quantum" in desc
+    assert unknown in desc
+    assert "diffie-hellman-group18-sha512" not in desc
