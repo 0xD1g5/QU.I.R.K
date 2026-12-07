@@ -698,10 +698,15 @@ def finding_by_id_and_title(
     # Phase 256 D-06/D-13: the list view rewrites an HTTP row's finding using
     # its sibling rows on the same host:port, so the title the client rendered
     # may be a rewritten one. Re-apply the shared rewrite with that row's
-    # siblings: the same scan_run_id, or, when it is NULL, the list's own
-    # window [anchor - SESSION_BRACKET, anchor] where the anchor is the newest
-    # NULL-run row at most SESSION_BRACKET after this one (256 review CR-01;
-    # the rewrite itself is order-independent). No segment filter: the
+    # siblings: the same scan_run_id, or, when it is NULL, the window
+    # [anchor - SESSION_BRACKET, anchor] over NULL-run rows, where the anchor
+    # is the newest NULL-run row at most SESSION_BRACKET after this one (256
+    # review CR-01; the rewrite itself is order-independent). For a NULL-run
+    # row this approximates only the list's "latest" view: a legacy scan
+    # opened from History uses the same-second or job-lifetime window, and the
+    # latest legacy window also admits keyed rows (256 review iteration 2
+    # WR-02, open: matching it needs the list's scan_id on this route, an API
+    # change recorded in 256-REVIEW-FIX.md). No segment filter: the
     # Findings page filters segments client-side after derivation, so its
     # rewrite saw siblings from every segment.
     if (ep.protocol or "").upper() == "HTTP" and ep.port in WELL_KNOWN_TLS_PORTS:
