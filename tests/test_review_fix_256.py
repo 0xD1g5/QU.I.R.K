@@ -174,3 +174,59 @@ def test_wr01_rewrite_has_no_one_sided_flag():
 
     from quirk.engine.findings_evaluator import rewrite_http_findings
     assert "drop_duplicate_mtls" not in inspect.signature(rewrite_http_findings).parameters
+
+
+# ---------------------------------------------------------------------------
+# WR-02: the dashboard collapses same-address duplicates like the report
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("family", ["adcs_two_errored_rows", "tls_two_timeout_rows",
+                                    "rsa_2048_two_rows", "ssh_two_rows"])
+def test_wr02_duplicate_rows_give_one_finding_on_both_surfaces(family):
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rep, dash = _both(FAMILY_ROWS[family]())
+    assert rep == dash, (rep, dash)
+    assert rep and all(n == 1 for n in rep.values()), rep
+
+
+def test_wr02_kept_item_resolves_in_the_storyline():
+    """The surviving item's id is a row that yields that title."""
+    from quirk.dashboard.api.finding_derivation import (
+        derive_dashboard_finding_items,
+        findings_for_endpoint,
+    )
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rows = FAMILY_ROWS["adcs_two_errored_rows"]()
+    items = derive_dashboard_finding_items(rows)
+    by_id = {r.id: r for r in rows}
+    assert len(items) == 1
+    assert items[0].title in {f.title for f in findings_for_endpoint(by_id[items[0].id])}
+
+
+def test_wr02_dedupe_never_collapses_what_the_report_keeps():
+    """Same title, different evidence at one host:port: a SHA-1 leaf that is
+    CA-issued (HIGH) beside a self-signed one (LOW), and two expired leaves
+    with different dates. The report keeps both of each; so must the
+    dashboard (its remediation text is constant, so a title+remediation key
+    alone would over-collapse)."""
+    from datetime import datetime as _dt
+
+    rows = [
+        _ep(id=20, host="10.256.4.1", cert_sig_alg="sha1", tls_version="TLSv1.3",
+            cert_subject="CN=a", cert_issuer="CN=a"),
+        _ep(id=21, host="10.256.4.1", cert_sig_alg="sha1", tls_version="TLSv1.3",
+            cert_subject="CN=b", cert_issuer="CN=ca"),
+        _ep(id=22, host="10.256.4.2", tls_version="TLSv1.3",
+            cert_not_after=_dt(2020, 1, 1)),
+        _ep(id=23, host="10.256.4.2", tls_version="TLSv1.3",
+            cert_not_after=_dt(2021, 6, 1)),
+    ]
+    from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
+
+    rep, dash = _both(rows)
+    canon = Counter()
+    for (h, p, sev, t), n in dash.items():
+        canon[(h, p, sev, canonical_cli_title(t) or t)] += n
+    assert rep == canon, (rep, canon)
+    assert rep[("10.256.4.2", 443, "CRITICAL", "TLS certificate expired")] == 2

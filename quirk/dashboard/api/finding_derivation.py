@@ -500,6 +500,38 @@ def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
     return [FindingItem(**d) for d in rewritten]
 
 
+_SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+
+def _rewrite_and_dedupe(eps, findings: list[FindingItem]) -> list[FindingItem]:
+    """The report's post-processing for the per-endpoint findings, in the
+    report's order: the shared HTTP rewrite, then a same-address dedupe
+    (256 review WR-02). Several rows at one host:port that yield the same
+    finding (AD CS CA and template enumeration both unreachable, multi-source
+    TLS/SSH rows) are one finding, as ``_dedupe_findings`` makes them in the
+    report.
+
+    The key is (host, port, title, remediation, description), the report's
+    (host, port, title, recommendation) plus the description: the dashboard's
+    own TLS items carry constant remediation text where the report's
+    recommendation varies (an expiry date, a catalog text per hash), so the
+    report key alone would collapse findings the report keeps. The higher
+    severity wins, as in the report. The kept item keeps its own row id, so
+    the storyline resolves it.
+    """
+    out: list[FindingItem] = []
+    at: dict = {}
+    for f in _apply_http_rewrite(eps, findings):
+        key = (f.host, f.port, f.title, f.remediation or "", f.description or "")
+        i = at.get(key)
+        if i is None:
+            at[key] = len(out)
+            out.append(f)
+        elif _SEVERITY_RANK.get(f.severity, 99) < _SEVERITY_RANK.get(out[i].severity, 99):
+            out[i] = f
+    return out
+
+
 def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     """The ONE finding recipe behind every dashboard score (Phase 228 D-08).
 
@@ -511,7 +543,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     the report's own container evaluator). Router-free: no FastAPI or DB use.
     """
     eps = list(endpoints)
-    findings = _apply_http_rewrite(eps, _derive_findings(eps))
+    findings = _rewrite_and_dedupe(eps, _derive_findings(eps))
     for idf in _derive_identity_findings(eps):
         findings.append(FindingItem(
             host=idf.host,

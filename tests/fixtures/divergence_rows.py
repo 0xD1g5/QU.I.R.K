@@ -758,6 +758,36 @@ _ADVISORY_FAMILIES = {
 }
 
 
+# (k) 256 review WR-02: several rows at one host:port that yield the same
+# finding. The report collapses them (_dedupe_findings); the dashboard must too.
+def _adcs_two_errored_rows():
+    """AD CS emits one adcs-unreachable row for CA enumeration and another
+    for template enumeration at the same host:port (adcs_scanner.py)."""
+    host = _fam_host(110)
+    return [_ep(host, port=389, protocol="ADCS",
+                service_detail="adcs-unreachable|base=CN=%s" % base,
+                severity="LOW", scan_error="LDAPOperationResult: noSuchObject",
+                scan_error_category="exception")
+            for base in ("Enrollment Services", "Certificate Templates")]
+
+
+def _tls_two_timeout_rows():
+    host = _fam_host(111)
+    return [_ep(host, port=443, protocol="TLS", scan_error="TIMEOUT: timed out",
+                tls_blocker_reason="TIMEOUT") for _ in range(2)]
+
+
+def _rsa_2048_two_rows():
+    host = _fam_host(112)
+    return [_tls(host, cert_pubkey_alg="RSA", cert_pubkey_size=2048)
+            for _ in range(2)]
+
+
+def _ssh_two_rows():
+    host = _fam_host(113)
+    return [_ep(host, port=22, protocol="SSH") for _ in range(2)]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -870,6 +900,11 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "broker_two_endpoints_duplicated": _broker_two_endpoints_duplicated,
     # (j)
     **_ADVISORY_FAMILIES,
+    # (k)
+    "adcs_two_errored_rows": _adcs_two_errored_rows,
+    "tls_two_timeout_rows": _tls_two_timeout_rows,
+    "rsa_2048_two_rows": _rsa_2048_two_rows,
+    "ssh_two_rows": _ssh_two_rows,
 }
 
 
