@@ -159,13 +159,14 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 ### Phase 257: Score Inputs
 **Goal**: Every counter the readiness score reads counts what its name says. Liveness, closed-port and advisory rows stop lowering the score, ML-DSA tokens are not weak, the legacy-TLS trigger and the burndown read the right evidence, the PQC probe's extra TLS row is not a failed handshake, QRAMM notices a changed answer, and the `999.131`/`999.139` clusters close or narrow.
 **Depends on**: Phase 256 (score-touching phases run in sequence so each movement is measured against a settled baseline)
-**Requirements**: SCORE-15, SCORE-16, SCORE-17, SCORE-18, SCORE-19, SCORE-20, SCORE-21, SCORE-22
+**Requirements**: SCORE-15, SCORE-16, SCORE-17, SCORE-18, SCORE-19, SCORE-20, SCORE-21, SCORE-22, SCORE-24
 **Success Criteria** (what must be TRUE):
   1. A scan whose only error rows are liveness skips, closed ports and advisories has `scan_error_count` 0 and no liveness INFO finding, and its score equals the same scan without those rows.
   2. An ML-DSA bearer token is not counted weak, a legacy-TLS endpoint triggers the roadmap item and score lift with no LOW finding present, and a TLS key-exchange finding appears under key establishment in the EO 14412 burndown.
   3. A PQC probe's extra TLS row never counts as a failed handshake or a key-reuse member, and the old-OpenSSL advisory's hybrid counting matches the decision recorded in 257-CONTEXT.md and `docs/report-interpretation.md`.
   4. Changing one QRAMM answer without changing how many are answered marks the score stale.
   5. The `999.131` and `999.139` ledger rows are closed or name only members outside v5.32 with a reason, and each score movement this phase causes is recorded.
+  6. On the score ladder, adding one clean row of a not-yet-assessed domain no longer raises the headline (R2/R3/R4 re-measured), while a weak first row still lowers it.
 **Plans**: TBD
 
 ### Phase 258: One Calibration Profile

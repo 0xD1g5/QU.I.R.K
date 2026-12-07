@@ -137,6 +137,12 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 - [ ] **SCORE-22**: The `999.131` and `999.139` umbrellas close, or narrow to named members outside v5.32
   with the reason recorded, and the scoring code comments stop quoting stale weight sums and line numbers.
   Sources: `999.131`, `999.139`, `261012-doc224-stale-scoring-weight-and-technical-line-comments`.
+- [ ] **SCORE-24**: A domain assessed for the first time enters the headline score at the mean of the domains
+  already assessed, not at 25/25, so a clean first row no longer raises the score while the domain's weaknesses
+  still lower it (behaviour when no domain is yet assessed is decided in 257-CONTEXT.md). The pin
+  `test_newly_assessed_domain_step_is_deliberate_coverage_credit` changes to assert the new property, and the
+  ladder movement is part of SCORE-23's measurement. Source:
+  `261027-score-newly-assessed-domain-step-is-coverage-credit` (operator decision 2026-12-06: neutral entry).
 
 ### One calibration profile (CAL, SCORE)
 
@@ -264,8 +270,6 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | Item | Reason |
 |------|--------|
 | A social announcement for 5.32.0 | Not part of this milestone; the release ships without a launch post |
-| `A0527:PUBREPO-PLANNING-EXCL` (`.planning/` tracked in the public repo) | A decision row, recommended DEFERRED by the PM review: the force-add convention for grandfathered files is established practice |
-| `261027-score-newly-assessed-domain-step-is-coverage-credit` | Deliberate in SCORE-09; a design question, not a defect; recommended DEFERRED by the PM review |
 | Any score-formula change inside Phase 261 | 212 §8: re-scoring inside a tag freezes an unmeasured number; score changes end at SCORE-23 |
 | Scopes B and C | v5.33 and v5.34 candidates (see Future Requirements) |
 | `docs/api-reference.md` | Already ledgered (`261205-api-reference-doc-missing`, P3) |
@@ -300,6 +304,7 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SCORE-20 | Phase 257 | Pending |
 | SCORE-21 | Phase 257 | Pending |
 | SCORE-22 | Phase 257 | Pending |
+| SCORE-24 | Phase 257 | Pending |
 | CAL-01 | Phase 258 | Pending |
 | CAL-02 | Phase 258 | Pending |
 | CAL-03 | Phase 258 | Pending |
@@ -322,4 +327,4 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | REL-22 | Phase 261 | Pending |
 | REL-23 | Phase 261 | Pending |
 
-**Coverage:** 47 requirements, 47 mapped, 0 unmapped.
+**Coverage:** 48 requirements, 48 mapped, 0 unmapped.
