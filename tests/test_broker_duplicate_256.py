@@ -8,6 +8,7 @@ dedupe, the evidence counter, the TS/Python drift and the API boundary.
 """
 from __future__ import annotations
 
+import itertools
 import re
 from datetime import datetime
 from pathlib import Path
@@ -91,33 +92,125 @@ def _row(host, port, proto, tls="TLSv1.2", **kw):
                            sslyze_fallback=None, **kw)
 
 
-def test_run_scan_keeps_every_successful_broker_tls_row():
-    """256 review WR-04: the Kafka/RabbitMQ rows store sslyze's first accepted
-    suite and the Redis row the negotiated one, so two successful rows at one
-    host:port are not duplicates. The scan keeps both (the CBOM and inventory
-    see both observations); the evaluator's (host, port, title) seen-set and
-    the evidence counter make them one finding and one count."""
+def test_run_scan_keeps_one_broker_tls_row_per_host_port_with_weakest_evidence():
+    """D-20 layer 2 (restored, 256 review iteration 2 CR-01): one successful
+    broker TLS row per (host, port) survives (the first driver's), and it
+    carries the weakest evidence any dropped duplicate observed, so no
+    weakness is lost: the lowest TLS version and the weakest cipher suite."""
     import run_scan
 
     k = [_row("h", 9093, "KAFKA-TLS", cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")]
-    r = [_row("h", 9093, "AMQPS"), _row("h", 5671, "AMQPS")]
+    r = [_row("h", 9093, "AMQPS", tls="TLSv1.1"), _row("h", 5671, "AMQPS")]
     rd = [_row("h", 9093, "REDIS-TLS", cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA"),
           _row("h", 6380, "REDIS-TLS")]
     k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, r, rd)
-    assert (k2, r2, rd2) == (k, r, rd)
+    assert [(e.port, e.protocol) for e in k2] == [(9093, "KAFKA-TLS")]
+    assert [(e.port, e.protocol) for e in r2] == [(5671, "AMQPS")]
+    assert [(e.port, e.protocol) for e in rd2] == [(6380, "REDIS-TLS")]
+    assert k2[0].tls_version == "TLSv1.1"
+    assert k2[0].cipher_suite == "TLS_RSA_WITH_AES_128_CBC_SHA"
     again = run_scan._dedupe_broker_api_error_rows(k2, r2, rd2)
     assert again == (k2, r2, rd2)
 
 
-@pytest.mark.parametrize("reverse", [False, True], ids=["kafka_first", "redis_first"])
-def test_distinct_cipher_evidence_gives_one_weak_finding_either_order(reverse):
-    rows = FAMILY_ROWS["broker_duplicate_distinct_ciphers"]()
-    if reverse:
-        rows.reverse()
+_EVIDENCE = (
+    ("TLSv1.2", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", True, False),
+    ("TLSv1", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", True, False),
+    ("TLSv1.3", "TLS_RSA_WITH_3DES_EDE_CBC_SHA", False, True),
+)
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+def test_run_scan_merged_evidence_is_independent_of_driver_order(order):
+    """Whichever driver saw which evidence, the kept row is the same."""
+    import run_scan
+
+    def mk(proto, i):
+        tls, cipher, pfs, weak = _EVIDENCE[i]
+        return _row("h", 26380, proto, tls=tls, cipher_suite=cipher,
+                    tls_pfs_supported=pfs, tls_weak_ciphers_present=weak)
+
+    k, r, rd = ([mk(p, i)] for p, i in zip(("KAFKA-TLS", "AMQPS", "REDIS-TLS"), order))
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, r, rd)
+    kept = k2 + r2 + rd2
+    assert len(kept) == 1
+    got = kept[0]
+    assert (got.protocol, got.tls_version, got.cipher_suite,
+            got.tls_pfs_supported, got.tls_weak_ciphers_present) == (
+        "KAFKA-TLS", "TLSv1", "TLS_RSA_WITH_3DES_EDE_CBC_SHA", False, True)
+
+
+def test_run_scan_merge_keeps_certificate_observation():
+    """A key type seen only by a dropped duplicate still reaches evidence."""
+    import run_scan
+
+    k = [_row("h", 9093, "KAFKA-TLS", cipher_suite="TLS_AES_128_GCM_SHA256",
+              cert_sig_alg="sha256")]
+    rd = [_row("h", 9093, "REDIS-TLS", cipher_suite="TLS_AES_128_GCM_SHA256",
+               cert_pubkey_alg="RSA", cert_pubkey_size=2048,
+               cert_subject="CN=b", cert_issuer="CN=b")]
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(k, [], rd)
+    assert (len(k2), len(r2), len(rd2)) == (1, 0, 0)
+    kept = k2[0]
+    assert (kept.cert_pubkey_alg, kept.cert_pubkey_size, kept.cert_sig_alg,
+            kept.cert_subject, kept.cert_issuer) == ("RSA", 2048, "sha256", "CN=b", "CN=b")
+    ev = build_evidence_summary(k2, [])
+    assert ev["cert_key_type_counts"]["RSA"] == 1
+    assert ev["certificate_observations"]["self_signed_count"] == 1
+
+
+@pytest.mark.parametrize("weak_driver", ["kafka", "redis"])
+def test_distinct_cipher_evidence_gives_one_weak_finding_either_order(weak_driver):
+    """The scan keeps one row per endpoint and that row carries the weak
+    suite whichever driver saw it, so the HIGH survives the D-20 dedupe."""
+    import run_scan
+
+    strong, weak = FAMILY_ROWS["broker_duplicate_distinct_ciphers"]()
+    if weak_driver == "kafka":
+        strong.cipher_suite, weak.cipher_suite = weak.cipher_suite, strong.cipher_suite
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows([strong], [], [weak])
+    rows = k2 + r2 + rd2
+    assert len(rows) == 1
     for derive in (derive_report_findings, derive_dashboard_scoring_findings):
         assert len(_high_weak(derive(rows))) == 1
     ev = build_evidence_summary(rows, derive_report_findings(rows))
     assert ev["motion_broker_weak_cipher_count"] == 1
+
+
+@pytest.mark.parametrize("raw", [False, True], ids=["after_scan_dedupe", "stored_rows"])
+def test_distinct_cipher_family_one_high_in_either_row_order(raw):
+    for reverse in (False, True):
+        rows = FAMILY_ROWS["broker_duplicate_distinct_ciphers"]()
+        if reverse:
+            rows.reverse()
+        if not raw:
+            import run_scan
+            k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(rows[:1], [], rows[1:])
+            rows = k2 + r2 + rd2
+        for derive in (derive_report_findings, derive_dashboard_scoring_findings):
+            assert len(_high_weak(derive(rows))) == 1
+
+
+@pytest.mark.parametrize("tls,severity", [("TLSv1.1", "HIGH"), ("TLSv1.2", "LOW")])
+def test_motion_page_one_finding_for_one_endpoint_on_a_shared_override_port(tls, severity):
+    """256 review iteration 2 CR-01: the three drivers probe one shared
+    override port in TLS mode; the Data-in-Motion page lists that endpoint
+    once (it has no dedupe of its own and puts the protocol in the title)."""
+    import run_scan
+    from quirk.dashboard.api.routes.scan import _derive_motion_findings
+
+    def mk(proto):
+        return _row("10.4.4.4", 26380, proto, tls=tls,
+                    cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                    cert_not_after=None)
+
+    k2, r2, rd2 = run_scan._dedupe_broker_api_error_rows(
+        [mk("KAFKA-TLS")], [mk("AMQPS")], [mk("REDIS-TLS")])
+    motion = _derive_motion_findings(k2 + r2 + rd2)
+    assert [(m.host, m.port, m.severity) for m in motion] == [
+        ("10.4.4.4", 26380, severity)]
+    ev = build_evidence_summary(k2 + r2 + rd2, [])
+    assert ev["totals"]["endpoints"] == 1
 
 
 def test_evidence_counts_legacy_tls_broker_once_per_host_port():

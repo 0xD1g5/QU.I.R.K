@@ -101,7 +101,13 @@ from quirk.discovery.nmap_provider import (
 from quirk.discovery.nmap_parser import to_targets as nmap_to_targets
 
 from quirk.assessment.operator_context import attach_context
-from quirk.engine.findings_evaluator import derive_report_findings
+from quirk.engine.findings_evaluator import (
+    BROKER_TLS_PROTOCOLS,
+    derive_report_findings,
+    is_weak_broker_cipher,
+)
+from quirk.intelligence.evidence import is_counted_weak_broker_cipher  # 256 review R2 CR-01
+from quirk.util.weak_crypto import is_weak_signature_hash  # 256 review R2 CR-01
 from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
 
@@ -675,6 +681,82 @@ def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints,
     return recorder.skip(reason, detail)
 
 
+# 256 review iteration 2 CR-01: ordering used to keep the WEAKEST observation
+# when D-20 layer 2 collapses one endpoint's broker TLS rows. Lower is weaker;
+# an unrecognised label sorts after every known one (it never hides a legacy
+# version seen by another driver).
+_BROKER_TLS_VERSION_RANK = {
+    "SSLV2": 0, "SSLV3": 1, "TLSV1": 2, "TLSV1.0": 2, "TLSV1.1": 3,
+    "TLSV1.2": 4, "TLSV1.3": 5,
+}
+_BROKER_CERT_FIELDS = (
+    "cert_pubkey_alg", "cert_pubkey_size", "cert_sig_alg", "cert_subject",
+    "cert_issuer", "cert_sans", "cert_not_after",
+)
+
+
+def _merge_broker_tls_rows(rows):
+    """Write the weakest evidence among ``rows`` onto ``rows[0]`` (in place).
+
+    The fields are every one the broker evaluator, the Data-in-Motion page and
+    the evidence counters read from a successful broker TLS row:
+    ``tls_version`` (lowest), ``cipher_suite`` (one the evaluator's HIGH
+    predicate flags, else one the evidence counter flags, else any), the
+    derived ``tls_weak_ciphers_present`` (any) / ``tls_pfs_supported`` (all),
+    and the certificate fields (the weakest certificate observed: smallest key,
+    then self-signed, then weak signature hash; empty fields filled from the
+    other rows). Every choice is a function of the set of rows, never of which
+    driver came first, so the kept row is the same whatever the driver order.
+    """
+    kept = rows[0]
+
+    def _s(v):
+        return str(v or "")
+
+    versions = [_s(getattr(e, "tls_version", None)) for e in rows]
+    kept.tls_version = min(
+        (v for v in versions if v),
+        key=lambda v: (_BROKER_TLS_VERSION_RANK.get(v.upper(), 9), v),
+    )
+
+    ciphers = [_s(getattr(e, "cipher_suite", None)) for e in rows]
+    best = min(ciphers, key=lambda c: (
+        not is_weak_broker_cipher(c), not is_counted_weak_broker_cipher(c),
+        not c, c,
+    ))
+    kept.cipher_suite = best or None
+
+    weak = [getattr(e, "tls_weak_ciphers_present", None) for e in rows]
+    if any(w is True for w in weak):
+        kept.tls_weak_ciphers_present = True
+    elif any(w is False for w in weak):
+        kept.tls_weak_ciphers_present = False
+    pfs = [getattr(e, "tls_pfs_supported", None) for e in rows]
+    if any(v is False for v in pfs):
+        kept.tls_pfs_supported = False
+    elif any(v is True for v in pfs):
+        kept.tls_pfs_supported = True
+
+    def _cert_key(e):
+        size = getattr(e, "cert_pubkey_size", None)
+        size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else 1 << 30
+        subj = _s(getattr(e, "cert_subject", None)).strip()
+        iss = _s(getattr(e, "cert_issuer", None)).strip()
+        sig = _s(getattr(e, "cert_sig_alg", None))
+        empty = sum(1 for f in _BROKER_CERT_FIELDS if not getattr(e, f, None))
+        return (size, not (subj and subj == iss), not is_weak_signature_hash(sig),
+                empty, _s(getattr(e, "cert_pubkey_alg", None)), subj, iss, sig)
+
+    with_cert = [e for e in rows if any(getattr(e, f, None) for f in _BROKER_CERT_FIELDS)]
+    if with_cert:
+        ordered = sorted(with_cert, key=_cert_key)
+        for field in _BROKER_CERT_FIELDS:
+            value = next((getattr(e, field, None) for e in ordered
+                          if getattr(e, field, None)), None)
+            if value is not None or hasattr(kept, field):
+                setattr(kept, field, value)
+
+
 def _dedupe_broker_api_error_rows(k, r, rd):
     """Phase 247 review CR-01: one sslyze api-error row per (host, port).
 
@@ -685,14 +767,34 @@ def _dedupe_broker_api_error_rows(k, r, rd):
     Keeps the first such row (Kafka, then RabbitMQ, then Redis order) and every
     other row untouched. Idempotent.
 
-    Successful broker TLS rows are never dropped here (256 review WR-04): the
-    Kafka/RabbitMQ rows store sslyze's first accepted suite and the Redis row
-    the negotiated one, so two rows at one (host, port) can carry different
-    cipher evidence. The evaluator emits one finding per (host, port, title)
-    and evidence counts once per (host, port) (Phase 256 D-20), so History,
-    Findings and Trends agree without losing an observation from the CBOM.
+    Phase 256 D-20 layer 2: the same shared-override overlap also yields one
+    SUCCESSFUL broker TLS row per driver for one (host, port). Keep the first
+    such row (Kafka, then RabbitMQ, then Redis order) and drop later ones, so
+    the endpoint is one row in the CBOM, inventory, evidence counters and the
+    Data-in-Motion page. The rows are not always identical (the Kafka/RabbitMQ
+    rows store sslyze's first accepted suite at the highest version, the Redis
+    row the negotiated one), so the kept row takes the weakest evidence of the
+    set (``_merge_broker_tls_rows``, 256 review iteration 2 CR-01) and no
+    weakness is lost. Plaintext rows and distinct ports are untouched.
     """
     seen = set()
+    groups = {}
+
+    def _is_ok_tls(ep):
+        return (
+            getattr(ep, "protocol", None) in BROKER_TLS_PROTOCOLS
+            and getattr(ep, "tls_version", None)
+            and not getattr(ep, "scan_error", None)
+        )
+
+    for ep in list(k) + list(r) + list(rd):
+        if _is_ok_tls(ep):
+            groups.setdefault((ep.host, ep.port), []).append(ep)
+    dropped = set()
+    for rows in groups.values():
+        if len(rows) > 1:
+            _merge_broker_tls_rows(rows)
+            dropped.update(id(e) for e in rows[1:])
 
     def _keep(eps):
         out = []
@@ -705,6 +807,8 @@ def _dedupe_broker_api_error_rows(k, r, rd):
                 if key in seen:
                     continue
                 seen.add(key)
+            elif id(ep) in dropped:
+                continue
             out.append(ep)
         return out
 

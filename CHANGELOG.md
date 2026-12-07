@@ -56,9 +56,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   61; an expired certificate 74 -> 30).
 - Broker: an endpoint that answers on several broker rows used to raise one weak-cipher finding per row on both
   surfaces. It now raises one per endpoint, so two such endpoints show 2 open HIGH findings instead of 4 and the score
-  rises (50 -> 64 in the harness). The History tab and the Trends tab now report the same broker count. A scan keeps
-  every broker row it records for an endpoint, because the rows can carry different cipher evidence; one weak row is
-  enough for the one finding, whichever broker driver recorded it.
+  rises (50 -> 64 in the harness). The History tab and the Trends tab now report the same broker count. A scan records
+  one broker TLS row per endpoint, so the Data-in-Motion page, the inventory and the endpoint counts list it once; when
+  several broker drivers reached the same port, that row keeps the weakest TLS version, cipher suite and certificate
+  any of them observed, so a weakness seen by only one driver is still a finding, whichever driver it was.
 - HTTP: an HTTP service next to an mTLS-required TLS endpoint on the same port used to read as the HIGH "HTTP on
   TLS-designated port" on both surfaces when the TLS row was stored first, and the same happened when the mTLS
   rejection was stored as a scan error with no blocker. Both are now the one INFO "mTLS required" whatever the row

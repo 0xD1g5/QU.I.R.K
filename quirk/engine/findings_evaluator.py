@@ -1559,6 +1559,17 @@ BROKER_PROTOCOLS = BROKER_TLS_PROTOCOLS | frozenset({
 })
 
 
+def is_weak_broker_cipher(cipher: Optional[str]) -> bool:
+    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
+    exchange, 3DES, RC4, weak CBC). Shared with run_scan's D-20 row merge so
+    the kept row carries a suite this predicate would flag."""
+    c = (cipher or "").upper()
+    return (
+        c.startswith("TLS_RSA_WITH_")
+        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
+    ) and "ECDHE" not in c and "DHE" not in c
+
+
 def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     """Phase 33: emit broker-specific findings.
 
@@ -1632,11 +1643,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
         # Weak-cipher detection on any broker TLS protocol
         broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
-            is_rsa_kex = (
-                cipher.startswith("TLS_RSA_WITH_")
-                or any(s in cipher for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
-            ) and "ECDHE" not in cipher and "DHE" not in cipher
-            if is_rsa_kex:
+            if is_weak_broker_cipher(cipher):
                 _emit(_build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
