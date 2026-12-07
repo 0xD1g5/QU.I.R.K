@@ -361,3 +361,31 @@ def test_resolver_unit_contract(tmp_path):
     assert [p.as_posix() for p in vhi.resolve(index, "A/X")] == ["A/X.md"]
     assert [p.as_posix() for p in vhi.resolve(index, "Y")] == ["C/Y.md"]
     assert vhi.resolve(index, "Z") == []
+
+
+def test_decimal_insert_after_integer_upper_endpoint_is_in_range(tmp_path, vault):
+    # Live run 2026-12-06: v5.9 reads "(135–138 + gap-closure phases 138.1,
+    # 138.2)" but 138.1/138.2 fell into "Other phases". A decimal insert
+    # after an integer upper endpoint belongs to that milestone; a decimal
+    # upper endpoint (186.1) stays exact, and overlaps go to the narrowest.
+    ms = _write(tmp_path / "p" / "MILESTONES.md",
+                "## v2.1 Tail (Shipped: x)\n\n"
+                "**Phases completed:** 2 phases (5.1–5.2), 1 plan\n\n"
+                "## v2.0 Mid (Shipped: x)\n\n"
+                "**Phases completed:** 3 phases (3–5), 4 plans\n\n"
+                "## v1.9 Exact (Shipped: x)\n\n"
+                "**Phases completed:** 2 phases (6–7.1), 4 plans\n")
+    for name in ("Phase-5-High.md", "Phase-5.1-Ins.md", "Phase-5.3-Late.md",
+                 "Phase-7.1-End.md", "Phase-7.2-After.md"):
+        _write(vault / "Phases" / name, "x\n")
+    assert _run(vault, ms, "--write") == 0
+    block = _block((vault / "_QUIRK-Hub.md").read_text(encoding="utf-8"))
+    # Groups sort by their first phase: Mid (5), Tail (5.1), Exact (7.1).
+    mid = block[block.index("v2.0 Mid"):block.index("v2.1 Tail")]
+    tail = block[block.index("v2.1 Tail"):block.index("v1.9 Exact")]
+    exact = block[block.index("v1.9 Exact"):block.index("Other phases")]
+    other = block[block.index("Other phases"):]
+    assert "Phase-5-High" in mid and "Phase-5.3-Late" in mid
+    assert "Phase-5.1-Ins" in tail, "narrowest range wins"
+    assert "Phase-7.1-End" in exact
+    assert "Phase-7.2-After" in other, "decimal upper endpoint is exact"
