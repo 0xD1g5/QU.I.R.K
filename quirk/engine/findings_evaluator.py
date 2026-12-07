@@ -37,6 +37,7 @@ from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 from quirk.util.sanitize import sanitize_scanner_text
 from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
     is_observed_mtls,
+    is_post_handshake_failure,
     mtls_required_variant,
     runs_tls_certificate_checks,
 )
@@ -585,7 +586,14 @@ def rewrite_http_findings(
                     for g in findings
                 ):
                     dropped.append(f)
-            elif proto == "TLS" and detail in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
+            elif (
+                proto == "TLS"
+                and detail in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}
+                # Phase 256 A-05: a post-handshake failure observed the
+                # endpoint, so old stored rows (which still carry the blocker)
+                # re-derive the same as new ones.
+                and not is_post_handshake_failure(ep)
+            ):
                 f["severity"] = "MEDIUM"
                 f["title"] = "TLS handshake blocked assessment"
                 f[rec_key] = (
@@ -730,9 +738,10 @@ def scan_error_is_terminal(e) -> bool:
     """True when a row's scan error ends its assessment (Phase 256 D-15).
 
     Both surfaces route such a row to ``scan_error_findings`` and skip the
-    protocol and certificate checks. 256-11 changes only this body.
+    protocol and certificate checks. Phase 256 D-17: a post-handshake TLS
+    failure is not terminal; it keeps its observed-field findings.
     """
-    return bool(getattr(e, "scan_error", None))
+    return bool(getattr(e, "scan_error", None)) and not is_post_handshake_failure(e)
 
 
 def scan_error_findings(e) -> List[Dict[str, Any]]:
@@ -753,7 +762,27 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
     if proto == "CLOSED":
         return []
     err_cat = _error_category(scan_err)
-    if proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
+    if is_post_handshake_failure(e):
+        # Phase 256 D-17: checked BEFORE the handshake-failed branch. The
+        # handshake completed, so the "blocked assessment" text would be false.
+        f = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS capability enumeration incomplete",
+            description=(
+                "The TLS handshake completed and the certificate and negotiated "
+                "version were observed, but the enumeration of supported "
+                "versions and cipher suites failed. Findings below reflect "
+                "only what was observed; weaker offered protocols or suites "
+                "may be missing."
+            ),
+            recommendation=(
+                "Re-scan the endpoint and check that it answers repeated "
+                "connections and non-default protocol offers."
+            ),
+        )
+    elif proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
         f = _build_finding(
             severity="MEDIUM",
             host=host,
@@ -1074,8 +1103,8 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
 
         # Scan errors are normalized into blocker/advisory findings
         # (Phase 256 D-15: one builder, shared with the dashboard).
+        findings.extend(scan_error_findings(e))
         if scan_error_is_terminal(e):
-            findings.extend(scan_error_findings(e))
             continue
 
         if proto == "HTTP":

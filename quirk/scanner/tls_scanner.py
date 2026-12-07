@@ -940,7 +940,17 @@ def _scan_one_fallback(
         # ==========================
         # Only run after a successful TLS handshake
         mode = tls_enum_mode if tls_enum_mode in ("fast", "deep") else "fast"
-        caps = enumerate_tls_capabilities(host, port, timeout=max(2, min(timeout, 5)), include_sni=include_sni, mode=mode)
+        # Phase 256 D-18: the handshake completed, so a failure here is not a
+        # blocker. Record scan_error (format unchanged), leave
+        # tls_blocker_reason unset, and return the row with what it observed.
+        try:
+            caps = enumerate_tls_capabilities(host, port, timeout=max(2, min(timeout, 5)), include_sni=include_sni, mode=mode)
+        except Exception as enum_exc:
+            enum_cat = _categorize_tls_error(enum_exc)
+            ep.scan_error = f"{enum_cat}: {safe_str(enum_exc)}"
+            if logger:
+                logger.v(f"TLS {host}:{port} {enum_cat} during enumeration ({enum_exc})")
+            return ep
 
         ep.tls_supported_versions = _as_csv(caps.supported_versions)
         ep.tls_supported_ciphers_sample = _as_csv(caps.supported_ciphers_sample)

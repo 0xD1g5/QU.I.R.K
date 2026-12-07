@@ -28,9 +28,17 @@ _ENUM_TITLE = "TLS capability enumeration incomplete"
 _BLOCKED = "TLS handshake blocked assessment"
 
 
+def _canon(title):
+    from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
+    return canonical_cli_title(title) or title
+
+
 def _ms(findings):
+    """(host, port, severity, report-canonical title); the dashboard's titles
+    are mapped through the bridge so the two surfaces compare like for like."""
     return sorted(
-        (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(), f["title"])
+        (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(),
+         _canon(f["title"]))
         for f in findings
     )
 
@@ -89,8 +97,7 @@ def test_scan_error_with_fields_carries_legacy_and_self_signed_high():
     for fn in (derive_report_findings, derive_dashboard_scoring_findings):
         fs = fn(FAMILY_ROWS["tls_scan_error_with_fields"]())
         pairs = _sev_titles(fs)
-        assert any(s == "HIGH" and "TLS" in t and ("egacy" in t or "TLS 1.0" in t
-                   or "TLSv1" in t or "version" in t.lower()) for s, t in pairs), pairs
+        assert any(s == "HIGH" and "egacy TLS" in t for s, t in pairs), pairs
         assert any(s == "HIGH" and "elf-signed" in t for s, t in pairs), pairs
         assert any(s == "MEDIUM" and t.startswith("TLS certificate uses quantum-vulnerable")
                    for s, t in pairs), pairs
@@ -120,8 +127,7 @@ def test_scores_equal_on_both_surfaces(family):
         rows = FAMILY_ROWS[family]()
         fs = fn(rows)
         ev = build_evidence_summary(rows, fs)
-        return compute_readiness_score(ev)["overall_score"] if isinstance(
-            compute_readiness_score(ev), dict) else compute_readiness_score(ev)
+        return compute_readiness_score(ev, profile=None)["score"]
 
     assert score(derive_report_findings) == score(derive_dashboard_scoring_findings)
 

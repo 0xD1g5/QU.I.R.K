@@ -526,6 +526,9 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "Scanner skipped — optional extra not installed",
     # Scan-execution failure surfacing — describes scanner state.
     "TLS handshake blocked assessment",
+    # Scan-execution state after a completed handshake (Phase 256 D-17): the
+    # capability enumeration failed; describes scanner state, not a control.
+    "TLS capability enumeration incomplete",
     # Informational; mTLS being required indicates already-secure config.
     "mTLS required",
     # Informational protocol observation — no direct control implication.
