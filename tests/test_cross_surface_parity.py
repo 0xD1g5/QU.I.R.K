@@ -989,7 +989,10 @@ _EXPECTED_XSURF236 = {
     "ecdsa_192": (63, 0, 1),
     "container_openssl_111": (63, 0, 1),
     "container_openssl_102": (31, 1, 0),
-    "tls_scan_error_with_fields": (73, 0, 0),
+    # Phase 256 AGREE-05 (256-11): was (73, 0, 0). The row now keeps its
+    # observed legacy-version and self-signed HIGHs beside the MEDIUM
+    # enumeration-incomplete finding, on both surfaces.
+    "tls_scan_error_with_fields": (60, 0, 2),
 }
 _XSURF236_RUN_IDS = {
     "legacy_max_tls10": _XSURF236_LEGACY_MAX_RUN_ID,
@@ -1082,18 +1085,21 @@ def test_xsurf236_container_critical_headline_parity():
 
 
 def test_xsurf236_scan_error_tls_row_headline_parity():
-    """XSURF-09 gap closure (236-09, review WR-02): a TLS row whose scan
-    errored after the handshake populated TLS columns gets the same headline
-    on both surfaces, with no HIGH/CRITICAL on either (the report sends every
-    scan_error row to its scan-error branch; the dashboard now does too)."""
+    """XSURF-09 gap closure (236-09, review WR-02), re-meant by Phase 256
+    AGREE-05: a TLS row whose scan errored after the handshake populated TLS
+    columns gets the same headline on both surfaces. It now carries its
+    observed HIGH findings (legacy version, self-signed) on BOTH surfaces
+    beside the MEDIUM "TLS capability enumeration incomplete", so the score
+    moved 73 -> 60 and HIGH 0 -> 2 on both."""
     from quirk.util.weak_crypto import is_max_legacy_tls
 
     exp_score, exp_crit, exp_high = _EXPECTED_XSURF236["tls_scan_error_with_fields"]
-    # Non-vacuity: without the guard this row would hit the HIGH legacy tier.
+    # Non-vacuity: the legacy-version tier applies to this row's columns.
     assert is_max_legacy_tls("TLSv1", None) is True
     a, b, (crit_a, crit_b), (high_a, high_b) = _xsurf236_run("tls_scan_error_with_fields")
     assert a == b == exp_score, (
         f"XSURF-09 VIOLATION: report={a} dashboard={b} expected={exp_score}"
     )
     assert crit_a == crit_b == exp_crit == 0, f"CRITICAL {crit_a}/{crit_b}"
-    assert high_a == high_b == exp_high == 0, f"HIGH {high_a}/{high_b}"
+    assert high_a == high_b == exp_high == 2, f"HIGH {high_a}/{high_b}"
+    assert exp_high >= 1, "non-vacuity: the observed HIGHs must move the ceiling"

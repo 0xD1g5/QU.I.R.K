@@ -225,8 +225,10 @@ def _bearer_unsigned():
 
 def _tls_scan_error_with_fields():
     """The _scan_one_fallback shape: tls_version is set at the handshake and
-    the catch-all sets scan_error afterwards (review WR-02, 236-VERIFICATION
-    gap 1). The report sends every scan_error row to its scan-error branch."""
+    a later step sets scan_error (review WR-02, 236-VERIFICATION gap 1).
+    Phase 256 D-17 (AGREE-05): a post-handshake failure keeps its observed
+    findings (legacy version, self-signed, key) on both surfaces, plus one
+    MEDIUM "TLS capability enumeration incomplete" carrying the error."""
     return [_tls(_fam_host(34), tls_version="TLSv1",
                  tls_supported_versions=None,
                  cert_subject="CN=legacy-device", cert_issuer="CN=legacy-device",
@@ -668,7 +670,9 @@ def _ec_leaf():
 
 
 # (g) Post-handshake failure with an expired leaf: the
-# tls_scan_error_with_fields shape plus an expired not_after.
+# tls_scan_error_with_fields shape plus an expired not_after. Phase 256 D-17:
+# both surfaces emit the expired-certificate CRITICAL beside the MEDIUM
+# "TLS capability enumeration incomplete".
 def _tls_post_handshake_expired():
     return [_tls(_fam_host(95), tls_version="TLSv1",
                  tls_supported_versions=None,
