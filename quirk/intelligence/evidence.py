@@ -10,7 +10,7 @@ from quirk.scanner.target_outcome import (
     is_advisory_only_error_row,
 )
 from quirk.util.weak_crypto import (
-    has_legacy_tls_versions_signal,
+    has_any_legacy_tls,
     is_legacy_tls_version,
     is_weak_cipher,
     is_weak_saml_key,
@@ -293,9 +293,11 @@ def build_evidence_summary(
     # there) and, on the CLI side, silently counted ANY LOW finding as
     # "legacy TLS present" -- inflated by any future unrelated LOW finding
     # class. This counter must NEVER be re-derived from findings; it reads
-    # endpoint fields directly via the shared
-    # weak_crypto.has_legacy_tls_versions_signal() predicate, mirroring
-    # findings_evaluator._has_legacy_tls_versions() exactly.
+    # endpoint fields directly via the shared weak_crypto.has_any_legacy_tls()
+    # predicate. Phase 255 D-22: that is the LOW-tier signal OR the HIGH-tier
+    # is_max_legacy_tls(), the same two predicates the findings use, so an
+    # SSL-only row (which the narrow TLS 1.0/1.1 signal misses) is counted and
+    # never outscores a TLS 1.0-only one.
     legacy_tls_count = 0
 
     for ep in endpoint_list:
@@ -316,7 +318,7 @@ def build_evidence_summary(
             pqc_hybrid_endpoint_count += 1
         if proto == "TLS" and (getattr(ep, "tls_supported_versions", "") or ""):
             tls_enum_success_count += 1
-        if proto == "TLS" and has_legacy_tls_versions_signal(
+        if proto == "TLS" and has_any_legacy_tls(
             getattr(ep, "tls_version", "") or "",
             getattr(ep, "tls_supported_versions", "") or "",
         ):
