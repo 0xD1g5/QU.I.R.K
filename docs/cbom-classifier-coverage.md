@@ -7,24 +7,29 @@ Per Phase 42 / D-05 — every algorithm surfaced by `build_cbom()` against any o
 
 | Algorithm Name | Primitive | NIST Level | Classical Bits | Surfaced By Profiles |
 |----------------|-----------|------------|----------------|-----------------------|
-| AES-128-CBC | BLOCK_CIPHER | 1 | 128 | broker |
-| AES-256 | BLOCK_CIPHER | 1 | 256 | storage |
-| AES-256-GCM | AE | 1 | 256 | cloud, identity, ldaps, phaseA, pki |
+| AES-128-CBC | BLOCK_CIPHER | 1 | 128 | broker, kafka-tls, postgres-tls |
+| AES-256-GCM | AE | 1 | 256 | cloud, grpc-tls, identity, ldaps, phaseA, pki, tls-cert-defects |
 | ChaCha20-Poly1305 | AE | 1 | 256 | email |
 | MD5 | HASH | 0 | 64 | source |
+| ML-DSA-65 | SIGNATURE | 3 | 192 | oqs-nginx |
 | RC4-HMAC | BLOCK_CIPHER | 0 | 128 | kerberos |
-| RSA | PKE | 0 | 112 | cloud, identity, jwt, ldaps, phaseA, pki, saml, vault |
-| RSA-1024 | PKE | 0 | 80 | phaseA |
-| RSA-2048 | PKE | 0 | 112 | broker, cloud, email, identity, ldaps, phaseA, pki |
-| RSA-kex | UNKNOWN |  |  | broker, email |
-| RSASHA1 | PKE |  |  | dnssec |
-| SHA-1 | HASH | 0 | 80 | broker |
+| RSA | PKE | 0 | 112 | adcs, cloud, fuzz-target, grpc-tls, identity, jwt, ldaps, phaseA, pki, saml, smime, tls-cert-defects, vault |
+| RSA-1024 | PKE | 0 | 80 | phaseA, tls-cert-defects |
+| RSA-2048 | PKE | 0 | 112 | broker, cloud, email, grpc-tls, identity, kafka-tls, ldaps, phaseA, pki, postgres-tls, redis-tls, tls-cert-defects |
+| RSA-kex | PKE | 0 | 112 | broker, email, kafka-tls, postgres-tls |
+| RSASHA1 | PKE | 0 |  | dnssec |
+| SHA-1 | HASH | 0 | 80 | broker, kafka-tls, postgres-tls |
 | SHA-256 | HASH | 0 | 128 | email |
-| SHA-384 | HASH | 2 | 192 | cloud, email, identity, ldaps, phaseA, pki |
-| X25519 | KEY_AGREE | 0 | 128 | cloud, identity, ldaps, phaseA, pki |
+| SHA-384 | HASH | 2 | 192 | cloud, email, grpc-tls, identity, ldaps, phaseA, pki, tls-cert-defects |
+| X25519 | KEY_AGREE | 0 | 128 | cloud, grpc-tls, identity, ldaps, phaseA, pki, tls-cert-defects |
+| X25519MLKEM768 | KEM | 3 | 192 | oqs-nginx |
 | aes128-ctr | BLOCK_CIPHER | 1 | 128 | ssh-weak |
+| aes256-gcm | AE | 1 | 256 | hwcompat |
+| curve25519-sha256 | KEY_AGREE | 0 | 128 | hwcompat |
 | diffie-hellman-group1-sha1 | KEY_AGREE | 0 | 80 | ssh-weak |
 | hmac-md5 | HASH | 0 | 64 | ssh-weak |
+| hmac-sha2-256 | HASH | 0 | 128 | hwcompat |
 | sha1WithRSAEncryption | SIGNATURE | 0 | 80 | phaseA |
-| sha256WithRSAEncryption | SIGNATURE | 0 | 112 | broker, cloud, email, identity, ldaps, phaseA, pki |
+| sha256WithRSAEncryption | SIGNATURE | 0 | 112 | broker, cloud, email, grpc-tls, identity, kafka-tls, ldaps, phaseA, pki, postgres-tls, redis-tls, tls-cert-defects |
 | ssh-dss | SIGNATURE | 0 | 80 | ssh-weak |
+| ssh-ed25519 | SIGNATURE | 0 | 128 | hwcompat |

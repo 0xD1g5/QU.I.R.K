@@ -13,6 +13,7 @@ Usage::
 """
 from __future__ import annotations
 
+import re
 from enum import Enum
 
 from cyclonedx.model.crypto import CryptoPrimitive
@@ -141,6 +142,9 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
     "rc4": (CryptoPrimitive.STREAM_CIPHER, 0, 128),         # RC4 — deprecated
     "md5": (CryptoPrimitive.HASH, 0, 64),                   # MD5 — deprecated
     "md4": (CryptoPrimitive.HASH, 0, 64),                   # MD4 — deprecated
+    # MD2 — deprecated. The TLS leaf-certificate helper names an MD2-signed
+    # certificate's signature hash "md2" (md2WithRSAEncryption).
+    "md2": (CryptoPrimitive.HASH, 0, 64),
     "aes": (CryptoPrimitive.BLOCK_CIPHER, 1, 128),          # bare AES (unspecified key size)
     "sha-1": (CryptoPrimitive.HASH, 0, 80),
     "sha-256": (CryptoPrimitive.HASH, 0, 128),
@@ -175,20 +179,59 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
     "slh-dsa-128": (CryptoPrimitive.SIGNATURE, 1, 128),
     "slh-dsa-192": (CryptoPrimitive.SIGNATURE, 3, 192),
     "slh-dsa-256": (CryptoPrimitive.SIGNATURE, 5, 256),
+    # FIPS 205 SLH-DSA parameter-set names as registered in the NIST CSOR
+    # sigAlgs arc (emitted by the TLS leaf-certificate helper). Security
+    # categories 1/3/5 for the 128/192/256 sets; "s"/"f" (small/fast) share them.
+    "slh-dsa-sha2-128s":        (CryptoPrimitive.SIGNATURE, 1, 128),
+    "slh-dsa-sha2-128f":        (CryptoPrimitive.SIGNATURE, 1, 128),
+    "slh-dsa-sha2-192s":        (CryptoPrimitive.SIGNATURE, 3, 192),
+    "slh-dsa-sha2-192f":        (CryptoPrimitive.SIGNATURE, 3, 192),
+    "slh-dsa-sha2-256s":        (CryptoPrimitive.SIGNATURE, 5, 256),
+    "slh-dsa-sha2-256f":        (CryptoPrimitive.SIGNATURE, 5, 256),
+    "slh-dsa-shake-128s":       (CryptoPrimitive.SIGNATURE, 1, 128),
+    "slh-dsa-shake-128f":       (CryptoPrimitive.SIGNATURE, 1, 128),
+    "slh-dsa-shake-192s":       (CryptoPrimitive.SIGNATURE, 3, 192),
+    "slh-dsa-shake-192f":       (CryptoPrimitive.SIGNATURE, 3, 192),
+    "slh-dsa-shake-256s":       (CryptoPrimitive.SIGNATURE, 5, 256),
+    "slh-dsa-shake-256f":       (CryptoPrimitive.SIGNATURE, 5, 256),
+    # HashML-DSA (FIPS 204 pre-hash) shares the ML-DSA parameter sets.
+    "hashml-dsa-44": (CryptoPrimitive.SIGNATURE, 2, 128),
+    "hashml-dsa-65": (CryptoPrimitive.SIGNATURE, 3, 192),
+    "hashml-dsa-87": (CryptoPrimitive.SIGNATURE, 5, 256),
+    # HashSLH-DSA (FIPS 205 pre-hash): same level as the SLH-DSA set it uses;
+    # the pre-hash function is fixed per set, so the set name is the key.
+    "hashslh-dsa-sha2-128s":    (CryptoPrimitive.SIGNATURE, 1, 128),
+    "hashslh-dsa-sha2-128f":    (CryptoPrimitive.SIGNATURE, 1, 128),
+    "hashslh-dsa-sha2-192s":    (CryptoPrimitive.SIGNATURE, 3, 192),
+    "hashslh-dsa-sha2-192f":    (CryptoPrimitive.SIGNATURE, 3, 192),
+    "hashslh-dsa-sha2-256s":    (CryptoPrimitive.SIGNATURE, 5, 256),
+    "hashslh-dsa-sha2-256f":    (CryptoPrimitive.SIGNATURE, 5, 256),
+    "hashslh-dsa-shake-128s":   (CryptoPrimitive.SIGNATURE, 1, 128),
+    "hashslh-dsa-shake-128f":   (CryptoPrimitive.SIGNATURE, 1, 128),
+    "hashslh-dsa-shake-192s":   (CryptoPrimitive.SIGNATURE, 3, 192),
+    "hashslh-dsa-shake-192f":   (CryptoPrimitive.SIGNATURE, 3, 192),
+    "hashslh-dsa-shake-256s":   (CryptoPrimitive.SIGNATURE, 5, 256),
+    "hashslh-dsa-shake-256f":   (CryptoPrimitive.SIGNATURE, 5, 256),
     "sntrup761x25519": (CryptoPrimitive.KEM, 3, 128),
     "ml-kem-768+x25519": (CryptoPrimitive.KEM, 3, 192),
     # ------------------------------------------------------------------
-    # DNSSEC algorithms (RFC 8624 / RFC 9905)
+    # DNSSEC algorithms. Row names follow the IANA DNSSEC algorithm registry;
+    # RFC 8624 / RFC 9905 give their *operational* status (MUST NOT /
+    # RECOMMENDED for signing). That status is not a post-quantum rating: the
+    # level column here is the NIST PQC security level, and every DNSSEC
+    # public-key algorithm (RSA, DSA, ECDSA, GOST-EC, EdDSA) is Shor-breakable,
+    # so all are level 0 (Phase 255 D-01/D-02). Classical level stays None
+    # where the key size is not part of the algorithm name.
     # ------------------------------------------------------------------
-    "rsamd5":             (CryptoPrimitive.PKE, None, None),        # DNSSEC alg 1 — MUST NOT
-    "rsasha1":            (CryptoPrimitive.PKE, None, None),        # DNSSEC alg 5 — MUST NOT
-    "dsa-nsec3-sha1":     (CryptoPrimitive.SIGNATURE, None, None),  # DNSSEC alg 6 — MUST NOT
-    "rsasha1-nsec3-sha1": (CryptoPrimitive.PKE, None, None),        # DNSSEC alg 7 — MUST NOT
-    "rsasha256":          (CryptoPrimitive.PKE, None, None),        # DNSSEC alg 8 — quantum-vulnerable
-    "rsasha512":          (CryptoPrimitive.PKE, None, None),        # DNSSEC alg 10 — quantum-vulnerable
-    "ecc-gost":           (CryptoPrimitive.SIGNATURE, None, None),  # DNSSEC alg 12 — MUST NOT
-    "ecdsap256sha256":    (CryptoPrimitive.SIGNATURE, 1, 128),      # DNSSEC alg 13
-    "ecdsap384sha384":    (CryptoPrimitive.SIGNATURE, 3, 192),      # DNSSEC alg 14
+    "rsamd5":             (CryptoPrimitive.PKE, 0, None),        # DNSSEC alg 1 — MUST NOT
+    "rsasha1":            (CryptoPrimitive.PKE, 0, None),        # DNSSEC alg 5 — MUST NOT
+    "dsa-nsec3-sha1":     (CryptoPrimitive.SIGNATURE, 0, None),  # DNSSEC alg 6 — MUST NOT
+    "rsasha1-nsec3-sha1": (CryptoPrimitive.PKE, 0, None),        # DNSSEC alg 7 — MUST NOT
+    "rsasha256":          (CryptoPrimitive.PKE, 0, None),        # DNSSEC alg 8 — quantum-vulnerable
+    "rsasha512":          (CryptoPrimitive.PKE, 0, None),        # DNSSEC alg 10 — quantum-vulnerable
+    "ecc-gost":           (CryptoPrimitive.SIGNATURE, 0, None),  # DNSSEC alg 12 — MUST NOT
+    "ecdsap256sha256":    (CryptoPrimitive.SIGNATURE, 0, 128),   # DNSSEC alg 13 — quantum-vulnerable
+    "ecdsap384sha384":    (CryptoPrimitive.SIGNATURE, 0, 192),   # DNSSEC alg 14 — quantum-vulnerable
     # Note: "dsa", "ed25519", "ed448" already present above
     # ------------------------------------------------------------------
     # SAML / OIDC algorithm identifiers
@@ -223,6 +266,50 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
 
 _FALLBACK = (CryptoPrimitive.UNKNOWN, None, None)
 
+# ---------------------------------------------------------------------------
+# Sized classical key names (Phase 255 D-03 / A-15 / A-16)
+# The CBOM builder registers a certificate key as f"{alg}-{size}" (e.g.
+# "ECDSA-256", "RSA-8192"). Such a name resolves to its family row's primitive
+# at NIST level 0, with the classical level from NIST SP 800-57 Part 1 Table 2.
+# Anchored, one alternation group, no nested quantifiers (T-255-01).
+# ---------------------------------------------------------------------------
+_SIZED_FAMILY_RE = re.compile(r"^(rsa|ecdsa|ec|ed25519|ed448|dsa)-(\d+)$")
+
+# RSA: floor to the largest listed modulus at or below N (A-15); below 1024
+# the classical level is unknown (A-16).
+_RSA_CLASSICAL: tuple[tuple[int, int], ...] = (
+    (1024, 80),
+    (2048, 112),
+    (3072, 128),
+    (4096, 152),
+    (7680, 192),
+    (15360, 256),
+)
+
+# ECDSA / EC: exact curve sizes only; an unlisted size is unknown (A-16).
+_EC_CLASSICAL: dict[int, int] = {192: 96, 224: 112, 256: 128, 384: 192, 521: 256}
+
+
+def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] | None:
+    """Resolve ``<family>-<size>`` to (family primitive, 0, classical level)."""
+    match = _SIZED_FAMILY_RE.match(key)
+    if match is None:
+        return None
+    family, size_text = match.group(1), match.group(2)
+    size = int(size_text)
+    primitive, _level, family_classical = _ALGORITHM_TABLE[family]
+    if family == "rsa":
+        classical: int | None = None
+        for bits, strength in _RSA_CLASSICAL:
+            if size >= bits:
+                classical = strength
+    elif family in ("ecdsa", "ec"):
+        classical = _EC_CLASSICAL.get(size)
+    else:
+        # Ed25519 / Ed448 / DSA: the size does not refine the family value.
+        classical = family_classical
+    return (primitive, 0, classical)
+
 
 def classify_algorithm(
     name: str,
@@ -235,6 +322,11 @@ def classify_algorithm(
     3. Direct lookup in ``_ALGORITHM_TABLE``
     4. If not found, attempt a secondary lookup after removing hyphens between
        a letter and a digit (e.g. ``"aes128ctr"`` -> ``"aes128-ctr"``)
+    5. If still not found, resolve a sized classical key name
+       ``<family>-<size>`` (family one of rsa, ecdsa, ec, ed25519, ed448,
+       dsa) to the family primitive at NIST level 0 with an SP 800-57
+       classical level (``"ECDSA-256"`` -> ``(SIGNATURE, 0, 128)``). Explicit
+       table rows such as ``rsa-2048`` always win (steps 3-4 run first).
 
     Args:
         name: Raw algorithm string from TLS, SSH, or certificate scanner output.
@@ -259,7 +351,6 @@ def classify_algorithm(
 
     # Step 4: fuzzy normalization — handle SSH-style compact names like
     # "aes128ctr" that may arrive without hyphens
-    import re
     # Insert hyphen between letters and digits when not already present:
     # "aes128ctr" -> not in table, but "aes128-ctr" might be
     denormalized = re.sub(r"([a-z])(\d)", r"\1-\2", key)
@@ -268,5 +359,10 @@ def classify_algorithm(
         result = _ALGORITHM_TABLE.get(denormalized)
         if result is not None:
             return result
+
+    # Step 5: sized classical key names (Phase 255 D-03)
+    sized = _classify_sized(key)
+    if sized is not None:
+        return sized
 
     return _FALLBACK
