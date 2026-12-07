@@ -195,6 +195,64 @@ def test_narrative_present_undersized_rsa_matches_catalog_verbatim():
     assert set(data.keys()) == _ALL_TEN_KEYS
 
 
+def _seed_http_mtls_pair(TestingSession, *, http_at, tls_at, http_run=None, tls_run=None, port=443):
+    http_id = _seed_endpoint(
+        TestingSession, host="10.9.9.9", port=port, protocol="HTTP",
+        scanned_at=http_at, scan_run_id=http_run)
+    tls_id = _seed_endpoint(
+        TestingSession, host="10.9.9.9", port=port, protocol="TLS",
+        scanned_at=tls_at, scan_run_id=tls_run,
+        tls_blocker_reason="MTLS_REQUIRED")
+    return http_id, tls_id
+
+
+def test_storyline_resolves_rewritten_http_titles_phase_256():
+    """Phase 256 D-06/D-13: the HTTP row of the pair resolves the rewritten
+    title (same scan_run_id), and an HTTP row alone resolves the designated-port title."""
+    client, TestingSession = _client_and_session()
+    t0 = datetime(2026, 9, 12, 12, 0, 0)
+    http_id, _ = _seed_http_mtls_pair(
+        TestingSession, http_at=t0, tls_at=t0, http_run="run-1", tls_run="run-1")
+    resp = client.get(f"/api/findings/{http_id}/storyline",
+                      params={"title": "mTLS required"})
+    assert resp.status_code == 200
+
+    lone = _seed_endpoint(TestingSession, host="10.9.9.8", port=443, protocol="HTTP")
+    resp = client.get(f"/api/findings/{lone}/storyline",
+                      params={"title": "HTTP on TLS-designated port"})
+    assert resp.status_code == 200
+
+
+def test_storyline_pair_with_null_scan_run_id_inside_session_bracket():
+    client, TestingSession = _client_and_session()
+    t0 = datetime(2026, 9, 12, 12, 0, 0)
+    http_id, _ = _seed_http_mtls_pair(
+        TestingSession, http_at=t0, tls_at=t0 + timedelta(minutes=2))
+    resp = client.get(f"/api/findings/{http_id}/storyline",
+                      params={"title": "mTLS required"})
+    assert resp.status_code == 200
+
+
+def test_storyline_sibling_outside_bracket_keeps_plain_http_title():
+    client, TestingSession = _client_and_session()
+    t0 = datetime(2026, 9, 12, 12, 0, 0)
+    http_id, _ = _seed_http_mtls_pair(
+        TestingSession, http_at=t0, tls_at=t0 + timedelta(minutes=30), port=8080)
+    resp = client.get(f"/api/findings/{http_id}/storyline",
+                      params={"title": "Unencrypted HTTP service"})
+    assert resp.status_code == 200
+    # On a designated port with no in-bracket sibling the rewritten (HIGH
+    # designated-port) title applies, never the mTLS one.
+    other = _seed_http_mtls_pair(
+        TestingSession, http_at=t0, tls_at=t0 + timedelta(minutes=30))
+    resp = client.get(f"/api/findings/{other[0]}/storyline",
+                      params={"title": "mTLS required"})
+    assert resp.status_code == 404
+    resp = client.get(f"/api/findings/{other[0]}/storyline",
+                      params={"title": "HTTP on TLS-designated port"})
+    assert resp.status_code == 200
+
+
 def test_narrative_absent_plaintext_http_returns_200_with_nulls():
     """A5: plaintext-HTTP finding has no algorithm keyword -> 200, all three
     narrative fields null. Absence is a normal successful response, not an
