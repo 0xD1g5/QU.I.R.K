@@ -101,14 +101,13 @@ def test_write_inserts_block_under_phase_index_and_keeps_hand_text(
     assert groups == sorted(groups)
     assert "- [[Phase-1-A|1]] A" in block
     assert "- [[Phase-2.1-B|2.1]] B" in block
-    # 2.1 is between the inclusive endpoints 1 and 2 only if decimals inside
-    # the range count; 2.1 > 2 so it lands in Other phases.
     other = block[block.index("Other phases"):block.index("Backlog notes")]
-    assert "Phase-10-C" in other and "Phase-2.1-B" in other
+    assert "Phase-10-C" in other
     backlog = block[block.index("Backlog notes"):]
     assert "Phase-999.5-Idea" in backlog
     first = block[block.index("v1.0 First"):block.index("Other phases")]
-    assert "Phase-1-A" in first
+    # 2.1 is an insert after the integer upper endpoint 2: it is in range.
+    assert "Phase-1-A" in first and "Phase-2.1-B" in first
 
 
 def test_slug_hyphens_become_spaces(vault, planning):
@@ -205,7 +204,7 @@ def test_roadmap_fallback_claims_phase(tmp_path, vault, planning):
            "# Roadmap\n\n### Phase 10: Something\n\n### Phase 1: Dup\n")
     assert _run(vault, planning, "--write") == 0
     block = _block((vault / "_QUIRK-Hub.md").read_text(encoding="utf-8"))
-    older = block[block.index("v0.9 Older"):block.index("Other phases")]
+    older = block[block.index("v0.9 Older"):block.index("Backlog notes")]
     assert "Phase-10-C" in older
     # Phase 1 is already claimed by the v1.0 range: ranges win.
     assert "Phase-1-A" not in older

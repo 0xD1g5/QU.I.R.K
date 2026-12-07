@@ -31,8 +31,8 @@ Nothing outside the markers changes, the hub is written atomically, and no
 other file is ever written. A missing hub is reported, never created.
 
 Grouping: a phase belongs to the milestone whose ``**Phases completed:**``
-range (``(248–254)``, inclusive, decimals between the endpoints included)
-contains it; overlapping ranges go to the narrowest one. Milestones with no
+range (``(248–254)``, inclusive, decimals between the endpoints included,
+and an integer upper endpoint N also takes N.x inserts) contains it; overlapping ranges go to the narrowest one. Milestones with no
 range fall back to the ``### Phase N:`` headings of their archived ROADMAP,
 first claim in version order. Anything else is "Other phases"; ``999.x``
 notes are "Backlog notes".
@@ -123,8 +123,13 @@ def parse_milestones(text: str) -> list[tuple[str, str, Num | None, Num | None]]
 
 
 def _in_range(n: Num, lo: Num, hi: Num) -> bool:
-    # A decimal insert between the endpoints belongs to the range; compare
-    # as numbers padded to equal length so 186.1 <= 186.1 and 4.1 in 3..5.
+    # A decimal insert between the endpoints belongs to the range (4.1 in
+    # 3..5). An integer upper endpoint also takes its own decimal inserts
+    # (138.1 in 135..138: MILESTONES.md writes "135–138 + gap-closure phases
+    # 138.1, 138.2"); a decimal upper endpoint is exact (186.2 not in
+    # 177..186.1). Overlaps are settled by the narrowest range in the caller.
+    if len(hi) == 1 and n[0] == hi[0]:
+        hi = n
     width = max(len(n), len(lo), len(hi))
     pad = lambda t: t + (0,) * (width - len(t))  # noqa: E731
     return pad(lo) <= pad(n) <= pad(hi)
