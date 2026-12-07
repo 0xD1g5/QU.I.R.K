@@ -1644,6 +1644,61 @@ requirements, integration 25/26, flows 4/4, Nyquist 7/7.
 ### Cost Observations
 - Not measured for this milestone (no per-model session data was recorded).
 
+## Milestone: v5.31 — Settings Truth
+
+**Shipped:** 5.30.1 on 2026-12-04 (tag `v5.30.1`) and 5.31.0 on 2026-12-06 (tag `v5.31.0`). Closed 2026-12-06.
+**Phases:** 7 (248–254) | **Plans:** 83
+**Audit:** `tech_debt`, no blockers: 32/32 requirements, phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7.
+The operator accepted W-1..W-3 as P3 debt.
+**Scale:** 262 commits (254 non-merge), 2026-12-04 → 2026-12-06, PRs #116–#123.
+
+### What Was Built
+- 5.30.1 on the milestone's first day: Phase 247 released, and a model-derived sensor wire codec that closes N1
+  (248).
+- Every documented setting takes effect or is retired with a named warning (249), and is settable from the
+  dashboard or carries a recorded YAML-only reason, held by a run-time parity gate (250).
+- Per-scan report downloads, a dashboard-first bare `quirk`, a Health Check page and a CLI triage gate (251).
+- SNMP opt-outs and communities honoured, truthful hardware surfaces, CNSA dates relabelled, catalog `doc_ids`
+  (252, 253), and 5.31.0 with every catalog re-verified (254).
+
+### What Worked
+- **Releasing the carried work first.** Shipping 247 and N1 as 5.30.1 before any new work kept unreleased fixes
+  from piling up behind a seven-phase milestone.
+- **Ordering by dependency of meaning.** 249 before 250 meant 250 never built a control for a setting no scanner
+  read; `scan.retry` was retired instead of being given a dashboard home.
+- **Run-time gates instead of lists.** The sensor column gate, the config parity registry, the CLI triage gate
+  and the CNSA source-scan gate each enumerate from source at test time, and several were mutation-proven at
+  verification (252: 15/15 mutations killed).
+- **The plan checker kept catching real defects before execution** (253: two CNSA gate regex bugs and a
+  red-by-construction verify; 254: an hw_cve check that skipped the affected-product comparison).
+
+### What Was Inefficient
+- **Roadmap premises went stale before their phase ran.** The CLI had 18 subcommands, not 12 (251), and the
+  CISA/NIST CBOM guidance was due 2027-03-19, not 2026-12-19 (254). Both were caught by live checks, but each
+  needed a reworded criterion.
+- **Release text outran the code.** The 5.31.0 CHANGELOG and release notes said the Server Settings layer covered
+  more than it does (W-4). The repo text is fixed; the published GitHub Release body is not.
+- **A new layer missed a side door.** The admin settings layer reached dashboard jobs, previews and config-less
+  schedules, but not hardware lifecycle alerts from sensor ingest or air-gap import (W-1).
+- **HUMAN-UAT was deferred to milestone close and then carried past it** (UAT-251-17/18, 252 Part 3).
+
+### Patterns Established
+- Ship a milestone's carried work as an early patch release before the new phases start.
+- When a criterion's premise is wrong at execution time, reword the criterion with the measured value and record
+  it, rather than meeting the stale number.
+
+### Key Lessons
+- A catalog that is re-verified correct can still be unreachable: `hw_cve` version ranges only ever match
+  Modbus/BACnet firmware, so re-verifying entries said nothing about whether SNMP/SSH/HTTP devices could match
+  them (P2, carried).
+- When a new configuration layer is added, enumerate every consumer of the old source, including ingest and
+  import paths, not only the request paths the phase was about.
+- Check release-note scope claims against the code before the tag; a published release body cannot be fixed by a
+  later commit.
+
+### Cost Observations
+- Not measured for this milestone (no per-model session data was recorded).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution

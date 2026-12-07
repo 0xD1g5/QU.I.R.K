@@ -163,13 +163,13 @@ tracked file.
 
 ### Release 5.31.0 (LAB, REL)
 
-- [ ] **LAB-07**: The chaos-lab docs match the lab: the core scan config lists every oracle port, no doc
+- [x] **LAB-07**: The chaos-lab docs match the lab: the core scan config lists every oracle port, no doc
   cites a nonexistent CLI flag, the README profile count is right, the compare_discovery path is real,
   and the distributed oracle names the real project. Sources: the five `261110-*` members of `999.128`.
-- [ ] **REL-19**: Every date-gated catalog is green at release, each re-verified against its
+- [x] **REL-19**: Every date-gated catalog is green at release, each re-verified against its
   `source_url` (`hw_cve` goes stale 2027-01-02), and the CISA/NIST CBOM minimum-elements guidance is
   checked, with ledger rows filed for any gap if it has been published.
-- [ ] **REL-20**: `v5.31.0` is tagged and published to PyPI and GitHub Releases, and UAT-1-02 passes on
+- [x] **REL-20**: `v5.31.0` is tagged and published to PyPI and GitHub Releases, and UAT-1-02 passes on
   the published wheel.
 
 ## Future Requirements (v5.32 candidates)
@@ -222,8 +222,8 @@ tracked file.
 | HWSURF-03 | Phase 253 | Complete |
 | HWSURF-04 | Phase 253 | Complete |
 | HWCAT-01 | Phase 253 | Complete |
-| LAB-07 | Phase 254 | Pending |
-| REL-19 | Phase 254 | Pending |
-| REL-20 | Phase 254 | Pending |
+| LAB-07 | Phase 254 | Complete |
+| REL-19 | Phase 254 | Complete |
+| REL-20 | Phase 254 | Complete |
 
 **Coverage:** 32 requirements, 32 mapped, 0 unmapped.
