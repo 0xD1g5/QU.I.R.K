@@ -18,9 +18,11 @@ from sqlalchemy.orm import Session
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import (
     _chain_verified,
+    cert_key_quantum_findings,
     evaluate_container_endpoints,
     evaluate_identity_endpoints,
     evaluate_protocol_service_endpoints,
+    legacy_suite_findings,
     rewrite_http_findings,
 )
 from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
@@ -44,6 +46,27 @@ _QS_DISPLAY = {
     "hybrid": "At Risk",
     "unknown": "Unknown",
 }
+
+
+def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
+    """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
+    (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
+    evaluator dict; the bridge extractor allows it here only."""
+    return FindingItem(
+        id=ep.id,
+        host=ep.host,
+        port=ep.port,
+        severity=d["severity"],
+        title=d["title"],
+        protocol=ep.protocol,
+        description=d.get("description"),
+        remediation=d["recommendation"],
+        quantum_risk=d.get("quantum_risk"),
+        category=d.get("category"),
+        source="tls",
+        sensor_id=ep.sensor_id,
+        segment=ep.segment,
+    )
 
 
 def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
@@ -372,7 +395,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
 
     # Phase 236 D-04 (XSURF-11): an ECDSA key under 256 bits is HIGH, as in the
     # report (findings_evaluator ECDSA branch, same threshold); that row then
-    # skips the MEDIUM Quantum- finding so there is one ECDSA finding per row.
+    # skips the quantum-vulnerable MEDIUM so there is one ECDSA finding per row.
     _undersized_ecdsa = (
         (ep.cert_pubkey_alg or "").strip().upper() == "ECDSA"
         and ep.cert_pubkey_size is not None
@@ -401,29 +424,10 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Quantum-vulnerable algorithm (non-RSA)
-    if not _undersized_ecdsa and ep.cert_pubkey_alg and not ep.cert_pubkey_alg.upper().startswith("RSA"):
-        try:
-            from quirk.cbom.classifier import classify_algorithm, quantum_safety_label
-            _, nist_level, _ = classify_algorithm(ep.cert_pubkey_alg)
-            qs = _QS_DISPLAY.get(quantum_safety_label(nist_level), "Unknown")
-            if qs in ("Vulnerable", "At Risk"):
-                findings.append(FindingItem(
-                    id=ep.id,
-                    host=ep.host,
-                    port=ep.port,
-                    severity="MEDIUM",
-                    title=f"Quantum-{qs.lower()} algorithm: {ep.cert_pubkey_alg}",
-                    protocol=ep.protocol,
-                    description=f"{ep.cert_pubkey_alg} is classified as quantum-{qs.lower()} under NIST PQC evaluation.",
-                    remediation="Plan migration to a post-quantum algorithm per the NIST PQC roadmap.",
-                    quantum_risk=qs,
-                    source="tls",
-                    sensor_id=ep.sensor_id,
-                    segment=ep.segment,
-                ))
-        except Exception:
-            pass
+    # Phase 256 D-12/D-14: the quantum-vulnerable certificate-key MEDIUM and the
+    # legacy-suite LOW come from the same helpers the report calls.
+    for _d in cert_key_quantum_findings(ep) + legacy_suite_findings(ep):
+        findings.append(_evaluator_item(ep, _d))
 
     return findings
 

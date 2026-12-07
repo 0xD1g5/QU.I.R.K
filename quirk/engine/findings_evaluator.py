@@ -43,6 +43,7 @@ from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
+    is_quantum_vulnerable_cert_key,
     is_undersized_rsa,
     is_weak_cipher,
     is_weak_saml_key,
@@ -629,6 +630,102 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
     return _dedupe_findings(findings)
 
 
+def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
+    """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
+
+    Shared by ``evaluate_endpoints`` and the dashboard's ``findings_for_endpoint``
+    so the title, severity and text cannot drift between the two surfaces.
+    """
+    if not getattr(e, "tls_legacy_suites_present", False):
+        return []
+    return [_build_finding(
+        severity="LOW",
+        host=getattr(e, "host", ""),
+        port=int(getattr(e, "port", 0) or 0),
+        title="Legacy TLS cipher suites accepted",
+        description=(
+            "The endpoint negotiates legacy non-AEAD cipher suites (CBC-mode "
+            "with HMAC-SHA1) that lack forward secrecy or use weak MACs. "
+            "These suites are vulnerable to padding-oracle and downgrade "
+            "attacks and do not meet modern enterprise baselines."
+        ),
+        recommendation=(
+            "Disable legacy cipher suites (e.g. AES128-SHA, AES256-SHA) and require "
+            "AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
+        ),
+    )]
+
+
+def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
+    """MEDIUM quantum-vulnerable certificate-key finding for one TLS row
+    (Phase 256 D-14), decided by ``is_quantum_vulnerable_cert_key``.
+
+    The RSA and ECDSA titles are their own literal calls so their
+    ``COMPLIANCE_MAP`` rows attach; every other level-0 family (Ed25519,
+    Ed448, DSA, EC) uses one f-string title. The f-string fires only for names
+    the classifier resolves to a level-0 row, a fixed vocabulary (T-256-18).
+    """
+    raw_alg = (getattr(e, "cert_pubkey_alg", "") or "").strip()
+    size = getattr(e, "cert_pubkey_size", None)
+    if not is_quantum_vulnerable_cert_key(raw_alg, size):
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0) or 0)
+    family = raw_alg.upper()
+    if family == "RSA":
+        return [_build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS certificate uses quantum-vulnerable RSA key",
+            description=(
+                "This certificate uses RSA, an algorithm vulnerable to attack "
+                "by a sufficiently large quantum computer via Shor's algorithm. "
+                "Captured ciphertext today can be decrypted retroactively once "
+                "such a computer exists ('harvest now, decrypt later')."
+            ),
+            recommendation=(
+                "Plan migration to ML-KEM (FIPS 203) for key exchange and "
+                "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures."
+            ),
+            quantum_vulnerable=True,
+        )]
+    if family == "ECDSA":
+        return [_build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS certificate uses quantum-vulnerable ECDSA key",
+            description=(
+                "This certificate uses ECDSA, an algorithm vulnerable to attack "
+                "by a sufficiently large quantum computer. Signatures are "
+                "forgeable and key-exchange material is recoverable in a "
+                "post-quantum threat model."
+            ),
+            recommendation=(
+                "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
+                "for signatures and ML-KEM (FIPS 203) for key exchange."
+            ),
+            quantum_vulnerable=True,
+        )]
+    return [_build_finding(
+        severity="MEDIUM",
+        host=host,
+        port=port,
+        title=f"TLS certificate uses quantum-vulnerable {raw_alg} key",
+        description=(
+            f"This certificate uses {raw_alg}, an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer. Signatures are forgeable "
+            "in a post-quantum threat model."
+        ),
+        recommendation=(
+            "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
+            "for signatures."
+        ),
+        quantum_vulnerable=True,
+    )]
+
+
 def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
     """
     Baseline findings generator + postprocessing.
@@ -934,24 +1031,9 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
                 ))
 
-            # BUG-01: Legacy cipher suites (non-AEAD, non-PFS)
-            if getattr(e, "tls_legacy_suites_present", False):
-                findings.append(_build_finding(
-                    severity="LOW",
-                    host=host,
-                    port=port,
-                    title="Legacy TLS cipher suites accepted",
-                    description=(
-                        "The endpoint negotiates legacy non-AEAD cipher suites (CBC-mode "
-                        "with HMAC-SHA1) that lack forward secrecy or use weak MACs. "
-                        "These suites are vulnerable to padding-oracle and downgrade "
-                        "attacks and do not meet modern enterprise baselines."
-                    ),
-                    recommendation=(
-                        "Disable legacy cipher suites (e.g. AES128-SHA, AES256-SHA) and require "
-                        "AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
-                    ),
-                ))
+            # BUG-01: Legacy cipher suites (non-AEAD, non-PFS). Phase 256 D-12:
+            # one helper shared with the dashboard.
+            findings.extend(legacy_suite_findings(e))
 
             # Phase 236 D-02 (XSURF-10): weak cipher suites (RC4/3DES/NULL/EXPORT/MD5,
             # SSLv2/SSLv3) are HIGH. Independent of the LOW legacy-suites site above:
@@ -1124,62 +1206,33 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ),
                     quantum_vulnerable=True,
                 ))
-            elif cert_pubkey_alg == "RSA":
+            elif (
+                cert_pubkey_alg == "ECDSA"
+                and cert_pubkey_size is not None
+                and cert_pubkey_size < 256
+            ):
                 findings.append(_build_finding(
-                    severity="MEDIUM",
+                    severity="HIGH",
                     host=host,
                     port=port,
-                    title="TLS certificate uses quantum-vulnerable RSA key",
+                    title="TLS certificate uses undersized ECDSA key",
                     description=(
-                        "This certificate uses RSA, an algorithm vulnerable to attack "
-                        "by a sufficiently large quantum computer via Shor's algorithm. "
-                        "Captured ciphertext today can be decrypted retroactively once "
-                        "such a computer exists ('harvest now, decrypt later')."
+                        "This certificate uses an ECDSA key below the P-256 classical "
+                        "minimum and is vulnerable both to classical attack at this "
+                        "key size and to a sufficiently large quantum computer."
                     ),
                     recommendation=(
-                        "Plan migration to ML-KEM (FIPS 203) for key exchange and "
-                        "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures."
+                        f"ECDSA-{cert_pubkey_size} is below the P-256 classical minimum. "
+                        "Migrate to P-256+ immediately and plan migration to ML-DSA "
+                        "(FIPS 204) or SLH-DSA (FIPS 205) for signatures and ML-KEM "
+                        "(FIPS 203) for key exchange."
                     ),
                     quantum_vulnerable=True,
                 ))
-            elif cert_pubkey_alg == "ECDSA":
-                if cert_pubkey_size is not None and cert_pubkey_size < 256:
-                    findings.append(_build_finding(
-                        severity="HIGH",
-                        host=host,
-                        port=port,
-                        title="TLS certificate uses undersized ECDSA key",
-                        description=(
-                            "This certificate uses an ECDSA key below the P-256 classical "
-                            "minimum and is vulnerable both to classical attack at this "
-                            "key size and to a sufficiently large quantum computer."
-                        ),
-                        recommendation=(
-                            f"ECDSA-{cert_pubkey_size} is below the P-256 classical minimum. "
-                            "Migrate to P-256+ immediately and plan migration to ML-DSA "
-                            "(FIPS 204) or SLH-DSA (FIPS 205) for signatures and ML-KEM "
-                            "(FIPS 203) for key exchange."
-                        ),
-                        quantum_vulnerable=True,
-                    ))
-                else:
-                    findings.append(_build_finding(
-                        severity="MEDIUM",
-                        host=host,
-                        port=port,
-                        title="TLS certificate uses quantum-vulnerable ECDSA key",
-                        description=(
-                            "This certificate uses ECDSA, an algorithm vulnerable to attack "
-                            "by a sufficiently large quantum computer. Signatures are "
-                            "forgeable and key-exchange material is recoverable in a "
-                            "post-quantum threat model."
-                        ),
-                        recommendation=(
-                            "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
-                            "for signatures and ML-KEM (FIPS 203) for key exchange."
-                        ),
-                        quantum_vulnerable=True,
-                    ))
+            else:
+                # Phase 256 D-14: one predicate-gated helper shared with the
+                # dashboard (RSA / ECDSA / Ed25519 / Ed448 / DSA / EC).
+                findings.extend(cert_key_quantum_findings(e))
 
         if proto == "SSH":
             # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key

@@ -299,6 +299,33 @@ def is_weak_saml_key(alg: str | None, size) -> bool:
     return 0 < size < 256
 
 
+def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
+    """Return True iff a TLS certificate key earns the quantum-vulnerable MEDIUM
+    (Phase 256 D-14).
+
+    One predicate for the report and the dashboard. The decision is the
+    classifier's: ``classify_algorithm(alg)`` must resolve to NIST quantum
+    level 0 (RSA, ECDSA, EC, Ed25519, Ed448, DSA). RSA-PSS, DH, unknown names
+    (classifier ``None``) and the PQC families (levels 1/3/5) never qualify.
+    A row that already carries the undersized-RSA or undersized-ECDSA HIGH
+    (ECDSA below 256 bits) is excluded so one key yields one finding.
+
+    The classifier is imported lazily: ``quirk.cbom.classifier`` pulls in
+    cyclonedx, which this leaf util module must not require at import time.
+    """
+    name = (alg or "").strip()
+    if not name:
+        return False
+    if is_undersized_rsa(name, size):
+        return False
+    if name.upper() == "ECDSA" and isinstance(size, int) \
+            and not isinstance(size, bool) and size < 256:
+        return False
+    from quirk.cbom.classifier import classify_algorithm
+
+    return classify_algorithm(name)[1] == 0
+
+
 def kerberos_weak_etype(service_detail: str | None) -> tuple[str, str, str] | None:
     """Return (etype_id, name, severity) for a weak Kerberos etype row, else None.
 
