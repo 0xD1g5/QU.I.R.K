@@ -11,7 +11,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 ### Changed
 
 - The readiness score formula and its version are unchanged (`SCORING_VERSION` is still 4.0). The fixes below change
-  what a scan records or which finding it raises, so the scores of some estates move, as the next seven entries say.
+  what a scan records or which finding it raises, so the scores of some estates move, as the next fifteen entries say.
   Each example is measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server.
 - An ECDSA P-256 (or larger) SAML signing certificate is no longer reported as a weak CRITICAL key, so estates with
   one no longer have their readiness score capped by it (measured 31 -> 77 on a two-endpoint example); RSA keys
@@ -31,6 +31,50 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - QRAMM's Vulnerability Assessment and Dependency Mapping suggestions now count Ed25519 SAML keys, ML-DSA leaf
   certificates and MD2/MD4-signed leaves, which previously left that practice "Indeterminate" when they were the
   only certificates seen; the readiness score does not change for Ed25519 SAML keys.
+- Kerberos: weak encryption types (RC4, DES) were only counted on the dashboard, so the report's score ignored them.
+  They now appear in the report and lower it the same way (RC4 only: report 76 -> 62; DES: report 76 -> 31; the
+  dashboard stays at 62 and 31).
+- Kerberos: AES-128 is no longer treated as a weak encryption type, so a domain controller offering only AES-128 and
+  AES-256 has no Kerberos finding (report 76 -> 77, dashboard 62 -> 77).
+- DNSSEC: weak or missing DNSSEC signing was only counted on the dashboard. It now appears in the report and lowers its
+  score the same way (no DNSSEC: report 76 -> 63; RSASHA1: report 76 -> 31; DS mismatch: report 77 -> 63). A zone with
+  both a key-signing and a zone-signing key on the same weak algorithm is now one finding, not two. NSEC exposure is
+  now a MEDIUM on both surfaces and does not move the score.
+- S/MIME: an undersized or weakly signed S/MIME certificate was not named as a finding on either surface, and the
+  dashboard's finding list was empty for it. It is now a named HIGH finding on both and caps the
+  score (77 -> 63 on both surfaces; an S/MIME RSA-1024 estate moves from 76 to 63). An expired S/MIME certificate is a
+  MEDIUM on both and does not move the score.
+- AD CS: ESC1-style template weaknesses, weak CA signature hashes and undersized CA keys are now named HIGH findings on
+  both surfaces and cap the score (77 -> 63 on both).
+- HTTP: an HTTP service beside an mTLS-required TLS endpoint on the same port is now an informational "mTLS required"
+  note on both surfaces. The dashboard used to raise a HIGH "Unencrypted HTTP service" for that pair, so its score
+  rises (61 -> 77 in the harness; 66 -> 84 for the lab fixture). An HTTP service alone on a TLS port is the HIGH "HTTP
+  on TLS-designated port" on both surfaces, with the same score as before.
+- TLS endpoints whose scan failed after a completed handshake used to lose everything the handshake observed. They now
+  keep it: legacy TLS versions, expired or self-signed certificates and similar are findings beside a new MEDIUM "TLS
+  capability enumeration incomplete", so those endpoints now lower the score on both surfaces (a TLS 1.0 endpoint 74 ->
+  61; an expired certificate 74 -> 30).
+- Broker: an endpoint that answers on several broker rows used to raise one weak-cipher finding per row on both
+  surfaces. It now raises one per endpoint, so two such endpoints show 2 open HIGH findings instead of 4 and the score
+  rises (50 -> 64 in the harness). The History tab and the Trends tab now report the same broker count.
+- Stored scans are re-read through the current rules, so the Kerberos, DNSSEC, S/MIME, AD CS, HTTP, post-handshake
+  and broker changes above also apply to scans stored before this release: the score shown when such a scan is
+  opened can differ from the score saved with it, while reports already generated keep their numbers. Two changes
+  apply to new scans only: AD CS ESC6 (Subordinate CA EKU) rows stored as HIGH read as MEDIUM now, and a scan now stores
+  one successful broker TLS row per host and port, the first driver to answer winning.
+- AD CS: the "Subordinate CA EKU" (ESC6) template signal is now MEDIUM instead of HIGH, because it is a partial signal
+  of the weakness, not the weakness itself.
+- The report no longer emits an informational "Informational protocol observation" finding for each closed port; the
+  dashboard now shows a scan-error finding for every protocol that errored, plus the SSH quantum planning advisory
+  and the "Unknown open service" finding the report already had, and the MEDIUM and LOW findings the report already
+  had. None of these changes the score.
+- The dashboard's "Quantum-vulnerable algorithm: ..." finding title is replaced by the report's "TLS certificate uses
+  quantum-vulnerable ... key" title. The new title has a different finding fingerprint, so a ticket opened for the
+  old dashboard title for those rows is not matched to the new finding.
+- SAML and JWT identity findings are no longer emitted for endpoints whose scan errored; the scan error itself is the
+  finding for those rows.
+- S/MIME and AD CS findings name the certificate's subject, so S/MIME user distinguished names now appear in report
+  and dashboard deliverables (control characters removed, never in a finding title).
 - Stored scans keep the fields they recorded until the target is re-scanned. A score re-derived from stored rows picks
   up the SAML P-256 and legacy-TLS changes at once; an ML-DSA or MD2/MD4 scan error, or a SAML key stored as `UNKNOWN`,
   keeps scoring as before until a re-scan. Reports already generated keep their numbers.
@@ -48,6 +92,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Fixed
 
+- The report now lists Kerberos and DNSSEC weaknesses, S/MIME and AD CS weaknesses, and the MEDIUM and LOW findings the
+  dashboard Findings page shows, so both surfaces list the same findings for the same scan; the Identity cards show
+  the S/MIME and AD CS findings, and broker findings appear under the protocol filter.
 - DNSSEC algorithms 13 and 14 (ECDSA P-256 and P-384) are now rated quantum-vulnerable in the CBOM and on every
   surface that uses the algorithm classifier, and the other DNSSEC public-key algorithms are rated quantum-vulnerable
   instead of unknown. Sized certificate key names such as `ECDSA-256` or `RSA-8192` are no longer "unknown".
