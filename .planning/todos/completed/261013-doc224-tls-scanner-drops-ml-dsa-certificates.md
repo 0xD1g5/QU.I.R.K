@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-LAB3; ledger rows DCL-CHAOSLAB-0383, 0831, 0834-0836 (docs/chaos-lab.md §3.30 oqs-nginx)
 priority: medium
 area: quirk/scanner/tls_scanner.py (_scan_one_fallback, _pubkey_info), quantum-chaos-enterprise-lab/docker-compose.yml (oqs-nginx comment)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 255
 owner: "999.132"
 ---
 
@@ -46,3 +46,7 @@ the TLS scanner, the PQC probe, the target expander nor the fingerprinter reads 
   (`_scan_one_sslyze`, `:133`) needs the same check; not probed here.
 - **Unknown:** whether the installed `cryptography` (46.0.6 here) exposes an ML-DSA public-key class; if not, parse the
   SPKI OID directly. No spike needed beyond that check.
+
+## Resolution
+
+Both TLS paths record the leaf through one never-raise helper, `_record_leaf_cert` in `quirk/scanner/tls_scanner.py`. When `cryptography` cannot name the key or signature, the helper names it from the certificate's AlgorithmIdentifier OID (NIST CSOR sigAlgs .17-.46, re-read 2026-12-06), and a bounded DER walker recovers the SPKI fingerprint. An ML-DSA or SLH-DSA leaf is recorded with key, signature, expiry and SPKI and no scan error, and earns the PQC certificate credit; an MD2/MD4 leaf records `md2`/`md4` and raises the HIGH weak-signature-hash finding. Verified on both dependency lines (sslyze 6.3.1/cryptography 46 and the CI/PyPI line sslyze 7.0.1/cryptography 50), live on a loopback ML-DSA-65 server and on the oqs-nginx lab (readiness 97 -> 100). The review fix WR-02 keeps a PQC algorithm from being paired with the fallback's RSA key size. Merged via PR #126. Evidence: tests/test_tls_leaf_cert_record_255.py (fixtures in tests/fixtures/pqc_certs/), UAT-255-05/06.

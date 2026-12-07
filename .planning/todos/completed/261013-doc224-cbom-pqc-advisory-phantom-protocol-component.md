@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 gap closure round 2 (ARCH), docs/cbom-guide.md Step 5 protocol components; ledger rows DCL-CBOM-0116
 priority: low
 area: quirk/cbom/builder.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 255
 owner: "999.132"
 ---
 
@@ -48,3 +48,7 @@ lists `REST_FUZZ`/`OPENAPI` but not `ADVISORY`) and `run_scan.py:2840-2860`. Eff
 plus a test; **M** if switching to an allow-list surfaces other protocols that relied on the default branch (the email and
 broker TLS literals such as `REDIS-TLS`/`KAFKA-TLS` would need listing). Unknown: whether any consumer relies on the
 empty component. **Spike**: not needed.
+
+## Resolution
+
+`build_cbom` skips a row in Pass 1, 2 and 3 when `_is_non_inventory_row` says it is a PQC ADVISORY or CLOSED row (reusing `evidence.NON_ASSET_PROTOCOLS`), so an ADVISORY row registers no algorithm, certificate or protocol component; a TLS row plus an ADVISORY row on one host:port gives exactly one protocol component. The PKI golden generator now includes an ADVISORY row and the regenerated fixture is byte-identical. A genuine PQC probe row beside a TLS row can still add a second protocol component (OPEN row 261206-cbom-genuine-pqc-probe-duplicate-protocol-component). Merged via PR #126. Evidence: tests/test_cbom_phantom_components_255.py, tests/test_cbom_motion_golden.py, UAT-255-12.

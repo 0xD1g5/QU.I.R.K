@@ -4,7 +4,7 @@ created: 2026-11-16
 source: Phase 236 review WR-07 (236-REVIEW.md), filed by plan 236-09
 priority: low
 area: quirk/util/weak_crypto.py
-status: pending
+status: completed
 resolves_phase:
 owner: "999.132"
 ---
@@ -21,3 +21,7 @@ HIGH/CRITICAL parity between the surfaces, and the fix moves both surfaces toget
 ## Feasibility & Effort
 
 **Feasibility: HIGH.** Infer the maximum from the supported list when the version is empty. **Effort: S.**
+
+## Resolution
+
+`max_legacy_version` in `quirk/util/weak_crypto.py` infers the maximum legacy version from the supported list when the negotiated `tls_version` is empty or unrecognised (and returns None when a modern version is offered), and `is_max_legacy_tls` uses it. A row with no negotiated version and `TLSv1,TLSv1.1` offered is HIGH "Only legacy TLS versions offered (no TLS 1.2+)" in the report and HIGH "Legacy TLS version: TLSv1.1" on the dashboard; its score moves 76 -> 62 on both pipelines. The dashboard finding's ticket fingerprint changes for these rows (CHANGELOG). Merged via PR #126. Evidence: tests/test_legacy_tls_tiers_255.py, tests/test_weak_crypto_helper.py, UAT-255-08.

@@ -4,8 +4,8 @@ created: 2026-10-12
 source: Phase 224 gap closure A (docs/report-interpretation.md section 6, CBOM quantum safety labels)
 priority: medium
 area: quirk/cbom/classifier.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 255
 owner: "999.132"
 ---
 
@@ -37,3 +37,7 @@ DNSSEC zone signed with algorithm 13 or 14 appears in the CBOM as a quantum-safe
 `classifier.py:176-192`. Effort **S**: two table values plus fixture regeneration. Unknown: whether the levels were an
 intentional mapping of RFC 8624 "recommended" status onto NIST levels (the code comment cites RFC 8624 / 9905), which
 would be a different quantity from quantum security. **Spike**: not needed.
+
+## Resolution
+
+DNSSEC algorithms 13 and 14 (`ecdsap256sha256`, `ecdsap384sha384`) are NIST PQ level 0 in `quirk/cbom/classifier.py`, as the SSH ECDSA rows already were, and the seven other DNSSEC public-key rows moved from unknown to level 0. `tests/test_classifier_quantum_levels_255.py` derives the classical asymmetric row set from the table at run time and requires every one to be level 0 (mutation-proven: setting `ecdsap256sha256` back to 1 turns three tests red). CBOM label only: no finding and no readiness-score change; QRAMM practice 1.2 reads 1 instead of 4 for a DNSSEC-only estate (CHANGELOG [Unreleased]). Merged via PR #126. Evidence: tests/test_classifier_quantum_levels_255.py, docs/cbom-guide.md DNSSEC caveat, UAT-255-01.

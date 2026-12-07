@@ -53,40 +53,41 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Classification and CBOM correctness (CLASS, CBOM, DOCS)
 
-- [ ] **CLASS-01**: The CBOM and every surface that reads the classifier rate the DNSSEC ECDSA algorithms
+- [x] **CLASS-01**: The CBOM and every surface that reads the classifier rate the DNSSEC ECDSA algorithms
   13 and 14 (`ecdsap256sha256`, `ecdsap384sha384`) quantum-vulnerable (NIST PQ level 0), as the SSH ECDSA
   entries already are. Source: `261012-doc224-dnssec-ecdsa-algorithms-classified-quantum-safe` (P1).
-- [ ] **CLASS-02**: A P-256 or P-384 SAML signing certificate is assessed by the elliptic-curve rules and
+- [x] **CLASS-02**: A P-256 or P-384 SAML signing certificate is assessed by the elliptic-curve rules and
   never raises the CRITICAL "Weak SAML signing certificate" meant for short RSA keys; an RSA key under 2048
   bits still does. Source: `261201-saml-p256-certificate-reported-weak-critical` (P1).
-- [ ] **CLASS-03**: The TLS scanner records an ML-DSA leaf certificate's key type, signature algorithm and
+- [x] **CLASS-03**: The TLS scanner records an ML-DSA leaf certificate's key type, signature algorithm and
   expiry instead of a scan error; a signature hash it cannot name (ML-DSA, MD2, MD4) never raises; and the
   endpoint earns the PQC certificate credit. Sources: `261013-doc224-tls-scanner-drops-ml-dsa-certificates`
   (P1), duplicate `261027-tls-scanner-ml-dsa-leaf-raises-unknown-key-type`.
-- [ ] **CLASS-04**: The "SSH quantum planning advisory" fires only for an SSH service whose negotiated key
-  exchange or host key is quantum-vulnerable, not for every SSH service. Source:
-  `261013-doc224-ssh-advisory-ignores-negotiated-algorithms`.
-- [ ] **CLASS-05**: A supported-versions list holding only legacy TLS is rated HIGH even when the
+- [x] **CLASS-04**: The "SSH quantum planning advisory" fires only for an SSH service whose offered key
+  exchange is classical-only (host keys do not gate it: every deployed SSH host key is classical, and a host
+  key is authentication, not harvest-now-decrypt-later exposure; orchestrator ruling A-01, Phase 255), not
+  for every SSH service. Source: `261013-doc224-ssh-advisory-ignores-negotiated-algorithms`.
+- [x] **CLASS-05**: A supported-versions list holding only legacy TLS is rated HIGH even when the
   negotiated `tls_version` is empty, and the evidence `legacy_tls_count` counts the SSLv2/SSLv3-only tier,
   so an SSLv3-only endpoint never scores above a TLS 1.0-only one. Sources:
   `261116-max-legacy-tls-missing-version-falls-to-low-tier`, `261116-legacy-tls-count-ignores-ssl-max-tier`.
-- [ ] **CLASS-06**: The report narrative matches DES as a whole word, so a "TLS-designated" finding never
+- [x] **CLASS-06**: The report narrative matches DES as a whole word, so a "TLS-designated" finding never
   gets the DES narrative. Source: `261013-doc224-report-narrative-des-substring-matches-designated`.
-- [ ] **CLASS-07**: CMVP certificate 4885's curated vendor and match hint name the module's real vendor,
+- [x] **CLASS-07**: CMVP certificate 4885's curated vendor and match hint name the module's real vendor,
   re-verified by hand against the NIST CSRC source (never with `quirk compliance cmvp refresh`). Source:
   `261115-cmvp-4885-curated-vendor-and-match-hint-say-wolfssl`.
-- [ ] **CBOM-05**: The CBOM emits no protocol component for a PQC ADVISORY row or for a refused or
+- [x] **CBOM-05**: The CBOM emits no protocol component for a PQC ADVISORY row or for a refused or
   timed-out email probe row; the golden CBOM fixtures are regenerated and the inventory a client receives
   shrinks by exactly those phantom components. Sources:
   `261013-doc224-cbom-pqc-advisory-phantom-protocol-component`,
   `261015-xsurf-cbom-emits-tls-component-per-unanswered-email-row`.
-- [ ] **DOCS-06**: README's "What's New" covers v5.30 and v5.31 (or is replaced by a pointer to the
+- [x] **DOCS-06**: README's "What's New" covers v5.30 and v5.31 (or is replaced by a pointer to the
   CHANGELOG and release notes, per the 255 discuss pass), and the score "Known defect" paragraph points at a
   section that exists. Source: v5.32 doc review D-1 (ledger row owed at kickoff).
-- [ ] **DOCS-07**: `docs/report-interpretation.md` describes the hardware "Planning Window" column, the
+- [x] **DOCS-07**: `docs/report-interpretation.md` describes the hardware "Planning Window" column, the
   planning-window advisory note and the new hardware `remediation` strings; the doc-claim ledger gate is
   green and the vault copy is synced. Source: v5.32 doc review G-1 (ledger row owed at kickoff).
-- [ ] **DOCS-08**: The vault hub `_QUIRK-Hub.md` links every phase note under `Phases/` (including
+- [x] **DOCS-08**: The vault hub `_QUIRK-Hub.md` links every phase note under `Phases/` (including
   241–247), and the three non-phase notes in `Phases/` move to a reference folder with no dead wikilink
   left. Source: v5.32 doc review V-1, V-2 (ledger row owed at kickoff).
 
@@ -274,17 +275,17 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CLASS-01 | Phase 255 | Pending |
-| CLASS-02 | Phase 255 | Pending |
-| CLASS-03 | Phase 255 | Pending |
-| CLASS-04 | Phase 255 | Pending |
-| CLASS-05 | Phase 255 | Pending |
-| CLASS-06 | Phase 255 | Pending |
-| CLASS-07 | Phase 255 | Pending |
-| CBOM-05 | Phase 255 | Pending |
-| DOCS-06 | Phase 255 | Pending |
-| DOCS-07 | Phase 255 | Pending |
-| DOCS-08 | Phase 255 | Pending |
+| CLASS-01 | Phase 255 | Complete |
+| CLASS-02 | Phase 255 | Complete |
+| CLASS-03 | Phase 255 | Complete |
+| CLASS-04 | Phase 255 | Complete |
+| CLASS-05 | Phase 255 | Complete |
+| CLASS-06 | Phase 255 | Complete |
+| CLASS-07 | Phase 255 | Complete |
+| CBOM-05 | Phase 255 | Complete |
+| DOCS-06 | Phase 255 | Complete |
+| DOCS-07 | Phase 255 | Complete |
+| DOCS-08 | Phase 255 | Complete |
 | AGREE-01 | Phase 256 | Pending |
 | AGREE-02 | Phase 256 | Pending |
 | AGREE-03 | Phase 256 | Pending |
