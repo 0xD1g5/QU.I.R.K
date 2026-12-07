@@ -13,6 +13,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_legacy_tls_version,
     is_weak_cipher,
+    is_weak_saml_key,
 )
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -455,7 +456,8 @@ def build_evidence_summary(
                     _seen_saml_certs.add(_saml_key)
                 if is_weak_cipher(_saml_alg):
                     saml_weak_signing_count += 1
-                elif _saml_size is not None and isinstance(_saml_size, int) and _saml_size < 2048:
+                # Phase 255 D-08: same predicate as the evaluator's finding.
+                elif is_weak_saml_key(_saml_alg, _saml_size):
                     saml_weak_signing_count += 1
 
         elif proto == "DNSSEC":

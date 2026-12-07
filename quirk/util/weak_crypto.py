@@ -209,3 +209,29 @@ def is_undersized_rsa(alg: str | None, size) -> bool:
     if not isinstance(size, int) or isinstance(size, bool):
         return False
     return 0 < size < 2048
+
+
+_EC_FAMILY: Final[frozenset[str]] = frozenset({"ECDSA", "EC"})
+
+
+def is_weak_saml_key(alg: str | None, size) -> bool:
+    """Return True iff a SAML certificate key is undersized for its family
+    (Phase 255 CLASS-02, D-06).
+
+    RSA / RSA-PSS keys are weak below 2048 bits (via
+    :func:`is_undersized_rsa`); ECDSA / EC keys are weak below 256 bits (the
+    same P-256 floor the TLS undersized-ECDSA check uses). Every other
+    algorithm (Ed25519, Ed448, UNKNOWN, ``None``) returns False. Shared by
+    ``findings_evaluator.evaluate_identity_endpoints`` (the finding) and
+    ``evidence.build_evidence_summary`` (``saml_weak_signing_count``, the
+    score penalty) so a key cannot gain or lose one without the other. *size*
+    must be an ``int`` (a ``bool`` is rejected) greater than 0.
+    """
+    family = (alg or "").strip().upper()
+    if family in _RSA_FAMILY:
+        return is_undersized_rsa(family, size)
+    if family not in _EC_FAMILY:
+        return False
+    if not isinstance(size, int) or isinstance(size, bool):
+        return False
+    return 0 < size < 256

@@ -36,6 +36,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
     is_undersized_rsa,
+    is_weak_saml_key,
     is_weak_signature_hash,
 )
 
@@ -1592,7 +1593,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     live only in the dashboard route (D-08 — all three, not weak-key alone):
       - OIDC RS-family algorithms (`OIDC_ALG_SEVERITY` lookup).
       - The SHA-1 algorithm URI branch.
-      - The weak-key branch (RSA < 2048 bits), where D-01's `(host, port, cert
+      - The weak-key branch (RSA < 2048 bits CRITICAL, EC < 256 bits HIGH;
+        Phase 255 D-07), where D-01's `(host, port, cert
         serial)` dedupe collapses a same-`use`-pair-of-rows-per-certificate SAML
         IdP publication pattern into a single finding per certificate. A distinct
         certificate serial on the same host:port is never suppressed (XSURF-01
@@ -1633,9 +1635,13 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                         f"OIDC endpoint uses {alg} which relies on RSA. "
                         f"RSA is quantum-vulnerable and will be broken by Shor's algorithm."
                     ),
+                    # Phase 255 D-10: ECDSA/EdDSA are not a PQC target. This
+                    # literal is overridden on emission by the RSA catalog
+                    # entry (_build_finding), but stays true at the source.
                     recommendation=(
-                        "Migrate OIDC token signing to ECDSA (ES256/ES384) or EdDSA "
-                        "per NIST PQC roadmap recommendations."
+                        "ECDSA (ES256/ES384) or EdDSA shortens keys but "
+                        "is still quantum-vulnerable; plan ML-DSA (FIPS 204) "
+                        "token signing as libraries support it."
                     ),
                     quantum_vulnerable=True,
                 ),
@@ -1661,7 +1667,9 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                 source="saml",
                 algorithm="SHA1",
             ))
-        elif alg not in OIDC_ALG_SEVERITY and size is not None and isinstance(size, int) and size < 2048:
+        # Phase 255 D-06/D-07: judged by key family through the predicate
+        # shared with evidence.saml_weak_signing_count (RSA < 2048, EC < 256).
+        elif alg not in OIDC_ALG_SEVERITY and is_weak_saml_key(alg, size):
             serial = _saml_cert_serial(sd)
             if serial is not None:
                 dedupe_key = (host, port, serial)
@@ -1677,6 +1685,46 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             _trailing = dict(protocol="SAML", source="saml", algorithm=algorithm)
             if serial is not None:
                 _trailing["instance"] = serial
+            if alg in ("ECDSA", "EC"):
+                # Phase 255 D-07: an EC key below P-256 is HIGH, not CRITICAL.
+                # The description must not name RSA so the finding classifies
+                # as ECDSA in _build_finding (A-13: no compliance controls).
+                _ec_shared = dict(
+                    severity="HIGH",
+                    host=host,
+                    port=port,
+                    recommendation=(
+                        "Replace the IdP certificate with an ECDSA P-256 or larger "
+                        "key now, and plan ML-DSA (FIPS 204) signing as IdP "
+                        "software supports it."
+                    ),
+                    quantum_vulnerable=True,
+                )
+                if _saml_key_use(sd) == "encryption":
+                    findings.append(dict(
+                        _build_finding(
+                            title=f"Weak SAML encryption certificate: {alg}-{size}",
+                            description=(
+                                f"SAML encryption certificate uses a {size}-bit {alg} key, "
+                                f"below the P-256 (256-bit) minimum for elliptic-curve keys."
+                            ),
+                            **_ec_shared,
+                        ),
+                        **_trailing,
+                    ))
+                else:
+                    findings.append(dict(
+                        _build_finding(
+                            title=f"Weak SAML signing certificate: {alg}-{size}",
+                            description=(
+                                f"SAML signing certificate uses a {size}-bit {alg} key, "
+                                f"below the P-256 (256-bit) minimum for elliptic-curve keys."
+                            ),
+                            **_ec_shared,
+                        ),
+                        **_trailing,
+                    ))
+                continue
             _shared = dict(
                 severity="CRITICAL",
                 host=host,

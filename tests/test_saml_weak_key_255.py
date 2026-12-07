@@ -90,7 +90,7 @@ def test_ecdsa_224_saml_key_is_high(use):
     assert "P-256" in f["description"]
     assert "RSA" not in f["description"]
     assert f["recommendation"] == REMEDIATION_CATALOG["ECDSA"]
-    assert f["quantum_vulnerable"] is True
+    assert "Shor" in f["quantum_risk"]
 
 
 def test_rsa_1024_saml_key_stays_critical():
