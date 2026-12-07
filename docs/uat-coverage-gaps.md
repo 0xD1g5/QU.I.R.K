@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1334
-- Disposition counts: DEFERRED 50, FAIL 7, GAP 33, OBSOLETE 2, PASS 1159, SKIP_OTHER 83
-- Open GAP (drainable) cases: 46
+- Total case headings: 1350
+- Disposition counts: DEFERRED 50, FAIL 7, GAP 34, OBSOLETE 2, PASS 1174, SKIP_OTHER 83
+- Open GAP (drainable) cases: 47
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (46 cases, all series)
+## Open GAP Worklist (47 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -64,6 +64,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-221-06 | 221 | Loading-Leg Mutation Goes Red | no substitute coverage |
 | UAT-250-23 | 250 | The /settings route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
 | UAT-251-15 | 251 | The /health route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
+| UAT-255-16 | 255 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by tests/test_legacy_tls_tiers_255.py::test_sslv3_only_scores_no_higher_than_tls10_only and the finding-level nodes in UAT-255-03, -06 and -08 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
