@@ -11,7 +11,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 ### Changed
 
 - The readiness score formula and its version are unchanged (`SCORING_VERSION` is still 4.0). The fixes below change
-  what a scan records or which finding it raises, so the scores of some estates move, as the next fifteen entries say.
+  what a scan records or which finding it raises, so the scores of some estates move, as the next seventeen entries say.
   Each example is measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server.
 - An ECDSA P-256 (or larger) SAML signing certificate is no longer reported as a weak CRITICAL key, so estates with
   one no longer have their readiness score capped by it (measured 31 -> 77 on a two-endpoint example); RSA keys
@@ -56,12 +56,20 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   61; an expired certificate 74 -> 30).
 - Broker: an endpoint that answers on several broker rows used to raise one weak-cipher finding per row on both
   surfaces. It now raises one per endpoint, so two such endpoints show 2 open HIGH findings instead of 4 and the score
-  rises (50 -> 64 in the harness). The History tab and the Trends tab now report the same broker count.
-- Stored scans are re-read through the current rules, so the Kerberos, DNSSEC, S/MIME, AD CS, HTTP, post-handshake
-  and broker changes above also apply to scans stored before this release: the score shown when such a scan is
-  opened can differ from the score saved with it, while reports already generated keep their numbers. Two changes
-  apply to new scans only: AD CS ESC6 (Subordinate CA EKU) rows stored as HIGH read as MEDIUM now, and a scan now stores
-  one successful broker TLS row per host and port, the first driver to answer winning.
+  rises (50 -> 64 in the harness). The History tab and the Trends tab now report the same broker count. A scan keeps
+  every broker row it records for an endpoint, because the rows can carry different cipher evidence; one weak row is
+  enough for the one finding, whichever broker driver recorded it.
+- HTTP: an HTTP service next to an mTLS-required TLS endpoint on the same port used to read as the HIGH "HTTP on
+  TLS-designated port" on both surfaces when the TLS row was stored first, and the same happened when the mTLS
+  rejection was stored as a scan error with no blocker. Both are now the one INFO "mTLS required" whatever the row
+  order, so the score rises (61 -> 77 and 61 -> 76 in the harness).
+- TLS: an ECDSA certificate key whose size was not recorded (stored as 0) no longer raises the HIGH "TLS certificate
+  uses undersized ECDSA key". Like an RSA key of unknown size, it raises the MEDIUM "TLS certificate uses
+  quantum-vulnerable ECDSA key", so the score rises on both surfaces (63 -> 77).
+- Stored scans are re-read through the current rules, so the Kerberos, DNSSEC, S/MIME, AD CS, HTTP, post-handshake,
+  broker and ECDSA changes above also apply to scans stored before this release: the score shown when such a scan is
+  opened can differ from the score saved with it, while reports already generated keep their numbers. One change
+  applies to new scans only: AD CS ESC6 (Subordinate CA EKU) rows stored as HIGH read as MEDIUM now.
 - AD CS: the "Subordinate CA EKU" (ESC6) template signal is now MEDIUM instead of HIGH, because it is a partial signal
   of the weakness, not the weakness itself.
 - The report no longer emits an informational "Informational protocol observation" finding for each closed port; the
@@ -113,6 +121,19 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The report narrative and finding storyline match algorithm keywords as whole words, so "HTTP on TLS-designated
   port" no longer gets the DES legacy-cipher text.
 - CMVP certificate 4885's curated vendor now reads ZPE Systems, as the NIST record does.
+- The report no longer lists "mTLS required" twice for an HTTP service beside a TLS endpoint that refused the handshake
+  for lack of a client certificate, and an HTTP service beside a TLS endpoint whose handshake failed is one "TLS
+  handshake blocked assessment" instead of two. When an HTTP finding is retitled this way, its description now
+  describes the TLS endpoint instead of plaintext HTTP, and the dashboard lists it under TLS.
+- The dashboard Findings page no longer shows an "Informational protocol observation" for a scanner or connector that
+  was skipped (optional extra or tool not installed, configuration refused, no target answered). Those stay coverage
+  gaps, listed under Coverage Gaps in the report and on the dashboard's coverage views.
+- When several rows at one host and port yield the same finding, for example AD CS CA and template lookups that both
+  failed, the dashboard shows it once, as the report does.
+- The finding detail view now resolves the HTTP finding the Findings list shows for an HTTP and TLS pair on one port,
+  whatever order the rows were stored in.
+- The "TLS capability enumeration incomplete" description no longer says the certificate was observed: the finding
+  can also follow a certificate that failed to parse after the handshake, when it was not recorded.
 - The CBOM no longer lists a protocol component for a post-quantum advisory row, a closed port, or a mail probe that
   was refused or timed out.
 
