@@ -689,19 +689,25 @@ _XSURF0508_RUN_ID = "2026-10-15T11:00:00"
 # (e.g. one shared helper counting a refused mail port as plaintext) keeps
 # a == b true. The literals are what catch that.
 # Scoring 4.0 (Phase 234): 73 -> 76, absolute-count curve; both surfaces moved together.
-_EXPECTED_XSURF0508_SCORE = 76
-# HIGH count: SMIME RSA-1024 is NOT a TLS cert row (D-05) so it must add no
-# HIGH; near-expiry is MEDIUM (D-01), not HIGH; refused/timeout mail rows add
-# no finding (D-14).
-_EXPECTED_XSURF0508_HIGH_COUNT = 0
-# The no-PQC-key-exchange cap applies (computed 91 -> displayed 76 under
+# Phase 256 AGREE-02: the S/MIME RSA-1024 row is now a HIGH finding on both
+# surfaces (was score-only): 76 -> 63.
+_EXPECTED_XSURF0508_SCORE = 63
+# HIGH count: the SMIME RSA-1024 row is NOT a TLS cert row (D-05) so it adds no
+# TLS finding, but since Phase 256 AGREE-02 it carries its own S/MIME HIGH
+# ("S/MIME certificate uses undersized RSA key") on both surfaces (was 0);
+# near-expiry is MEDIUM (D-01), not HIGH; refused/timeout mail rows add no
+# finding (D-14).
+_EXPECTED_XSURF0508_HIGH_COUNT = 1
+# Phase 256 AGREE-02: the S/MIME HIGH now triggers the HIGH-finding cap
+# (was the no-PQC-key-exchange cap, 76). Earlier: the no-PQC cap applied (computed 91 -> displayed 76 under
 # scoring 4.0, Phase 234; was computed 87 -> displayed 73 on 3.0); a
 # CRITICAL-ceiling reason here would mean a CRITICAL leaked in.
 _EXPECTED_XSURF0508_CAP_REASON = (
-    "no post-quantum key exchange observed \u2014 score limited to 76 (computed 91)"
+    "1 open HIGH finding \u2014 score limited to 63 (computed 91)"
 )
-# Lift for the `high-impact-findings` slug; None == slug absent.
-_EXPECTED_XSURF0508_HIGH_IMPACT_LIFT = None
+# Lift for the `high-impact-findings` slug; None == slug absent. Phase 256
+# AGREE-02: the S/MIME HIGH now feeds this slug (None -> 13, equal on both).
+_EXPECTED_XSURF0508_HIGH_IMPACT_LIFT = 13
 
 
 def _xsurf0508_seed_scan_run(TestingSession, scan_run_id: str) -> None:
@@ -815,9 +821,18 @@ def test_xsurf0508_no_critical_cross_surface_parity():
     assert {f["severity"] for f in near_a} == {"MEDIUM"}, "XSURF-05 VIOLATION: report near-expiry not MEDIUM"
     assert {f["severity"] for f in near_b} == {"MEDIUM"}, "XSURF-05 VIOLATION: dashboard near-expiry not MEDIUM"
 
-    # (6) no dashboard finding on the SMIME row
+    # (6) the SMIME row carries exactly its S/MIME finding, on both surfaces,
+    # and no TLS finding. Phase 256 AGREE-02: the S/MIME RSA-1024 row is now a
+    # HIGH finding on both surfaces (was score-only).
     smime_b = [f for f in findings_b if f.get("host") == "10.81.0.13"]
-    assert smime_b == [], f"XSURF-06 VIOLATION: dashboard emitted TLS findings on an S/MIME row: {smime_b}"
+    smime_a = [f for f in findings_a if f.get("host") == "10.81.0.13"]
+    _smime_key = lambda f: (f["title"], str(f["severity"]).upper())  # noqa: E731
+    assert [_smime_key(f) for f in smime_b] == [
+        ("S/MIME certificate uses undersized RSA key", "HIGH")
+    ], f"XSURF-06 VIOLATION: dashboard S/MIME row findings: {smime_b}"
+    assert [_smime_key(f) for f in smime_a] == [_smime_key(f) for f in smime_b], (
+        f"XSURF-06 VIOLATION: report S/MIME row findings differ: {smime_a}"
+    )
 
     # (7) lift badges
     assert lifts_b == lifts_a, f"SC#2 VIOLATION: dashboard lifts {lifts_b} != report lifts {lifts_a}"
