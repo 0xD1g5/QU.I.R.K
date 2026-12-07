@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC2 re-audit (part 05, docs/report-interpretation.md §5 "SSH quantum planning advisory" row)
 priority: medium
 area: quirk/engine/findings_evaluator.py (evaluate_endpoints SSH branch)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 255
 owner: "999.132"
 ---
 
@@ -45,3 +45,7 @@ check algorithms; if this todo is fixed, update that row.
   CBOM/scoring code also assumes every SSH endpoint is classical (check `quirk/intelligence/evidence.py` SSH counters
   before changing the finding).
 - **Spike:** not needed for the text fix; a short spike (read `ssh_scanner.py` end to end) before the gating fix.
+
+## Resolution
+
+The "SSH quantum planning advisory" is decided by the key exchange the server offers (orchestrator ruling A-01; the host key does not gate it). A server that offers a hybrid post-quantum KEX (`mlkem768x25519-sha256`, `sntrup761x25519-sha512@openssh.com`, `x25519mlkem768` and the other hybrid names in ssh-audit's database) gets no advisory. A classical-only list gets the advisory naming the observed methods; a name the classifier cannot rate is named as "not recognised as post-quantum", never called classical; no ssh-audit output, or output with no usable KEX list, each get their own "not observed" wording. The classifier carries the 7 hybrid and 67 classical KEX names from ssh-audit 3.9.0's database so a stock OpenSSH server reads "only classical". The recommendation cites OpenSSH 9.9/10.0 and FIPS 203. Merged via PR #126. Evidence: tests/test_ssh_advisory_kex_gate_255.py, tests/test_classifier_ssh_audit_kexdb_255.py (skips where ssh-audit is not installed, registered), UAT-255-07.

@@ -643,8 +643,11 @@ def test_merge_uses_supplied_deriver(tmp_path):
 
 
 def _divergent_union_endpoints():
-    """3 healthy TLS rows plus one Kerberos weak-etype row: the dashboard and report
-    pipelines disagree on this union (the Kerberos finding is dashboard-only)."""
+    """3 healthy TLS rows plus one Kerberos weak-etype row.
+
+    Until Phase 256-05 the Kerberos finding was dashboard-only, so this union made the
+    two pipelines disagree on its own. Both surfaces now share that finding, so the
+    test below injects its divergence explicitly (_inject_dashboard_divergence)."""
     eps = [
         _tls_ep(host=f"h{i}.example", protocol="TLS", sensor_id=f"s{i}",
                 scanned_at=datetime(2026, 5, 25, 12, 0, 0))
@@ -660,17 +663,46 @@ def _divergent_union_endpoints():
     return eps
 
 
-def test_persisted_merge_score_is_independent_of_entry_point(tmp_path):
+def _inject_dashboard_divergence(monkeypatch):
+    """Make the dashboard deriver add one extra CRITICAL finding on any union.
+
+    Phase 256 removes every natural report/dashboard score divergence, so this test can
+    no longer find a union the two recipes score differently. The injected CRITICAL keeps
+    the non-vacuity leg honest: if either merge entry point ever scores with the
+    dashboard deriver, its persisted MergeRun.score moves off the report's. Both module
+    attributes are patched, so a top-level import in routes/sensor.py is caught too.
+    """
+    import quirk.dashboard.api.routes.scan as scan_routes
+    import quirk.dashboard.api.routes.sensor as sensor_routes
+
+    real = scan_routes.derive_dashboard_scoring_findings
+
+    def _divergent(rows, *args, **kwargs):
+        findings = list(real(rows, *args, **kwargs))
+        findings.append({
+            "severity": "CRITICAL", "host": "injected.example", "port": 443,
+            "title": "Injected dashboard-only divergence", "protocol": "TLS",
+        })
+        return findings
+
+    monkeypatch.setattr(scan_routes, "derive_dashboard_scoring_findings", _divergent)
+    monkeypatch.setattr(sensor_routes, "derive_dashboard_scoring_findings", _divergent,
+                        raising=False)
+    return _divergent
+
+
+def test_persisted_merge_score_is_independent_of_entry_point(tmp_path, monkeypatch):
     """228-REVIEW CR-01: `quirk sensor merge` and the dashboard auto-merge persist the
     same MergeRun.score for the same union (run_auto_merge mirrors _cmd_merge, D-02)."""
     import argparse
 
     from quirk.cli.sensor_cmd import _cmd_merge
-    from quirk.dashboard.api.routes.scan import derive_dashboard_scoring_findings
     from quirk.dashboard.api.routes.sensor import run_auto_merge
     from quirk.db import get_session
     from quirk.engine.findings_evaluator import derive_report_findings
     from quirk.merge.scan import _assemble_union
+
+    derive_dashboard_scoring_findings = _inject_dashboard_divergence(monkeypatch)
 
     cli_dir, auto_dir = tmp_path / "cli", tmp_path / "auto"
     cli_dir.mkdir()

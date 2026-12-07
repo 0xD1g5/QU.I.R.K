@@ -166,13 +166,18 @@ def test_container_findings_match_report_titles_and_severities():
 
 
 def test_container_scan_error_yields_no_finding_on_either_surface():
+    """Phase 256 D-15: an errored container row yields no container-library
+    finding on either surface, only the shared scan-error INFO, identical on
+    both (name kept for ledger continuity)."""
     from tests.fixtures.divergence_rows import FAMILY_ROWS
 
     rows = FAMILY_ROWS["container_scan_error"]()
-    assert [f for f in derive_dashboard_finding_items(rows)
-            if f.protocol == "CONTAINER"] == []
-    assert [d for d in derive_report_findings(rows)
-            if "container image" in d["title"].lower()] == []
+    dash = [(f.severity, f.title) for f in derive_dashboard_finding_items(rows)]
+    rep = [(d["severity"], d["title"]) for d in derive_report_findings(rows)]
+    assert dash == rep == [("INFO", "Informational protocol observation")]
+    for _sev, title in dash + rep:
+        assert "container image" not in title.lower()
+        assert not title.startswith(("End-of-life", "Outdated"))
 
 
 def test_container_duplicate_packages_dedupe_identically():

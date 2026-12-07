@@ -22,10 +22,16 @@ the emitted offset is always ``+00:00``.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from pydantic import PlainSerializer
+
+
+# Phase 38 (D-01): backward bracket from MAX(scanned_at) restores SAML/OIDC
+# visibility under timestamp skew. Phase 256 D-06: lives here (FastAPI-free) so
+# both routes/scan.py and finding_derivation.py share one window.
+SESSION_BRACKET = timedelta(minutes=5)
 
 
 def stamp_utc_iso(value: Optional[datetime]) -> Optional[str]:

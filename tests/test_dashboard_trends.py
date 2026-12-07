@@ -109,7 +109,8 @@ def test_uat_31_trends_two_sessions_flat_wire_format():
     try:
         # 237-01 re-seed: Trends diffs DERIVED findings (CryptoEndpoint.severity
         # is not read). HTTP -> "Unencrypted HTTP service" HIGH; a TLS 1.3 ECDSA
-        # endpoint -> "Quantum-vulnerable algorithm: ECDSA" MEDIUM.
+        # endpoint -> "TLS certificate uses quantum-vulnerable ECDSA key" MEDIUM
+        # (Phase 256-09: the report's title, now shared by the dashboard).
         _med = dict(
             protocol="TLS", tls_version="TLSv1.3",
             cipher_suite="TLS_AES_256_GCM_SHA384", tls_supported_versions="TLSv1.3",

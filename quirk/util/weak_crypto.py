@@ -20,6 +20,7 @@ Public surface:
   is_max_legacy_tls(tls_version, tls_supported_versions) -> bool  # Phase 236 D-01
   is_weak_signature_hash(name: str | None) -> bool             # Phase 238 D-17
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
+  kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
 """
 from __future__ import annotations
 
@@ -272,6 +273,24 @@ def is_undersized_rsa(alg: str | None, size) -> bool:
     return 0 < size < 2048
 
 
+def is_undersized_ecdsa(alg: str | None, size) -> bool:
+    """Return True iff *alg* is ECDSA with a key below 256 bits (the P-256
+    classical minimum; 256 review WR-06).
+
+    One predicate for the report, the dashboard and
+    :func:`is_quantum_vulnerable_cert_key`, as :func:`is_undersized_rsa` is for
+    RSA. *size* must be an ``int`` (a ``bool`` is rejected) with
+    ``0 < size < 256``: a size of 0 is an undetermined value, not a 0-bit key.
+    Only the ``ECDSA`` label qualifies; ``EC`` is not folded in here (review
+    IN-01, deferred: it would add a HIGH no TLS writer produces today).
+    """
+    if (alg or "").strip().upper() != "ECDSA":
+        return False
+    if not isinstance(size, int) or isinstance(size, bool):
+        return False
+    return 0 < size < 256
+
+
 _EC_FAMILY: Final[frozenset[str]] = frozenset({"ECDSA", "EC"})
 
 
@@ -296,3 +315,53 @@ def is_weak_saml_key(alg: str | None, size) -> bool:
     if not isinstance(size, int) or isinstance(size, bool):
         return False
     return 0 < size < 256
+
+
+def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
+    """Return True iff a TLS certificate key earns the quantum-vulnerable MEDIUM
+    (Phase 256 D-14).
+
+    One predicate for the report and the dashboard. The decision is the
+    classifier's: ``classify_algorithm(alg)`` must resolve to NIST quantum
+    level 0 (RSA, ECDSA, EC, Ed25519, Ed448, DSA). RSA-PSS, DH, unknown names
+    (classifier ``None``) and the PQC families (levels 1/3/5) never qualify.
+    A row that already carries the undersized-RSA or undersized-ECDSA HIGH
+    (:func:`is_undersized_ecdsa`) is excluded so one key yields one finding;
+    a key of unknown size (0) is not undersized and keeps the MEDIUM.
+
+    The classifier is imported lazily: ``quirk.cbom.classifier`` pulls in
+    cyclonedx, which this leaf util module must not require at import time.
+    """
+    name = (alg or "").strip()
+    if not name:
+        return False
+    if is_undersized_rsa(name, size) or is_undersized_ecdsa(name, size):
+        return False
+    from quirk.cbom.classifier import classify_algorithm
+
+    return classify_algorithm(name)[1] == 0
+
+
+def kerberos_weak_etype(service_detail: str | None) -> tuple[str, str, str] | None:
+    """Return (etype_id, name, severity) for a weak Kerberos etype row, else None.
+
+    Phase 256 A-01 / A-04. Parses ``etype:{id}:{name}:{token}``. Only DES
+    (ids 1/2/3, ``des*``) -> CRITICAL and RC4 (id 23, ``rc4*``) -> HIGH are
+    weak. Every AES etype (17-20, ``aes*``) is never weak. The stored token
+    severity is ignored, so stored rows re-derive under the current rule.
+    Anything malformed or unknown -> None.
+    """
+    if not service_detail:
+        return None
+    parts = str(service_detail).split(":")
+    if len(parts) < 4 or parts[0] != "etype":
+        return None
+    etype_id = parts[1].strip()
+    name = parts[2].strip().lower()
+    if name.startswith("aes") or etype_id in {"17", "18", "19", "20"}:
+        return None
+    if etype_id in {"1", "2", "3"} or name.startswith("des"):
+        return (etype_id, parts[2].strip(), "CRITICAL")
+    if etype_id == "23" or name.startswith("rc4"):
+        return (etype_id, parts[2].strip(), "HIGH")
+    return None

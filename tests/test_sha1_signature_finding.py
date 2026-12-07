@@ -89,9 +89,19 @@ def test_md5_leaf_is_weak_too():
 
 
 def test_sha1_rule_skips_scan_error_rows():
-    eps = [_row(scan_error="TLS_HANDSHAKE_FAILED: x")]
+    # A failed handshake observed nothing (no tls_version), so no SHA-1 finding.
+    eps = [_row(scan_error="TLS_HANDSHAKE_FAILED: x", tls_version=None,
+                tls_supported_versions=None)]
     assert _of(_report(eps), TITLE) == []
     assert _of(_dash(eps), TITLE) == []
+
+
+def test_sha1_rule_keeps_post_handshake_failure_rows():
+    # Phase 256 D-17: a row that failed AFTER the handshake keeps its observed
+    # fields, so the SHA-1 signature finding is emitted on both surfaces.
+    eps = [_row(scan_error="TLS_ERROR: enumeration failed")]
+    assert _of(_report(eps), TITLE) == ["HIGH"]
+    assert _of(_dash(eps), TITLE) == ["HIGH"]
 
 
 def test_unknown_sig_alg_is_not_weak():

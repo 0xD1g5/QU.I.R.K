@@ -33,6 +33,30 @@ const SEVERITY_STYLES: Record<string, string> = {
   INFO: "bg-[hsl(var(--status-neutral))] text-white",
 }
 
+/**
+ * Broker protocol labels emitted by findings_evaluator.evaluate_broker_endpoints
+ * (Phase 256 D-22). A pytest drift test (256-12) asserts this equals the evaluator's set.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export const BROKER_PROTOCOLS = [
+  "KAFKA-TLS",
+  "KAFKA-PLAIN",
+  "AMQPS",
+  "AMQP-PLAIN",
+  "AMQPS/Azure-ServiceBus",
+  "HTTPS/AWS-SQS",
+  "REDIS-TLS",
+  "REDIS-PLAIN",
+] as const
+
+/** BROKER matches every broker label; ALL matches everything; any other filter is exact. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function matchesProtocolFilter(protocol: string | undefined, filter: string): boolean {
+  if (filter === "ALL") return true
+  if (filter === "BROKER") return (BROKER_PROTOCOLS as readonly string[]).includes(protocol ?? "")
+  return protocol === filter
+}
+
 export function FindingsPage() {
   const { data, loading, error } = useScanData()
   const [sorting, setSorting] = useState<SortingState>([{ id: "severity", desc: false }])
@@ -102,7 +126,7 @@ export function FindingsPage() {
       filtered = filtered.filter((f) => f.severity === severityFilter)
     }
     if (protocolFilter !== "ALL") {
-      filtered = filtered.filter((f) => f.protocol === protocolFilter)
+      filtered = filtered.filter((f) => matchesProtocolFilter(f.protocol, protocolFilter))
     }
     if (segmentFilter !== "all") {
       filtered = filtered.filter((f) => f.segment === segmentFilter)
@@ -235,7 +259,7 @@ export function FindingsPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Protocols</SelectItem>
-            {["TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC"].map((p) => (
+            {["TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS", "BROKER"].map((p) => (
               <SelectItem key={p} value={p}>{p}</SelectItem>
             ))}
           </SelectContent>

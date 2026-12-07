@@ -153,9 +153,14 @@ def test_errored_now_same_host_port_not_phantom_new(tmp_path) -> None:
         cur_eps = db.query(CryptoEndpoint).filter_by(scan_run_id="cur").all()
         # Non-vacuity (WR-04): the real deriver DOES emit the HTTP finding for
         # the non-errored row, so only the D-03 exclusion can keep it out.
+        # Phase 256 D-06/D-13: the HTTP row on 443 beside a TLS sibling with no
+        # blocker takes the shared rewrite's designated-port branch.
         derived = derive_dashboard_scoring_findings(cur_eps)
-        assert [(f["host"], f["port"], f["title"]) for f in derived] == [
-            ("h", 443, "Unencrypted HTTP service")
+        # Phase 256 D-15: the errored TLS row also carries the shared
+        # scan-error finding (its "timeout" has no category prefix).
+        assert sorted((f["host"], f["port"], f["title"]) for f in derived) == [
+            ("h", 443, "HTTP on TLS-designated port"),
+            ("h", 443, "Informational protocol observation"),
         ]
         r = compute_trend_report(
             CUR, PREV, db, findings_deriver=derive_dashboard_scoring_findings

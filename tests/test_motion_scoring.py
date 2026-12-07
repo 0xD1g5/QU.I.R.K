@@ -71,13 +71,18 @@ def test_motion_broker_plaintext_count_amqp_and_redis():
 
 
 def test_motion_broker_weak_tls_count():
-    """TLS 1.0 / 1.1 / SSLv3 on a TLS-enabled broker protocol ticks the counter."""
+    """TLS 1.0 / 1.1 / SSLv3 on a TLS-enabled broker protocol ticks the counter,
+    once per endpoint (256 review WR-04: the stub's shared host:port is given
+    distinct ports so the three rows are three endpoints)."""
     from quirk.intelligence.evidence import build_evidence_summary
-    result = build_evidence_summary([
+    rows = [
         _ep("KAFKA-TLS", tls_version="TLSv1.0", cipher_suite="ECDHE-RSA-AES128-GCM-SHA256"),
         _ep("AMQPS",     tls_version="TLSv1.1", cipher_suite="ECDHE-RSA-AES128-GCM-SHA256"),
         _ep("REDIS-TLS", tls_version="TLSv1.2", cipher_suite="ECDHE-RSA-AES128-GCM-SHA256"),  # not weak
-    ])
+    ]
+    for port, row in zip((9093, 5671, 6380), rows):
+        row.port = port
+    result = build_evidence_summary(rows)
     assert result["motion_broker_weak_tls_count"] == 2
 
 

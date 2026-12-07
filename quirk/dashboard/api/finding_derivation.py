@@ -8,9 +8,11 @@ re-exports every public name for backward compatibility.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 # RVW-002: share the report engine's tri-state chain-verification logic rather
@@ -18,10 +20,23 @@ from sqlalchemy.orm import Session
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import (
     _chain_verified,
+    cert_key_quantum_findings,
     evaluate_container_endpoints,
     evaluate_identity_endpoints,
     evaluate_protocol_service_endpoints,
+    legacy_suite_findings,
+    report_dedupe_key,
+    report_endpoint_findings,
+    rewrite_http_findings,
+    scan_error_findings,
+    severity_outranks,
+    scan_error_is_terminal,
+    ssh_advisory_findings,
+    unknown_service_findings,
 )
+from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
+from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
+from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 # Phase 238 WR-07: the TLS-row predicates shared with the evaluator and closure.
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
 from quirk.dashboard.api.schemas import FindingItem, IdentityFinding
@@ -29,6 +44,7 @@ from quirk.models import CryptoEndpoint
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
+    is_undersized_ecdsa,
     is_undersized_rsa,
     is_weak_signature_hash,
     max_legacy_version,
@@ -41,6 +57,27 @@ _QS_DISPLAY = {
     "hybrid": "At Risk",
     "unknown": "Unknown",
 }
+
+
+def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
+    """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
+    (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
+    evaluator dict; the bridge extractor allows it here only."""
+    return FindingItem(
+        id=ep.id,
+        host=ep.host,
+        port=ep.port,
+        severity=d["severity"],
+        title=d["title"],
+        protocol=ep.protocol,
+        description=d.get("description"),
+        remediation=d["recommendation"],
+        quantum_risk=d.get("quantum_risk"),
+        category=d.get("category"),
+        source="tls",
+        sensor_id=ep.sensor_id,
+        segment=ep.segment,
+    )
 
 
 def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
@@ -89,12 +126,12 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Phase 238 D-14: one INFO "mTLS required" for both stored mTLS shapes
-    # (handshake-blocked and post-handshake), from the predicate the report
-    # uses. It sits above the scan-error guard because the handshake variant
-    # carries a scan_error; the post-handshake row falls through and keeps
-    # its certificate findings.
-    if mtls_required_variant(ep):
+    # Phase 238 D-14: the post-handshake mTLS shape gets one INFO "mTLS
+    # required"; the row falls through and keeps its certificate findings.
+    # The handshake-blocked shape carries a scan_error, so the shared
+    # ``scan_error_findings`` builder emits its INFO (Phase 256 D-15) and
+    # no host:port holds two identical INFOs.
+    if mtls_required_variant(ep) == "post_handshake":
         findings.append(FindingItem(
             id=ep.id,
             host=ep.host,
@@ -117,12 +154,14 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Phase 236 gap closure (XSURF-09, review WR-02): mirrors
-    # evaluate_endpoints, which sends every row with a scan error to its
-    # scan-error branch before the HTTP and TLS checks, so an errored row
-    # raises no HIGH/CRITICAL there. JWKS stays above this guard because the
-    # report evaluates the JWKS advisory before the scan-error branch too.
-    if getattr(ep, "scan_error", None):
+    # Phase 236 gap closure (XSURF-09, review WR-02) and Phase 256 D-15:
+    # mirrors evaluate_endpoints, which sends every row with a scan error to
+    # the shared scan-error builder before the HTTP and TLS checks, so an
+    # errored row raises no HIGH/CRITICAL there. JWKS stays above this guard
+    # because the report evaluates the JWKS advisory before it too.
+    for _d in scan_error_findings(ep):
+        findings.append(_evaluator_item(ep, _d))
+    if scan_error_is_terminal(ep):
         return findings
 
     # Unencrypted HTTP
@@ -141,6 +180,15 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             sensor_id=ep.sensor_id,
             segment=ep.segment,
         ))
+
+    # Phase 256 OQ6: the SSH advisory and Unknown open service come from the
+    # helpers the report calls.
+    if ep.protocol == "SSH":
+        for _d in ssh_advisory_findings(ep):
+            findings.append(_evaluator_item(ep, _d))
+    if ep.protocol == "UNKNOWN":
+        for _d in unknown_service_findings(ep):
+            findings.append(_evaluator_item(ep, _d))
 
     # Phase 228 D-05: the report gates its whole TLS block on the same
     # predicate. JWKS advisory and HTTP stay above the gate on purpose.
@@ -368,14 +416,10 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
         ))
 
     # Phase 236 D-04 (XSURF-11): an ECDSA key under 256 bits is HIGH, as in the
-    # report (findings_evaluator ECDSA branch, same threshold); that row then
-    # skips the MEDIUM Quantum- finding so there is one ECDSA finding per row.
-    _undersized_ecdsa = (
-        (ep.cert_pubkey_alg or "").strip().upper() == "ECDSA"
-        and ep.cert_pubkey_size is not None
-        and ep.cert_pubkey_size < 256
-    )
-    if _undersized_ecdsa:
+    # report; that row then skips the quantum-vulnerable MEDIUM so there is one
+    # ECDSA finding per row. 256 review WR-06: the shared predicate, so a key
+    # of unknown size (0) is not undersized on either surface.
+    if is_undersized_ecdsa(ep.cert_pubkey_alg, ep.cert_pubkey_size):
         findings.append(FindingItem(
             id=ep.id,
             host=ep.host,
@@ -398,29 +442,10 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Quantum-vulnerable algorithm (non-RSA)
-    if not _undersized_ecdsa and ep.cert_pubkey_alg and not ep.cert_pubkey_alg.upper().startswith("RSA"):
-        try:
-            from quirk.cbom.classifier import classify_algorithm, quantum_safety_label
-            _, nist_level, _ = classify_algorithm(ep.cert_pubkey_alg)
-            qs = _QS_DISPLAY.get(quantum_safety_label(nist_level), "Unknown")
-            if qs in ("Vulnerable", "At Risk"):
-                findings.append(FindingItem(
-                    id=ep.id,
-                    host=ep.host,
-                    port=ep.port,
-                    severity="MEDIUM",
-                    title=f"Quantum-{qs.lower()} algorithm: {ep.cert_pubkey_alg}",
-                    protocol=ep.protocol,
-                    description=f"{ep.cert_pubkey_alg} is classified as quantum-{qs.lower()} under NIST PQC evaluation.",
-                    remediation="Plan migration to a post-quantum algorithm per the NIST PQC roadmap.",
-                    quantum_risk=qs,
-                    source="tls",
-                    sensor_id=ep.sensor_id,
-                    segment=ep.segment,
-                ))
-        except Exception:
-            pass
+    # Phase 256 D-12/D-14: the quantum-vulnerable certificate-key MEDIUM and the
+    # legacy-suite LOW come from the same helpers the report calls.
+    for _d in cert_key_quantum_findings(ep) + legacy_suite_findings(ep):
+        findings.append(_evaluator_item(ep, _d))
 
     return findings
 
@@ -438,21 +463,159 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
     final severity sort (a property of the assembled list, not any one
     endpoint's findings).
     """
-    findings: list[FindingItem] = []
+    return [f for f, _ep in _derive_findings_with_rows(endpoints)]
+
+
+def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpoint]]:
+    """``_derive_findings`` with each item's source row (the same order)."""
+    pairs: list[tuple[FindingItem, CryptoEndpoint]] = []
 
     for ep in endpoints:
         # D-03: skip identity protocol endpoints — handled exclusively by
         # _derive_identity_findings(); none of the TLS checks apply to them.
         proto = (ep.protocol or "").upper()
-        if proto in {"KERBEROS", "SAML", "DNSSEC", "JWT"}:
+        if proto in {"KERBEROS", "SAML", "DNSSEC", "JWT"} and not getattr(
+            ep, "scan_error", None
+        ):
             continue
 
-        findings.extend(findings_for_endpoint(ep))
+        pairs.extend((f, ep) for f in findings_for_endpoint(ep))
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
     _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    findings.sort(key=lambda f: _severity_order.get(f.severity, 99))
-    return findings
+    pairs.sort(key=lambda p: _severity_order.get(p[0].severity, 99))
+    return pairs
+
+
+_DASHBOARD_HTTP_TITLES = ("Unencrypted HTTP service",)
+
+
+def _rewrite_dicts(eps, dicts: list[dict]) -> list[dict]:
+    """The shared HTTP rewrite over dashboard item dicts (in place)."""
+    return rewrite_http_findings(
+        dicts, eps, set(WELL_KNOWN_TLS_PORTS),
+        http_titles=_DASHBOARD_HTTP_TITLES,
+        rec_key="remediation",
+    )
+
+
+def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
+    """Phase 256 D-06/D-13: the report's HTTP-finding rewrite, one implementation.
+
+    Dumps the items to dicts, calls ``findings_evaluator.rewrite_http_findings``
+    (the function ``_postprocess_findings`` calls) with the dashboard's HTTP
+    title, the ``remediation`` key and WELL_KNOWN_TLS_PORTS (what
+    ``derive_report_findings(cfg=None)`` uses), and rebuilds the items. Ids and
+    every other field are preserved.
+    """
+    if not any(f.title in _DASHBOARD_HTTP_TITLES for f in findings):
+        return findings
+    return [FindingItem(**d) for d in _rewrite_dicts(eps, [f.model_dump() for f in findings])]
+
+
+def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
+    """The report's post-processing for the per-endpoint findings, in the
+    report's order: the shared HTTP rewrite, then the same-address dedupe on
+    the REPORT's key (256 review WR-02; iteration 2 WR-01).
+
+    ``pairs`` are ``(item, source row)``. Each item is keyed with
+    ``report_dedupe_key(host, port, report title, report recommendation)``:
+    the title through ``canonical_cli_title`` (as the divergence gate reads
+    it) and the recommendation the report gives that title on the item's own
+    row (``report_endpoint_findings``). So RSA-1024 beside RSA-512 at one
+    address is one finding on both surfaces (the report's recommendation is
+    constant), and a CA-issued SHA-1 leaf beside a self-signed one stays two
+    on both (the report's recommendations differ). An HTTP item the rewrite
+    retitled already carries the report's recommendation (the rewrite writes
+    the same constant on both surfaces). An item whose title the report does
+    not emit on that row (none today; the population gate would show it) keeps
+    its own remediation and description in the key, so it never over-collapses.
+    The report's survivor rule applies (a higher severity wins); between
+    equal severities the smallest (title, description, remediation) wins,
+    digit runs compared as numbers (R3-WR-02), so the shown text names the
+    weakest row and does not depend on row order. The kept item keeps its own
+    row id, so the storyline resolves it. The report recommendation is only computed for
+    items that share (host, port, report title) with another item.
+    """
+    dicts = [f.model_dump() for f, _ep in pairs]
+    rows = [ep for _f, ep in pairs]
+    retitled = [False] * len(dicts)
+    if any(d["title"] in _DASHBOARD_HTTP_TITLES for d in dicts):
+        before = [d["title"] for d in dicts]
+        index = {id(d): i for i, d in enumerate(dicts)}
+        kept = _rewrite_dicts(eps, list(dicts))
+        retitled = [b in _DASHBOARD_HTTP_TITLES for b in before]
+        order = [index[id(d)] for d in kept]
+        dicts = [dicts[i] for i in order]
+        rows = [rows[i] for i in order]
+        retitled = [retitled[i] for i in order]
+
+    titles = [canonical_cli_title(d["title"]) or d["title"] for d in dicts]
+    coarse: dict = {}
+    for i, d in enumerate(dicts):
+        coarse.setdefault((d["host"], d["port"], titles[i]), []).append(i)
+
+    report_recs: dict = {}
+
+    def _report_rec(i: int):
+        if retitled[i]:
+            return dicts[i].get("remediation")
+        ep = rows[i]
+        remaining = report_recs.get(id(ep))
+        if remaining is None:
+            remaining = report_recs[id(ep)] = [
+                (f.get("title"), f.get("recommendation"))
+                for f in report_endpoint_findings(ep)]
+        for j, (t, rec) in enumerate(remaining):
+            if t == titles[i]:
+                del remaining[j]
+                return rec
+        return None
+
+    keys: list = [None] * len(dicts)
+    for members in coarse.values():
+        for i in members:
+            d = dicts[i]
+            if len(members) == 1:
+                keys[i] = (i,)
+                continue
+            rec = _report_rec(i)
+            if rec is None:
+                keys[i] = ("unmatched", d["host"], d["port"], titles[i],
+                           d.get("remediation") or "", d.get("description") or "")
+            else:
+                keys[i] = report_dedupe_key(d["host"], d["port"], titles[i], rec)
+
+    def _natural(s: str):
+        # 256 review R3-WR-02: digit runs compare as numbers, so the text
+        # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
+        parts = re.split(r"([0-9]+)", s or "")
+        return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
+
+    def _text(f: FindingItem):
+        return (_natural(f.title), _natural(f.description),
+                _natural(f.remediation), f.title or "", f.description or "",
+                f.remediation or "")
+
+    out: list[FindingItem] = []
+    at: dict = {}
+    for i, d in enumerate(dicts):
+        f = FindingItem(**d)
+        j = at.get(keys[i])
+        if j is None:
+            at[keys[i]] = len(out)
+            out.append(f)
+        elif severity_outranks(f.severity, out[j].severity):
+            out[j] = f
+        elif (f.severity == out[j].severity and _text(f) < _text(out[j])):
+            # Equal severity: the report keeps the first, and its text for a
+            # colliding title is constant. The dashboard's text can carry the
+            # row's own value ("Legacy TLS version: TLSv1" / ": TLSv1.1", "a
+            # 512-bit RSA key"), so the smallest text in numeric-aware order
+            # wins: it names the weakest row and does not depend on row order
+            # (the gate's row-order leg).
+            out[j] = f
+    return out
 
 
 def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
@@ -466,7 +629,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     the report's own container evaluator). Router-free: no FastAPI or DB use.
     """
     eps = list(endpoints)
-    findings = _derive_findings(eps)
+    findings = _rewrite_and_dedupe(eps, _derive_findings_with_rows(eps))
     for idf in _derive_identity_findings(eps):
         findings.append(FindingItem(
             host=idf.host,
@@ -479,6 +642,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             quantum_risk=idf.quantum_risk,
             source=idf.source,
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
+            category=idf.category,  # Phase 256 AGREE-02
         ))
     for d in evaluate_protocol_service_endpoints(eps):
         findings.append(FindingItem(
@@ -535,9 +699,52 @@ def finding_by_id_and_title(
     if ep is None:
         return None, None
 
-    for finding in findings_for_endpoint(ep):
+    own = findings_for_endpoint(ep)
+    for finding in own:
         if finding.title == title:
             return ep, finding
+
+    # Phase 256 D-06/D-13: the list view rewrites an HTTP row's finding using
+    # its sibling rows on the same host:port, so the title the client rendered
+    # may be a rewritten one. Re-apply the shared rewrite with that row's
+    # siblings: the same scan_run_id, or, when it is NULL, the window
+    # [anchor - SESSION_BRACKET, anchor] over NULL-run rows, where the anchor
+    # is the newest NULL-run row at most SESSION_BRACKET after this one (256
+    # review CR-01; the rewrite itself is order-independent). For a NULL-run
+    # row this approximates only the list's "latest" view: a legacy scan
+    # opened from History uses the same-second or job-lifetime window, and the
+    # latest legacy window also admits keyed rows (256 review iteration 2
+    # WR-02, open: matching it needs the list's scan_id on this route, an API
+    # change recorded in 256-REVIEW-FIX.md). No segment filter: the
+    # Findings page filters segments client-side after derivation, so its
+    # rewrite saw siblings from every segment.
+    if (ep.protocol or "").upper() == "HTTP" and ep.port in WELL_KNOWN_TLS_PORTS:
+        q = db.query(CryptoEndpoint).filter(
+            CryptoEndpoint.host == ep.host,
+            CryptoEndpoint.port == ep.port,
+            CryptoEndpoint.id != ep.id,
+        )
+        siblings: list[CryptoEndpoint] = []
+        if ep.scan_run_id is not None:
+            siblings = q.filter(CryptoEndpoint.scan_run_id == ep.scan_run_id).all()
+        elif ep.scanned_at is not None:
+            anchor = (
+                db.query(func.max(CryptoEndpoint.scanned_at))
+                .filter(
+                    CryptoEndpoint.scan_run_id.is_(None),
+                    CryptoEndpoint.scanned_at >= ep.scanned_at,
+                    CryptoEndpoint.scanned_at <= ep.scanned_at + SESSION_BRACKET,
+                )
+                .scalar()
+            ) or ep.scanned_at
+            siblings = q.filter(
+                CryptoEndpoint.scan_run_id.is_(None),
+                CryptoEndpoint.scanned_at >= anchor - SESSION_BRACKET,
+                CryptoEndpoint.scanned_at <= anchor,
+            ).all()
+        for finding in _apply_http_rewrite([ep, *siblings], own):
+            if finding.title == title:
+                return ep, finding
 
     return ep, None
 
@@ -545,8 +752,9 @@ def finding_by_id_and_title(
 def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityFinding]:
     """Synthesize identity protocol findings from KERBEROS/SAML/DNSSEC/JWT endpoints.
 
-    SAML and JWT (JWKS key, Phase 238 IDENT-05/IDENT-06 D-01) rows are
-    delegated to the shared ``evaluate_identity_endpoints``.
+    SAML, JWT (JWKS key, Phase 238 IDENT-05/IDENT-06 D-01) and KERBEROS
+    (Phase 256 D-02) rows are delegated to the shared
+    ``evaluate_identity_endpoints``.
 
     Per D-06: single derivation function returns IdentityFinding list.
     Per D-07: results are exposed as identity_findings AND converted to FindingItem
@@ -563,7 +771,9 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     # match no branch in the per-endpoint loop below on purpose (there is no
     # fallthrough else), so they are evaluated exactly once.
     identity_eval_endpoints = [
-        ep for ep in endpoints if (ep.protocol or "").upper() in ("SAML", "JWT")
+        ep for ep in endpoints
+        if (ep.protocol or "").upper() in (
+            "SAML", "JWT", "KERBEROS", "DNSSEC", "SMIME", "ADCS")
     ]
     for d in evaluate_identity_endpoints(identity_eval_endpoints):
         results.append(IdentityFinding(
@@ -578,85 +788,8 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             source=d.get("source"),
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
+            category=d.get("category"),  # Phase 256 AGREE-02
         ))
-
-    for ep in endpoints:
-        proto = (ep.protocol or "").upper()
-
-        if proto == "KERBEROS":
-            sd = ep.service_detail or ""
-            # service_detail format: "etype:{id}:{name}:{severity}"
-            parts = sd.split(":")
-            if len(parts) >= 4 and parts[0] == "etype":
-                etype_id = parts[1]
-                name = parts[2]
-                severity = parts[3]
-                if severity in ("CRITICAL", "HIGH"):
-                    results.append(IdentityFinding(
-                        host=ep.host,
-                        port=ep.port,
-                        severity=severity,
-                        title=f"Kerberos weak etype: {name}",
-                        protocol="KERBEROS",
-                        description=(
-                            f"KDC accepts etype {etype_id} ({name}) which is classified as {severity}. "
-                            f"RC4 and DES etypes are cryptographically weak and quantum-vulnerable."
-                        ),
-                        remediation=(
-                            "Disable RC4-HMAC and DES etypes in KDC configuration. "
-                            "Enforce AES-256 (etype 18/20) as minimum."
-                        ),
-                        quantum_risk="Vulnerable",
-                        source="kerberos",
-                        algorithm=name,
-                    ))
-
-        elif proto == "SAML":
-            # Phase 210 D-06: handled above, once, via evaluate_identity_endpoints —
-            # this branch intentionally does nothing so proto=="SAML" rows are not
-            # ALSO routed to the fallthrough/unknown-protocol path below.
-            pass
-
-        elif proto == "DNSSEC":
-            alg = (ep.cert_pubkey_alg or "").upper()
-            sd = ep.service_detail or ""
-
-            _DNSSEC_WEAK_MAP = {
-                "RSASHA1": ("CRITICAL", "RSASHA1 (algorithm 5) uses SHA-1 which is collision-vulnerable"),
-                "RSASHA1-NSEC3-SHA1": ("CRITICAL", "RSASHA1-NSEC3-SHA1 (algorithm 7) uses SHA-1"),
-                "RSAMD5": ("CRITICAL", "RSAMD5 (algorithm 1) uses MD5 which is broken"),
-                "DSA": ("CRITICAL", "DSA (algorithm 3) is deprecated by NIST"),
-                "DSA-NSEC3-SHA1": ("CRITICAL", "DSA-NSEC3-SHA1 (algorithm 6) is deprecated"),
-                "NONE": ("HIGH", "Zone has no DNSSEC signing — DNS responses are unauthenticated"),
-                "SHA1-DS": ("HIGH", "DS record uses SHA-1 digest — vulnerable to collision attacks"),
-                "DS-MISMATCH": ("HIGH", "DS record key tag does not match any DNSKEY — broken chain of trust"),
-                "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
-            }
-
-            if alg in _DNSSEC_WEAK_MAP:
-                severity, desc = _DNSSEC_WEAK_MAP[alg]
-                if alg == "NONE":
-                    remediation = "Deploy DNSSEC signing with a strong algorithm."
-                elif alg == "SHA1-DS":
-                    remediation = "Replace SHA-1 DS digest with SHA-256 (digest type 2)."
-                elif alg == "DS-MISMATCH":
-                    remediation = "Verify DS records match published DNSKEYs."
-                elif severity == "CRITICAL":
-                    remediation = "Migrate to ECDSAP256SHA256 (algorithm 13) or Ed25519 (algorithm 15) per RFC 8624."
-                else:
-                    remediation = "Consider using NSEC3 with opt-out to prevent zone walking."
-                results.append(IdentityFinding(
-                    host=ep.host,
-                    port=ep.port,
-                    severity=severity,
-                    title=f"DNSSEC: {alg.replace('-', ' ').replace('_', ' ')}",
-                    protocol="DNSSEC",
-                    description=desc,
-                    remediation=remediation,
-                    quantum_risk="Vulnerable" if severity == "CRITICAL" else None,
-                    source="dnssec",
-                    algorithm=ep.cert_pubkey_alg or alg,  # preserve original case
-                ))
 
     # Sort by severity
     _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}

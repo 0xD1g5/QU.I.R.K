@@ -702,7 +702,13 @@ def test_finding_probe_failed_beside_live_coresident_refuses_tls_deep(db, co, h7
               tls_mode="deep", **_GAP_KW)
     eps = [tls_ep(i, port=443, legacy=True) for i in range(7)] + [ep(7, port=443)]
     if h7 == "scan_error":
-        eps.append(tls_ep(7, port=443, legacy=True, scan_error="handshake failed"))
+        # Phase 256 D-17: the handshake itself failed, so the row observed
+        # nothing (no tls_version). A row with a version and an error is a
+        # post-handshake failure that keeps, and so re-detects, its findings.
+        failed = tls_ep(7, port=443, legacy=True, scan_error="handshake failed")
+        failed.tls_version = None
+        failed.tls_supported_versions = None
+        eps.append(failed)
     elif h7 == "closed_timeout":
         eps.append(closed_ep(7, "TIMEOUT", port=443))
     c = _run_scan(db, S2, 1, eps, tls_mode="deep", **_GAP_KW)

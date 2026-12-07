@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1350
-- Disposition counts: DEFERRED 50, FAIL 7, GAP 34, OBSOLETE 2, PASS 1174, SKIP_OTHER 83
-- Open GAP (drainable) cases: 47
+- Total case headings: 1366
+- Disposition counts: DEFERRED 50, FAIL 7, GAP 38, OBSOLETE 2, PASS 1186, SKIP_OTHER 83
+- Open GAP (drainable) cases: 51
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (47 cases, all series)
+## Open GAP Worklist (51 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -65,6 +65,10 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-250-23 | 250 | The /settings route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
 | UAT-251-15 | 251 | The /health route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
 | UAT-255-16 | 255 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by tests/test_legacy_tls_tiers_255.py::test_sslv3_only_scores_no_higher_than_tls10_only and the finding-level nodes in UAT-255-03, -06 and -08 |
+| UAT-256-13 | 256 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by the finding-level nodes in UAT-256-01..11 |
+| UAT-256-14 | 256 | The Identity page shows the S/MIME and AD CS cards on a live scan | no substitute coverage: for the live walkthrough Docker was down while this phase ran; jsdom component tests cover the logic only, see UAT-256-04. Owed to `256-HUMAN-UAT.md` |
+| UAT-256-15 | 256 | The broker chaos-lab reproduction shows one weak-cipher finding per endpoint | no substitute coverage: for the live leg Docker was down while this phase ran, see `256-evidence/broker-live.txt`; the duplicate-row logic is proven by the nodes in UAT-256-10. Owed to `256-HUMAN-UAT.md` |
+| UAT-256-16 | 256 | The dashboard Export PDF (the React print page) lists the same findings as the report | no substitute coverage: SC1 and the render test in UAT-256-05 cover the report pipeline's HTML, DOCX, technical markdown and PDF-source HTML only; the React print page is outside that scope |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

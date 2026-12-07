@@ -4,8 +4,8 @@ created: 2026-10-15
 source: Phase 228 (Cross-Surface Score Parity) XSURF-08, RESEARCH Open Question 6
 priority: low
 area: quirk/cbom/builder.py (build_cbom protocol pass), quirk/intelligence/evidence.py (_is_unanswered_email_probe)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 255
 owner: "999.132"
 ---
 
@@ -31,3 +31,7 @@ those as TLS services that exist, which is the opposite of what the scanner obse
 - **CONFIRMED** by the in-process probe above and by reading `builder.py:1024-1066` and `evidence.py:50-62` at HEAD.
 - Effort **S**. Unknown: whether a downstream report section counts CBOM protocol components (check
   `quirk/reports` for `protocol:tls` readers before changing). No spike needed.
+
+## Resolution
+
+The same `_is_non_inventory_row` guard skips an email probe the service never answered (refused or timed out), using the public `evidence.is_unanswered_email_probe`, so it registers no CBOM component; an answered SMTP-STARTTLS row is unchanged. The email golden generator now includes one refused and one timed-out probe and the regenerated fixture is byte-identical (still 7 protocol components). Merged via PR #126. Evidence: tests/test_cbom_phantom_components_255.py, tests/test_cbom_motion_golden.py, UAT-255-12.

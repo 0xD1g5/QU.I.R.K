@@ -15,6 +15,8 @@ const LABELS: Record<string, string> = {
   saml_scanning: "SAML",
   jwt_scanning: "JWT",
   dnssec_scanning: "DNSSEC",
+  smime_scanning: "S/MIME",
+  adcs_scanning: "AD CS",
 }
 
 const ran = (n: string) => ({ phase_name: n, label: LABELS[n], status: "ran", reason: null, detail: null, duration_sec: 1 })
@@ -55,8 +57,8 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
   })
 
   it("shows Ran on the JWT/JWKS card when jwt_scanning ran with no findings", async () => {
-    const phases = ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning"].map(ran)
-    scanDataReturn = { data: { identity_findings: [], coverage: { recorded: true, ran: 4, skipped: 0, phases } }, loading: false, error: null }
+    const phases = ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning", "smime_scanning", "adcs_scanning"].map(ran)
+    scanDataReturn = { data: { identity_findings: [], coverage: { recorded: true, ran: 6, skipped: 0, phases } }, loading: false, error: null }
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
 
@@ -84,6 +86,7 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
     expect(card.textContent).not.toMatch(/\b[a-z]+[-_][a-z]+(?:[-_][a-z]+)*:/)
   })
 
+  // Phase 256 D-10: six cards now, xl is three columns; the title is cited by UAT docs and kept.
   it("lays the four identity cards out in a one, two and four column grid", async () => {
     scanDataReturn = { data: { identity_findings: [] }, loading: false, error: null }
     const { IdentityPage } = await import("@/pages/identity")
@@ -91,14 +94,14 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
 
     const grid = cardFor("Kerberos").parentElement as HTMLElement
     expect(grid.className).toContain("sm:grid-cols-2")
-    expect(grid.className).toContain("xl:grid-cols-4")
+    expect(grid.className).toContain("xl:grid-cols-3")
     expect(grid.className).not.toContain("md:grid-cols-3")
     expect(document.body.innerHTML).not.toContain("md:grid-cols-3")
 
     const titles = Array.from(grid.children).map(
       (c) => (c.firstElementChild?.firstElementChild?.textContent ?? "").trim(),
     )
-    expect(titles).toEqual(["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC"])
+    expect(titles).toEqual(["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC", "S/MIME", "AD CS"])
   })
 
   it("does not count a BEARER_TOKEN finding on the JWT/JWKS card", async () => {
@@ -117,9 +120,11 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
       ran("kerberos_scanning"),
       ran("saml_scanning"),
       ran("dnssec_scanning"),
+      ran("smime_scanning"),
+      ran("adcs_scanning"),
       { phase_name: "jwt_scanning", label: "JWT", status: "skipped", reason: "unexpected-response", detail, duration_sec: null },
     ]
-    scanDataReturn = { data: { identity_findings: [], coverage: { recorded: true, ran: 3, skipped: 1, phases } }, loading: false, error: null }
+    scanDataReturn = { data: { identity_findings: [], coverage: { recorded: true, ran: 5, skipped: 1, phases } }, loading: false, error: null }
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
 

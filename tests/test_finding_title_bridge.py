@@ -185,7 +185,14 @@ def test_every_dashboard_emission_site_is_dispositioned() -> None:
 
 
 def test_every_bridge_value_exists_in_cli_vocabulary() -> None:
-    cli_titles = {t for _, t in _extract_cli_titles()}
+    # Phase 256 C6 option (a): the CLI vocabulary also includes the rewrite-form
+    # titles (f["title"] = "..."), read via the existing extractor. Imported
+    # lazily: test_evidence_scoring_title_coverage imports this module.
+    from tests.test_evidence_scoring_title_coverage import _extract_cli_rewrite_titles
+
+    cli_titles = {t for _, t in _extract_cli_titles()} | {
+        t for _, t in _extract_cli_rewrite_titles()
+    }
     for dashboard_key, cli_title in DASHBOARD_TITLE_BRIDGE.items():
         assert cli_title in cli_titles, (
             f"DASHBOARD_TITLE_BRIDGE[{dashboard_key!r}] = {cli_title!r} does "

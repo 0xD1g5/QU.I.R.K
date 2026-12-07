@@ -197,19 +197,20 @@ def _string_literals(path: pathlib.Path) -> Set[str]:
 
 
 def _dnssec_weak_map_keys() -> Set[str]:
-    """Keys of the function-local ``_DNSSEC_WEAK_MAP`` (not importable)."""
-    tree = ast.parse(_DERIVATION.read_text(encoding="utf-8"))
+    """Keys of the module-level ``_DNSSEC_WEAK_MAP`` in findings_evaluator.py
+    (read by AST, as before; moved there by 256-06 D-04)."""
+    tree = ast.parse(_EVALUATOR.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "_DNSSEC_WEAK_MAP" for t in node.targets
         ):
             assert isinstance(node.value, ast.Dict)
             return {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
-    raise AssertionError("_DNSSEC_WEAK_MAP not found in finding_derivation.py")
+    raise AssertionError("_DNSSEC_WEAK_MAP not found in findings_evaluator.py")
 
 
 def _dnssec_title(alg: str) -> str:
-    # Mirrors finding_derivation.py: f"DNSSEC: {alg.replace('-', ' ').replace('_', ' ')}"
+    # Mirrors findings_evaluator.py: f"DNSSEC: {alg.replace('-', ' ').replace('_', ' ')}"
     # on the upper-cased algorithm name (A-16 / N2).
     alg = alg.upper()
     return f"DNSSEC: {alg.replace('-', ' ').replace('_', ' ')}"

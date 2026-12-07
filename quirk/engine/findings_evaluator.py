@@ -27,24 +27,33 @@ from quirk.reports.content_model import (
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
-from quirk.scanner.target_outcome import SKIP_REASON_TO_ADVISORY_CATEGORY
+from quirk.scanner.target_outcome import (
+    COVERAGE_SKIP_ADVISORY_CATEGORIES,
+    SKIP_REASON_TO_ADVISORY_CATEGORY,
+)
 from quirk.util.jwt_alg import (
     BEARER_ALG_ABSENT_MARKER,
     is_unsigned_jwt_alg,
     jwk_has_secret_material,
 )
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
+from quirk.util.sanitize import sanitize_scanner_text
 from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
     is_observed_mtls,
+    is_post_handshake_failure,
     mtls_required_variant,
     runs_tls_certificate_checks,
 )
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
+    is_quantum_vulnerable_cert_key,
+    is_undersized_ecdsa,
     is_undersized_rsa,
+    is_weak_cipher,
     is_weak_saml_key,
     is_weak_signature_hash,
+    kerberos_weak_etype,
 )
 
 
@@ -176,6 +185,7 @@ def _build_finding(
     recommendation: str,
     quantum_vulnerable: bool = False,
     check_id: str = "",
+    use_catalog_recommendation: bool = True,
 ) -> Dict[str, Any]:
     """Single chokepoint for finding construction (Phase 48 D-02).
 
@@ -198,6 +208,14 @@ def _build_finding(
 
     The recommendation is deterministic so ``_dedupe_findings`` correctness
     is preserved (see NOTE at line ~189).
+
+    Phase 256 C2 / A-03: ``use_catalog_recommendation=False`` keeps the
+    caller's recommendation verbatim (no ``REMEDIATION_CATALOG`` override, no
+    NIST IR 8547 append) while ``quantum_risk`` still follows the crypto class.
+    Needed for identity findings (Kerberos, DNSSEC) whose title or description
+    classifies as a TLS class but whose locked remediation is not TLS text.
+    ``check_id`` cannot do this (it only adds a class hint), and the
+    whole-token matcher is deliberately not touched.
     """
     if not description or not description.strip():
         raise ValueError("_build_finding requires a non-empty description")
@@ -215,7 +233,9 @@ def _build_finding(
     crypto_class = _classify_finding(proto_finding)
 
     # D-04: catalog-matched findings use catalog recommendation (overrides caller-supplied)
-    if crypto_class and crypto_class in REMEDIATION_CATALOG:
+    if not use_catalog_recommendation:
+        pass
+    elif crypto_class and crypto_class in REMEDIATION_CATALOG:
         rec = REMEDIATION_CATALOG[crypto_class]
     elif quantum_vulnerable:
         # D-05: no catalog match + quantum_vulnerable → append NIST boilerplate
@@ -393,6 +413,27 @@ _MTLS_POSTPROCESS_RECOMMENDATION = (
 )
 
 
+# 256 review WR-05: the text a retitled HTTP finding takes. The blocked pair
+# is shared with scan_error_findings, so the finding reads the same whichever
+# row produced it.
+_MTLS_REWRITE_DESCRIPTION = (
+    "A TLS service on this port requires client certificate authentication "
+    "(mTLS), and the HTTP response recorded here came from that same service, "
+    "so this is not a plaintext HTTP service. The trust chain and onboarding "
+    "flow should be validated out-of-band."
+)
+_HANDSHAKE_BLOCKED_DESCRIPTION = (
+    "The TLS handshake failed or timed out, so QUIRK could not "
+    "evaluate the negotiated protocol version, cipher suite, or "
+    "certificate. The endpoint's cryptographic posture is unknown "
+    "and may hide misconfigurations."
+)
+_HANDSHAKE_BLOCKED_RECOMMENDATION = (
+    "TLS handshake failure is blocking accurate cryptographic assessment. "
+    "Validate handshake policy and endpoint expectations."
+)
+
+
 EMAIL_PROTOCOLS = frozenset({
     "SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS", "POP3-STARTTLS", "POP3S",
 })
@@ -462,6 +503,39 @@ def _normalize_finding(f: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def report_dedupe_key(host: Any, port: Any, title: Any,
+                      recommendation: Any) -> Tuple[str, int, str, str]:
+    """The report's same-address dedupe key: (host, port, title, recommendation).
+
+    ``_dedupe_findings`` keys on it, and the dashboard's per-endpoint dedupe
+    calls it with the report's own title and recommendation for each item
+    (256 review iteration 2 WR-01), so both surfaces collapse exactly the same
+    findings.
+    """
+    return (host or "", int(port or 0), title or "", recommendation or "")
+
+
+def severity_outranks(new: Any, old: Any) -> bool:
+    """True when severity ``new`` is strictly higher than ``old``: the
+    survivor rule of ``_dedupe_findings`` and of the dashboard's per-endpoint
+    dedupe (256 review iteration 2 IN-04: one rank table). An unknown or
+    missing severity ranks as INFO.
+    """
+    return (_SEVERITY_RANK.get(str(new or "INFO").upper(), 4)
+            < _SEVERITY_RANK.get(str(old or "INFO").upper(), 4))
+
+
+def report_endpoint_findings(e: Any) -> List[Dict[str, Any]]:
+    """The report's ``evaluate_endpoints`` findings for one row on its own,
+    with the default designated TLS ports (``derive_report_findings(cfg=None)``).
+
+    Used by the dashboard to read the report's recommendation for a finding
+    its own builders emit with different text (256 review iteration 2 WR-01).
+    """
+    return evaluate_endpoints(
+        SimpleNamespace(scan=SimpleNamespace(tls_designated_ports=[])), [e])
+
+
 def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     # NOTE (Phase 48 D-02/D-06): _build_finding appends NIST_IR_8547_DEPRECATION
     # to recommendation deterministically for quantum_vulnerable=True findings.
@@ -472,20 +546,16 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     for finding in findings:
         f = _normalize_finding(finding)
-        key = (
-            f.get("host", "") or "",
-            int(f.get("port") or 0),
-            f.get("title", "") or "",
-            f.get("recommendation", "") or "",
+        key = report_dedupe_key(
+            f.get("host", ""), f.get("port"), f.get("title", ""),
+            f.get("recommendation", ""),
         )
         prior = deduped.get(key)
         if prior is None:
             deduped[key] = f
             continue
         # Phase 72 D-04: rank inverted (CRITICAL=0..INFO=4); lower rank = higher severity.
-        cur_rank = _SEVERITY_RANK.get(str(f.get("severity", "INFO")).upper(), 4)
-        prev_rank = _SEVERITY_RANK.get(str(prior.get("severity", "INFO")).upper(), 4)
-        if cur_rank < prev_rank:
+        if severity_outranks(f.get("severity", "INFO"), prior.get("severity", "INFO")):
             deduped[key] = f
 
     # Phase 72 D-04 / WR-24: stable sort key — severity_rank first so high-severity
@@ -506,11 +576,160 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+_SIBLING_RANK = {"mtls": 0, "blocked": 1, "tls": 2}
+
+
+_BLOCKED_TLS_CATEGORIES = frozenset({"TLS_HANDSHAKE_FAILED", "TIMEOUT"})
+
+
+def is_handshake_blocked_row(e: Any) -> bool:
+    """True when a row's own finding is "TLS handshake blocked assessment":
+    a TLS row whose terminal scan error (``scan_error_is_terminal``) is a
+    TLS_HANDSHAKE_FAILED or TIMEOUT. ``scan_error_findings`` and the HTTP
+    rewrite's "blocked" verdict both read it (256 review iteration 2 IN-01).
+    """
+    return (
+        getattr(e, "protocol", None) == "TLS"
+        and scan_error_is_terminal(e)
+        and _error_category(getattr(e, "scan_error", "") or "") in _BLOCKED_TLS_CATEGORIES
+    )
+
+
+def _http_sibling_verdict(e: Any) -> Optional[str]:
+    """What one row says about an HTTP finding at its (host, port).
+
+    None for a non-TLS row; otherwise "mtls" (MTLS_REQUIRED blocker or
+    either ``mtls_required_variant`` shape),
+    "blocked" (TLS_HANDSHAKE_FAILED / TIMEOUT blocker, unless the handshake
+    completed: Phase 256 A-05, a post-handshake failure observed the endpoint
+    and old stored rows still carry the blocker) or "tls".
+    """
+    if not runs_tls_certificate_checks(e):
+        return None
+    blocker = getattr(e, "tls_blocker_reason", None)
+    # 256 review WR-03: mtls_required_variant also reads an mTLS rejection
+    # recorded as a scan error with no blocker (the D-18 shape); the raw
+    # blocker keeps every stored row that was mTLS before.
+    if blocker == "MTLS_REQUIRED" or mtls_required_variant(e) is not None:
+        return "mtls"
+    # 256 review iteration 2 IN-01: also blocked when the row's own finding
+    # is "TLS handshake blocked assessment" (is_handshake_blocked_row, the
+    # predicate scan_error_findings uses), so a TIMEOUT / TLS_HANDSHAKE_FAILED
+    # scan error with no stored blocker reads the same on both rows.
+    if (blocker in _BLOCKED_TLS_CATEGORIES or is_handshake_blocked_row(e)) and (
+            not is_post_handshake_failure(e)):
+        return "blocked"
+    return "tls"
+
+
+def rewrite_http_findings(
+    findings: List[Dict[str, Any]],
+    endpoints,
+    tls_ports,
+    *,
+    http_titles: Tuple[str, ...] = ("Plaintext HTTP service detected",),
+    rec_key: str = "recommendation",
+) -> List[Dict[str, Any]]:
+    """The ONE HTTP-finding rewrite behind both surfaces (Phase 256 D-06/D-13).
+
+    An HTTP finding on a TLS-designated port is rewritten using ALL the TLS
+    rows at the same (host, port), whatever their order (256 review CR-01:
+    the dashboard reads rows in SQLite rowid order and the report in merge
+    order, so "last row wins" gave a false HIGH when the TLS row came first):
+      - any TLS sibling with MTLS_REQUIRED -> INFO "mTLS required"
+      - else any TLS sibling with TLS_HANDSHAKE_FAILED / TIMEOUT -> MEDIUM
+        "TLS handshake blocked assessment"
+      - otherwise -> HIGH "HTTP on TLS-designated port"
+
+    ``_postprocess_findings`` (the report) and ``derive_dashboard_finding_items``
+    (the dashboard, with ``http_titles=("Unencrypted HTTP service",)``,
+    ``rec_key="remediation"`` and WELL_KNOWN_TLS_PORTS) both call it. Findings
+    are rewritten in place (dicts); the list is returned.
+
+    When a rewritten finding becomes "mTLS required" and the list already
+    holds one at the same (host, port) (normally the TLS row's own INFO), the
+    rewritten one is dropped, on both surfaces: one condition, one finding,
+    and the kept INFO is the one whose text describes the handshake (256
+    review WR-01). ``_dedupe_findings`` could not do this for the report: its
+    key includes the recommendation, and the handshake-variant INFO from
+    ``scan_error_findings`` carries a different one.
+    """
+    # 256 review CR-01: one verdict per (host, port) over every TLS sibling,
+    # strongest first (mTLS, then blocked), so row order cannot change it.
+    verdict: Dict[Tuple[str, int], str] = {}
+    for e in endpoints:
+        v = _http_sibling_verdict(e)
+        if v is None:
+            continue
+        key = (getattr(e, "host", ""), int(getattr(e, "port", 0) or 0))
+        if _SIBLING_RANK[v] < _SIBLING_RANK[verdict.get(key, "tls")]:
+            verdict[key] = v
+
+    # Phase 72 D-24 / WR-23: defensive snapshot iteration. Body currently mutates
+    # fields of existing finding dicts in-place; the snapshot protects against
+    # future maintainers adding append/remove without re-checking iteration safety.
+    dropped: List[Dict[str, Any]] = []
+
+    def _already_listed(f: Dict[str, Any], title: str, host: str, port: int) -> bool:
+        return any(
+            g is not f
+            and not any(g is d for d in dropped)
+            and g.get("title") == title
+            and g.get("host", "") == host
+            and int(g.get("port") or 0) == port
+            for g in findings
+        )
+
+    for f in tuple(findings):
+        host = f.get("host", "")
+        port = int(f.get("port") or 0)
+        title = (f.get("title") or "").strip()
+        sibling = verdict.get((host, port))
+
+        # Upgrade HTTP findings on TLS-designated ports
+        if title in http_titles and port in tls_ports:
+            # If classifier says TLS but blocked, don't label it as plaintext.
+            # 256 review WR-05: a retitled finding also takes the description
+            # (and, on the dashboard, the protocol) of what its title says.
+            if sibling == "mtls":
+                f["severity"] = "INFO"
+                f["title"] = "mTLS required"
+                f["description"] = _MTLS_REWRITE_DESCRIPTION
+                f[rec_key] = _MTLS_POSTPROCESS_RECOMMENDATION
+                if "protocol" in f:
+                    f["protocol"] = "TLS"
+                if _already_listed(f, "mTLS required", host, port):
+                    dropped.append(f)
+            elif sibling == "blocked":
+                f["severity"] = "MEDIUM"
+                f["title"] = "TLS handshake blocked assessment"
+                f["description"] = _HANDSHAKE_BLOCKED_DESCRIPTION
+                f[rec_key] = _HANDSHAKE_BLOCKED_RECOMMENDATION
+                if "protocol" in f:
+                    f["protocol"] = "TLS"
+                # Same title, text and recommendation as the TLS row's own
+                # scan-error finding, so both surfaces' dedupe keeps one.
+            else:
+                f["severity"] = "HIGH"
+                f["title"] = "HTTP on TLS-designated port"
+                f[rec_key] = (
+                    "A plaintext HTTP service responded on a port expected to be TLS/HTTPS. "
+                    "Correct service configuration (enable TLS) or update port policy/registry."
+                )
+
+    if dropped:
+        return [f for f in findings if not any(f is d for d in dropped)]
+    return findings
+
+
 def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Post-processing for findings:
       - If protocol classifier labels HTTP on ports we *expect* to be TLS, treat as MISCONFIG.
       - If TLS is blocked due to MTLS_REQUIRED, avoid calling it plaintext.
+
+    The HTTP rewrite itself is ``rewrite_http_findings`` (Phase 256 D-06), shared
+    with the dashboard deriver. It runs BEFORE ``_dedupe_findings``.
     """
     # Phase 186 / TRIAGE-176-02 / D-07: cfg.scan.ports_tls is the set of ports
     # the scanner PROBES (nmap_provider.py:37 builds the scan set as
@@ -523,48 +742,320 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
         getattr(cfg.scan, "tls_designated_ports", []) or []
     )
 
-    # Map endpoint protocol/detail for quick context
-    ep_map: Dict[Tuple[str, int], Any] = {}
-    for e in endpoints:
-        ep_map[(getattr(e, "host", ""), int(getattr(e, "port", 0)))] = e
-
-    # Phase 72 D-24 / WR-23: defensive snapshot iteration. Body currently mutates
-    # fields of existing finding dicts in-place; the snapshot protects against
-    # future maintainers adding append/remove without re-checking iteration safety.
-    for f in tuple(findings):
-        host = f.get("host", "")
-        port = int(f.get("port") or 0)
-        title = (f.get("title") or "").strip()
-
-        ep = ep_map.get((host, port))
-        proto = getattr(ep, "protocol", "") if ep else ""
-        detail = ""
-        if ep:
-            detail = getattr(ep, "tls_blocker_reason", None) or getattr(ep, "tls_version", "")
-
-        # Upgrade HTTP findings on TLS-designated ports
-        if title == "Plaintext HTTP service detected" and port in tls_ports:
-            # If classifier says TLS but blocked, don't label it as plaintext
-            if proto == "TLS" and detail == "MTLS_REQUIRED":
-                f["severity"] = "INFO"
-                f["title"] = "mTLS required"
-                f["recommendation"] = _MTLS_POSTPROCESS_RECOMMENDATION
-            elif proto == "TLS" and detail in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
-                f["severity"] = "MEDIUM"
-                f["title"] = "TLS handshake blocked assessment"
-                f["recommendation"] = (
-                    "TLS handshake failure is blocking accurate cryptographic assessment. "
-                    "Validate endpoint handshake policy, SNI expectations, and network path."
-                )
-            else:
-                f["severity"] = "HIGH"
-                f["title"] = "HTTP on TLS-designated port"
-                f["recommendation"] = (
-                    "A plaintext HTTP service responded on a port expected to be TLS/HTTPS. "
-                    "Correct service configuration (enable TLS) or update port policy/registry."
-                )
+    findings = rewrite_http_findings(findings, endpoints, tls_ports)
 
     return _dedupe_findings(findings)
+
+
+def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
+    """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
+
+    Shared by ``evaluate_endpoints`` and the dashboard's ``findings_for_endpoint``
+    so the title, severity and text cannot drift between the two surfaces.
+    """
+    if not getattr(e, "tls_legacy_suites_present", False):
+        return []
+    return [_build_finding(
+        severity="LOW",
+        host=getattr(e, "host", ""),
+        port=int(getattr(e, "port", 0) or 0),
+        title="Legacy TLS cipher suites accepted",
+        description=(
+            "The endpoint negotiates legacy non-AEAD cipher suites (CBC-mode "
+            "with HMAC-SHA1) that lack forward secrecy or use weak MACs. "
+            "These suites are vulnerable to padding-oracle and downgrade "
+            "attacks and do not meet modern enterprise baselines."
+        ),
+        recommendation=(
+            "Disable legacy cipher suites (e.g. AES128-SHA, AES256-SHA) and require "
+            "AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
+        ),
+    )]
+
+
+def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
+    """MEDIUM quantum-vulnerable certificate-key finding for one TLS row
+    (Phase 256 D-14), decided by ``is_quantum_vulnerable_cert_key``.
+
+    The RSA and ECDSA titles are their own literal calls so their
+    ``COMPLIANCE_MAP`` rows attach; every other level-0 family (Ed25519,
+    Ed448, DSA, EC) uses one f-string title. The f-string fires only for names
+    the classifier resolves to a level-0 row, a fixed vocabulary (T-256-18).
+    """
+    raw_alg = (getattr(e, "cert_pubkey_alg", "") or "").strip()
+    size = getattr(e, "cert_pubkey_size", None)
+    if not is_quantum_vulnerable_cert_key(raw_alg, size):
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0) or 0)
+    family = raw_alg.upper()
+    if family == "RSA":
+        return [_build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS certificate uses quantum-vulnerable RSA key",
+            description=(
+                "This certificate uses RSA, an algorithm vulnerable to attack "
+                "by a sufficiently large quantum computer via Shor's algorithm. "
+                "Captured ciphertext today can be decrypted retroactively once "
+                "such a computer exists ('harvest now, decrypt later')."
+            ),
+            recommendation=(
+                "Plan migration to ML-KEM (FIPS 203) for key exchange and "
+                "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures."
+            ),
+            quantum_vulnerable=True,
+        )]
+    if family == "ECDSA":
+        return [_build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS certificate uses quantum-vulnerable ECDSA key",
+            description=(
+                "This certificate uses ECDSA, an algorithm vulnerable to attack "
+                "by a sufficiently large quantum computer. Signatures are "
+                "forgeable and key-exchange material is recoverable in a "
+                "post-quantum threat model."
+            ),
+            recommendation=(
+                "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
+                "for signatures and ML-KEM (FIPS 203) for key exchange."
+            ),
+            quantum_vulnerable=True,
+        )]
+    return [_build_finding(
+        severity="MEDIUM",
+        host=host,
+        port=port,
+        title=f"TLS certificate uses quantum-vulnerable {raw_alg} key",
+        description=(
+            f"This certificate uses {raw_alg}, an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer. Signatures are forgeable "
+            "in a post-quantum threat model."
+        ),
+        recommendation=(
+            "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
+            "for signatures."
+        ),
+        quantum_vulnerable=True,
+    )]
+
+
+def scan_error_is_terminal(e) -> bool:
+    """True when a row's scan error ends its assessment (Phase 256 D-15).
+
+    Both surfaces route such a row to ``scan_error_findings`` and skip the
+    protocol and certificate checks. Phase 256 D-17: a post-handshake TLS
+    failure is not terminal; it keeps its observed-field findings.
+    """
+    return bool(getattr(e, "scan_error", None)) and not is_post_handshake_failure(e)
+
+
+def scan_error_findings(e) -> List[Dict[str, Any]]:
+    """Findings for a row carrying a scan error (Phase 256 D-15).
+
+    The single builder the report (``evaluate_endpoints``) and the dashboard
+    (``findings_for_endpoint``) both call, for every protocol. Each finding
+    carries the error text in ``detail``. Rows of protocol ``CLOSED`` (no
+    service observed) yield nothing: Phase 256 A-05/OQ5, score-neutral;
+    Phase 257 SCORE-15 owns liveness counting.
+    """
+    scan_err = getattr(e, "scan_error", None)
+    if not scan_err:
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    proto = getattr(e, "protocol", "UNKNOWN")
+    if proto == "CLOSED":
+        return []
+    # 256 review CR-02 / D-16: a coverage-skip ADVISORY row gets its INFO
+    # coverage_gap finding from evaluate_endpoints, which intercepts it before
+    # this builder; the dashboard Findings page shows none (D-16). Without
+    # this, the dashboard (which has no interception) fell through to the
+    # generic "Informational protocol observation" below.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") in COVERAGE_SKIP_ADVISORY_CATEGORIES
+    ):
+        return []
+    err_cat = _error_category(scan_err)
+    if is_post_handshake_failure(e):
+        # Phase 256 D-17: checked BEFORE the handshake-failed branch. The
+        # handshake completed, so the "blocked assessment" text would be false.
+        f = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS capability enumeration incomplete",
+            # 256 review WR-03: the scanner reaches this from two paths, a
+            # failed capability enumeration (certificate recorded) and a
+            # failure after the handshake but before the certificate was
+            # recorded (a malformed certificate), where enumeration never ran.
+            # The text claims only what both paths observed.
+            description=(
+                "The TLS handshake completed and the negotiated version was "
+                "recorded, but a later step of the assessment failed (see the "
+                "error detail), so the certificate may not have been recorded "
+                "and the supported versions and cipher suites were not fully "
+                "enumerated. Findings below reflect only what was observed; "
+                "weaker offered protocols or suites may be missing."
+            ),
+            recommendation=(
+                "Re-scan the endpoint and check that it answers repeated "
+                "connections and non-default protocol offers."
+            ),
+        )
+    elif is_handshake_blocked_row(e):
+        f = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS handshake blocked assessment",
+            description=_HANDSHAKE_BLOCKED_DESCRIPTION,
+            recommendation=_HANDSHAKE_BLOCKED_RECOMMENDATION,
+        )
+    elif proto == "TLS" and err_cat == "MTLS_REQUIRED":
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="mTLS required",
+            description=(
+                "The endpoint requires client certificate authentication "
+                "(mTLS) before completing the TLS handshake. QUIRK was unable "
+                "to authenticate; the trust chain and onboarding flow should "
+                "be validated out-of-band."
+            ),
+            recommendation="Confirm client certificate requirements and document trust chain and onboarding process.",
+        )
+    elif proto == "SOURCE":
+        # 235.1 review IN-01: a failed/timed-out source target is
+        # incomplete coverage, not a benign observation. Visible
+        # (no coverage_gap category), host is the redacted repo label.
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title=f"Source scan incomplete for {host}",
+            description=(
+                "The source code scan of this repository failed or only "
+                "partly completed, so its cryptographic usage was not fully "
+                "assessed. Findings from other repositories are unaffected."
+            ),
+            recommendation=(
+                "Review the error detail, fix the cause (timeout, unreadable "
+                "output, ruleset availability) and re-run the scan."
+            ),
+        )
+    else:
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Informational protocol observation",
+            description=(
+                "QUIRK observed a non-fatal protocol behavior or availability "
+                "issue while probing this endpoint. The observation is recorded "
+                "for inventory purposes but does not by itself indicate a defect."
+            ),
+            recommendation="Review protocol behavior and endpoint availability details.",
+        )
+    f["detail"] = scan_err
+    return [f]
+
+
+def ssh_advisory_findings(e) -> List[Dict[str, Any]]:
+    """SSH quantum planning advisory for one SSH row (Phase 256 OQ6).
+
+    Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key exchange
+    only; host keys never gate the advisory. Shared by the report and the
+    dashboard.
+    """
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
+    # exchange only. Host keys never gate the advisory.
+    kex = _ssh_offered_kex(e)
+    if kex is None and not getattr(e, "ssh_audit_json", None):
+        ssh_description = (
+            "The key exchange was not observed because ssh-audit was "
+            "unavailable, so QU.I.R.K. cannot tell whether this SSH "
+            "service offers a hybrid post-quantum key exchange. "
+            "Long-lived SSH sessions face harvest-now, decrypt-later "
+            "risk if it does not."
+        )
+    elif kex is None:
+        # Code review IN-02: ssh-audit ran, but its stored output held
+        # no usable key exchange list (invalid JSON, not an object, an
+        # empty list, or only protocol pseudo-entries).
+        ssh_description = (
+            "ssh-audit ran, but its output held no usable key "
+            "exchange list, so the key exchange was not observed and "
+            "QU.I.R.K. cannot tell whether this SSH service offers a "
+            "hybrid post-quantum key exchange. Long-lived SSH "
+            "sessions face harvest-now, decrypt-later risk if it "
+            "does not."
+        )
+    elif _ssh_kex_unrecognised(kex):
+        # WR-01: never call a name the classifier cannot rate
+        # classical; it may be a hybrid post-quantum KEX.
+        ssh_description = (
+            "This SSH service offers key exchange methods that "
+            "QU.I.R.K. cannot classify, so they were not recognised "
+            "as post-quantum ("
+            + _ssh_name_list(_ssh_kex_unrecognised(kex))
+            + "), and no method it recognises as post-quantum. "
+            "If none of them is a hybrid post-quantum key exchange, "
+            "recorded sessions face harvest-now, decrypt-later risk."
+        )
+    else:
+        ssh_description = (
+            "This SSH service offers only classical key exchange ("
+            + _ssh_name_list(kex)
+            + "), which a sufficiently large quantum computer could "
+            "break, so recorded sessions face harvest-now, "
+            "decrypt-later risk."
+        )
+    if kex is None or not _ssh_kex_is_pqc(kex):
+        return [_build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="SSH quantum planning advisory",
+            description=ssh_description,
+            # D-20: OpenSSH 9.9 release notes (2024-09-19) and
+            # OpenSSH 10.0 release notes (2025-04-09).
+            recommendation=(
+                "Enable the hybrid post-quantum key exchange "
+                "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
+                "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
+                "upgrade servers that do not offer it and keep "
+                "classical host keys until post-quantum host keys "
+                "are supported."
+            ),
+            quantum_vulnerable=True,
+        )]
+    return []
+
+
+def unknown_service_findings(e) -> List[Dict[str, Any]]:
+    """Unknown open service for one UNKNOWN row (Phase 256 OQ6)."""
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    return [_build_finding(
+        severity="MEDIUM",
+        host=host,
+        port=port,
+        title="Unknown open service",
+        description=(
+            "An open TCP port responded but QUIRK could not classify the "
+            "running service. Unmapped services may carry undiscovered "
+            "cryptographic risk and should be inventoried."
+        ),
+        recommendation="Fingerprint with a deeper probe or validate service ownership and purpose.",
+    )]
+    return []
 
 
 def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
@@ -729,80 +1220,10 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             findings.append(jwks)
             continue
 
-        # Scan errors are normalized into blocker/advisory findings.
-        scan_err = getattr(e, "scan_error", None)
-        if scan_err:
-            err_cat = _error_category(scan_err)
-            if proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
-                f = _build_finding(
-                    severity="MEDIUM",
-                    host=host,
-                    port=port,
-                    title="TLS handshake blocked assessment",
-                    description=(
-                        "The TLS handshake failed or timed out, so QUIRK could not "
-                        "evaluate the negotiated protocol version, cipher suite, or "
-                        "certificate. The endpoint's cryptographic posture is unknown "
-                        "and may hide misconfigurations."
-                    ),
-                    recommendation="TLS handshake failure is blocking accurate cryptographic assessment. Validate handshake policy and endpoint expectations.",
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            if proto == "TLS" and err_cat == "MTLS_REQUIRED":
-                f = _build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title="mTLS required",
-                    description=(
-                        "The endpoint requires client certificate authentication "
-                        "(mTLS) before completing the TLS handshake. QUIRK was unable "
-                        "to authenticate; the trust chain and onboarding flow should "
-                        "be validated out-of-band."
-                    ),
-                    recommendation="Confirm client certificate requirements and document trust chain and onboarding process.",
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            if proto == "SOURCE":
-                # 235.1 review IN-01: a failed/timed-out source target is
-                # incomplete coverage, not a benign observation. Visible
-                # (no coverage_gap category), host is the redacted repo label.
-                f = _build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title=f"Source scan incomplete for {host}",
-                    description=(
-                        "The source code scan of this repository failed or only "
-                        "partly completed, so its cryptographic usage was not fully "
-                        "assessed. Findings from other repositories are unaffected."
-                    ),
-                    recommendation=(
-                        "Review the error detail, fix the cause (timeout, unreadable "
-                        "output, ruleset availability) and re-run the scan."
-                    ),
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            f = _build_finding(
-                severity="INFO",
-                host=host,
-                port=port,
-                title="Informational protocol observation",
-                description=(
-                    "QUIRK observed a non-fatal protocol behavior or availability "
-                    "issue while probing this endpoint. The observation is recorded "
-                    "for inventory purposes but does not by itself indicate a defect."
-                ),
-                recommendation="Review protocol behavior and endpoint availability details.",
-            )
-            f["detail"] = scan_err
-            findings.append(f)
+        # Scan errors are normalized into blocker/advisory findings
+        # (Phase 256 D-15: one builder, shared with the dashboard).
+        findings.extend(scan_error_findings(e))
+        if scan_error_is_terminal(e):
             continue
 
         if proto == "HTTP":
@@ -872,24 +1293,9 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
                 ))
 
-            # BUG-01: Legacy cipher suites (non-AEAD, non-PFS)
-            if getattr(e, "tls_legacy_suites_present", False):
-                findings.append(_build_finding(
-                    severity="LOW",
-                    host=host,
-                    port=port,
-                    title="Legacy TLS cipher suites accepted",
-                    description=(
-                        "The endpoint negotiates legacy non-AEAD cipher suites (CBC-mode "
-                        "with HMAC-SHA1) that lack forward secrecy or use weak MACs. "
-                        "These suites are vulnerable to padding-oracle and downgrade "
-                        "attacks and do not meet modern enterprise baselines."
-                    ),
-                    recommendation=(
-                        "Disable legacy cipher suites (e.g. AES128-SHA, AES256-SHA) and require "
-                        "AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
-                    ),
-                ))
+            # BUG-01: Legacy cipher suites (non-AEAD, non-PFS). Phase 256 D-12:
+            # one helper shared with the dashboard.
+            findings.extend(legacy_suite_findings(e))
 
             # Phase 236 D-02 (XSURF-10): weak cipher suites (RC4/3DES/NULL/EXPORT/MD5,
             # SSLv2/SSLv3) are HIGH. Independent of the LOW legacy-suites site above:
@@ -1062,126 +1468,33 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ),
                     quantum_vulnerable=True,
                 ))
-            elif cert_pubkey_alg == "RSA":
+            elif is_undersized_ecdsa(cert_pubkey_alg, cert_pubkey_size):
+                # 256 review WR-06: the shared predicate (0 < size < 256).
                 findings.append(_build_finding(
-                    severity="MEDIUM",
+                    severity="HIGH",
                     host=host,
                     port=port,
-                    title="TLS certificate uses quantum-vulnerable RSA key",
+                    title="TLS certificate uses undersized ECDSA key",
                     description=(
-                        "This certificate uses RSA, an algorithm vulnerable to attack "
-                        "by a sufficiently large quantum computer via Shor's algorithm. "
-                        "Captured ciphertext today can be decrypted retroactively once "
-                        "such a computer exists ('harvest now, decrypt later')."
+                        "This certificate uses an ECDSA key below the P-256 classical "
+                        "minimum and is vulnerable both to classical attack at this "
+                        "key size and to a sufficiently large quantum computer."
                     ),
                     recommendation=(
-                        "Plan migration to ML-KEM (FIPS 203) for key exchange and "
-                        "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures."
+                        f"ECDSA-{cert_pubkey_size} is below the P-256 classical minimum. "
+                        "Migrate to P-256+ immediately and plan migration to ML-DSA "
+                        "(FIPS 204) or SLH-DSA (FIPS 205) for signatures and ML-KEM "
+                        "(FIPS 203) for key exchange."
                     ),
                     quantum_vulnerable=True,
                 ))
-            elif cert_pubkey_alg == "ECDSA":
-                if cert_pubkey_size is not None and cert_pubkey_size < 256:
-                    findings.append(_build_finding(
-                        severity="HIGH",
-                        host=host,
-                        port=port,
-                        title="TLS certificate uses undersized ECDSA key",
-                        description=(
-                            "This certificate uses an ECDSA key below the P-256 classical "
-                            "minimum and is vulnerable both to classical attack at this "
-                            "key size and to a sufficiently large quantum computer."
-                        ),
-                        recommendation=(
-                            f"ECDSA-{cert_pubkey_size} is below the P-256 classical minimum. "
-                            "Migrate to P-256+ immediately and plan migration to ML-DSA "
-                            "(FIPS 204) or SLH-DSA (FIPS 205) for signatures and ML-KEM "
-                            "(FIPS 203) for key exchange."
-                        ),
-                        quantum_vulnerable=True,
-                    ))
-                else:
-                    findings.append(_build_finding(
-                        severity="MEDIUM",
-                        host=host,
-                        port=port,
-                        title="TLS certificate uses quantum-vulnerable ECDSA key",
-                        description=(
-                            "This certificate uses ECDSA, an algorithm vulnerable to attack "
-                            "by a sufficiently large quantum computer. Signatures are "
-                            "forgeable and key-exchange material is recoverable in a "
-                            "post-quantum threat model."
-                        ),
-                        recommendation=(
-                            "Plan migration to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) "
-                            "for signatures and ML-KEM (FIPS 203) for key exchange."
-                        ),
-                        quantum_vulnerable=True,
-                    ))
+            else:
+                # Phase 256 D-14: one predicate-gated helper shared with the
+                # dashboard (RSA / ECDSA / Ed25519 / Ed448 / DSA / EC).
+                findings.extend(cert_key_quantum_findings(e))
 
         if proto == "SSH":
-            # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
-            # exchange only. Host keys never gate the advisory.
-            kex = _ssh_offered_kex(e)
-            if kex is None and not getattr(e, "ssh_audit_json", None):
-                ssh_description = (
-                    "The key exchange was not observed because ssh-audit was "
-                    "unavailable, so QU.I.R.K. cannot tell whether this SSH "
-                    "service offers a hybrid post-quantum key exchange. "
-                    "Long-lived SSH sessions face harvest-now, decrypt-later "
-                    "risk if it does not."
-                )
-            elif kex is None:
-                # Code review IN-02: ssh-audit ran, but its stored output held
-                # no usable key exchange list (invalid JSON, not an object, an
-                # empty list, or only protocol pseudo-entries).
-                ssh_description = (
-                    "ssh-audit ran, but its output held no usable key "
-                    "exchange list, so the key exchange was not observed and "
-                    "QU.I.R.K. cannot tell whether this SSH service offers a "
-                    "hybrid post-quantum key exchange. Long-lived SSH "
-                    "sessions face harvest-now, decrypt-later risk if it "
-                    "does not."
-                )
-            elif _ssh_kex_unrecognised(kex):
-                # WR-01: never call a name the classifier cannot rate
-                # classical; it may be a hybrid post-quantum KEX.
-                ssh_description = (
-                    "This SSH service offers key exchange methods that "
-                    "QU.I.R.K. cannot classify, so they were not recognised "
-                    "as post-quantum ("
-                    + _ssh_name_list(_ssh_kex_unrecognised(kex))
-                    + "), and no method it recognises as post-quantum. "
-                    "If none of them is a hybrid post-quantum key exchange, "
-                    "recorded sessions face harvest-now, decrypt-later risk."
-                )
-            else:
-                ssh_description = (
-                    "This SSH service offers only classical key exchange ("
-                    + _ssh_name_list(kex)
-                    + "), which a sufficiently large quantum computer could "
-                    "break, so recorded sessions face harvest-now, "
-                    "decrypt-later risk."
-                )
-            if kex is None or not _ssh_kex_is_pqc(kex):
-                findings.append(_build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title="SSH quantum planning advisory",
-                    description=ssh_description,
-                    # D-20: OpenSSH 9.9 release notes (2024-09-19) and
-                    # OpenSSH 10.0 release notes (2025-04-09).
-                    recommendation=(
-                        "Enable the hybrid post-quantum key exchange "
-                        "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
-                        "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
-                        "upgrade servers that do not offer it and keep "
-                        "classical host keys until post-quantum host keys "
-                        "are supported."
-                    ),
-                    quantum_vulnerable=True,
-                ))
+            findings.extend(ssh_advisory_findings(e))
 
         if proto == "CONTAINER":
             pkg_name = (getattr(e, "cipher_suite", "") or "").strip()
@@ -1191,18 +1504,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                 findings.append(finding)
 
         if proto == "UNKNOWN":
-            findings.append(_build_finding(
-                severity="MEDIUM",
-                host=host,
-                port=port,
-                title="Unknown open service",
-                description=(
-                    "An open TCP port responded but QUIRK could not classify the "
-                    "running service. Unmapped services may carry undiscovered "
-                    "cryptographic risk and should be inventoried."
-                ),
-                recommendation="Fingerprint with a deeper probe or validate service ownership and purpose.",
-            ))
+            findings.extend(unknown_service_findings(e))
 
     return _postprocess_findings(cfg, endpoints, findings)
 
@@ -1297,6 +1599,27 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
     return findings
 
 
+# Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
+# src/dashboard/src/pages/findings.tsx (tests/test_broker_duplicate_256.py).
+BROKER_TLS_PROTOCOLS = frozenset({
+    "KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS",
+})
+BROKER_PROTOCOLS = BROKER_TLS_PROTOCOLS | frozenset({
+    "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN",
+})
+
+
+def is_weak_broker_cipher(cipher: Optional[str]) -> bool:
+    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
+    exchange, 3DES, RC4, weak CBC). Shared with run_scan's D-20 row merge so
+    the kept row carries a suite this predicate would flag."""
+    c = (cipher or "").upper()
+    return (
+        c.startswith("TLS_RSA_WITH_")
+        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
+    ) and "ECDHE" not in c and "DHE" not in c
+
+
 def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     """Phase 33: emit broker-specific findings.
 
@@ -1309,6 +1632,19 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
     """
     findings: List[Dict[str, Any]] = []
+    # Phase 256 D-20: one finding per (host, port, title). The three broker
+    # drivers share one port_overrides map, so one endpoint can arrive as rows
+    # under several broker labels.
+    seen: set = set()
+
+    def _emit(finding: Dict[str, Any], label: str) -> None:
+        key = (finding.get("host"), finding.get("port"), finding.get("title"))
+        if key in seen:
+            return
+        seen.add(key)
+        # Phase 256 D-22: broker findings carry the source row's protocol label.
+        findings.append(dict(finding, protocol=label))
+
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
@@ -1317,7 +1653,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
         tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Kafka listener detected",
                 description=(
@@ -1326,10 +1662,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "and are interceptable by anyone on the network path."
                 ),
                 recommendation="Disable PLAINTEXT listener or restrict access; enforce SSL/SASL_SSL on broker port 9092.",
-            ))
+            ), protocol)
             continue
         if protocol == "AMQP-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext AMQP listener detected",
                 description=(
@@ -1338,10 +1674,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "are exposed to any in-path attacker."
                 ),
                 recommendation="Disable plaintext AMQP on port 5672; require AMQPS (port 5671) for all clients.",
-            ))
+            ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            findings.append(_build_finding(
+            _emit(_build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Redis listener (no auth)",
                 description=(
@@ -1351,18 +1687,14 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     "client."
                 ),
                 recommendation="Enable TLS on port 6380 and require AUTH; bind plaintext port to localhost only or disable.",
-            ))
+            ), protocol)
             continue
 
         # Weak-cipher detection on any broker TLS protocol
-        broker_tls = protocol in {"KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS"}
+        broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
-            is_rsa_kex = (
-                cipher.startswith("TLS_RSA_WITH_")
-                or any(s in cipher for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
-            ) and "ECDHE" not in cipher and "DHE" not in cipher
-            if is_rsa_kex:
-                findings.append(_build_finding(
+            if is_weak_broker_cipher(cipher):
+                _emit(_build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
                     description=(
@@ -1376,7 +1708,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                         "TLS 1.3. Plan migration to ML-KEM (FIPS 203) for key exchange."
                     ),
                     quantum_vulnerable=True,
-                ))
+                ), protocol)
     return findings
 
 
@@ -1703,9 +2035,297 @@ def _evaluate_jwks_key(e, seen: set) -> List[Dict[str, Any]]:
     return []
 
 
+# Phase 256 D-04: DNSSEC weak-algorithm table, moved verbatim from the dashboard
+# route so both surfaces share one definition. Keys are the upper-cased
+# ``cert_pubkey_alg`` values the DNSSEC scanner emits (plus its NONE / SHA1-DS /
+# DS-MISMATCH / NSEC pseudo-algorithms). Read by AST in
+# tests/test_report_narrative_whole_token_255.py.
+_DNSSEC_WEAK_MAP = {
+    "RSASHA1": ("CRITICAL", "RSASHA1 (algorithm 5) uses SHA-1 which is collision-vulnerable"),
+    "RSASHA1-NSEC3-SHA1": ("CRITICAL", "RSASHA1-NSEC3-SHA1 (algorithm 7) uses SHA-1"),
+    "RSAMD5": ("CRITICAL", "RSAMD5 (algorithm 1) uses MD5 which is broken"),
+    "DSA": ("CRITICAL", "DSA (algorithm 3) is deprecated by NIST"),
+    "DSA-NSEC3-SHA1": ("CRITICAL", "DSA-NSEC3-SHA1 (algorithm 6) is deprecated"),
+    "NONE": ("HIGH", "Zone has no DNSSEC signing — DNS responses are unauthenticated"),
+    "SHA1-DS": ("HIGH", "DS record uses SHA-1 digest — vulnerable to collision attacks"),
+    "DS-MISMATCH": ("HIGH", "DS record key tag does not match any DNSKEY — broken chain of trust"),
+    "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
+}
+
+# Phase 256 D-05: remediation per DNSSEC condition. The CRITICAL text is the
+# locked sentence pair; emitted with use_catalog_recommendation=False.
+_DNSSEC_REMEDIATION = {
+    "NONE": "Deploy DNSSEC signing with a strong algorithm.",
+    "SHA1-DS": "Replace SHA-1 DS digest with SHA-256 (digest type 2).",
+    "DS-MISMATCH": "Verify DS records match published DNSKEYs.",
+    "CRITICAL": (
+        "Migrate to ECDSAP256SHA256 (algorithm 13) or Ed25519 (algorithm 15) "
+        "per RFC 8624. Both are still quantum-vulnerable; track IETF work on "
+        "post-quantum DNSSEC."
+    ),
+    "NSEC": "Consider using NSEC3 with opt-out to prevent zone walking.",
+}
+
+
+def _sd_token(service_detail: str, prefix: str) -> Optional[str]:
+    """Value of the first ``prefix``-led pipe token in a service_detail string."""
+    for token in (service_detail or "").split("|"):
+        token = token.strip()
+        if token.startswith(prefix):
+            return token[len(prefix):].strip()
+    return None
+
+
+def _identity_extra(f: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
+    """Attach protocol/source/algorithm/instance/category after the chokepoint."""
+    out = dict(f)
+    for k, v in extra.items():
+        if v is not None:
+            out[k] = v
+    return out
+
+
+def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+
+    Re-derived from columns with the same predicates evidence.py uses for
+    ``smime_weak_signing_count`` (``is_weak_cipher`` on cert_sig_alg or
+    cert_pubkey_alg) and the undersized-RSA predicate; expiry is the
+    ``expired=true`` service_detail sentinel. Primary reason order matches the
+    scanner: weak hash, undersized RSA, expired.
+    """
+    if getattr(e, "scan_error", None):
+        return []
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "")
+    size = getattr(e, "cert_pubkey_size", None)
+    sig = str(getattr(e, "cert_sig_alg", "") or "")
+    weak_hash = is_weak_cipher(sig) or is_weak_cipher(alg)
+    weak_rsa = is_undersized_rsa(alg, size)
+    expired = "expired=true" in sd.lower()
+    if not (weak_hash or weak_rsa or expired):
+        return []
+    serial = (_saml_cert_serial(sd) or str(getattr(e, "cert_serial", "") or "")).lower()
+    key = (host, port, serial)
+    if key in seen:
+        return []
+    seen.add(key)
+    dn = sanitize_scanner_text(sd.split("|attr=")[0].split("|serial=")[0]) if sd else ""
+    who = f" for {dn}" if dn else ""
+    tail = (" The certificate has also expired." if expired and (weak_hash or weak_rsa)
+            else "")
+    extra = dict(protocol="SMIME", source="smime", instance=dn or None,
+                 algorithm=(f"{alg}-{size}" if size else alg) or None)
+    if weak_hash:
+        f = _build_finding(
+            severity="HIGH", host=host, port=port,
+            title="S/MIME certificate uses a weak signature hash",
+            description=(
+                f"An S/MIME certificate published in the directory{who} is "
+                f"signed with a weak hash ({sig or alg}), so its signature can be "
+                "forged." + tail),
+            recommendation=(
+                "Reissue the S/MIME certificate from a CA that signs with "
+                "SHA-256 or stronger and revoke the weak-hash certificate."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    elif weak_rsa:
+        f = _build_finding(
+            severity="HIGH", host=host, port=port,
+            title="S/MIME certificate uses undersized RSA key",
+            description=(
+                f"An S/MIME certificate published in the directory{who} has an "
+                f"RSA key of {size} bits, below the 2048-bit minimum." + tail),
+            recommendation=(
+                "Reissue the S/MIME certificate with an RSA key of at least "
+                "2048 bits and revoke the undersized-key certificate."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    else:
+        f = _build_finding(
+            severity="MEDIUM", host=host, port=port,
+            title="S/MIME certificate expired",
+            description=(
+                f"An S/MIME certificate published in the directory{who} has "
+                "expired and can no longer be used for valid signing or encryption."),
+            recommendation=(
+                "Renew the expired S/MIME certificate or remove it from the "
+                "directory."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    return [_identity_extra(f, **extra)]
+
+
+def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
+                       ) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / A-02: AD CS CA, template and coverage-gap rows.
+
+    CA rows -> one finding per CA by primary reason; template rows -> ESC1/2/3
+    HIGH and the ESC6 partial signal MEDIUM; coverage-gap rows are collected
+    into ``gaps`` and emitted once per (host, port) by the caller.
+    """
+    if getattr(e, "scan_error", None):
+        return []
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    head = sd.split("|", 1)[0].strip().lower()
+    if head == "coverage-gap":
+        toks = [t.strip() for t in sd.split("|")]
+        if len(toks) > 1 and toks[1]:
+            gaps.setdefault((host, port), [])
+            if toks[1].upper() not in gaps[(host, port)]:
+                gaps[(host, port)].append(toks[1].upper())
+        return []
+    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
+    if head == "ca":
+        sig = str(getattr(e, "cert_sig_alg", "") or "")
+        alg = getattr(e, "cert_pubkey_alg", None)
+        size = getattr(e, "cert_pubkey_size", None)
+        weak_hash = "weak-signing-alg" in sd.lower() or is_weak_cipher(sig)
+        weak_rsa = ("weak-rsa-key" in sd.lower()) or is_undersized_rsa(alg, size)
+        extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
+                     algorithm=(f"{alg}-{size}" if alg and size else alg) or None)
+        who = f" '{cn}'" if cn else ""
+        if weak_hash:
+            title_key = "hash"
+            f = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="AD CS CA certificate uses a weak signature hash",
+                description=(
+                    f"The AD CS certification authority{who} certificate is "
+                    f"signed with a weak hash ({sig or 'weak hash'}), which "
+                    "undermines every certificate it issues."),
+                recommendation=(
+                    "Re-key the CA certificate with SHA-256 or stronger, "
+                    "reissue the CA hierarchy and retire the weak-hash CA "
+                    "certificate."),
+                quantum_vulnerable=False, use_catalog_recommendation=False)
+        elif weak_rsa:
+            title_key = "rsa"
+            f = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="AD CS CA certificate uses undersized RSA key",
+                description=(
+                    f"The AD CS certification authority{who} certificate has "
+                    f"an RSA key of {size} bits, below the 2048-bit minimum."
+                    if size else
+                    f"The AD CS certification authority{who} certificate has "
+                    "an RSA key below the 2048-bit minimum."),
+                recommendation=(
+                    "Re-key the CA certificate with an RSA key of at least "
+                    "2048 bits, reissue the CA hierarchy and retire the "
+                    "undersized CA certificate."),
+                quantum_vulnerable=False, use_catalog_recommendation=False)
+        else:
+            return []
+        key = (host, port, cn, title_key)
+        if key in seen:
+            return []
+        seen.add(key)
+        return [_identity_extra(f, **extra)]
+    if head == "template":
+        esc = ""
+        for token in sd.split("|")[1:]:
+            token = token.strip().lower()
+            if token[:4] in ("esc1", "esc2", "esc3", "esc6") and token[4:5] == "-":
+                esc = token[:4].upper()
+        if not esc:
+            return []
+        key = (host, port, cn, esc)
+        if key in seen:
+            return []
+        seen.add(key)
+        extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
+                     algorithm=esc)
+        who = f" '{cn}'" if cn else ""
+        common = dict(severity="HIGH", host=host, port=port,
+                      quantum_vulnerable=False, use_catalog_recommendation=False)
+        if esc == "ESC1":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC1 escalation",
+                description=(
+                    f"The AD CS certificate template{who} lets the enrollee "
+                    "supply the subject and permits client authentication "
+                    "without approval, so any enrollee can impersonate any "
+                    "user (ESC1)."),
+                recommendation=(
+                    "Disable the enrollee-supplies-subject flag on the "
+                    "certificate template, require manager approval or an RA "
+                    "signature, and restrict enrollment permissions."),
+                **common)
+        elif esc == "ESC2":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC2 escalation",
+                description=(
+                    f"The AD CS certificate template{who} allows any-purpose "
+                    "or no EKU usage, so issued certificates can be used for "
+                    "any purpose including client authentication (ESC2)."),
+                recommendation=(
+                    "Restrict the certificate template to the specific EKUs it "
+                    "needs and restrict enrollment permissions."),
+                **common)
+        elif esc == "ESC3":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC3 escalation",
+                description=(
+                    f"The AD CS certificate template{who} carries the "
+                    "certificate request agent EKU without manager approval, "
+                    "so an enrollee can request certificates on behalf of "
+                    "other users (ESC3)."),
+                recommendation=(
+                    "Remove the certificate request agent EKU from the "
+                    "template or require manager approval, and restrict "
+                    "enrollment permissions."),
+                **common)
+        else:
+            common["severity"] = "MEDIUM"
+            f = _build_finding(
+                title="AD CS certificate template carries the Subordinate CA EKU",
+                description=(
+                    f"The AD CS certificate template{who} carries the "
+                    "Subordinate CA EKU. This is a partial LDAP-observable "
+                    "signal and not ESC6 itself: ESC6 is the CA-level "
+                    "EDITF_ATTRIBUTESUBJECTALTNAME2 flag, which LDAP cannot "
+                    "read."),
+                recommendation=(
+                    "Review the certificate template: remove the Subordinate "
+                    "CA EKU unless it is a deliberate CA template, and verify "
+                    "the CA's EDITF_ATTRIBUTESUBJECTALTNAME2 flag directly."),
+                **common)
+        return [_identity_extra(f, **extra)]
+    return []
+
+
+def _adcs_coverage_gap_finding(host: str, port: int, escs: List[str]) -> Dict[str, Any]:
+    f = _build_finding(
+        severity="INFO", host=host, port=port,
+        title="AD CS escalation checks not observable over LDAP",
+        description=(
+            "These AD CS escalation classes cannot be observed over LDAP and "
+            f"were not checked: {', '.join(sorted(escs))}. The gap counts in "
+            "the identity score."),
+        recommendation=(
+            "Assess the CA and certificate templates for these escalation "
+            "classes with a tool that can read the CA's RPC, web enrollment "
+            "and registry settings."),
+        quantum_vulnerable=False, use_catalog_recommendation=False)
+    return _identity_extra(f, protocol="ADCS", source="adcs",
+                           category="coverage_gap")
+
+
 def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
-    """Emit SAML identity findings (XSURF-01, XSURF-02) and JWKS key findings
-    (IDENT-05) for SAML and JWT endpoints.
+    """Emit SAML identity findings (XSURF-01, XSURF-02), JWKS key findings
+    (IDENT-05), Kerberos weak-etype findings (Phase 256 D-02) and DNSSEC
+    weak-algorithm findings (Phase 256 D-04) for SAML, JWT, KERBEROS and DNSSEC
+    endpoints.
+
+    DNSSEC: one finding per (host, port, title), so a KSK+ZSK pair on one
+    RSASHA1 zone is one CRITICAL; scan_error rows and algorithms outside
+    ``_DNSSEC_WEAK_MAP`` yield nothing.
+
+    Kerberos: one finding per (host, port, title) for each row whose etype
+    ``kerberos_weak_etype`` flags (DES CRITICAL, RC4 HIGH). AES etypes are
+    never a finding (A-01); rows with a scan_error are skipped.
 
     Phase 210, decisions D-05/D-08/D-01. This is the fifth `evaluate_*_endpoints()`
     sibling alongside `evaluate_email_endpoints` / `evaluate_broker_endpoints` /
@@ -1733,11 +2353,100 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     seen: set = set()  # (host, port, serial) — dedupe guard, weak-key branch only
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
+    krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
+    dnssec_seen: set = set()  # (host, port, title) — one DNSSEC finding per zone (256 OQ3)
+    smime_seen: set = set()  # (host, port, serial) — one S/MIME finding per certificate
+    adcs_seen: set = set()  # (host, port, cn, kind) — one AD CS finding per CA/template
+    adcs_gaps: Dict[Tuple[str, int], List[str]] = {}  # (host, port) -> ESC classes
 
     for e in endpoints:
         protocol = str(getattr(e, "protocol", "") or "").upper()
+        # Phase 256 D-15: an errored identity row gets only the shared
+        # scan-error finding (``scan_error_findings``), never identity findings.
+        if getattr(e, "scan_error", None):
+            continue
         if protocol == "JWT":
             findings.extend(_evaluate_jwks_key(e, jwt_seen))
+            continue
+        if protocol == "KERBEROS":
+            if getattr(e, "scan_error", None):
+                continue
+            weak = kerberos_weak_etype(getattr(e, "service_detail", "") or "")
+            if weak is None:
+                continue
+            etype_id, name, krb_sev = weak
+            khost = getattr(e, "host", "") or ""
+            kport = int(getattr(e, "port", 0) or 0)
+            ktitle = f"Kerberos weak etype: {name}"
+            if (khost, kport, ktitle) in krb_seen:
+                continue
+            krb_seen.add((khost, kport, ktitle))
+            if krb_sev == "CRITICAL":
+                kdesc = (
+                    f"The KDC accepts etype {etype_id} ({name}). DES etypes were "
+                    "deprecated by RFC 6649 and are broken classically."
+                )
+            else:
+                kdesc = (
+                    f"The KDC accepts etype {etype_id} ({name}). RC4-HMAC was "
+                    "deprecated by RFC 8429 and is weak classically."
+                )
+            findings.append(dict(
+                _build_finding(
+                    severity=krb_sev,
+                    host=khost,
+                    port=kport,
+                    title=f"Kerberos weak etype: {name}",
+                    description=kdesc,
+                    recommendation=(
+                        "Disable RC4-HMAC and DES etypes in KDC configuration. "
+                        "Enforce AES-256 (etype 18/20) as minimum."
+                    ),
+                    quantum_vulnerable=False,
+                    use_catalog_recommendation=False,
+                ),
+                protocol="KERBEROS",
+                source="kerberos",
+                algorithm=name,
+            ))
+            continue
+        if protocol == "DNSSEC":
+            if getattr(e, "scan_error", None):
+                continue
+            dalg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
+            if dalg not in _DNSSEC_WEAK_MAP:
+                continue
+            dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
+            dhost = getattr(e, "host", "") or ""
+            dport = int(getattr(e, "port", 0) or 0)
+            dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"
+            if (dhost, dport, dtitle) in dnssec_seen:
+                continue
+            dnssec_seen.add((dhost, dport, dtitle))
+            drem = _DNSSEC_REMEDIATION.get(
+                dalg, _DNSSEC_REMEDIATION["CRITICAL"] if dsev == "CRITICAL"
+                else _DNSSEC_REMEDIATION["NSEC"])
+            findings.append(dict(
+                _build_finding(
+                    severity=dsev,
+                    host=dhost,
+                    port=dport,
+                    title=f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}",
+                    description=ddesc,
+                    recommendation=drem,
+                    quantum_vulnerable=False,
+                    use_catalog_recommendation=False,
+                ),
+                protocol="DNSSEC",
+                source="dnssec",
+                algorithm=getattr(e, "cert_pubkey_alg", None) or dalg,
+            ))
+            continue
+        if protocol == "SMIME":
+            findings.extend(_evaluate_smime_row(e, smime_seen))
+            continue
+        if protocol == "ADCS":
+            findings.extend(_evaluate_adcs_row(e, adcs_seen, adcs_gaps))
             continue
         if protocol != "SAML":
             continue
@@ -1891,6 +2600,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                     **_trailing,
                 ))
 
+    for (ghost, gport), gescs in adcs_gaps.items():
+        findings.append(_adcs_coverage_gap_finding(ghost, gport, gescs))
     return findings
 
 

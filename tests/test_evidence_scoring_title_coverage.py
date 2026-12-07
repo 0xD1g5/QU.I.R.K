@@ -155,6 +155,10 @@ def test_cli_rewrite_extractor_sees_the_rewrite_only_title() -> None:
     also finds it attached to an `f["title"]` (or `f['title']`) assignment.
     Also confirms the kwarg-only extractor genuinely does NOT see it, so
     this is demonstrably a distinct emission form, not redundant detection.
+
+    Phase 256 D-13: it is now ALSO a dashboard title, emitted through the same
+    shared rewrite (findings_evaluator.rewrite_http_findings); the bridge entry
+    is an identity mapping and the CLI vocabulary includes rewrite-form titles.
     """
     rewrite_titles = {t for _, t in _extract_cli_rewrite_titles()}
     assert "HTTP on TLS-designated port" in rewrite_titles, (
@@ -271,9 +275,10 @@ def test_unbridgeable_dispositions_name_a_real_evidence_counter() -> None:
     # title -> the counter name its disposition comment in
     # finding_title_bridge.py names, kept in lockstep by the equality
     # assertion immediately below.
-    known_counters = {
-        "HTTP on TLS-designated port": "http_on_tls_port_count",
-    }
+    # Phase 256 D-13 (C6): "HTTP on TLS-designated port" is now `bridged`, so
+    # nothing remains unbridgeable. The test stays so a future unbridgeable
+    # entry must name a real counter here.
+    known_counters: dict = {}
     unbridgeable = {
         title
         for title, verdict in SCORING_TITLE_DISPOSITIONS.items()

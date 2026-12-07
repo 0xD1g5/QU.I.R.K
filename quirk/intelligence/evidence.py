@@ -14,6 +14,7 @@ from quirk.util.weak_crypto import (
     is_legacy_tls_version,
     is_weak_cipher,
     is_weak_saml_key,
+    kerberos_weak_etype,
 )
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -183,6 +184,23 @@ def _finding_targets(findings: Iterable[Mapping[str, Any]], wanted_title: str) -
 SCORE_NEUTRAL_FINDING_CATEGORIES = frozenset({"config_advisory"})
 
 
+def is_counted_weak_broker_cipher(cipher: Optional[str]) -> bool:
+    """The motion_broker_weak_cipher_count predicate.
+
+    Mirrors risk_engine.py:564-567 — HIGH-only weak-cipher predicate (per A5).
+    Phase 73 / D-10: token portion unified via is_weak_cipher; structural
+    TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses stay here. Shared with
+    run_scan's D-20 broker row merge (256 review iteration 2 CR-01).
+    """
+    c = str(cipher or "").upper()
+    return bool(c) and (
+        c.startswith("TLS_RSA_WITH_")
+        or is_weak_cipher(c)
+        or (any(s in c for s in ("AES128-SHA", "AES256-SHA"))
+            and "ECDHE" not in c and "DHE" not in c)
+    )
+
+
 def build_evidence_summary(
     endpoints: Iterable[Any],
     findings: Optional[Iterable[Mapping[str, Any]]] = None,
@@ -289,6 +307,8 @@ def build_evidence_summary(
     motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors risk_engine.py:483-489)
     motion_broker_plaintext_count = 0         # KAFKA-PLAIN / AMQP-PLAIN / REDIS-PLAIN
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
+    _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
+    _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
     motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors risk_engine.py:564-567)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
@@ -444,9 +464,9 @@ def build_evidence_summary(
         # Identity protocol counters (IDENT-01)
         if proto == "KERBEROS":
             sd = str(getattr(ep, "service_detail", "") or "")
-            # service_detail format: "etype:{id}:{name}:{severity}"
-            parts = sd.split(":")
-            if len(parts) >= 4 and parts[-1] in ("CRITICAL", "HIGH"):
+            # service_detail format: "etype:{id}:{name}:{severity}"; the
+            # shared predicate decides by etype family (A-01/A-04), not token.
+            if kerberos_weak_etype(sd) is not None:
                 identity_weak_etype_count += 1
 
         elif proto == "SAML":
@@ -629,19 +649,25 @@ def build_evidence_summary(
         elif proto in {"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
                        "HTTPS/AWS-SQS", "REDIS-TLS"}:
             tls_v = str(getattr(ep, "tls_version", "") or "").upper()
-            if is_legacy_tls_version(tls_v):
+            # 256 review WR-04: count once per (host, port), as the
+            # weak-cipher counter below does, so a stored scan holding
+            # duplicate broker rows for one endpoint (written before the D-20
+            # scan-time merge) re-derives like a new scan.
+            _bt = (str(getattr(ep, "host", "") or ""),
+                   int(getattr(ep, "port", 0) or 0))
+            if is_legacy_tls_version(tls_v) and _bt not in _seen_broker_weak_tls:
+                _seen_broker_weak_tls.add(_bt)
                 motion_broker_weak_tls_count += 1
             cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-            # Mirrors risk_engine.py:564-567 — HIGH-only weak-cipher predicate (per A5).
-            # Phase 73 / D-10: token portion unified via is_weak_cipher; structural
-            # TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses remain inline.
-            if cipher and (
-                cipher.startswith("TLS_RSA_WITH_")
-                or is_weak_cipher(cipher)
-                or (any(s in cipher for s in ("AES128-SHA", "AES256-SHA"))
-                    and "ECDHE" not in cipher and "DHE" not in cipher)
-            ):
-                motion_broker_weak_cipher_count += 1
+            if is_counted_weak_broker_cipher(cipher):
+                # Phase 256 D-20: one weak-cipher broker endpoint per
+                # (host, port), so a stored scan holding duplicate rows from
+                # the shared override port re-derives like a new scan.
+                _bk = (str(getattr(ep, "host", "") or ""),
+                       int(getattr(ep, "port", 0) or 0))
+                if _bk not in _seen_broker_weak_cipher:
+                    _seen_broker_weak_cipher.add(_bk)
+                    motion_broker_weak_cipher_count += 1
 
         # ---- Motion (Phase 34) — email STARTTLS protocols ----
         elif proto in {"SMTP-STARTTLS", "IMAP-STARTTLS", "POP3-STARTTLS"}:

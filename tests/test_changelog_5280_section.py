@@ -20,20 +20,28 @@ import re
 import shutil
 from pathlib import Path
 
-from quirk.dashboard.api.finding_title_bridge import (
-    SEVERITY_DIVERGENCES,
-    UNBRIDGED_DASHBOARD_TITLES,
-)
 from tests.cli_helpers import run_fork_safe
 
 _ROOT = Path(__file__).resolve().parent.parent
 _CHANGELOG = _ROOT / "CHANGELOG.md"
 _README = _ROOT / "README.md"
 
-# Code-derived score divergences: every key of SEVERITY_DIVERGENCES and
-# UNBRIDGED_DASHBOARD_TITLES maps to the user-term phrase the Known defects
-# text must contain. The key set must EQUAL the live union, so adding or fixing
-# a divergence turns this red until the release notes follow.
+# The divergence keys as published in 5.28.0: the union of the
+# SEVERITY_DIVERGENCES and UNBRIDGED_DASHBOARD_TITLES keys the 5.28.0 release
+# shipped. The 5.28.0 section is published history and must not track live
+# code (Phase 256 D-28): later releases fix and remove divergences without
+# rewriting these notes. Frozen from the live dicts at 3ff660dc, which still
+# equalled the 5.28.0 set (the phrase-map equality test was green there).
+_RELEASE_5280_DIVERGENCE_KEYS: frozenset[str] = frozenset({
+    "Quantum-",
+    "Kerberos weak etype: ",
+    "DNSSEC: ",
+    "Unencrypted HTTP service",
+})
+
+# Code-derived score divergences: every key of the 5.28.0 release snapshot
+# maps to the user-term phrase the Known defects text must contain. The key
+# set must EQUAL the snapshot.
 _DIVERGENCE_PHRASES: dict[str, str] = {
     "Quantum-": "undersized ECDSA",
     "Kerberos weak etype: ": "Kerberos weak-encryption",
@@ -166,8 +174,11 @@ def test_known_defects_disclosed():
 
 
 def test_code_divergences_disclosed():
-    live = set(SEVERITY_DIVERGENCES) | set(UNBRIDGED_DASHBOARD_TITLES)
-    assert set(_DIVERGENCE_PHRASES) == live
+    """The 5.28.0 Known defects name every divergence the 5.28.0 release
+    shipped. Checks the frozen release snapshot, not the live dicts (Phase 256
+    D-28); the live README rule is tests/test_readme_known_defects_live.py
+    (256-13)."""
+    assert set(_DIVERGENCE_PHRASES) == set(_RELEASE_5280_DIVERGENCE_KEYS)
     kd = " ".join(_known_defects().lower().split())  # hard-wrap tolerant
     for key, phrase in _DIVERGENCE_PHRASES.items():
         assert phrase.strip(), key

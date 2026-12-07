@@ -289,10 +289,10 @@ TITLE_IDENTITY_CLASS: Dict[str, str] = {
     "Legacy TLS version: ": "PRESERVE_IDENTITY",
     # scan.py:200 — days_to_expiry decrements daily; THE demonstrated defect.
     "Certificate expiring in  day(s)": "NORMALIZE",
-    # scan.py:307 — qs and cert_pubkey_alg both stable; also mid-string,
-    # unreachable by startswith (kept here for completeness of the 22-title
-    # inventory, not because the prefix mechanism could ever match it).
-    "Quantum- algorithm: ": "PRESERVE_IDENTITY",
+    # findings_evaluator.cert_key_quantum_findings (Phase 256 D-14) — the
+    # certificate key algorithm is stable for an unremediated endpoint. This
+    # replaces the retired dashboard "Quantum-{qs} algorithm: {alg}" title.
+    "TLS certificate uses quantum-vulnerable  key": "PRESERVE_IDENTITY",
     # scan.py:350 — DISCRIMINATOR: service_detail is etype:{id}:{name}:{sev},
     # one row per etype at one host:port.
     "Kerberos weak etype: ": "PRESERVE_IDENTITY",
@@ -309,7 +309,7 @@ TITLE_IDENTITY_CLASS: Dict[str, str] = {
     # not change between re-scans. alg/size stable, as for the signing title.
     "Weak SAML encryption certificate: -": "PRESERVE_IDENTITY",
     # scan.py:459 — DISCRIMINATOR: a zone can hit several
-    # _DNSSEC_WEAK_MAP conditions.
+    # _DNSSEC_WEAK_MAP conditions (map now in engine/findings_evaluator.py).
     "DNSSEC: ": "PRESERVE_IDENTITY",
     # scan.py:620 — proto IS the resource identifier; also start-interpolated,
     # unreachable by startswith.
@@ -519,10 +519,16 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
 # Phase 49 D-04: titles intentionally NOT mapped to compliance frameworks.
 # Each entry MUST carry an inline `# ` comment justifying omission.
 UNMAPPED_TITLES: FrozenSet[str] = frozenset({
+    # Ed25519/Ed448/DSA/EC certificate keys (the literal-only template of the
+    # f-string title); no control mapping verified (Phase 256 D-08).
+    "TLS certificate uses quantum-vulnerable  key",
     # Coverage-gap advisory — informational about scanner availability.
     "Scanner skipped — optional extra not installed",
     # Scan-execution failure surfacing — describes scanner state.
     "TLS handshake blocked assessment",
+    # Scan-execution state after a completed handshake (Phase 256 D-17): the
+    # capability enumeration failed; describes scanner state, not a control.
+    "TLS capability enumeration incomplete",
     # Informational; mTLS being required indicates already-secure config.
     "mTLS required",
     # Informational protocol observation — no direct control implication.
@@ -568,6 +574,23 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # f"Source scan incomplete for {host}"; incomplete coverage of one
     # repository is scanner state, not a control violation.
     "Source scan incomplete for ",
+    # Phase 256 D-08: identity title; a compliance mapping is a dated control
+    # attestation (ledger 261207-identity-finding-titles-have-no-compliance-mapping).
+    "Kerberos weak etype: ",
+    # Phase 256 D-08: identity title (same ledger row as Kerberos above).
+    "DNSSEC: ",
+    # Phase 256 D-08: S/MIME and AD CS identity titles (same ledger row as
+    # Kerberos above); an unmapped title carries no control attestation.
+    "S/MIME certificate uses a weak signature hash",
+    "S/MIME certificate uses undersized RSA key",
+    "S/MIME certificate expired",
+    "AD CS CA certificate uses a weak signature hash",
+    "AD CS CA certificate uses undersized RSA key",
+    "AD CS certificate template allows ESC1 escalation",
+    "AD CS certificate template allows ESC2 escalation",
+    "AD CS certificate template allows ESC3 escalation",
+    "AD CS certificate template carries the Subordinate CA EKU",
+    "AD CS escalation checks not observable over LDAP",
 })
 
 

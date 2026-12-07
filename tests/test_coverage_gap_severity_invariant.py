@@ -222,6 +222,11 @@ def test_differential_diverges_on_a_critical_coverage_gap() -> None:
 # a new file introducing coverage_gap fails until it is dispositioned here,
 # which is the moment to check its severity.
 _COVERAGE_GAP_SITE_DISPOSITIONS: Dict[str, str] = {
+    "quirk/dashboard/api/finding_title_bridge.py": (
+        "NOT AN EMITTER — a comment in the divergence ledger noting that "
+        "coverage_gap findings are excluded from the score-leg census "
+        "(D-16). Emits nothing."
+    ),
     "quirk/engine/findings_evaluator.py": (
         "EMITTER — the only site that sets category='coverage_gap' on a "
         "FINDING. Hardcodes severity='INFO'. Behaviourally locked by leg 1 "

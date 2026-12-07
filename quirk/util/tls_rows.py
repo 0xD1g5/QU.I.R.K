@@ -10,6 +10,7 @@ Public surface:
   runs_tls_certificate_checks(ep) -> bool   # Phase 228 D-05
   mtls_required_variant(ep) -> str | None   # Phase 238 D-14
   is_observed_mtls(ep) -> bool              # Phase 238 WR-07
+  is_post_handshake_failure(ep) -> bool     # Phase 256 D-17
 """
 from __future__ import annotations
 
@@ -66,3 +67,21 @@ def mtls_required_variant(ep: Any) -> Optional[str]:
     if is_observed_mtls(ep):
         return "post_handshake"
     return None
+
+
+def is_post_handshake_failure(ep: Any) -> bool:
+    """True for a TLS row that failed AFTER a completed handshake (Phase 256 D-17).
+
+    A TLS row with a truthy ``scan_error``, a truthy ``tls_version`` (set only
+    inside the completed-handshake block of the scanner) and a scan-error
+    category other than ``MTLS_REQUIRED``. Column-based on purpose, so stored
+    scans re-derive at query time. Both finding pipelines call this, never an
+    inline copy; the row keeps its observed-field findings and carries one
+    MEDIUM "TLS capability enumeration incomplete" beside them.
+    """
+    return (
+        runs_tls_certificate_checks(ep)
+        and bool(getattr(ep, "scan_error", None))
+        and bool(getattr(ep, "tls_version", None))
+        and _scan_error_category(ep) != MTLS_REQUIRED
+    )

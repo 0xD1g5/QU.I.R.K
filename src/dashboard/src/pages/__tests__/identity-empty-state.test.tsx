@@ -30,9 +30,10 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
 
-    // Four cards visible: the three protocols named in UAT-7-34's Pass Criteria plus JWT/JWKS
+    // Six cards visible since Phase 256 D-10 (S/MIME and AD CS added; the title keeps its cited wording):
+    // originally four: the three protocols named in UAT-7-34's Pass Criteria plus JWT/JWKS
     // (Phase 238 D-06).
-    for (const label of ["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC"]) {
+    for (const label of ["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC", "S/MIME", "AD CS"]) {
       const heading = screen.getByText(label)
       expect(heading).toBeInTheDocument()
 
@@ -46,15 +47,15 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
       }
     }
 
-    // Exactly four "Not Scanned" badges — one per card, not fewer (a card silently omitted) or
+    // Exactly six "Not Scanned" badges — one per card, not fewer (a card silently omitted) or
     // more (an unrelated element coincidentally matching the text).
-    expect(screen.getAllByText("Not Scanned").length).toBe(4)
+    expect(screen.getAllByText("Not Scanned").length).toBe(6)
 
     // The empty-findings table branch renders its own empty-state copy rather than crashing or
     // rendering an interactive (sortable/filterable) table against zero rows.
     expect(
       screen.getByText(
-        "No identity protocol findings in this scan — enable Kerberos, SAML, JWT, or DNSSEC scanners in config.yaml and run a scan.",
+        "No identity protocol findings in this scan — enable Kerberos, SAML, JWT, DNSSEC, S/MIME or AD CS scanners in config.yaml and run a scan.",
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
@@ -62,19 +63,19 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
 
   it("identity empty state shows the recorded saml refusal", async () => {
     const phase = (n: string) => ({ phase_name: n, label: n, status: "skipped", reason: "internal-target-refused", detail: null, duration_sec: null })
-    scanDataReturn = { data: { ...FIXTURE, coverage: { recorded: true, ran: 0, skipped: 4, phases: ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning"].map(phase) } }, loading: false, error: null }
+    scanDataReturn = { data: { ...FIXTURE, coverage: { recorded: true, ran: 0, skipped: 6, phases: ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning", "smime_scanning", "adcs_scanning"].map(phase) } }, loading: false, error: null }
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
     expect(screen.getAllByText(/internal targets refused by server policy/).length).toBeGreaterThan(0)
   })
 
   it("identity empty state shows ran with zero results", async () => {
-    const labels: Record<string, string> = { kerberos_scanning: "Kerberos", saml_scanning: "SAML", jwt_scanning: "JWT", dnssec_scanning: "DNSSEC" }
+    const labels: Record<string, string> = { kerberos_scanning: "Kerberos", saml_scanning: "SAML", jwt_scanning: "JWT", dnssec_scanning: "DNSSEC", smime_scanning: "S/MIME", adcs_scanning: "AD CS" }
     const phase = (n: string) => ({ phase_name: n, label: labels[n], status: "ran", reason: null, detail: null, duration_sec: 1 })
-    scanDataReturn = { data: { ...FIXTURE, coverage: { recorded: true, ran: 4, skipped: 0, phases: ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning"].map(phase) } }, loading: false, error: null }
+    scanDataReturn = { data: { ...FIXTURE, coverage: { recorded: true, ran: 6, skipped: 0, phases: ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning", "smime_scanning", "adcs_scanning"].map(phase) } }, loading: false, error: null }
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
-    expect(screen.getByText("Ran, 0 results (Kerberos, SAML, JWT, DNSSEC)")).toBeInTheDocument()
+    expect(screen.getByText("Ran, 0 results (Kerberos, SAML, JWT, DNSSEC, S/MIME, AD CS)")).toBeInTheDocument()
   })
 
   it("identity summary cards read the coverage record, not Not Scanned", async () => {
@@ -112,7 +113,7 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
     expect(within(cardFor("JWT/JWKS")).getByText("Skipped")).toBeInTheDocument()
 
     expect(within(cardFor("DNSSEC")).getByText("Not Scanned")).toBeInTheDocument()
-    expect(screen.getAllByText("Not Scanned").length).toBe(1)
+    expect(screen.getAllByText("Not Scanned").length).toBe(3)
   })
 
   it("identity summary card shows Failed for a phase that raised", async () => {
@@ -133,6 +134,6 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
 
     expect(screen.getByText("Failed")).toBeInTheDocument()
     expect(screen.getByText("the scanner stopped with an error")).toBeInTheDocument()
-    expect(screen.getAllByText("Not Scanned").length).toBe(3)
+    expect(screen.getAllByText("Not Scanned").length).toBe(5)
   })
 })

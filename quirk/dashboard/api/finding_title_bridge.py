@@ -75,6 +75,13 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
     # on `proto == "HTTP"`. Same field (protocol), same comparison. bridged.
     "Unencrypted HTTP service": "Plaintext HTTP service detected",
 
+    # Phase 256 D-13 / C6: the dashboard now emits the report's rewrite-form
+    # title via the shared findings_evaluator.rewrite_http_findings (it is not
+    # a title= site in findings_for_endpoint, so the emission-site gate does
+    # not see it). Identity mapping; the CLI vocabulary includes rewrite-form
+    # titles via test_evidence_scoring_title_coverage._extract_cli_rewrite_titles.
+    "HTTP on TLS-designated port": "HTTP on TLS-designated port",
+
     # Phase 236 D-01/D-20: two tiers on both surfaces, decided by
     # quirk.util.weak_crypto.is_max_legacy_tls / has_legacy_tls_versions_signal.
     # HIGH: finding_derivation.py (is_max_legacy_tls branch, title kept per D-05)
@@ -126,10 +133,9 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
     # CA-issued leaf and LOW for a self-signed one. Same title. identity.
     "TLS certificate uses a weak signature hash": "TLS certificate uses a weak signature hash",
 
-    # Phase 236 D-04 (XSURF-11): finding_derivation.py fires on
-    # `cert_pubkey_alg.upper() == "ECDSA" and cert_pubkey_size < 256`;
-    # findings_evaluator.py fires on `cert_pubkey_alg == "ECDSA" and
-    # cert_pubkey_size < 256`. Same title, same threshold. identity.
+    # Phase 236 D-04 (XSURF-11): both pipelines fire on the shared
+    # quirk.util.weak_crypto.is_undersized_ecdsa (ECDSA, 0 < size < 256; 256
+    # review WR-06). Same title, same predicate. identity.
     "TLS certificate uses undersized ECDSA key": "TLS certificate uses undersized ECDSA key",
 
     # scan.py:263-286 "TLS certificate is self-signed" fires on
@@ -163,26 +169,10 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
 # TODO. `canonical_cli_title()` returns None for every key here.
 # ---------------------------------------------------------------------------
 UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
-    # scan.py:309-331 fires on `cert_pubkey_alg` truthy and NOT starting
-    # with "RSA", i.e. EVERY non-RSA public-key algorithm the CBOM
-    # classifier (`classify_algorithm`/`quantum_safety_label`) marks
-    # Vulnerable or At-Risk (DSA, DH, Ed25519, and ECDSA all included), with
-    # ONE title regardless of key size.
-    # findings_evaluator.py has algorithm-specific sites ONLY for RSA
-    # (:676-715) and ECDSA (:716-753), and even restricted to the ECDSA
-    # subset the CLI splits into two DIFFERENT titles by key-size threshold
-    # (undersized vs quantum-vulnerable) where the dashboard emits one title
-    # regardless of size. No CLI site covers DSA/DH/Ed25519 at all. No safe
-    # 1:1 mapping exists at any granularity. Confirmed unbridged, matching
-    # the plan's own "suspect unbridged" hypothesis.
-    "Quantum-": (
-        "Fires on any non-RSA cert_pubkey_alg the CBOM classifier scores "
-        "Vulnerable/At-Risk (DSA, DH, Ed25519, ECDSA of 256+ bits, one "
-        "title); ECDSA under 256 bits no longer reaches it (Phase 236 D-04: "
-        "that row gets the HIGH 'TLS certificate uses undersized ECDSA key' "
-        "on both surfaces). The remaining Quantum- finding is MEDIUM and "
-        "therefore not score-moving; the CLI has no 1:1 equivalent."
-    ),
+    # Phase 256-09 (D-14): the "Quantum-" entry is deleted; the dashboard now
+    # takes the report's 'TLS certificate uses quantum-vulnerable <alg> key'
+    # title from the shared findings_evaluator helper. An empty dict is the
+    # expected state: every dashboard title either bridges or is identical.
 }
 
 # ---------------------------------------------------------------------------
@@ -200,60 +190,52 @@ UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
 #   side         "dashboard_only" (the dashboard raises a HIGH/CRITICAL the
 #                report does not) or "report_only" (the reverse). The key is a
 #                title on THAT side;
-#   families     the tests/fixtures/divergence_rows.py families that exhibit
-#                it. An entry only dispositions a residual in a listed family
-#                on its own side; a listed family that stops producing the
-#                residual makes the entry stale.
+#   residuals    {family: n}: for each tests/fixtures/divergence_rows.py family
+#                that exhibits it, the EXACT number of residuals the entry
+#                dispositions (Phase 256-04, D-23, replacing `families`). A
+#                residual is matched on its own title and side; a surplus
+#                residual in a listed family is undispositioned, and a count
+#                that is not observed exactly makes the entry stale. The key is
+#                (host, port, severity, canonical title), so a same-severity
+#                title pair is two residuals, one per side.
+#                A POPULATION_DIVERGENCES entry may cite `ledger` (an OPEN or
+#                DEFERRED .planning/LEDGER.md row id) instead of `todo`.
 #
 # Each entry is filed and owned, not hidden: fixing a divergence means
 # deleting its entry in the same change.
 #
 # This dict is a disposition, not the safeguard. The safeguard is
 # tests/test_severity_divergence_behaviour.py: it RUNS both derivers on a
-# fixture family per finding type, diffs the HIGH/CRITICAL multisets per
-# host:port in both directions, requires every residual to be dispositioned
+# fixture family per finding type, diffs the finding multisets per
+# host:port:severity:title in both directions, requires every residual to be dispositioned
 # here, and fails on a stale entry. Its fixture families are themselves
 # checked at run time against the title sites extracted from source.
 # ---------------------------------------------------------------------------
 SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
-    # Dashboard-only identity findings (D-19: dispositioned, not fixed; which
-    # surface is right is an open scoring question).
-    "Kerberos weak etype: ": {
-        "reason": (
-            "Dashboard raises HIGH/CRITICAL from the etype severity in "
-            "service_detail (_derive_identity_findings); the report composition "
-            "has no Kerberos finding at all."
-        ),
-        "todo": "261115-kerberos-weak-etype-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "families": ["kerberos_rc4"],
-    },
-    "DNSSEC: ": {
-        "reason": (
-            "Dashboard raises variable-severity DNSSEC findings (NONE is HIGH) "
-            "from _DNSSEC_WEAK_MAP; the report composition has no DNSSEC "
-            "finding at all."
-        ),
-        "todo": "261115-dnssec-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "families": ["dnssec_none"],
-    },
-    # Census extra (Phase 236-01): found by the behaviour gate, not previously
-    # listed. HTTP row plus an MTLS_REQUIRED TLS row on the same host:port.
-    "Unencrypted HTTP service": {
-        "reason": (
-            "Report _postprocess_findings downgrades 'Plaintext HTTP service "
-            "detected' to INFO 'mTLS required' when a sibling TLS row on the "
-            "same host:port has tls_blocker_reason MTLS_REQUIRED; the dashboard "
-            "judges each row alone and keeps HIGH."
-        ),
-        "todo": "261115-http-mtls-pair-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "families": ["http_on_tls_port_with_mtls_pair"],
-    },
+    # Phase 256-08: the HTTP + mTLS pair and HTTP-on-TLS-port entries are
+    # deleted; both surfaces now share findings_evaluator.rewrite_http_findings.
+}
+
+# ---------------------------------------------------------------------------
+# POPULATION_DIVERGENCES (Phase 256-04, D-23)
+#
+# The population leg of tests/test_severity_divergence_behaviour.py diffs EVERY
+# severity (coverage_gap excluded, D-16) between derive_dashboard_finding_items
+# and derive_report_findings, keyed on (host, port, severity, canonical_title).
+# A HIGH/CRITICAL residual is dispositioned in SEVERITY_DIVERGENCES above; this
+# dict holds the BELOW-HIGH residuals only. Same shape as SEVERITY_DIVERGENCES,
+# except that `todo` may be replaced by `ledger`: exactly one of
+#   todo    filename in .planning/todos/pending/
+#   ledger  an OPEN or DEFERRED row id in .planning/LEDGER.md
+# is required. `residuals` is {family: n}, the exact number of residuals the
+# entry dispositions in that family; a surplus residual or a stale count fails.
+# Phase 256 is expected to end with this dict (and SEVERITY_DIVERGENCES) empty;
+# an empty dict is valid and the gate's non-vacuity comes from its mutations.
+# ---------------------------------------------------------------------------
+POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
+    # Phase 256-09/10: the key, legacy-suite, SSH advisory, Unknown open
+    # service and errored-row entries are deleted; both surfaces share the
+    # helpers in findings_evaluator (scan_error_findings and friends).
 }
 
 # ---------------------------------------------------------------------------
@@ -278,6 +260,9 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
 BRIDGE_REACHABILITY: Dict[str, str] = {
     # In "plaintext-http-exposure" fingerprint tuple (remediation.py:81).
     "Plaintext HTTP service detected": "specific",
+    # Phase 256 D-13: the shared rewrite's designated-port title, in the same
+    # "plaintext-http-exposure" fingerprint tuple (remediation.py:83-84).
+    "HTTP on TLS-designated port": "specific",
     # In "legacy-tls-versions" fingerprint tuple (remediation.py:97).
     "Legacy TLS versions allowed (TLS 1.0/1.1)": "specific",
     # Phase 236 D-01: HIGH tier, in the same "legacy-tls-versions" tuple.
@@ -429,21 +414,10 @@ SCORING_TITLE_DISPOSITIONS: Dict[str, str] = {
 
     # evidence.py's _finding_targets(finding_list, "HTTP on TLS-designated
     # port") feeds http_on_tls_port_count -> scoring.py's Hygiene category
-    # ("HTTP on TLS-designated ports", scoring.py:493, weight
-    # hygiene_http_on_tls_ratio=16.0). No dashboard emission site exists for
-    # this condition (confirmed: no "title=" construct anywhere in
-    # quirk/dashboard/api/routes/scan.py matches "TLS-design" or
-    # "designated"), and schemas.py:126-129's "DO NOT UNIFY" forbids adding
-    # one by unification. The dashboard pipeline is therefore structurally 0
-    # for this counter regardless of the estate -- a LATENT divergence, not
-    # an active one, because it also measured 0 on the reference estate
-    # (identical live report/dashboard numbers happened to coincide, not
-    # because the counter is correct on the dashboard side). Becomes
-    # non-zero the moment plaintext HTTP is observed on a port in the
-    # TLS-designated set (WELL_KNOWN_TLS_PORTS unioned with the operator's
-    # config_template.yaml `tls_designated_ports` override). Tracked at
-    # .planning/todos/pending/211-http-on-tls-designated-port-has-no-dashboard-equivalent.md
-    # -- see that file for the full estate condition, fix shapes and
-    # tag-blocking verdict.
-    "HTTP on TLS-designated port": "unbridgeable-latent-divergence",
+    # ("HTTP on TLS-designated ports", weight hygiene_http_on_tls_ratio=16.0).
+    # Phase 256 D-13 (C6 option a): the dashboard now emits this title through
+    # the shared findings_evaluator.rewrite_http_findings, so it is bridged by
+    # an identity DASHBOARD_TITLE_BRIDGE entry (it was a latent divergence,
+    # structurally 0 on the dashboard, before 256-08).
+    "HTTP on TLS-designated port": "bridged",
 }

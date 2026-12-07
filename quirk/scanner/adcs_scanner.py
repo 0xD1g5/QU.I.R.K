@@ -217,8 +217,9 @@ def _classify_template_escs(entry: dict) -> "list[tuple[str, str, list[str]]]":
                          ["cert-request-agent-eku", "no-manager-approval"]))
 
     # ESC6: subordinate-CA EKU (LDAP-observable partial signal for EDITF flag).
+    # Phase 256 A-02: MEDIUM, not HIGH - a partial signal, not ESC6 itself.
     if EKU_SUBORDINATE_CA in app_policies or EKU_SUBORDINATE_CA in ekus:
-        findings.append(("ESC6", "HIGH", ["subordinate-ca-eku"]))
+        findings.append(("ESC6", "MEDIUM", ["subordinate-ca-eku"]))
 
     return findings
 

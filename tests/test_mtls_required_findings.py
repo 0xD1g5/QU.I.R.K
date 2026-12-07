@@ -115,6 +115,66 @@ def test_http_mtls_pair_reports_one_mtls_info():
     eps = FAMILY_ROWS["http_on_tls_port_with_mtls_pair"]()
     assert [mtls_required_variant(e) for e in eps] == [None, "post_handshake"]
     assert _of(_report(eps), MTLS) == ["INFO"]
+    # Phase 256 AGREE-03 / D-06: the dashboard decides the HTTP row with the
+    # report's rule, so it holds exactly one INFO and no HIGH at that host:port
+    # (pitfall 4: not two INFOs).
+    dash = _dash(eps)
+    assert _of(dash, MTLS) == ["INFO"]
+    assert [t for t, sev in dash if sev in ("HIGH", "CRITICAL")] == []
+
+
+HTTP_ON_TLS = "HTTP on TLS-designated port"
+
+
+def test_http_on_tls_port_is_high_on_both_surfaces():
+    eps = FAMILY_ROWS["http_on_tls_port"]()
+    assert _of(_report(eps), HTTP_ON_TLS) == ["HIGH"]
+    assert _of(_dash(eps), HTTP_ON_TLS) == ["HIGH"]
+    assert _of(_dash(eps), "Unencrypted HTTP service") == []
+
+
+def test_plaintext_http_on_non_designated_port_stays_plain_title():
+    eps = FAMILY_ROWS["plaintext_http"]()
+    assert _of(_report(eps), "Plaintext HTTP service detected") == ["HIGH"]
+    assert _of(_dash(eps), "Unencrypted HTTP service") == ["HIGH"]
+    assert _of(_dash(eps), HTTP_ON_TLS) == []
+
+
+def test_http_mtls_pair_on_non_designated_port_stays_high_on_both_surfaces():
+    # D-06 port gate kept (ledgered P3 by 256-01).
+    eps = [
+        _row(host="10.238.8.1", port=8080, protocol="HTTP"),
+        _post_handshake(host="10.238.8.1", port=8080),
+    ]
+    assert _of(_report(eps), "Plaintext HTTP service detected") == ["HIGH"]
+    assert _of(_dash(eps), "Unencrypted HTTP service") == ["HIGH"]
+    assert _of(_dash(eps), MTLS) == ["INFO"]
+
+
+def test_report_output_of_http_families_is_pinned_literally():
+    """Measured at 3ff660dc: the extraction must leave the report unchanged."""
+    mtls_rec = (
+        "Service appears to require client authentication for TLS handshake. "
+        "Validate client certificate requirements, trust chain, and onboarding flow."
+    )
+    tls_rec = (
+        "A plaintext HTTP service responded on a port expected to be TLS/HTTPS. "
+        "Correct service configuration (enable TLS) or update port policy/registry."
+    )
+    expected = {
+        "plaintext_http": [(
+            "Plaintext HTTP service detected", "HIGH",
+            "Migrate management/application endpoints to HTTPS/TLS where feasible.")],
+        "http_on_tls_port": [(HTTP_ON_TLS, "HIGH", tls_rec)],
+        "http_on_tls_port_with_mtls_pair": [(MTLS, "INFO", mtls_rec)],
+        "http_scan_error": [(
+            "Informational protocol observation", "INFO",
+            "Review protocol behavior and endpoint availability details.")],
+    }
+    for fam, want in expected.items():
+        got = [(f["title"], f["severity"], f["recommendation"])
+               for f in derive_report_findings(FAMILY_ROWS[fam]())]
+        assert got == want, fam
 
 
 def test_mtls_presence_credit_unchanged():
