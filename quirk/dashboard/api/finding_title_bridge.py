@@ -200,18 +200,24 @@ UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
 #   side         "dashboard_only" (the dashboard raises a HIGH/CRITICAL the
 #                report does not) or "report_only" (the reverse). The key is a
 #                title on THAT side;
-#   families     the tests/fixtures/divergence_rows.py families that exhibit
-#                it. An entry only dispositions a residual in a listed family
-#                on its own side; a listed family that stops producing the
-#                residual makes the entry stale.
+#   residuals    {family: n}: for each tests/fixtures/divergence_rows.py family
+#                that exhibits it, the EXACT number of residuals the entry
+#                dispositions (Phase 256-04, D-23, replacing `families`). A
+#                residual is matched on its own title and side; a surplus
+#                residual in a listed family is undispositioned, and a count
+#                that is not observed exactly makes the entry stale. The key is
+#                (host, port, severity, canonical title), so a same-severity
+#                title pair is two residuals, one per side.
+#                A POPULATION_DIVERGENCES entry may cite `ledger` (an OPEN or
+#                DEFERRED .planning/LEDGER.md row id) instead of `todo`.
 #
 # Each entry is filed and owned, not hidden: fixing a divergence means
 # deleting its entry in the same change.
 #
 # This dict is a disposition, not the safeguard. The safeguard is
 # tests/test_severity_divergence_behaviour.py: it RUNS both derivers on a
-# fixture family per finding type, diffs the HIGH/CRITICAL multisets per
-# host:port in both directions, requires every residual to be dispositioned
+# fixture family per finding type, diffs the finding multisets per
+# host:port:severity:title in both directions, requires every residual to be dispositioned
 # here, and fails on a stale entry. Its fixture families are themselves
 # checked at run time against the title sites extracted from source.
 # ---------------------------------------------------------------------------
@@ -227,8 +233,10 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "todo": "261115-kerberos-weak-etype-dashboard-only-score-divergence.md",
         "score_moving": True,
         "side": "dashboard_only",
-        "families": ["kerberos_rc4", "kerberos_des_crc", "kerberos_des_md5",
-                     "kerberos_aes128", "kerberos_mixed"],
+        "residuals": {
+            "kerberos_rc4": 1, "kerberos_des_crc": 1, "kerberos_des_md5": 1,
+            "kerberos_aes128": 1, "kerberos_mixed": 2,
+        },
     },
     "DNSSEC: ": {
         "reason": (
@@ -239,11 +247,11 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "todo": "261115-dnssec-dashboard-only-score-divergence.md",
         "score_moving": True,
         "side": "dashboard_only",
-        "families": ["dnssec_none", "dnssec_rsasha1",
-                     "dnssec_rsasha1_nsec3_sha1", "dnssec_rsamd5",
-                     "dnssec_dsa", "dnssec_dsa_nsec3_sha1",
-                     "dnssec_sha1_ds", "dnssec_ds_mismatch",
-                     "dnssec_rsasha1_ksk_zsk"],
+        "residuals": {
+            "dnssec_none": 1, "dnssec_rsasha1": 1, "dnssec_rsasha1_nsec3_sha1": 1,
+            "dnssec_rsamd5": 1, "dnssec_dsa": 1, "dnssec_dsa_nsec3_sha1": 1,
+            "dnssec_sha1_ds": 1, "dnssec_ds_mismatch": 1, "dnssec_rsasha1_ksk_zsk": 2,
+        },
     },
     # Census extra (Phase 236-01): found by the behaviour gate, not previously
     # listed. HTTP row plus an MTLS_REQUIRED TLS row on the same host:port.
@@ -257,7 +265,159 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "todo": "261115-http-mtls-pair-dashboard-only-score-divergence.md",
         "score_moving": True,
         "side": "dashboard_only",
-        "families": ["http_on_tls_port_with_mtls_pair"],
+        "residuals": {"http_on_tls_port_with_mtls_pair": 1, "http_on_tls_port": 1},
+    },
+    # Report-only counterpart of the entry above on the plain (no mTLS pair)
+    # HTTP-on-TLS-port row: the same-severity title pair is a residual under
+    # the canonical-title key (256-04, D-23). 256-08 deletes both.
+    "HTTP on TLS-designated port": {
+        "reason": (
+            "Report emits HIGH 'HTTP on TLS-designated port' for an HTTP row on "
+            "a TLS-designated port; the dashboard raises 'Unencrypted HTTP "
+            "service' (canonical 'Plaintext HTTP service detected') for the same "
+            "row, so the titles differ at one severity."
+        ),
+        "todo": "211-http-on-tls-designated-port-has-no-dashboard-equivalent.md",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"http_on_tls_port": 1},
+    },
+}
+
+# ---------------------------------------------------------------------------
+# POPULATION_DIVERGENCES (Phase 256-04, D-23)
+#
+# The population leg of tests/test_severity_divergence_behaviour.py diffs EVERY
+# severity (coverage_gap excluded, D-16) between derive_dashboard_finding_items
+# and derive_report_findings, keyed on (host, port, severity, canonical_title).
+# A HIGH/CRITICAL residual is dispositioned in SEVERITY_DIVERGENCES above; this
+# dict holds the BELOW-HIGH residuals only. Same shape as SEVERITY_DIVERGENCES,
+# except that `todo` may be replaced by `ledger`: exactly one of
+#   todo    filename in .planning/todos/pending/
+#   ledger  an OPEN or DEFERRED row id in .planning/LEDGER.md
+# is required. `residuals` is {family: n}, the exact number of residuals the
+# entry dispositions in that family; a surplus residual or a stale count fails.
+# Phase 256 is expected to end with this dict (and SEVERITY_DIVERGENCES) empty;
+# an empty dict is valid and the gate's non-vacuity comes from its mutations.
+# ---------------------------------------------------------------------------
+POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
+    "Quantum-vulnerable algorithm: ": {
+        "reason": (
+            "Dashboard raises one MEDIUM 'Quantum-vulnerable algorithm: <alg>' "
+            "per non-RSA certificate key (ECDSA, Ed25519, Ed448, DSA, EC); the "
+            "report names the same ECDSA key 'TLS certificate uses quantum- "
+            "vulnerable ECDSA key' and has no finding for Ed25519, Ed448, DSA or "
+            "EC leaves."
+        ),
+        "ledger": "261206-dashboard-ed25519-cert-medium-no-cli-counterpart",
+        "score_moving": False,
+        "side": "dashboard_only",
+        "residuals": {
+            "legacy_max_tls10": 1, "legacy_max_sslv3": 1,
+            "legacy_offered_with_tls12": 1, "weak_cipher": 1, "cert_expired": 1,
+            "cert_near_expiry": 1, "tls_untrusted_ca": 1, "tls_self_signed": 1,
+            "legacy_inconsistent_max": 1, "legacy_supported_only": 1, "ecdsa_256": 1,
+            "cert_sha1_leaf": 1, "cert_sha1_self_signed": 1, "tls_legacy_suites": 1,
+            "ed25519_leaf": 1, "ed448_leaf": 1, "dsa_leaf": 1, "ec_leaf": 1,
+        },
+    },
+    "TLS certificate uses quantum-vulnerable ": {
+        "reason": (
+            "Report raises MEDIUM 'TLS certificate uses quantum-vulnerable "
+            "RSA/ECDSA key' that the dashboard does not derive for RSA, and "
+            "derives under a different title for ECDSA."
+        ),
+        "ledger": "261116-report-only-medium-low-population-gap",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {
+            "legacy_max_tls10": 1, "legacy_max_sslv3": 1,
+            "legacy_offered_with_tls12": 1, "weak_cipher": 1, "cert_expired": 1,
+            "cert_near_expiry": 1, "tls_untrusted_ca": 1, "tls_self_signed": 1,
+            "legacy_inconsistent_max": 1, "legacy_supported_only": 1, "ecdsa_256": 1,
+            "rsa_2048": 1, "cert_sha1_leaf": 1, "cert_sha1_self_signed": 1,
+            "rsa_size_0": 1, "tls_legacy_suites": 1,
+        },
+    },
+    "Legacy TLS cipher suites accepted": {
+        "reason": (
+            "Report raises LOW 'Legacy TLS cipher suites accepted'; the dashboard "
+            "has no LOW legacy-suite finding."
+        ),
+        "ledger": "261116-report-only-medium-low-population-gap",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"tls_legacy_suites": 1},
+    },
+    "SSH quantum planning advisory": {
+        "reason": (
+            "Report raises an INFO SSH quantum planning advisory for classical "
+            "key exchange; the dashboard raises none."
+        ),
+        "ledger": "261116-report-only-medium-low-population-gap",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"ssh_classical_kex": 1},
+    },
+    "Unknown open service": {
+        "reason": (
+            "Report raises MEDIUM 'Unknown open service' for an unclassified open "
+            "port; the dashboard raises none."
+        ),
+        "ledger": "261116-report-only-medium-low-population-gap",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"unknown_open_service": 1},
+    },
+    "DNSSEC: NSEC": {
+        "reason": (
+            "Dashboard raises MEDIUM 'DNSSEC: NSEC' from _DNSSEC_WEAK_MAP (zone "
+            "walking); the report composition has no DNSSEC finding at all."
+        ),
+        "todo": "261115-dnssec-dashboard-only-score-divergence.md",
+        "score_moving": False,
+        "side": "dashboard_only",
+        "residuals": {"dnssec_nsec": 1},
+    },
+    "Informational protocol observation": {
+        "reason": (
+            "Report turns every errored, post-handshake-blocked or CLOSED-port "
+            "row into an INFO 'Informational protocol observation' (CLOSED-port "
+            "rows are also named in ledger 261116-report-only-medium-low- "
+            "population-gap); the dashboard derives no finding from an errored or "
+            "closed row."
+        ),
+        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {
+            "container_scan_error": 1, "tls_scan_error_with_fields": 1,
+            "http_scan_error": 1, "kerberos_scan_error": 1, "dnssec_scan_error": 1,
+            "smime_scan_error": 1, "adcs_scan_error": 1,
+            "tls_post_handshake_expired": 1, "closed_port_row": 1,
+        },
+    },
+    "TLS handshake blocked assessment": {
+        "reason": (
+            "Report raises MEDIUM 'TLS handshake blocked assessment' for a "
+            "handshake-failed row; the dashboard derives nothing from an errored "
+            "row."
+        ),
+        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"tls_handshake_failed": 1},
+    },
+    "Source scan incomplete": {
+        "reason": (
+            "Report raises an INFO 'Source scan incomplete for <repo>' for a "
+            "source row with a scan error; the dashboard derives nothing from an "
+            "errored row."
+        ),
+        "todo": "261116-errored-tls-http-rows-absent-from-dashboard-findings.md",
+        "score_moving": False,
+        "side": "report_only",
+        "residuals": {"source_scan_error": 1},
     },
 }
 

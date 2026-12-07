@@ -91,7 +91,12 @@ _LEDGER_MD = _REPO / ".planning" / "LEDGER.md"
 # populations exclude the category on both sides.
 _D16 = ("coverage_gap finding excluded from both populations (D-16), ledger "
         "261116-dashboard-connector-skipped-finding-parity")
-_COVERAGE_EXEMPT: Dict[str, str] = {}
+_COVERAGE_EXEMPT: Dict[str, str] = {
+    "Connector skipped \u2014 configuration entries refused": _D16,
+    "Connector skipped \u2014 no target answered": _D16,
+    "Scanner skipped \u2014 optional extra not installed": _D16,
+    "Scanner skipped \u2014 required tool not installed": _D16,
+}
 
 
 # ---------------------------------------------------------------------------
