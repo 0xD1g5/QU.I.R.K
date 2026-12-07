@@ -224,20 +224,6 @@ UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
 SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
     # Dashboard-only identity findings (D-19: dispositioned, not fixed; which
     # surface is right is an open scoring question).
-    "Kerberos weak etype: ": {
-        "reason": (
-            "Dashboard raises HIGH/CRITICAL from the etype severity in "
-            "service_detail (_derive_identity_findings); the report composition "
-            "has no Kerberos finding at all."
-        ),
-        "todo": "261115-kerberos-weak-etype-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "residuals": {
-            "kerberos_rc4": 1, "kerberos_des_crc": 1, "kerberos_des_md5": 1,
-            "kerberos_aes128": 1, "kerberos_mixed": 2,
-        },
-    },
     "DNSSEC: ": {
         "reason": (
             "Dashboard raises variable-severity DNSSEC findings (NONE is HIGH) "

@@ -545,8 +545,9 @@ def finding_by_id_and_title(
 def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityFinding]:
     """Synthesize identity protocol findings from KERBEROS/SAML/DNSSEC/JWT endpoints.
 
-    SAML and JWT (JWKS key, Phase 238 IDENT-05/IDENT-06 D-01) rows are
-    delegated to the shared ``evaluate_identity_endpoints``.
+    SAML, JWT (JWKS key, Phase 238 IDENT-05/IDENT-06 D-01) and KERBEROS
+    (Phase 256 D-02) rows are delegated to the shared
+    ``evaluate_identity_endpoints``.
 
     Per D-06: single derivation function returns IdentityFinding list.
     Per D-07: results are exposed as identity_findings AND converted to FindingItem
@@ -563,7 +564,8 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     # match no branch in the per-endpoint loop below on purpose (there is no
     # fallthrough else), so they are evaluated exactly once.
     identity_eval_endpoints = [
-        ep for ep in endpoints if (ep.protocol or "").upper() in ("SAML", "JWT")
+        ep for ep in endpoints
+        if (ep.protocol or "").upper() in ("SAML", "JWT", "KERBEROS")
     ]
     for d in evaluate_identity_endpoints(identity_eval_endpoints):
         results.append(IdentityFinding(
@@ -583,35 +585,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     for ep in endpoints:
         proto = (ep.protocol or "").upper()
 
-        if proto == "KERBEROS":
-            sd = ep.service_detail or ""
-            # service_detail format: "etype:{id}:{name}:{severity}"
-            parts = sd.split(":")
-            if len(parts) >= 4 and parts[0] == "etype":
-                etype_id = parts[1]
-                name = parts[2]
-                severity = parts[3]
-                if severity in ("CRITICAL", "HIGH"):
-                    results.append(IdentityFinding(
-                        host=ep.host,
-                        port=ep.port,
-                        severity=severity,
-                        title=f"Kerberos weak etype: {name}",
-                        protocol="KERBEROS",
-                        description=(
-                            f"KDC accepts etype {etype_id} ({name}) which is classified as {severity}. "
-                            f"RC4 and DES etypes are cryptographically weak and quantum-vulnerable."
-                        ),
-                        remediation=(
-                            "Disable RC4-HMAC and DES etypes in KDC configuration. "
-                            "Enforce AES-256 (etype 18/20) as minimum."
-                        ),
-                        quantum_risk="Vulnerable",
-                        source="kerberos",
-                        algorithm=name,
-                    ))
-
-        elif proto == "SAML":
+        if proto == "SAML":
             # Phase 210 D-06: handled above, once, via evaluate_identity_endpoints —
             # this branch intentionally does nothing so proto=="SAML" rows are not
             # ALSO routed to the fallthrough/unknown-protocol path below.

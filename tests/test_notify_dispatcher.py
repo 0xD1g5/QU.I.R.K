@@ -642,7 +642,7 @@ def test_dispatcher_score_matches_trends_page_trends_parity(tmp_path, monkeypatc
     with get_session(db_path) as db:
         db.add(CryptoEndpoint(host="base.example", port=443, protocol="TLS", scanned_at=prev_ts))
         db.add(CryptoEndpoint(host="base.example", port=443, protocol="TLS", scanned_at=curr_ts))
-        for build in (rows._kerberos_rc4, rows._dnssec_none):
+        for build in (rows._dnssec_rsasha1, rows._dnssec_none):
             for ep in build():
                 ep.id = None
                 ep.scanned_at = curr_ts

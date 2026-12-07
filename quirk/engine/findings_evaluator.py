@@ -45,6 +45,7 @@ from quirk.util.weak_crypto import (
     is_undersized_rsa,
     is_weak_saml_key,
     is_weak_signature_hash,
+    kerberos_weak_etype,
 )
 
 
@@ -176,6 +177,7 @@ def _build_finding(
     recommendation: str,
     quantum_vulnerable: bool = False,
     check_id: str = "",
+    use_catalog_recommendation: bool = True,
 ) -> Dict[str, Any]:
     """Single chokepoint for finding construction (Phase 48 D-02).
 
@@ -198,6 +200,14 @@ def _build_finding(
 
     The recommendation is deterministic so ``_dedupe_findings`` correctness
     is preserved (see NOTE at line ~189).
+
+    Phase 256 C2 / A-03: ``use_catalog_recommendation=False`` keeps the
+    caller's recommendation verbatim (no ``REMEDIATION_CATALOG`` override, no
+    NIST IR 8547 append) while ``quantum_risk`` still follows the crypto class.
+    Needed for identity findings (Kerberos, DNSSEC) whose title or description
+    classifies as a TLS class but whose locked remediation is not TLS text.
+    ``check_id`` cannot do this (it only adds a class hint), and the
+    whole-token matcher is deliberately not touched.
     """
     if not description or not description.strip():
         raise ValueError("_build_finding requires a non-empty description")
@@ -215,7 +225,9 @@ def _build_finding(
     crypto_class = _classify_finding(proto_finding)
 
     # D-04: catalog-matched findings use catalog recommendation (overrides caller-supplied)
-    if crypto_class and crypto_class in REMEDIATION_CATALOG:
+    if not use_catalog_recommendation:
+        pass
+    elif crypto_class and crypto_class in REMEDIATION_CATALOG:
         rec = REMEDIATION_CATALOG[crypto_class]
     elif quantum_vulnerable:
         # D-05: no catalog match + quantum_vulnerable → append NIST boilerplate
@@ -1704,8 +1716,13 @@ def _evaluate_jwks_key(e, seen: set) -> List[Dict[str, Any]]:
 
 
 def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
-    """Emit SAML identity findings (XSURF-01, XSURF-02) and JWKS key findings
-    (IDENT-05) for SAML and JWT endpoints.
+    """Emit SAML identity findings (XSURF-01, XSURF-02), JWKS key findings
+    (IDENT-05) and Kerberos weak-etype findings (Phase 256 D-02) for SAML, JWT
+    and KERBEROS endpoints.
+
+    Kerberos: one finding per (host, port, title) for each row whose etype
+    ``kerberos_weak_etype`` flags (DES CRITICAL, RC4 HIGH). AES etypes are
+    never a finding (A-01); rows with a scan_error are skipped.
 
     Phase 210, decisions D-05/D-08/D-01. This is the fifth `evaluate_*_endpoints()`
     sibling alongside `evaluate_email_endpoints` / `evaluate_broker_endpoints` /
@@ -1733,11 +1750,54 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     seen: set = set()  # (host, port, serial) — dedupe guard, weak-key branch only
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
+    krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
 
     for e in endpoints:
         protocol = str(getattr(e, "protocol", "") or "").upper()
         if protocol == "JWT":
             findings.extend(_evaluate_jwks_key(e, jwt_seen))
+            continue
+        if protocol == "KERBEROS":
+            if getattr(e, "scan_error", None):
+                continue
+            weak = kerberos_weak_etype(getattr(e, "service_detail", "") or "")
+            if weak is None:
+                continue
+            etype_id, name, krb_sev = weak
+            khost = getattr(e, "host", "") or ""
+            kport = int(getattr(e, "port", 0) or 0)
+            ktitle = f"Kerberos weak etype: {name}"
+            if (khost, kport, ktitle) in krb_seen:
+                continue
+            krb_seen.add((khost, kport, ktitle))
+            if krb_sev == "CRITICAL":
+                kdesc = (
+                    f"The KDC accepts etype {etype_id} ({name}). DES etypes were "
+                    "deprecated by RFC 6649 and are broken classically."
+                )
+            else:
+                kdesc = (
+                    f"The KDC accepts etype {etype_id} ({name}). RC4-HMAC was "
+                    "deprecated by RFC 8429 and is weak classically."
+                )
+            findings.append(dict(
+                _build_finding(
+                    severity=krb_sev,
+                    host=khost,
+                    port=kport,
+                    title=f"Kerberos weak etype: {name}",
+                    description=kdesc,
+                    recommendation=(
+                        "Disable RC4-HMAC and DES etypes in KDC configuration. "
+                        "Enforce AES-256 (etype 18/20) as minimum."
+                    ),
+                    quantum_vulnerable=False,
+                    use_catalog_recommendation=False,
+                ),
+                protocol="KERBEROS",
+                source="kerberos",
+                algorithm=name,
+            ))
             continue
         if protocol != "SAML":
             continue

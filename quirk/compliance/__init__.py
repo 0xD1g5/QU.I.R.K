@@ -568,6 +568,9 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # f"Source scan incomplete for {host}"; incomplete coverage of one
     # repository is scanner state, not a control violation.
     "Source scan incomplete for ",
+    # Phase 256 D-08: identity title; a compliance mapping is a dated control
+    # attestation (ledger 261207-identity-finding-titles-have-no-compliance-mapping).
+    "Kerberos weak etype: ",
 })
 
 
