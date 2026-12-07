@@ -468,3 +468,42 @@ def test_wr03_enumeration_incomplete_text_claims_only_what_every_path_observed()
         assert "certificate and negotiated version were observed" not in low
         assert "enumeration of supported versions and cipher suites failed" not in low
         assert "negotiated version" in low and "may not have been recorded" in low
+
+
+# ---------------------------------------------------------------------------
+# Iteration 3 WR-02: the equal-severity survivor describes the WEAKEST row
+# ---------------------------------------------------------------------------
+_R3_CASES = (
+    # (kind, the rows' differing values, family title prefix, expected text)
+    ("rsa", (512, 1024, 768), "TLS certificate uses undersized RSA key",
+     "Certificate uses a 512-bit RSA key"),
+    ("ecdsa", (192, 224), "TLS certificate uses undersized ECDSA key",
+     "Certificate uses a 192-bit ECDSA key"),
+    ("tls", ("TLSv1", "TLSv1.1"), "Legacy TLS version",
+     "Legacy TLS version: TLSv1 |"),
+)
+
+
+def _r3_rows(kind, values):
+    from tests.fixtures.divergence_rows import _tls
+    if kind == "rsa":
+        return [_tls("h", cert_pubkey_alg="RSA", cert_pubkey_size=v) for v in values]
+    if kind == "ecdsa":
+        return [_tls("h", cert_pubkey_alg="ECDSA", cert_pubkey_size=v) for v in values]
+    return [_tls("h", tls_version=v, tls_supported_versions=v) for v in values]
+
+
+@pytest.mark.parametrize("kind,values,family,want", _R3_CASES,
+                         ids=[c[0] for c in _R3_CASES])
+def test_r3_wr02_equal_severity_survivor_is_the_weakest_row(kind, values, family, want):
+    """One item per address (unchanged), and in every row order it describes
+    the weakest row: 512 of RSA 512/1024/768, 192 of ECDSA 192/224, TLSv1 of
+    TLSv1/TLSv1.1 (a string compare showed the 1024-bit key)."""
+    import itertools
+    from quirk.dashboard.api.finding_derivation import derive_dashboard_finding_items
+    for perm in itertools.permutations(values):
+        items = derive_dashboard_finding_items(_r3_rows(kind, perm))
+        fam = [f"{f.title} | {f.description}" for f in items
+               if f.title.startswith(family)]
+        assert len(fam) == 1, (perm, fam)
+        assert want in fam[0], (perm, fam)

@@ -8,6 +8,7 @@ re-exports every public name for backward compatibility.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -530,8 +531,9 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
     not emit on that row (none today; the population gate would show it) keeps
     its own remediation and description in the key, so it never over-collapses.
     The report's survivor rule applies (a higher severity wins); between
-    equal severities the smallest (title, description, remediation) wins, so
-    the shown text does not depend on row order. The kept item keeps its own
+    equal severities the smallest (title, description, remediation) wins,
+    digit runs compared as numbers (R3-WR-02), so the shown text names the
+    weakest row and does not depend on row order. The kept item keeps its own
     row id, so the storyline resolves it. The report recommendation is only computed for
     items that share (host, port, report title) with another item.
     """
@@ -584,8 +586,16 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
             else:
                 keys[i] = report_dedupe_key(d["host"], d["port"], titles[i], rec)
 
+    def _natural(s: str):
+        # 256 review R3-WR-02: digit runs compare as numbers, so the text
+        # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
+        parts = re.split(r"([0-9]+)", s or "")
+        return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
+
     def _text(f: FindingItem):
-        return (f.title or "", f.description or "", f.remediation or "")
+        return (_natural(f.title), _natural(f.description),
+                _natural(f.remediation), f.title or "", f.description or "",
+                f.remediation or "")
 
     out: list[FindingItem] = []
     at: dict = {}
@@ -600,9 +610,10 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
         elif (f.severity == out[j].severity and _text(f) < _text(out[j])):
             # Equal severity: the report keeps the first, and its text for a
             # colliding title is constant. The dashboard's text can carry the
-            # row's own value ("Legacy TLS version: TLSv1" / ": TLSv1.1"), so
-            # the smallest text wins, which keeps the list independent of row
-            # order (the gate's row-order leg).
+            # row's own value ("Legacy TLS version: TLSv1" / ": TLSv1.1", "a
+            # 512-bit RSA key"), so the smallest text in numeric-aware order
+            # wins: it names the weakest row and does not depend on row order
+            # (the gate's row-order leg).
             out[j] = f
     return out
 
