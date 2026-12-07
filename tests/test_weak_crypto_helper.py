@@ -79,6 +79,12 @@ import pytest as _pytest_236
         (None, None, False),
         ("", "", False),
         ("TLSv1", "TLSv1.2,TLSv1", False),
+        # Phase 255 D-21/D-22: an empty negotiated version is inferred from the
+        # highest supported entry; a modern supported entry still wins.
+        (None, "TLSv1,TLSv1.1", True),
+        ("", "SSLv3", True),
+        (None, "TLSv1,TLSv1.2", False),
+        (None, "", False),
     ],
 )
 def test_is_max_legacy_tls(ver, supported, expected):
