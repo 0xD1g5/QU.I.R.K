@@ -307,6 +307,39 @@ def test_r2_in01_post_handshake_failure_sibling_stays_tls():
 
 
 # ---------------------------------------------------------------------------
+# Iteration 2 IN-04: one severity rank, and the "higher severity wins" branch
+# ---------------------------------------------------------------------------
+def test_r2_in04_one_severity_rank_shared_by_both_dedupes():
+    from quirk.dashboard.api import finding_derivation
+    from quirk.engine import findings_evaluator
+
+    assert not hasattr(finding_derivation, "_SEVERITY_RANK")
+    assert finding_derivation.severity_outranks is findings_evaluator.severity_outranks
+
+
+def test_r2_in04_report_dedupe_keeps_the_later_higher_severity():
+    from quirk.engine.findings_evaluator import _dedupe_findings
+
+    base = dict(host="h", port=443, title="T", recommendation="R", description="d")
+    out = _dedupe_findings([dict(base, severity="LOW"), dict(base, severity="HIGH")])
+    assert [f["severity"] for f in out] == ["HIGH"]
+
+
+def test_r2_in04_dashboard_dedupe_keeps_the_later_higher_severity():
+    """No fixture input reaches this branch on the dashboard (its items are
+    sorted by severity before the dedupe), so the items are built directly."""
+    from quirk.dashboard.api.finding_derivation import _rewrite_and_dedupe
+    from quirk.dashboard.api.schemas import FindingItem
+
+    rows = [_ep(id=50, host="10.256.7.1"), _ep(id=51, host="10.256.7.1")]
+    items = [FindingItem(id=r.id, host=r.host, port=443, severity=sev, title="T",
+                         protocol="TLS", description="d", remediation="R")
+             for r, sev in zip(rows, ("LOW", "HIGH"))]
+    out = _rewrite_and_dedupe(rows, list(zip(items, rows)))
+    assert [(f.severity, f.id) for f in out] == [("HIGH", 51)]
+
+
+# ---------------------------------------------------------------------------
 # WR-05: a rewritten HTTP finding describes what its title says
 # ---------------------------------------------------------------------------
 _BLOCKED = "TLS handshake blocked assessment"

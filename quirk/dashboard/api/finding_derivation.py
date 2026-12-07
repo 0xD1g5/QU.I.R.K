@@ -28,6 +28,7 @@ from quirk.engine.findings_evaluator import (
     report_endpoint_findings,
     rewrite_http_findings,
     scan_error_findings,
+    severity_outranks,
     scan_error_is_terminal,
     ssh_advisory_findings,
     unknown_service_findings,
@@ -511,9 +512,6 @@ def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
     return [FindingItem(**d) for d in _rewrite_dicts(eps, [f.model_dump() for f in findings])]
 
 
-_SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-
-
 def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
     """The report's post-processing for the per-endpoint findings, in the
     report's order: the shared HTTP rewrite, then the same-address dedupe on
@@ -597,7 +595,7 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
         if j is None:
             at[keys[i]] = len(out)
             out.append(f)
-        elif _SEVERITY_RANK.get(f.severity, 99) < _SEVERITY_RANK.get(out[j].severity, 99):
+        elif severity_outranks(f.severity, out[j].severity):
             out[j] = f
         elif (f.severity == out[j].severity and _text(f) < _text(out[j])):
             # Equal severity: the report keeps the first, and its text for a

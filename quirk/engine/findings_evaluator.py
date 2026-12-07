@@ -515,6 +515,16 @@ def report_dedupe_key(host: Any, port: Any, title: Any,
     return (host or "", int(port or 0), title or "", recommendation or "")
 
 
+def severity_outranks(new: Any, old: Any) -> bool:
+    """True when severity ``new`` is strictly higher than ``old``: the
+    survivor rule of ``_dedupe_findings`` and of the dashboard's per-endpoint
+    dedupe (256 review iteration 2 IN-04: one rank table). An unknown or
+    missing severity ranks as INFO.
+    """
+    return (_SEVERITY_RANK.get(str(new or "INFO").upper(), 4)
+            < _SEVERITY_RANK.get(str(old or "INFO").upper(), 4))
+
+
 def report_endpoint_findings(e: Any) -> List[Dict[str, Any]]:
     """The report's ``evaluate_endpoints`` findings for one row on its own,
     with the default designated TLS ports (``derive_report_findings(cfg=None)``).
@@ -545,9 +555,7 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             deduped[key] = f
             continue
         # Phase 72 D-04: rank inverted (CRITICAL=0..INFO=4); lower rank = higher severity.
-        cur_rank = _SEVERITY_RANK.get(str(f.get("severity", "INFO")).upper(), 4)
-        prev_rank = _SEVERITY_RANK.get(str(prior.get("severity", "INFO")).upper(), 4)
-        if cur_rank < prev_rank:
+        if severity_outranks(f.get("severity", "INFO"), prior.get("severity", "INFO")):
             deduped[key] = f
 
     # Phase 72 D-04 / WR-24: stable sort key — severity_rank first so high-severity
