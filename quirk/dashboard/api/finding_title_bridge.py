@@ -75,6 +75,13 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
     # on `proto == "HTTP"`. Same field (protocol), same comparison. bridged.
     "Unencrypted HTTP service": "Plaintext HTTP service detected",
 
+    # Phase 256 D-13 / C6: the dashboard now emits the report's rewrite-form
+    # title via the shared findings_evaluator.rewrite_http_findings (it is not
+    # a title= site in findings_for_endpoint, so the emission-site gate does
+    # not see it). Identity mapping; the CLI vocabulary includes rewrite-form
+    # titles via test_evidence_scoring_title_coverage._extract_cli_rewrite_titles.
+    "HTTP on TLS-designated port": "HTTP on TLS-designated port",
+
     # Phase 236 D-01/D-20: two tiers on both surfaces, decided by
     # quirk.util.weak_crypto.is_max_legacy_tls / has_legacy_tls_versions_signal.
     # HIGH: finding_derivation.py (is_max_legacy_tls branch, title kept per D-05)
@@ -222,37 +229,8 @@ UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
 # checked at run time against the title sites extracted from source.
 # ---------------------------------------------------------------------------
 SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
-    # Dashboard-only identity findings (D-19: dispositioned, not fixed; which
-    # surface is right is an open scoring question).
-    # Census extra (Phase 236-01): found by the behaviour gate, not previously
-    # listed. HTTP row plus an MTLS_REQUIRED TLS row on the same host:port.
-    "Unencrypted HTTP service": {
-        "reason": (
-            "Report _postprocess_findings downgrades 'Plaintext HTTP service "
-            "detected' to INFO 'mTLS required' when a sibling TLS row on the "
-            "same host:port has tls_blocker_reason MTLS_REQUIRED; the dashboard "
-            "judges each row alone and keeps HIGH."
-        ),
-        "todo": "261115-http-mtls-pair-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "residuals": {"http_on_tls_port_with_mtls_pair": 1, "http_on_tls_port": 1},
-    },
-    # Report-only counterpart of the entry above on the plain (no mTLS pair)
-    # HTTP-on-TLS-port row: the same-severity title pair is a residual under
-    # the canonical-title key (256-04, D-23). 256-08 deletes both.
-    "HTTP on TLS-designated port": {
-        "reason": (
-            "Report emits HIGH 'HTTP on TLS-designated port' for an HTTP row on "
-            "a TLS-designated port; the dashboard raises 'Unencrypted HTTP "
-            "service' (canonical 'Plaintext HTTP service detected') for the same "
-            "row, so the titles differ at one severity."
-        ),
-        "todo": "211-http-on-tls-designated-port-has-no-dashboard-equivalent.md",
-        "score_moving": False,
-        "side": "report_only",
-        "residuals": {"http_on_tls_port": 1},
-    },
+    # Phase 256-08: the HTTP + mTLS pair and HTTP-on-TLS-port entries are
+    # deleted; both surfaces now share findings_evaluator.rewrite_http_findings.
 }
 
 # ---------------------------------------------------------------------------
@@ -404,6 +382,9 @@ POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
 BRIDGE_REACHABILITY: Dict[str, str] = {
     # In "plaintext-http-exposure" fingerprint tuple (remediation.py:81).
     "Plaintext HTTP service detected": "specific",
+    # Phase 256 D-13: the shared rewrite's designated-port title, in the same
+    # "plaintext-http-exposure" fingerprint tuple (remediation.py:83-84).
+    "HTTP on TLS-designated port": "specific",
     # In "legacy-tls-versions" fingerprint tuple (remediation.py:97).
     "Legacy TLS versions allowed (TLS 1.0/1.1)": "specific",
     # Phase 236 D-01: HIGH tier, in the same "legacy-tls-versions" tuple.
@@ -555,21 +536,10 @@ SCORING_TITLE_DISPOSITIONS: Dict[str, str] = {
 
     # evidence.py's _finding_targets(finding_list, "HTTP on TLS-designated
     # port") feeds http_on_tls_port_count -> scoring.py's Hygiene category
-    # ("HTTP on TLS-designated ports", scoring.py:493, weight
-    # hygiene_http_on_tls_ratio=16.0). No dashboard emission site exists for
-    # this condition (confirmed: no "title=" construct anywhere in
-    # quirk/dashboard/api/routes/scan.py matches "TLS-design" or
-    # "designated"), and schemas.py:126-129's "DO NOT UNIFY" forbids adding
-    # one by unification. The dashboard pipeline is therefore structurally 0
-    # for this counter regardless of the estate -- a LATENT divergence, not
-    # an active one, because it also measured 0 on the reference estate
-    # (identical live report/dashboard numbers happened to coincide, not
-    # because the counter is correct on the dashboard side). Becomes
-    # non-zero the moment plaintext HTTP is observed on a port in the
-    # TLS-designated set (WELL_KNOWN_TLS_PORTS unioned with the operator's
-    # config_template.yaml `tls_designated_ports` override). Tracked at
-    # .planning/todos/pending/211-http-on-tls-designated-port-has-no-dashboard-equivalent.md
-    # -- see that file for the full estate condition, fix shapes and
-    # tag-blocking verdict.
-    "HTTP on TLS-designated port": "unbridgeable-latent-divergence",
+    # ("HTTP on TLS-designated ports", weight hygiene_http_on_tls_ratio=16.0).
+    # Phase 256 D-13 (C6 option a): the dashboard now emits this title through
+    # the shared findings_evaluator.rewrite_http_findings, so it is bridged by
+    # an identity DASHBOARD_TITLE_BRIDGE entry (it was a latent divergence,
+    # structurally 0 on the dashboard, before 256-08).
+    "HTTP on TLS-designated port": "bridged",
 }
