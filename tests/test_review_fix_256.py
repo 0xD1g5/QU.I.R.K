@@ -324,3 +324,40 @@ def test_wr06_ecdsa_224_stays_high_on_both_surfaces():
     assert rep[key] == 1 and dash[key] == 1
     assert not any(k[3] == "TLS certificate uses quantum-vulnerable ECDSA key"
                    for k in list(rep) + list(dash))
+
+
+# ---------------------------------------------------------------------------
+# WR-03: post-handshake classification is honest about what it observed
+# ---------------------------------------------------------------------------
+_ENUM = "TLS capability enumeration incomplete"
+
+
+def test_wr03_http_beside_d18_mtls_row_is_one_info():
+    """An mTLS rejection recorded as a scan error with no blocker (the D-18
+    shape) is still mTLS to the HTTP rewrite, as a stored row with the
+    blocker is."""
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rows = FAMILY_ROWS["http_on_tls_port_with_mtls_no_blocker"]()
+    host = rows[0].host
+    want = Counter({(host, 443, "INFO", "mTLS required"): 1})
+    rep, dash = _both(rows)
+    assert rep == want, rep
+    assert dash == want, dash
+
+
+def test_wr03_enumeration_incomplete_text_claims_only_what_every_path_observed():
+    """The finding is reached from the scanner's outer except too (malformed
+    certificate after the handshake), where the certificate was not recorded
+    and enumeration never ran: the text must not claim either."""
+    row = _ep(id=50, host="10.256.7.1", tls_version="TLSv1.2",
+              scan_error="TLS_ERROR: error parsing asn1 value",
+              tls_blocker_reason="TLS_ERROR")
+    rep = [f for f in derive_report_findings([row]) if f["title"] == _ENUM]
+    dash = [f for f in derive_dashboard_scoring_findings([row]) if f["title"] == _ENUM]
+    assert len(rep) == 1 and len(dash) == 1
+    for text in (rep[0]["description"], dash[0]["description"]):
+        low = text.lower()
+        assert "certificate and negotiated version were observed" not in low
+        assert "enumeration of supported versions and cipher suites failed" not in low
+        assert "negotiated version" in low and "may not have been recorded" in low

@@ -823,6 +823,16 @@ def _broker_duplicate_distinct_ciphers():
                 cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA")]
 
 
+# (o) 256 review WR-03: the D-18 shape of an mTLS rejection during capability
+# enumeration (scan_error MTLS_REQUIRED, version recorded, no blocker) beside
+# an HTTP row. The rewrite must read mtls_required_variant, not the raw blocker.
+def _http_on_tls_port_with_mtls_no_blocker():
+    host = _fam_host(118)
+    return [_ep(host, port=443, protocol="HTTP"),
+            _ep(host, port=443, protocol="TLS", tls_version="TLSv1.3",
+                scan_error="MTLS_REQUIRED: tlsv13 alert certificate required")]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -948,6 +958,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "ecdsa_size_0": _ecdsa_size_0,
     # (n)
     "broker_duplicate_distinct_ciphers": _broker_duplicate_distinct_ciphers,
+    # (o)
+    "http_on_tls_port_with_mtls_no_blocker": _http_on_tls_port_with_mtls_no_blocker,
 }
 
 

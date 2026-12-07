@@ -553,7 +553,8 @@ _SIBLING_RANK = {"mtls": 0, "blocked": 1, "tls": 2}
 def _http_sibling_verdict(e: Any) -> Optional[str]:
     """What one row says about an HTTP finding at its (host, port).
 
-    None for a non-TLS row; otherwise "mtls" (MTLS_REQUIRED blocker),
+    None for a non-TLS row; otherwise "mtls" (MTLS_REQUIRED blocker or
+    either ``mtls_required_variant`` shape),
     "blocked" (TLS_HANDSHAKE_FAILED / TIMEOUT blocker, unless the handshake
     completed: Phase 256 A-05, a post-handshake failure observed the endpoint
     and old stored rows still carry the blocker) or "tls".
@@ -561,7 +562,10 @@ def _http_sibling_verdict(e: Any) -> Optional[str]:
     if not runs_tls_certificate_checks(e):
         return None
     blocker = getattr(e, "tls_blocker_reason", None)
-    if blocker == "MTLS_REQUIRED":
+    # 256 review WR-03: mtls_required_variant also reads an mTLS rejection
+    # recorded as a scan error with no blocker (the D-18 shape); the raw
+    # blocker keeps every stored row that was mTLS before.
+    if blocker == "MTLS_REQUIRED" or mtls_required_variant(e) is not None:
         return "mtls"
     if blocker in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"} and not is_post_handshake_failure(e):
         return "blocked"
@@ -834,12 +838,18 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
             host=host,
             port=port,
             title="TLS capability enumeration incomplete",
+            # 256 review WR-03: the scanner reaches this from two paths, a
+            # failed capability enumeration (certificate recorded) and a
+            # failure after the handshake but before the certificate was
+            # recorded (a malformed certificate), where enumeration never ran.
+            # The text claims only what both paths observed.
             description=(
-                "The TLS handshake completed and the certificate and negotiated "
-                "version were observed, but the enumeration of supported "
-                "versions and cipher suites failed. Findings below reflect "
-                "only what was observed; weaker offered protocols or suites "
-                "may be missing."
+                "The TLS handshake completed and the negotiated version was "
+                "recorded, but a later step of the assessment failed (see the "
+                "error detail), so the certificate may not have been recorded "
+                "and the supported versions and cipher suites were not fully "
+                "enumerated. Findings below reflect only what was observed; "
+                "weaker offered protocols or suites may be missing."
             ),
             recommendation=(
                 "Re-scan the endpoint and check that it answers repeated "
