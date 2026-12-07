@@ -127,11 +127,12 @@ def test_weak_saml_certificate_finding_carries_compliance():
     ],
 )
 def test_non_rsa_weak_saml_titles_attach_no_compliance(title):
-    """243-REVIEW WR-02: the weak-certificate branch fires on ``size < 2048``
-    for every algorithm, so an EC P-256 IdP certificate is a known false
-    positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical). Only
-    RSA-keyed titles attach the undersized-key controls; a non-RSA title
-    attaches none, and its fingerprint still keeps the full title."""
+    """243-REVIEW WR-02: only RSA-keyed weak SAML certificate titles attach
+    the undersized-key controls. The EC P-256 false positive this guarded
+    (LEDGER 261201-saml-p256-certificate-reported-weak-critical) is fixed in
+    Phase 255 (EC keys are judged by curve size), but a non-RSA title, such
+    as the EC < 256 HIGH, still attaches none (A-13), and its fingerprint
+    still keeps the full title."""
     from quirk.compliance import (
         COMPLIANCE_MAP,
         FINGERPRINT_TITLE_ALIASES,
@@ -146,23 +147,31 @@ def test_non_rsa_weak_saml_titles_attach_no_compliance(title):
 
 
 def test_p256_saml_certificate_finding_carries_no_compliance():
-    """243-REVIEW WR-02: a real evaluator finding for an ECDSA P-256 SAML
-    certificate carries no compliance controls (the finding itself is the
-    D-10 false positive, tracked separately)."""
+    """Phase 255 CLASS-02 (D-07): the P-256 false positive is fixed, so an
+    ECDSA P-256 SAML certificate yields no finding for either use. An
+    ECDSA-224 certificate yields one HIGH finding, and that EC < 256 HIGH
+    carries no undersized-key compliance controls (A-13)."""
     from types import SimpleNamespace
 
     from quirk.engine.findings_evaluator import evaluate_identity_endpoints
 
-    for use, word in (("signing", "signing"), ("encryption", "encryption")):
+    for use in ("signing", "encryption"):
         ep = SimpleNamespace(
             protocol="SAML", host="idp", port=443, cert_pubkey_alg="ECDSA",
             cert_pubkey_size=256, service_detail=f"use={use}",
         )
-        findings = evaluate_identity_endpoints([ep])
-        assert len(findings) == 1, findings
-        (finding,) = findings
-        assert finding["title"] == f"Weak SAML {word} certificate: ECDSA-256"
-        assert finding["compliance"] == [], finding
+        assert evaluate_identity_endpoints([ep]) == []
+
+    ep = SimpleNamespace(
+        protocol="SAML", host="idp", port=443, cert_pubkey_alg="ECDSA",
+        cert_pubkey_size=224, service_detail="use=signing",
+    )
+    findings = evaluate_identity_endpoints([ep])
+    assert len(findings) == 1, findings
+    (finding,) = findings
+    assert finding["severity"] == "HIGH"
+    assert finding["title"] == "Weak SAML signing certificate: ECDSA-224"
+    assert finding["compliance"] == [], finding
 
 
 def test_no_compliance_map_key_is_a_raw_template():
