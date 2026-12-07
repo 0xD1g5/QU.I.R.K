@@ -24,6 +24,8 @@ from quirk.engine.findings_evaluator import (
     evaluate_identity_endpoints,
     evaluate_protocol_service_endpoints,
     legacy_suite_findings,
+    report_dedupe_key,
+    report_endpoint_findings,
     rewrite_http_findings,
     scan_error_findings,
     scan_error_is_terminal,
@@ -31,6 +33,7 @@ from quirk.engine.findings_evaluator import (
     unknown_service_findings,
 )
 from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
+from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 # Phase 238 WR-07: the TLS-row predicates shared with the evaluator and closure.
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
@@ -458,7 +461,12 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
     final severity sort (a property of the assembled list, not any one
     endpoint's findings).
     """
-    findings: list[FindingItem] = []
+    return [f for f, _ep in _derive_findings_with_rows(endpoints)]
+
+
+def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpoint]]:
+    """``_derive_findings`` with each item's source row (the same order)."""
+    pairs: list[tuple[FindingItem, CryptoEndpoint]] = []
 
     for ep in endpoints:
         # D-03: skip identity protocol endpoints — handled exclusively by
@@ -469,12 +477,24 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
         ):
             continue
 
-        findings.extend(findings_for_endpoint(ep))
+        pairs.extend((f, ep) for f in findings_for_endpoint(ep))
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
     _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    findings.sort(key=lambda f: _severity_order.get(f.severity, 99))
-    return findings
+    pairs.sort(key=lambda p: _severity_order.get(p[0].severity, 99))
+    return pairs
+
+
+_DASHBOARD_HTTP_TITLES = ("Unencrypted HTTP service",)
+
+
+def _rewrite_dicts(eps, dicts: list[dict]) -> list[dict]:
+    """The shared HTTP rewrite over dashboard item dicts (in place)."""
+    return rewrite_http_findings(
+        dicts, eps, set(WELL_KNOWN_TLS_PORTS),
+        http_titles=_DASHBOARD_HTTP_TITLES,
+        rec_key="remediation",
+    )
 
 
 def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
@@ -486,46 +506,106 @@ def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
     ``derive_report_findings(cfg=None)`` uses), and rebuilds the items. Ids and
     every other field are preserved.
     """
-    if not any(f.title == "Unencrypted HTTP service" for f in findings):
+    if not any(f.title in _DASHBOARD_HTTP_TITLES for f in findings):
         return findings
-    dicts = [f.model_dump() for f in findings]
-    rewritten = rewrite_http_findings(
-        dicts, eps, set(WELL_KNOWN_TLS_PORTS),
-        http_titles=("Unencrypted HTTP service",),
-        rec_key="remediation",
-    )
-    return [FindingItem(**d) for d in rewritten]
+    return [FindingItem(**d) for d in _rewrite_dicts(eps, [f.model_dump() for f in findings])]
 
 
 _SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
 
-def _rewrite_and_dedupe(eps, findings: list[FindingItem]) -> list[FindingItem]:
+def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
     """The report's post-processing for the per-endpoint findings, in the
-    report's order: the shared HTTP rewrite, then a same-address dedupe
-    (256 review WR-02). Several rows at one host:port that yield the same
-    finding (AD CS CA and template enumeration both unreachable, multi-source
-    TLS/SSH rows) are one finding, as ``_dedupe_findings`` makes them in the
-    report.
+    report's order: the shared HTTP rewrite, then the same-address dedupe on
+    the REPORT's key (256 review WR-02; iteration 2 WR-01).
 
-    The key is (host, port, title, remediation, description), the report's
-    (host, port, title, recommendation) plus the description: the dashboard's
-    own TLS items carry constant remediation text where the report's
-    recommendation varies (an expiry date, a catalog text per hash), so the
-    report key alone would collapse findings the report keeps. The higher
-    severity wins, as in the report. The kept item keeps its own row id, so
-    the storyline resolves it.
+    ``pairs`` are ``(item, source row)``. Each item is keyed with
+    ``report_dedupe_key(host, port, report title, report recommendation)``:
+    the title through ``canonical_cli_title`` (as the divergence gate reads
+    it) and the recommendation the report gives that title on the item's own
+    row (``report_endpoint_findings``). So RSA-1024 beside RSA-512 at one
+    address is one finding on both surfaces (the report's recommendation is
+    constant), and a CA-issued SHA-1 leaf beside a self-signed one stays two
+    on both (the report's recommendations differ). An HTTP item the rewrite
+    retitled already carries the report's recommendation (the rewrite writes
+    the same constant on both surfaces). An item whose title the report does
+    not emit on that row (none today; the population gate would show it) keeps
+    its own remediation and description in the key, so it never over-collapses.
+    The report's survivor rule applies (a higher severity wins); between
+    equal severities the smallest (title, description, remediation) wins, so
+    the shown text does not depend on row order. The kept item keeps its own
+    row id, so the storyline resolves it. The report recommendation is only computed for
+    items that share (host, port, report title) with another item.
     """
+    dicts = [f.model_dump() for f, _ep in pairs]
+    rows = [ep for _f, ep in pairs]
+    retitled = [False] * len(dicts)
+    if any(d["title"] in _DASHBOARD_HTTP_TITLES for d in dicts):
+        before = [d["title"] for d in dicts]
+        index = {id(d): i for i, d in enumerate(dicts)}
+        kept = _rewrite_dicts(eps, list(dicts))
+        retitled = [b in _DASHBOARD_HTTP_TITLES for b in before]
+        order = [index[id(d)] for d in kept]
+        dicts = [dicts[i] for i in order]
+        rows = [rows[i] for i in order]
+        retitled = [retitled[i] for i in order]
+
+    titles = [canonical_cli_title(d["title"]) or d["title"] for d in dicts]
+    coarse: dict = {}
+    for i, d in enumerate(dicts):
+        coarse.setdefault((d["host"], d["port"], titles[i]), []).append(i)
+
+    report_recs: dict = {}
+
+    def _report_rec(i: int):
+        if retitled[i]:
+            return dicts[i].get("remediation")
+        ep = rows[i]
+        remaining = report_recs.get(id(ep))
+        if remaining is None:
+            remaining = report_recs[id(ep)] = [
+                (f.get("title"), f.get("recommendation"))
+                for f in report_endpoint_findings(ep)]
+        for j, (t, rec) in enumerate(remaining):
+            if t == titles[i]:
+                del remaining[j]
+                return rec
+        return None
+
+    keys: list = [None] * len(dicts)
+    for members in coarse.values():
+        for i in members:
+            d = dicts[i]
+            if len(members) == 1:
+                keys[i] = (i,)
+                continue
+            rec = _report_rec(i)
+            if rec is None:
+                keys[i] = ("unmatched", d["host"], d["port"], titles[i],
+                           d.get("remediation") or "", d.get("description") or "")
+            else:
+                keys[i] = report_dedupe_key(d["host"], d["port"], titles[i], rec)
+
+    def _text(f: FindingItem):
+        return (f.title or "", f.description or "", f.remediation or "")
+
     out: list[FindingItem] = []
     at: dict = {}
-    for f in _apply_http_rewrite(eps, findings):
-        key = (f.host, f.port, f.title, f.remediation or "", f.description or "")
-        i = at.get(key)
-        if i is None:
-            at[key] = len(out)
+    for i, d in enumerate(dicts):
+        f = FindingItem(**d)
+        j = at.get(keys[i])
+        if j is None:
+            at[keys[i]] = len(out)
             out.append(f)
-        elif _SEVERITY_RANK.get(f.severity, 99) < _SEVERITY_RANK.get(out[i].severity, 99):
-            out[i] = f
+        elif _SEVERITY_RANK.get(f.severity, 99) < _SEVERITY_RANK.get(out[j].severity, 99):
+            out[j] = f
+        elif (f.severity == out[j].severity and _text(f) < _text(out[j])):
+            # Equal severity: the report keeps the first, and its text for a
+            # colliding title is constant. The dashboard's text can carry the
+            # row's own value ("Legacy TLS version: TLSv1" / ": TLSv1.1"), so
+            # the smallest text wins, which keeps the list independent of row
+            # order (the gate's row-order leg).
+            out[j] = f
     return out
 
 
@@ -540,7 +620,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     the report's own container evaluator). Router-free: no FastAPI or DB use.
     """
     eps = list(endpoints)
-    findings = _rewrite_and_dedupe(eps, _derive_findings(eps))
+    findings = _rewrite_and_dedupe(eps, _derive_findings_with_rows(eps))
     for idf in _derive_identity_findings(eps):
         findings.append(FindingItem(
             host=idf.host,

@@ -503,6 +503,29 @@ def _normalize_finding(f: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def report_dedupe_key(host: Any, port: Any, title: Any,
+                      recommendation: Any) -> Tuple[str, int, str, str]:
+    """The report's same-address dedupe key: (host, port, title, recommendation).
+
+    ``_dedupe_findings`` keys on it, and the dashboard's per-endpoint dedupe
+    calls it with the report's own title and recommendation for each item
+    (256 review iteration 2 WR-01), so both surfaces collapse exactly the same
+    findings.
+    """
+    return (host or "", int(port or 0), title or "", recommendation or "")
+
+
+def report_endpoint_findings(e: Any) -> List[Dict[str, Any]]:
+    """The report's ``evaluate_endpoints`` findings for one row on its own,
+    with the default designated TLS ports (``derive_report_findings(cfg=None)``).
+
+    Used by the dashboard to read the report's recommendation for a finding
+    its own builders emit with different text (256 review iteration 2 WR-01).
+    """
+    return evaluate_endpoints(
+        SimpleNamespace(scan=SimpleNamespace(tls_designated_ports=[])), [e])
+
+
 def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     # NOTE (Phase 48 D-02/D-06): _build_finding appends NIST_IR_8547_DEPRECATION
     # to recommendation deterministically for quantum_vulnerable=True findings.
@@ -513,11 +536,9 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     for finding in findings:
         f = _normalize_finding(finding)
-        key = (
-            f.get("host", "") or "",
-            int(f.get("port") or 0),
-            f.get("title", "") or "",
-            f.get("recommendation", "") or "",
+        key = report_dedupe_key(
+            f.get("host", ""), f.get("port"), f.get("title", ""),
+            f.get("recommendation", ""),
         )
         prior = deduped.get(key)
         if prior is None:

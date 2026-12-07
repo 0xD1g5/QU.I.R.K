@@ -233,6 +233,51 @@ def test_wr02_dedupe_never_collapses_what_the_report_keeps():
 
 
 # ---------------------------------------------------------------------------
+# Iteration 2 WR-01: the dashboard dedupes on the report's own key
+# ---------------------------------------------------------------------------
+def _canon(findings):
+    from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
+
+    return Counter((f["host"], int(f.get("port") or 0), f["severity"],
+                    canonical_cli_title(f["title"]) or f["title"]) for f in findings)
+
+
+@pytest.mark.parametrize("family,collapses", [
+    ("rsa_undersized_two_sizes_one_address", True),
+    ("ecdsa_undersized_two_sizes_one_address", True),
+    ("legacy_tls_two_versions_one_address", True),
+    ("weak_sig_hash_ca_and_self_signed_one_address", False),
+    ("expired_two_dates_one_address", False),
+])
+def test_r2_wr01_dashboard_dedupes_exactly_where_the_report_does(family, collapses):
+    """Rows at one host:port whose dashboard text differs only by a per-row
+    value: one finding on both surfaces when the report's recommendation is
+    the same, two on both when it differs. Every row order."""
+    import itertools
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    base = FAMILY_ROWS[family]()
+    for rows in itertools.permutations(base):
+        rows = list(rows)
+        rep = _canon(derive_report_findings(rows))
+        dash = _canon(derive_dashboard_scoring_findings(rows))
+        assert rep == dash, (rep, dash)
+        hc = [n for (_, _, sev, _), n in rep.items() if sev in ("HIGH", "CRITICAL")]
+        if collapses:
+            assert hc == [1], rep
+        else:
+            assert sum(rep.values()) >= 3, rep
+
+
+def test_r2_wr01_dashboard_uses_the_report_dedupe_key():
+    """The report's key function is the one both surfaces call."""
+    from quirk.dashboard.api import finding_derivation
+    from quirk.engine import findings_evaluator
+
+    assert finding_derivation.report_dedupe_key is findings_evaluator.report_dedupe_key
+
+
+# ---------------------------------------------------------------------------
 # WR-05: a rewritten HTTP finding describes what its title says
 # ---------------------------------------------------------------------------
 _BLOCKED = "TLS handshake blocked assessment"

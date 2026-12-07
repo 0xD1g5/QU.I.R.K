@@ -823,6 +823,42 @@ def _broker_duplicate_distinct_ciphers():
                 cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA")]
 
 
+# (p) 256 review iteration 2 WR-01: same-address duplicates whose dashboard
+# text carries a per-row value (key size, TLS version) while the report's
+# recommendation for the title is constant. The report keeps one finding; the
+# dashboard must too (it dedupes on the report's own key). The last two keep
+# two findings on both surfaces (the report's recommendation differs).
+def _rsa_undersized_two_sizes_one_address():
+    host = _fam_host(119)
+    return [_tls(host, cert_pubkey_alg="RSA", cert_pubkey_size=size)
+            for size in (1024, 512)]
+
+
+def _ecdsa_undersized_two_sizes_one_address():
+    host = _fam_host(120)
+    return [_tls(host, cert_pubkey_alg="ECDSA", cert_pubkey_size=size)
+            for size in (192, 224)]
+
+
+def _legacy_tls_two_versions_one_address():
+    host = _fam_host(121)
+    return [_tls(host, tls_version=v, tls_supported_versions=v)
+            for v in ("TLSv1", "TLSv1.1")]
+
+
+def _weak_sig_hash_ca_and_self_signed_one_address():
+    host = _fam_host(122)
+    return [_tls(host, cert_sig_alg="sha1"),
+            _tls(host, cert_sig_alg="sha1", cert_subject="CN=self",
+                 cert_issuer="CN=self")]
+
+
+def _expired_two_dates_one_address():
+    host = _fam_host(123)
+    return [_tls(host, cert_not_after=d)
+            for d in (_PAST, datetime.datetime(2021, 6, 1))]
+
+
 # (o) 256 review WR-03: the D-18 shape of an mTLS rejection during capability
 # enumeration (scan_error MTLS_REQUIRED, version recorded, no blocker) beside
 # an HTTP row. The rewrite must read mtls_required_variant, not the raw blocker.
@@ -960,6 +996,13 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "broker_duplicate_distinct_ciphers": _broker_duplicate_distinct_ciphers,
     # (o)
     "http_on_tls_port_with_mtls_no_blocker": _http_on_tls_port_with_mtls_no_blocker,
+    # (p)
+    "rsa_undersized_two_sizes_one_address": _rsa_undersized_two_sizes_one_address,
+    "ecdsa_undersized_two_sizes_one_address": _ecdsa_undersized_two_sizes_one_address,
+    "legacy_tls_two_versions_one_address": _legacy_tls_two_versions_one_address,
+    "weak_sig_hash_ca_and_self_signed_one_address": (
+        _weak_sig_hash_ca_and_self_signed_one_address),
+    "expired_two_dates_one_address": _expired_two_dates_one_address,
 }
 
 

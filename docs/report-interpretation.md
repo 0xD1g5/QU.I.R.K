@@ -454,7 +454,9 @@ Python `cryptography`; one row per package, mostly LOW or MEDIUM; the protocol f
 option yet). A repository test compares the two surfaces on every severity, not only HIGH and
 CRITICAL, across a fixture set covering every finding title, and checks that neither surface
 depends on the order rows were stored in. Several rows at one host and port that yield the
-same finding are one finding on both surfaces. A skipped scanner or connector is a coverage gap
+same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
+recommendation), so two undersized RSA keys of different sizes, or TLS 1.0 and TLS 1.1 rows, at one address are one
+finding even though the dashboard's text names each row's own key size or version. A skipped scanner or connector is a coverage gap
 in the report and adds nothing to the dashboard Findings page. Two cases are still known to
 differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
 (`scan.tls_ports`), and the dashboard does not apply a scan's calibration profile and overrides

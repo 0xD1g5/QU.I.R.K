@@ -130,7 +130,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   was skipped (optional extra or tool not installed, configuration refused, no target answered). Those stay coverage
   gaps, listed under Coverage Gaps in the report and on the dashboard's coverage views.
 - When several rows at one host and port yield the same finding, for example AD CS CA and template lookups that both
-  failed, the dashboard shows it once, as the report does.
+  failed, or two undersized RSA keys of different sizes, the dashboard shows it once, as the report does: it uses the
+  report's own rule (same title and same report recommendation).
 - The finding detail view now resolves the HTTP finding the Findings list shows for an HTTP and TLS pair on one port,
   whatever order the rows were stored in.
 - The "TLS capability enumeration incomplete" description no longer says the certificate was observed: the finding
