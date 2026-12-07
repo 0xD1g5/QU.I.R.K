@@ -190,6 +190,8 @@ export interface IdentityFinding {
   quantum_risk?: string
   source?: string
   algorithm: string
+  category?: string
+  instance?: string
 }
 
 export interface MotionFinding {

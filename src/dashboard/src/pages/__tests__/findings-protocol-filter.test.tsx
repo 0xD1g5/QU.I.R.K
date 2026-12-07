@@ -97,7 +97,7 @@ describe("FindingsPage — protocol filter combined with severity (UAT-7-37)", (
     // The documented option set.
     const options = await openSelect(user, "Filter by protocol")
     expect(options.map((o) => o.textContent ?? "")).toEqual([
-      "All Protocols", "TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC",
+      "All Protocols", "TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS", "BROKER",
     ])
     await user.keyboard("{Escape}")
 
