@@ -61,6 +61,60 @@ _SSLYZE_IMPORT_REASON, _SSLYZE_IMPORT_EXC_TYPE = classify_sslyze_import_error(
 )
 
 
+# ---------------------------------------------------------------------------
+# Phase 255 CLASS-03 (D-13/D-14): algorithm names by AlgorithmIdentifier OID
+# ---------------------------------------------------------------------------
+# Source: NIST CSOR algorithm registration, sigAlgs arc { nistAlgorithms 3 }
+# (re-read 2026-12-06), RFC 9881 (ML-DSA in X.509), RFC 9909 (SLH-DSA in
+# X.509). Only registry-confirmed OIDs are listed; anything else stays
+# unnamed rather than guessed.
+_SIGALGS_ARC = "2.16.840.1.101.3.4.3."
+_PQC_SIG_OIDS = {
+    _SIGALGS_ARC + "17": "ML-DSA-44",
+    _SIGALGS_ARC + "18": "ML-DSA-65",
+    _SIGALGS_ARC + "19": "ML-DSA-87",
+    _SIGALGS_ARC + "20": "SLH-DSA-SHA2-128s",
+    _SIGALGS_ARC + "21": "SLH-DSA-SHA2-128f",
+    _SIGALGS_ARC + "22": "SLH-DSA-SHA2-192s",
+    _SIGALGS_ARC + "23": "SLH-DSA-SHA2-192f",
+    _SIGALGS_ARC + "24": "SLH-DSA-SHA2-256s",
+    _SIGALGS_ARC + "25": "SLH-DSA-SHA2-256f",
+    _SIGALGS_ARC + "26": "SLH-DSA-SHAKE-128s",
+    _SIGALGS_ARC + "27": "SLH-DSA-SHAKE-128f",
+    _SIGALGS_ARC + "28": "SLH-DSA-SHAKE-192s",
+    _SIGALGS_ARC + "29": "SLH-DSA-SHAKE-192f",
+    _SIGALGS_ARC + "30": "SLH-DSA-SHAKE-256s",
+    _SIGALGS_ARC + "31": "SLH-DSA-SHAKE-256f",
+    _SIGALGS_ARC + "32": "HashML-DSA-44",
+    _SIGALGS_ARC + "33": "HashML-DSA-65",
+    _SIGALGS_ARC + "34": "HashML-DSA-87",
+    _SIGALGS_ARC + "35": "HashSLH-DSA-SHA2-128s",
+    _SIGALGS_ARC + "36": "HashSLH-DSA-SHA2-128f",
+    _SIGALGS_ARC + "37": "HashSLH-DSA-SHA2-192s",
+    _SIGALGS_ARC + "38": "HashSLH-DSA-SHA2-192f",
+    _SIGALGS_ARC + "39": "HashSLH-DSA-SHA2-256s",
+    _SIGALGS_ARC + "40": "HashSLH-DSA-SHA2-256f",
+    _SIGALGS_ARC + "41": "HashSLH-DSA-SHAKE-128s",
+    _SIGALGS_ARC + "42": "HashSLH-DSA-SHAKE-128f",
+    _SIGALGS_ARC + "43": "HashSLH-DSA-SHAKE-192s",
+    _SIGALGS_ARC + "44": "HashSLH-DSA-SHAKE-192f",
+    _SIGALGS_ARC + "45": "HashSLH-DSA-SHAKE-256s",
+    _SIGALGS_ARC + "46": "HashSLH-DSA-SHAKE-256f",
+}
+# One AlgorithmIdentifier OID names both the key and the signature for these
+# algorithms (RFC 9881 / RFC 9909), so the key table is the same table.
+_PQC_KEY_OIDS = _PQC_SIG_OIDS
+# Signatures with no separate hash, or a hash `cryptography` does not support.
+# md2/md4 keep the hash-name shape so is_weak_signature_hash() fires.
+_SIG_OID_NAMES = {
+    "1.2.840.113549.1.1.2": "md2",      # md2WithRSAEncryption
+    "1.2.840.113549.1.1.3": "md4",      # md4WithRSAEncryption
+    "1.3.101.112": "Ed25519",           # RFC 8410
+    "1.3.101.113": "Ed448",             # RFC 8410
+    **_PQC_SIG_OIDS,
+}
+
+
 def _pubkey_info(pubkey):
     if isinstance(pubkey, rsa.RSAPublicKey):
         return ("RSA", pubkey.key_size)
@@ -93,6 +147,71 @@ def _spki_sha256(cert) -> Optional[str]:
         )
         return hashlib.sha256(spki_der).hexdigest()
     except Exception:
+        pass
+    # Phase 255 D-15: keys `cryptography` cannot serialise (ML-DSA on 46,
+    # SLH-DSA on 50) -- read the SPKI DER straight out of the TBS bytes.
+    try:
+        spki_der = _spki_der_from_tbs(cert.tbs_certificate_bytes)
+    except Exception:
+        return None
+    if spki_der is None:
+        return None
+    return hashlib.sha256(spki_der).hexdigest()
+
+
+def _tlv(buf: bytes, off: int) -> Tuple[int, int, int]:
+    """Phase 255 D-15: read one DER TLV at ``off``.
+
+    Returns (tag, value_start, value_end). Raises ValueError on anything it
+    will not walk: truncation, the high-tag-number form, an indefinite or
+    over-4-byte length, or a value running past the buffer (T-255-13).
+    """
+    if off + 2 > len(buf):
+        raise ValueError("truncated")
+    tag = buf[off]
+    if tag & 0x1F == 0x1F:
+        raise ValueError("high-tag-number form")
+    first = buf[off + 1]
+    off += 2
+    if first < 0x80:
+        length = first
+    else:
+        n = first & 0x7F
+        if n == 0 or n > 4 or off + n > len(buf):
+            raise ValueError("bad length")
+        length = int.from_bytes(buf[off:off + n], "big")
+        off += n
+    end = off + length
+    if end > len(buf):
+        raise ValueError("truncated value")
+    return tag, off, end
+
+
+def _spki_der_from_tbs(tbs) -> Optional[bytes]:
+    """Phase 255 D-15: the SubjectPublicKeyInfo DER inside a TBSCertificate.
+
+    TBSCertificate ::= SEQUENCE { [0] version OPTIONAL, serialNumber,
+    signature, issuer, validity, subject, subjectPublicKeyInfo, ... }.
+    Returns None for anything that is not well-formed DER of that shape,
+    including non-bytes input (MagicMock leaves in tests). Never raises.
+    """
+    if not isinstance(tbs, (bytes, bytearray)):
+        return None
+    try:
+        tag, start, end = _tlv(tbs, 0)
+        if tag != 0x30:
+            return None
+        off = start
+        tag, _, e = _tlv(tbs, off)
+        if tag == 0xA0:  # [0] EXPLICIT version
+            off = e
+        for _ in range(5):  # serial, signature, issuer, validity, subject
+            _, _, off = _tlv(tbs, off)
+        tag, _, e = _tlv(tbs, off)
+        if tag != 0x30 or e > end:
+            return None
+        return bytes(tbs[off:e])
+    except (ValueError, IndexError):
         return None
 
 
@@ -122,6 +241,115 @@ def _extract_sans(cert: x509.Certificate) -> str:
         return ",".join(names + ips)
     except Exception:
         return ""
+
+
+def _oid_dotted(cert, attr: str) -> Optional[str]:
+    """The dotted string of ``cert.<attr>`` (an ObjectIdentifier), or None.
+
+    Only a real ``str`` is returned: a MagicMock leaf auto-vivifies every
+    attribute, and its repr must never be recorded as an algorithm.
+    """
+    try:
+        dotted = getattr(cert, attr).dotted_string
+    except Exception:
+        return None
+    return dotted if isinstance(dotted, str) else None
+
+
+def _leaf_key_info(cert) -> Tuple[str, Optional[int]]:
+    """Phase 255 D-13: (algorithm, size) of a leaf's public key.
+
+    The key class answers first. When ``public_key()`` raises (no key class in
+    the installed ``cryptography``) or the class is not one QU.I.R.K. knows,
+    the key's AlgorithmIdentifier OID names it, with size None (the security
+    category is in the name). An OID outside the table stays ("Unknown", None).
+    """
+    try:
+        alg, size = _pubkey_info(cert.public_key())
+    except Exception:
+        alg, size = "Unknown", None
+    if alg != "Unknown":
+        return alg, size
+    name = _PQC_KEY_OIDS.get(_oid_dotted(cert, "public_key_algorithm_oid") or "")
+    if name:
+        return name, None
+    return "Unknown", None
+
+
+def _leaf_sig_alg(cert) -> Optional[str]:
+    """Phase 255 D-14: the leaf's signature algorithm as recorded in cert_sig_alg.
+
+    The hash name (``sha256``, ``sha1``, ...) when ``signature_hash_algorithm``
+    names one; otherwise the signature OID table (md2, md4, Ed25519, Ed448, the
+    PQC names); otherwise the dotted OID itself. None only when even the OID
+    cannot be read. Never the literal "unknown", never raises.
+    """
+    try:
+        hash_alg = cert.signature_hash_algorithm
+    except Exception:
+        hash_alg = None
+    if hash_alg is not None:
+        name = getattr(hash_alg, "name", None)
+        if isinstance(name, str) and name:
+            return name
+    dotted = _oid_dotted(cert, "signature_algorithm_oid")
+    if dotted is None:
+        return None
+    return _SIG_OID_NAMES.get(dotted, dotted)
+
+
+def _record_leaf_cert(ep: CryptoEndpoint, cert) -> None:
+    """Phase 255 D-12: record a leaf certificate's fields on ``ep``.
+
+    Shared by the sslyze path and the stdlib-ssl fallback. Order: subject,
+    issuer, SANs, not_before/not_after, EKU, then the key, the signature and
+    the SPKI fingerprint. Every read is guarded on its own, so one field the
+    installed ``cryptography`` cannot parse (an ML-DSA key, an MD2 signature)
+    leaves every other field recorded.
+
+    Contract: never raises and never sets ``scan_error`` (T-191-01,
+    T-255-15). A certificate the scanner cannot fully describe is still a
+    certificate the scan observed.
+    """
+    try:
+        ep.cert_subject = cert.subject.rfc4514_string()
+    except Exception:
+        pass
+    try:
+        ep.cert_issuer = cert.issuer.rfc4514_string()
+    except Exception:
+        pass
+    ep.cert_sans = _extract_sans(cert)
+    # Date handling: use the *_utc variants when available.
+    try:
+        if hasattr(cert, "not_valid_before_utc") and hasattr(cert, "not_valid_after_utc"):
+            nb = cert.not_valid_before_utc
+            na = cert.not_valid_after_utc
+        else:
+            nb = cert.not_valid_before
+            na = cert.not_valid_after
+        ep.cert_not_before = nb.replace(tzinfo=None)
+        ep.cert_not_after = na.replace(tzinfo=None)
+    except Exception:
+        pass
+    ep.cert_eku_oids = _eku_oids(cert)
+
+    try:
+        alg, size = _leaf_key_info(cert)
+    except Exception:
+        alg, size = "Unknown", None
+    ep.cert_pubkey_alg = alg
+    ep.cert_pubkey_size = size
+
+    try:
+        ep.cert_sig_alg = _leaf_sig_alg(cert)
+    except Exception:
+        pass
+
+    try:
+        ep.cert_spki_fingerprint = _spki_sha256(cert)
+    except Exception:
+        ep.cert_spki_fingerprint = None
 
 
 def _categorize_tls_error(e: Exception) -> str:
@@ -487,31 +715,8 @@ def _scan_one_sslyze(
             deployment = cert_attempt.result.certificate_deployments[0]
             leaf = deployment.received_certificate_chain[0]
 
-            ep.cert_subject = leaf.subject.rfc4514_string()
-            ep.cert_issuer = leaf.issuer.rfc4514_string()
-            ep.cert_sans = _extract_sans(leaf)
-            ep.cert_sig_alg = (
-                leaf.signature_hash_algorithm.name
-                if leaf.signature_hash_algorithm
-                else "unknown"
-            )
-
-            pubkey = leaf.public_key()
-            alg, size = _pubkey_info(pubkey)
-            ep.cert_pubkey_alg = alg
-            ep.cert_pubkey_size = size
-            ep.cert_spki_fingerprint = _spki_sha256(leaf)
-            ep.cert_eku_oids = _eku_oids(leaf)
-
-            # Date handling — use _utc variant when available
-            if hasattr(leaf, "not_valid_before_utc") and hasattr(leaf, "not_valid_after_utc"):
-                nb = leaf.not_valid_before_utc
-                na = leaf.not_valid_after_utc
-            else:
-                nb = leaf.not_valid_before
-                na = leaf.not_valid_after
-            ep.cert_not_before = nb.replace(tzinfo=None)
-            ep.cert_not_after = na.replace(tzinfo=None)
+            # Phase 255 D-12: one never-raise recorder for both paths.
+            _record_leaf_cert(ep, leaf)
 
             chain_depth = len(deployment.received_certificate_chain)
             chain_verified = deployment.verified_certificate_chain is not None
@@ -726,28 +931,9 @@ def _scan_one_fallback(
                 der = ssock.getpeercert(binary_form=True)
                 cert = x509.load_der_x509_certificate(der, default_backend())
 
-                ep.cert_subject = cert.subject.rfc4514_string()
-                ep.cert_issuer = cert.issuer.rfc4514_string()
-                ep.cert_sans = _extract_sans(cert)
-                ep.cert_sig_alg = cert.signature_hash_algorithm.name if cert.signature_hash_algorithm else "unknown"
-
-                pubkey = cert.public_key()
-                alg, size = _pubkey_info(pubkey)
-                ep.cert_pubkey_alg = alg
-                ep.cert_pubkey_size = size
-                ep.cert_spki_fingerprint = _spki_sha256(cert)
-                ep.cert_eku_oids = _eku_oids(cert)
-
-                # avoid cryptography warnings if possible
-                if hasattr(cert, "not_valid_before_utc") and hasattr(cert, "not_valid_after_utc"):
-                    nb = cert.not_valid_before_utc
-                    na = cert.not_valid_after_utc
-                else:
-                    nb = cert.not_valid_before
-                    na = cert.not_valid_after
-
-                ep.cert_not_before = nb.replace(tzinfo=None)
-                ep.cert_not_after = na.replace(tzinfo=None)
+                # Phase 255 D-12: one never-raise recorder for both paths; an
+                # ML-DSA key or MD2 signature no longer becomes a scan_error.
+                _record_leaf_cert(ep, cert)
 
         # ==========================
         # TLS capability enumeration
@@ -845,7 +1031,11 @@ def scan_one(
                         ep.cert_issuer = fb.cert_issuer
                     if ep.cert_pubkey_size is None:
                         ep.cert_pubkey_size = fb.cert_pubkey_size
-                        ep.cert_pubkey_alg = fb.cert_pubkey_alg
+                        # Phase 255: a PQC key has size None by design, so this
+                        # branch fires for it; never replace a named sslyze
+                        # algorithm with the fallback's "Unknown".
+                        if not ep.cert_pubkey_alg or ep.cert_pubkey_alg == "Unknown":
+                            ep.cert_pubkey_alg = fb.cert_pubkey_alg
                     if ep.chain_verified is None:
                         ep.chain_verified = fb.chain_verified
                     if ep.cert_eku_oids is None:

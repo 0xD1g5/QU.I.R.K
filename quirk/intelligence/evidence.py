@@ -398,10 +398,10 @@ def build_evidence_summary(
         # composite), so the RSA/EC prefix checks would otherwise claim them.
         # It is certificate-gated (the row carries a certificate expiry), so an
         # ML-DSA name on a KMS key, JWT or DNSSEC row never earns certificate
-        # credit. RSA/ECDSA keep their meaning for non-score consumers. Note:
-        # ML-DSA leaf certificates cannot reach this today, because
-        # `cryptography` raises "Unknown key type" in tls_scanner._pubkey_info
-        # (Phase 234 D-20; follow-up todo filed by plan 234-08).
+        # credit. RSA/ECDSA keep their meaning for non-score consumers. Since
+        # Phase 255 (CLASS-03) a PQC leaf certificate reaches this bucket: the
+        # TLS scanner names the key from the certificate's algorithm OID
+        # (tls_scanner._record_leaf_cert) instead of failing on it.
         # Phase 234 review D-31 (IN-06): a PQC or composite NAME on a row with
         # no certificate lands in no bucket. It earns no certificate credit
         # (above), and it must not fall through to the RSA/EC prefix checks
