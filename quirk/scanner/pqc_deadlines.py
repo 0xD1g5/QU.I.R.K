@@ -178,13 +178,18 @@ PRIMITIVE_DEADLINE: dict = {
 #      X.509/SSH public KEY, whose PQC exposure in every family that emits them is
 #      certificate or host-key SIGNATURE verification — the key-transport case is
 #      carved out under its own `rsa-kex` slug.
+#   4. The two RFC 4432 SSH RSA key-transport KEX slugs (`rsa1024-sha1`,
+#      `rsa2048-sha256`, added from ssh-audit's database in Phase 255 code
+#      review WR-05) -> `key_establishment` (2030-12-31), like `rsa-kex`.
 #
 # This is a DISAMBIGUATION OVERLAY over PKE only — never a parallel
 # algorithm->deadline table. `test_pke_disambiguation_covers_every_pke_row` asserts
-# this dict's key set is EXACTLY the set of PKE slugs in `_ALGORITHM_TABLE` (11
+# this dict's key set is EXACTLY the set of PKE slugs in `_ALGORITHM_TABLE` (13
 # today), so a new upstream PKE row fails RED instead of silently defaulting.
 _PKE_DISAMBIGUATION: dict = {
     "rsa-kex": "key_establishment",
+    "rsa1024-sha1": "key_establishment",
+    "rsa2048-sha256": "key_establishment",
     "rsamd5": "digital_signature",
     "rsasha1": "digital_signature",
     "rsasha1-nsec3-sha1": "digital_signature",

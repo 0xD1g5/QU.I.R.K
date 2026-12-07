@@ -31,7 +31,7 @@ MAX_SAML_JSON_BYTES = 1_048_576
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from cryptography.x509 import load_der_x509_certificate
-from cryptography.hazmat.primitives.asymmetric import rsa, ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
@@ -277,6 +277,13 @@ def _parse_cert_element(cert_b64_text: str) -> "dict | None":
         elif isinstance(pub, ec.EllipticCurvePublicKey):
             key_alg = "ECDSA"
             key_bits = pub.key_size
+        elif isinstance(pub, ed25519.Ed25519PublicKey):
+            # Phase 255 D-09: names and sizes match tls_scanner._pubkey_info.
+            key_alg = "Ed25519"
+            key_bits = 256
+        elif isinstance(pub, ed448.Ed448PublicKey):
+            key_alg = "Ed448"
+            key_bits = 456
         else:
             key_alg = "UNKNOWN"
             key_bits = None
@@ -309,10 +316,14 @@ def _classify_key_severity(key_alg: str, key_bits: "int | None") -> "str | None"
     RSA key_bits < 2048  -> "CRITICAL"
     RSA key_bits == 2048 -> "HIGH"
     RSA key_bits > 2048  -> "HIGH" (still quantum-vulnerable)
-    ECDSA / EdDSA        -> None (SAFE, no finding)
+    ECDSA / EdDSA        -> None (no key-size finding here)
     Unknown alg          -> None
 
     Returns severity string or None (no finding).
+
+    ECDSA and EdDSA keys are quantum-vulnerable like RSA; they get no
+    key-size finding here because the evaluator judges them by curve size
+    (Phase 255 D-06, ``is_weak_saml_key``).
     """
     alg_upper = key_alg.upper() if key_alg else ""
     if alg_upper == "RSA":
@@ -321,7 +332,8 @@ def _classify_key_severity(key_alg: str, key_bits: "int | None") -> "str | None"
         if key_bits < 2048:
             return "CRITICAL"
         return "HIGH"
-    # ECDSA, EdDSA, EC — quantum-safe or out of scope for key-size findings
+    # ECDSA, EdDSA, EC — judged by curve size in the evaluator, not here;
+    # still quantum-vulnerable (Phase 255 D-09).
     return None
 
 

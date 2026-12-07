@@ -54,9 +54,9 @@ QU.I.R.K. uses sslyze as its primary TLS engine, with a fallback scanner for hos
 - Certificate issuer and expiry date
 - Negotiated cipher suite and supported protocol versions
 
-An ML-DSA (post-quantum) server certificate is not recorded yet: the scan of that endpoint ends in an error and stores no key algorithm, key size, expiry date or protocol-version list.
+An ML-DSA or SLH-DSA (post-quantum) server certificate is recorded too: its key algorithm (for example ML-DSA-65), signature algorithm, issuer, expiry date and protocol-version list are stored with no scan error, and the key counts as a post-quantum certificate key, which earns the agility subscore's post-quantum credit.
 
-The CBOM, the dashboard and `quirk analyze-token` classify algorithms against a 120-entry table as *quantum-safe*, *quantum-vulnerable* or *unknown*; the CBOM records the result as a NIST quantum security level, where 0 means quantum-vulnerable. Names such as RSA, RSA-2048, RS256, ECDSA and ES256 are classified quantum-vulnerable, and the ML-KEM (FIPS 203) and ML-DSA (FIPS 204) parameter sets, such as ML-KEM-768 and ML-DSA-65, are classified quantum-safe. Known exceptions: the DNSSEC algorithm names ECDSAP256SHA256 and ECDSAP384SHA384 are currently rated quantum-safe, and RSASHA1, RSASHA256 and RSASHA512 are rated unknown.
+The CBOM, the dashboard and `quirk analyze-token` classify algorithms against a 148-entry table as *quantum-safe*, *quantum-vulnerable* or *unknown*; the CBOM records the result as a NIST quantum security level, where 0 means quantum-vulnerable. Names such as RSA, RSA-2048, RS256, ECDSA and ES256 are classified quantum-vulnerable, and the ML-KEM (FIPS 203) and ML-DSA (FIPS 204) parameter sets, such as ML-KEM-768 and ML-DSA-65, are classified quantum-safe. The DNSSEC algorithm names, including ECDSAP256SHA256 and ECDSAP384SHA384, and sized key names such as ECDSA-256 or RSA-8192 are classified quantum-vulnerable.
 
 ### SSH Protocol Auditing
 

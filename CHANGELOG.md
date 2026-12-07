@@ -8,6 +8,67 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Changed
+
+- The readiness score formula and its version are unchanged (`SCORING_VERSION` is still 4.0). The fixes below change
+  what a scan records or which finding it raises, so the scores of some estates move, as the next seven entries say.
+  Each example is measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server.
+- An ECDSA P-256 (or larger) SAML signing certificate is no longer reported as a weak CRITICAL key, so estates with
+  one no longer have their readiness score capped by it (measured 31 -> 77 on a two-endpoint example); RSA keys
+  below 2048 bits still score as before.
+- A TLS server with an ML-DSA (post-quantum) leaf certificate is now recorded instead of failing with a scan error,
+  and its certificate counts as post-quantum: the oqs-nginx lab moves from 97 to 100, and a mixed example from 76
+  (77 on newer sslyze) to 84.
+- A TLS certificate signed with MD2 or MD4 is now recorded and raises the HIGH "weak signature hash" finding instead
+  of a scan error, which lowers the score of an estate that has one (measured 76 -> 63).
+- A TLS endpoint where no version was negotiated but only TLS 1.0/1.1 is offered is now rated HIGH ("only legacy
+  TLS versions offered") instead of LOW, lowering the score (measured 76 -> 62).
+- SSLv3-only endpoints now count as legacy TLS in the score, so an SSLv3-only server no longer scores higher than a
+  TLS 1.0-only one (measured 63 -> 62, now equal).
+- DNSSEC algorithm 13/14 (ECDSA) zones are now rated quantum-vulnerable in the CBOM and in QRAMM's suggested
+  Vulnerability Assessment answer, which can lower that suggestion (measured 4 -> 1 on a DNSSEC-only scan); the
+  readiness score does not change.
+- QRAMM's Vulnerability Assessment and Dependency Mapping suggestions now count Ed25519 SAML keys, ML-DSA leaf
+  certificates and MD2/MD4-signed leaves, which previously left that practice "Indeterminate" when they were the
+  only certificates seen; the readiness score does not change for Ed25519 SAML keys.
+- Stored scans keep the fields they recorded until the target is re-scanned. A score re-derived from stored rows picks
+  up the SAML P-256 and legacy-TLS changes at once; an ML-DSA or MD2/MD4 scan error, or a SAML key stored as `UNKNOWN`,
+  keeps scoring as before until a re-scan. Reports already generated keep their numbers.
+- On the dashboard, a TLS endpoint with no negotiated version and only TLS 1.0/1.1 offered now shows the HIGH "Legacy
+  TLS version:" finding with the version inferred from the offered list (for example "Legacy TLS version: TLSv1.1")
+  instead of the LOW "Legacy TLS versions offered alongside TLS 1.2+". The new title has a different finding
+  fingerprint, so a ticket opened for the old dashboard finding is not matched to the new one. The report's title for
+  the same endpoint changes from "Legacy TLS versions allowed (TLS 1.0/1.1)" to "Only legacy TLS versions offered (no
+  TLS 1.2+)", which keeps the same fingerprint.
+- README's What's New section is now a pointer to this CHANGELOG and the release notes, followed by a list of the
+  known defects that are still open.
+- The Report Interpretation guide now documents the hardware migration-window column per surface: the HTML report
+  column (the PDF is a print of it), the DOCX advisory note, the `remediation` strings in `GET /api/scan/latest`, and
+  the dashboard tables that do not show it.
+
+### Fixed
+
+- DNSSEC algorithms 13 and 14 (ECDSA P-256 and P-384) are now rated quantum-vulnerable in the CBOM and on every
+  surface that uses the algorithm classifier, and the other DNSSEC public-key algorithms are rated quantum-vulnerable
+  instead of unknown. Sized certificate key names such as `ECDSA-256` or `RSA-8192` are no longer "unknown".
+- A P-256 or P-384 SAML IdP certificate no longer raises CRITICAL "Weak SAML signing certificate". An RSA key under
+  2048 bits still does, and an elliptic-curve key under 256 bits is now HIGH. Ed25519 and Ed448 SAML keys are named
+  instead of `UNKNOWN`.
+- An ML-DSA or SLH-DSA TLS leaf certificate is recorded with its key, signature and expiry instead of a scan error,
+  and earns the post-quantum certificate credit.
+- A TLS leaf signed with MD2 or MD4 raises the weak-signature-hash finding instead of a scan error, and Ed25519 and
+  Ed448 certificate signatures are named instead of "unknown".
+- The "SSH quantum planning advisory" now appears only when the offered key exchange is classical-only or was not
+  observed. A server offering a hybrid post-quantum key exchange such as `mlkem768x25519-sha256` gets no advisory,
+  whatever its host key. Without ssh-audit the advisory still appears and says the key exchange was not observed.
+- A TLS endpoint that offers only legacy versions is HIGH even when no version was negotiated, and SSL-only endpoints
+  count as legacy TLS.
+- The report narrative and finding storyline match algorithm keywords as whole words, so "HTTP on TLS-designated
+  port" no longer gets the DES legacy-cipher text.
+- CMVP certificate 4885's curated vendor now reads ZPE Systems, as the NIST record does.
+- The CBOM no longer lists a protocol component for a post-quantum advisory row, a closed port, or a mail probe that
+  was refused or timed out.
+
 ## [5.31.0] - 2026-12-06
 
 Settings Truth. This release makes what the dashboard and `config.yaml` say match what a scan does: a Server

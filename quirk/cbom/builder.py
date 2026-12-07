@@ -539,6 +539,27 @@ _VEX_STATE_MAP: dict[str, ImpactAnalysisState] = {
 }
 
 
+def _is_non_inventory_row(ep) -> bool:
+    """True when a scan row is not an asset and must register no CBOM component.
+
+    Phase 255 CBOM-05 (D-26): reuses the Phase 228/229 decision in
+    quirk.intelligence.evidence rather than copying it. A PQC ADVISORY row, a CLOSED
+    row, and a mail-port probe the service never answered (CONNECTION_REFUSED /
+    TIMEOUT with no negotiated TLS version) would otherwise fall through to the
+    default TLS branches and emit phantom algorithm, certificate and
+    ``crypto/protocol/tls/...`` components.
+    """
+    # A-04: imported here, not at module level. evidence.py imports
+    # quirk.engine.findings_evaluator at module level, and the evaluator imports this
+    # builder (function-locally since 255-06); a module-level import here would let
+    # the CBOM module pull the evaluator in at import time and reopen that cycle.
+    from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS, is_unanswered_email_probe
+
+    if str(getattr(ep, "protocol", "") or "").upper() in NON_ASSET_PROTOCOLS:
+        return True
+    return is_unanswered_email_probe(ep)
+
+
 def _make_vex_entry(item: dict) -> Optional[Vulnerability]:
     """Build one VEX Vulnerability entry from a remediation item dict, or
     return None when the item's state is not in _VEX_STATE_MAP (unmapped or
@@ -586,6 +607,10 @@ def build_cbom(
     5. Pass 5 (NEW, Phase 181 SURF-01): VEX entries from remediation items.
     6. Assemble Bom with metadata
 
+    Passes 1-3 skip every row ``_is_non_inventory_row`` rejects (Phase 255 CBOM-05:
+    ADVISORY / CLOSED rows and unanswered email probes are not assets); Pass 2b is
+    allow-listed to TLS / CODE_SIGNING rows, so those rows never reach it.
+
     Args:
         endpoints: List of CryptoEndpoint ORM objects from a scan run.
         hw_devices: list of annotated hw_device dicts (from _detect_crypto_bridges()).
@@ -611,6 +636,8 @@ def build_cbom(
     # Pass 1 — Algorithm components                                        #
     # ------------------------------------------------------------------ #
     for ep in endpoints:
+        if _is_non_inventory_row(ep):
+            continue  # Phase 255 CBOM-05 D-26: not an asset
         if ep.protocol == "SSH":
             # SSH: parse ssh_audit_json
             ssh_data = _extract_ssh_algorithms(ep.ssh_audit_json)
@@ -831,6 +858,8 @@ def build_cbom(
     # Pass 2 — Certificate components                                      #
     # ------------------------------------------------------------------ #
     for ep in endpoints:
+        if _is_non_inventory_row(ep):
+            continue  # Phase 255 CBOM-05 D-26: not an asset
         if ep.protocol in (
             "SSH", "BEARER_TOKEN", "JWT", "CONTAINER", "SOURCE", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS",
             "CODE_SIGNING",
@@ -996,6 +1025,8 @@ def build_cbom(
     # Pass 3 — Protocol components                                         #
     # ------------------------------------------------------------------ #
     for ep in endpoints:
+        if _is_non_inventory_row(ep):
+            continue  # Phase 255 CBOM-05 D-26: not an asset
         if ep.protocol == "SSH":
             proto_bom_ref = f"crypto/protocol/ssh/{_sensor_prefix(ep)}{ep.host}:{ep.port}"
 

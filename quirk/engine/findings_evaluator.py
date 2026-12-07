@@ -11,6 +11,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
+from cyclonedx.model.crypto import CryptoPrimitive
+
+# Phase 255-06 (I2): this top-level classifier import is acyclic only because
+# quirk.cbom.classifier imports nothing from the engine, and the builder's
+# evidence import is function-local (255-08). Moving either to module level
+# would close the evaluator -> builder -> evidence -> evaluator cycle.
+from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
@@ -36,6 +43,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
     is_undersized_rsa,
+    is_weak_saml_key,
     is_weak_signature_hash,
 )
 
@@ -82,6 +90,80 @@ NIST_IR_8547_DEPRECATION = (
     "Per NIST IR 8547, RSA and ECC are deprecated after 2030 and "
     "disallowed after 2035."
 )
+
+
+# Phase 255-06 (CLASS-04): ssh-audit pseudo-algorithms advertise protocol
+# extensions (strict KEX, RFC 8308 ext-info), not key exchanges.
+_SSH_KEX_PSEUDO_PREFIXES = ("kex-strict-", "ext-info-")
+
+
+def _ssh_offered_kex(e: Any) -> Optional[List[str]]:
+    """Return the key-exchange names an SSH row's ssh-audit JSON offered.
+
+    None means the key exchange was not observed: no ssh_audit_json, invalid
+    JSON, no or an empty "kex" list, or only ssh-audit pseudo-entries.
+    """
+    # A-04 / C4: function-local import, first statement, never inside a
+    # branch. A module-level import would close the cycle
+    # findings_evaluator -> cbom.builder -> intelligence.evidence ->
+    # findings_evaluator (evidence imports this module; 255-08 makes the
+    # builder import evidence predicates).
+    from quirk.cbom.builder import _extract_ssh_algorithms
+
+    raw = getattr(e, "ssh_audit_json", None)
+    if not raw:
+        return None
+    try:
+        items = _extract_ssh_algorithms(raw).get("kex")
+    except AttributeError:
+        # Valid JSON that is not an object (null, a list, a scalar):
+        # the builder calls data.get(), so treat it as not observed.
+        return None
+    if not items:
+        return None
+    names: List[str] = []
+    for item in items:
+        name = item.get("algorithm") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not name:
+            continue
+        if name.startswith(_SSH_KEX_PSEUDO_PREFIXES):
+            continue
+        names.append(name)
+    return names or None
+
+
+def _ssh_kex_is_pqc(kex: List[str]) -> bool:
+    """True when any offered KEX classifies as a KEM at NIST level >= 1."""
+    for name in kex:
+        primitive, level, _classical = classify_algorithm(name)
+        if primitive == CryptoPrimitive.KEM and (level or 0) >= 1:
+            return True
+    return False
+
+
+def _ssh_kex_unrecognised(kex: List[str]) -> List[str]:
+    """Offered KEX names the classifier cannot rate (no NIST level).
+
+    Code review WR-01: only a name with a known level can be called
+    classical. An unrated name may be a hybrid post-quantum KEX the table
+    does not list yet.
+    """
+    unrecognised = []
+    for name in kex:
+        _primitive, level, _classical = classify_algorithm(name)
+        if level is None:
+            unrecognised.append(name)
+    return unrecognised
+
+
+def _ssh_name_list(names: List[str], limit: int = 3) -> str:
+    """First ``limit`` names, then "and N more" when any were left out
+    (code review IN-02)."""
+    shown = ", ".join(names[:limit])
+    omitted = len(names) - limit
+    if omitted > 0:
+        shown += f" and {omitted} more"
+    return shown
 
 
 def _build_finding(
@@ -1038,24 +1120,68 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ))
 
         if proto == "SSH":
-            findings.append(_build_finding(
-                severity="INFO",
-                host=host,
-                port=port,
-                title="SSH quantum planning advisory",
-                description=(
-                    "This SSH host key or key-exchange algorithm relies on RSA or "
-                    "classical ECDH, both vulnerable to a sufficiently large quantum "
-                    "computer. Long-lived SSH credentials face 'harvest now, decrypt "
-                    "later' risk."
-                ),
-                recommendation=(
-                    "Inventory SSH host keys and KEX algorithms; plan migration to "
-                    "post-quantum SSH using ML-KEM (FIPS 203) for key exchange when "
-                    "OpenSSH support lands."
-                ),
-                quantum_vulnerable=True,
-            ))
+            # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
+            # exchange only. Host keys never gate the advisory.
+            kex = _ssh_offered_kex(e)
+            if kex is None and not getattr(e, "ssh_audit_json", None):
+                ssh_description = (
+                    "The key exchange was not observed because ssh-audit was "
+                    "unavailable, so QU.I.R.K. cannot tell whether this SSH "
+                    "service offers a hybrid post-quantum key exchange. "
+                    "Long-lived SSH sessions face harvest-now, decrypt-later "
+                    "risk if it does not."
+                )
+            elif kex is None:
+                # Code review IN-02: ssh-audit ran, but its stored output held
+                # no usable key exchange list (invalid JSON, not an object, an
+                # empty list, or only protocol pseudo-entries).
+                ssh_description = (
+                    "ssh-audit ran, but its output held no usable key "
+                    "exchange list, so the key exchange was not observed and "
+                    "QU.I.R.K. cannot tell whether this SSH service offers a "
+                    "hybrid post-quantum key exchange. Long-lived SSH "
+                    "sessions face harvest-now, decrypt-later risk if it "
+                    "does not."
+                )
+            elif _ssh_kex_unrecognised(kex):
+                # WR-01: never call a name the classifier cannot rate
+                # classical; it may be a hybrid post-quantum KEX.
+                ssh_description = (
+                    "This SSH service offers key exchange methods that "
+                    "QU.I.R.K. cannot classify, so they were not recognised "
+                    "as post-quantum ("
+                    + _ssh_name_list(_ssh_kex_unrecognised(kex))
+                    + "), and no method it recognises as post-quantum. "
+                    "If none of them is a hybrid post-quantum key exchange, "
+                    "recorded sessions face harvest-now, decrypt-later risk."
+                )
+            else:
+                ssh_description = (
+                    "This SSH service offers only classical key exchange ("
+                    + _ssh_name_list(kex)
+                    + "), which a sufficiently large quantum computer could "
+                    "break, so recorded sessions face harvest-now, "
+                    "decrypt-later risk."
+                )
+            if kex is None or not _ssh_kex_is_pqc(kex):
+                findings.append(_build_finding(
+                    severity="INFO",
+                    host=host,
+                    port=port,
+                    title="SSH quantum planning advisory",
+                    description=ssh_description,
+                    # D-20: OpenSSH 9.9 release notes (2024-09-19) and
+                    # OpenSSH 10.0 release notes (2025-04-09).
+                    recommendation=(
+                        "Enable the hybrid post-quantum key exchange "
+                        "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
+                        "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
+                        "upgrade servers that do not offer it and keep "
+                        "classical host keys until post-quantum host keys "
+                        "are supported."
+                    ),
+                    quantum_vulnerable=True,
+                ))
 
         if proto == "CONTAINER":
             pkg_name = (getattr(e, "cipher_suite", "") or "").strip()
@@ -1592,7 +1718,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     live only in the dashboard route (D-08 — all three, not weak-key alone):
       - OIDC RS-family algorithms (`OIDC_ALG_SEVERITY` lookup).
       - The SHA-1 algorithm URI branch.
-      - The weak-key branch (RSA < 2048 bits), where D-01's `(host, port, cert
+      - The weak-key branch (RSA < 2048 bits CRITICAL, EC < 256 bits HIGH;
+        Phase 255 D-07), where D-01's `(host, port, cert
         serial)` dedupe collapses a same-`use`-pair-of-rows-per-certificate SAML
         IdP publication pattern into a single finding per certificate. A distinct
         certificate serial on the same host:port is never suppressed (XSURF-01
@@ -1633,9 +1760,13 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                         f"OIDC endpoint uses {alg} which relies on RSA. "
                         f"RSA is quantum-vulnerable and will be broken by Shor's algorithm."
                     ),
+                    # Phase 255 D-10: ECDSA/EdDSA are not a PQC target. This
+                    # literal is overridden on emission by the RSA catalog
+                    # entry (_build_finding), but stays true at the source.
                     recommendation=(
-                        "Migrate OIDC token signing to ECDSA (ES256/ES384) or EdDSA "
-                        "per NIST PQC roadmap recommendations."
+                        "ECDSA (ES256/ES384) or EdDSA shortens keys but "
+                        "is still quantum-vulnerable; plan ML-DSA (FIPS 204) "
+                        "token signing as libraries support it."
                     ),
                     quantum_vulnerable=True,
                 ),
@@ -1661,7 +1792,9 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                 source="saml",
                 algorithm="SHA1",
             ))
-        elif alg not in OIDC_ALG_SEVERITY and size is not None and isinstance(size, int) and size < 2048:
+        # Phase 255 D-06/D-07: judged by key family through the predicate
+        # shared with evidence.saml_weak_signing_count (RSA < 2048, EC < 256).
+        elif alg not in OIDC_ALG_SEVERITY and is_weak_saml_key(alg, size):
             serial = _saml_cert_serial(sd)
             if serial is not None:
                 dedupe_key = (host, port, serial)
@@ -1677,6 +1810,46 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             _trailing = dict(protocol="SAML", source="saml", algorithm=algorithm)
             if serial is not None:
                 _trailing["instance"] = serial
+            if alg in ("ECDSA", "EC"):
+                # Phase 255 D-07: an EC key below P-256 is HIGH, not CRITICAL.
+                # The description must not name RSA so the finding classifies
+                # as ECDSA in _build_finding (A-13: no compliance controls).
+                _ec_shared = dict(
+                    severity="HIGH",
+                    host=host,
+                    port=port,
+                    recommendation=(
+                        "Replace the IdP certificate with an ECDSA P-256 or larger "
+                        "key now, and plan ML-DSA (FIPS 204) signing as IdP "
+                        "software supports it."
+                    ),
+                    quantum_vulnerable=True,
+                )
+                if _saml_key_use(sd) == "encryption":
+                    findings.append(dict(
+                        _build_finding(
+                            title=f"Weak SAML encryption certificate: {alg}-{size}",
+                            description=(
+                                f"SAML encryption certificate uses a {size}-bit {alg} key, "
+                                f"below the P-256 (256-bit) minimum for elliptic-curve keys."
+                            ),
+                            **_ec_shared,
+                        ),
+                        **_trailing,
+                    ))
+                else:
+                    findings.append(dict(
+                        _build_finding(
+                            title=f"Weak SAML signing certificate: {alg}-{size}",
+                            description=(
+                                f"SAML signing certificate uses a {size}-bit {alg} key, "
+                                f"below the P-256 (256-bit) minimum for elliptic-curve keys."
+                            ),
+                            **_ec_shared,
+                        ),
+                        **_trailing,
+                    ))
+                continue
             _shared = dict(
                 severity="CRITICAL",
                 host=host,

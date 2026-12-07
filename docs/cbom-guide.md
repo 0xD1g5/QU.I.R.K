@@ -72,8 +72,8 @@ level by `quantum_safety_label()` and appear in the dashboard, the API, and `qui
 | Label | NIST level | Examples |
 |-------|-----------|----------|
 | `quantum-safe` | 1 or higher | `AES-256-GCM`, `ML-KEM-768`, `SHA-384` |
-| `quantum-vulnerable` | 0 | `RSA`, `RSA-1024` to `RSA-4096`, `ECDSA`, `X25519`, `SHA-256` |
-| `unknown` | none (algorithm not recognized, or a table entry that carries no level) | an unrecognized cipher name, an RSA key size the table does not list (for example `RSA-8192`) |
+| `quantum-vulnerable` | 0 | `RSA`, any sized RSA, ECDSA or EC key name (for example `RSA-8192`, `ECDSA-256`), `ECDSA`, `X25519`, `SHA-256`, DNSSEC algorithms such as `ECDSAP256SHA256` |
+| `unknown` | none (algorithm not recognized, or a table entry that carries no level) | an unrecognized cipher name, `sha1` |
 
 ### CBOM Output Formats
 
@@ -143,7 +143,7 @@ Algorithms are deduplicated across all endpoints. If 50 TLS endpoints all record
 
 #### Step 3: Classification
 
-`classify_algorithm()` in `quirk/cbom/classifier.py` looks the name up in a table of 120 entries
+`classify_algorithm()` in `quirk/cbom/classifier.py` looks the name up in a table of 148 entries
 (`_ALGORITHM_TABLE`) and returns a `(CryptoPrimitive, nist_level, classical_bits)` tuple:
 
 - **`CryptoPrimitive`**: The type of cryptographic operation — for example `KEY_AGREE`, `PKE`
@@ -152,8 +152,8 @@ Algorithms are deduplicated across all endpoints. If 50 TLS endpoints all record
 - **`nist_level`**: the NIST security strength category:
   - `0` = none of the categories is met; QU.I.R.K. labels this quantum-vulnerable
   - `1`–`5` = quantum-safe, at increasing security strength
-  - `None` = algorithm not recognized, or one of the 11 table entries that carry no level (for
-    example the DNSSEC names `rsasha256` and `rsasha512`, and `sha1`)
+  - `None` = algorithm not recognized, or one of the 4 table entries that carry no level (`sha1`
+    and the Kerberos encryption types `des-cbc-crc`, `des-cbc-md4` and `des-cbc-md5`)
 - **`classical_bits`**: Equivalent classical security strength in bits (e.g., 112 for RSA-2048,
   128 for AES-128-GCM, 256 for AES-256-GCM)
 
@@ -163,6 +163,10 @@ The classifier performs normalization before lookup:
 3. Direct lookup in the algorithm table
 4. Fuzzy normalization: hyphen insertion between letter/digit boundaries
    (e.g., `aes256gcm` → `aes-256-gcm`)
+
+5. Sized key names: a name such as `RSA-8192` or `ECDSA-256` that is not itself a table key
+   resolves to its family (RSA, ECDSA, EC, Ed25519, Ed448 or DSA) at level 0, with the classical
+   strength NIST SP 800-57 gives that key size when it lists one
 
 A name that is still not found returns `(UNKNOWN, None, None)`.
 
@@ -196,9 +200,13 @@ asset components are:
 - **Protocol components** (`CRYPTOGRAPHIC_ASSET / PROTOCOL`): One per TLS or SSH endpoint, carrying
   `ProtocolProperties` (type, version, cipher suites with algorithm references). TLS is the
   builder's default branch, so an endpoint whose protocol has no dedicated skip also gets a
-  `protocol:tls` component. One known case is the `ADVISORY` row the PQC probe writes when the
-  scanning host's OpenSSL cannot test for ML-KEM: it yields a second, empty `protocol:tls`
-  component for the same host and port.
+  `protocol:tls` component.
+
+Rows that record no cryptography the service uses add no component of any kind: `ADVISORY` rows
+(for example the one the PQC probe writes when the scanning host's OpenSSL cannot test for ML-KEM),
+`CLOSED` rows, and email probes that the service refused or never answered. A genuine PQC probe
+row on the same host and port as an ordinary TLS row can still add a second protocol component for
+that host and port.
 
 When hardware devices were inventoried the CBOM also contains device and firmware components, and
 when remediation items exist it carries VEX entries.
@@ -243,12 +251,11 @@ The symmetric and hash levels are the table's own assignments, not a statement a
 standard. Grover's algorithm searches an unsorted space of N items in O(sqrt(N)) steps.
 
 > **DNSSEC algorithm names:** The DNSSEC scanner records the DNSKEY algorithm name (for example
-> `ECDSAP256SHA256`), and those names are separate table keys. `ecdsap256sha256` and
-> `ecdsap384sha384` (DNSSEC algorithms 13 and 14) are classified at NIST level 1 and 3, so a zone
-> signed with them is labelled `quantum-safe`, although plain `ECDSA` is level 0.
-> `rsasha256` and `rsasha512` carry no level and are labelled `unknown`. This inconsistency in the
-> table is an open defect; do not cite the label of a DNSSEC algorithm component as a
-> quantum-safety determination.
+> `ECDSAP256SHA256`), and those names are separate table keys. Every DNSSEC signing algorithm in
+> the table, including `ecdsap256sha256` and `ecdsap384sha384` (DNSSEC algorithms 13 and 14) and
+> the RSA names such as `rsasha256` and `rsasha512`, is classified at NIST level 0 and labelled
+> `quantum-vulnerable`, the same as plain `ECDSA` and `RSA`. This is a CBOM label only: it adds no
+> finding and does not change the readiness score.
 
 > **Note on `alg:none`:** The `quantum-vulnerable` label for a JWT whose `alg` is `none` reflects
 > that `nist_level == 0`, but the actual risk is a critical authentication bypass, not a quantum

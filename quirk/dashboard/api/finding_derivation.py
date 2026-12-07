@@ -31,6 +31,7 @@ from quirk.util.weak_crypto import (
     is_max_legacy_tls,
     is_undersized_rsa,
     is_weak_signature_hash,
+    max_legacy_version,
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 
@@ -154,14 +155,17 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
     if is_max_legacy_tls(_tls_ver, _tls_sup):
         # D-05: title kept (today's ticket fingerprint); bridged to the report's
         # "Only legacy TLS versions offered (no TLS 1.2+)".
+        # Phase 255 D-21: the version is derived (an empty tls_version is
+        # inferred from the supported list), so the title never reads "None".
+        _legacy_ver = max_legacy_version(_tls_ver, _tls_sup)
         findings.append(FindingItem(
             id=ep.id,
             host=ep.host,
             port=ep.port,
             severity="HIGH",
-            title=f"Legacy TLS version: {ep.tls_version}",
+            title=f"Legacy TLS version: {_legacy_ver}",
             protocol="TLS",
-            description=f"Server accepts {ep.tls_version} which is deprecated and insecure.",
+            description=f"Server accepts {_legacy_ver} which is deprecated and insecure.",
             remediation="Disable TLSv1.0 and TLSv1.1. Enforce TLS 1.2 minimum, prefer TLS 1.3.",
             quantum_risk=None,
             source="tls",

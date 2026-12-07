@@ -10,9 +10,10 @@ from quirk.scanner.target_outcome import (
     is_advisory_only_error_row,
 )
 from quirk.util.weak_crypto import (
-    has_legacy_tls_versions_signal,
+    has_any_legacy_tls,
     is_legacy_tls_version,
     is_weak_cipher,
+    is_weak_saml_key,
 )
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -94,6 +95,10 @@ def _is_unanswered_email_probe(ep) -> bool:
     if blocker not in _NO_RESPONSE_BLOCKERS:
         return False
     return not (getattr(ep, "tls_version", "") or "")
+
+
+# Phase 255 D-26: public name for the CBOM builder's non-inventory skip (the private name stays).
+is_unanswered_email_probe = _is_unanswered_email_probe
 
 
 _PROTOCOL_KEYS = ("TLS", "HTTP", "SSH", "UNKNOWN", "KERBEROS", "SAML", "DNSSEC",
@@ -292,9 +297,11 @@ def build_evidence_summary(
     # there) and, on the CLI side, silently counted ANY LOW finding as
     # "legacy TLS present" -- inflated by any future unrelated LOW finding
     # class. This counter must NEVER be re-derived from findings; it reads
-    # endpoint fields directly via the shared
-    # weak_crypto.has_legacy_tls_versions_signal() predicate, mirroring
-    # findings_evaluator._has_legacy_tls_versions() exactly.
+    # endpoint fields directly via the shared weak_crypto.has_any_legacy_tls()
+    # predicate. Phase 255 D-22: that is the LOW-tier signal OR the HIGH-tier
+    # is_max_legacy_tls(), the same two predicates the findings use, so an
+    # SSL-only row (which the narrow TLS 1.0/1.1 signal misses) is counted and
+    # never outscores a TLS 1.0-only one.
     legacy_tls_count = 0
 
     for ep in endpoint_list:
@@ -315,7 +322,7 @@ def build_evidence_summary(
             pqc_hybrid_endpoint_count += 1
         if proto == "TLS" and (getattr(ep, "tls_supported_versions", "") or ""):
             tls_enum_success_count += 1
-        if proto == "TLS" and has_legacy_tls_versions_signal(
+        if proto == "TLS" and has_any_legacy_tls(
             getattr(ep, "tls_version", "") or "",
             getattr(ep, "tls_supported_versions", "") or "",
         ):
@@ -397,10 +404,10 @@ def build_evidence_summary(
         # composite), so the RSA/EC prefix checks would otherwise claim them.
         # It is certificate-gated (the row carries a certificate expiry), so an
         # ML-DSA name on a KMS key, JWT or DNSSEC row never earns certificate
-        # credit. RSA/ECDSA keep their meaning for non-score consumers. Note:
-        # ML-DSA leaf certificates cannot reach this today, because
-        # `cryptography` raises "Unknown key type" in tls_scanner._pubkey_info
-        # (Phase 234 D-20; follow-up todo filed by plan 234-08).
+        # credit. RSA/ECDSA keep their meaning for non-score consumers. Since
+        # Phase 255 (CLASS-03) a PQC leaf certificate reaches this bucket: the
+        # TLS scanner names the key from the certificate's algorithm OID
+        # (tls_scanner._record_leaf_cert) instead of failing on it.
         # Phase 234 review D-31 (IN-06): a PQC or composite NAME on a row with
         # no certificate lands in no bucket. It earns no certificate credit
         # (above), and it must not fall through to the RSA/EC prefix checks
@@ -455,7 +462,8 @@ def build_evidence_summary(
                     _seen_saml_certs.add(_saml_key)
                 if is_weak_cipher(_saml_alg):
                     saml_weak_signing_count += 1
-                elif _saml_size is not None and isinstance(_saml_size, int) and _saml_size < 2048:
+                # Phase 255 D-08: same predicate as the evaluator's finding.
+                elif is_weak_saml_key(_saml_alg, _saml_size):
                     saml_weak_signing_count += 1
 
         elif proto == "DNSSEC":

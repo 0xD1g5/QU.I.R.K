@@ -61,7 +61,7 @@ Modern TLS measures whether your encryption is current. Legacy TLS versions (1.0
 
 | Driver | Max Impact | Trigger |
 |--------|-----------|---------|
-| Legacy TLS versions allowed | −14 pts | TLS 1.0 or 1.1 accepting connections |
+| Legacy TLS versions allowed | −14 pts | TLS 1.0 or 1.1 accepting connections, or a server that offers only SSLv2 or SSLv3 |
 | Unknown open services | −6 pts | Open ports that didn't respond to TLS, HTTP, or SSH |
 | Assessment visibility blockers | −5 pts | The same number of endpoints with a recorded scan error, saturating at 40, weighted separately because it also limits how much of the TLS posture could be assessed |
 
@@ -102,7 +102,7 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Unknown service inventory | −6 pts | Services that couldn't be identified |
 | Quantum-vulnerable certificate keys (RSA/ECDSA/EdDSA) | −8 pts | At least one RSA, ECDSA or EdDSA (Ed25519, Ed448) certificate key found. A flat penalty, not count-based: one classical certificate needs replacing as surely as forty |
 | Certificate key types undetermined | −8 pts | Certificates were observed and at least one was not recognised as RSA, EC, EdDSA or post-quantum: no key type was recorded, or the key type is another algorithm such as DSA (treated as the worst case, the same penalty as a classical key). It applies even when other certificates on the scan are post-quantum: one post-quantum certificate does not excuse the undetermined ones, and the post-quantum credit below is counted separately. When classical keys were also found, the classical penalty applies instead, never both |
-| Post-quantum key exchange or certificate key | +8 pts | At least one endpoint negotiated the hybrid post-quantum key exchange X25519MLKEM768, or at least one certificate key is ML-DSA, SLH-DSA or a composite key that includes one (the earlier names Dilithium and SPHINCS+, and Falcon / FN-DSA, count too). A post-quantum or composite key name on a result that carries no certificate, such as a KMS or token-signing key, earns nothing and is not counted as a classical certificate key either. One credit, never both. Only the key exchange lifts the 84 ceiling (§3.6); a post-quantum certificate key alone does not. ML-DSA, SLH-DSA and composite certificate keys earn the credit when a scanner reports them, but today's TLS scanner cannot read an ML-DSA leaf certificate (its certificate library does not recognise the algorithm): the endpoint is recorded as a scan error with no certificate key type and no expiry date, so the certificate earns no credit and is not counted as an observed certificate. A scan run from a host whose own OpenSSL is too old to probe the key exchange also records a placeholder that currently counts here, so the credit can appear without a real detection |
+| Post-quantum key exchange or certificate key | +8 pts | At least one endpoint negotiated the hybrid post-quantum key exchange X25519MLKEM768, or at least one certificate key is ML-DSA, SLH-DSA or a composite key that includes one (the earlier names Dilithium and SPHINCS+, and Falcon / FN-DSA, count too). A post-quantum or composite key name on a result that carries no certificate, such as a KMS or token-signing key, earns nothing and is not counted as a classical certificate key either. One credit, never both. Only the key exchange lifts the 84 ceiling (§3.6); a post-quantum certificate key alone does not. The TLS scanner records an ML-DSA or SLH-DSA leaf certificate with its key name and expiry date, so that certificate earns the credit and counts as an observed certificate. A scan run from a host whose own OpenSSL is too old to probe the key exchange also records a placeholder that currently counts here, so the credit can appear without a real detection |
 | Bearer token weak algorithm | −6 pts | Number of assessable endpoints with a bearer token declaring any algorithm other than `none`. Every declared algorithm counts, including one the CBOM classifier labels quantum-safe such as `ML-DSA-65` (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
 | OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
@@ -325,7 +325,7 @@ The table below maps common finding titles to their plain-English explanation an
 | TLS certificate issued by untrusted CA | MEDIUM | Certificate chain does not validate to a trusted root | Replace with a cert from a trusted CA, or install the correct chain |
 | TLS certificate uses a weak signature hash | HIGH / LOW | (5.29) The server's leaf certificate is signed with SHA-1, MD5, MD4 or MD2, hashes with practical collision attacks. HIGH for a CA-issued leaf; LOW for a self-signed leaf, which already carries the HIGH "TLS certificate is self-signed". Only the leaf is checked: intermediate certificates are not stored | Reissue the certificate with a SHA-256 or stronger signature |
 | TLS handshake blocked assessment | MEDIUM | The TLS handshake failed or timed out, so the negotiated version, cipher suite and certificate could not be assessed | Validate service config; add to exclusions if expected |
-| SSH quantum planning advisory | INFO | Emitted once for every SSH endpoint whose probe recorded no error (an SSH probe that errored gets an INFO "Informational protocol observation" instead). Its text says the host key or key exchange relies on RSA or classical ECDH, but the finding does not check which algorithms the server offers, so it also appears for a server that already uses a post-quantum hybrid key exchange | Plan migration to post-quantum SSH key exchange using ML-KEM (FIPS 203). OpenSSH has offered the hybrid `mlkem768x25519-sha256` key exchange since 9.9 and uses it by default since 10.0 |
+| SSH quantum planning advisory | INFO | Raised for an SSH endpoint whose probe recorded no error (an SSH probe that errored gets an INFO "Informational protocol observation" instead) when the key exchange it offers is classical only. It is based on the key exchange, not the host key. When ssh-audit is installed, the advisory names the classical key exchange methods offered; a server that also offers a hybrid post-quantum key exchange (`mlkem768x25519-sha256`, `sntrup761x25519-sha512@openssh.com` or `x25519mlkem768`, or one of the other hybrid names in ssh-audit's algorithm database: the `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` ML-KEM drafts and the round-3 Kyber draft names) gets no advisory. When ssh-audit is not installed the key exchange is not observed, and the advisory says so. When ssh-audit ran but stored no usable key exchange list, the advisory says that instead. Every classical key exchange in ssh-audit's algorithm database (the Diffie-Hellman groups and group exchange, `curve448-sha512`, and the brainpool and other ECDH curves) is rated classical, so a stock OpenSSH server without a hybrid key exchange reads "offers only classical key exchange". A method in neither list is never called classical: the advisory names it and says it was not recognised as post-quantum | Enable the hybrid post-quantum key exchange `mlkem768x25519-sha256` (ML-KEM, FIPS 203). OpenSSH has offered it since 9.9 and uses it by default since 10.0. Keep classical host keys until post-quantum host keys are supported |
 | Unknown open service | MEDIUM | Open port did not respond to TLS, HTTP, or SSH probes | Inventory this service; close if unneeded |
 | mTLS required | INFO | Service requires client certificate — positive signal. Raised when the handshake itself is refused, and (5.29) when the handshake completes and the server then rejects the connection because no client certificate was sent; in that case the endpoint's certificate findings are kept. Shown on the dashboard Findings page too (5.29) | No action; note for zero-trust posture documentation |
 | JWKS fetched with TLS certificate verification disabled | HIGH | A JWKS URL was fetched with `allow_insecure_jwks` on, so its TLS certificate check was turned off. One finding per URL fetched | Turn off `security.allow_insecure_jwks` (or `--allow-insecure-jwks`) and fix the endpoint certificate. Counted in the findings totals, but does not change the readiness score |
@@ -346,9 +346,9 @@ The Cryptographic Bill of Materials (CBOM) is an inventory of the cryptographic 
 
 | Label | Meaning | Example Algorithms |
 |-------|---------|-------------------|
-| `quantum-safe` | Assigned a NIST quantum security level of 1 or higher in QU.I.R.K.'s algorithm table | AES-256-GCM, AES-128, SHA-384, `hmac-sha2-512`, ML-KEM-768, ML-DSA-65, SLH-DSA-128 |
-| `quantum-vulnerable` | Assigned NIST quantum security level 0: asymmetric algorithms broken by Shor's algorithm, and legacy or weak primitives the table rates at level 0 | RSA (any size), ECDSA, `ecdh-sha2-nistp256`, DH-2048, X25519, SHA-256, SHA-1, 3DES |
-| `unknown` | Algorithm name not recognized by the algorithm table | Unrecognized algorithm names |
+| `quantum-safe` | Assigned a NIST quantum security level of 1 or higher in QU.I.R.K.'s algorithm table | AES-256-GCM, AES-128, SHA-384, `hmac-sha2-512`, ML-KEM-768, ML-DSA-65, SLH-DSA-128, and the other ML-DSA, SLH-DSA and HashML-DSA parameter sets (for example `SLH-DSA-SHA2-128s`, `HashML-DSA-65`) |
+| `quantum-vulnerable` | Assigned NIST quantum security level 0: asymmetric algorithms broken by Shor's algorithm, and legacy or weak primitives the table rates at level 0 | RSA (any size), ECDSA, `ecdh-sha2-nistp256`, DH-2048, X25519, SHA-256, SHA-1, 3DES; sized key names such as `ECDSA-256` or `RSA-8192`; the DNSSEC signing algorithms, including `ECDSAP256SHA256` and `ECDSAP384SHA384` (algorithms 13 and 14) |
+| `unknown` | Algorithm name not recognized by the algorithm table, or one of the few table entries that carry no level | Unrecognized algorithm names; `sha1` |
 
 **The green Safe badge's text is getting darker (Phase 165 tokens, applied in Phase 217; released
 in 5.27.0).** On the dashboard's Certificates and Hardware pages,
@@ -590,6 +590,25 @@ Hardware devices appear in the CBOM and on the dashboard, but **do not contribut
 
 > **Client Conversation — Hardware Devices Detected:**
 > "The hardware devices we found are captured in the CBOM and assigned CNSA 2.0 remediation tiers — those are the Tier 1 through Tier N/A labels you see in the Hardware Inventory section. They're advisory findings, which means they sit alongside your remediation plan rather than inside the numbers: they don't change the quantum-readiness score or the migration roadmap. The score measures your services' and endpoints' cryptographic posture — TLS health, certificate validity, algorithm agility. Hardware device tiers are a separate informational layer that tells you which network devices need to be replaced or upgraded on the quantum timeline, but they don't feed into any subscore. So yes, the score stayed the same when we found those devices — that's by design."
+
+**Planning Window.** The per-scan report's Hardware PQC Advisory section opens with this note:
+
+> Listed for post-quantum migration planning only. Planning windows are QU.I.R.K. targets, not NSA CNSA 2.0 deadlines.
+
+Each CNSA 2.0 remediation tier maps to one planning window. The years are QU.I.R.K.'s own migration planning targets, not dates set by NSA:
+
+| Tier | Planning Window |
+|------|-----------------|
+| Tier 1 | Replace by 2030 |
+| Tier 2 | Firmware upgrade 2030–2033 |
+| Tier 3 | Monitor; re-evaluate 2033+ |
+| Tier N/A | EOL before PQC migration window |
+
+Where each surface shows it:
+
+- **HTML report:** the hardware table has a "Planning Window" column holding the string for the device's tier. The PDF is a print of the HTML report, so it shows the same column.
+- **DOCX report:** the section carries the same note, but its hardware table has no Planning Window column.
+- **Dashboard API:** each entry in `hardware_findings` (from `GET /api/scan/latest`) carries the planning window in its `remediation` field. A tier outside the four above gets "Review device PQC roadmap". The dashboard's Hardware Inventory tables do not show this field.
 
 ### 10.3 Enabling Hardware Scanning
 
@@ -2469,11 +2488,11 @@ names a specific algorithm —
 undersized RSA keys, and any non-RSA quantum-vulnerable algorithm (ECDSA, DSA, DH) — are the classes
 that reliably do carry narrative text.
 
-One report-side exception to "no narrative for those classes": the matcher is a plain substring
-test, so the report's `HTTP on TLS-designated port` finding (plaintext HTTP on a TLS port) matches
-the `DES` keyword inside the word "designated" and picks up the DES narrative. The report then lists
-an "Authentication exposure" risk for it. The dashboard never emits that title, so the drawer is
-unaffected.
+The keyword match is whole-word: an algorithm name counts only when it stands on its own, not
+inside a longer word. So the report's `HTTP on TLS-designated port` finding (plaintext HTTP on a TLS
+port) carries no narrative, because "designated" no longer matches `DES`. Earlier releases matched
+plain substrings, gave that finding the DES narrative and listed an "Authentication exposure" risk
+for it. The dashboard never emits that title, so the drawer was never affected.
 
 The attribution panel (theme, lift, closure) is independent of the narrative and always renders in
 full even when the narrative is absent — an absent narrative never hides or blanks the attribution.
@@ -2566,7 +2585,8 @@ vocabularies. More significantly for anyone comparing scores across scans: the
 "Legacy TLS versions present" Modern TLS contributor is **no longer driven by the count of ALL
 LOW-severity findings** — a proxy any newly-added LOW-severity finding class could silently
 inflate, whether or not it had anything to do with TLS — **but is now derived from which endpoints
-actually accept TLS 1.0/1.1** (`legacy_tls_count`). Before this fix the same scan could score
+actually accept TLS 1.0/1.1** (`legacy_tls_count`). The same count also includes endpoints that
+offer only SSLv2 or SSLv3, so an SSLv3-only server scores no higher than a TLS 1.0-only one. Before this fix the same scan could score
 differently on the two pipelines. If you re-run an older scan and its Modern TLS or Hygiene
 subscore differs from what was previously reported for the same estate, that is this contributor
 change, not a regression.

@@ -1250,7 +1250,7 @@ ceiling anchor, used for the D-04 before/after PQC-readiness demo. Binds `127.0.
 | Port  | Service    | Image                                   | Expected Finding                                                        | Severity |
 |-------|------------|-------------------------------------------|-----------------------------------------------------------------------------|----------|
 | 39444 | oqs-nginx  | openquantumsafe/nginx (sha256-pinned)     | Negotiated group `X25519MLKEM768` (NamedGroup 4588), recorded as a TLS endpoint with `cipher_suite=X25519MLKEM768` | Informational (agility signal) |
-| 39444 | oqs-nginx  | openquantumsafe/nginx (sha256-pinned)     | ML-DSA-65 certificate: the server presents it, but no key or signature algorithm is recorded for it (the PQC probe reads only the negotiated group, and the TLS scanner cannot parse an ML-DSA key; see the note below) | none |
+| 39444 | oqs-nginx  | openquantumsafe/nginx (sha256-pinned)     | ML-DSA-65 certificate recorded by the TLS scanner: key and signature algorithm `ML-DSA-65`, issuer `CN=oqstest CA`, expiry 2027-05-18, no scan error (see the note below) | MEDIUM `TLS certificate issued by untrusted CA` (the lab CA is not a public root) |
 
 **Start:**
 
@@ -1265,15 +1265,20 @@ PROFILE_ARGS="--profile oqs-nginx" ./lab.sh up
 > not in the default TLS port list, so add it to `scan.ports_tls`.
 
 > **What the ordinary TLS scanner records here.** Adding 39444 to `scan.ports_tls` also runs the
-> regular TLS scanner against it. When Python's `ssl` module is linked against an OpenSSL that
-> supports ML-DSA (3.5 or later), the handshake completes and that TLS row keeps the certificate's
-> subject and issuer. The `cryptography` library cannot parse the ML-DSA key, so the row has no key
-> algorithm or size and carries a `TLS_ERROR: UnsupportedAlgorithm` scan error, which the CLI
-> findings list reports as an INFO `Informational protocol observation`.
+> regular TLS scanner against it. That TLS row records the ML-DSA-65 leaf: subject `CN=oqs-nginx`,
+> issuer `CN=oqstest CA`, key algorithm and signature algorithm `ML-DSA-65` (no key size), expiry
+> 2027-05-18 and the SPKI fingerprint, with no scan error. This was measured live on both dependency
+> lines: sslyze 7.0.1 with cryptography 50, and sslyze 6.3.1 with cryptography 46, where sslyze
+> cannot connect and the scanner falls back to Python's `ssl` module. That fallback needs Python's
+> `ssl` linked against an OpenSSL that supports ML-DSA (3.5 or later). The certificate counts as a
+> post-quantum certificate key, and the CLI findings list reports a MEDIUM `TLS certificate issued
+> by untrusted CA` for it.
 
 **Expected scanner findings:** the agility scoring path records this endpoint's hybrid
-key-exchange (not its PQC signature, which the scanner cannot parse) as a quantum-readiness positive signal (each scoring domain is clamped
-at 25.0; the oracle uses this endpoint as the agility ceiling anchor for the before/after demo).
+key-exchange and its ML-DSA-65 certificate key as one post-quantum positive signal (one +8 credit,
+never both; each scoring domain is clamped at 25.0; the oracle uses this endpoint as the agility
+ceiling anchor for the before/after demo). A live scan of this profile alone (2026-12-06, sslyze
+6.3.1 line) scored readiness 100 with agility 25, against 97 before the leaf was recorded.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-oqs-nginx`
 
@@ -1693,7 +1698,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 39380     | redis-tls (TLS)            | redis-tls        | Weak cipher suite on broker TLS endpoint HIGH                                                 |
 | 39432     | postgres-tls               | postgres-tls     | oracle target only: weak cipher suite on database TLS endpoint (no current scanner path)      |
 | 39443     | grpc-tls                   | grpc-tls         | TLS certificate uses quantum-vulnerable RSA key MEDIUM                                        |
-| 39444     | oqs-nginx                  | oqs-nginx        | X25519MLKEM768 hybrid group (agility signal); no key algorithm is recorded for the ML-DSA-65 cert (see §3.30) |
+| 39444     | oqs-nginx                  | oqs-nginx        | X25519MLKEM768 hybrid group (agility signal); ML-DSA-65 cert recorded with key, signature and expiry, no scan error (see §3.30) |
 | 47808/udp | otics-bacnet               | otics            | bacnet_vendor=5 (Johnson Controls), bacnet_model=FX16                                         |
 
 ---

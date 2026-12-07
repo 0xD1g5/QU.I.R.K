@@ -17,6 +17,7 @@ D-04/Phase99: REMEDIATION_CATALOG added — same key set, weakness-specific copy
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -437,8 +438,9 @@ _RISK_SEVERITY_INCLUDE: frozenset[str] = frozenset({"CRITICAL", "HIGH", "MEDIUM"
 
 # D-02 / EXEC-02: keywords checked against finding title/category/check_id (case-insensitive).
 # Ordered: first match wins for a given finding.
-# Phase 99: codesign expiry keys MUST precede "DES" — "CODESIGN_EXPIRY" contains "DES" as
-# a substring and would false-match if "DES" were checked first.
+# Phase 255 D-23: each keyword is matched as a whole token (_ALGO_KEYWORD_PATTERNS below),
+# which makes the old substring hazard ("CODESIGN_EXPIRY" containing "DES") moot; the
+# order is kept anyway so precedence between keywords is unchanged.
 _ALGO_KEYWORDS: tuple[str, ...] = (
     # Phase 99 CTX-03: code-signing expiry — matched via check_id field (A1 route).
     # Placed first to prevent false-match against "DES" substring.
@@ -458,6 +460,33 @@ _ALGO_KEYWORDS: tuple[str, ...] = (
     "RC4",
     "3DES",
     "DES",
+)
+
+# Phase 255 D-23 / A-11: whole-token patterns, one per _ALGO_KEYWORDS entry, same order.
+# A keyword matches only when no letter or digit touches it, so "TLS-designated",
+# "provides" and "includes" never read as DES and "EdDSA" never reads as DSA.
+# Three explicit compound patterns keep a classification a reader needs:
+#   DH    - also DHE, ECDH and ECDHE (forward-secrecy texts keep the DH narrative);
+#   RSA   - also the DNSSEC names RSAMD5 / RSASHA1 / RSASHA256 / RSASHA512;
+#   ECDSA - also the DNSSEC names ECDSAP256SHA256 / ECDSAP384SHA384.
+# Patterns are fixed escaped literals with single lookarounds (linear; T-255-07).
+_TOKEN_BEFORE = r"(?<![A-Z0-9])"
+_TOKEN_AFTER = r"(?![A-Z0-9])"
+_ALGO_KEYWORD_COMPOUNDS: Dict[str, str] = {
+    "DH": _TOKEN_BEFORE + r"(?:EC)?DHE?" + _TOKEN_AFTER,
+    "RSA": _TOKEN_BEFORE + r"RSA(?:" + _TOKEN_AFTER + r"|(?=MD5|SHA))",
+    "ECDSA": _TOKEN_BEFORE + r"ECDSA(?:" + _TOKEN_AFTER + r"|(?=P(?:256|384)SHA))",
+}
+_ALGO_KEYWORD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (
+        keyword,
+        re.compile(
+            _ALGO_KEYWORD_COMPOUNDS.get(
+                keyword, _TOKEN_BEFORE + re.escape(keyword.upper()) + _TOKEN_AFTER
+            )
+        ),
+    )
+    for keyword in _ALGO_KEYWORDS
 )
 
 # ---------------------------------------------------------------------------
@@ -732,8 +761,8 @@ def _classify_finding(finding: Dict[str, Any]) -> Optional[str]:
     """D-02: map a finding to a crypto-class key in ALGO_IMPACT_MAP.
 
     Inspects finding severity (must be in _RISK_SEVERITY_INCLUDE) and then
-    title/description/category/check_id for keyword matches (case-insensitive).
-    Returns None if no match or severity below threshold.
+    title/description/category/check_id for whole-token keyword matches
+    (case-insensitive; Phase 255 D-23). Returns None if no match or severity below threshold.
     """
     severity = str(finding.get("severity", "")).upper()
     if severity not in _RISK_SEVERITY_INCLUDE:
@@ -747,8 +776,8 @@ def _classify_finding(finding: Dict[str, Any]) -> Optional[str]:
         str(finding.get("check_id", "")),
     ]).upper()
 
-    for keyword in _ALGO_KEYWORDS:
-        if keyword.upper() in search_text:
+    for keyword, pattern in _ALGO_KEYWORD_PATTERNS:
+        if pattern.search(search_text):
             return keyword
     return None
 

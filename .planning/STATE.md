@@ -4,11 +4,11 @@ milestone: v5.32
 milestone_name: Report Truth
 status: planning
 last_updated: "2026-12-07T02:00:00.000Z"
-last_activity: "2026-12-06 -- v5.32 Report Truth opened (Phases 255-261, 47 requirements); next /gsd-discuss-phase 255"
+last_activity: "2026-12-07 -- Phase 255 planned (13 plans, 9 waves); executing on v532-phase-255"
 progress:
   total_phases: 7
   completed_phases: 0
-  total_plans: 0
+  total_plans: 13
   completed_plans: 0
   percent: 0
 ---
@@ -1602,9 +1602,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: Not started (v5.32 roadmap defined, Phases 255–261)
-Plan: —
-Status: Ready to plan. 47 requirements mapped to 7 phases; every P2 candidate re-verified against `main` at `d9347458` before scoping (`.planning/research/v5.32-PM-REVIEW.md`, Scope A); ledger reprioritised in `afc3c9be` (321 open: 4 P1, 85 P2, 232 P3). 255 → 256 → 257 → 258 in sequence (score path; SCORE-23 re-measures before any tag, 212 §8); 259 and 260 independent; 261 (release 5.32.0) depends on all. Human dates: `hw_cve` goes stale 2027-01-05 (if the release slips past about 2026-12-28, re-verify `hw_cve` + QRAMM in a standalone commit first); QRAMM 2027-01-27; CBOM guidance watch due 2027-03-19. Carried HUMAN-UAT: UAT-251-17, UAT-251-18, 252 Part 3, cloud-init VM boot. Ledger rows owed at kickoff for the doc review's D-1, G-1 and V-1/V-2 (DOCS-06..08).
+Phase: 255 of 255–261 (Classification and CBOM Correctness): PLANNED.
+Plan: 0 of 13 complete (9 waves)
+Status: Ready to execute Phase 255. 255-CONTEXT D-01..D-37 + A-01..A-16 (recommend-and-lock; A-01 follows ROADMAP SC3 for CLASS-04, requirement text amended at close). Plan checker: 1 blocker + 6 warnings fixed in one revision; re-check found N1, fixed by hand (A-16).
+- Previous status: Ready to plan. 47 requirements mapped to 7 phases; every P2 candidate re-verified against `main` at `d9347458` before scoping (`.planning/research/v5.32-PM-REVIEW.md`, Scope A); ledger reprioritised in `afc3c9be` (321 open: 4 P1, 85 P2, 232 P3). 255 → 256 → 257 → 258 in sequence (score path; SCORE-23 re-measures before any tag, 212 §8); 259 and 260 independent; 261 (release 5.32.0) depends on all. Human dates: `hw_cve` goes stale 2027-01-05 (if the release slips past about 2026-12-28, re-verify `hw_cve` + QRAMM in a standalone commit first); QRAMM 2027-01-27; CBOM guidance watch due 2027-03-19. Carried HUMAN-UAT: UAT-251-17, UAT-251-18, 252 Part 3, cloud-init VM boot. Ledger rows owed at kickoff for the doc review's D-1, G-1 and V-1/V-2 (DOCS-06..08).
 Last activity: 2026-12-06 — Milestone v5.32 started on branch `v532-open`. REQUIREMENTS.md, ROADMAP.md, PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.31 Close Record — superseded as Current Position 2026-12-06 (v5.32 opened)

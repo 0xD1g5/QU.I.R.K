@@ -556,11 +556,12 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 243 GUIDE-02 (D-06): sibling of the optional-extra advisory; a
     # missing external tool is scanner state, not a control violation.
     "Scanner skipped — required tool not installed",
-    # 243-REVIEW WR-02: non-RSA weak SAML certificate titles. The evaluator's
-    # size < 2048 branch also fires on ECDSA P-256/P-384, a known false
-    # positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical), so
-    # no undersized-key control is attached until EC keys are judged by curve
-    # size. RSA-keyed titles still map (see TITLE_PREFIX_ALIASES).
+    # 243-REVIEW WR-02: non-RSA weak SAML certificate titles. The P-256 false
+    # positive (LEDGER 261201-saml-p256-certificate-reported-weak-critical) is
+    # fixed: since Phase 255 EC keys are judged by curve size, so only an EC
+    # key below 256 bits yields a (HIGH) finding. These titles stay unmapped,
+    # so that EC < 256 finding carries no undersized-key control (A-13).
+    # RSA-keyed titles still map (see TITLE_PREFIX_ALIASES).
     "Weak SAML encryption certificate (non-RSA key)",
     "Weak SAML signing certificate (non-RSA key)",
     # Phase 243 GUIDE-02 (D-06): AST template form (trailing space) of

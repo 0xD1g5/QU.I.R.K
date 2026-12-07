@@ -126,6 +126,47 @@ _MAX_LEGACY_VERSIONS: Final[frozenset[str]] = frozenset(
 )
 
 
+# Phase 255 D-21: ascending protocol order used to infer the highest offered
+# version when the negotiated one is missing. Only exact members are ranked;
+# any other string is ignored (T-255-21), never raised on.
+_TLS_VERSION_ORDER: Final[tuple[str, ...]] = (
+    "SSLv2",
+    "SSLv3",
+    "TLSv1",
+    "TLSv1.1",
+    "TLSv1.2",
+    "TLSv1.3",
+)
+
+
+def max_legacy_version(
+    tls_version: str | None, tls_supported_versions: str | None
+) -> str | None:
+    """Return the endpoint's highest version when it is legacy and no TLS 1.2+
+    is offered, else ``None`` (Phase 255 D-21).
+
+    The version is the stripped *tls_version*; when that is empty or not a
+    member of ``_TLS_VERSION_ORDER`` it is inferred as the highest entry of
+    *tls_supported_versions* by
+    ``_TLS_VERSION_ORDER`` (unknown strings ignored). A TLS 1.2/1.3 entry in
+    the supported list always wins (returns ``None``), as in
+    :func:`is_max_legacy_tls`. Callers that need a printable version (the
+    dashboard HIGH title) use this so they never render "None".
+    """
+    supported = (tls_supported_versions or "").strip()
+    versions = {v.strip() for v in supported.split(",") if v.strip()}
+    if _MODERN_TLS_VERSIONS & versions:
+        return None
+    ver = (tls_version or "").strip()
+    # Code review IN-05: an unrecognised negotiated version (e.g. "TLSv1.0")
+    # is treated like an empty one, so the supported list still drives the
+    # inference instead of suppressing it.
+    if ver not in _TLS_VERSION_ORDER:
+        ranked = [v for v in _TLS_VERSION_ORDER if v in versions]
+        ver = ranked[-1] if ranked else ""
+    return ver if ver in _MAX_LEGACY_VERSIONS else None
+
+
 def is_max_legacy_tls(
     tls_version: str | None, tls_supported_versions: str | None
 ) -> bool:
@@ -144,13 +185,33 @@ def is_max_legacy_tls(
     * A TLS 1.2/1.3 entry in ``tls_supported_versions`` wins even when
       ``tls_version`` itself reads legacy (inconsistent scanner data is
       treated as modern-capable, never as a false HIGH).
+
+    Phase 255 D-21: an empty ``tls_version`` is inferred as the highest entry
+    of ``tls_supported_versions`` (see :func:`max_legacy_version`), so a
+    legacy-only list is HIGH even when the negotiated version is missing.
     """
-    ver = (tls_version or "").strip()
-    if ver not in _MAX_LEGACY_VERSIONS:
-        return False
-    supported = (tls_supported_versions or "").strip()
-    versions = {v.strip() for v in supported.split(",") if v.strip()}
-    return not (_MODERN_TLS_VERSIONS & versions)
+    return max_legacy_version(tls_version, tls_supported_versions) is not None
+
+
+def has_any_legacy_tls(
+    tls_version: str | None, tls_supported_versions: str | None
+) -> bool:
+    """Return True iff the endpoint offers any legacy version, either tier
+    (Phase 255 D-22).
+
+    One audience: ``evidence.build_evidence_summary``'s ``legacy_tls_count``
+    counter, which must count every row the findings rate legacy (LOW or HIGH
+    tier), including SSL-only servers. Without the HIGH-tier leg an SSLv3-only
+    endpoint was not counted and outscored a TLS 1.0-only one.
+
+    :func:`has_legacy_tls_versions_signal` is deliberately not widened to do
+    this: it is the LOW-tier predicate the findings share, and its docstring
+    pins its exact historical TLS 1.0/1.1 behaviour. Composing the two shared
+    predicates here keeps the counter tied to the findings (Phase 211-03).
+    """
+    return has_legacy_tls_versions_signal(
+        tls_version, tls_supported_versions
+    ) or is_max_legacy_tls(tls_version, tls_supported_versions)
 
 
 def is_weak_cipher_classification(cipher: str | None) -> bool:
@@ -209,3 +270,29 @@ def is_undersized_rsa(alg: str | None, size) -> bool:
     if not isinstance(size, int) or isinstance(size, bool):
         return False
     return 0 < size < 2048
+
+
+_EC_FAMILY: Final[frozenset[str]] = frozenset({"ECDSA", "EC"})
+
+
+def is_weak_saml_key(alg: str | None, size) -> bool:
+    """Return True iff a SAML certificate key is undersized for its family
+    (Phase 255 CLASS-02, D-06).
+
+    RSA / RSA-PSS keys are weak below 2048 bits (via
+    :func:`is_undersized_rsa`); ECDSA / EC keys are weak below 256 bits (the
+    same P-256 floor the TLS undersized-ECDSA check uses). Every other
+    algorithm (Ed25519, Ed448, UNKNOWN, ``None``) returns False. Shared by
+    ``findings_evaluator.evaluate_identity_endpoints`` (the finding) and
+    ``evidence.build_evidence_summary`` (``saml_weak_signing_count``, the
+    score penalty) so a key cannot gain or lose one without the other. *size*
+    must be an ``int`` (a ``bool`` is rejected) greater than 0.
+    """
+    family = (alg or "").strip().upper()
+    if family in _RSA_FAMILY:
+        return is_undersized_rsa(family, size)
+    if family not in _EC_FAMILY:
+        return False
+    if not isinstance(size, int) or isinstance(size, bool):
+        return False
+    return 0 < size < 256

@@ -141,7 +141,23 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
   3. An SSH service negotiating a hybrid PQC key exchange gets no "SSH quantum planning advisory"; an SSLv3-only endpoint scores no higher than a TLS 1.0-only one; a "TLS-designated" finding never gets the DES narrative; the per-phase score movement is recorded.
   4. The regenerated golden CBOM fixtures contain no protocol component for a PQC ADVISORY row or an unanswered email probe row, and CMVP 4885's curated vendor matches the CSRC record checked by hand.
   5. README's newest "What's New" entry is no older than v5.31 (or is a pointer to the CHANGELOG, per 255-CONTEXT.md), `docs/report-interpretation.md` names the "Planning Window" column, the doc-claim ledger gate is green, and the vault hub links every phase note with no dead wikilink.
-**Plans**: TBD
+**Plans**: 13 plans in 9 waves
+
+Plans:
+
+- [ ] 255-01-PLAN.md — DNSSEC and classical asymmetric rows at quantum level 0, sized key names resolve, PQC classifier rows, table-derived gate, deferred mis-classification ledger rows (CLASS-01, CLASS-03)
+- [ ] 255-02-PLAN.md — shared SAML weak-key predicate: RSA<2048 CRITICAL, EC<256 HIGH, P-256+ nothing; Ed25519/Ed448 named; OIDC text (CLASS-02)
+- [ ] 255-03-PLAN.md — whole-word narrative matching with a full-corpus before/after diff; CMVP 4885 vendor from CSRC (CLASS-06, CLASS-07)
+- [ ] 255-04-PLAN.md — scripts/vault_hub_index.py --check/--write; vault hub links every phase note, dead/ambiguous links fixed (DOCS-08)
+- [ ] 255-05-PLAN.md — ML-DSA/SLH-DSA leaf certificates recorded by OID on both dependency lines; MD2/MD4 never raise (CLASS-03)
+- [ ] 255-06-PLAN.md — SSH quantum planning advisory gated on the offered key exchange (CLASS-04)
+- [ ] 255-07-PLAN.md — legacy-only TLS rated HIGH with no negotiated version; SSL-only servers counted (CLASS-05)
+- [ ] 255-08-PLAN.md — CBOM emits no component for PQC ADVISORY or unanswered email probe rows; golden fixtures byte-identical (CBOM-05)
+- [ ] 255-10-PLAN.md — README What's New replaced by a CHANGELOG pointer + Known defects; doc-claim rows retired (DOCS-06)
+- [ ] 255-09-PLAN.md — 255-SCORE-MOVEMENT.md over fixed inputs with the before/after harness (all)
+- [ ] 255-11-PLAN.md — report-interpretation Planning Window and behaviour docs, master guide, oracles, vault sync (DOCS-07, all)
+- [ ] 255-12-PLAN.md — CHANGELOG [Unreleased] incl. score movements, UAT Series 255, coverage gaps (all)
+- [ ] 255-13-PLAN.md — full suite (+ CI dependency line for CLASS-03), PR, branch CI, close manifest for Phase 256's branch (all)
 
 ### Phase 256: Report and Dashboard Agreement
 **Goal**: The CLI report and the dashboard show the same findings with the same severities. Kerberos, DNSSEC, S/MIME and AD CS weaknesses, which lower the score today but never appear in the CLI report, are listed as findings; the remaining `999.132` divergences are fixed or settled by a recorded decision; and the divergence gate can no longer hide a residual behind an unrelated disposition.

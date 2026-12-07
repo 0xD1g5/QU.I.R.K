@@ -48,7 +48,11 @@ _DNSKEY_MIN_BYTES: dict = {
 # Maps algorithm number -> (name, severity)
 # CRITICAL: SHA-1 / MD5 / DSA / GOST based algorithms
 # HIGH: RSA-only algorithms (quantum-vulnerable)
-# SAFE: ECDSA / EdDSA algorithms
+# SAFE: ECDSA / EdDSA algorithms that RFC 8624 recommends for signing. "SAFE"
+#       is an operational (RFC 8624) rating only and never means quantum-safe:
+#       ECDSA and EdDSA are Shor-breakable, and the CBOM classifier
+#       (quirk/cbom/classifier.py) rates every DNSSEC public-key algorithm
+#       quantum-vulnerable (NIST level 0, Phase 255 D-04).
 DNSSEC_ALG_MAP: dict = {
     1:  ("RSAMD5",              "CRITICAL"),
     3:  ("DSA",                 "CRITICAL"),

@@ -39,7 +39,8 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures" / "cbom"
 # ---------------------------------------------------------------------------
 
 def _build_email_lab_endpoints() -> list[CryptoEndpoint]:
-    """Return the 7 email-lab endpoints from labs/email/expected_results.md.
+    """Return the 7 email-lab endpoints from labs/email/expected_results.md
+    plus two unanswered probe rows (Phase 255 D-28) that must add no component.
 
     Per D-02, all 6 distinct email TLS labels (SMTP-STARTTLS, SMTPS,
     IMAP-STARTTLS, IMAPS, POP3-STARTTLS, POP3S) flow through the default-TLS
@@ -62,7 +63,7 @@ def _build_email_lab_endpoints() -> list[CryptoEndpoint]:
         (30110, "POP3-STARTTLS", "TLSv1.3", chacha, dovecot_subj),
         (30995, "POP3S",         "TLSv1.3", chacha, dovecot_subj),
     ]
-    return [
+    answered = [
         CryptoEndpoint(
             host="localhost", port=port, protocol=label,
             tls_version=tls_ver, cipher_suite=cipher,
@@ -74,6 +75,25 @@ def _build_email_lab_endpoints() -> list[CryptoEndpoint]:
         )
         for (port, label, tls_ver, cipher, subj) in rows
     ]
+    # Phase 255 CBOM-05 (D-28): two probes the service never answered. They are
+    # not assets, so they must add NO component — the committed email.json
+    # fixture stays byte-identical with these rows present.
+    unanswered = [
+        CryptoEndpoint(
+            host="localhost", port=port, protocol=label,
+            tls_version=None, cipher_suite=None,
+            cert_pubkey_alg=None, cert_pubkey_size=None, cert_sig_alg=None,
+            cert_subject=None, cert_issuer=None,
+            cert_not_before=None, cert_not_after=None,
+            tls_capabilities_json=None, ssh_audit_json=None,
+            tls_blocker_reason=blocker,
+        )
+        for (port, label, blocker) in (
+            (31025, "SMTP-STARTTLS", "CONNECTION_REFUSED"),
+            (31143, "IMAP-STARTTLS", "TIMEOUT"),
+        )
+    ]
+    return answered + unanswered
 
 
 def _build_broker_lab_endpoints() -> list[CryptoEndpoint]:

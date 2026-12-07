@@ -236,6 +236,10 @@ docker compose --profile ldaps up -d && sleep 5 && sslyze --targets localhost:63
 | unsigned.example.com | NONE | — | Unsigned zone — DNS responses are unauthenticated | HIGH |
 | nsec.example.com | ECDSAP256SHA256 | 13 | NSEC zone enumeration exposure | MEDIUM |
 
+**CBOM note (Phase 255):** the CBOM classifier now rates DNSSEC algorithms 13 (`ECDSAP256SHA256`)
+and 14 (`ECDSAP384SHA384`) at NIST level 0 (`quantum-vulnerable`). This adds no finding; the
+expected findings above are unchanged.
+
 **Scanner validation command:**
 ```
 docker compose --profile bind9 up -d && sleep 5 && quirk scan --targets weak.example.com unsigned.example.com nsec.example.com
