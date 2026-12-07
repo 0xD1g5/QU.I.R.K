@@ -34,9 +34,12 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - Stored scans keep the fields they recorded until the target is re-scanned. A score re-derived from stored rows picks
   up the SAML P-256 and legacy-TLS changes at once; an ML-DSA or MD2/MD4 scan error, or a SAML key stored as `UNKNOWN`,
   keeps scoring as before until a re-scan. Reports already generated keep their numbers.
-- The dashboard's HIGH "Legacy TLS version:" finding now names the version inferred from the offered list (for
-  example "Legacy TLS version: TLSv1.1") when none was negotiated, instead of "None". Those findings get a new ticket
-  fingerprint, so a ticket opened for the old title is not matched to the new one.
+- On the dashboard, a TLS endpoint with no negotiated version and only TLS 1.0/1.1 offered now shows the HIGH "Legacy
+  TLS version:" finding with the version inferred from the offered list (for example "Legacy TLS version: TLSv1.1")
+  instead of the LOW "Legacy TLS versions offered alongside TLS 1.2+". The new title has a different finding
+  fingerprint, so a ticket opened for the old dashboard finding is not matched to the new one. The report's title for
+  the same endpoint changes from "Legacy TLS versions allowed (TLS 1.0/1.1)" to "Only legacy TLS versions offered (no
+  TLS 1.2+)", which keeps the same fingerprint.
 - README's What's New section is now a pointer to this CHANGELOG and the release notes, followed by a list of the
   known defects that are still open.
 - The Report Interpretation guide now documents the hardware migration-window column per surface: the HTML report
