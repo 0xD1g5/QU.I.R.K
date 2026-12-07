@@ -68,6 +68,21 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
     # Phase 90 PQC-02 alias — NIST-standardized NamedGroup-4588 name observed by
     # the raw openssl s_client probe (D-02).  Maps to the same KEM/NIST-L3 entry.
     "x25519mlkem768": (CryptoPrimitive.KEM, 3, 192),
+    # Hybrid post-quantum SSH KEX names from ssh-audit's own algorithm
+    # database (ssh_audit/ssh2_kexdb.py, ssh-audit 3.x, the version QU.I.R.K.
+    # drives). The mlkem*nistp* names are the IETF sshm ML-KEM hybrid draft
+    # (ML-KEM-768 = NIST category 3, ML-KEM-1024 = category 5, FIPS 203). The
+    # Kyber names are pre-standard round-3 Kyber drafts (Kyber-512/768/1024 =
+    # category 1/3/5). Vendor suffixes (@amazon.com, @openquantumsafe.org) are
+    # stripped before lookup. Classical level = the stronger component, as for
+    # mlkem768x25519-sha256 above. Code review WR-01.
+    "mlkem768nistp256-sha256": (CryptoPrimitive.KEM, 3, 192),
+    "mlkem1024nistp384-sha384": (CryptoPrimitive.KEM, 5, 256),
+    "x25519-kyber-512r3-sha256-d00": (CryptoPrimitive.KEM, 1, 128),
+    "x25519-kyber512-sha512": (CryptoPrimitive.KEM, 1, 128),
+    "ecdh-nistp256-kyber-512r3-sha256-d00": (CryptoPrimitive.KEM, 1, 128),
+    "ecdh-nistp384-kyber-768r3-sha384-d00": (CryptoPrimitive.KEM, 3, 192),
+    "ecdh-nistp521-kyber-1024r3-sha512-d00": (CryptoPrimitive.KEM, 5, 256),
     # Weak SSH KEX algorithms (ssh-weak profile — Phase 88 SCORE-CBOM-01)
     "diffie-hellman-group1-sha1": (CryptoPrimitive.KEY_AGREE, 0, 80),
     # ------------------------------------------------------------------

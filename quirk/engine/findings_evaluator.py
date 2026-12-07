@@ -141,6 +141,21 @@ def _ssh_kex_is_pqc(kex: List[str]) -> bool:
     return False
 
 
+def _ssh_kex_unrecognised(kex: List[str]) -> List[str]:
+    """Offered KEX names the classifier cannot rate (no NIST level).
+
+    Code review WR-01: only a name with a known level can be called
+    classical. An unrated name may be a hybrid post-quantum KEX the table
+    does not list yet.
+    """
+    unrecognised = []
+    for name in kex:
+        _primitive, level, _classical = classify_algorithm(name)
+        if level is None:
+            unrecognised.append(name)
+    return unrecognised
+
+
 def _build_finding(
     *,
     severity: str,
@@ -1105,6 +1120,18 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     "service offers a hybrid post-quantum key exchange. "
                     "Long-lived SSH sessions face harvest-now, decrypt-later "
                     "risk if it does not."
+                )
+            elif _ssh_kex_unrecognised(kex):
+                # WR-01: never call a name the classifier cannot rate
+                # classical; it may be a hybrid post-quantum KEX.
+                ssh_description = (
+                    "This SSH service offers key exchange methods that "
+                    "QU.I.R.K. cannot classify, so they were not recognised "
+                    "as post-quantum ("
+                    + ", ".join(_ssh_kex_unrecognised(kex)[:3])
+                    + "), and no method it recognises as post-quantum. "
+                    "If none of them is a hybrid post-quantum key exchange, "
+                    "recorded sessions face harvest-now, decrypt-later risk."
                 )
             else:
                 ssh_description = (

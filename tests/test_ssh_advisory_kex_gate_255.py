@@ -130,3 +130,37 @@ def test_import_order_fresh_processes(module):
     proc = subprocess.run([sys.executable, "-c", f"import {module}"],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+# ---------------------------------------------------------------------------
+# Code review WR-01: hybrid PQC KEX names from ssh-audit's algorithm database
+# (ssh_audit/ssh2_kexdb.py, ssh-audit 3.x) are recognised, and a KEX list the
+# classifier cannot rate is never described as classical-only.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kex", [
+    ["mlkem768nistp256-sha256"],
+    ["mlkem1024nistp384-sha384"],
+    ["x25519-kyber-512r3-sha256-d00@amazon.com"],
+    ["x25519-kyber512-sha512@aws.amazon.com"],
+    ["ecdh-nistp256-kyber-512r3-sha256-d00@openquantumsafe.org"],
+    ["ecdh-nistp384-kyber-768r3-sha384-d00@openquantumsafe.org"],
+    ["ecdh-nistp521-kyber-1024r3-sha512-d00@openquantumsafe.org"],
+])
+def test_ssh_audit_db_hybrid_kex_suppresses_advisory(kex):
+    assert _advisories(_row(_ssh_json(kex + ["curve25519-sha256"]))) == []
+    assert _advisories(_row(_ssh_json(kex))) == []
+
+
+@pytest.mark.parametrize("kex", [
+    ["vendor-pq-kex-sha256@example.com"],
+    ["curve25519-sha256", "vendor-pq-kex-sha256@example.com"],
+], ids=["unknown-only", "classical-plus-unknown"])
+def test_unrecognised_kex_is_not_described_as_classical(kex):
+    adv = _advisories(_row(_ssh_json(kex)))
+    assert len(adv) == 1
+    desc = adv[0]["description"]
+    assert "only classical" not in desc
+    assert "not recognised as post-quantum" in desc
+    assert "vendor-pq-kex-sha256@example.com" in desc
+    assert "not observed" not in desc
