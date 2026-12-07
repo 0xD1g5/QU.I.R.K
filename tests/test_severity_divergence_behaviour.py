@@ -240,9 +240,19 @@ def test_every_family_is_row_order_invariant(family):
     for name, deriver in (("report", derive_report_findings),
                           ("dashboard", derive_dashboard_scoring_findings)):
         fwd = _title_multiset(deriver(rows))
-        rev = _title_multiset(deriver(list(reversed(rows))))
-        assert fwd == rev, "%s %s depends on row order: %r vs reversed %r" % (
-            family, name, fwd, rev)
+        for order in _row_orders(rows):
+            got = _title_multiset(deriver(order))
+            assert got == fwd, "%s %s depends on row order: %r vs %r for order %r" % (
+                family, name, fwd, got, [rows.index(r) for r in order])
+
+
+def _row_orders(rows: list) -> list:
+    """256 review iteration 2 IN-03: every permutation for families of four
+    rows or fewer (forward and reversed alone share the middle row of a
+    three-row family), forward and reversed otherwise."""
+    if len(rows) <= 4:
+        return [list(p) for p in itertools.permutations(rows)]
+    return [list(rows), list(reversed(rows))]
 
 
 def test_no_stale_disposition():

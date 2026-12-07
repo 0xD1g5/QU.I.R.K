@@ -869,6 +869,20 @@ def _http_on_tls_port_with_scan_error_blocked_sibling():
             _ep(host, port=443, protocol="TLS", scan_error="TIMEOUT: timed out")]
 
 
+# (r) 256 review iteration 2 IN-03: three rows at one address (HTTP, a blocked
+# TLS row and an mTLS TLS row), so the row-order gate's permutation leg sees a
+# cross-row rule over more than two rows (forward and reversed share the
+# middle row).
+def _http_on_tls_port_with_blocked_and_mtls_siblings():
+    host = _fam_host(125)
+    return [_ep(host, port=443, protocol="HTTP"),
+            _ep(host, port=443, protocol="TLS",
+                scan_error="TLS_HANDSHAKE_FAILED: handshake failure",
+                tls_blocker_reason="TLS_HANDSHAKE_FAILED"),
+            _ep(host, port=443, protocol="TLS", tls_version="TLSv1.3",
+                tls_blocker_reason="MTLS_REQUIRED")]
+
+
 # (o) 256 review WR-03: the D-18 shape of an mTLS rejection during capability
 # enumeration (scan_error MTLS_REQUIRED, version recorded, no blocker) beside
 # an HTTP row. The rewrite must read mtls_required_variant, not the raw blocker.
@@ -1016,6 +1030,9 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     # (q)
     "http_on_tls_port_with_scan_error_blocked_sibling": (
         _http_on_tls_port_with_scan_error_blocked_sibling),
+    # (r)
+    "http_on_tls_port_with_blocked_and_mtls_siblings": (
+        _http_on_tls_port_with_blocked_and_mtls_siblings),
 }
 
 
