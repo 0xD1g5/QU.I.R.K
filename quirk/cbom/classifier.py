@@ -293,8 +293,8 @@ _FALLBACK = (CryptoPrimitive.UNKNOWN, None, None)
 # ---------------------------------------------------------------------------
 _SIZED_FAMILY_RE = re.compile(r"(rsa|ecdsa|ec|ed25519|ed448|dsa)-([0-9]{1,6})")
 
-# RSA: floor to the largest listed modulus at or below N (A-15); below 1024
-# the classical level is unknown (A-16).
+# RSA and DSA: floor to the largest listed modulus at or below N (A-15);
+# below 1024 the classical level is unknown (A-16).
 _RSA_CLASSICAL: tuple[tuple[int, int], ...] = (
     (1024, 80),
     (2048, 112),
@@ -316,7 +316,9 @@ def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] 
     family, size_text = match.group(1), match.group(2)
     size = int(size_text)
     primitive, _level, family_classical = _ALGORITHM_TABLE[family]
-    if family == "rsa":
+    if family in ("rsa", "dsa"):
+        # Code review IN-01: SP 800-57 Part 1 Table 2 rates finite-field DSA
+        # like RSA (L=1024 -> 80, 2048 -> 112, 3072 -> 128).
         classical: int | None = None
         for bits, strength in _RSA_CLASSICAL:
             if size >= bits:
@@ -324,7 +326,7 @@ def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] 
     elif family in ("ecdsa", "ec"):
         classical = _EC_CLASSICAL.get(size)
     else:
-        # Ed25519 / Ed448 / DSA: the size does not refine the family value.
+        # Ed25519 / Ed448: the size does not refine the family value.
         classical = family_classical
     return (primitive, 0, classical)
 

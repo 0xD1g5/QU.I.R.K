@@ -157,6 +157,28 @@ def test_sized_rsa_classical_level_is_monotonic():
         previous, previous_size = level, size
 
 
+@pytest.mark.parametrize("name,expected", [
+    ("DSA-512", (SIG, 0, None)),
+    ("DSA-1024", (SIG, 0, 80)),
+    ("DSA-2048", (SIG, 0, 112)),
+    ("DSA-3072", (SIG, 0, 128)),
+])
+def test_sized_dsa_classical_level_follows_sp800_57(name, expected):
+    """Code review IN-01: SP 800-57 Part 1 Table 2 rates finite-field DSA
+    like RSA (L=1024 -> 80, 2048 -> 112, 3072 -> 128)."""
+    assert classify_algorithm(name) == expected
+
+
+def test_sized_dsa_classical_level_is_monotonic():
+    previous = -1
+    for size in range(512, 16385, 256):
+        row = classify_algorithm(f"DSA-{size}")
+        assert row[0] == SIG and row[1] == 0, (size, row)
+        level = -1 if row[2] is None else row[2]
+        assert level >= previous, (size, level, previous)
+        previous = level
+
+
 _SIZED_KEY = re.compile(r"^(rsa|ecdsa|ec|ed25519|ed448|dsa)-(\d+)$")
 
 
