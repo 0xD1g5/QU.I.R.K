@@ -34,6 +34,7 @@ from quirk.util.jwt_alg import (
     jwk_has_secret_material,
 )
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
+from quirk.util.sanitize import sanitize_scanner_text
 from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
     is_observed_mtls,
     mtls_required_variant,
@@ -43,6 +44,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
     is_undersized_rsa,
+    is_weak_cipher,
     is_weak_saml_key,
     is_weak_signature_hash,
     kerberos_weak_etype,
@@ -1747,6 +1749,252 @@ _DNSSEC_REMEDIATION = {
 }
 
 
+def _sd_token(service_detail: str, prefix: str) -> Optional[str]:
+    """Value of the first ``prefix``-led pipe token in a service_detail string."""
+    for token in (service_detail or "").split("|"):
+        token = token.strip()
+        if token.startswith(prefix):
+            return token[len(prefix):].strip()
+    return None
+
+
+def _identity_extra(f: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
+    """Attach protocol/source/algorithm/instance/category after the chokepoint."""
+    out = dict(f)
+    for k, v in extra.items():
+        if v is not None:
+            out[k] = v
+    return out
+
+
+def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+
+    Re-derived from columns with the same predicates evidence.py uses for
+    ``smime_weak_signing_count`` (``is_weak_cipher`` on cert_sig_alg or
+    cert_pubkey_alg) and the undersized-RSA predicate; expiry is the
+    ``expired=true`` service_detail sentinel. Primary reason order matches the
+    scanner: weak hash, undersized RSA, expired.
+    """
+    if getattr(e, "scan_error", None):
+        return []
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "")
+    size = getattr(e, "cert_pubkey_size", None)
+    sig = str(getattr(e, "cert_sig_alg", "") or "")
+    weak_hash = is_weak_cipher(sig) or is_weak_cipher(alg)
+    weak_rsa = is_undersized_rsa(alg, size)
+    expired = "expired=true" in sd.lower()
+    if not (weak_hash or weak_rsa or expired):
+        return []
+    serial = (_saml_cert_serial(sd) or str(getattr(e, "cert_serial", "") or "")).lower()
+    key = (host, port, serial)
+    if key in seen:
+        return []
+    seen.add(key)
+    dn = sanitize_scanner_text(sd.split("|attr=")[0].split("|serial=")[0]) if sd else ""
+    who = f" for {dn}" if dn else ""
+    tail = (" The certificate has also expired." if expired and (weak_hash or weak_rsa)
+            else "")
+    extra = dict(protocol="SMIME", source="smime", instance=dn or None,
+                 algorithm=(f"{alg}-{size}" if size else alg) or None)
+    if weak_hash:
+        f = _build_finding(
+            severity="HIGH", host=host, port=port,
+            title="S/MIME certificate uses a weak signature hash",
+            description=(
+                f"An S/MIME certificate published in the directory{who} is "
+                f"signed with a weak hash ({sig or alg}), so its signature can be "
+                "forged." + tail),
+            recommendation=(
+                "Reissue the S/MIME certificate from a CA that signs with "
+                "SHA-256 or stronger and revoke the weak-hash certificate."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    elif weak_rsa:
+        f = _build_finding(
+            severity="HIGH", host=host, port=port,
+            title="S/MIME certificate uses undersized RSA key",
+            description=(
+                f"An S/MIME certificate published in the directory{who} has an "
+                f"RSA key of {size} bits, below the 2048-bit minimum." + tail),
+            recommendation=(
+                "Reissue the S/MIME certificate with an RSA key of at least "
+                "2048 bits and revoke the undersized-key certificate."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    else:
+        f = _build_finding(
+            severity="MEDIUM", host=host, port=port,
+            title="S/MIME certificate expired",
+            description=(
+                f"An S/MIME certificate published in the directory{who} has "
+                "expired and can no longer be used for valid signing or encryption."),
+            recommendation=(
+                "Renew the expired S/MIME certificate or remove it from the "
+                "directory."),
+            quantum_vulnerable=False, use_catalog_recommendation=False)
+    return [_identity_extra(f, **extra)]
+
+
+def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
+                       ) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / A-02: AD CS CA, template and coverage-gap rows.
+
+    CA rows -> one finding per CA by primary reason; template rows -> ESC1/2/3
+    HIGH and the ESC6 partial signal MEDIUM; coverage-gap rows are collected
+    into ``gaps`` and emitted once per (host, port) by the caller.
+    """
+    if getattr(e, "scan_error", None):
+        return []
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    head = sd.split("|", 1)[0].strip().lower()
+    if head == "coverage-gap":
+        toks = [t.strip() for t in sd.split("|")]
+        if len(toks) > 1 and toks[1]:
+            gaps.setdefault((host, port), [])
+            if toks[1].upper() not in gaps[(host, port)]:
+                gaps[(host, port)].append(toks[1].upper())
+        return []
+    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
+    if head == "ca":
+        sig = str(getattr(e, "cert_sig_alg", "") or "")
+        alg = getattr(e, "cert_pubkey_alg", None)
+        size = getattr(e, "cert_pubkey_size", None)
+        weak_hash = "weak-signing-alg" in sd.lower() or is_weak_cipher(sig)
+        weak_rsa = ("weak-rsa-key" in sd.lower()) or is_undersized_rsa(alg, size)
+        extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
+                     algorithm=(f"{alg}-{size}" if alg and size else alg) or None)
+        who = f" '{cn}'" if cn else ""
+        if weak_hash:
+            title_key = "hash"
+            f = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="AD CS CA certificate uses a weak signature hash",
+                description=(
+                    f"The AD CS certification authority{who} certificate is "
+                    f"signed with a weak hash ({sig or 'weak hash'}), which "
+                    "undermines every certificate it issues."),
+                recommendation=(
+                    "Re-key the CA certificate with SHA-256 or stronger, "
+                    "reissue the CA hierarchy and retire the weak-hash CA "
+                    "certificate."),
+                quantum_vulnerable=False, use_catalog_recommendation=False)
+        elif weak_rsa:
+            title_key = "rsa"
+            f = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="AD CS CA certificate uses undersized RSA key",
+                description=(
+                    f"The AD CS certification authority{who} certificate has "
+                    f"an RSA key of {size} bits, below the 2048-bit minimum."
+                    if size else
+                    f"The AD CS certification authority{who} certificate has "
+                    "an RSA key below the 2048-bit minimum."),
+                recommendation=(
+                    "Re-key the CA certificate with an RSA key of at least "
+                    "2048 bits, reissue the CA hierarchy and retire the "
+                    "undersized CA certificate."),
+                quantum_vulnerable=False, use_catalog_recommendation=False)
+        else:
+            return []
+        key = (host, port, cn, title_key)
+        if key in seen:
+            return []
+        seen.add(key)
+        return [_identity_extra(f, **extra)]
+    if head == "template":
+        esc = ""
+        for token in sd.split("|")[1:]:
+            token = token.strip().lower()
+            if token[:4] in ("esc1", "esc2", "esc3", "esc6") and token[4:5] == "-":
+                esc = token[:4].upper()
+        if not esc:
+            return []
+        key = (host, port, cn, esc)
+        if key in seen:
+            return []
+        seen.add(key)
+        extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
+                     algorithm=esc)
+        who = f" '{cn}'" if cn else ""
+        common = dict(severity="HIGH", host=host, port=port,
+                      quantum_vulnerable=False, use_catalog_recommendation=False)
+        if esc == "ESC1":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC1 escalation",
+                description=(
+                    f"The AD CS certificate template{who} lets the enrollee "
+                    "supply the subject and permits client authentication "
+                    "without approval, so any enrollee can impersonate any "
+                    "user (ESC1)."),
+                recommendation=(
+                    "Disable the enrollee-supplies-subject flag on the "
+                    "certificate template, require manager approval or an RA "
+                    "signature, and restrict enrollment permissions."),
+                **common)
+        elif esc == "ESC2":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC2 escalation",
+                description=(
+                    f"The AD CS certificate template{who} allows any-purpose "
+                    "or no EKU usage, so issued certificates can be used for "
+                    "any purpose including client authentication (ESC2)."),
+                recommendation=(
+                    "Restrict the certificate template to the specific EKUs it "
+                    "needs and restrict enrollment permissions."),
+                **common)
+        elif esc == "ESC3":
+            f = _build_finding(
+                title="AD CS certificate template allows ESC3 escalation",
+                description=(
+                    f"The AD CS certificate template{who} carries the "
+                    "certificate request agent EKU without manager approval, "
+                    "so an enrollee can request certificates on behalf of "
+                    "other users (ESC3)."),
+                recommendation=(
+                    "Remove the certificate request agent EKU from the "
+                    "template or require manager approval, and restrict "
+                    "enrollment permissions."),
+                **common)
+        else:
+            common["severity"] = "MEDIUM"
+            f = _build_finding(
+                title="AD CS certificate template carries the Subordinate CA EKU",
+                description=(
+                    f"The AD CS certificate template{who} carries the "
+                    "Subordinate CA EKU. This is a partial LDAP-observable "
+                    "signal and not ESC6 itself: ESC6 is the CA-level "
+                    "EDITF_ATTRIBUTESUBJECTALTNAME2 flag, which LDAP cannot "
+                    "read."),
+                recommendation=(
+                    "Review the certificate template: remove the Subordinate "
+                    "CA EKU unless it is a deliberate CA template, and verify "
+                    "the CA's EDITF_ATTRIBUTESUBJECTALTNAME2 flag directly."),
+                **common)
+        return [_identity_extra(f, **extra)]
+    return []
+
+
+def _adcs_coverage_gap_finding(host: str, port: int, escs: List[str]) -> Dict[str, Any]:
+    f = _build_finding(
+        severity="INFO", host=host, port=port,
+        title="AD CS escalation checks not observable over LDAP",
+        description=(
+            "These AD CS escalation classes cannot be observed over LDAP and "
+            f"were not checked: {', '.join(sorted(escs))}. The gap counts in "
+            "the identity score."),
+        recommendation=(
+            "Assess the CA and certificate templates for these escalation "
+            "classes with a tool that can read the CA's RPC, web enrollment "
+            "and registry settings."),
+        quantum_vulnerable=False, use_catalog_recommendation=False)
+    return _identity_extra(f, protocol="ADCS", source="adcs",
+                           category="coverage_gap")
+
+
 def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     """Emit SAML identity findings (XSURF-01, XSURF-02), JWKS key findings
     (IDENT-05), Kerberos weak-etype findings (Phase 256 D-02) and DNSSEC
@@ -1789,6 +2037,9 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
     krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
     dnssec_seen: set = set()  # (host, port, title) — one DNSSEC finding per zone (256 OQ3)
+    smime_seen: set = set()  # (host, port, serial) — one S/MIME finding per certificate
+    adcs_seen: set = set()  # (host, port, cn, kind) — one AD CS finding per CA/template
+    adcs_gaps: Dict[Tuple[str, int], List[str]] = {}  # (host, port) -> ESC classes
 
     for e in endpoints:
         protocol = str(getattr(e, "protocol", "") or "").upper()
@@ -1868,6 +2119,12 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                 source="dnssec",
                 algorithm=getattr(e, "cert_pubkey_alg", None) or dalg,
             ))
+            continue
+        if protocol == "SMIME":
+            findings.extend(_evaluate_smime_row(e, smime_seen))
+            continue
+        if protocol == "ADCS":
+            findings.extend(_evaluate_adcs_row(e, adcs_seen, adcs_gaps))
             continue
         if protocol != "SAML":
             continue
@@ -2021,6 +2278,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                     **_trailing,
                 ))
 
+    for (ghost, gport), gescs in adcs_gaps.items():
+        findings.append(_adcs_coverage_gap_finding(ghost, gport, gescs))
     return findings
 
 

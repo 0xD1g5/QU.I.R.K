@@ -281,6 +281,8 @@ class IdentityFinding(BaseModel):
     algorithm: str           # e.g. "rc4-hmac", "RSA-1024", "RSASHA1"
     # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
     instance: Optional[str] = None
+    # Phase 256 AGREE-02: e.g. "coverage_gap" (AD CS escalation checks not LDAP-observable).
+    category: Optional[str] = None
 
 
 # ---- Motion Findings (Phase 36 DASH-05) ----

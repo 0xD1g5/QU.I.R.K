@@ -573,6 +573,18 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "Kerberos weak etype: ",
     # Phase 256 D-08: identity title (same ledger row as Kerberos above).
     "DNSSEC: ",
+    # Phase 256 D-08: S/MIME and AD CS identity titles (same ledger row as
+    # Kerberos above); an unmapped title carries no control attestation.
+    "S/MIME certificate uses a weak signature hash",
+    "S/MIME certificate uses undersized RSA key",
+    "S/MIME certificate expired",
+    "AD CS CA certificate uses a weak signature hash",
+    "AD CS CA certificate uses undersized RSA key",
+    "AD CS certificate template allows ESC1 escalation",
+    "AD CS certificate template allows ESC2 escalation",
+    "AD CS certificate template allows ESC3 escalation",
+    "AD CS certificate template carries the Subordinate CA EKU",
+    "AD CS escalation checks not observable over LDAP",
 })
 
 

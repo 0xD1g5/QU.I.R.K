@@ -613,19 +613,19 @@ def _old_any_title_undisp(family, ledger, dash_deriver) -> List[tuple]:
 
 
 def test_m1_mutation_survives_tuple_additions():
-    """The M1 anchor must not depend on the tuple's other members (256-07
-    appends "SMIME", "ADCS")."""
+    """The M1 anchor must not depend on the tuple's other members: 256-07
+    appended "SMIME", "ADCS" and the anchor still finds "DNSSEC"."""
     original = _DERIVATION_PY.read_text()
-    needle = '("SAML", "JWT", "KERBEROS", "DNSSEC")'
+    needle = ('"SAML", "JWT", "KERBEROS", "DNSSEC", "SMIME", "ADCS"')
     assert original.count(needle) == 1, "adapter tuple moved: update this test"
-    for tail in ('"SMIME", "ADCS"', ):
-        widened = original.replace(needle, needle[:-1] + ", " + tail + ")")
-        out = _mutate_drop_dnssec_from_identity_adapter(widened)
-        assert '"DNSSEC"' not in out.split("def _derive_identity_findings")[1].split("evaluate_identity_endpoints(")[0]
-        assert '"SMIME"' in out and '"ADCS"' in out
-    first = original.replace(needle, '("DNSSEC", "SAML", "JWT", "KERBEROS")')
+    out = _mutate_drop_dnssec_from_identity_adapter(original)
+    body = out.split("def _derive_identity_findings")[1].split(
+        "evaluate_identity_endpoints(")[0]
+    assert '"DNSSEC"' not in body
+    assert '"SMIME"' in out and '"ADCS"' in out
+    first = original.replace(needle, '"DNSSEC", "SAML", "JWT", "KERBEROS"')
     out = _mutate_drop_dnssec_from_identity_adapter(first)
-    assert '("SAML", "JWT", "KERBEROS")' in out
+    assert '"SAML", "JWT", "KERBEROS"' in out and '"DNSSEC", "SAML"' not in out
 
 
 _BASE_TITLE = "Injected base residual"

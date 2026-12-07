@@ -479,6 +479,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             quantum_risk=idf.quantum_risk,
             source=idf.source,
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
+            category=idf.category,  # Phase 256 AGREE-02
         ))
     for d in evaluate_protocol_service_endpoints(eps):
         findings.append(FindingItem(
@@ -565,7 +566,8 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     # fallthrough else), so they are evaluated exactly once.
     identity_eval_endpoints = [
         ep for ep in endpoints
-        if (ep.protocol or "").upper() in ("SAML", "JWT", "KERBEROS", "DNSSEC")
+        if (ep.protocol or "").upper() in (
+            "SAML", "JWT", "KERBEROS", "DNSSEC", "SMIME", "ADCS")
     ]
     for d in evaluate_identity_endpoints(identity_eval_endpoints):
         results.append(IdentityFinding(
@@ -580,6 +582,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             source=d.get("source"),
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
+            category=d.get("category"),  # Phase 256 AGREE-02
         ))
 
     # Sort by severity
