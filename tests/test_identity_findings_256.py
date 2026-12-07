@@ -3,8 +3,8 @@
 Both the report composition (``derive_report_findings``) and the dashboard
 (``derive_dashboard_scoring_findings``) must list identical
 (host, port, severity, title) multisets and score identically for each
-identity family. Section 1: Kerberos (256-05). Later sections are added by
-256-06 (DNSSEC) and 256-07.
+identity family. Section 1: Kerberos (256-05). Section 2: DNSSEC (256-06).
+Later sections are added by 256-07.
 """
 from __future__ import annotations
 
@@ -105,3 +105,75 @@ def test_build_finding_keyword_keeps_caller_recommendation():
     assert kept["recommendation"] == REMEDIATION
     default = _build_finding(**kw)
     assert default["recommendation"] != REMEDIATION
+
+
+# ---------------------------------------------------------------------------
+# Section 2: DNSSEC (256-06, AGREE-01 D-04/D-05, open question 3)
+# ---------------------------------------------------------------------------
+DNSSEC_FAMILIES = [
+    "dnssec_none", "dnssec_nsec", "dnssec_rsasha1", "dnssec_rsasha1_nsec3_sha1",
+    "dnssec_rsamd5", "dnssec_dsa", "dnssec_dsa_nsec3_sha1", "dnssec_sha1_ds",
+    "dnssec_ds_mismatch", "dnssec_rsasha1_ksk_zsk", "dnssec_rsasha256",
+    "dnssec_scan_error",
+]
+DNSSEC_SCORED = ["dnssec_none", "dnssec_nsec", "dnssec_rsasha1",
+                 "dnssec_rsasha1_ksk_zsk", "dnssec_ds_mismatch",
+                 "dnssec_sha1_ds", "dnssec_dsa", "dnssec_rsasha256"]
+DNSSEC_CRITICAL_REC = (
+    "Migrate to ECDSAP256SHA256 (algorithm 13) or Ed25519 (algorithm 15) per "
+    "RFC 8624. Both are still quantum-vulnerable; track IETF work on "
+    "post-quantum DNSSEC."
+)
+
+
+def _dms(findings):
+    return sorted(
+        (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(), f["title"])
+        for f in findings
+        if str(f["title"]).startswith("DNSSEC: ")
+    )
+
+
+@pytest.mark.parametrize("family", DNSSEC_FAMILIES)
+def test_dnssec_multisets_identical_across_surfaces(family):
+    assert _dms(_report(family)) == _dms(_dash(family))
+
+
+@pytest.mark.parametrize("family,sev,title", [
+    ("dnssec_none", "HIGH", "DNSSEC: NONE"),
+    ("dnssec_rsasha1", "CRITICAL", "DNSSEC: RSASHA1"),
+    ("dnssec_rsasha1_ksk_zsk", "CRITICAL", "DNSSEC: RSASHA1"),
+    ("dnssec_nsec", "MEDIUM", "DNSSEC: NSEC"),
+    ("dnssec_ds_mismatch", "HIGH", "DNSSEC: DS MISMATCH"),
+    ("dnssec_sha1_ds", "HIGH", "DNSSEC: SHA1 DS"),
+])
+def test_dnssec_one_finding_per_zone(family, sev, title):
+    got = _dms(_report(family))
+    assert len(got) == 1, got
+    assert got[0][2:] == (sev, title)
+
+
+@pytest.mark.parametrize("family", ["dnssec_rsasha256", "dnssec_scan_error"])
+def test_dnssec_no_finding_for_unmapped_or_errored_rows(family):
+    assert _dms(_report(family)) == []
+    assert _dms(_dash(family)) == []
+
+
+@pytest.mark.parametrize("family", ["dnssec_rsasha1", "dnssec_rsamd5",
+                                    "dnssec_dsa", "dnssec_rsasha1_ksk_zsk"])
+def test_dnssec_critical_recommendation_verbatim(family):
+    hits = [f for f in _report(family) if f["title"].startswith("DNSSEC: ")]
+    assert hits
+    for f in hits:
+        assert f["severity"] == "CRITICAL"
+        assert f["recommendation"] == DNSSEC_CRITICAL_REC
+
+
+@pytest.mark.parametrize("family", DNSSEC_SCORED)
+def test_dnssec_readiness_score_equal_on_both_surfaces(family):
+    eps = FAMILY_ROWS[family]()
+    out = []
+    for fn in (derive_report_findings, derive_dashboard_scoring_findings):
+        ev = build_evidence_summary(eps, fn(eps), reference_utc=_REF)
+        out.append(compute_readiness_score(copy.deepcopy(ev)))
+    assert out[0] == out[1]
