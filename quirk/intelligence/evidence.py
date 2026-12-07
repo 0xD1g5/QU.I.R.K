@@ -97,6 +97,10 @@ def _is_unanswered_email_probe(ep) -> bool:
     return not (getattr(ep, "tls_version", "") or "")
 
 
+# Phase 255 D-26: public name for the CBOM builder's non-inventory skip (the private name stays).
+is_unanswered_email_probe = _is_unanswered_email_probe
+
+
 _PROTOCOL_KEYS = ("TLS", "HTTP", "SSH", "UNKNOWN", "KERBEROS", "SAML", "DNSSEC",
                   "POSTGRESQL", "MYSQL", "RDS", "S3", "AZURE_BLOB", "KUBERNETES", "VAULT",
                   # closes cbom-intel-reports/IN-04 (Phase 77 D-10) — 6 scanner-emitted

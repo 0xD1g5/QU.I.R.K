@@ -345,6 +345,20 @@ def _build_pki_lab_endpoints() -> list[CryptoEndpoint]:
             cert_not_before=None, cert_not_after=None,
             tls_capabilities_json=None, ssh_audit_json=None,
         ),
+        # Phase 255 CBOM-05 (D-28): the PQC probe's advisory-fallback row on the
+        # same host:port, shaped like run_scan.py _run_pqc_phase. It is not an
+        # asset and must add no component, so pki.json stays byte-identical.
+        CryptoEndpoint(
+            host="localhost", port=17443, protocol="ADVISORY",
+            scan_error=(
+                "PQC-hybrid detection requires host OpenSSL >= 3.5 / OQS-compiled "
+                "tooling (X25519MLKEM768 / NamedGroup 4588). "
+                "The target may be a PQC-hybrid server but confirmation is unavailable "
+                "on this host. Upgrade to OpenSSL >= 3.5 for genuine detection."
+            ),
+            scan_error_category="coverage_gap",
+            service_detail="pqc-hybrid-detected|advisory=openssl-too-old",
+        ),
     ]
 
 
