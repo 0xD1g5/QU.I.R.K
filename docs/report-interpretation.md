@@ -460,9 +460,11 @@ finding even though the dashboard's text names each row's own key size or versio
 in the report and adds nothing to the dashboard Findings page. Two cases are still known to
 differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
 (`scan.tls_ports`), and the dashboard does not apply a scan's calibration profile and overrides
-(the report does; the dashboard gets this in Phase 258). Like the report, the dashboard raises no HIGH or CRITICAL
-finding for an endpoint whose scan reported an error, even when some TLS or certificate fields were captured before
-the error. The scheduled-scan drift notification now uses the Trends page's score.
+(the report does; the dashboard gets this in Phase 258). An endpoint whose TLS handshake failed raises only "TLS
+handshake blocked assessment"; one whose scan failed after a completed handshake keeps the findings it observed (a
+legacy version, an expired or self-signed certificate, and so on, which can be HIGH or CRITICAL) beside "TLS
+capability enumeration incomplete", on both surfaces. The scheduled-scan drift notification now uses the Trends
+page's score.
 
 **Precondition: the four-surface equality guarantee assumes unmodified templates (999.112).**
 The numeric-equality guarantee described above — the same badge and the same projected score on
