@@ -493,3 +493,31 @@ def test_merge_gate_keeps_sslyze_pqc_name(monkeypatch):
     ep = ts.scan_one("198.51.100.7", 443, 5, True)
     assert ep.cert_pubkey_alg == "ML-DSA-65"
     assert ep.cert_not_after == datetime.datetime(2030, 1, 1)
+
+
+def test_merge_gate_never_pairs_pqc_name_with_fallback_size(monkeypatch):
+    """Code review WR-02: a dual-certificate server can serve the fallback
+    handshake an RSA leaf while sslyze saw the ML-DSA leaf. The algorithm and
+    size are merged as one pair, so the row never reads ML-DSA-65 / 2048."""
+    sslyze_ep = _ep(cert_pubkey_alg="ML-DSA-65", cert_pubkey_size=None,
+                    cert_subject="CN=x", cert_not_after=None)
+    fb_ep = _ep(cert_pubkey_alg="RSA", cert_pubkey_size=2048,
+                cert_subject="CN=x", cert_not_after=datetime.datetime(2030, 1, 1))
+    monkeypatch.setattr(ts, "SSLYZE_AVAILABLE", True)
+    monkeypatch.setattr(ts, "_scan_one_sslyze", lambda *a, **k: sslyze_ep)
+    monkeypatch.setattr(ts, "_scan_one_fallback", lambda *a, **k: fb_ep)
+    ep = ts.scan_one("198.51.100.7", 443, 5, True)
+    assert (ep.cert_pubkey_alg, ep.cert_pubkey_size) == ("ML-DSA-65", None)
+
+
+@pytest.mark.parametrize("sslyze_alg", [None, "", "Unknown"])
+def test_merge_gate_takes_fallback_pair_when_sslyze_alg_unknown(monkeypatch, sslyze_alg):
+    sslyze_ep = _ep(cert_pubkey_alg=sslyze_alg, cert_pubkey_size=None,
+                    cert_subject="CN=x", cert_not_after=None)
+    fb_ep = _ep(cert_pubkey_alg="RSA", cert_pubkey_size=2048,
+                cert_subject="CN=x", cert_not_after=datetime.datetime(2030, 1, 1))
+    monkeypatch.setattr(ts, "SSLYZE_AVAILABLE", True)
+    monkeypatch.setattr(ts, "_scan_one_sslyze", lambda *a, **k: sslyze_ep)
+    monkeypatch.setattr(ts, "_scan_one_fallback", lambda *a, **k: fb_ep)
+    ep = ts.scan_one("198.51.100.7", 443, 5, True)
+    assert (ep.cert_pubkey_alg, ep.cert_pubkey_size) == ("RSA", 2048)

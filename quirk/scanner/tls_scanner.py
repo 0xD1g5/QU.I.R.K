@@ -1029,12 +1029,18 @@ def scan_one(
                         ep.cert_subject = fb.cert_subject
                     if not (ep.cert_issuer or "").strip():
                         ep.cert_issuer = fb.cert_issuer
-                    if ep.cert_pubkey_size is None:
-                        ep.cert_pubkey_size = fb.cert_pubkey_size
-                        # Phase 255: a PQC key has size None by design, so this
-                        # branch fires for it; never replace a named sslyze
-                        # algorithm with the fallback's "Unknown".
-                        if not ep.cert_pubkey_alg or ep.cert_pubkey_alg == "Unknown":
+                    # Phase 255 + code review WR-02: merge the key algorithm
+                    # and size as one pair, and only when sslyze named no
+                    # algorithm. A PQC key has size None by design, so a named
+                    # algorithm with no size is a complete record; and a
+                    # dual-certificate server can hand the fallback handshake
+                    # a different leaf, whose size must not be paired with
+                    # sslyze's algorithm.
+                    if not ep.cert_pubkey_alg or ep.cert_pubkey_alg == "Unknown":
+                        if fb.cert_pubkey_alg and fb.cert_pubkey_alg != "Unknown":
+                            ep.cert_pubkey_alg = fb.cert_pubkey_alg
+                            ep.cert_pubkey_size = fb.cert_pubkey_size
+                        elif not ep.cert_pubkey_alg:
                             ep.cert_pubkey_alg = fb.cert_pubkey_alg
                     if ep.chain_verified is None:
                         ep.chain_verified = fb.chain_verified
