@@ -12,7 +12,6 @@ builder import is function-local, so every module imports in a fresh process.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -20,6 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from quirk.engine.findings_evaluator import evaluate_endpoints
+from tests.cli_helpers import run_fork_safe
 
 TITLE = "SSH quantum planning advisory"
 
@@ -127,8 +127,7 @@ def test_recommendation_is_sourced(row):
     "quirk.intelligence.evidence",
 ])
 def test_import_order_fresh_processes(module):
-    proc = subprocess.run([sys.executable, "-c", f"import {module}"],
-                          capture_output=True, text=True)
+    proc = run_fork_safe([sys.executable, "-c", f"import {module}"])
     assert proc.returncode == 0, proc.stderr
 
 
