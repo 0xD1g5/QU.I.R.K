@@ -24,6 +24,10 @@ from quirk.engine.findings_evaluator import (
     evaluate_protocol_service_endpoints,
     legacy_suite_findings,
     rewrite_http_findings,
+    scan_error_findings,
+    scan_error_is_terminal,
+    ssh_advisory_findings,
+    unknown_service_findings,
 )
 from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
@@ -115,12 +119,12 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Phase 238 D-14: one INFO "mTLS required" for both stored mTLS shapes
-    # (handshake-blocked and post-handshake), from the predicate the report
-    # uses. It sits above the scan-error guard because the handshake variant
-    # carries a scan_error; the post-handshake row falls through and keeps
-    # its certificate findings.
-    if mtls_required_variant(ep):
+    # Phase 238 D-14: the post-handshake mTLS shape gets one INFO "mTLS
+    # required"; the row falls through and keeps its certificate findings.
+    # The handshake-blocked shape carries a scan_error, so the shared
+    # ``scan_error_findings`` builder emits its INFO (Phase 256 D-15) and
+    # no host:port holds two identical INFOs.
+    if mtls_required_variant(ep) == "post_handshake":
         findings.append(FindingItem(
             id=ep.id,
             host=ep.host,
@@ -143,12 +147,14 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             segment=ep.segment,
         ))
 
-    # Phase 236 gap closure (XSURF-09, review WR-02): mirrors
-    # evaluate_endpoints, which sends every row with a scan error to its
-    # scan-error branch before the HTTP and TLS checks, so an errored row
-    # raises no HIGH/CRITICAL there. JWKS stays above this guard because the
-    # report evaluates the JWKS advisory before the scan-error branch too.
-    if getattr(ep, "scan_error", None):
+    # Phase 236 gap closure (XSURF-09, review WR-02) and Phase 256 D-15:
+    # mirrors evaluate_endpoints, which sends every row with a scan error to
+    # the shared scan-error builder before the HTTP and TLS checks, so an
+    # errored row raises no HIGH/CRITICAL there. JWKS stays above this guard
+    # because the report evaluates the JWKS advisory before it too.
+    for _d in scan_error_findings(ep):
+        findings.append(_evaluator_item(ep, _d))
+    if scan_error_is_terminal(ep):
         return findings
 
     # Unencrypted HTTP
@@ -167,6 +173,15 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             sensor_id=ep.sensor_id,
             segment=ep.segment,
         ))
+
+    # Phase 256 OQ6: the SSH advisory and Unknown open service come from the
+    # helpers the report calls.
+    if ep.protocol == "SSH":
+        for _d in ssh_advisory_findings(ep):
+            findings.append(_evaluator_item(ep, _d))
+    if ep.protocol == "UNKNOWN":
+        for _d in unknown_service_findings(ep):
+            findings.append(_evaluator_item(ep, _d))
 
     # Phase 228 D-05: the report gates its whole TLS block on the same
     # predicate. JWKS advisory and HTTP stay above the gate on purpose.
@@ -451,7 +466,9 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
         # D-03: skip identity protocol endpoints — handled exclusively by
         # _derive_identity_findings(); none of the TLS checks apply to them.
         proto = (ep.protocol or "").upper()
-        if proto in {"KERBEROS", "SAML", "DNSSEC", "JWT"}:
+        if proto in {"KERBEROS", "SAML", "DNSSEC", "JWT"} and not getattr(
+            ep, "scan_error", None
+        ):
             continue
 
         findings.extend(findings_for_endpoint(ep))

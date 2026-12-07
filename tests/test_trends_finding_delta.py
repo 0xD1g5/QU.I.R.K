@@ -156,8 +156,11 @@ def test_errored_now_same_host_port_not_phantom_new(tmp_path) -> None:
         # Phase 256 D-06/D-13: the HTTP row on 443 beside a TLS sibling with no
         # blocker takes the shared rewrite's designated-port branch.
         derived = derive_dashboard_scoring_findings(cur_eps)
-        assert [(f["host"], f["port"], f["title"]) for f in derived] == [
-            ("h", 443, "HTTP on TLS-designated port")
+        # Phase 256 D-15: the errored TLS row also carries the shared
+        # scan-error finding (its "timeout" has no category prefix).
+        assert sorted((f["host"], f["port"], f["title"]) for f in derived) == [
+            ("h", 443, "HTTP on TLS-designated port"),
+            ("h", 443, "Informational protocol observation"),
         ]
         r = compute_trend_report(
             CUR, PREV, db, findings_deriver=derive_dashboard_scoring_findings

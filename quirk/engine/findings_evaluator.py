@@ -726,6 +726,190 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
     )]
 
 
+def scan_error_is_terminal(e) -> bool:
+    """True when a row's scan error ends its assessment (Phase 256 D-15).
+
+    Both surfaces route such a row to ``scan_error_findings`` and skip the
+    protocol and certificate checks. 256-11 changes only this body.
+    """
+    return bool(getattr(e, "scan_error", None))
+
+
+def scan_error_findings(e) -> List[Dict[str, Any]]:
+    """Findings for a row carrying a scan error (Phase 256 D-15).
+
+    The single builder the report (``evaluate_endpoints``) and the dashboard
+    (``findings_for_endpoint``) both call, for every protocol. Each finding
+    carries the error text in ``detail``. Rows of protocol ``CLOSED`` (no
+    service observed) yield nothing: Phase 256 A-05/OQ5, score-neutral;
+    Phase 257 SCORE-15 owns liveness counting.
+    """
+    scan_err = getattr(e, "scan_error", None)
+    if not scan_err:
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    proto = getattr(e, "protocol", "UNKNOWN")
+    if proto == "CLOSED":
+        return []
+    err_cat = _error_category(scan_err)
+    if proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
+        f = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title="TLS handshake blocked assessment",
+            description=(
+                "The TLS handshake failed or timed out, so QUIRK could not "
+                "evaluate the negotiated protocol version, cipher suite, or "
+                "certificate. The endpoint's cryptographic posture is unknown "
+                "and may hide misconfigurations."
+            ),
+            recommendation="TLS handshake failure is blocking accurate cryptographic assessment. Validate handshake policy and endpoint expectations.",
+        )
+    elif proto == "TLS" and err_cat == "MTLS_REQUIRED":
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="mTLS required",
+            description=(
+                "The endpoint requires client certificate authentication "
+                "(mTLS) before completing the TLS handshake. QUIRK was unable "
+                "to authenticate; the trust chain and onboarding flow should "
+                "be validated out-of-band."
+            ),
+            recommendation="Confirm client certificate requirements and document trust chain and onboarding process.",
+        )
+    elif proto == "SOURCE":
+        # 235.1 review IN-01: a failed/timed-out source target is
+        # incomplete coverage, not a benign observation. Visible
+        # (no coverage_gap category), host is the redacted repo label.
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title=f"Source scan incomplete for {host}",
+            description=(
+                "The source code scan of this repository failed or only "
+                "partly completed, so its cryptographic usage was not fully "
+                "assessed. Findings from other repositories are unaffected."
+            ),
+            recommendation=(
+                "Review the error detail, fix the cause (timeout, unreadable "
+                "output, ruleset availability) and re-run the scan."
+            ),
+        )
+    else:
+        f = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Informational protocol observation",
+            description=(
+                "QUIRK observed a non-fatal protocol behavior or availability "
+                "issue while probing this endpoint. The observation is recorded "
+                "for inventory purposes but does not by itself indicate a defect."
+            ),
+            recommendation="Review protocol behavior and endpoint availability details.",
+        )
+    f["detail"] = scan_err
+    return [f]
+
+
+def ssh_advisory_findings(e) -> List[Dict[str, Any]]:
+    """SSH quantum planning advisory for one SSH row (Phase 256 OQ6).
+
+    Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key exchange
+    only; host keys never gate the advisory. Shared by the report and the
+    dashboard.
+    """
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
+    # exchange only. Host keys never gate the advisory.
+    kex = _ssh_offered_kex(e)
+    if kex is None and not getattr(e, "ssh_audit_json", None):
+        ssh_description = (
+            "The key exchange was not observed because ssh-audit was "
+            "unavailable, so QU.I.R.K. cannot tell whether this SSH "
+            "service offers a hybrid post-quantum key exchange. "
+            "Long-lived SSH sessions face harvest-now, decrypt-later "
+            "risk if it does not."
+        )
+    elif kex is None:
+        # Code review IN-02: ssh-audit ran, but its stored output held
+        # no usable key exchange list (invalid JSON, not an object, an
+        # empty list, or only protocol pseudo-entries).
+        ssh_description = (
+            "ssh-audit ran, but its output held no usable key "
+            "exchange list, so the key exchange was not observed and "
+            "QU.I.R.K. cannot tell whether this SSH service offers a "
+            "hybrid post-quantum key exchange. Long-lived SSH "
+            "sessions face harvest-now, decrypt-later risk if it "
+            "does not."
+        )
+    elif _ssh_kex_unrecognised(kex):
+        # WR-01: never call a name the classifier cannot rate
+        # classical; it may be a hybrid post-quantum KEX.
+        ssh_description = (
+            "This SSH service offers key exchange methods that "
+            "QU.I.R.K. cannot classify, so they were not recognised "
+            "as post-quantum ("
+            + _ssh_name_list(_ssh_kex_unrecognised(kex))
+            + "), and no method it recognises as post-quantum. "
+            "If none of them is a hybrid post-quantum key exchange, "
+            "recorded sessions face harvest-now, decrypt-later risk."
+        )
+    else:
+        ssh_description = (
+            "This SSH service offers only classical key exchange ("
+            + _ssh_name_list(kex)
+            + "), which a sufficiently large quantum computer could "
+            "break, so recorded sessions face harvest-now, "
+            "decrypt-later risk."
+        )
+    if kex is None or not _ssh_kex_is_pqc(kex):
+        return [_build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="SSH quantum planning advisory",
+            description=ssh_description,
+            # D-20: OpenSSH 9.9 release notes (2024-09-19) and
+            # OpenSSH 10.0 release notes (2025-04-09).
+            recommendation=(
+                "Enable the hybrid post-quantum key exchange "
+                "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
+                "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
+                "upgrade servers that do not offer it and keep "
+                "classical host keys until post-quantum host keys "
+                "are supported."
+            ),
+            quantum_vulnerable=True,
+        )]
+    return []
+
+
+def unknown_service_findings(e) -> List[Dict[str, Any]]:
+    """Unknown open service for one UNKNOWN row (Phase 256 OQ6)."""
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0))
+    return [_build_finding(
+        severity="MEDIUM",
+        host=host,
+        port=port,
+        title="Unknown open service",
+        description=(
+            "An open TCP port responded but QUIRK could not classify the "
+            "running service. Unmapped services may carry undiscovered "
+            "cryptographic risk and should be inventoried."
+        ),
+        recommendation="Fingerprint with a deeper probe or validate service ownership and purpose.",
+    )]
+    return []
+
+
 def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
     """
     Baseline findings generator + postprocessing.
@@ -888,80 +1072,10 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             findings.append(jwks)
             continue
 
-        # Scan errors are normalized into blocker/advisory findings.
-        scan_err = getattr(e, "scan_error", None)
-        if scan_err:
-            err_cat = _error_category(scan_err)
-            if proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
-                f = _build_finding(
-                    severity="MEDIUM",
-                    host=host,
-                    port=port,
-                    title="TLS handshake blocked assessment",
-                    description=(
-                        "The TLS handshake failed or timed out, so QUIRK could not "
-                        "evaluate the negotiated protocol version, cipher suite, or "
-                        "certificate. The endpoint's cryptographic posture is unknown "
-                        "and may hide misconfigurations."
-                    ),
-                    recommendation="TLS handshake failure is blocking accurate cryptographic assessment. Validate handshake policy and endpoint expectations.",
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            if proto == "TLS" and err_cat == "MTLS_REQUIRED":
-                f = _build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title="mTLS required",
-                    description=(
-                        "The endpoint requires client certificate authentication "
-                        "(mTLS) before completing the TLS handshake. QUIRK was unable "
-                        "to authenticate; the trust chain and onboarding flow should "
-                        "be validated out-of-band."
-                    ),
-                    recommendation="Confirm client certificate requirements and document trust chain and onboarding process.",
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            if proto == "SOURCE":
-                # 235.1 review IN-01: a failed/timed-out source target is
-                # incomplete coverage, not a benign observation. Visible
-                # (no coverage_gap category), host is the redacted repo label.
-                f = _build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title=f"Source scan incomplete for {host}",
-                    description=(
-                        "The source code scan of this repository failed or only "
-                        "partly completed, so its cryptographic usage was not fully "
-                        "assessed. Findings from other repositories are unaffected."
-                    ),
-                    recommendation=(
-                        "Review the error detail, fix the cause (timeout, unreadable "
-                        "output, ruleset availability) and re-run the scan."
-                    ),
-                )
-                f["detail"] = scan_err
-                findings.append(f)
-                continue
-            f = _build_finding(
-                severity="INFO",
-                host=host,
-                port=port,
-                title="Informational protocol observation",
-                description=(
-                    "QUIRK observed a non-fatal protocol behavior or availability "
-                    "issue while probing this endpoint. The observation is recorded "
-                    "for inventory purposes but does not by itself indicate a defect."
-                ),
-                recommendation="Review protocol behavior and endpoint availability details.",
-            )
-            f["detail"] = scan_err
-            findings.append(f)
+        # Scan errors are normalized into blocker/advisory findings
+        # (Phase 256 D-15: one builder, shared with the dashboard).
+        if scan_error_is_terminal(e):
+            findings.extend(scan_error_findings(e))
             continue
 
         if proto == "HTTP":
@@ -1235,68 +1349,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                 findings.extend(cert_key_quantum_findings(e))
 
         if proto == "SSH":
-            # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
-            # exchange only. Host keys never gate the advisory.
-            kex = _ssh_offered_kex(e)
-            if kex is None and not getattr(e, "ssh_audit_json", None):
-                ssh_description = (
-                    "The key exchange was not observed because ssh-audit was "
-                    "unavailable, so QU.I.R.K. cannot tell whether this SSH "
-                    "service offers a hybrid post-quantum key exchange. "
-                    "Long-lived SSH sessions face harvest-now, decrypt-later "
-                    "risk if it does not."
-                )
-            elif kex is None:
-                # Code review IN-02: ssh-audit ran, but its stored output held
-                # no usable key exchange list (invalid JSON, not an object, an
-                # empty list, or only protocol pseudo-entries).
-                ssh_description = (
-                    "ssh-audit ran, but its output held no usable key "
-                    "exchange list, so the key exchange was not observed and "
-                    "QU.I.R.K. cannot tell whether this SSH service offers a "
-                    "hybrid post-quantum key exchange. Long-lived SSH "
-                    "sessions face harvest-now, decrypt-later risk if it "
-                    "does not."
-                )
-            elif _ssh_kex_unrecognised(kex):
-                # WR-01: never call a name the classifier cannot rate
-                # classical; it may be a hybrid post-quantum KEX.
-                ssh_description = (
-                    "This SSH service offers key exchange methods that "
-                    "QU.I.R.K. cannot classify, so they were not recognised "
-                    "as post-quantum ("
-                    + _ssh_name_list(_ssh_kex_unrecognised(kex))
-                    + "), and no method it recognises as post-quantum. "
-                    "If none of them is a hybrid post-quantum key exchange, "
-                    "recorded sessions face harvest-now, decrypt-later risk."
-                )
-            else:
-                ssh_description = (
-                    "This SSH service offers only classical key exchange ("
-                    + _ssh_name_list(kex)
-                    + "), which a sufficiently large quantum computer could "
-                    "break, so recorded sessions face harvest-now, "
-                    "decrypt-later risk."
-                )
-            if kex is None or not _ssh_kex_is_pqc(kex):
-                findings.append(_build_finding(
-                    severity="INFO",
-                    host=host,
-                    port=port,
-                    title="SSH quantum planning advisory",
-                    description=ssh_description,
-                    # D-20: OpenSSH 9.9 release notes (2024-09-19) and
-                    # OpenSSH 10.0 release notes (2025-04-09).
-                    recommendation=(
-                        "Enable the hybrid post-quantum key exchange "
-                        "mlkem768x25519-sha256 (ML-KEM, FIPS 203), available "
-                        "in OpenSSH 9.9 and the default since OpenSSH 10.0; "
-                        "upgrade servers that do not offer it and keep "
-                        "classical host keys until post-quantum host keys "
-                        "are supported."
-                    ),
-                    quantum_vulnerable=True,
-                ))
+            findings.extend(ssh_advisory_findings(e))
 
         if proto == "CONTAINER":
             pkg_name = (getattr(e, "cipher_suite", "") or "").strip()
@@ -1306,18 +1359,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                 findings.append(finding)
 
         if proto == "UNKNOWN":
-            findings.append(_build_finding(
-                severity="MEDIUM",
-                host=host,
-                port=port,
-                title="Unknown open service",
-                description=(
-                    "An open TCP port responded but QUIRK could not classify the "
-                    "running service. Unmapped services may carry undiscovered "
-                    "cryptographic risk and should be inventoried."
-                ),
-                recommendation="Fingerprint with a deeper probe or validate service ownership and purpose.",
-            ))
+            findings.extend(unknown_service_findings(e))
 
     return _postprocess_findings(cfg, endpoints, findings)
 
@@ -2144,6 +2186,10 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
 
     for e in endpoints:
         protocol = str(getattr(e, "protocol", "") or "").upper()
+        # Phase 256 D-15: an errored identity row gets only the shared
+        # scan-error finding (``scan_error_findings``), never identity findings.
+        if getattr(e, "scan_error", None):
+            continue
         if protocol == "JWT":
             findings.extend(_evaluate_jwks_key(e, jwt_seen))
             continue
