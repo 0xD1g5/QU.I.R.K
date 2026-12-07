@@ -565,7 +565,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     # fallthrough else), so they are evaluated exactly once.
     identity_eval_endpoints = [
         ep for ep in endpoints
-        if (ep.protocol or "").upper() in ("SAML", "JWT", "KERBEROS")
+        if (ep.protocol or "").upper() in ("SAML", "JWT", "KERBEROS", "DNSSEC")
     ]
     for d in evaluate_identity_endpoints(identity_eval_endpoints):
         results.append(IdentityFinding(
@@ -581,56 +581,6 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
         ))
-
-    for ep in endpoints:
-        proto = (ep.protocol or "").upper()
-
-        if proto == "SAML":
-            # Phase 210 D-06: handled above, once, via evaluate_identity_endpoints —
-            # this branch intentionally does nothing so proto=="SAML" rows are not
-            # ALSO routed to the fallthrough/unknown-protocol path below.
-            pass
-
-        elif proto == "DNSSEC":
-            alg = (ep.cert_pubkey_alg or "").upper()
-            sd = ep.service_detail or ""
-
-            _DNSSEC_WEAK_MAP = {
-                "RSASHA1": ("CRITICAL", "RSASHA1 (algorithm 5) uses SHA-1 which is collision-vulnerable"),
-                "RSASHA1-NSEC3-SHA1": ("CRITICAL", "RSASHA1-NSEC3-SHA1 (algorithm 7) uses SHA-1"),
-                "RSAMD5": ("CRITICAL", "RSAMD5 (algorithm 1) uses MD5 which is broken"),
-                "DSA": ("CRITICAL", "DSA (algorithm 3) is deprecated by NIST"),
-                "DSA-NSEC3-SHA1": ("CRITICAL", "DSA-NSEC3-SHA1 (algorithm 6) is deprecated"),
-                "NONE": ("HIGH", "Zone has no DNSSEC signing — DNS responses are unauthenticated"),
-                "SHA1-DS": ("HIGH", "DS record uses SHA-1 digest — vulnerable to collision attacks"),
-                "DS-MISMATCH": ("HIGH", "DS record key tag does not match any DNSKEY — broken chain of trust"),
-                "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
-            }
-
-            if alg in _DNSSEC_WEAK_MAP:
-                severity, desc = _DNSSEC_WEAK_MAP[alg]
-                if alg == "NONE":
-                    remediation = "Deploy DNSSEC signing with a strong algorithm."
-                elif alg == "SHA1-DS":
-                    remediation = "Replace SHA-1 DS digest with SHA-256 (digest type 2)."
-                elif alg == "DS-MISMATCH":
-                    remediation = "Verify DS records match published DNSKEYs."
-                elif severity == "CRITICAL":
-                    remediation = "Migrate to ECDSAP256SHA256 (algorithm 13) or Ed25519 (algorithm 15) per RFC 8624."
-                else:
-                    remediation = "Consider using NSEC3 with opt-out to prevent zone walking."
-                results.append(IdentityFinding(
-                    host=ep.host,
-                    port=ep.port,
-                    severity=severity,
-                    title=f"DNSSEC: {alg.replace('-', ' ').replace('_', ' ')}",
-                    protocol="DNSSEC",
-                    description=desc,
-                    remediation=remediation,
-                    quantum_risk="Vulnerable" if severity == "CRITICAL" else None,
-                    source="dnssec",
-                    algorithm=ep.cert_pubkey_alg or alg,  # preserve original case
-                ))
 
     # Sort by severity
     _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}

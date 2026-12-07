@@ -309,7 +309,7 @@ TITLE_IDENTITY_CLASS: Dict[str, str] = {
     # not change between re-scans. alg/size stable, as for the signing title.
     "Weak SAML encryption certificate: -": "PRESERVE_IDENTITY",
     # scan.py:459 — DISCRIMINATOR: a zone can hit several
-    # _DNSSEC_WEAK_MAP conditions.
+    # _DNSSEC_WEAK_MAP conditions (map now in engine/findings_evaluator.py).
     "DNSSEC: ": "PRESERVE_IDENTITY",
     # scan.py:620 — proto IS the resource identifier; also start-interpolated,
     # unreachable by startswith.
@@ -571,6 +571,8 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 256 D-08: identity title; a compliance mapping is a dated control
     # attestation (ledger 261207-identity-finding-titles-have-no-compliance-mapping).
     "Kerberos weak etype: ",
+    # Phase 256 D-08: identity title (same ledger row as Kerberos above).
+    "DNSSEC: ",
 })
 
 

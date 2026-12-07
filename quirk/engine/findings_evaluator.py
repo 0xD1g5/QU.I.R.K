@@ -1715,10 +1715,47 @@ def _evaluate_jwks_key(e, seen: set) -> List[Dict[str, Any]]:
     return []
 
 
+# Phase 256 D-04: DNSSEC weak-algorithm table, moved verbatim from the dashboard
+# route so both surfaces share one definition. Keys are the upper-cased
+# ``cert_pubkey_alg`` values the DNSSEC scanner emits (plus its NONE / SHA1-DS /
+# DS-MISMATCH / NSEC pseudo-algorithms). Read by AST in
+# tests/test_report_narrative_whole_token_255.py.
+_DNSSEC_WEAK_MAP = {
+    "RSASHA1": ("CRITICAL", "RSASHA1 (algorithm 5) uses SHA-1 which is collision-vulnerable"),
+    "RSASHA1-NSEC3-SHA1": ("CRITICAL", "RSASHA1-NSEC3-SHA1 (algorithm 7) uses SHA-1"),
+    "RSAMD5": ("CRITICAL", "RSAMD5 (algorithm 1) uses MD5 which is broken"),
+    "DSA": ("CRITICAL", "DSA (algorithm 3) is deprecated by NIST"),
+    "DSA-NSEC3-SHA1": ("CRITICAL", "DSA-NSEC3-SHA1 (algorithm 6) is deprecated"),
+    "NONE": ("HIGH", "Zone has no DNSSEC signing — DNS responses are unauthenticated"),
+    "SHA1-DS": ("HIGH", "DS record uses SHA-1 digest — vulnerable to collision attacks"),
+    "DS-MISMATCH": ("HIGH", "DS record key tag does not match any DNSKEY — broken chain of trust"),
+    "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
+}
+
+# Phase 256 D-05: remediation per DNSSEC condition. The CRITICAL text is the
+# locked sentence pair; emitted with use_catalog_recommendation=False.
+_DNSSEC_REMEDIATION = {
+    "NONE": "Deploy DNSSEC signing with a strong algorithm.",
+    "SHA1-DS": "Replace SHA-1 DS digest with SHA-256 (digest type 2).",
+    "DS-MISMATCH": "Verify DS records match published DNSKEYs.",
+    "CRITICAL": (
+        "Migrate to ECDSAP256SHA256 (algorithm 13) or Ed25519 (algorithm 15) "
+        "per RFC 8624. Both are still quantum-vulnerable; track IETF work on "
+        "post-quantum DNSSEC."
+    ),
+    "NSEC": "Consider using NSEC3 with opt-out to prevent zone walking.",
+}
+
+
 def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     """Emit SAML identity findings (XSURF-01, XSURF-02), JWKS key findings
-    (IDENT-05) and Kerberos weak-etype findings (Phase 256 D-02) for SAML, JWT
-    and KERBEROS endpoints.
+    (IDENT-05), Kerberos weak-etype findings (Phase 256 D-02) and DNSSEC
+    weak-algorithm findings (Phase 256 D-04) for SAML, JWT, KERBEROS and DNSSEC
+    endpoints.
+
+    DNSSEC: one finding per (host, port, title), so a KSK+ZSK pair on one
+    RSASHA1 zone is one CRITICAL; scan_error rows and algorithms outside
+    ``_DNSSEC_WEAK_MAP`` yield nothing.
 
     Kerberos: one finding per (host, port, title) for each row whose etype
     ``kerberos_weak_etype`` flags (DES CRITICAL, RC4 HIGH). AES etypes are
@@ -1751,6 +1788,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     seen: set = set()  # (host, port, serial) — dedupe guard, weak-key branch only
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
     krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
+    dnssec_seen: set = set()  # (host, port, title) — one DNSSEC finding per zone (256 OQ3)
 
     for e in endpoints:
         protocol = str(getattr(e, "protocol", "") or "").upper()
@@ -1797,6 +1835,38 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
                 protocol="KERBEROS",
                 source="kerberos",
                 algorithm=name,
+            ))
+            continue
+        if protocol == "DNSSEC":
+            if getattr(e, "scan_error", None):
+                continue
+            dalg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
+            if dalg not in _DNSSEC_WEAK_MAP:
+                continue
+            dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
+            dhost = getattr(e, "host", "") or ""
+            dport = int(getattr(e, "port", 0) or 0)
+            dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"
+            if (dhost, dport, dtitle) in dnssec_seen:
+                continue
+            dnssec_seen.add((dhost, dport, dtitle))
+            drem = _DNSSEC_REMEDIATION.get(
+                dalg, _DNSSEC_REMEDIATION["CRITICAL"] if dsev == "CRITICAL"
+                else _DNSSEC_REMEDIATION["NSEC"])
+            findings.append(dict(
+                _build_finding(
+                    severity=dsev,
+                    host=dhost,
+                    port=dport,
+                    title=f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}",
+                    description=ddesc,
+                    recommendation=drem,
+                    quantum_vulnerable=False,
+                    use_catalog_recommendation=False,
+                ),
+                protocol="DNSSEC",
+                source="dnssec",
+                algorithm=getattr(e, "cert_pubkey_alg", None) or dalg,
             ))
             continue
         if protocol != "SAML":

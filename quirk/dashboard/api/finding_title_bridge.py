@@ -224,21 +224,6 @@ UNBRIDGED_DASHBOARD_TITLES: Dict[str, str] = {
 SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
     # Dashboard-only identity findings (D-19: dispositioned, not fixed; which
     # surface is right is an open scoring question).
-    "DNSSEC: ": {
-        "reason": (
-            "Dashboard raises variable-severity DNSSEC findings (NONE is HIGH) "
-            "from _DNSSEC_WEAK_MAP; the report composition has no DNSSEC "
-            "finding at all."
-        ),
-        "todo": "261115-dnssec-dashboard-only-score-divergence.md",
-        "score_moving": True,
-        "side": "dashboard_only",
-        "residuals": {
-            "dnssec_none": 1, "dnssec_rsasha1": 1, "dnssec_rsasha1_nsec3_sha1": 1,
-            "dnssec_rsamd5": 1, "dnssec_dsa": 1, "dnssec_dsa_nsec3_sha1": 1,
-            "dnssec_sha1_ds": 1, "dnssec_ds_mismatch": 1, "dnssec_rsasha1_ksk_zsk": 2,
-        },
-    },
     # Census extra (Phase 236-01): found by the behaviour gate, not previously
     # listed. HTTP row plus an MTLS_REQUIRED TLS row on the same host:port.
     "Unencrypted HTTP service": {
@@ -354,16 +339,6 @@ POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "score_moving": False,
         "side": "report_only",
         "residuals": {"unknown_open_service": 1},
-    },
-    "DNSSEC: NSEC": {
-        "reason": (
-            "Dashboard raises MEDIUM 'DNSSEC: NSEC' from _DNSSEC_WEAK_MAP (zone "
-            "walking); the report composition has no DNSSEC finding at all."
-        ),
-        "todo": "261115-dnssec-dashboard-only-score-divergence.md",
-        "score_moving": False,
-        "side": "dashboard_only",
-        "residuals": {"dnssec_nsec": 1},
     },
     "Informational protocol observation": {
         "reason": (
