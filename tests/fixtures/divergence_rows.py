@@ -310,6 +310,397 @@ def _jwks_rsa_1024() -> List[CryptoEndpoint]:
     return [_jwks_row(43, {"kty": "RSA", "alg": "RS256", "kid": "k43"}, 1024)]
 
 
+# ---------------------------------------------------------------------------
+# Phase 256-01 (AGREE-04, AGREE-07): one family per finding title site below
+# HIGH that no family emitted at 3ff660dc, and one per row shape a later 256
+# plan changes. Every row is copied from the scanner emit site named in its
+# comment; no field is invented. Hosts 48 onwards.
+# ---------------------------------------------------------------------------
+
+# (a) Previously uncovered report title sites.
+def _codesign_expiring_90d():
+    # findings_evaluator.py:1452 reads codesign_scan_json reasons.
+    return [_ep(_fam_host(48), port=0, protocol="CODE_SIGNING",
+                cert_subject="CN=Signer3", cert_issuer="CN=Real CA",
+                cert_pubkey_alg="RSA", cert_pubkey_size=4096,
+                cert_not_before=_PAST,
+                cert_not_after=datetime.datetime.now()
+                + datetime.timedelta(days=30),
+                codesign_scan_json='{"reasons": ["approaching-expiry"]}')]
+
+
+def _container_crypto_lib():
+    return _container(_fam_host(49), "gnutls", "3.7.9")
+
+
+def _container_qv_crypto_lib():
+    # A supported OpenSSL release: not in _OPENSSL_EOL, so the LOW
+    # quantum-vulnerable library finding.
+    return _container(_fam_host(50), "openssl", "3.3.2")
+
+
+def _container_python_cryptography_old():
+    return _container(_fam_host(51), "cryptography", "39.0.1")
+
+
+def _container_libgcrypt_old():
+    return _container(_fam_host(52), "libgcrypt20", "1.8.8")
+
+
+def _container_pyopenssl_old():
+    return _container(_fam_host(53), "pyopenssl", "19.1.0")
+
+
+def _tls_legacy_suites():
+    return [_tls(_fam_host(54), tls_version="TLSv1.2",
+                 tls_supported_versions="TLSv1.2",
+                 tls_legacy_suites_present=True)]
+
+
+def _email_non_pfs():
+    # email_scanner.py:234 sets tls_pfs_supported; the MEDIUM branch needs a
+    # non-RSA-kex cipher below TLS 1.3 with pfs False.
+    return [_ep(_fam_host(55), port=465, protocol="SMTPS",
+                tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                tls_pfs_supported=False)]
+
+
+def _smtp_starttls_downgrade():
+    return [_ep(_fam_host(56), port=25, protocol="SMTP-STARTTLS",
+                tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384",
+                tls_pfs_supported=True)]
+
+
+def _ssh_classical_kex():
+    # ssh_scanner.py:67 stores ssh-audit output; kex read through
+    # cbom.builder._extract_ssh_algorithms.
+    audit = {
+        "kex": [{"algorithm": "curve25519-sha256"},
+                {"algorithm": "diffie-hellman-group14-sha256"}],
+        "key": [{"algorithm": "ssh-ed25519"}],
+        "enc": [{"algorithm": "chacha20-poly1305@openssh.com"}],
+        "mac": [{"algorithm": "hmac-sha2-256"}],
+    }
+    return [_ep(_fam_host(57), port=22, protocol="SSH", cipher_suite="SSH",
+                ssh_audit_json=json.dumps(audit))]
+
+
+def _source_scan_error():
+    # source_scanner.py:207-215 _error_row.
+    return [_ep("repo-58", port=0, protocol="SOURCE",
+                scan_error="TIMEOUT: semgrep exceeded the time budget",
+                scan_error_category="timeout")]
+
+
+def _tls_handshake_failed():
+    # tls_scanner.py:962-963 (tls_blocker_reason = category, scan_error =
+    # "{cat}: {msg}"), with observed self-signed certificate fields so a
+    # fall-through past the scan-error guard would raise a HIGH.
+    return [_ep(_fam_host(59), protocol="TLS", tls_version=None,
+                cert_subject="CN=blocked-device", cert_issuer="CN=blocked-device",
+                cert_pubkey_alg="ECDSA", cert_pubkey_size=256,
+                cert_not_before=_PAST, cert_not_after=_FUTURE,
+                tls_blocker_reason="TLS_HANDSHAKE_FAILED",
+                scan_error="TLS_HANDSHAKE_FAILED: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] "
+                           "sslv3 alert handshake failure")]
+
+
+def _unknown_open_service():
+    # run_scan.py:3715-3717; fingerprint.py OPEN_NOT_TLS.
+    return [_ep(_fam_host(60), port=8888, protocol="UNKNOWN",
+                service_detail="OPEN_NOT_TLS", tls_version="OPEN_NOT_TLS")]
+
+
+# (b) Kerberos, kerberos_scanner.py:1309-1321 (etype rows) and :943-952
+# (unrecognised-reply error row). Stored tokens are the scanner map values at
+# 3ff660dc (KERBEROS_ETYPE_MAP :189-197).
+def _krb(n: int, *etypes):
+    return [_ep(_fam_host(n), port=88, protocol="KERBEROS",
+                cert_pubkey_alg=name,
+                service_detail="etype:%d:%s:%s" % (eid, name, sev))
+            for eid, name, sev in etypes]
+
+
+def _kerberos_des_crc():
+    return _krb(61, (1, "des-cbc-crc", "CRITICAL"))
+
+
+def _kerberos_des_md5():
+    return _krb(62, (3, "des-cbc-md5", "CRITICAL"))
+
+
+def _kerberos_aes128():
+    # The pre-A-01 stored shape: etype 17 carries HIGH.
+    return _krb(63, (17, "aes128-cts-hmac-sha1-96", "HIGH"))
+
+
+def _kerberos_aes256_only():
+    return _krb(64, (18, "aes256-cts-hmac-sha1-96", "SAFE"),
+                (20, "aes256-cts-hmac-sha384-192", "SAFE"))
+
+
+def _kerberos_mixed():
+    return _krb(65, (18, "aes256-cts-hmac-sha1-96", "SAFE"),
+                (17, "aes128-cts-hmac-sha1-96", "HIGH"),
+                (23, "rc4-hmac", "HIGH"))
+
+
+def _kerberos_scan_error():
+    return [_ep(_fam_host(66), port=88, protocol="KERBEROS",
+                cert_pubkey_alg=None,
+                service_detail="kerberos-etypes-unavailable-unrecognised-reply",
+                scan_error="unrecognised KRB-ERROR reply",
+                scan_error_category="exception")]
+
+
+# (c) DNSSEC, dnssec_scanner.py:466-474 (one row per DNSKEY), :479-487 NSEC,
+# :492-500 DS-MISMATCH, :506-514 SHA1-DS.
+def _dnssec_json(dnskeys, ds_records=(), chain_valid=None):
+    return json.dumps({"domain": "zone.example", "ns_queried": "192.0.2.53",
+                       "signed": True, "dnskeys": list(dnskeys),
+                       "ds_records": list(ds_records), "nsec_type": None,
+                       "chain_valid": chain_valid})
+
+
+def _dnskey_rows(n: int, alg_name: str, alg_id: int, roles=("ZSK",)):
+    keys = [{"flags": 257 if r == "KSK" else 256, "alg": alg_id,
+             "tag": 20000 + i, "key_size": 2048, "role": r}
+            for i, r in enumerate(roles)]
+    sj = _dnssec_json(keys)
+    return [_ep(_fam_host(n), port=53, protocol="DNSSEC",
+                cert_pubkey_alg=alg_name, cert_pubkey_size=2048,
+                service_detail="dnskey:tag=%d:role=%s" % (k["tag"], k["role"]),
+                dnssec_scan_json=sj)
+            for k in keys]
+
+
+def _dnssec_rsasha1():
+    return _dnskey_rows(67, "RSASHA1", 5)
+
+
+def _dnssec_rsasha1_nsec3_sha1():
+    return _dnskey_rows(68, "RSASHA1-NSEC3-SHA1", 7)
+
+
+def _dnssec_rsamd5():
+    return _dnskey_rows(69, "RSAMD5", 1)
+
+
+def _dnssec_dsa():
+    return _dnskey_rows(70, "DSA", 3)
+
+
+def _dnssec_dsa_nsec3_sha1():
+    return _dnskey_rows(71, "DSA-NSEC3-SHA1", 6)
+
+
+def _dnssec_rsasha1_ksk_zsk():
+    # One RSASHA1 zone, two DNSKEY rows (KSK + ZSK).
+    return _dnskey_rows(72, "RSASHA1", 5, roles=("KSK", "ZSK"))
+
+
+def _dnssec_rsasha256():
+    # Scanner map rates it HIGH; no finding on either surface today.
+    return _dnskey_rows(73, "RSASHA256", 8)
+
+
+def _dnssec_sha1_ds():
+    return [_ep(_fam_host(74), port=53, protocol="DNSSEC",
+                cert_pubkey_alg="SHA1-DS", cert_pubkey_size=None,
+                service_detail="sha1-ds-digest",
+                dnssec_scan_json=_dnssec_json(
+                    [], [{"key_tag": 20000, "algorithm": 13, "digest_type": 1}]))]
+
+
+def _dnssec_ds_mismatch():
+    return [_ep(_fam_host(75), port=53, protocol="DNSSEC",
+                cert_pubkey_alg="DS-MISMATCH", cert_pubkey_size=None,
+                service_detail="ds-chain-broken",
+                dnssec_scan_json=_dnssec_json([], chain_valid=False))]
+
+
+def _dnssec_scan_error():
+    # dnssec_scanner.py:555-559 records a per-domain failure as an outcome
+    # and emits no row; this is the shape a stored, sensor or future errored
+    # DNSSEC row takes (scan_error set, no algorithm), for 256-06/256-10.
+    return [_ep(_fam_host(76), port=53, protocol="DNSSEC",
+                cert_pubkey_alg=None,
+                scan_error="TIMEOUT: The DNS operation timed out",
+                scan_error_category="timeout")]
+
+
+# (d) S/MIME, smime_scanner.py:349-361 (one row per certificate attribute,
+# severity from _classify_severity :111-131) and :300-308 (error row).
+def _smime_row(host, attr, serial, alg, bits, sig, sev, reasons, expired=False):
+    detail = "CN=alice,OU=Users,DC=corp,DC=example|attr=%s|serial=%s" % (attr, serial)
+    if expired:
+        detail += "|expired=true"
+    sj = json.dumps({"key_alg": alg, "key_bits": bits, "sig_hash": sig,
+                     "serial": serial, "expired": expired, "reasons": reasons,
+                     "attr": attr,
+                     "user_dn": "CN=alice,OU=Users,DC=corp,DC=example"})
+    return _ep(host, port=389, protocol="SMIME", cert_pubkey_alg=alg,
+               cert_pubkey_size=bits, cert_sig_alg=sig, service_detail=detail,
+               severity=sev, smime_scan_json=sj)
+
+
+def _smime_rsa_1024():
+    return [_smime_row(_fam_host(77), "userCertificate", "5a01", "RSA", 1024,
+                       "sha256", "HIGH", ["weak-rsa-key"])]
+
+
+def _smime_weak_sig():
+    return [_smime_row(_fam_host(78), "userCertificate", "5a02", "RSA", 2048,
+                       "sha1", "HIGH", ["weak-signing-alg"])]
+
+
+def _smime_expired_only():
+    return [_smime_row(_fam_host(79), "userCertificate", "5a03", "RSA", 2048,
+                       "sha256", "MEDIUM", ["expired"], expired=True)]
+
+
+def _smime_weak_and_expired():
+    return [_smime_row(_fam_host(80), "userCertificate", "5a04", "RSA", 1024,
+                       "sha256", "HIGH", ["weak-rsa-key", "expired"],
+                       expired=True)]
+
+
+def _smime_two_attrs_same_serial():
+    host = _fam_host(81)
+    return [_smime_row(host, attr, "5a05", "RSA", 1024, "sha256", "HIGH",
+                       ["weak-rsa-key"])
+            for attr in ("userCertificate", "userSMIMECertificate")]
+
+
+def _smime_scan_error():
+    return [_ep(_fam_host(82), port=389, protocol="SMIME",
+                service_detail="smime-unreachable|base=DC=corp,DC=example",
+                scan_error="LDAPSocketOpenError: socket connection error",
+                scan_error_category="exception")]
+
+
+# (e) AD CS, adcs_scanner.py:444-455 (CA rows), :499-516 (template rows,
+# severities from _classify_template_escs :199-221), :533-547 (coverage
+# gaps) and :460-469 (error row).
+def _adcs_ca(n: int, bits: int, sig: str, reason: str):
+    reasons = [reason]
+    return [_ep(_fam_host(n), port=389, protocol="ADCS",
+                cert_pubkey_alg="RSA", cert_pubkey_size=bits, cert_sig_alg=sig,
+                service_detail="ca|cn=Corp-Issuing-CA|reason=%s" % reason,
+                severity="HIGH",
+                adcs_scan_json=json.dumps({"key_alg": "RSA", "key_bits": bits,
+                                           "sig_hash": sig, "reasons": reasons,
+                                           "ca_cn": "Corp-Issuing-CA"}))]
+
+
+def _adcs_template(n: int, esc: str, reasons):
+    return [_ep(_fam_host(n), port=389, protocol="ADCS",
+                service_detail="template|cn=VulnTemplate|%s-%s"
+                % (esc.lower(), reasons[0]),
+                severity="HIGH",
+                adcs_scan_json=json.dumps({"template_cn": "VulnTemplate",
+                                           "esc": esc, "reasons": reasons}))]
+
+
+def _adcs_ca_weak_sig():
+    return _adcs_ca(83, 2048, "sha1", "weak-signing-alg")
+
+
+def _adcs_ca_weak_rsa():
+    return _adcs_ca(84, 1024, "sha256", "weak-rsa-key")
+
+
+def _adcs_esc1():
+    return _adcs_template(85, "ESC1", ["enrollee-supplies-subject",
+                                       "client-auth-eku", "no-ra-signature"])
+
+
+def _adcs_esc2():
+    return _adcs_template(86, "ESC2", ["any-purpose-eku"])
+
+
+def _adcs_esc3():
+    return _adcs_template(87, "ESC3", ["cert-request-agent-eku",
+                                       "no-manager-approval"])
+
+
+def _adcs_esc6_subca_eku():
+    return _adcs_template(88, "ESC6", ["subordinate-ca-eku"])
+
+
+def _adcs_coverage_gap():
+    host = _fam_host(89)
+    return [_ep(host, port=389, protocol="ADCS",
+                service_detail="coverage-gap|%s|reason=not-ldap-observable" % esc,
+                severity="LOW",
+                adcs_scan_json=json.dumps({"esc": esc,
+                                           "reason": "not-ldap-observable"}))
+            for esc in ("ESC4", "ESC5", "ESC7", "ESC8")]
+
+
+def _adcs_scan_error():
+    return [_ep(_fam_host(90), port=389, protocol="ADCS",
+                service_detail="adcs-unreachable|base=CN=Configuration,DC=corp,DC=example",
+                severity="LOW",
+                scan_error="LDAPOperationResult: noSuchObject",
+                scan_error_category="exception")]
+
+
+# (f) TLS leaf key types. tls_scanner._pubkey_info (:118-127) names
+# Ed25519/Ed448; DSA and EC arrive only from sensor, stored or other-scanner
+# rows (256-RESEARCH.md).
+def _ed25519_leaf():
+    return [_tls(_fam_host(91), cert_pubkey_alg="Ed25519", cert_pubkey_size=256)]
+
+
+def _ed448_leaf():
+    return [_tls(_fam_host(92), cert_pubkey_alg="Ed448", cert_pubkey_size=456)]
+
+
+def _dsa_leaf():
+    return [_tls(_fam_host(93), cert_pubkey_alg="DSA", cert_pubkey_size=2048)]
+
+
+def _ec_leaf():
+    return [_tls(_fam_host(94), cert_pubkey_alg="EC", cert_pubkey_size=256)]
+
+
+# (g) Post-handshake failure with an expired leaf: the
+# tls_scan_error_with_fields shape plus an expired not_after.
+def _tls_post_handshake_expired():
+    return [_tls(_fam_host(95), tls_version="TLSv1",
+                 tls_supported_versions=None,
+                 cert_subject="CN=legacy-device2", cert_issuer="CN=legacy-device2",
+                 cert_not_after=_PAST,
+                 scan_error="TLS_ERROR: certificate parse failed after handshake",
+                 tls_blocker_reason="TLS_ERROR")]
+
+
+# (h) run_scan.py:3687-3692 CLOSED inventory row.
+def _closed_port_row():
+    return [_ep(_fam_host(96), port=8443, protocol="CLOSED",
+                service_detail="REFUSED", scan_error="CLOSED: REFUSED")]
+
+
+# (i) Duplicated broker TLS rows (findings_evaluator.py:1355-1380 judges each
+# row): two broker labels at one host:port with the same weak cipher.
+def _broker_dup_pair(host: str, port: int):
+    return [_ep(host, port=port, protocol=proto, tls_version="TLSv1.2",
+                cipher_suite="TLS_RSA_WITH_AES_128_CBC_SHA")
+            for proto in ("KAFKA-TLS", "AMQPS")]
+
+
+def _broker_duplicate_rows():
+    return _broker_dup_pair(_fam_host(97), 9093)
+
+
+def _broker_two_endpoints_duplicated():
+    host = _fam_host(98)
+    return _broker_dup_pair(host, 9093) + _broker_dup_pair(host, 5671)
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -358,6 +749,64 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "jwks_secret_material": _jwks_secret_material,
     "jwks_hmac_no_material": _jwks_hmac_no_material,
     "jwks_rsa_1024": _jwks_rsa_1024,
+    # Phase 256-01 (a): previously uncovered title sites.
+    "codesign_expiring_90d": _codesign_expiring_90d,
+    "container_crypto_lib": _container_crypto_lib,
+    "container_qv_crypto_lib": _container_qv_crypto_lib,
+    "container_python_cryptography_old": _container_python_cryptography_old,
+    "container_libgcrypt_old": _container_libgcrypt_old,
+    "container_pyopenssl_old": _container_pyopenssl_old,
+    "tls_legacy_suites": _tls_legacy_suites,
+    "email_non_pfs": _email_non_pfs,
+    "smtp_starttls_downgrade": _smtp_starttls_downgrade,
+    "ssh_classical_kex": _ssh_classical_kex,
+    "source_scan_error": _source_scan_error,
+    "tls_handshake_failed": _tls_handshake_failed,
+    "unknown_open_service": _unknown_open_service,
+    # (b) Kerberos.
+    "kerberos_des_crc": _kerberos_des_crc,
+    "kerberos_des_md5": _kerberos_des_md5,
+    "kerberos_aes128": _kerberos_aes128,
+    "kerberos_aes256_only": _kerberos_aes256_only,
+    "kerberos_mixed": _kerberos_mixed,
+    "kerberos_scan_error": _kerberos_scan_error,
+    # (c) DNSSEC.
+    "dnssec_rsasha1": _dnssec_rsasha1,
+    "dnssec_rsasha1_nsec3_sha1": _dnssec_rsasha1_nsec3_sha1,
+    "dnssec_rsamd5": _dnssec_rsamd5,
+    "dnssec_dsa": _dnssec_dsa,
+    "dnssec_dsa_nsec3_sha1": _dnssec_dsa_nsec3_sha1,
+    "dnssec_sha1_ds": _dnssec_sha1_ds,
+    "dnssec_ds_mismatch": _dnssec_ds_mismatch,
+    "dnssec_rsasha1_ksk_zsk": _dnssec_rsasha1_ksk_zsk,
+    "dnssec_rsasha256": _dnssec_rsasha256,
+    "dnssec_scan_error": _dnssec_scan_error,
+    # (d) S/MIME.
+    "smime_rsa_1024": _smime_rsa_1024,
+    "smime_weak_sig": _smime_weak_sig,
+    "smime_expired_only": _smime_expired_only,
+    "smime_weak_and_expired": _smime_weak_and_expired,
+    "smime_two_attrs_same_serial": _smime_two_attrs_same_serial,
+    "smime_scan_error": _smime_scan_error,
+    # (e) AD CS.
+    "adcs_ca_weak_sig": _adcs_ca_weak_sig,
+    "adcs_ca_weak_rsa": _adcs_ca_weak_rsa,
+    "adcs_esc1": _adcs_esc1,
+    "adcs_esc2": _adcs_esc2,
+    "adcs_esc3": _adcs_esc3,
+    "adcs_esc6_subca_eku": _adcs_esc6_subca_eku,
+    "adcs_coverage_gap": _adcs_coverage_gap,
+    "adcs_scan_error": _adcs_scan_error,
+    # (f) TLS leaf key types.
+    "ed25519_leaf": _ed25519_leaf,
+    "ed448_leaf": _ed448_leaf,
+    "dsa_leaf": _dsa_leaf,
+    "ec_leaf": _ec_leaf,
+    # (g)-(i)
+    "tls_post_handshake_expired": _tls_post_handshake_expired,
+    "closed_port_row": _closed_port_row,
+    "broker_duplicate_rows": _broker_duplicate_rows,
+    "broker_two_endpoints_duplicated": _broker_two_endpoints_duplicated,
 }
 
 

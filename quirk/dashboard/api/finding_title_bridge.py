@@ -227,7 +227,8 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "todo": "261115-kerberos-weak-etype-dashboard-only-score-divergence.md",
         "score_moving": True,
         "side": "dashboard_only",
-        "families": ["kerberos_rc4"],
+        "families": ["kerberos_rc4", "kerberos_des_crc", "kerberos_des_md5",
+                     "kerberos_aes128", "kerberos_mixed"],
     },
     "DNSSEC: ": {
         "reason": (
@@ -238,7 +239,11 @@ SEVERITY_DIVERGENCES: Dict[str, Dict[str, object]] = {
         "todo": "261115-dnssec-dashboard-only-score-divergence.md",
         "score_moving": True,
         "side": "dashboard_only",
-        "families": ["dnssec_none"],
+        "families": ["dnssec_none", "dnssec_rsasha1",
+                     "dnssec_rsasha1_nsec3_sha1", "dnssec_rsamd5",
+                     "dnssec_dsa", "dnssec_dsa_nsec3_sha1",
+                     "dnssec_sha1_ds", "dnssec_ds_mismatch",
+                     "dnssec_rsasha1_ksk_zsk"],
     },
     # Census extra (Phase 236-01): found by the behaviour gate, not previously
     # listed. HTTP row plus an MTLS_REQUIRED TLS row on the same host:port.
