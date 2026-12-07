@@ -63,7 +63,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - HTTP: an HTTP service next to an mTLS-required TLS endpoint on the same port used to read as the HIGH "HTTP on
   TLS-designated port" on both surfaces when the TLS row was stored first, and the same happened when the mTLS
   rejection was stored as a scan error with no blocker. Both are now the one INFO "mTLS required" whatever the row
-  order, so the score rises (61 -> 77 and 61 -> 76 in the harness).
+  order, so the score rises (61 -> 77 and 61 -> 76 in the harness). Likewise, an HTTP service beside a TLS endpoint
+  whose handshake failed or timed out, stored as a scan error with no blocker, is now the one MEDIUM "TLS handshake
+  blocked assessment" instead of an extra HIGH "HTTP on TLS-designated port" (61 -> 76); no scanner records that
+  shape today.
 - TLS: an ECDSA certificate key whose size was not recorded (stored as 0) no longer raises the HIGH "TLS certificate
   uses undersized ECDSA key". Like an RSA key of unknown size, it raises the MEDIUM "TLS certificate uses
   quantum-vulnerable ECDSA key", so the score rises on both surfaces (63 -> 77).
