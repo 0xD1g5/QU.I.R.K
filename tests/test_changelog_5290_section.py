@@ -223,13 +223,20 @@ def _readme() -> str:
 
 
 def _readme_whats_new_v529() -> str:
+    # Phase 255 D-29: README's What's New is a version-free pointer to CHANGELOG.md plus a standing
+    # "### Known defects" list; that list now carries the disclosure this test used to read from v5.29.
     text = _readme()
-    m = re.search(r"^## What's New in v5\.29\s*$", text, re.M)
-    assert m, "README.md has no \"## What's New in v5.29\" heading"
-    assert m.start() < text.index("## What's New in v5.28"), "v5.29 must sit above v5.28"
+    assert not re.search(r"^## What's New in v", text, re.M), "README.md must not carry a versioned What's New"
+    m = re.search(r"^## What's New\s*$", text, re.M)
+    assert m, "README.md has no \"## What's New\" heading"
     rest = text[m.end():]
     nxt = re.search(r"^## ", rest, re.M)
-    return rest[: nxt.start()] if nxt else rest
+    sec = rest[: nxt.start()] if nxt else rest
+    k = re.search(r"^### Known defects\s*$", sec, re.M)
+    assert k, "README.md What's New has no \"### Known defects\" subsection"
+    kd = sec[k.end():]
+    nxt = re.search(r"^#{2,3} ", kd, re.M)
+    return kd[: nxt.start()] if nxt else kd
 
 
 def test_readme_whats_new_v529_discloses_divergences() -> None:
@@ -238,7 +245,8 @@ def test_readme_whats_new_v529_discloses_divergences() -> None:
                + [p for _, p in _TODO_DIVERGENCE_PHRASES] + [_HEDGE])
     missing = [p for p in phrases if p.lower() not in sec]
     assert not missing, f"README What's New v5.29 omits divergence phrases: {missing}"
-    assert "semgrep" in sec and "key vault" in sec and "sensor identity" in sec
+    assert "semgrep" not in sec and "key vault" not in sec and "sensor identity" not in sec  # fixed in 5.30.0
+    assert "cisco" in sec and "firmware cve" in sec
 
 
 def test_readme_no_unqualified_parity_claim() -> None:
