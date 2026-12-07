@@ -20,6 +20,7 @@ Public surface:
   is_max_legacy_tls(tls_version, tls_supported_versions) -> bool  # Phase 236 D-01
   is_weak_signature_hash(name: str | None) -> bool             # Phase 238 D-17
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
+  kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
 """
 from __future__ import annotations
 
@@ -296,3 +297,28 @@ def is_weak_saml_key(alg: str | None, size) -> bool:
     if not isinstance(size, int) or isinstance(size, bool):
         return False
     return 0 < size < 256
+
+
+def kerberos_weak_etype(service_detail: str | None) -> tuple[str, str, str] | None:
+    """Return (etype_id, name, severity) for a weak Kerberos etype row, else None.
+
+    Phase 256 A-01 / A-04. Parses ``etype:{id}:{name}:{token}``. Only DES
+    (ids 1/2/3, ``des*``) -> CRITICAL and RC4 (id 23, ``rc4*``) -> HIGH are
+    weak. Every AES etype (17-20, ``aes*``) is never weak. The stored token
+    severity is ignored, so stored rows re-derive under the current rule.
+    Anything malformed or unknown -> None.
+    """
+    if not service_detail:
+        return None
+    parts = str(service_detail).split(":")
+    if len(parts) < 4 or parts[0] != "etype":
+        return None
+    etype_id = parts[1].strip()
+    name = parts[2].strip().lower()
+    if name.startswith("aes") or etype_id in {"17", "18", "19", "20"}:
+        return None
+    if etype_id in {"1", "2", "3"} or name.startswith("des"):
+        return (etype_id, parts[2].strip(), "CRITICAL")
+    if etype_id == "23" or name.startswith("rc4"):
+        return (etype_id, parts[2].strip(), "HIGH")
+    return None

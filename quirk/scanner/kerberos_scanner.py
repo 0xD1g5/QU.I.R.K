@@ -184,13 +184,16 @@ class KerberosRequestBuildError(Exception):
 # KERBEROS etype severity map (D-08 through D-12)
 # Maps etype int -> (name, severity)
 # CRITICAL: DES-based etypes (RFC 6649 deprecated)
-# HIGH:     RC4-HMAC (classical weak) and AES-128 (Grover reduces to ~64-bit)
-# SAFE:     AES-256 etypes
+# HIGH:     RC4-HMAC (classical weak)
+# SAFE:     AES etypes. AES-128 is NIST PQC category 1 and the Microsoft-
+#           recommended AD default, so it is not a weak etype (Phase 256 A-01);
+#           the CBOM classifier rating is a separate policy tracked on
+#           261206-classifier-symmetric-hash-level-inconsistencies.
 KERBEROS_ETYPE_MAP: dict = {
     1:  ("des-cbc-crc",                "CRITICAL"),   # D-08: DES deprecated
     2:  ("des-cbc-md4",                "CRITICAL"),   # D-08: DES deprecated
     3:  ("des-cbc-md5",                "CRITICAL"),   # D-08: DES deprecated
-    17: ("aes128-cts-hmac-sha1-96",    "HIGH"),       # D-11: Grover -> ~64-bit
+    17: ("aes128-cts-hmac-sha1-96",    "SAFE"),       # A-01: not weak (was D-11)
     18: ("aes256-cts-hmac-sha1-96",    "SAFE"),       # D-10: quantum-safe
     20: ("aes256-cts-hmac-sha384-192", "SAFE"),       # D-10: RFC 8009
     23: ("rc4-hmac",                   "HIGH"),       # D-09: RC4 weak

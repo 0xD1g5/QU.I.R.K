@@ -14,6 +14,7 @@ from quirk.util.weak_crypto import (
     is_legacy_tls_version,
     is_weak_cipher,
     is_weak_saml_key,
+    kerberos_weak_etype,
 )
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -444,9 +445,9 @@ def build_evidence_summary(
         # Identity protocol counters (IDENT-01)
         if proto == "KERBEROS":
             sd = str(getattr(ep, "service_detail", "") or "")
-            # service_detail format: "etype:{id}:{name}:{severity}"
-            parts = sd.split(":")
-            if len(parts) >= 4 and parts[-1] in ("CRITICAL", "HIGH"):
+            # service_detail format: "etype:{id}:{name}:{severity}"; the
+            # shared predicate decides by etype family (A-01/A-04), not token.
+            if kerberos_weak_etype(sd) is not None:
                 identity_weak_etype_count += 1
 
         elif proto == "SAML":

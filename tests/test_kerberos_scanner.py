@@ -40,9 +40,9 @@ def test_etype_map_aes256_safe():
     assert KERBEROS_ETYPE_MAP[20][1] == "SAFE", f"etype 20 severity: {KERBEROS_ETYPE_MAP[20][1]}"
 
 
-def test_etype_map_aes128_high():
-    """KERB-02 / D-11: AES-128 (etype 17) maps to HIGH -- Grover reduces to ~64-bit."""
-    assert KERBEROS_ETYPE_MAP[17] == ("aes128-cts-hmac-sha1-96", "HIGH")
+def test_etype_map_aes128_safe():
+    """KERB-02: Phase 256 A-01 corrected AES-128 (etype 17) to SAFE."""
+    assert KERBEROS_ETYPE_MAP[17] == ("aes128-cts-hmac-sha1-96", "SAFE")
 
 
 def test_etype_map_completeness():
