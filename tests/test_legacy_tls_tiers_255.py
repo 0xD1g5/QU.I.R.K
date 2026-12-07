@@ -85,6 +85,24 @@ def test_max_legacy_version(ver, supported, expected):
     assert max_legacy_version(ver, supported) == expected
 
 
+@pytest.mark.parametrize(
+    "ver,supported,expected",
+    [
+        # Code review IN-05: an unrecognised negotiated version is treated
+        # like an empty one, so the supported list still drives inference.
+        ("TLSv1.0", "TLSv1,TLSv1.1", "TLSv1.1"),
+        ("bogus", "SSLv3", "SSLv3"),
+        ("TLSv1.0", "", None),
+        ("TLSv1.0", "TLSv1,TLSv1.2", None),
+    ],
+)
+def test_max_legacy_version_unrecognised_negotiated_version(ver, supported, expected):
+    from quirk.util.weak_crypto import is_max_legacy_tls, max_legacy_version
+
+    assert max_legacy_version(ver, supported) == expected
+    assert is_max_legacy_tls(ver, supported) is (expected is not None)
+
+
 # --- D-22: has_any_legacy_tls --------------------------------------------------
 
 

@@ -145,8 +145,9 @@ def max_legacy_version(
     """Return the endpoint's highest version when it is legacy and no TLS 1.2+
     is offered, else ``None`` (Phase 255 D-21).
 
-    The version is the stripped *tls_version*; when that is empty it is
-    inferred as the highest entry of *tls_supported_versions* by
+    The version is the stripped *tls_version*; when that is empty or not a
+    member of ``_TLS_VERSION_ORDER`` it is inferred as the highest entry of
+    *tls_supported_versions* by
     ``_TLS_VERSION_ORDER`` (unknown strings ignored). A TLS 1.2/1.3 entry in
     the supported list always wins (returns ``None``), as in
     :func:`is_max_legacy_tls`. Callers that need a printable version (the
@@ -157,7 +158,10 @@ def max_legacy_version(
     if _MODERN_TLS_VERSIONS & versions:
         return None
     ver = (tls_version or "").strip()
-    if not ver:
+    # Code review IN-05: an unrecognised negotiated version (e.g. "TLSv1.0")
+    # is treated like an empty one, so the supported list still drives the
+    # inference instead of suppressing it.
+    if ver not in _TLS_VERSION_ORDER:
         ranked = [v for v in _TLS_VERSION_ORDER if v in versions]
         ver = ranked[-1] if ranked else ""
     return ver if ver in _MAX_LEGACY_VERSIONS else None
