@@ -213,6 +213,17 @@ def _http_on_tls_port_with_mtls_pair():
     ]
 
 
+def _http_on_tls_port_with_mtls_pair_tls_first():
+    """256 review CR-01: the same pair with the TLS row first. The rewrite
+    must not depend on row order (SQLite rowid order on the dashboard, merge
+    order in the report)."""
+    host = _fam_host(99)
+    return [
+        _ep(host, port=443, protocol="TLS", tls_blocker_reason="MTLS_REQUIRED"),
+        _ep(host, port=443, protocol="HTTP"),
+    ]
+
+
 def _jwks_verify_disabled():
     return [_ep(_fam_host(32), port=443, protocol="ADVISORY",
                 service_detail="JWKS/verify-disabled")]
@@ -737,6 +748,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "plaintext_http": _plaintext_http,
     "http_on_tls_port": _http_on_tls_port,
     "http_on_tls_port_with_mtls_pair": _http_on_tls_port_with_mtls_pair,
+    "http_on_tls_port_with_mtls_pair_tls_first": (
+        _http_on_tls_port_with_mtls_pair_tls_first),
     "jwks_verify_disabled": _jwks_verify_disabled,
     "bearer_unsigned": _bearer_unsigned,
     "tls_scan_error_with_fields": _tls_scan_error_with_fields,

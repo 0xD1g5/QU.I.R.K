@@ -229,6 +229,27 @@ def test_every_population_residual_is_dispositioned(family):
     )
 
 
+def _title_multiset(findings: List[dict]) -> Counter:
+    return Counter((f["host"], int(f.get("port") or 0),
+                    str(f["severity"]).upper(), f["title"]) for f in findings)
+
+
+@pytest.mark.parametrize("family", [f for f in FAMILY_ROWS
+                                    if len(FAMILY_ROWS[f]()) > 1])
+def test_every_family_is_row_order_invariant(family):
+    """256 review CR-01: neither surface may depend on row order. The
+    dashboard reads rows in SQLite rowid order and the report in merge order,
+    so an order-dependent cross-row rule gives both surfaces a wrong answer
+    that agrees, which the residual legs above cannot see."""
+    rows = FAMILY_ROWS[family]()
+    for name, deriver in (("report", derive_report_findings),
+                          ("dashboard", derive_dashboard_scoring_findings)):
+        fwd = _title_multiset(deriver(rows))
+        rev = _title_multiset(deriver(list(reversed(rows))))
+        assert fwd == rev, "%s %s depends on row order: %r vs reversed %r" % (
+            family, name, fwd, rev)
+
+
 def test_no_stale_disposition():
     stale = _stale_entries("score", "sev", SEVERITY_DIVERGENCES)
     assert not stale, (

@@ -522,6 +522,27 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+_SIBLING_RANK = {"mtls": 0, "blocked": 1, "tls": 2}
+
+
+def _http_sibling_verdict(e: Any) -> Optional[str]:
+    """What one row says about an HTTP finding at its (host, port).
+
+    None for a non-TLS row; otherwise "mtls" (MTLS_REQUIRED blocker),
+    "blocked" (TLS_HANDSHAKE_FAILED / TIMEOUT blocker, unless the handshake
+    completed: Phase 256 A-05, a post-handshake failure observed the endpoint
+    and old stored rows still carry the blocker) or "tls".
+    """
+    if not runs_tls_certificate_checks(e):
+        return None
+    blocker = getattr(e, "tls_blocker_reason", None)
+    if blocker == "MTLS_REQUIRED":
+        return "mtls"
+    if blocker in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"} and not is_post_handshake_failure(e):
+        return "blocked"
+    return "tls"
+
+
 def rewrite_http_findings(
     findings: List[Dict[str, Any]],
     endpoints,
@@ -533,10 +554,12 @@ def rewrite_http_findings(
 ) -> List[Dict[str, Any]]:
     """The ONE HTTP-finding rewrite behind both surfaces (Phase 256 D-06/D-13).
 
-    An HTTP finding on a TLS-designated port is rewritten using the endpoint
-    row at the same (host, port) (last row wins):
-      - TLS sibling with MTLS_REQUIRED -> INFO "mTLS required"
-      - TLS sibling with TLS_HANDSHAKE_FAILED / TIMEOUT -> MEDIUM
+    An HTTP finding on a TLS-designated port is rewritten using ALL the TLS
+    rows at the same (host, port), whatever their order (256 review CR-01:
+    the dashboard reads rows in SQLite rowid order and the report in merge
+    order, so "last row wins" gave a false HIGH when the TLS row came first):
+      - any TLS sibling with MTLS_REQUIRED -> INFO "mTLS required"
+      - else any TLS sibling with TLS_HANDSHAKE_FAILED / TIMEOUT -> MEDIUM
         "TLS handshake blocked assessment"
       - otherwise -> HIGH "HTTP on TLS-designated port"
 
@@ -551,10 +574,16 @@ def rewrite_http_findings(
     pass, does not hold two INFOs. The report leaves this off because
     ``_dedupe_findings`` collapses them and which one survives is already fixed.
     """
-    # Map endpoint protocol/detail for quick context
-    ep_map: Dict[Tuple[str, int], Any] = {}
+    # 256 review CR-01: one verdict per (host, port) over every TLS sibling,
+    # strongest first (mTLS, then blocked), so row order cannot change it.
+    verdict: Dict[Tuple[str, int], str] = {}
     for e in endpoints:
-        ep_map[(getattr(e, "host", ""), int(getattr(e, "port", 0)))] = e
+        v = _http_sibling_verdict(e)
+        if v is None:
+            continue
+        key = (getattr(e, "host", ""), int(getattr(e, "port", 0) or 0))
+        if _SIBLING_RANK[v] < _SIBLING_RANK[verdict.get(key, "tls")]:
+            verdict[key] = v
 
     # Phase 72 D-24 / WR-23: defensive snapshot iteration. Body currently mutates
     # fields of existing finding dicts in-place; the snapshot protects against
@@ -564,17 +593,12 @@ def rewrite_http_findings(
         host = f.get("host", "")
         port = int(f.get("port") or 0)
         title = (f.get("title") or "").strip()
-
-        ep = ep_map.get((host, port))
-        proto = getattr(ep, "protocol", "") if ep else ""
-        detail = ""
-        if ep:
-            detail = getattr(ep, "tls_blocker_reason", None) or getattr(ep, "tls_version", "")
+        sibling = verdict.get((host, port))
 
         # Upgrade HTTP findings on TLS-designated ports
         if title in http_titles and port in tls_ports:
             # If classifier says TLS but blocked, don't label it as plaintext
-            if proto == "TLS" and detail == "MTLS_REQUIRED":
+            if sibling == "mtls":
                 f["severity"] = "INFO"
                 f["title"] = "mTLS required"
                 f[rec_key] = _MTLS_POSTPROCESS_RECOMMENDATION
@@ -586,14 +610,7 @@ def rewrite_http_findings(
                     for g in findings
                 ):
                     dropped.append(f)
-            elif (
-                proto == "TLS"
-                and detail in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}
-                # Phase 256 A-05: a post-handshake failure observed the
-                # endpoint, so old stored rows (which still carry the blocker)
-                # re-derive the same as new ones.
-                and not is_post_handshake_failure(ep)
-            ):
+            elif sibling == "blocked":
                 f["severity"] = "MEDIUM"
                 f["title"] = "TLS handshake blocked assessment"
                 f[rec_key] = (
