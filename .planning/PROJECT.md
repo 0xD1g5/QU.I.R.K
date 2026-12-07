@@ -2,11 +2,17 @@
 
 ## Current State (updated 2026-12-06)
 
+**v5.32 Report Truth is OPEN (2026-12-06, Phases 255–261).** See `## Current Milestone` below.
+It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.32-PM-REVIEW.md`, Scope A) and a
+re-verification of every P2 candidate against `main` at `d9347458`; the ledger reprioritisation it recommended is
+`afc3c9be` (321 open: 4 P1, 85 P2, 232 P3). The milestone-boundary version-drift audit was clean apart from
+README's "What's New" block, which stops at v5.29 (DOCS-06).
+
 **v5.31 Settings Truth CLOSED 2026-12-06, shipped as `v5.30.1` and `v5.31.0`.** 7 phases (248–254), 83 plans,
 **32/32 requirements**. Audit `tech_debt`, no blockers: phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7.
 The operator completed the milestone and accepted the audit's tech debt. Archive:
-`.planning/milestones/v5.31-ROADMAP.md`. No milestone is open; the next is chosen at `/gsd-new-milestone` after
-the PM review of `.planning/LEDGER.md`.
+`.planning/milestones/v5.31-ROADMAP.md`. v5.32 opened 2026-12-06, after PR #124 carried the close and archive
+to `main` (`d9347458`).
 
 **Releases:** `v5.30.1` (2026-12-04, tag on `85e47101`, PR #117, release run 47433376527) and `v5.31.0`
 (2026-12-06, tag `44037f5d` on `8541b5be`, PR #123, release run 47708652967), each on PyPI with attestations and
@@ -645,6 +651,53 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.32 Report Truth (opened 2026-12-06, Phases 255–261)
+
+**Goal:** every finding, severity, CBOM component and score in a client deliverable is true, and the CLI
+report and the dashboard say the same thing; firmware CVE correlation reaches SNMP/SSH/HTTP-identified
+devices, the gates that guard the API check what they claim, and 5.32.0 ships before `hw_cve` goes stale
+on 2027-01-05.
+
+**Target features:**
+- **Classification and CBOM correctness (255, three of the four P1 rows, `999.132`):** DNSSEC ECDSA
+  algorithms 13/14 stop reading quantum-safe in the CBOM, a P-256 SAML certificate stops raising a false
+  CRITICAL, an ML-DSA certificate gets credit instead of a scan error; the SSH advisory, legacy-TLS tiers, the
+  DES narrative and CMVP 4885 are fixed, and phantom CBOM components go. The doc review's gaps ride here:
+  README "What's New" (stops at v5.29), the "Planning Window" column in `report-interpretation.md`, and the
+  vault hub (140 phase notes unlinked).
+- **Report and dashboard agreement (256, `999.132`):** Kerberos, DNSSEC, S/MIME and AD CS weaknesses lower
+  the score today but never appear in the CLI report; they become findings, the remaining surface
+  divergences are fixed or settled by decision, and the divergence gate keys on titles.
+- **Score inputs (257, `999.131`, `999.139`):** liveness/closed-port/advisory rows, ML-DSA bearer tokens,
+  the legacy-TLS proxy, the burndown key-establishment bucket, the PQC probe row and QRAMM stale detection.
+- **One calibration profile (258, `BACK-60`):** one scan, one score on the headline, Trends, Compare,
+  merge, notifications and merged sensors; key reuse per scan; burndown and closure refusal in the CLI
+  report; `quirk.validate` accepts the roadmap dict; one consolidated score re-measurement (SCORE-23).
+- **Firmware CVE reach (259, `261206-hw-cve-version-ranges-unreachable-for-snmp-ssh-http-devices` P2):**
+  version extraction from `sysDescr` and banners with a train-aware comparator, multi-branch boundaries,
+  the SNMP sweep's PQC lookup, and the Hardware PQC Advisory in the dashboard Export PDF (audit W-3).
+- **Security and gate integrity (260, the fourth P1):** the API-auth route gates inspect 0 routes under the
+  FastAPI CI resolves; sensor enroll swallows a duplicate key; `999.124`; `safe_str` misses AWS key ids; the
+  UAT citation child run deselects slow nodes; the `999.136` members are screened so v5.33 can start.
+- **Release 5.32.0 (261):** all six catalogs with a cadence of 90 days or less re-verified, the CBOM guidance
+  watch re-checked (due 2027-03-19), stale UAT results and the towncrier doc step fixed, 5.32.0 published by
+  2026-12-31 with the carried HUMAN-UAT listed.
+
+**Key context:**
+- **212 §8 applies.** Phases 255–258 change score inputs, so they run in sequence, each records its score
+  movement, and 258 closes with one re-measurement and a `SCORING_VERSION` decision. The release phase
+  changes no score code.
+- **Catalog clock.** `hw_cve` (30-day cadence, last verified 2026-12-06) turns CI red on 2027-01-05 and
+  QRAMM on 2027-01-27. If the release slips past about 2026-12-28, re-verify `hw_cve` and QRAMM in a
+  standalone `chore:` commit before 2027-01-05. Never bump a date without re-verifying.
+- **Deferred, stated rather than absorbed:** Scope B "Detection Truth" (mail/broker, identity, API/fuzzer
+  detection, ops logging; v5.33) and Scope C "Lab & Operator Surfaces" (chaos-lab bring-up, dashboard state,
+  Export PDF truth, notifications/sensors, accessibility; v5.34). Out of scope: a social announcement,
+  `A0527:PUBREPO-PLANNING-EXCL` and `261027-score-newly-assessed-domain-step-is-coverage-credit` (decision rows
+  the review recommends deferring).
+- **Human items:** HUMAN-UAT UAT-251-17, UAT-251-18 and 252 Part 3 (authNoPriv badge) stay carried and are
+  listed in the 5.32.0 release notes; the cloud-init VM boot (`261201`) stays open for the operator.
 
 ## Previous Milestone: v5.31 Settings Truth — SHIPPED 2026-12-04 → 2026-12-06 (tags `v5.30.1`, `v5.31.0`; opened 2026-12-04, Phases 248–254)
 
@@ -2298,7 +2351,7 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Complete v5.31 and accept the audit's W-1..W-3 as P3 debt rather than add a cleanup phase (operator, 2026-12-06) | No blocker and no broken flow; each warning was a partial surface, not a failed requirement | — Pending; W-1..W-3 and the hw_cve P2 are ledgered for the next milestone |
 
 ---
-*Last updated: 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open; previously 2026-12-03 after the v5.30 Operator Path Truth milestone close (shipped as 5.30.0; Phase 247 unreleased)*
+*Last updated: 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

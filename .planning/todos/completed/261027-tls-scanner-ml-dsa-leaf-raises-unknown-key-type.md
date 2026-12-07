@@ -40,3 +40,7 @@ Needs an ML-DSA test certificate (OpenSSL 3.5+ can generate one) for a scanner-l
 
 **CONFIRMED** by the record's D-20 finding. Effort **M**: the OID table is small; the test certificate and a
 scanner-level fixture are the work.
+
+## Resolution
+
+DUPLICATE (2026-12-06 v5.32 PM review) of `261013-doc224-tls-scanner-drops-ml-dsa-certificates`, which stays open at P1. Same root cause: `quirk/scanner/tls_scanner.py:63-73` `_pubkey_info` has no ML-DSA branch, and `signature_hash_algorithm` is read unguarded (`:494`, `:732`). The fix for that row covers this one. Not fixed; tracked there.

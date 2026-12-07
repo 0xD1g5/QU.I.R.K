@@ -20,3 +20,7 @@ owner: "999.138"
 ## Feasibility & Effort
 
 - **CONFIRMED** by scope_signature.py:293 and the e2e test above. Effort **M**. Unknown: which fast-mode fields prove a cipher or version finding fixed. Spike: yes, compare fast and deep on the chaos lab.
+
+## Resolution
+
+DUPLICATE (2026-12-06 v5.32 PM review) of backlog item `999.138` (Fast-mode TLS closure evidence), which stays open and keeps the operator decision. This todo was its only substance. `quirk/intelligence/scope_signature.py:297` still disables the TLS family unless `tls_enum_mode == "deep"`. Not fixed; tracked under 999.138.

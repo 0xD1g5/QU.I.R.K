@@ -45,3 +45,7 @@ first (spec-first, as in Phase 234).
 
 **CONFIRMED** by the measurement above. Effort **S** for the code; the re-measurement and version note are the
 larger part.
+
+## Resolution
+
+DUPLICATE (2026-12-06 v5.32 PM review) of `261013-doc224-liveness-skip-rows-lower-score-and-become-findings`, which stays open (owner 999.131) and now records that the same counter also counts CLOSED and ADVISORY rows. One root cause: `quirk/intelligence/evidence.py:344-353` increments `scan_error_count` for every row with `scan_error` except sslyze-API rows. The measurement table above is the reference for that row's fix. Not fixed; tracked there.

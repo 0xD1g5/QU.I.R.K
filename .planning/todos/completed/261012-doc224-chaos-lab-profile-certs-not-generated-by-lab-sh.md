@@ -43,3 +43,7 @@ path needs handling (error out with the remedy rather than treat it as present).
 - Effort: S — roughly 30 lines of shell mirroring the grpc-tls block, plus a test.
 - Unknowns: none material.
 - Spike needed: no.
+
+## Resolution
+
+DONE on main (2026-12-06 v5.32 PM review). `quantum-chaos-enterprise-lab/lab.sh:145-170` `ensure_profile_certs` now generates the postgres-tls, redis-tls and kafka-tls certificates plus the broker profile's kafka, rabbitmq and redis certificates, removes the empty directories Docker creates for a missing bind-mount source, and writes the postgres-tls key 0600. Shipped in Phase 246 plan 09, commit `6aa3f810`, an ancestor of `origin/main` `d9347458`. Ledger row closed DONE.

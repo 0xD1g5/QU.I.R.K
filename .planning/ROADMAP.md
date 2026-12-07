@@ -48,6 +48,7 @@
 - ✅ **v5.29 Surface Agreement** — Phases 236–240, 59 plans (**SHIPPED 2026-11-19 → 2026-11-30 — tags `v5.29.0`, `v5.29.1`, `v5.29.2`, `v5.29.3`, published to PyPI + GitHub Releases**; audit `tech_debt` after 5.29.3 closed its one blocker, 25/25 requirements, phases 5/5, integration 16/18, flows 5/7, Nyquist 5/5; merged to main via PRs #82–#98) → `.planning/milestones/v5.29-ROADMAP.md`
 - ✅ **v5.30 Operator Path Truth** — Phases 241–247, 69 plans (**SHIPPED 2026-12-03 — tag `v5.30.0` on `f876b71c`, published to PyPI + GitHub Releases**; Phase 247 on main `83d63422`, unreleased; audit `tech_debt` after 247 closed W1–W5, 34/34 requirements, integration 25/26) → `.planning/milestones/v5.30-ROADMAP.md`
 - ✅ **v5.31 Settings Truth** — Phases 248–254, 83 plans (**SHIPPED 2026-12-04 → 2026-12-06 — tags `v5.30.1` on `85e47101` and `v5.31.0` on `8541b5be`, published to PyPI + GitHub Releases**; audit `tech_debt`, 32/32 requirements, phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7; merged to main via PRs #116–#123) → `.planning/milestones/v5.31-ROADMAP.md`
+- 🚧 **v5.32 Report Truth** — Phases 255–261 (opened 2026-12-06, in progress)
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -103,6 +104,119 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.32 Report Truth (opened 2026-12-06, Phases 255–261)
+
+**Goal:** every finding, severity, CBOM component and score in a client deliverable is true, and the CLI
+report and the dashboard say the same thing; firmware CVE correlation reaches SNMP/SSH/HTTP-identified
+devices, the API-auth and UAT gates check what they claim to, and 5.32.0 ships before `hw_cve` goes stale on
+2027-01-05. Requirements are in `.planning/REQUIREMENTS.md` (46, all mapped). Every P2 candidate was
+re-verified against `main` at `d9347458` before scoping (`.planning/research/v5.32-PM-REVIEW.md`, Scope A).
+
+**Order:** 255 runs first: it carries three of the four P1 rows (false output in client deliverables) and the
+two doc gaps from the milestone-boundary review. 255 → 256 → 257 → 258 run in sequence because each changes
+score inputs; each records the score movement it causes, and 258 closes with one consolidated re-measurement
+and a `SCORING_VERSION` decision (SCORE-23), so no unmeasured number is frozen in a tag (212 §8). 259 and 260
+are independent of the score path and of each other; 260 holds the fourth P1 and is small, so it can run as
+soon as a slot is free. 261 depends on all of them and changes no score code. Target: 255–260 merged by about
+2026-12-22, 5.32.0 published by 2026-12-31.
+
+- [ ] **Phase 255: Classification and CBOM Correctness** - DNSSEC ECDSA, P-256 SAML, ML-DSA certificates, the SSH advisory, legacy-TLS tiers, the DES narrative and CMVP 4885 are classified right, the CBOM has no phantom components, and README/report-interpretation/vault hub catch up
+- [ ] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles
+- [ ] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow
+- [ ] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag
+- [ ] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory
+- [ ] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened
+- [ ] **Phase 261: Release 5.32.0** - Every catalog with a cadence of 90 days or less is re-verified, the CBOM guidance watch is re-checked, stale UAT results and release docs are fixed, and 5.32.0 is published with the carried HUMAN-UAT listed
+
+## Phase Details
+
+### Phase 255: Classification and CBOM Correctness
+**Goal**: A client deliverable never calls a Shor-breakable algorithm quantum-safe, never raises a false CRITICAL on a standard P-256 SAML IdP, and gives an ML-DSA certificate credit instead of a scan error. The SSH advisory, legacy-TLS tiers, the DES narrative and the CMVP 4885 vendor are right, the CBOM lists only real components, and the docs and vault hub left behind by v5.31 catch up.
+**Depends on**: Nothing in this milestone.
+**Requirements**: CLASS-01, CLASS-02, CLASS-03, CLASS-04, CLASS-05, CLASS-06, CLASS-07, CBOM-05, DOCS-06, DOCS-07, DOCS-08
+**Success Criteria** (what must be TRUE):
+  1. A CBOM built from a DNSSEC zone signed with algorithms 13 and 14 rates both quantum-vulnerable (NIST PQ level 0), and a SAML IdP with a P-256 certificate produces no CRITICAL "Weak SAML signing certificate" while a 1024-bit RSA one still does.
+  2. A TLS scan of an ML-DSA leaf certificate (from the oqs lab) records its key type, signature algorithm and expiry with no `scan_error`, earns the PQC certificate credit, and a test with an MD2/MD4 signature does not raise.
+  3. An SSH service negotiating a hybrid PQC key exchange gets no "SSH quantum planning advisory"; an SSLv3-only endpoint scores no higher than a TLS 1.0-only one; a "TLS-designated" finding never gets the DES narrative; the per-phase score movement is recorded.
+  4. The regenerated golden CBOM fixtures contain no protocol component for a PQC ADVISORY row or an unanswered email probe row, and CMVP 4885's curated vendor matches the CSRC record checked by hand.
+  5. README's newest "What's New" entry is no older than v5.31 (or is a pointer to the CHANGELOG, per 255-CONTEXT.md), `docs/report-interpretation.md` names the "Planning Window" column, the doc-claim ledger gate is green, and the vault hub links every phase note with no dead wikilink.
+**Plans**: TBD
+
+### Phase 256: Report and Dashboard Agreement
+**Goal**: The CLI report and the dashboard show the same findings with the same severities. Kerberos, DNSSEC, S/MIME and AD CS weaknesses, which lower the score today but never appear in the CLI report, are listed as findings; the remaining `999.132` divergences are fixed or settled by a recorded decision; and the divergence gate can no longer hide a residual behind an unrelated disposition.
+**Depends on**: Phase 255 (the findings it ports must already classify correctly)
+**Requirements**: AGREE-01, AGREE-02, AGREE-03, AGREE-04, AGREE-05, AGREE-06, AGREE-07
+**Success Criteria** (what must be TRUE):
+  1. A scan with a weak-etype KDC, a weak DNSSEC zone, a weak S/MIME certificate and a weak AD CS template lists each as a finding in the HTML/PDF/DOCX/markdown report with the title and severity the dashboard shows.
+  2. The HTTP/mTLS pair, the report-only MEDIUM RSA-key and LOW legacy-cipher findings and the errored TLS/HTTP rows appear on both surfaces or neither, per 256-CONTEXT.md.
+  3. A TLS endpoint that fails after a successful handshake keeps its legacy-version and expired-certificate findings and records the error alongside them.
+  4. One weak-cipher broker endpoint yields one finding, and History and Trends report the same HIGH count for that scan.
+  5. The divergence gate keys on canonical titles, fails when a new residual shares a key with an existing disposition, and reports zero undispositioned divergences; `999.132` is closed or narrowed to named members outside v5.32; the score movement is recorded.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 257: Score Inputs
+**Goal**: Every counter the readiness score reads counts what its name says. Liveness, closed-port and advisory rows stop lowering the score, ML-DSA tokens are not weak, the legacy-TLS trigger and the burndown read the right evidence, the PQC probe's extra TLS row is not a failed handshake, QRAMM notices a changed answer, and the `999.131`/`999.139` clusters close or narrow.
+**Depends on**: Phase 256 (score-touching phases run in sequence so each movement is measured against a settled baseline)
+**Requirements**: SCORE-15, SCORE-16, SCORE-17, SCORE-18, SCORE-19, SCORE-20, SCORE-21, SCORE-22
+**Success Criteria** (what must be TRUE):
+  1. A scan whose only error rows are liveness skips, closed ports and advisories has `scan_error_count` 0 and no liveness INFO finding, and its score equals the same scan without those rows.
+  2. An ML-DSA bearer token is not counted weak, a legacy-TLS endpoint triggers the roadmap item and score lift with no LOW finding present, and a TLS key-exchange finding appears under key establishment in the EO 14412 burndown.
+  3. A PQC probe's extra TLS row never counts as a failed handshake or a key-reuse member, and the old-OpenSSL advisory's hybrid counting matches the decision recorded in 257-CONTEXT.md and `docs/report-interpretation.md`.
+  4. Changing one QRAMM answer without changing how many are answered marks the score stale.
+  5. The `999.131` and `999.139` ledger rows are closed or name only members outside v5.32 with a reason, and each score movement this phase causes is recorded.
+**Plans**: TBD
+
+### Phase 258: One Calibration Profile
+**Goal**: One scan has one score everywhere. The headline, Trends, Compare, merged per-segment and overall scores, notifications and merged sensor scores all use the scan's stored profile, overrides and coverage skips; the report's key reuse is per scan; the CLI technical report and the dashboard show the burndown and closure refusal truthfully; `quirk.validate` accepts its own output. The milestone's score changes are measured once, here, before any tag.
+**Depends on**: Phase 257
+**Requirements**: CAL-01, CAL-02, CAL-03, CAL-04, CAL-05, CAL-06, SCORE-23
+**Success Criteria** (what must be TRUE):
+  1. A scan run under a non-default profile with `calibration_overrides` shows the same score on the dashboard headline, Trends, Compare, the merged view and its notification, and a merged sensor score drops a sensor's connector-skipped surfaces.
+  2. A report for a scan whose endpoint was also scanned earlier shows no key-reuse cluster for that endpoint, and any cross-scan view is labelled as one, per 258-CONTEXT.md.
+  3. The CLI technical report renders the burndown, and when closure is refused both it and the dashboard Roadmap show the refusal instead of a burndown table.
+  4. `quirk.validate` passes on every intelligence file a fresh scan writes, including the roadmap dict.
+  5. A recorded measurement re-runs the score ladder and the pinned-score fixtures over 255–258, names every score that moved and why, records the `SCORING_VERSION` decision, and the CHANGELOG `[Unreleased]` section notes each movement.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 259: Firmware CVE Reach
+**Goal**: The firmware CVE catalog reaches the devices it was written for. A version read from SNMP `sysDescr` or an HTTP/SSH banner is compared with a train-aware comparator against entries that can carry several affected branches, the SNMP sweep gives the devices it identifies a PQC status, and the dashboard's Export PDF carries the same Hardware PQC Advisory as the CLI report.
+**Depends on**: Nothing in this milestone.
+**Requirements**: HWCVE-01, HWCVE-02, HWCVE-03, HWCVE-04
+**Success Criteria** (what must be TRUE):
+  1. A scan of the hwcompat lab's SNMP agent (Cisco IOS 15.2(4)M3) reports the catalog CVEs for that version; the comparator orders IOS train versions correctly in tests for Cisco IOS, FortiOS, PAN-OS and JunOS strings; the docs state SSH reach as partial where banners carry no version.
+  2. CVE-2021-0283 matches a device on each affected Junos branch and not one on a fixed release of that branch.
+  3. A device identified only by the bulk SNMP sweep carries the `HARDWARE_MATRIX` PQC status that fingerprinting would give it.
+  4. The dashboard Export PDF of a scan with hardware findings contains a Hardware PQC Advisory section that agrees with the CLI report's.
+  5. The hwcompat `expected_results` oracle lists the new CVE rows, and the `hw_cve` staleness gate stays green after the catalog changes (each new entry re-verified against its source).
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 260: Security and Gate Integrity
+**Goal**: The gates that guard the API and the UAT corpus check what they claim, and the open security rows are closed. The API-auth gates inspect every `/api/` route under the FastAPI CI resolves, sensor enroll refuses a duplicate key, `999.124` is resolved, `safe_str` redacts AWS key ids, cited slow UAT nodes run, and `999.136` is screened so v5.33 can plan.
+**Depends on**: Nothing in this milestone.
+**Requirements**: SECG-01, SECG-02, SECG-03, SECG-04, SECG-05, SECG-06, SECG-07
+**Success Criteria** (what must be TRUE):
+  1. Under the FastAPI version CI installs, the three API-auth gates report a non-zero `/api/` route count and fail when an unauthenticated route is added to an included router; the stale AUTH-02 xfail is gone.
+  2. `quirk sensor enroll` against a `sensor.yaml` with a repeated key exits with QRK-CONFIG-005 and does not re-enroll.
+  3. `999.124`'s regression test fails on the pre-fix code and passes after; the public ledger row keeps its generic title.
+  4. `safe_str` replaces an `AKIA…`/`ASIA…` access key id in a log line and in an error message.
+  5. The UAT citation gate's child run selects every cited slow node (0 deselected), and every `999.136` member todo carries a screening verdict.
+  6. A scheduler daemon with one partial-config schedule and one schedule whose DB-path resolution exits records both as failed runs with a reason and still dispatches a healthy third schedule on the next tick.
+**Plans**: TBD
+
+### Phase 261: Release 5.32.0
+**Goal**: v5.32 ships. Every catalog with a cadence of 90 days or less is re-verified against its source, the CBOM guidance watch is re-checked, stale UAT results and the release-process doc are fixed, the 252 authNoPriv badge has a decision, and 5.32.0 is published with release notes that list what is still carried.
+**Depends on**: Phases 255–260
+**Requirements**: REL-21, REL-22, REL-23
+**Success Criteria** (what must be TRUE):
+  1. The staleness tests for `hw_cve`, QRAMM, CMVP, `snmp_meta`, `hardware_meta` and `pqc_deadlines` are green at the release commit, each with a re-verification against its `source_url` recorded, and STATE.md carries a dated `hw_cve` recheck (or, if the release slipped past about 2026-12-28, a standalone `hw_cve` + QRAMM re-verification commit landed before 2027-01-05).
+  2. The CISA/NIST CBOM minimum-elements status is recorded; if the guidance has been published, every gap against QU.I.R.K.'s CBOM output has a ledger row.
+  3. The six stale UAT-SERIES results are re-run or re-dispositioned, `docs/release-process.md` has no towncrier step, and the 252 Part 3 authNoPriv badge has a recorded decision (a lab agent with `lab.sh`, README and oracle updated, or formal acceptance of the automated coverage).
+  4. `v5.32.0` is on PyPI and GitHub Releases, UAT-1-02 passes on the published wheel, and the release notes name every score and CBOM output change with SCORE-23's measurement and list UAT-251-17, UAT-251-18, the 252 authNoPriv badge and the cloud-init VM boot as carried.
+**Plans**: TBD
 
 ## Previous Milestone: v5.31 Settings Truth — SHIPPED 2026-12-04 → 2026-12-06 (tags `v5.30.1`, `v5.31.0`)
 
