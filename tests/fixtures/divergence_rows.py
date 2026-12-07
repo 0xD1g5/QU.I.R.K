@@ -859,6 +859,16 @@ def _expired_two_dates_one_address():
             for d in (_PAST, datetime.datetime(2021, 6, 1))]
 
 
+# (q) 256 review iteration 2 IN-01: a TLS row blocked by its scan error with
+# no tls_blocker_reason (TIMEOUT, TLS_HANDSHAKE_FAILED) beside an HTTP row.
+# The row's own finding is "TLS handshake blocked assessment", so its HTTP
+# sibling must read blocked too, not HIGH "HTTP on TLS-designated port".
+def _http_on_tls_port_with_scan_error_blocked_sibling():
+    host = _fam_host(124)
+    return [_ep(host, port=443, protocol="HTTP"),
+            _ep(host, port=443, protocol="TLS", scan_error="TIMEOUT: timed out")]
+
+
 # (o) 256 review WR-03: the D-18 shape of an mTLS rejection during capability
 # enumeration (scan_error MTLS_REQUIRED, version recorded, no blocker) beside
 # an HTTP row. The rewrite must read mtls_required_variant, not the raw blocker.
@@ -1003,6 +1013,9 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "weak_sig_hash_ca_and_self_signed_one_address": (
         _weak_sig_hash_ca_and_self_signed_one_address),
     "expired_two_dates_one_address": _expired_two_dates_one_address,
+    # (q)
+    "http_on_tls_port_with_scan_error_blocked_sibling": (
+        _http_on_tls_port_with_scan_error_blocked_sibling),
 }
 
 

@@ -278,6 +278,35 @@ def test_r2_wr01_dashboard_uses_the_report_dedupe_key():
 
 
 # ---------------------------------------------------------------------------
+# Iteration 2 IN-01: the HTTP rewrite's "blocked" verdict reads the same
+# predicate as the TLS row's own "TLS handshake blocked assessment"
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("scan_error", ["TIMEOUT: timed out",
+                                        "TLS_HANDSHAKE_FAILED: handshake failure"])
+@pytest.mark.parametrize("tls_first", [False, True], ids=["http_first", "tls_first"])
+def test_r2_in01_http_beside_scan_error_blocked_row_is_one_blocked_finding(
+        scan_error, tls_first):
+    rows = [_ep(id=40, host="10.256.6.1", protocol="HTTP"),
+            _ep(id=41, host="10.256.6.1", scan_error=scan_error)]
+    if tls_first:
+        rows.reverse()
+    rep, dash = _both(rows)
+    assert rep == dash, (rep, dash)
+    assert rep == Counter({("10.256.6.1", 443, "MEDIUM", "TLS handshake blocked assessment"): 1}), rep
+
+
+def test_r2_in01_post_handshake_failure_sibling_stays_tls():
+    """A row that completed the handshake is not blocked, with or without the
+    stored blocker (Phase 256 A-05)."""
+    from quirk.engine.findings_evaluator import _http_sibling_verdict
+
+    for blocker in (None, "TIMEOUT"):
+        row = _ep(id=42, tls_version="TLSv1.2", scan_error="TIMEOUT: timed out",
+                  tls_blocker_reason=blocker)
+        assert _http_sibling_verdict(row) == "tls"
+
+
+# ---------------------------------------------------------------------------
 # WR-05: a rewritten HTTP finding describes what its title says
 # ---------------------------------------------------------------------------
 _BLOCKED = "TLS handshake blocked assessment"

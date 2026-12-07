@@ -571,6 +571,22 @@ def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 _SIBLING_RANK = {"mtls": 0, "blocked": 1, "tls": 2}
 
 
+_BLOCKED_TLS_CATEGORIES = frozenset({"TLS_HANDSHAKE_FAILED", "TIMEOUT"})
+
+
+def is_handshake_blocked_row(e: Any) -> bool:
+    """True when a row's own finding is "TLS handshake blocked assessment":
+    a TLS row whose terminal scan error (``scan_error_is_terminal``) is a
+    TLS_HANDSHAKE_FAILED or TIMEOUT. ``scan_error_findings`` and the HTTP
+    rewrite's "blocked" verdict both read it (256 review iteration 2 IN-01).
+    """
+    return (
+        getattr(e, "protocol", None) == "TLS"
+        and scan_error_is_terminal(e)
+        and _error_category(getattr(e, "scan_error", "") or "") in _BLOCKED_TLS_CATEGORIES
+    )
+
+
 def _http_sibling_verdict(e: Any) -> Optional[str]:
     """What one row says about an HTTP finding at its (host, port).
 
@@ -588,7 +604,12 @@ def _http_sibling_verdict(e: Any) -> Optional[str]:
     # blocker keeps every stored row that was mTLS before.
     if blocker == "MTLS_REQUIRED" or mtls_required_variant(e) is not None:
         return "mtls"
-    if blocker in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"} and not is_post_handshake_failure(e):
+    # 256 review iteration 2 IN-01: also blocked when the row's own finding
+    # is "TLS handshake blocked assessment" (is_handshake_blocked_row, the
+    # predicate scan_error_findings uses), so a TIMEOUT / TLS_HANDSHAKE_FAILED
+    # scan error with no stored blocker reads the same on both rows.
+    if (blocker in _BLOCKED_TLS_CATEGORIES or is_handshake_blocked_row(e)) and (
+            not is_post_handshake_failure(e)):
         return "blocked"
     return "tls"
 
@@ -877,7 +898,7 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
                 "connections and non-default protocol offers."
             ),
         )
-    elif proto == "TLS" and err_cat in {"TLS_HANDSHAKE_FAILED", "TIMEOUT"}:
+    elif is_handshake_blocked_row(e):
         f = _build_finding(
             severity="MEDIUM",
             host=host,
