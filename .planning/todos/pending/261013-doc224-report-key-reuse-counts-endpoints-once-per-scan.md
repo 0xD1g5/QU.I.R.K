@@ -5,11 +5,13 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §21 Key Reuse)
 priority: medium
 area: quirk/intelligence/key_reuse.py, quirk/reports/writer.py
 status: pending
-resolves_phase: null
-owner: "999.132"
+resolves_phase: 258
+owner: "CAL-04"
 ---
 
 # Report Key Reuse counts rows across scans: one endpoint scanned twice forms a cluster of itself
+
+Phase 258 (CAL-04) owns this; moved out of the 999.132 umbrella by Phase 256 (D-25).
 
 The report's Key Reuse section is cross-scan by design (D-03; `quirk/reports/writer.py` loader calls
 `compute_key_reuse_clusters(session)` with no `scan_run_id`). The query counts rows, not endpoints:
