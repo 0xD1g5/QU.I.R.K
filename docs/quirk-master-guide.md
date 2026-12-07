@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,517 lines, in reading order.
+Five guides, 8,525 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -4404,20 +4404,17 @@ one. **If you re-run an older scan
 and its Modern TLS subscore moves relative to what was reported before this change, that is
 expected and correct** — not a regression.
 
-**A known finding-vocabulary gap remains.** The finding title `"HTTP on TLS-designated port"` has no
-dashboard-side emission site and cannot be bridged the way the two fixed legs above were, so a
-report-side scan that finds a plaintext-HTTP service on a TLS-designated port will show a
-Hygiene-category score the dashboard pipeline cannot reproduce. Tracked at
-`.planning/todos/pending/211-http-on-tls-designated-port-has-no-dashboard-equivalent.md`.
+**The finding vocabulary now matches.** The finding title `"HTTP on TLS-designated port"` is emitted on
+both surfaces: a plaintext-HTTP service on a TLS-designated port is HIGH on the report and on the
+dashboard. An HTTP service on a TLS port that also answers over mutual TLS is an INFO "mTLS required"
+note on both, not a HIGH "Unencrypted HTTP service".
 
 This agreement is regression-gated for a scan scored with the default calibration, not a guarantee
 the two pipelines can never diverge. If an operator observes the **headline score, a subscore, the
 CRITICAL count, or the certificate count** differing between a downloaded report and the
 dashboard's live view for the same scan, check first for the known causes of a score difference:
-the report contains an `"HTTP on TLS-designated port"` finding; the scan includes Kerberos or DNSSEC
-rows, whose findings only the dashboard derives (the report pipeline evaluates SAML identity rows
-but not Kerberos or DNSSEC); the scan has legacy-TLS or weak-cipher findings, which the dashboard
-rates HIGH where the report rates them lower or not at all (tracked under 999.132); the config sets
+the scan config sets a customized list of TLS-designated ports, which a merged or
+notification score ignores; the config sets
 `intelligence.calibration_overrides`, which the report applies and the dashboard does not; or the
 scan is an older one, because the dashboard's Executive view scores every scan, including an older
 one opened by scan id, with the profile recorded in the newest intelligence file in the output
@@ -4470,9 +4467,14 @@ run that completes while a newer dashboard scan is running has its alert skipped
 
 #### 3.1.9 Identity page JWT/JWKS card, JWKS and certificate findings, and unexpected-response (Phase 238, IDENT-05..07, DETECT-06/07)
 
-**Identity page.** The Identity page now shows four protocol cards in this order: Kerberos,
-SAML/OIDC, JWT/JWKS and DNSSEC (one column on a narrow window, a 2x2 grid at medium widths, one row
-of four on a wide window). The JWT/JWKS card counts the JWT findings of the scan and reads the
+**Identity page.** The Identity page now shows six protocol cards in this order: Kerberos,
+SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS (one column on a narrow window, a grid at medium widths,
+a wider grid on a wide window). The Findings page protocol filter now also offers SMIME, ADCS and BROKER.
+S/MIME and AD CS findings, and the Kerberos and DNSSEC findings, now appear on both the report and the
+dashboard: "Kerberos weak etype: *name*", "DNSSEC: *condition*", "S/MIME certificate uses a weak
+signature hash", "S/MIME certificate uses undersized RSA key", "S/MIME certificate expired", the AD CS
+CA, template and escalation titles, and the INFO "AD CS escalation checks not observable over LDAP"
+(see report-interpretation.md for each title and severity). The JWT/JWKS card counts the JWT findings of the scan and reads the
 `jwt_scanning` coverage record, so it shows Ran, Skipped or Failed even when no key was weak. A
 scan recorded before the card existed reads Not Scanned. When the page has no identity findings,
 the empty state lists the Kerberos, SAML, JWT and DNSSEC phases; with no coverage data it reads "No
@@ -4774,9 +4776,9 @@ quirk errors --dump-md > docs/error-codes.md
 #### 5.1 Scan failures
 
 - **Permission denied on a target** — confirm the QU.I.R.K. host can reach the port;
-  check firewall and security-group rules. TCP-connect failures surface as an INFO
-  "Informational protocol observation" finding whose detail reads `CLOSED: REFUSED`,
-  `CLOSED: TIMEOUT` or `CLOSED: UNREACHABLE`, rather than crashing the scan.
+  check firewall and security-group rules. TCP-connect failures are recorded as CLOSED rows
+  (detail `CLOSED: REFUSED`, `CLOSED: TIMEOUT` or `CLOSED: UNREACHABLE`) rather than crashing the scan. A
+  closed port is not an assessed endpoint, so it produces no finding on the report or the dashboard.
 - **Timeouts** — adjust the relevant `scan.timeouts.<scanner>_seconds` knob
   (`tls_seconds`, `ssh_seconds`, `jwt_seconds`, etc.; the `dnssec_seconds`, `saml_seconds` and
   `kerberos_seconds` knobs are read; DNSSEC and SAML are per-target deadlines and a Kerberos target
@@ -5101,7 +5103,7 @@ the connector rows.
 | Git (semgrep) | (uses source scanner and its bundled offline ruleset) | (see Source row) | `semgrep` | [`docs/connectors/git.md`](connectors/git.md) |
 | PQC probe | Negotiates `X25519MLKEM768` against every TLS target (post-quantum hybrid key exchange) | none: runs with the TLS phase | host `openssl` with ML-KEM support (advisory fallback without it) | `pqc-hybrid-detected` |
 | S/MIME | S/MIME signing certificates in AD `userCertificate` / `userSMIMECertificate` over anonymous LDAP | `connectors.enable_smime`, `smime_targets`, `smime_search_base`, `smime_timeout` | `quirk-scanner[adcs]` (`ldap3`) | (weak-signing-alg / weak-rsa-key / expired certificate rows, protocol `SMIME`) |
-| AD CS | Read-only LDAP enumeration of AD CS certificate authorities and templates (ESC1, ESC2, ESC3, ESC6) | `connectors.enable_adcs`, `adcs_targets`, `adcs_search_base`, `adcs_user`, `adcs_password` or `QUIRK_ADCS_PASSWORD`, `adcs_timeout` | `quirk-scanner[adcs]` (`ldap3`) | `coverage-gap\|ESC4\|reason=not-ldap-observable` |
+| AD CS | Read-only LDAP enumeration of AD CS certificate authorities and templates (ESC1, ESC2, ESC3 and the Subordinate CA EKU signal for ESC6) | `connectors.enable_adcs`, `adcs_targets`, `adcs_search_base`, `adcs_user`, `adcs_password` or `QUIRK_ADCS_PASSWORD`, `adcs_timeout` | `quirk-scanner[adcs]` (`ldap3`) | `coverage-gap\|ESC4\|reason=not-ldap-observable` |
 | Code signing | Code-signing certificates (CodeSigning EKU) from LDAP `userCertificate` and from the leaf certificates the TLS phase captured | `--inventory-code-signing`, `connectors.codesign_targets`, `codesign_search_base`, `codesign_timeout` | `quirk-scanner[adcs]` (`ldap3`) | (HIGH for SHA-1, RSA < 2048, EC < 256, or expired; protocol `CODE_SIGNING`) |
 | OpenAPI spec | Security schemes, plaintext `http://` servers and unauthenticated paths in a local or in-scope OpenAPI/Swagger spec | `--openapi-spec FILE_OR_URL` | `quirk-scanner[api]` | `plaintext_server` |
 | REST fuzzing | Active crypto-posture fuzzing of the API described by the spec (TLS downgrade, weak ciphers, HSTS, JWT alg confusion) | `--openapi-spec` plus `--fuzz`, `--fuzz-jwt-alg-confusion`, `--fuzz-budget`; see [§3.2](#32-active-rest-fuzzing---fuzz--interactive-only-by-design) | `quirk-scanner[api]` | `tls_downgrade_accepted` |
@@ -5128,11 +5130,12 @@ is HIGH when the endpoint's highest offered version is TLS 1.1 or older (includi
 servers); "Legacy TLS versions allowed (TLS 1.0/1.1)" is the narrower LOW tier, used only when TLS 1.2+ is
 offered alongside (the dashboard shows it as "Legacy TLS versions offered alongside TLS 1.2+").
 "Weak TLS cipher suites accepted" is a separate HIGH when RC4, 3DES, NULL, EXPORT or MD5 suites are
-accepted. An ECDSA certificate key under 256 bits is HIGH on the dashboard as it is on the report.
+accepted. An ECDSA certificate key under 256 bits is HIGH on both the dashboard and the report.
 Container crypto-library findings (end-of-life OpenSSL, outdated Python `cryptography`) now appear on the
 dashboard Findings page, one row per package. The scheduled-scan drift notification (Slack and other
 channels) now computes its score the way the Trends page does, so the two numbers agree. Kerberos weak
-encryption types and DNSSEC findings remain dashboard-only score contributors.
+encryption types and DNSSEC findings are now derived by one shared evaluator, so the report and the
+dashboard list and score them the same way.
 
 ##### SSH scanner
 
@@ -5271,8 +5274,9 @@ digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependen
 Sends an unauthenticated AS-REQ to KDC port 88 on each entry in `kerberos_targets`
 (over TCP, falling back to UDP if the TCP probe fails) and reads the supported encryption types
 (`aes256-cts-hmac-sha1-96`, `aes128-cts-hmac-sha1-96`, `des-cbc-md5`, etc.). DES
-enctypes are CRITICAL, `rc4-hmac` and `aes128-cts-hmac-sha1-96` are HIGH, and the AES-256
-enctypes are SAFE. Requires `quirk-scanner[identity]` (`impacket`).
+enctypes are CRITICAL and `rc4-hmac` is HIGH. Both AES enctypes (`aes128-cts-hmac-sha1-96` and
+`aes256-cts-hmac-sha1-96`) are safe and raise no finding. Each weak etype is one finding on the
+report and on the dashboard. Requires `quirk-scanner[identity]` (`impacket`).
 
 The probe names a client principal in its AS-REQ, set by `connectors.kerberos_probe_principal`
 (default `Administrator`, which exists by default on Active Directory and Samba AD DC). It is a
@@ -5473,7 +5477,8 @@ Binds anonymously to each LDAP entry in `smime_targets` (`ldap://host:port`,
 `smime_search_base`, or a base DN derived from the target's Kerberos realm; with
 neither, the target is skipped. Only certificates that fail a check are emitted (one
 row per certificate, protocol `SMIME`): HIGH for a weak signature algorithm or an RSA
-key under 2048 bits, MEDIUM for an expired certificate that is otherwise sound. A target that
+key under 2048 bits, MEDIUM for an expired certificate that is otherwise sound. The finding names the certificate
+holder's distinguished name (sanitised), so it appears in client report deliverables. A target that
 cannot be bound or searched gets one `smime-unreachable` row carrying the error instead. It reads
 no mailbox content or message envelope data. Gated by `connectors.enable_smime`; needs
 `ldap3` from `quirk-scanner[adcs]`.
@@ -5483,9 +5488,12 @@ no mailbox content or message envelope data. Gated by `connectors.enable_smime`;
 Enumerates the CA and certificate-template objects under the target domain's
 `CN=Public Key Services` container with read-only LDAP; it never enrolls, requests, or
 writes anything. A CA with a weak signing algorithm or RSA key is HIGH. Templates are
-checked for the LDAP-observable ESC1, ESC2, ESC3 and ESC6 conditions (HIGH). ESC4, ESC5,
-ESC7 and ESC8 cannot be observed over LDAP, so each target gets one LOW
-`coverage-gap|ESC<n>|reason=not-ldap-observable` row per class, and a target that
+checked for the LDAP-observable conditions: ESC1, ESC2 and ESC3 are HIGH, and a template that
+carries the Subordinate CA EKU is a MEDIUM partial signal for ESC6 (ESC6 itself is a CA-level flag that
+LDAP cannot read). ESC4, ESC5,
+ESC7 and ESC8 cannot be observed over LDAP, so each target gets one
+`coverage-gap|ESC<n>|reason=not-ldap-observable` row per class, reported as one INFO "AD CS escalation
+checks not observable over LDAP" finding per host and port that counts in the Identity score, and a target that
 cannot be bound or searched gets one LOW `adcs-unreachable` row. Gated by
 `connectors.enable_adcs`; credentials come from `adcs_user` and `adcs_password` (or the
 `QUIRK_ADCS_PASSWORD` environment variable); needs `ldap3` from `quirk-scanner[adcs]`.

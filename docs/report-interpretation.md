@@ -325,6 +325,18 @@ The table below maps common finding titles to their plain-English explanation an
 | TLS certificate issued by untrusted CA | MEDIUM | Certificate chain does not validate to a trusted root | Replace with a cert from a trusted CA, or install the correct chain |
 | TLS certificate uses a weak signature hash | HIGH / LOW | (5.29) The server's leaf certificate is signed with SHA-1, MD5, MD4 or MD2, hashes with practical collision attacks. HIGH for a CA-issued leaf; LOW for a self-signed leaf, which already carries the HIGH "TLS certificate is self-signed". Only the leaf is checked: intermediate certificates are not stored | Reissue the certificate with a SHA-256 or stronger signature |
 | TLS handshake blocked assessment | MEDIUM | The TLS handshake failed or timed out, so the negotiated version, cipher suite and certificate could not be assessed | Validate service config; add to exclusions if expected |
+| TLS capability enumeration incomplete | MEDIUM | The TLS handshake completed and the certificate and negotiated version were observed, but listing the supported versions and cipher suites failed afterwards. The endpoint keeps the findings that were observed (legacy TLS, expired or self-signed certificate, weak key) and gains this finding, because weaker protocols or suites the server also offers may be missing. An endpoint whose handshake itself failed still gets only "TLS handshake blocked assessment" | Re-scan the endpoint and check that it answers repeated connections and non-default protocol offers |
+| TLS certificate uses quantum-vulnerable {alg} key | MEDIUM | The leaf certificate key is RSA, ECDSA or EdDSA (Ed25519, Ed448), all broken by a large quantum computer. The title names the key algorithm (for example "TLS certificate uses quantum-vulnerable RSA key"). One finding per certificate key; an ECDSA key under 256 bits is HIGH under its own "undersized ECDSA key" title instead. The dashboard's older "Quantum-vulnerable algorithm: ..." title is retired and no longer appears | Plan migration to a post-quantum or hybrid certificate when your CA offers one |
+| Kerberos weak etype: *name* | CRITICAL / HIGH | The KDC accepts a weak Kerberos encryption type: DES etypes are CRITICAL, RC4-HMAC is HIGH. AES-128 and AES-256 are not weak and raise no finding. One finding per host, port and etype, on both the report and the dashboard | Disable RC4-HMAC and DES etypes in the KDC configuration; enforce AES-256 as the minimum |
+| DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY; MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
+| S/MIME certificate uses a weak signature hash | HIGH | An S/MIME certificate published in the directory is signed with SHA-1 or MD5. The finding names the certificate holder's distinguished name (sanitised). The scanner reads the directory and no mail | Reissue the certificate from a CA that signs with SHA-256 or stronger |
+| S/MIME certificate uses undersized RSA key | HIGH | An S/MIME certificate has an RSA key below 2048 bits | Reissue with an RSA key of at least 2048 bits and revoke the old certificate |
+| S/MIME certificate expired | MEDIUM | An S/MIME certificate published in the directory is past its end date | Renew it or remove it from the directory |
+| AD CS CA certificate uses a weak signature hash | HIGH | The certification authority's own certificate is signed with a weak hash | Reissue the CA certificate with SHA-256 or stronger |
+| AD CS CA certificate uses undersized RSA key | HIGH | The certification authority's certificate has an RSA key below 2048 bits | Reissue the CA certificate with a stronger key |
+| AD CS certificate template allows ESC1 / ESC2 / ESC3 escalation | HIGH | A certificate template lets an enrollee supply the subject (ESC1), allows any purpose (ESC2) or carries the certificate request agent EKU (ESC3) | Tighten the template and its enrollment permissions |
+| AD CS certificate template carries the Subordinate CA EKU | MEDIUM | A partial LDAP-observable signal for ESC6, not ESC6 itself: ESC6 is a CA-level flag LDAP cannot read. AD CS rows stored from older scans as HIGH for this condition now read MEDIUM | Review the template; verify the CA's EDITF_ATTRIBUTESUBJECTALTNAME2 flag directly |
+| AD CS escalation checks not observable over LDAP | INFO | The escalation classes (ESC4, ESC5, ESC7, ESC8) that LDAP cannot show were not checked. Raised once per host and port. It is a coverage gap and counts in the Identity score | Assess the CA and templates with a tool that can read the CA's RPC, web-enrollment and registry settings |
 | SSH quantum planning advisory | INFO | Raised for an SSH endpoint whose probe recorded no error (an SSH probe that errored gets an INFO "Informational protocol observation" instead) when the key exchange it offers is classical only. It is based on the key exchange, not the host key. When ssh-audit is installed, the advisory names the classical key exchange methods offered; a server that also offers a hybrid post-quantum key exchange (`mlkem768x25519-sha256`, `sntrup761x25519-sha512@openssh.com` or `x25519mlkem768`, or one of the other hybrid names in ssh-audit's algorithm database: the `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` ML-KEM drafts and the round-3 Kyber draft names) gets no advisory. When ssh-audit is not installed the key exchange is not observed, and the advisory says so. When ssh-audit ran but stored no usable key exchange list, the advisory says that instead. Every classical key exchange in ssh-audit's algorithm database (the Diffie-Hellman groups and group exchange, `curve448-sha512`, and the brainpool and other ECDH curves) is rated classical, so a stock OpenSSH server without a hybrid key exchange reads "offers only classical key exchange". A method in neither list is never called classical: the advisory names it and says it was not recognised as post-quantum | Enable the hybrid post-quantum key exchange `mlkem768x25519-sha256` (ML-KEM, FIPS 203). OpenSSH has offered it since 9.9 and uses it by default since 10.0. Keep classical host keys until post-quantum host keys are supported |
 | Unknown open service | MEDIUM | Open port did not respond to TLS, HTTP, or SSH probes | Inventory this service; close if unneeded |
 | mTLS required | INFO | Service requires client certificate — positive signal. Raised when the handshake itself is refused, and (5.29) when the handshake completes and the server then rejects the connection because no client certificate was sent; in that case the endpoint's certificate findings are kept. Shown on the dashboard Findings page too (5.29) | No action; note for zero-trust posture documentation |
@@ -335,6 +347,8 @@ The table below maps common finding titles to their plain-English explanation an
 | JWKS key uses undersized RSA key | HIGH | (5.29) A key in the published JWKS is an RSA key below 2048 bits | Replace the key with RSA-2048 or larger, or move token signing to ECDSA (ES256) or EdDSA |
 | Bearer token is unsigned (alg:none) | CRITICAL | The JWT supplied with `--auth-bearer` declares `alg: none` (any case) or carries no `alg`, so it carries no signature a server could verify. Ordinary CRITICAL for scoring: it caps the rating at the top of POOR through the consequence ceiling, like any open CRITICAL | Do not use unsigned tokens; make the issuer sign with a real algorithm and have the API reject `none` |
 | Code-signing certificate uses weak algorithm: *subject* | HIGH | Code-signing certificate uses a weak key or hash: RSA < 2048-bit, EC < 256-bit, or a weak signature hash such as SHA-1 or MD5 | Replace the signing certificate with RSA ≥ 2048-bit / SHA-256 or an ECDSA P-256+ key; re-sign artifacts with the new cert |
+
+S/MIME and AD CS findings name the directory object they concern. For S/MIME that is the certificate holder's distinguished name (sanitised), which can include a user's name or mail address, so it appears in the HTML, DOCX, PDF and technical-markdown deliverables you hand to a client. The scanner reads the directory's certificates and never reads mail. Review those reports before sharing them outside the engagement.
 
 Some findings are configuration advisories, such as the JWKS row above. They are listed and counted in the findings totals but are excluded from the readiness score, so they never move the score or its ceilings.
 
@@ -432,15 +446,18 @@ dashboard can still show different numbers for the same scan when
 them and the dashboard's roadmap numbers do not. The dashboard now runs its TLS certificate checks
 only on TLS rows, as the report does, so certificate data on email, broker, code-signing, S/MIME,
 AD CS, Vault, cloud (AWS, Azure, GCP and Cloud SQL), JWT and OpenAPI rows no longer produces
-dashboard-only findings. Email, broker and code-signing rows are scored on both surfaces with the
-report's own findings. Legacy TLS now has the same two tiers on both surfaces (HIGH when no TLS 1.2+ is offered, LOW when
-TLS 1.0/1.1 is offered alongside it), a weak cipher suite is HIGH on both, an ECDSA certificate key under
-256 bits is HIGH on both, and container crypto-library findings (end-of-life OpenSSL, outdated Python
-`cryptography`) now appear on the dashboard Findings page, one row per package and mostly LOW or MEDIUM
-(the protocol filter has no CONTAINER option yet). The two surfaces still do not always agree: Kerberos
-weak encryption types and DNSSEC findings count on the dashboard only, and a plaintext HTTP row next to
-an mTLS-required TLS row on the same port stays HIGH on the dashboard where the report downgrades it
-(tracked under 999.132). Like the report, the dashboard raises no HIGH or CRITICAL finding for an endpoint whose scan reported an error, even when some TLS or certificate fields were captured before the error. The scheduled-scan drift notification now uses the Trends page's score.
+dashboard-only findings. Both surfaces now build their findings from one shared evaluator, so
+they list the same findings for one scan: the same titles at the same severities for TLS, SSH,
+HTTP, email, broker, code-signing, Kerberos, DNSSEC, SAML, JWT, S/MIME and AD CS rows, for a row
+whose scan errored, and for the container crypto-library findings (end-of-life OpenSSL, outdated
+Python `cryptography`; one row per package, mostly LOW or MEDIUM; the protocol filter has no CONTAINER
+option yet). A repository test compares the two surfaces on every severity, not only HIGH and
+CRITICAL, across a fixture set covering every finding title. Two cases are still known to
+differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
+(`scan.tls_ports`), and the dashboard does not apply a scan's calibration profile and overrides
+(the report does; the dashboard gets this in Phase 258). Like the report, the dashboard raises no HIGH or CRITICAL
+finding for an endpoint whose scan reported an error, even when some TLS or certificate fields were captured before
+the error. The scheduled-scan drift notification now uses the Trends page's score.
 
 **Precondition: the four-surface equality guarantee assumes unmodified templates (999.112).**
 The numeric-equality guarantee described above — the same badge and the same projected score on
@@ -1367,8 +1384,8 @@ numbers move, and for cloud scans they sometimes go down. They are not claimed t
 downloadable report exactly. On the lab scans measured for Phase 237, report and History agree on
 Critical and High, but the report lists more Medium ("TLS certificate uses quantum-vulnerable RSA
 key") and Low ("Legacy TLS cipher suites accepted") findings than the dashboard derives (tracked
-under 999.132). Phase 236's dispositioned residuals (Kerberos weak etype, DNSSEC, and the
-Unencrypted HTTP / mTLS pair) still apply. Compare's Added and Removed tables carry **Finding** and
+under 999.132). The report and the dashboard now derive the same findings, so Kerberos, DNSSEC and
+HTTP findings no longer differ between them. Compare's Added and Removed tables carry **Finding** and
 **Port** columns, so each row names the finding rather than only a host.
 
 **Running and Incomplete scans (D-24).** Scan History marks a scan that has not finished and
@@ -2050,7 +2067,7 @@ default-port probe which is exploratory.
 
 **Advisory, but not invisible to the score:** the row is `INFO` severity and is not a cryptographic
 posture finding. The written report still lists it in its findings tables as an `INFO`
-"Informational protocol observation" (the dashboard's findings list does not show it), and its scan
+"Informational protocol observation" (the dashboard's findings list shows it too), and its scan
 error counts toward the scan-error rate that the hygiene and modern-TLS subscores penalise, so an
 unreached target can lower the readiness score slightly.
 
