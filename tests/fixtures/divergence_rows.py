@@ -805,6 +805,12 @@ def _http_on_tls_port_with_blocker_only_sibling():
             _ep(host, port=443, protocol="TLS", tls_blocker_reason="TIMEOUT")]
 
 
+# (m) 256 review WR-06: an ECDSA key of unknown size (stored 0), the ECDSA
+# counterpart of rsa_size_0.
+def _ecdsa_size_0():
+    return [_tls(_fam_host(116), cert_pubkey_alg="ECDSA", cert_pubkey_size=0)]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -926,6 +932,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "http_on_tls_port_with_blocked_pair": _http_on_tls_port_with_blocked_pair,
     "http_on_tls_port_with_blocker_only_sibling": (
         _http_on_tls_port_with_blocker_only_sibling),
+    # (m)
+    "ecdsa_size_0": _ecdsa_size_0,
 }
 
 

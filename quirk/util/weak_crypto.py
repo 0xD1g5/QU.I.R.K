@@ -273,6 +273,24 @@ def is_undersized_rsa(alg: str | None, size) -> bool:
     return 0 < size < 2048
 
 
+def is_undersized_ecdsa(alg: str | None, size) -> bool:
+    """Return True iff *alg* is ECDSA with a key below 256 bits (the P-256
+    classical minimum; 256 review WR-06).
+
+    One predicate for the report, the dashboard and
+    :func:`is_quantum_vulnerable_cert_key`, as :func:`is_undersized_rsa` is for
+    RSA. *size* must be an ``int`` (a ``bool`` is rejected) with
+    ``0 < size < 256``: a size of 0 is an undetermined value, not a 0-bit key.
+    Only the ``ECDSA`` label qualifies; ``EC`` is not folded in here (review
+    IN-01, deferred: it would add a HIGH no TLS writer produces today).
+    """
+    if (alg or "").strip().upper() != "ECDSA":
+        return False
+    if not isinstance(size, int) or isinstance(size, bool):
+        return False
+    return 0 < size < 256
+
+
 _EC_FAMILY: Final[frozenset[str]] = frozenset({"ECDSA", "EC"})
 
 
@@ -308,7 +326,8 @@ def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
     level 0 (RSA, ECDSA, EC, Ed25519, Ed448, DSA). RSA-PSS, DH, unknown names
     (classifier ``None``) and the PQC families (levels 1/3/5) never qualify.
     A row that already carries the undersized-RSA or undersized-ECDSA HIGH
-    (ECDSA below 256 bits) is excluded so one key yields one finding.
+    (:func:`is_undersized_ecdsa`) is excluded so one key yields one finding;
+    a key of unknown size (0) is not undersized and keeps the MEDIUM.
 
     The classifier is imported lazily: ``quirk.cbom.classifier`` pulls in
     cyclonedx, which this leaf util module must not require at import time.
@@ -316,10 +335,7 @@ def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
     name = (alg or "").strip()
     if not name:
         return False
-    if is_undersized_rsa(name, size):
-        return False
-    if name.upper() == "ECDSA" and isinstance(size, int) \
-            and not isinstance(size, bool) and size < 256:
+    if is_undersized_rsa(name, size) or is_undersized_ecdsa(name, size):
         return False
     from quirk.cbom.classifier import classify_algorithm
 

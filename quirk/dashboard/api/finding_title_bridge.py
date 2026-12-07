@@ -133,10 +133,9 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
     # CA-issued leaf and LOW for a self-signed one. Same title. identity.
     "TLS certificate uses a weak signature hash": "TLS certificate uses a weak signature hash",
 
-    # Phase 236 D-04 (XSURF-11): finding_derivation.py fires on
-    # `cert_pubkey_alg.upper() == "ECDSA" and cert_pubkey_size < 256`;
-    # findings_evaluator.py fires on `cert_pubkey_alg == "ECDSA" and
-    # cert_pubkey_size < 256`. Same title, same threshold. identity.
+    # Phase 236 D-04 (XSURF-11): both pipelines fire on the shared
+    # quirk.util.weak_crypto.is_undersized_ecdsa (ECDSA, 0 < size < 256; 256
+    # review WR-06). Same title, same predicate. identity.
     "TLS certificate uses undersized ECDSA key": "TLS certificate uses undersized ECDSA key",
 
     # scan.py:263-286 "TLS certificate is self-signed" fires on

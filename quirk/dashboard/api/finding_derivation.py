@@ -39,6 +39,7 @@ from quirk.models import CryptoEndpoint
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
+    is_undersized_ecdsa,
     is_undersized_rsa,
     is_weak_signature_hash,
     max_legacy_version,
@@ -410,14 +411,10 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
         ))
 
     # Phase 236 D-04 (XSURF-11): an ECDSA key under 256 bits is HIGH, as in the
-    # report (findings_evaluator ECDSA branch, same threshold); that row then
-    # skips the quantum-vulnerable MEDIUM so there is one ECDSA finding per row.
-    _undersized_ecdsa = (
-        (ep.cert_pubkey_alg or "").strip().upper() == "ECDSA"
-        and ep.cert_pubkey_size is not None
-        and ep.cert_pubkey_size < 256
-    )
-    if _undersized_ecdsa:
+    # report; that row then skips the quantum-vulnerable MEDIUM so there is one
+    # ECDSA finding per row. 256 review WR-06: the shared predicate, so a key
+    # of unknown size (0) is not undersized on either surface.
+    if is_undersized_ecdsa(ep.cert_pubkey_alg, ep.cert_pubkey_size):
         findings.append(FindingItem(
             id=ep.id,
             host=ep.host,

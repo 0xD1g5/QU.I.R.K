@@ -290,3 +290,37 @@ def test_wr05_rewritten_mtls_finding_alone_has_tls_text():
     assert dash[0]["protocol"] == "TLS"
     assert "client certificate" in rep[0]["description"]
     assert "client certificate" in dash[0]["description"]
+
+
+# ---------------------------------------------------------------------------
+# WR-06: one undersized-ECDSA predicate; size 0 is unknown, not undersized
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("alg,size,want", [
+    ("ECDSA", 224, True), ("ecdsa", 192, True), (" ECDSA ", 255, True),
+    ("ECDSA", 256, False), ("ECDSA", 384, False),
+    ("ECDSA", 0, False), ("ECDSA", None, False), ("ECDSA", True, False),
+    ("ECDSA", "224", False), ("RSA", 224, False), (None, 224, False),
+])
+def test_wr06_is_undersized_ecdsa_truth_table(alg, size, want):
+    from quirk.util.weak_crypto import is_undersized_ecdsa
+    assert is_undersized_ecdsa(alg, size) is want
+
+
+def test_wr06_ecdsa_size_0_is_the_quantum_vulnerable_medium_on_both_surfaces():
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rep, dash = _both(FAMILY_ROWS["ecdsa_size_0"]())
+    for got in (rep, dash):
+        titles = {(sev, t) for (_h, _p, sev, t) in got}
+        assert ("HIGH", "TLS certificate uses undersized ECDSA key") not in titles, got
+        assert ("MEDIUM", "TLS certificate uses quantum-vulnerable ECDSA key") in titles, got
+
+
+def test_wr06_ecdsa_224_stays_high_on_both_surfaces():
+    rows = [_ep(id=40, host="10.256.6.1", cert_pubkey_alg="ECDSA", cert_pubkey_size=224,
+                tls_version="TLSv1.3")]
+    rep, dash = _both(rows)
+    key = ("10.256.6.1", 443, "HIGH", "TLS certificate uses undersized ECDSA key")
+    assert rep[key] == 1 and dash[key] == 1
+    assert not any(k[3] == "TLS certificate uses quantum-vulnerable ECDSA key"
+                   for k in list(rep) + list(dash))

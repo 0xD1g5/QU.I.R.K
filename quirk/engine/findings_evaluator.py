@@ -48,6 +48,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
     is_quantum_vulnerable_cert_key,
+    is_undersized_ecdsa,
     is_undersized_rsa,
     is_weak_cipher,
     is_weak_saml_key,
@@ -1407,11 +1408,8 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ),
                     quantum_vulnerable=True,
                 ))
-            elif (
-                cert_pubkey_alg == "ECDSA"
-                and cert_pubkey_size is not None
-                and cert_pubkey_size < 256
-            ):
+            elif is_undersized_ecdsa(cert_pubkey_alg, cert_pubkey_size):
+                # 256 review WR-06: the shared predicate (0 < size < 256).
                 findings.append(_build_finding(
                     severity="HIGH",
                     host=host,
