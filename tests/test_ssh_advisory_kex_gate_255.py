@@ -164,3 +164,54 @@ def test_unrecognised_kex_is_not_described_as_classical(kex):
     assert "not recognised as post-quantum" in desc
     assert "vendor-pq-kex-sha256@example.com" in desc
     assert "not observed" not in desc
+
+
+# ---------------------------------------------------------------------------
+# Code review IN-02: "ssh-audit was unavailable" only when there is no
+# ssh-audit output at all; output that ran but held no usable key exchange
+# list says so. A truncated name list says how many names were left out.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("row", [
+    _row(None),
+    _row(omit_attr=True),
+    _row(""),
+], ids=["none", "no-attr", "empty-string"])
+def test_absent_ssh_audit_output_says_unavailable(row):
+    desc = _advisories(row)[0]["description"]
+    assert "ssh-audit was unavailable" in desc
+    assert "ssh-audit ran" not in desc
+
+
+@pytest.mark.parametrize("row", [
+    _row("{not json"),
+    _row(json.dumps({"kex": []})),
+    _row(_ssh_json(["kex-strict-s-v00@openssh.com", "ext-info-s"])),
+    _row("null"),
+    _row("[]"),
+], ids=["invalid-json", "empty-kex", "pseudo-only", "json-null", "json-list"])
+def test_unusable_ssh_audit_output_is_not_called_unavailable(row):
+    desc = _advisories(row)[0]["description"]
+    assert "unavailable" not in desc
+    assert "ssh-audit ran" in desc
+    assert "not observed" in desc
+
+
+def test_truncated_classical_list_counts_omitted_names():
+    kex = ["curve25519-sha256", "ecdh-sha2-nistp256", "ecdh-sha2-nistp384",
+           "ecdh-sha2-nistp521", "diffie-hellman-group14-sha256"]
+    desc = _advisories(_row(_ssh_json(kex)))[0]["description"]
+    assert "and 2 more" in desc
+    assert "ecdh-sha2-nistp521" not in desc
+
+
+def test_three_names_are_not_marked_truncated():
+    kex = ["curve25519-sha256", "ecdh-sha2-nistp256", "ecdh-sha2-nistp384"]
+    desc = _advisories(_row(_ssh_json(kex)))[0]["description"]
+    assert "more" not in desc
+
+
+def test_truncated_unrecognised_list_counts_omitted_names():
+    kex = [f"vendor-kex-{i}@example.com" for i in range(4)]
+    desc = _advisories(_row(_ssh_json(kex)))[0]["description"]
+    assert "and 1 more" in desc

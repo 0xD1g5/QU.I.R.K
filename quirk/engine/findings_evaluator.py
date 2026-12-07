@@ -156,6 +156,16 @@ def _ssh_kex_unrecognised(kex: List[str]) -> List[str]:
     return unrecognised
 
 
+def _ssh_name_list(names: List[str], limit: int = 3) -> str:
+    """First ``limit`` names, then "and N more" when any were left out
+    (code review IN-02)."""
+    shown = ", ".join(names[:limit])
+    omitted = len(names) - limit
+    if omitted > 0:
+        shown += f" and {omitted} more"
+    return shown
+
+
 def _build_finding(
     *,
     severity: str,
@@ -1113,13 +1123,25 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             # Phase 255-06 (CLASS-04, D-18/D-19/A-01): gate on the offered key
             # exchange only. Host keys never gate the advisory.
             kex = _ssh_offered_kex(e)
-            if kex is None:
+            if kex is None and not getattr(e, "ssh_audit_json", None):
                 ssh_description = (
                     "The key exchange was not observed because ssh-audit was "
                     "unavailable, so QU.I.R.K. cannot tell whether this SSH "
                     "service offers a hybrid post-quantum key exchange. "
                     "Long-lived SSH sessions face harvest-now, decrypt-later "
                     "risk if it does not."
+                )
+            elif kex is None:
+                # Code review IN-02: ssh-audit ran, but its stored output held
+                # no usable key exchange list (invalid JSON, not an object, an
+                # empty list, or only protocol pseudo-entries).
+                ssh_description = (
+                    "ssh-audit ran, but its output held no usable key "
+                    "exchange list, so the key exchange was not observed and "
+                    "QU.I.R.K. cannot tell whether this SSH service offers a "
+                    "hybrid post-quantum key exchange. Long-lived SSH "
+                    "sessions face harvest-now, decrypt-later risk if it "
+                    "does not."
                 )
             elif _ssh_kex_unrecognised(kex):
                 # WR-01: never call a name the classifier cannot rate
@@ -1128,7 +1150,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     "This SSH service offers key exchange methods that "
                     "QU.I.R.K. cannot classify, so they were not recognised "
                     "as post-quantum ("
-                    + ", ".join(_ssh_kex_unrecognised(kex)[:3])
+                    + _ssh_name_list(_ssh_kex_unrecognised(kex))
                     + "), and no method it recognises as post-quantum. "
                     "If none of them is a hybrid post-quantum key exchange, "
                     "recorded sessions face harvest-now, decrypt-later risk."
@@ -1136,7 +1158,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             else:
                 ssh_description = (
                     "This SSH service offers only classical key exchange ("
-                    + ", ".join(kex[:3])
+                    + _ssh_name_list(kex)
                     + "), which a sufficiently large quantum computer could "
                     "break, so recorded sessions face harvest-now, "
                     "decrypt-later risk."
