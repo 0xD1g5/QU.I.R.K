@@ -230,3 +230,63 @@ def test_wr02_dedupe_never_collapses_what_the_report_keeps():
         canon[(h, p, sev, canonical_cli_title(t) or t)] += n
     assert rep == canon, (rep, canon)
     assert rep[("10.256.4.2", 443, "CRITICAL", "TLS certificate expired")] == 2
+
+
+# ---------------------------------------------------------------------------
+# WR-05: a rewritten HTTP finding describes what its title says
+# ---------------------------------------------------------------------------
+_BLOCKED = "TLS handshake blocked assessment"
+
+
+def _plaintext_claim(text: str) -> bool:
+    """The two HTTP findings' claims that the service itself is plaintext."""
+    t = (text or "").lower()
+    return ("responds to plaintext http" in t or "transit unencrypted" in t
+            or "accessible over plaintext http" in t)
+
+
+@pytest.mark.parametrize("tls_first", [False, True], ids=["http_first", "tls_first"])
+def test_wr05_http_beside_blocked_tls_row_is_one_blocked_finding(tls_first):
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rows = FAMILY_ROWS["http_on_tls_port_with_blocked_pair"]()
+    if tls_first:
+        rows.reverse()
+    rep = [f for f in derive_report_findings(rows) if f["title"] == _BLOCKED]
+    dash = [f for f in derive_dashboard_scoring_findings(rows) if f["title"] == _BLOCKED]
+    assert len(rep) == 1 and len(dash) == 1, (rep, dash)
+    assert not _plaintext_claim(rep[0]["description"])
+    assert not _plaintext_claim(dash[0]["description"])
+    assert dash[0]["protocol"] == "TLS"
+
+
+def test_wr05_rewritten_blocked_finding_alone_has_tls_text():
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rows = FAMILY_ROWS["http_on_tls_port_with_blocker_only_sibling"]()
+    rep = [f for f in derive_report_findings(rows) if f["title"] == _BLOCKED]
+    dash = [f for f in derive_dashboard_scoring_findings(rows) if f["title"] == _BLOCKED]
+    assert len(rep) == 1 and len(dash) == 1
+    assert not _plaintext_claim(rep[0]["description"]), rep[0]["description"]
+    assert not _plaintext_claim(dash[0]["description"]), dash[0]["description"]
+    assert dash[0]["protocol"] == "TLS"
+    assert "protocol" not in rep[0]  # report dicts never carried one
+
+
+def test_wr05_rewritten_mtls_finding_alone_has_tls_text():
+    """Two HTTP rows and an mTLS blocker whose row also errored after the
+    handshake (no mTLS INFO of its own): the rewritten INFO is kept and must
+    not describe plaintext HTTP."""
+    rows = [_ep(id=30, host="10.256.5.1", protocol="HTTP"),
+            _ep(id=31, host="10.256.5.1", tls_version="TLSv1.2",
+                scan_error="TLS_ERROR: late failure",
+                tls_blocker_reason="MTLS_REQUIRED")]
+    rep = [f for f in derive_report_findings(rows) if f["title"] == "mTLS required"]
+    dash = [f for f in derive_dashboard_scoring_findings(rows)
+            if f["title"] == "mTLS required"]
+    assert len(rep) == 1 and len(dash) == 1, (rep, dash)
+    assert not _plaintext_claim(rep[0]["description"]), rep[0]["description"]
+    assert not _plaintext_claim(dash[0]["description"]), dash[0]["description"]
+    assert dash[0]["protocol"] == "TLS"
+    assert "client certificate" in rep[0]["description"]
+    assert "client certificate" in dash[0]["description"]

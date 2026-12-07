@@ -412,6 +412,27 @@ _MTLS_POSTPROCESS_RECOMMENDATION = (
 )
 
 
+# 256 review WR-05: the text a retitled HTTP finding takes. The blocked pair
+# is shared with scan_error_findings, so the finding reads the same whichever
+# row produced it.
+_MTLS_REWRITE_DESCRIPTION = (
+    "A TLS service on this port requires client certificate authentication "
+    "(mTLS), and the HTTP response recorded here came from that same service, "
+    "so this is not a plaintext HTTP service. The trust chain and onboarding "
+    "flow should be validated out-of-band."
+)
+_HANDSHAKE_BLOCKED_DESCRIPTION = (
+    "The TLS handshake failed or timed out, so QUIRK could not "
+    "evaluate the negotiated protocol version, cipher suite, or "
+    "certificate. The endpoint's cryptographic posture is unknown "
+    "and may hide misconfigurations."
+)
+_HANDSHAKE_BLOCKED_RECOMMENDATION = (
+    "TLS handshake failure is blocking accurate cryptographic assessment. "
+    "Validate handshake policy and endpoint expectations."
+)
+
+
 EMAIL_PROTOCOLS = frozenset({
     "SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS", "POP3-STARTTLS", "POP3S",
 })
@@ -593,6 +614,17 @@ def rewrite_http_findings(
     # fields of existing finding dicts in-place; the snapshot protects against
     # future maintainers adding append/remove without re-checking iteration safety.
     dropped: List[Dict[str, Any]] = []
+
+    def _already_listed(f: Dict[str, Any], title: str, host: str, port: int) -> bool:
+        return any(
+            g is not f
+            and not any(g is d for d in dropped)
+            and g.get("title") == title
+            and g.get("host", "") == host
+            and int(g.get("port") or 0) == port
+            for g in findings
+        )
+
     for f in tuple(findings):
         host = f.get("host", "")
         port = int(f.get("port") or 0)
@@ -601,27 +633,27 @@ def rewrite_http_findings(
 
         # Upgrade HTTP findings on TLS-designated ports
         if title in http_titles and port in tls_ports:
-            # If classifier says TLS but blocked, don't label it as plaintext
+            # If classifier says TLS but blocked, don't label it as plaintext.
+            # 256 review WR-05: a retitled finding also takes the description
+            # (and, on the dashboard, the protocol) of what its title says.
             if sibling == "mtls":
                 f["severity"] = "INFO"
                 f["title"] = "mTLS required"
+                f["description"] = _MTLS_REWRITE_DESCRIPTION
                 f[rec_key] = _MTLS_POSTPROCESS_RECOMMENDATION
-                if any(
-                    g is not f
-                    and not any(g is d for d in dropped)
-                    and g.get("title") == "mTLS required"
-                    and g.get("host", "") == host
-                    and int(g.get("port") or 0) == port
-                    for g in findings
-                ):
+                if "protocol" in f:
+                    f["protocol"] = "TLS"
+                if _already_listed(f, "mTLS required", host, port):
                     dropped.append(f)
             elif sibling == "blocked":
                 f["severity"] = "MEDIUM"
                 f["title"] = "TLS handshake blocked assessment"
-                f[rec_key] = (
-                    "TLS handshake failure is blocking accurate cryptographic assessment. "
-                    "Validate endpoint handshake policy, SNI expectations, and network path."
-                )
+                f["description"] = _HANDSHAKE_BLOCKED_DESCRIPTION
+                f[rec_key] = _HANDSHAKE_BLOCKED_RECOMMENDATION
+                if "protocol" in f:
+                    f["protocol"] = "TLS"
+                # Same title, text and recommendation as the TLS row's own
+                # scan-error finding, so both surfaces' dedupe keeps one.
             else:
                 f["severity"] = "HIGH"
                 f["title"] = "HTTP on TLS-designated port"
@@ -819,13 +851,8 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
             host=host,
             port=port,
             title="TLS handshake blocked assessment",
-            description=(
-                "The TLS handshake failed or timed out, so QUIRK could not "
-                "evaluate the negotiated protocol version, cipher suite, or "
-                "certificate. The endpoint's cryptographic posture is unknown "
-                "and may hide misconfigurations."
-            ),
-            recommendation="TLS handshake failure is blocking accurate cryptographic assessment. Validate handshake policy and endpoint expectations.",
+            description=_HANDSHAKE_BLOCKED_DESCRIPTION,
+            recommendation=_HANDSHAKE_BLOCKED_RECOMMENDATION,
         )
     elif proto == "TLS" and err_cat == "MTLS_REQUIRED":
         f = _build_finding(

@@ -788,6 +788,23 @@ def _ssh_two_rows():
     return [_ep(host, port=22, protocol="SSH") for _ in range(2)]
 
 
+# (l) 256 review WR-05: HTTP findings the rewrite retitles.
+def _http_on_tls_port_with_blocked_pair():
+    host = _fam_host(114)
+    return [_ep(host, port=443, protocol="HTTP"),
+            _ep(host, port=443, protocol="TLS",
+                scan_error="TLS_HANDSHAKE_FAILED: handshake failure",
+                tls_blocker_reason="TLS_HANDSHAKE_FAILED")]
+
+
+def _http_on_tls_port_with_blocker_only_sibling():
+    """A stored TLS row with the TIMEOUT blocker but no scan_error: no
+    sibling finding exists, so the rewritten HTTP finding is the only one."""
+    host = _fam_host(115)
+    return [_ep(host, port=443, protocol="HTTP"),
+            _ep(host, port=443, protocol="TLS", tls_blocker_reason="TIMEOUT")]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -905,6 +922,10 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "tls_two_timeout_rows": _tls_two_timeout_rows,
     "rsa_2048_two_rows": _rsa_2048_two_rows,
     "ssh_two_rows": _ssh_two_rows,
+    # (l)
+    "http_on_tls_port_with_blocked_pair": _http_on_tls_port_with_blocked_pair,
+    "http_on_tls_port_with_blocker_only_sibling": (
+        _http_on_tls_port_with_blocker_only_sibling),
 }
 
 
