@@ -108,3 +108,86 @@ def test_no_dashboard_title_starts_with_quantum_dash(family):
 ])
 def test_is_quantum_vulnerable_cert_key(alg, size, want):
     assert is_quantum_vulnerable_cert_key(alg, size) is want
+
+
+# ---------------------------------------------------------------------------
+# Section 2 (256-10): errored rows of every protocol (D-15), CLOSED rows
+# (A-05 / OQ5) and the two report-only advisories (OQ6).
+# ---------------------------------------------------------------------------
+
+_ERRORED = {
+    # family -> (severity, title)
+    "tls_handshake_failed": ("MEDIUM", "TLS handshake blocked assessment"),
+    "http_scan_error": ("INFO", "Informational protocol observation"),
+    "container_scan_error": ("INFO", "Informational protocol observation"),
+    "kerberos_scan_error": ("INFO", "Informational protocol observation"),
+    "dnssec_scan_error": ("INFO", "Informational protocol observation"),
+    "smime_scan_error": ("INFO", "Informational protocol observation"),
+    "adcs_scan_error": ("INFO", "Informational protocol observation"),
+    "source_scan_error": ("INFO", "Source scan incomplete for repo-58"),
+}
+
+
+def _all_ms(findings):
+    return sorted(
+        (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(), f["title"])
+        for f in findings
+    )
+
+
+def _handshake_mtls():
+    return [_tls(_fam_host(97), tls_version=None,
+                 scan_error="MTLS_REQUIRED: server requires a client certificate",
+                 tls_blocker_reason="MTLS_REQUIRED")]
+
+
+def _rows2(family):
+    if family == "handshake_mtls":
+        return _handshake_mtls()
+    return FAMILY_ROWS[family]()
+
+
+@pytest.mark.parametrize("family", sorted(_ERRORED))
+def test_errored_row_carries_same_finding_on_both_surfaces(family):
+    rows = FAMILY_ROWS[family]()
+    rep = _all_ms(derive_report_findings(rows))
+    dash = _all_ms(derive_dashboard_scoring_findings(rows))
+    sev, title = _ERRORED[family]
+    host = rows[0].host
+    assert (host, int(rows[0].port), sev, title) in rep
+    assert rep == dash
+
+
+def test_errored_report_finding_carries_the_error_in_detail():
+    rows = FAMILY_ROWS["tls_handshake_failed"]()
+    f = [x for x in derive_report_findings(rows)
+         if x["title"] == "TLS handshake blocked assessment"]
+    assert f and f[0]["detail"] == rows[0].scan_error
+
+
+def test_handshake_mtls_yields_exactly_one_info_on_dashboard():
+    rows = _handshake_mtls()
+    dash = _all_ms(derive_dashboard_scoring_findings(rows))
+    mt = [x for x in dash if x[3] == "mTLS required"]
+    assert len(mt) == 1 and mt[0][2] == "INFO"
+    assert dash == _all_ms(derive_report_findings(rows))
+
+
+def test_closed_port_row_yields_no_finding_on_either_surface():
+    rows = FAMILY_ROWS["closed_port_row"]()
+    assert derive_report_findings(rows) == []
+    assert derive_dashboard_scoring_findings(rows) == []
+
+
+def test_ssh_advisory_on_both_surfaces():
+    rows = FAMILY_ROWS["ssh_classical_kex"]()
+    want = (rows[0].host, 22, "INFO", "SSH quantum planning advisory")
+    assert want in _all_ms(derive_report_findings(rows))
+    assert want in _all_ms(derive_dashboard_scoring_findings(rows))
+
+
+def test_unknown_open_service_on_both_surfaces():
+    rows = FAMILY_ROWS["unknown_open_service"]()
+    want = (rows[0].host, 8888, "MEDIUM", "Unknown open service")
+    assert want in _all_ms(derive_report_findings(rows))
+    assert want in _all_ms(derive_dashboard_scoring_findings(rows))
