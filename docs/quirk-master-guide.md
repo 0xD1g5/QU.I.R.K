@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,525 lines, in reading order.
+Five guides, 8,526 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -4429,9 +4429,10 @@ From 5.29 the dashboard's count surfaces agree with the Findings page:
 - **Scan History and the Trends timeline** count derived findings (one per finding; Critical and High
   together read as High), not endpoint rows. For scans recorded before 5.29 the numbers move
   when you reopen the page, and for cloud scans they sometimes go down. This is the corrected number, not a regression. The
-  downloadable report is not claimed to match exactly: it lists more Medium and Low findings
-  (for example "TLS certificate uses quantum-vulnerable RSA key" and "Legacy TLS cipher suites
-  accepted") than the dashboard derives (ledger 999.132); Critical and High agree on the lab scans measured.
+  report and the dashboard now derive the same findings, with the same titles and severities, so the counts
+  agree on every severity, Medium and Low included, for a scan scored with the default calibration. A scan
+  recorded before this release is re-derived from its stored rows, so its counts can differ from the
+  report you downloaded at the time.
 - **Trends** keys findings by host, port and canonical title, so a severity change is one transition and a
   certificate-expiry day count is not churn. From 5.30 (Phase 245, COUNT-08) the key also carries an
   instance for JWKS key findings (a digest of the key material, not of the JWKS location) and weak SAML certificates (the certificate

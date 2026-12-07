@@ -406,7 +406,7 @@ connectors:
 docker compose --profile dnssec up -d && sleep 5
 quirk --config config.yaml
 ```
-**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). The dashboard derives 1 CRITICAL (`DNSSEC: RSASHA1`) and 1 MEDIUM (`DNSSEC: NSEC`) finding for weak.chaos.local and 1 HIGH (`DNSSEC: NONE`) finding for unsigned.chaos.local; safe.chaos.local (ECDSAP256SHA256 + NSEC3) produces none. The dashboard lists them on the Identity page and also merges them into its findings list (`/api/scan/latest`). They are **not** written to the CLI `findings-*.json`: the CLI risk engine has no Kerberos/DNSSEC evaluator (tracked as a todo).
+**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive 1 CRITICAL (`DNSSEC: RSASHA1`) and 1 MEDIUM (`DNSSEC: NSEC`) finding for weak.chaos.local and 1 HIGH (`DNSSEC: NONE`) finding for unsigned.chaos.local; safe.chaos.local (ECDSAP256SHA256 + NSEC3) produces none. The dashboard lists them on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
 
 **Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
 
@@ -457,7 +457,8 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > **Port conflict warning:** Ports 88 and 389 are privileged ports that bind directly (not remapped to a high-numbered range). Do not run this profile if your host system has a local Kerberos KDC or LDAP server, as port conflicts will occur.
 
 > **Re-measured 2026-10-23 (Phase 230, real Samba KDC).** An earlier revision of this oracle
-> expected `rc4-hmac` (23) and `aes128-cts-hmac-sha1-96` (17), both HIGH. The real KDC does not
+> expected `rc4-hmac` (23) and `aes128-cts-hmac-sha1-96` (17), both HIGH (AES-128 is no longer
+> rated weak anywhere, since Phase 256). The real KDC does not
 > offer them: probed as the default principal `Administrator` (realm `QUIRK.LAB`) it answered
 > KRB_ERROR 25 (pre-authentication required) with etypes **[18] only**, so the lab as provisioned
 > produces no weak-etype finding. The previous probe principal `nobody` got KRB_ERROR 6 (principal
@@ -512,7 +513,7 @@ as the realm, and the KDC answers KRB_ERROR 6, so the scan yields
 docker compose --profile kerberos up -d && sleep 15
 quirk --config config.yaml
 ```
-**Expected (as measured):** one KERBEROS endpoint `etype:18:aes256-cts-hmac-sha1-96` (SAFE) and no weak-etype finding; when TCP drops and UDP does not answer, a `kerberos-unreachable` row instead (measured above), never `kerberos-no-preauth`. Weak-etype findings (`Kerberos weak etype: ...`) would be derived by the dashboard and listed on the Identity page (`/api/scan/latest`), not in the CLI `findings-*.json` (the CLI risk engine has no Kerberos/DNSSEC evaluator, tracked as a todo), but this lab as provisioned does not offer a weak etype.
+**Expected (as measured):** one KERBEROS endpoint `etype:18:aes256-cts-hmac-sha1-96` (SAFE) and no weak-etype finding; when TCP drops and UDP does not answer, a `kerberos-unreachable` row instead (measured above), never `kerberos-no-preauth`. Weak-etype findings (`Kerberos weak etype: ...`: DES CRITICAL, `rc4-hmac` HIGH) are derived by the shared identity evaluator and so appear on the Identity page, in `/api/scan/latest` and in the CLI `findings-*.json` alike; AES-128 and AES-256 are never weak. This lab as provisioned does not offer a weak etype, so it yields none.
 
 ---
 
@@ -614,6 +615,12 @@ column is what the host was BUILT to be; **Measured findings** is what the scann
 Where the two disagree, the row is left disagreeing — see "Postures that do not surface" below. Two
 consecutive runs (14:21 v2-scored, 14:26 v3-scored) produced **byte-identical** per-host findings,
 so detection here is reproducible and the scoring-model change moved no finding.
+
+> **Phase 256 note on the INFO counts below.** They were measured on 2026-09-14, when every closed port in
+> `ports_tls` produced an INFO `Informational protocol observation`. Since Phase 256 a closed port yields no
+> finding on either surface, so the INFO counts in this table (and the INFO:9 / INFO:13 figures quoted after
+> it) are now lower. The estate was not re-scanned; the CRITICAL, HIGH, MEDIUM and LOW counts do not depend
+> on closed ports.
 
 | Host IP | Service | Intended posture | Measured findings (2026-09-14) | Severity counts |
 |---|---|---|---|---|
@@ -840,7 +847,8 @@ table above carries measured finding TITLES, not just counts.
 became unpullable from every channel, so the lab's S3 services run `motoserver/moto:5.2.3`
 (Apache-2.0) under their historical MinIO-era names. moto has no web console, so the second
 plaintext-HTTP HIGH (MinIO's :9001 console) is gone. :9001 now reads as an INFO "Informational
-protocol observation", like every other closed port in `ports_tls`. The `.50` row above is a
+protocol observation" before Phase 256; since then a closed port yields no finding, so :9001 and every
+other closed port in `ports_tls` add nothing to a count. The `.50` row above is a
 **hand-edited exception** to this table's generated-from-one-run provenance. It was OBSERVED in a scan
 from `mh-prober` scoped to `10.80.0.50/32` with this profile's `ports_tls` and only the S3 connector
 enabled: `.50` HIGH:1 (`Plaintext HTTP service detected` on 9000). The S3 connector reported
@@ -1035,8 +1043,8 @@ PROFILE_ARGS="--profile smime" ./lab.sh up
 
 | User DN | Certificate | Expected Finding | Severity |
 |---|---|---|---|
-| uid=alice,ou=people,dc=quirk,dc=lab | RSA-1024 / SHA-1   | Weak S/MIME signing + weak key | HIGH |
-| uid=bob,ou=people,dc=quirk,dc=lab   | RSA-1024 / SHA-256 | Weak S/MIME key (RSA-1024)     | HIGH |
+| uid=alice,ou=people,dc=quirk,dc=lab | RSA-1024 / SHA-1   | `S/MIME certificate uses a weak signature hash` (one finding per certificate, by primary reason) | HIGH |
+| uid=bob,ou=people,dc=quirk,dc=lab   | RSA-1024 / SHA-256 | `S/MIME certificate uses undersized RSA key` | HIGH |
 | uid=carol,ou=people,dc=quirk,dc=lab | RSA-2048 / SHA-256 | (none — SAFE)                  | —    |
 
 **Scanner validation command:** S/MIME LDAP discovery is config-driven — there
@@ -1055,7 +1063,7 @@ docker compose --profile smime up -d && sleep 10
 quirk --config config.yaml
 ```
 
-**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. These are endpoint severities, not findings: neither the CLI findings evaluator nor the dashboard's identity-finding derivation lists S/MIME rows, so they appear in no findings list (dashboard or `findings-*.json`). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `./lab.sh up --profile smime` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
+**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `./lab.sh up --profile smime` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
 
 **Ports:** `38900/tcp` (LDAP) — chosen to avoid 636 (`ldaps` profile) and 389 (`kerberos`/samba-DC profile). LDAPS (38901) intentionally **not** exposed in Phase 79; deferred to Phase 82.
 
@@ -1081,11 +1089,11 @@ PROFILE_ARGS="--profile adcs" ./lab.sh up
 
 | Object | Class | Key attribute | Expected Finding | Severity | Counter |
 |---|---|---|---|---|---|
-| `CN=QuirkLabCA,CN=Enrollment Services,...` | `pKIEnrollmentService` | `cACertificate;binary::` RSA-1024 SHA-1 | Weak CA signing algorithm | HIGH | `identity_adcs_weak_signing_count` |
-| `CN=BadTemplate-ESC1,CN=Certificate Templates,...` | `pKICertificateTemplate` | `msPKI-Certificate-Name-Flag: 1` (ENROLLEE_SUPPLIES_SUBJECT) + client-auth EKU + `msPKI-RA-Signature: 0` | ESC1 misconfig | HIGH | `identity_adcs_weak_template_count` |
-| `CN=BadTemplate-ESC4,CN=Certificate Templates,...` | `pKICertificateTemplate` | `nTSecurityDescriptor` present (not parsed) | ADCS-COVERAGE-GAP ESC4 | LOW | `identity_adcs_coverage_gap_count` |
+| `CN=QuirkLabCA,CN=Enrollment Services,...` | `pKIEnrollmentService` | `cACertificate;binary::` RSA-1024 SHA-1 | `AD CS CA certificate uses a weak signature hash` | HIGH | `identity_adcs_weak_signing_count` |
+| `CN=BadTemplate-ESC1,CN=Certificate Templates,...` | `pKICertificateTemplate` | `msPKI-Certificate-Name-Flag: 1` (ENROLLEE_SUPPLIES_SUBJECT) + client-auth EKU + `msPKI-RA-Signature: 0` | `AD CS certificate template allows ESC1 escalation` | HIGH | `identity_adcs_weak_template_count` |
+| `CN=BadTemplate-ESC4,CN=Certificate Templates,...` | `pKICertificateTemplate` | `nTSecurityDescriptor` present (not parsed) | ESC4 coverage gap (scanner row `coverage-gap\|ESC4`; part of the one INFO `AD CS escalation checks not observable over LDAP`) | INFO | `identity_adcs_coverage_gap_count` |
 | `CN=SafeTemplate,CN=Certificate Templates,...` | `pKICertificateTemplate` | benign defaults, email-protection EKU only | (none — SAFE) | — | — |
-| ESC5 / ESC7 / ESC8 classes | non-LDAP-observable | (no LDAP attribute) | ADCS-COVERAGE-GAP (one per class) | LOW | `identity_adcs_coverage_gap_count` |
+| ESC5 / ESC7 / ESC8 classes | non-LDAP-observable | (no LDAP attribute) | coverage gap (one scanner row per class; same single INFO finding) | INFO | `identity_adcs_coverage_gap_count` |
 
 **Scanner validation command:** AD CS discovery is config-driven — there is no `--adcs-target` /
 `--adcs-base` CLI flag. `quirk/config.py`'s `ConnectorsCfg` declares `enable_adcs`, `adcs_targets`
@@ -1103,7 +1111,7 @@ docker compose --profile adcs up -d && sleep 12
 quirk --config config.yaml
 ```
 
-**Expected:** ADCS scanner returns **1 HIGH weak-signing finding** (QuirkLabCA RSA-1024 SHA-1), **1 HIGH ESC1 finding** (BadTemplate-ESC1), **0 from SafeTemplate**, and exactly **4 LOW ADCS-COVERAGE-GAP findings** (one per non-LDAP-observable ESC class: ESC4, ESC5, ESC7, ESC8 per D-80-R8). These are endpoint rows (`protocol="ADCS"`) with a severity, not findings: neither the CLI findings evaluator nor the dashboard's identity-finding derivation lists AD CS rows. The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+**Expected:** ADCS scanner returns **1 HIGH weak-signature-hash finding** (`AD CS CA certificate uses a weak signature hash`, QuirkLabCA RSA-1024 SHA-1; one finding per CA by primary reason), **1 HIGH ESC1 finding** (`AD CS certificate template allows ESC1 escalation`, BadTemplate-ESC1), **0 from SafeTemplate**, and **one INFO finding** `AD CS escalation checks not observable over LDAP` per host and port, naming the four non-LDAP-observable ESC classes (ESC4, ESC5, ESC7, ESC8 per D-80-R8); the scanner still records one LOW `coverage-gap` endpoint row per class. Since Phase 256 these are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator, and the INFO gap counts in the Identity score. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
 
 **Ports:** `38910/tcp` (LDAP) — chosen to avoid 38900 (`smime` profile), 636 (`ldaps`), and 389 (`kerberos`). LDAPS intentionally **not** exposed in Phase 80; deferred to a Phase 82 follow-up.
 

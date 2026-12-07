@@ -7354,7 +7354,7 @@ is left as written: it is accurate on an operator machine, and this note records
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-03  **Tester:** Digs
 **Status:** Passed
-**Notes:** `.venv/bin/python -m pytest tests/test_dashboard_trends.py::test_uat_31_trends_two_sessions_flat_wire_format -v` → 1 passed in 0.20s. All 12 flat wire-format keys asserted; new_high >= 1 and resolved_medium >= 1 confirmed. Phase 237 (COUNT-02): `new_high` and `resolved_medium` now count derived findings keyed by host, port and canonical title, not endpoint severity; the test seeds HTTP endpoints (new HIGH "Unencrypted HTTP service") and a TLS 1.3 ECDSA endpoint (resolved MEDIUM "Quantum-vulnerable algorithm: ECDSA"). The test name is unchanged.
+**Notes:** `.venv/bin/python -m pytest tests/test_dashboard_trends.py::test_uat_31_trends_two_sessions_flat_wire_format -v` → 1 passed in 0.20s. All 12 flat wire-format keys asserted; new_high >= 1 and resolved_medium >= 1 confirmed. Phase 237 (COUNT-02): `new_high` and `resolved_medium` now count derived findings keyed by host, port and canonical title, not endpoint severity; the test seeds HTTP endpoints (new HIGH "Unencrypted HTTP service") and a TLS 1.3 ECDSA endpoint (resolved MEDIUM "TLS certificate uses quantum-vulnerable ECDSA key"; Phase 256 retired the older dashboard title "Quantum-vulnerable algorithm: ECDSA"). The test name is unchanged.
 
 ---
 

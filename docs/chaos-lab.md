@@ -66,21 +66,22 @@ section).
 
 **Reading the finding columns.** Upper-case tags such as `MODERN_TLS` or `CERT_SELFSIGNED` are condition
 labels from the oracle (`expected_results_v4.md`); the scanner does not output them. Quoted titles such as
-`TLS certificate expired` are the scanner's own finding titles. The CLI and the dashboard build their
-finding lists separately, so where a result shows up depends on the surface:
+`TLS certificate expired` are the scanner's own finding titles. The CLI report and the dashboard now build their
+finding lists from one shared evaluator, so the same finding appears on both surfaces:
 
-- **CLI findings list (`findings-*.json`).** TLS, HTTP, SSH, container and unknown-port rows go through the
-  main evaluator, and email, broker, code-signing and SAML rows each have their own evaluator. Kerberos,
-  DNSSEC, S/MIME, AD CS, database, S3 and Vault rows have no evaluator there. The one CLI finding such a row
-  can produce is an INFO `Informational protocol observation` when it records a scan error.
-- **Dashboard Findings page.** The certificate and TLS checks (legacy TLS version, weak ciphers, expiry,
-  undersized RSA key, self-signed, untrusted CA, quantum-vulnerable key algorithm) run only on `TLS` rows,
-  as in the CLI. S/MIME, AD CS, Vault, cloud, JWT and OpenAPI rows therefore list nothing from those checks,
-  even when they carry a certificate or key (surfacing them on both surfaces is tracked as 999.132). Email,
-  broker and code-signing rows get the same findings the CLI lists, and Kerberos, SAML and DNSSEC findings
-  are added to this page from the identity derivation.
-- **Dashboard Identity, Motion and Data at Rest pages.** Kerberos, SAML and DNSSEC findings are on Identity,
-  email and broker findings on Motion, and database, S3 and Vault posture on Data at Rest.
+- **CLI findings list (`findings-*.json`) and dashboard Findings page.** TLS, HTTP, SSH, container and
+  unknown-port rows go through the main evaluator; email, broker and code-signing rows have their own
+  evaluators; and the shared identity evaluator covers Kerberos, DNSSEC, SAML, JWT, S/MIME and AD CS rows on
+  both surfaces. Database, S3 and Vault rows have no evaluator on either surface; their posture is shown on
+  the Data at Rest page. A row that records a scan error produces the same scan-error finding on both
+  surfaces (for example the INFO `Informational protocol observation`); a closed port produces none.
+- **Certificate and TLS checks.** The certificate and TLS checks (legacy TLS version, weak ciphers, expiry,
+  undersized RSA key, self-signed, untrusted CA, quantum-vulnerable key algorithm) run only on `TLS` rows on
+  both surfaces. S/MIME, AD CS, Vault, cloud, JWT and OpenAPI rows therefore list nothing from those checks,
+  even when they carry a certificate or key; their own identity findings are listed instead.
+- **Dashboard Identity, Motion and Data at Rest pages.** Kerberos, SAML, JWT, DNSSEC, S/MIME and AD CS
+  findings are on Identity (six cards), email and broker findings on Motion, and database, S3 and Vault
+  posture on Data at Rest.
 
 ### 3.1 Core Profile (always-on)
 
@@ -448,7 +449,7 @@ The `dnssec` profile ships a BIND9 authoritative nameserver pre-configured with 
 
 | Port        | Service      | Protocol | Finding Tag                       |
 |-------------|--------------|----------|-----------------------------------|
-| 15353/udp   | bind9-dnssec | DNS/UDP  | all three DNSSEC findings: RSASHA1 weak-algo CRITICAL, unsigned zone HIGH, NSEC MEDIUM |
+| 15353/udp   | bind9-dnssec | DNS/UDP  | all three DNSSEC findings, on the report and the dashboard: `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` (unsigned zone) HIGH, `DNSSEC: NSEC` MEDIUM |
 | 15353/tcp   | bind9-dnssec | DNS/TCP  | no findings of its own: TCP only carries a retry of a truncated UDP reply |
 
 The scanner sends every DNSSEC query (NS, DNSKEY, DS and the NSEC probe) over UDP first and retries over
@@ -502,7 +503,7 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-saml`
 
 ### 3.14 kerberos Profile (first released in 4.10.0)
 
-The `kerberos` profile runs a Samba Active Directory Domain Controller (realm `QUIRK.LAB`), giving QU.I.R.K.'s Kerberos etype enumeration scanner a realistic target. Re-measured 2026-10-23 against the real KDC: probed as the default principal `Administrator` it answers with the etype list [18], `aes256-cts-hmac-sha1-96` only, which the scanner rates SAFE, so the profile as provisioned yields no weak-etype finding. (The scanner would rate `rc4-hmac` and `aes128-cts-hmac-sha1-96` HIGH if a KDC offered them; this lab does not.)
+The `kerberos` profile runs a Samba Active Directory Domain Controller (realm `QUIRK.LAB`), giving QU.I.R.K.'s Kerberos etype enumeration scanner a realistic target. Re-measured 2026-10-23 against the real KDC: probed as the default principal `Administrator` it answers with the etype list [18], `aes256-cts-hmac-sha1-96` only, which the scanner rates SAFE, so the profile as provisioned yields no weak-etype finding. (The scanner would rate `rc4-hmac` HIGH and the DES etypes CRITICAL if a KDC offered them, on both the report and the dashboard; AES-128 is not weak and never raises a finding. This lab offers none of these.)
 
 | Port | Service  | Protocol  | Finding Tag                              |
 |------|----------|-----------|------------------------------------------|
@@ -1064,8 +1065,8 @@ safe). Plain LDAP only on host port **38900** — LDAPS is intentionally deferre
 
 | Port  | Service        | Image                                   | Expected Finding                | Severity |
 |-------|----------------|------------------------------------------|----------------------------------|----------|
-| 38900 | smime-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | S/MIME weak cert (alice, RSA-1024/SHA-1) | HIGH |
-| 38900 | smime-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | S/MIME weak cert (bob, RSA-1024/SHA-256)  | HIGH |
+| 38900 | smime-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | `S/MIME certificate uses a weak signature hash` (alice, RSA-1024/SHA-1) | HIGH |
+| 38900 | smime-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | `S/MIME certificate uses undersized RSA key` (bob, RSA-1024/SHA-256)  | HIGH |
 | 38900 | smime-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | carol — no finding (RSA-2048, safe)       | (none)   |
 
 **Start:**
@@ -1084,9 +1085,13 @@ connectors:
   smime_search_base: dc=quirk,dc=lab
 ```
 
-**Expected scanner findings:** 2 endpoint rows rated HIGH (alice, bob); no row for carol. Both rows carry
-an RSA-1024 key, but neither the dashboard Findings page nor the CLI findings list shows them as findings
-(see the note at the top of §3; surfacing them is tracked as 999.132). S/MIME
+**Expected scanner findings:** 2 endpoint rows rated HIGH (alice, bob); no row for carol. Each row is one
+HIGH finding on the report and on the dashboard Findings and Identity pages, titled by its primary reason:
+alice's SHA-1 signature gives `S/MIME certificate uses a weak signature hash` (her RSA-1024 key is carried in
+the same finding's algorithm field, not raised as a second finding), and bob's RSA-1024 key gives `S/MIME certificate uses
+undersized RSA key`. The finding names the user's distinguished name (sanitised), which appears in client
+deliverables. These titles are derived from the scanner's source; the live profile was not re-run for
+Phase 256 (unverified-live). S/MIME
 endpoints count toward the Identity scoring domain, and their key algorithm (RSA) is recorded in the CBOM as
 an algorithm component. No IMAP traffic, no mailbox access (privacy invariant, enforced
 by the SMIME-08 AST gate). Idempotent — the seed sidecar uses `ldapadd -c` and swallows exit code
@@ -1107,10 +1112,9 @@ real-AD parity; anonymous bind is permitted inside the lab.
 
 | Port  | Service       | Image                                   | Expected Finding                          | Severity |
 |-------|---------------|------------------------------------------|--------------------------------------------|----------|
-| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | QuirkLabCA weak CA signing algorithm (RSA-1024/SHA-1) | HIGH |
-| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | BadTemplate-ESC1 misconfiguration          | HIGH     |
-| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | BadTemplate-ESC4 (ADCS-COVERAGE-GAP)       | LOW      |
-| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | ESC5/ESC7/ESC8 (ADCS-COVERAGE-GAP, one each) | LOW    |
+| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | `AD CS CA certificate uses a weak signature hash` (QuirkLabCA, RSA-1024/SHA-1) | HIGH |
+| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | `AD CS certificate template allows ESC1 escalation` (BadTemplate-ESC1) | HIGH     |
+| 38910 | adcs-openldap | bitnamilegacy/openldap:2.6.10-debian-12-r4 | `AD CS escalation checks not observable over LDAP` (ESC4, ESC5, ESC7, ESC8: one finding per host and port) | INFO    |
 
 **Start:**
 
@@ -1132,12 +1136,14 @@ connectors:
 The no-write and AST-gate guarantees are also exercised by `tests/test_adcs_no_writes.py` and
 `tests/test_adcs_ast_gate.py`.
 
-**Expected findings** (endpoint rows with a severity; see the note at the top
-of §3): 1 HIGH weak-signing (QuirkLabCA), 1 HIGH ESC1 (BadTemplate-ESC1), 0 from
-SafeTemplate, and exactly 4 LOW ADCS-COVERAGE-GAP findings (one per non-LDAP-observable ESC
-class: ESC4, ESC5, ESC7, ESC8). The endpoints (`protocol="ADCS"`) count toward the Identity scoring domain.
-Only the CA row carries a key, so only the CA's key algorithm (RSA) reaches the CBOM. No AD CS row is listed
-as a finding on the dashboard Findings page or in the CLI findings list (tracked as 999.132). No certificate enrollment, no CSR generation, no LDAP modify/add/delete
+**Expected findings** (on the report and the dashboard Findings and Identity pages): 1 HIGH weak signature hash
+(QuirkLabCA; its RSA-1024 key is the same CA row, reported once by its primary reason), 1 HIGH ESC1
+(BadTemplate-ESC1), 0 from SafeTemplate, and one INFO `AD CS escalation checks not observable over LDAP`
+for the host and port, naming the four non-LDAP-observable classes (ESC4, ESC5, ESC7, ESC8). The scanner still
+records one LOW `coverage-gap` row per class; the finding counts in the Identity score. The endpoints
+(`protocol="ADCS"`) count toward the Identity scoring domain. These titles are derived from the scanner's
+source; the live profile was not re-run for Phase 256 (unverified-live).
+Only the CA row carries a key, so only the CA's key algorithm (RSA) reaches the CBOM. No certificate enrollment, no CSR generation, no LDAP modify/add/delete
 operations (privacy invariant, enforced by ADCS-09). Idempotent — the seed sidecar uses
 `ldapadd -c` and swallows exit code 68.
 
@@ -1620,7 +1626,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 
 | Port      | Service                    | Profile          | Expected Finding                                                                              |
 |-----------|----------------------------|------------------|-----------------------------------------------------------------------------------------------|
-| 88        | samba-dc                   | kerberos         | weak etype: rc4-hmac HIGH; weak etype: aes128-cts-hmac-sha1-96 HIGH                           |
+| 88        | samba-dc                   | kerberos         | no weak-etype finding: the KDC offers `aes256-cts-hmac-sha1-96` only (measured 2026-10-23)    |
 | 161/udp   | hwcompat-snmp              | hwcompat         | vendor=Cisco fingerprint_method=snmp (the port the scanner probes; same service as 20223/udp) |
 | 389       | samba-dc                   | kerberos         | no LDAP-exposure finding (no scanner code emits one); not in the default TLS port list (see §3.14) |
 | 443       | tls-modern                 | core             | MODERN_TLS                                                                                    |
@@ -1646,7 +1652,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 14443     | tls-rsa1024                | phaseA           | CERT_RSA_1024                                                                                 |
 | 15001     | tls-altport                | phaseA           | TLS_ON_ODD_PORT                                                                               |
 | 15353/tcp | bind9-dnssec               | dnssec           | none of its own: TCP only retries a truncated UDP reply (see §3.12)                           |
-| 15353/udp | bind9-dnssec               | dnssec           | RSASHA1 weak-algo CRITICAL, unsigned zone HIGH, NSEC MEDIUM (needs `dnssec_resolver`)         |
+| 15353/udp | bind9-dnssec               | dnssec           | `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` HIGH, `DNSSEC: NSEC` MEDIUM (needs `dnssec_resolver`) |
 | 15432     | postgres-plain             | phaseA           | DB_PLAINTEXT_POSTGRES                                                                         |
 | 15443     | tls-sha1                   | phaseA           | CERT_SHA1_SIG: HIGH "TLS certificate uses a weak signature hash" (CA-issued SHA-1 leaf, Phase 238) |
 | 15449     | keycloak-tls               | identity         | IDP_TLS                                                                                       |
@@ -1690,8 +1696,8 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 30587     | postfix-email (submission) | email            | Weak cipher suite on email TLS endpoint                                                       |
 | 30993     | dovecot-email (IMAPS)      | email            | IMAPS (TLS 1.3 — no weak-cipher)                                                              |
 | 30995     | dovecot-email (POP3S)      | email            | POP3S (TLS 1.3 — no weak-cipher)                                                              |
-| 38900     | smime-openldap             | smime            | S/MIME weak cert (alice, bob) HIGH                                                            |
-| 38910     | adcs-openldap              | adcs             | ADCS weak CA signing / ESC1 HIGH                                                              |
+| 38900     | smime-openldap             | smime            | S/MIME weak signature hash (alice) HIGH; undersized RSA key (bob) HIGH                        |
+| 38910     | adcs-openldap              | adcs             | AD CS weak CA signature hash HIGH; ESC1 template HIGH; coverage-gap INFO                      |
 | 39092     | kafka-tls (PLAINTEXT)      | kafka-tls        | Plaintext Kafka listener detected HIGH                                                        |
 | 39093     | kafka-tls (SSL)            | kafka-tls        | Weak cipher suite on broker TLS endpoint HIGH                                                 |
 | 39379     | redis-tls (plaintext)      | redis-tls        | Plaintext Redis listener (no auth) HIGH                                                       |

@@ -1380,12 +1380,11 @@ Failed rather than dropping it.
 **Scan History, Compare and the timeline show the same numbers as the Findings page.** The High,
 Medium and Low counts on Scan History and on the trend timeline are counts of derived findings
 (Critical and High together read as High), not endpoint rows. For scans recorded before 5.29 these
-numbers move, and for cloud scans they sometimes go down. They are not claimed to equal the
-downloadable report exactly. On the lab scans measured for Phase 237, report and History agree on
-Critical and High, but the report lists more Medium ("TLS certificate uses quantum-vulnerable RSA
-key") and Low ("Legacy TLS cipher suites accepted") findings than the dashboard derives (tracked
-under 999.132). The report and the dashboard now derive the same findings, so Kerberos, DNSSEC and
-HTTP findings no longer differ between them. Compare's Added and Removed tables carry **Finding** and
+numbers move, and for cloud scans they sometimes go down. The
+report and the dashboard now derive the same findings, with the same titles and severities, so for a scan
+scored with the default calibration the counts agree on every severity, Medium and Low included. A scan
+recorded before this release is re-derived from its stored rows, so its counts can differ from the report
+you downloaded at the time. Compare's Added and Removed tables carry **Finding** and
 **Port** columns, so each row names the finding rather than only a host.
 
 **Running and Incomplete scans (D-24).** Scan History marks a scan that has not finished and

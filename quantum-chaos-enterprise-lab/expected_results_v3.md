@@ -244,7 +244,7 @@ expected findings above are unchanged.
 ```
 docker compose --profile bind9 up -d && sleep 5 && quirk scan --targets weak.example.com unsigned.example.com nsec.example.com
 ```
-**Expected:** DNSSEC scanner returns >= 1 CRITICAL finding (RSASHA1) for weak.example.com, 1 HIGH finding (unsigned zone) for unsigned.example.com, and 1 MEDIUM finding (NSEC) for nsec.example.com. ECDSAP256SHA256 zones produce no algorithm severity finding.
+**Expected:** DNSSEC scanner returns >= 1 CRITICAL finding (RSASHA1) for weak.example.com, 1 HIGH finding (unsigned zone) for unsigned.example.com, and 1 MEDIUM finding (NSEC) for nsec.example.com. ECDSAP256SHA256 zones produce no algorithm severity finding. The emitted titles are `DNSSEC: RSASHA1`, `DNSSEC: NONE` and `DNSSEC: NSEC` (the table's wording is descriptive), on the report and the dashboard alike; this v3 oracle's zone names are historical, see `expected_results_v4.md` for the current lab.
 
 
 
@@ -259,7 +259,7 @@ docker compose --profile bind9 up -d && sleep 5 && quirk scan --targets weak.exa
 ```
 docker compose --profile simpla-samlphp up -d && sleep 10 && quirk scan --targets http://localhost:8880/simplesaml/saml2/idp/metadata.php
 ```
-**Expected:** SAML scanner returns 1 CRITICAL finding for RSA-1024 signing certificate and optionally 1 HIGH finding if SHA-1 algorithm URI is present in metadata. Findings appear in the Identity tab (source="saml"), not the Findings tab.
+**Expected:** SAML scanner returns 1 CRITICAL finding for RSA-1024 signing certificate and optionally 1 HIGH finding if SHA-1 algorithm URI is present in metadata. Findings appear in the Identity tab (source="saml") and in the Findings list on both the report and the dashboard.
 
 
 
@@ -268,7 +268,7 @@ docker compose --profile simpla-samlphp up -d && sleep 10 && quirk scan --target
 | Port | Service | Etype ID | Etype Name | Expected Finding | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|
 | 88 | samba-dc | 23 | rc4-hmac | Kerberos weak etype: rc4-hmac | HIGH |
-| 88 | samba-dc | 17 | aes128-cts-hmac-sha1-96 | Kerberos weak etype: aes128-cts-hmac-sha1-96 | HIGH |
+| 88 | samba-dc | 17 | aes128-cts-hmac-sha1-96 | (none; AES-128 is not weak since Phase 256) | — |
 
 **Scanner validation command:**
 ```
