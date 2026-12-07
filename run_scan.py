@@ -793,8 +793,11 @@ def _dedupe_broker_api_error_rows(k, r, rd):
     Data-in-Motion page. The rows are not always identical (the Kafka/RabbitMQ
     rows store sslyze's first accepted suite at the highest version, the Redis
     row the negotiated one), so the kept row takes the weakest evidence of the
-    set (``_merge_broker_tls_rows``, 256 review iteration 2 CR-01) and no
-    weakness is lost. Plaintext rows and distinct ports are untouched.
+    set (``_merge_broker_tls_rows``, 256 review iteration 2 CR-01; the
+    certificate is one whole observed certificate). Plaintext rows and
+    distinct ports are untouched. An api-error row and a successful row at
+    one (host, port) are NOT collapsed: both are kept, as before this change
+    (256 review iteration 3 IN-03).
     """
     seen = set()
     groups = {}
