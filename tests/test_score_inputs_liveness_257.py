@@ -9,10 +9,10 @@ the coverage counters use, and ``scan_error.rate`` divides by
 D-13: ``liveness_skip`` and ``privilege_fallback`` ADVISORY rows yield no
 finding on either surface (``scan_error_findings`` is shared, Phase 256 D-15).
 D-14: the old-OpenSSL PQC advisory row (protocol ADVISORY) stops costing a
-scan-error penalty. Its hybrid counting is 257-07's D-23 change: until then
-that row still turns on ``pqc_hybrid_endpoint_count``, so its score-identity
-leg runs on a base estate that already holds a genuine hybrid observation
-(the hybrid term is a ``> 0`` switch, so the row cannot move it there).
+scan-error penalty. Since 257-07 (SCORE-19 D-23) it no longer turns on
+``pqc_hybrid_endpoint_count`` either, so its score-identity leg runs on the
+plain (no-PQC) base like every other kind. One extra leg keeps all kinds on a
+base with a genuine hybrid observation, so the PQC-lifted band is covered too.
 
 Interpretation of D-15 (a): the ladder builders in
 ``tests/test_score_properties.py`` (R2/R3/R4) return EVIDENCE DICTS, not rows,
@@ -137,10 +137,10 @@ def _score_view(score):
             dict(score["subscores"]))
 
 
-# Every added kind on its own, plus all of them at once. The old-OpenSSL row
-# rides a hybrid-observed base (module docstring, D-14 / 257-07).
-_CASES = [((k,), k == "old_openssl") for k in ADDED] + [
-    (tuple(k for k in ADDED if k != "old_openssl"), False),
+# Every added kind on its own, plus all of them at once on both bases.
+# 257-07 (D-23) removed the old-OpenSSL row's hybrid-base workaround.
+_CASES = [((k,), False) for k in ADDED] + [
+    (tuple(ADDED), False),
     (tuple(ADDED), True),
 ]
 
@@ -163,8 +163,9 @@ def test_added_non_asset_rows_leave_score_and_scan_error_identical(
 
 def test_hybrid_base_is_not_vacuous_for_old_openssl():
     """The hybrid base really does hold a hybrid observation, so the
-    old-OpenSSL legs above are not vacuous. Whether that row may turn the
-    hybrid switch on by itself is 257-07's D-23, not this file's."""
+    hybrid-base leg above is not vacuous. That the old-OpenSSL row cannot turn
+    the hybrid switch on by itself is proved in
+    tests/test_pqc_advisory_not_hybrid_257.py (257-07, D-23)."""
     ev, _, _ = _evaluate(_base_rows(with_hybrid=True), derive_report_findings)
     assert ev["pqc_hybrid_endpoint_count"] == 1
 

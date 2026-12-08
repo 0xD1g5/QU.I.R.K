@@ -39,7 +39,8 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # 1.5.0 (Phase 245 SCORE-12, additive): probe_error {count, rate} - scan_error
 # rows whose category is not advisory-only, over non-advisory rows.
 # 1.6.0 (Phase 246 code review CR-01, additive): motion_broker_scan_error_count.
-EVIDENCE_SCHEMA_VERSION = "1.6.0"
+# 1.7.0 (Phase 257 SCORE-19, additive): pqc_probe_inconclusive_count.
+EVIDENCE_SCHEMA_VERSION = "1.7.0"
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -286,11 +287,13 @@ def build_evidence_summary(
     # Vault DAR counters (Phase 30, per D-11)
     dar_vault_weak_count = 0   # HIGH severity: PKI RSA<4096, PKI SHA-1, token auth, ldap auth
 
-    # PQC-hybrid counter (Phase 90 PQC-02, D-05)
-    # Increments when an endpoint carries service_detail "pqc-hybrid-detected" —
-    # applies to BOTH the genuine-component path (TLS endpoint with X25519MLKEM768)
-    # AND the advisory-fallback path (ADVISORY endpoint emitted on old-OpenSSL hosts).
+    # PQC-hybrid counters (Phase 90 PQC-02; split by Phase 257 SCORE-19 D-23).
+    # pqc_hybrid_endpoint_count: non-ADVISORY rows carrying "pqc-hybrid-detected"
+    # (the genuine-component path, a TLS row with X25519MLKEM768).
+    # pqc_probe_inconclusive_count: ADVISORY rows carrying it (the old-OpenSSL
+    # advisory-fallback path). The scorer does not read the second counter.
     pqc_hybrid_endpoint_count = 0
+    pqc_probe_inconclusive_count = 0
 
     # Phase 94 — Bearer token and OpenAPI spec analysis counters (TOKEN-02, SCORE-01)
     bearer_token_weak_alg_count = 0     # BEARER_TOKEN endpoints with quantum-vulnerable declared algorithm
@@ -337,10 +340,19 @@ def build_evidence_summary(
         if proto in protocol_counts:
             protocol_counts[proto] += 1
 
-        # PQC-02 D-05: increment on both genuine-component and advisory paths.
+        # Phase 257 SCORE-19 (D-23): the old-OpenSSL ADVISORY row is not a hybrid
+        # detection. It says the scanning host could not test the target; nothing
+        # post-quantum was observed, so it earns neither the agility credit nor
+        # relief from the "no post-quantum key exchange observed" ceiling.
+        # PQC-02 D-05 counted it "so PQC-03 scoring works on old-OpenSSL hosts";
+        # that predates the 999.115 ceiling, which turned a small bonus into a
+        # ceiling lift decided by the scanning host's OpenSSL build.
         _ep_sd = str(getattr(ep, "service_detail", "") or "")
         if "pqc-hybrid-detected" in _ep_sd:
-            pqc_hybrid_endpoint_count += 1
+            if proto == "ADVISORY":
+                pqc_probe_inconclusive_count += 1
+            else:
+                pqc_hybrid_endpoint_count += 1
         if proto == "TLS" and (getattr(ep, "tls_supported_versions", "") or ""):
             tls_enum_success_count += 1
         if proto == "TLS" and has_any_legacy_tls(
@@ -839,8 +851,11 @@ def build_evidence_summary(
             motion_broker_weak_tls_count / total_endpoints, 4) if total_endpoints else 0.0,
         "motion_broker_weak_cipher_ratio": round(
             motion_broker_weak_cipher_count / total_endpoints, 4) if total_endpoints else 0.0,
-        # PQC-02 D-05: counter primed for PQC-03 scoring agility bonus.
+        # PQC-03 agility bonus + 999.115 ceiling input: observed hybrid rows only
+        # (Phase 257 SCORE-19 D-23).
         "pqc_hybrid_endpoint_count": pqc_hybrid_endpoint_count,
+        # Phase 257 SCORE-19 (1.7.0): old-OpenSSL advisory rows; not read by the scorer.
+        "pqc_probe_inconclusive_count": pqc_probe_inconclusive_count,
         # Phase 94 SCORE-01 — bearer token and OpenAPI agility signals
         "bearer_token_weak_alg_count": bearer_token_weak_alg_count,
         "openapi_plaintext_server_count": openapi_plaintext_server_count,

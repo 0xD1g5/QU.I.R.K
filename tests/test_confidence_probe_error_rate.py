@@ -232,8 +232,9 @@ def test_versions():
 
     # Phase 257 SCORE-15 (D-12): scan_error excludes ADVISORY/CLOSED rows (2.4.0).
     assert CONFIDENCE_FORMULA_VERSION == "2.4.0"
-    # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0).
-    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.6.0"
+    # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0);
+    # Phase 257 SCORE-19 added pqc_probe_inconclusive_count (1.7.0).
+    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.7.0"
 
 
 def _api_client():
@@ -269,7 +270,7 @@ def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
 
     Narrowed (plan 245-02 allowance): the /api/scan response has no evidence
     summary and no evidence_schema_version field (ScanResponse never exposes
-    the evidence dict), so the evidence-version truth (1.6.0 since Phase 246) is asserted on
+    the evidence dict), so the evidence-version truth (1.7.0 since Phase 257, 1.6.0 since Phase 246) is asserted on
     build_evidence_summary in test_versions, and this node asserts the field is
     absent so a future exposure is noticed rather than assumed.
     """
