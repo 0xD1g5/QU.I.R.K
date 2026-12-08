@@ -1668,9 +1668,13 @@ NOERROR and no DNSKEY record, and that answer must carry the authoritative-answe
 This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
 zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone whose
 nameserver addresses do not resolve: the scanner then asks the configured resolver itself and
-trusts its answer without AA, since a recursive resolver never sets it. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA from the zone's own
-nameserver (a referral or a lame server), or no answer at all, is a target that did not answer: it produces no `unsigned-zone` row and no "DNSSEC: NONE"
-finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
+trusts its answer without AA, since a recursive resolver never sets it. The scanner asks each of
+the zone's nameservers in turn, within the DNSSEC timeout, and the first authoritative NOERROR
+answer decides whether the zone is signed or unsigned. A SERVFAIL, REFUSED or NXDOMAIN reply, a
+NOERROR reply without AA (a referral or a lame server), or no answer moves on to the next
+nameserver, so the result does not depend on nameserver order. Only when no nameserver answers
+authoritatively is the zone a target that did not answer: it produces no `unsigned-zone` row and
+no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
 (it counts as one scan error and can lower confidence); when no zone answered, the DNSSEC
 phase is skipped with reason `unexpected-response`. Rows stored by earlier scans keep their
 finding until the zone is scanned again.

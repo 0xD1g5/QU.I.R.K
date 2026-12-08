@@ -66,7 +66,7 @@ def _fake_udp(dnskey_by_zone):
         (an authoritative server's answer; 257 review WR-03)
       - ``("empty-noaa", rcode)``: the same with AA clear (a referral, a lame
         or recursive server)
-      - ``("signed", None)``: NOERROR carrying one alg-13 DNSKEY rrset
+      - ``("signed", None)``: NOERROR carrying one alg-13 DNSKEY rrset, AA set
       - ``("timeout", None)``: no answer at all (the scanner sees ``None``)
     Every non-DNSKEY query (DS at the parent, the NSEC probe) gets NOERROR-empty.
     """
@@ -82,6 +82,7 @@ def _fake_udp(dnskey_by_zone):
         if shape == "signed":
             resp.answer.append(dns.rrset.from_text(
                 q.name, 300, "IN", "DNSKEY", f"257 3 13 {_P256_KEY}"))
+            resp.flags |= dns.flags.AA  # an authoritative answer (R2-WR-02)
             return resp, False
         if shape == "empty":
             resp.flags |= dns.flags.AA
@@ -215,7 +216,7 @@ def test_servfail_only_zone_yields_no_findings_without_outcomes():
 
 
 # ---------------------------------------------------------------------------
-# 257 review WR-03: NOERROR-empty without AA
+# 257 review WR-03 / R2-WR-01 / R2-WR-02: authoritative answers, per nameserver
 # ---------------------------------------------------------------------------
 
 RESOLVER_IP = "192.0.2.53"
@@ -306,9 +307,8 @@ def _verdict(rows):
 
 @pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
 def test_direct_noerror_empty_without_aa_is_not_unsigned(with_sink):
-    """Direct path (no dnssec_resolver): the DNSKEY query went to the zone's own
-    nameserver, so NOERROR + no DNSKEY + AA clear is a referral or a lame
-    server. It is an unanswered target and yields no row."""
+    """Direct path (no dnssec_resolver): NOERROR + no DNSKEY + AA clear from the
+    zone's own nameserver is a referral or a lame server, not an unsigned zone."""
     sink = TargetOutcomes(["zone.example"]) if with_sink else None
     rows = _scan({"zone.example": ("empty-noaa", dns.rcode.NOERROR)},
                  ["zone.example"], outcomes=sink)
@@ -317,7 +317,7 @@ def test_direct_noerror_empty_without_aa_is_not_unsigned(with_sink):
         assert sink.items["zone.example"] == [(
             OUTCOME_UNEXPECTED_RESPONSE,
             f"nameserver {NS_IP} answered the DNSKEY query non-authoritatively "
-            "(NOERROR, no DNSKEY, AA flag clear)",
+            "(NOERROR, AA flag clear)",
             False,
         )]
 
@@ -347,8 +347,48 @@ def test_resolver_fallback_query_noerror_empty_without_aa_is_unsigned(with_sink)
         assert _kinds(sink, "zone.example") == [OUTCOME_ANSWERED]
 
 
-def test_direct_signed_answer_without_aa_still_yields_dnskey_rows():
-    """The AA gate only guards the unsigned conclusion; DNSKEY data present in
-    the answer is parsed as before."""
-    rows = _scan({"zone.example": ("signed", None)}, ["zone.example"])
-    assert any(r.cert_pubkey_alg == "ECDSAP256SHA256" for r in rows)
+@pytest.mark.parametrize("order", ["as-listed", "swapped"])
+@pytest.mark.parametrize("shapes, expected", [
+    pytest.param(["lame", "unsigned"], "unsigned", id="lame+good-unsigned"),
+    pytest.param(["signed", "lame"], "signed", id="good-signed+lame"),
+    pytest.param(["lame-signed", "unsigned"], "unsigned", id="lame-signed+good-unsigned"),
+    pytest.param(["servfail", "signed"], "signed", id="servfail+good-signed"),
+    pytest.param(["timeout", "unsigned"], "unsigned", id="silent+good-unsigned"),
+])
+def test_first_authoritative_nameserver_decides_in_any_order(shapes, expected, order):
+    """R2-WR-02: every NS is tried; the first authoritative NOERROR answer
+    decides, and the verdict does not depend on NS order."""
+    if order == "swapped":
+        shapes = list(reversed(shapes))
+    ips = ["10.0.0.1", "10.0.0.2"]
+    sink = TargetOutcomes(["zone.example"])
+    rows = _scan_multi(dict(zip(ips, shapes)), outcomes=sink)
+    assert _verdict(rows) == expected
+    assert _kinds(sink, "zone.example") == [OUTCOME_ANSWERED]
+    assert all(r.host == "zone.example" for r in rows)
+
+
+@pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
+@pytest.mark.parametrize("shapes", [
+    pytest.param(["lame", "lame"], id="lame+lame"),
+    pytest.param(["lame", "servfail"], id="lame+servfail"),
+    pytest.param(["servfail", "lame-signed"], id="servfail+lame-signed"),
+])
+def test_no_authoritative_nameserver_gives_no_row(shapes, with_sink):
+    """R2-WR-02: only when no NS answers authoritatively is the zone an
+    unanswered target (D-35 shape): no row, OUTCOME_UNEXPECTED_RESPONSE."""
+    for ordered in (shapes, list(reversed(shapes))):
+        sink = TargetOutcomes(["zone.example"]) if with_sink else None
+        rows = _scan_multi(dict(zip(["10.0.0.1", "10.0.0.2"], ordered)), outcomes=sink)
+        assert rows == []
+        if with_sink:
+            [(kind, detail, _)] = sink.items["zone.example"]
+            assert kind == OUTCOME_UNEXPECTED_RESPONSE
+            assert "no authoritative answer from 2 nameservers" in detail
+
+
+def test_all_nameservers_silent_is_unreachable():
+    sink = TargetOutcomes(["zone.example"])
+    rows = _scan_multi({"10.0.0.1": "timeout", "10.0.0.2": "timeout"}, outcomes=sink)
+    assert rows == []
+    assert _kinds(sink, "zone.example") == [OUTCOME_UNREACHABLE]
