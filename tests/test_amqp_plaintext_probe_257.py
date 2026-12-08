@@ -317,3 +317,23 @@ def test_split_connection_start_is_still_read(serve):
 
     port = serve(_split)
     assert _detect_amqp_plaintext("127.0.0.1", port, timeout=1) is True
+
+
+def test_drip_feed_reply_is_bounded_by_one_overall_timeout(serve):
+    """257 review WR-02: a peer that drips a Connection.Start one byte just
+    under the per-recv timeout must not stretch the probe past ``timeout``
+    (8 + 3 reads used to allow ~11 x timeout)."""
+    import time
+
+    def _drip(conn, stop):
+        _read_header(conn)
+        for b in _connection_start_frame()[:11]:
+            if stop.wait(0.4):
+                return
+            conn.sendall(bytes([b]))
+
+    port = serve(_drip)
+    start = time.monotonic()
+    _detect_amqp_plaintext("127.0.0.1", port, timeout=0.5)
+    elapsed = time.monotonic() - start
+    assert elapsed < 0.5 + 0.5, f"probe took {elapsed:.2f}s for timeout=0.5"

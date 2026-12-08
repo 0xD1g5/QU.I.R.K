@@ -13,6 +13,7 @@ import os
 import socket
 import ssl
 import struct
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -184,6 +185,27 @@ _KAFKA_PROBE_CLIENT_ID = b"quirk"
 _KAFKA_MAX_REPLY = 1 << 20            # 1 MiB plausibility cap on the size prefix
 
 
+def _read_exact(sock: socket.socket, n: int, deadline: float) -> bytes:
+    """Read up to ``n`` bytes, stopping early on EOF or at ``deadline``.
+
+    257 review WR-02: ``deadline`` is a ``time.monotonic()`` value shared by
+    the whole probe. Each ``recv`` gets only the time left, so a peer that
+    drips one byte just under the per-recv timeout cannot stretch the probe
+    to a multiple of ``timeout``. A short result means EOF or deadline.
+    """
+    buf = b""
+    while len(buf) < n:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        sock.settimeout(left)
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
 def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     """KAFKA-02 / SCORE-26 (Phase 257 D-36): True only when the port speaks Kafka.
 
@@ -212,16 +234,15 @@ def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
         len(_KAFKA_PROBE_CLIENT_ID),
     ) + _KAFKA_PROBE_CLIENT_ID
     frame = struct.pack(">i", len(header)) + header
+    # 257 review WR-02: one overall deadline for connect + send + reads.
+    deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
+            sock.settimeout(max(deadline - time.monotonic(), 0.001))
             sock.sendall(frame)
-            buf = b""
-            while len(buf) < 8:
-                chunk = sock.recv(8 - len(buf))
-                if not chunk:
-                    return False
-                buf += chunk
+            buf = _read_exact(sock, 8, deadline)
+        if len(buf) < 8:
+            return False
         size, corr = struct.unpack(">ii", buf)
     except (OSError, struct.error):
         # OSError covers socket.timeout, ConnectionResetError and
@@ -488,17 +509,6 @@ _AMQP_CONNECTION_START = (10, 10)     # class Connection, method Start
 _AMQP_MAX_FRAME = 1 << 20             # 1 MiB plausibility cap on the frame size
 
 
-def _read_exact(sock: socket.socket, n: int) -> bytes:
-    """Read up to ``n`` bytes, stopping early only on EOF (short result)."""
-    buf = b""
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            break
-        buf += chunk
-    return buf
-
-
 def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     """RABBIT-02 / SCORE-27 (Phase 257 A-03): True only when the port speaks AMQP.
 
@@ -518,11 +528,13 @@ def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     reset, short read. The old rule (any non-empty reply) reported TLS ports as
     plaintext AMQP. The frame body is never parsed beyond the method ids.
     """
+    # 257 review WR-02: one overall deadline for connect + send + reads.
+    deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
+            sock.settimeout(max(deadline - time.monotonic(), 0.001))
             sock.sendall(AMQP_HEADER)
-            head = _read_exact(sock, 8)
+            head = _read_exact(sock, 8, deadline)
             if len(head) < 8:
                 return False
             if head[:4] == b"AMQP":
@@ -531,7 +543,7 @@ def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
                 # the 0-9-1 header we sent is a reflection (echo service, mirroring
                 # middlebox), not a version offer.
                 return head != AMQP_HEADER
-            frame = head + _read_exact(sock, 3)
+            frame = head + _read_exact(sock, 3, deadline)
         if len(frame) < 11:
             return False
         ftype, channel, size, class_id, method_id = struct.unpack(">BHIHH", frame)

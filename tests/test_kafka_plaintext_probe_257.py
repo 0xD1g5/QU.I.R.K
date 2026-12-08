@@ -265,3 +265,25 @@ def test_short_split_reply_is_still_read(serve):
 
     port = serve(_split)
     assert _detect_kafka_plaintext("127.0.0.1", port, timeout=1) is True
+
+
+def test_drip_feed_reply_is_bounded_by_one_overall_timeout(serve):
+    """257 review WR-02: a peer that drips one byte just under the per-recv
+    timeout must not stretch the probe past ``timeout``. With per-recv
+    timeouts the 8-byte read below took ~8 x 0.4 s; with one deadline the
+    probe gives up at ~0.5 s."""
+    import time
+
+    def _drip(conn, stop):
+        body = _recv_frame(conn)
+        (corr,) = struct.unpack(">i", body[4:8])
+        for b in struct.pack(">ii", 6, corr):
+            if stop.wait(0.4):
+                return
+            conn.sendall(bytes([b]))
+
+    port = serve(_drip)
+    start = time.monotonic()
+    _detect_kafka_plaintext("127.0.0.1", port, timeout=0.5)
+    elapsed = time.monotonic() - start
+    assert elapsed < 0.5 + 0.5, f"probe took {elapsed:.2f}s for timeout=0.5"
