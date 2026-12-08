@@ -372,7 +372,14 @@ def build_evidence_summary(
         if is_sslyze_api_error_row:
             sslyze_api_error_rows += 1
         if scan_error:
-            if not is_sslyze_api_error_row:
+            # Phase 257 SCORE-15 (D-12): scan_error {count, rate} counts only
+            # scanned assets, by the same _NON_ASSET_PROTOCOLS rule the
+            # coverage counters below use, so the two cannot drift. ADVISORY
+            # rows (liveness pre-pass, connector outages, unreached brokers,
+            # the old-OpenSSL PQC advisory) and CLOSED ports say nothing about
+            # the estate's cryptography. probe_error (confidence) is unchanged:
+            # a skipped or broken probe still lowers confidence.
+            if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
                 scan_error_count += 1
             if is_advisory_only_error_row(ep):
                 advisory_only_error_rows += 1
@@ -732,8 +739,13 @@ def build_evidence_summary(
     total_endpoints = len(endpoint_list)
     # Phase 246 review WR-01: D-20 sslyze API-error rows are outside both the
     # scan_error count and its denominator, as if the endpoint were dropped.
-    scan_error_rows = total_endpoints - sslyze_api_error_rows
-    scan_error_rate = round((scan_error_count / scan_error_rows), 4) if scan_error_rows else 0.0
+    # Phase 257 SCORE-15 (D-12): the denominator is assessable_endpoint_count,
+    # which already excludes _NON_ASSET_PROTOCOLS rows and sslyze API-error
+    # rows, so the count can never exceed it and the rate stays in [0, 1].
+    scan_error_rate = (
+        round((scan_error_count / assessable_endpoint_count), 4)
+        if assessable_endpoint_count else 0.0
+    )
     # D-06 (amended): probe rows = all rows minus advisory-only error rows, so the
     # rate is a share of rows that were probed; one row counts once.
     probe_rows = total_endpoints - advisory_only_error_rows

@@ -207,7 +207,8 @@ def test_scanning_host_limit_rows_do_not_cap():
 def test_versions():
     from quirk.intelligence.confidence import CONFIDENCE_FORMULA_VERSION
 
-    assert CONFIDENCE_FORMULA_VERSION == "2.3.0"
+    # Phase 257 SCORE-15 (D-12): scan_error excludes ADVISORY/CLOSED rows (2.4.0).
+    assert CONFIDENCE_FORMULA_VERSION == "2.4.0"
     # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0).
     assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.6.0"
 
