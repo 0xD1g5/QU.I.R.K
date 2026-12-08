@@ -12,6 +12,7 @@ import json
 import os
 import socket
 import ssl
+import struct
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -177,13 +178,56 @@ def build_unreached_target_advisories(
 AMQP_HEADER = b'AMQP\x00\x00\x09\x01'   # AMQP 0-9-1 protocol header (Plan 04 uses this)
 
 
+_KAFKA_API_VERSIONS_KEY = 18          # Kafka ApiVersions api_key
+_KAFKA_PROBE_CORRELATION_ID = 0x51524B31   # fixed int32, echoed by a broker
+_KAFKA_PROBE_CLIENT_ID = b"quirk"
+_KAFKA_MAX_REPLY = 1 << 20            # 1 MiB plausibility cap on the size prefix
+
+
 def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
-    """KAFKA-02: bare TCP connect succeeds = plaintext Kafka listener present."""
+    """KAFKA-02 / SCORE-26 (Phase 257 D-36): True only when the port speaks Kafka.
+
+    Sends a Kafka ApiVersions v0 request (int32 size, int16 api_key 18,
+    int16 api_version 0, int32 correlation_id, int16 client_id length +
+    client_id) and returns True only when it reads exactly 8 reply bytes whose
+    int32 size is >= 4 and below ``_KAFKA_MAX_REPLY`` and whose next int32
+    equals the correlation id, within ``timeout``. Anything else (a TLS alert,
+    Redis ``-ERR``, the AMQP header, random bytes, silence, reset, short read)
+    is False. The reply body is never parsed and the claimed size is never
+    allocated. A bare TCP connect used to be enough, which reported Redis,
+    AMQP and TLS ports as plaintext Kafka (a false HIGH).
+
+    Known limits:
+    - Kafka brokers older than 0.10 have no ApiVersions; they close the
+      connection and are not detected.
+    - Kafka 4.x removed ApiVersions v0-v1 (KIP-896). Detection there relies on
+      the broker's UNSUPPORTED_VERSION error reply still echoing the
+      correlation id (257-RESEARCH A1, unverified).
+    """
+    header = struct.pack(
+        ">hhih",
+        _KAFKA_API_VERSIONS_KEY,
+        0,
+        _KAFKA_PROBE_CORRELATION_ID,
+        len(_KAFKA_PROBE_CLIENT_ID),
+    ) + _KAFKA_PROBE_CLIENT_ID
+    frame = struct.pack(">i", len(header)) + header
     try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except (ConnectionRefusedError, OSError, socket.timeout):
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(frame)
+            buf = b""
+            while len(buf) < 8:
+                chunk = sock.recv(8 - len(buf))
+                if not chunk:
+                    return False
+                buf += chunk
+        size, corr = struct.unpack(">ii", buf)
+    except (OSError, struct.error):
+        # OSError covers socket.timeout, ConnectionResetError and
+        # ConnectionRefusedError; struct.error a malformed buffer.
         return False
+    return 4 <= size < _KAFKA_MAX_REPLY and corr == _KAFKA_PROBE_CORRELATION_ID
 
 
 def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:

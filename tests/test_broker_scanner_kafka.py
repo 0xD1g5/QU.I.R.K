@@ -130,17 +130,44 @@ def test_sslyze_probe_returns_kafka_tls_endpoint():
 # KAFKA-02: plaintext detection
 # ---------------------------------------------------------------------------
 
-def test_detect_kafka_plaintext_true_on_connect():
-    """KAFKA-02: _detect_kafka_plaintext returns True when socket.create_connection succeeds."""
+def _mock_conn(reply: bytes):
+    """A create_connection context manager whose socket replies ``reply`` in one recv."""
     mock_sock = MagicMock()
+    mock_sock.recv.side_effect = [reply, b""]
     mock_ctx = MagicMock()
     mock_ctx.__enter__ = MagicMock(return_value=mock_sock)
     mock_ctx.__exit__ = MagicMock(return_value=False)
+    return mock_ctx, mock_sock
 
-    with patch("socket.create_connection", return_value=mock_ctx):
+
+def test_detect_kafka_plaintext_true_on_connect():
+    """KAFKA-02 / SCORE-26 (257 D-36): True when the connected port echoes the
+    ApiVersions correlation id in a plausibly-sized Kafka response frame.
+
+    Name kept for docs/UAT-SERIES.md UAT-33-03; a bare connect alone is no
+    longer enough (see test_detect_kafka_plaintext_false_on_non_kafka_reply).
+    """
+    import struct
+    from quirk.scanner.broker_scanner import _KAFKA_PROBE_CORRELATION_ID
+
+    ctx, sock = _mock_conn(struct.pack(">ii", 6, _KAFKA_PROBE_CORRELATION_ID))
+    with patch("socket.create_connection", return_value=ctx):
         result = _detect_kafka_plaintext("127.0.0.1", 9092)
 
     assert result is True
+    sent = sock.sendall.call_args[0][0]
+    size, api_key, api_version = struct.unpack(">ihh", sent[:8])
+    assert size == len(sent) - 4
+    assert (api_key, api_version) == (18, 0)
+
+
+def test_detect_kafka_plaintext_false_on_non_kafka_reply():
+    """SCORE-26 (257 D-36): a connect that answers with non-Kafka bytes is False."""
+    ctx, _sock = _mock_conn(b"-ERR unknown command\r\n")
+    with patch("socket.create_connection", return_value=ctx):
+        result = _detect_kafka_plaintext("127.0.0.1", 9092)
+
+    assert result is False
 
 
 def test_detect_kafka_plaintext_false_on_refused():
