@@ -376,6 +376,26 @@ def test_resolver_no_ns_records_is_not_a_zone(ns_rcode, detail):
                        ns_rcode=ns_rcode) == []
 
 
+@pytest.mark.parametrize("ns_rcode, rcode_text", [
+    pytest.param(dns.rcode.SERVFAIL, "SERVFAIL", id="servfail"),
+    pytest.param(dns.rcode.REFUSED, "REFUSED", id="refused"),
+])
+def test_resolver_ns_query_error_rcode_is_an_unanswered_target(ns_rcode, rcode_text):
+    """LEDGER 261208-dnssec-resolver-servfail-ns-silently-answered (257
+    HUMAN-UAT items 3 and 5): a SERVFAIL or REFUSED reply to the NS query is
+    not a statement that the name has no NS records. It is recorded as an
+    unexpected response (D-35's unanswered-target shape), like the direct
+    path, and never falls back to the resolver (R3-WR-01): no row."""
+    sink = TargetOutcomes(["zone.example"])
+    rows = _scan_multi({RESOLVER_IP: "lame"}, outcomes=sink, resolver=RESOLVER_IP,
+                       ns_ips_via_resolver=[], ns_rcode=ns_rcode)
+    assert rows == []
+    [(kind, detail, emitted)] = sink.items["zone.example"]
+    assert kind == OUTCOME_UNEXPECTED_RESPONSE
+    assert f"answered {rcode_text} to the NS query" in detail
+    assert emitted is False
+
+
 @pytest.mark.parametrize("order", ["as-listed", "swapped"])
 @pytest.mark.parametrize("shapes, expected", [
     pytest.param(["lame", "unsigned"], "unsigned", id="lame+good-unsigned"),

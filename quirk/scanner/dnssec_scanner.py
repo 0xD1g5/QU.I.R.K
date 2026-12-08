@@ -144,8 +144,19 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 # recursive resolver answers NOERROR-empty for any non-apex
                 # name, which the AA waiver would turn into a false unsigned
                 # zone. Same shape as the direct path (D-03).
+                rcode = result.rcode()
+                if rcode not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+                    # LEDGER 261208-dnssec-resolver-servfail-ns-silently-answered:
+                    # SERVFAIL / REFUSED says nothing about the name's NS
+                    # records. Record an unanswered target (D-35), as the
+                    # direct path does via NoNameservers, instead of an answer.
+                    diag["kind"] = OUTCOME_UNEXPECTED_RESPONSE
+                    diag["detail"] = (
+                        f"resolver answered {dns.rcode.to_text(rcode)} to the NS query"
+                    )
+                    return []
                 diag["detail"] = (
-                    "nxdomain" if result.rcode() == dns.rcode.NXDOMAIN else "no-ns-answer"
+                    "nxdomain" if rcode == dns.rcode.NXDOMAIN else "no-ns-answer"
                 )
                 return []
             # Resolve each NS name via the same custom resolver
