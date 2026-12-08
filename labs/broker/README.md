@@ -6,7 +6,7 @@ Kafka + RabbitMQ + Redis lab with intentionally weak TLS for QU.I.R.K. broker sc
 
 | Service | Image | Source |
 |---------|-------|--------|
-| Kafka | `apache/kafka:3.6` | Official Apache image (D-15, 2026-04-27 revision) |
+| Kafka | `apache/kafka:3.7.0` | Official Apache image (D-15, 2026-04-27 revision); config mounted at `/mnt/shared/config/server.properties` (Phase 257 A-02) |
 | RabbitMQ | `rabbitmq:3.12-management` | Official Docker Hub image |
 | Redis | `redis:7-alpine` | Official Docker Hub image |
 

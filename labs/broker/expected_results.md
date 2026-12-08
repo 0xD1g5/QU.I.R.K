@@ -126,13 +126,20 @@ for f in findings:
 
 ## Caveats
 
-### Kafka server.properties mount path
+### Kafka server.properties mount path (corrected 2026-12-08, Phase 257 A-02)
 
-`apache/kafka:3.6` reads config from `/etc/kafka/server.properties` by default. The Compose bind
-mount provides the weak-TLS `server.properties` at that path. If the Kafka container does not pick
-up the config (check `docker logs kafka-broker`), the PEM keystore path
-(`ssl.keystore.location=/etc/kafka/secrets/kafka.keystore.pem`) may need adjustment — the PEM
-keystore format requires the cert + key in one file. See Plan 33-07 SUMMARY.md for details.
+`apache/kafka` (pinned `3.7.0`) reads a mounted config **only** from `/mnt/shared/config/` (its
+`KafkaDockerWrapper` "mounted-configs-dir"). Until Phase 257 the Compose file mounted
+`server.properties` at `/etc/kafka/server.properties`, which the image ignores, so the broker ran
+on the image defaults (9092/9093 inside the container) and **nothing listened on 29092/29093**.
+Docker Desktop's port proxy still accepted TCP connects on those host ports and then reset them,
+so the old connect-only Kafka probe reported a `KAFKA-PLAIN` row on 29092 that no Kafka was behind.
+The mount is now `/mnt/shared/config/server.properties`, and the healthcheck probes
+`localhost:29092`, so a config that is ignored again shows as unhealthy. The TLS listener reads the
+PEM key and certificate straight from the mounted `kafka.key`/`kafka.crt` through Kafka's
+`DirectoryConfigProvider` (`ssl.keystore.key=${dir:/etc/kafka/secrets:kafka.key}`), so no combined
+keystore file is needed. Verify with `docker logs chaoslab-kafka-broker-1 | grep "listeners ="`
+(expect `PLAINTEXT://:29092,SSL://:29093,CONTROLLER://:9094`).
 
 ### RabbitMQ TLS 1.0 limitation
 

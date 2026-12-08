@@ -735,9 +735,12 @@ See: `labs/broker/expected_results.md`
 > the operator names a port, not a listener type. Reading the scanner source
 > (`quirk/scanner/broker_scanner.py`), that has these consequences:
 >
-> - Kafka's plaintext check is a bare TCP connect, so it reports `KAFKA-PLAIN` on **any** override
->   port that accepts a connection, not only the genuine Kafka listener (29092). Naming this lab's
->   RabbitMQ and Redis ports therefore also yields `KAFKA-PLAIN` rows for them.
+> - Kafka's plaintext check sends a Kafka ApiVersions request and reports `KAFKA-PLAIN` only when
+>   the port echoes the request's correlation id in a well-formed reply (Phase 257, SCORE-26), and
+>   the AMQP check reports `AMQP-PLAIN` only on a Connection.Start frame or an AMQP protocol-header
+>   reply (SCORE-27). Naming this lab's RabbitMQ, Redis and TLS ports therefore no longer yields
+>   `KAFKA-PLAIN` or `AMQP-PLAIN` rows for them. Before Phase 257 both checks accepted any
+>   connection (Kafka) or any reply, even a TLS alert (AMQP), and produced those false rows.
 > - Redis's raw-TLS probe returns nothing (not an error row) when a speculative override-port
 >   probe fails, so foreign-family ports do not produce `REDIS-TLS` error rows.
 > - Kafka's `sslyze`-based TLS probe also runs on the other families' TLS ports (25671, 26380),
@@ -746,8 +749,15 @@ See: `labs/broker/expected_results.md`
 >   itself does not require a client certificate.
 >
 > These are properties of the scanner's additive-override design, not a lab misconfiguration;
-> this lab's port map is the fixture. This guide has not re-run the scan, so the counts in the
-> table above are the oracle's expectation, not a fresh measurement.
+> this lab's port map is the fixture.
+>
+> **Measured 2026-12-08 (Phase 257 A-02).** Until Phase 257 the Kafka container ignored its
+> config (Compose mounted it at `/etc/kafka/server.properties`; `apache/kafka` reads a mounted
+> config only from `/mnt/shared/config/`), so nothing listened on 29092/29093 and the old
+> connect-only probe's 29092 row came from Docker's port proxy. With the mount fixed, a
+> `broker_targets` scan of this lab gives the six HIGH findings in the table, one per port. The
+> 25671 and 26380 weak-cipher rows carry the `KAFKA-TLS` label described above rather than
+> `AMQPS` / `REDIS-TLS`.
 
 ---
 
