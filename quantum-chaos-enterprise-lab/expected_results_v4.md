@@ -408,6 +408,22 @@ quirk --config config.yaml
 ```
 **Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive 1 CRITICAL (`DNSSEC: RSASHA1`) and 1 MEDIUM (`DNSSEC: NSEC`) finding for weak.chaos.local and 1 HIGH (`DNSSEC: NONE`) finding for unsigned.chaos.local; safe.chaos.local (ECDSAP256SHA256 + NSEC3) produces none. The dashboard lists them on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
 
+**A zone that answers SERVFAIL is not an unsigned zone (Phase 257).** Only a DNSKEY answer with
+rcode NOERROR and no DNSKEY record is an unsigned zone, so only `unsigned.chaos.local` may give
+`DNSSEC: NONE`. A zone whose nameserver answers SERVFAIL, REFUSED or NXDOMAIN (or does not answer)
+gives no unsigned-zone row and no `DNSSEC: NONE` finding: when another zone answered it gets one
+per-target error row (port 0, protocol `ERROR`), which both surfaces show as an INFO
+"Informational protocol observation" and which counts as one scan error; when no zone answered the
+DNSSEC phase is skipped with reason `unexpected-response` (one `ADVISORY` row; the report shows the
+INFO "Connector skipped — no target answered" and the dashboard shows no finding).
+
+**Live state (known lab defect, not a scanner result):** BIND currently refuses to load the
+`weak`, `safe` and `broken` zone files (their placeholder key and signature records fail to
+parse), so those zones answer SERVFAIL and only `unsigned.chaos.local` loads. Until the zone files
+are fixed, a run against this lab gives the HIGH `DNSSEC: NONE` for `unsigned.chaos.local` and one
+INFO error row per configured failing zone, and none of the `weak.chaos.local` findings in the
+table above. Before Phase 257 each failing zone was misreported as a HIGH `DNSSEC: NONE`.
+
 **Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
 
 ---
@@ -978,14 +994,14 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 29092 | kafka-broker (plaintext) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:29092`; risk: "Kafka plaintext listener detected" (HIGH, KAFKA-02) | broker_scanner.py L390 |
-| 29093 | kafka-broker (TLS) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:29093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | broker_scanner.py L401 |
-| 25672 | rabbitmq-broker (plaintext) | AMQP-PLAIN | `protocol=AMQP-PLAIN, service_detail=AMQP-PLAIN:25672`; risk: "AMQP plaintext listener detected" (HIGH, RABBIT-02) | broker_scanner.py L472 |
-| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py L482 |
-| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379`; risk: "Redis plaintext listener (no authentication)" (HIGH, REDIS-02) | broker_scanner.py L674 |
-| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py L683 |
+| 29092 | kafka-broker (plaintext) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:29092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
+| 29093 | kafka-broker (TLS) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:29093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | broker_scanner.py `scan_one_kafka` |
+| 25672 | rabbitmq-broker (plaintext) | AMQP-PLAIN | `protocol=AMQP-PLAIN, service_detail=AMQP-PLAIN:25672`; risk: "Plaintext AMQP listener detected" (HIGH, RABBIT-02); only on a Connection.Start or AMQP protocol-header reply | broker_scanner.py `scan_one_rabbitmq` / `_detect_amqp_plaintext` |
+| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py `scan_one_rabbitmq` |
+| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
+| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py `_probe_redis_tls` |
 
-**Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Risk titles from `risk_engine.evaluate_broker_endpoints`. Detail in `labs/broker/expected_results.md`. Expected total: 6 HIGH.
+**Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Finding titles from `quirk/engine/findings_evaluator.py` (copied verbatim). Detail in `labs/broker/expected_results.md`. Expected total: 6 HIGH.
 
 **Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Known label gap (LEDGER `261110-redis-tls-row-never-recorded`): the 25671 and 26380 weak-cipher rows are stored as `KAFKA-TLS`, not `AMQPS` / `REDIS-TLS`.
 
@@ -1190,7 +1206,7 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
 | 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:6380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | 3DES-SHA + RSA-KX; tls-ciphers DES-CBC3-SHA:AES128-SHA:AES256-SHA |
-| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:6379`; risk: "Redis plaintext listener (no authentication)" (HIGH, REDIS-02) | broker_scanner.py L674 |
+| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:6379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
 
 **Weak TLS knobs (`labs/redis-tls/redis.conf` — mirrors `labs/broker/redis/redis.conf`):**
 - `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — 3DES + RSA key exchange
@@ -1218,7 +1234,7 @@ PROFILE_ARGS="--profile kafka-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:9092`; risk: "Kafka plaintext listener detected" (HIGH, KAFKA-02) | broker_scanner.py L390 |
+| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:9092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
 | 39093 | kafka-tls (SSL) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:9093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | TLS_RSA_WITH_AES_128/256_CBC_SHA (RSA-KX, no PFS) |
 | 39093 | kafka-tls (cert) | KAFKA-TLS | `protocol=KAFKA-TLS`; risk: "RSA-2048 certificate (quantum-vulnerable)" (MEDIUM, TLS-02) | Self-signed RSA-2048 cert CN=kafka-tls.chaos.local |
 

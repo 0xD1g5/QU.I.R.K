@@ -471,6 +471,19 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 - Unsigned zone present — HIGH
 - `NSEC` (non-authenticated denial of existence) in use — MEDIUM
 
+Only `unsigned.chaos.local` may give the unsigned-zone finding: the scanner treats a zone as
+unsigned only when the nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. A
+zone that answers SERVFAIL is a target that did not answer, not an unsigned zone: it gives an INFO
+"Informational protocol observation" error row (one scan error) when another zone answered, and the
+DNSSEC phase is skipped when none did.
+
+**Known lab defect:** BIND currently refuses to load the `weak`, `safe` and `broken` zone files
+(their placeholder key and signature records fail to parse), so those zones answer SERVFAIL and
+only `unsigned.chaos.local` loads. Until the zone files are fixed, a run against this lab shows
+the `DNSSEC: NONE` HIGH for `unsigned.chaos.local` plus one INFO error row per configured failing
+zone, and not the `RSASHA1` and `NSEC` findings listed above. That is the lab, not a scanner
+result; earlier scanner versions reported each failing zone as `DNSSEC: NONE` instead.
+
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-dnssec`
 
 ---
