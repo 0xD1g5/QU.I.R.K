@@ -431,6 +431,12 @@
       {% if undetermined_hosts_count > 0 %}
       <tr><td>Undetermined breakdown</td><td>no response to liveness pre-pass: {{ undetermined_hosts_breakdown.liveness_skip | default(0) }}; discovery batch errors: {{ undetermined_hosts_breakdown.discovery_exception | default(0) }}</td></tr>
       {% endif %}
+      {# Phase 257 SCORE-15 D-13: privilege-fallback disclosure, independent of the
+         undetermined count (RESEARCH F8: the row's host is a sentinel, not a target).
+         Static sentence from content_model, autoescaped, no |safe. #}
+      {% if liveness_privilege_fallback %}
+      <tr><td>Liveness pre-pass</td><td>{{ liveness_privilege_fallback_line }}</td></tr>
+      {% endif %}
     </table>
 
     {# Phase 192 Plan 08 (OBS-02 / D-13/D-15): scan coverage — UNCONDITIONAL, no

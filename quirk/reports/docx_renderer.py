@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: staleness caveat metadata
 from quirk.reports.content_model import NOT_COMPUTED_STATEMENT, effective_score_divisor  # Phase 188 SCORE-06 / 188-03
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
 # Phase 200 / RPT-01: shared logo size cap (T-200-10) — reused, not re-defined.
 # Not a docx import, safe at module level.
 from quirk.reports.html_renderer import _MAX_LOGO_BYTES
@@ -410,6 +411,10 @@ def render_docx_report(
     undetermined_hosts_breakdown = (
         getattr(exec_content, "undetermined_hosts_breakdown", {}) if exec_content else {}
     )
+    # Phase 257 SCORE-15 D-13: privilege-fallback disclosure flag (shared field).
+    liveness_privilege_fallback = (
+        bool(getattr(exec_content, "liveness_privilege_fallback", False)) if exec_content else False
+    )
 
     # ---------------------------------------------------------------------------
     # cfg access — double-getattr pattern (mirrors html_renderer.py lines 236-238)
@@ -531,6 +536,9 @@ def render_docx_report(
             f"discovery batch errors: {_exception_n}",
             style="Normal",
         )
+    # Phase 257 SCORE-15 D-13: independent of the undetermined count (F8).
+    if liveness_privilege_fallback:
+        doc.add_paragraph(LIVENESS_PRIVILEGE_FALLBACK_LINE, style="Normal")
 
     # ---- Scan Coverage (Phase 192 Plan 08 / OBS-02, D-13/D-15) ----
     # UNCONDITIONAL heading — only the body branches. Placed directly under

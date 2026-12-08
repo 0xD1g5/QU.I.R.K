@@ -15,6 +15,7 @@ from quirk.util.safe_exc import safe_str
 from quirk.util.sanitize import sanitize_scanner_text
 from quirk.reports.content_model import ExecContent, assert_congruent, NOT_COMPUTED_STATEMENT, effective_score_divisor, effective_domain_counts  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: NVD link helper
 from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 from quirk.severity_bands import band_for_score, cap_band_for_severity, cap_reason  # Phase 184.4 D-05
@@ -1299,6 +1300,11 @@ def render_html_report(
     undetermined_hosts_breakdown = (
         getattr(exec_content, "undetermined_hosts_breakdown", {}) if exec_content is not None else {}
     )
+    # Phase 257 SCORE-15 D-13: privilege-fallback disclosure flag (shared field, F8).
+    liveness_privilege_fallback = (
+        bool(getattr(exec_content, "liveness_privilege_fallback", False))
+        if exec_content is not None else False
+    )
 
     html = template.render(
         org_name=getattr(getattr(cfg, "assessment", None), "name", "Unknown"),
@@ -1366,6 +1372,9 @@ def render_html_report(
         # Phase 146 D-08/D-09 (DISC-07): undetermined-host disclosure
         undetermined_hosts_count=undetermined_hosts_count,
         undetermined_hosts_breakdown=undetermined_hosts_breakdown,
+        # Phase 257 SCORE-15 D-13: static disclosure sentence, autoescaped.
+        liveness_privilege_fallback=liveness_privilege_fallback,
+        liveness_privilege_fallback_line=LIVENESS_PRIVILEGE_FALLBACK_LINE,
         # Phase 100 / FMT-01 / D-01: logo embed for cover page
         logo_b64=logo_b64,
         logo_mime=logo_mime,

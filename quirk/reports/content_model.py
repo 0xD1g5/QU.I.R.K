@@ -63,6 +63,14 @@ class RoadmapItem:
     score_lift: Optional[float] = None
 
 
+# Phase 257 SCORE-15 D-13: the one disclosure sentence every report surface
+# (HTML, DOCX, executive Markdown) prints when ExecContent.liveness_privilege_fallback
+# is true. Static text: no scan-derived value is interpolated into it.
+LIVENESS_PRIVILEGE_FALLBACK_LINE: str = (
+    "Liveness pre-pass ran as a TCP connect sweep: no raw-socket privilege"
+)
+
+
 @dataclass
 class ExecContent:
     """Single structured content object consumed by both renderers (D-03).
@@ -140,6 +148,17 @@ class ExecContent:
     # working unmodified.
     undetermined_hosts_count: int = 0
     undetermined_hosts_breakdown: Dict[str, int] = field(default_factory=dict)
+
+    # Phase 257 SCORE-15 D-13 (RESEARCH F8): true when the scan persisted a
+    # `privilege_fallback` ADVISORY row (the liveness pre-pass ran as a TCP
+    # connect sweep because raw-socket privilege was not confirmed). Set by
+    # writer.py's _compute_liveness_privilege_fallback() beside the undetermined
+    # count. Deliberately NOT a breakdown key: the row's host is the sentinel
+    # `liveness-prepass`, not a target, so it must not count as an undetermined
+    # host. Every surface renders LIVENESS_PRIVILEGE_FALLBACK_LINE when true, so
+    # the limitation is never console-only (T-145-05) now that the row no longer
+    # becomes a finding (257-01).
+    liveness_privilege_fallback: bool = False
 
     # Phase 157 HWLC-18 / D-01, D-04, D-05: advisory-only forward-looking EOL/tier
     # forecast, populated by writer.py from the already-projected `hardware_devices`
@@ -1031,6 +1050,7 @@ __all__ = [
     "REMEDIATION_CATALOG",
     "FALLBACK_QUANTUM_RISK",
     "NOT_COMPUTED_STATEMENT",
+    "LIVENESS_PRIVILEGE_FALLBACK_LINE",
     "effective_score_divisor",
     "effective_domain_counts",
     # Error

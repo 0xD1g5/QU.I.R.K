@@ -15,6 +15,7 @@ from quirk.reports.html_renderer import build_algorithm_inventory  # Phase 81 / 
 from quirk.reports.content_model import ExecContent  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import NOT_COMPUTED_STATEMENT, effective_score_divisor  # Phase 188 SCORE-06 / 188-03
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
 from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 
 # D-07 / WR-09 (Phase 73): fallback bullet when score dict is malformed.
@@ -502,6 +503,10 @@ def build_exec_markdown(
         _exception_n = _undetermined_breakdown.get("discovery_exception", 0)
         lines.append(f"  - no response to liveness pre-pass: {_liveness_skip_n}")
         lines.append(f"  - discovery batch errors: {_exception_n}")
+    # Phase 257 SCORE-15 D-13: privilege-fallback disclosure, independent of the
+    # undetermined count (F8: the row is not a host).
+    if exec_content is not None and getattr(exec_content, "liveness_privilege_fallback", False):
+        lines.append(f"- {LIVENESS_PRIVILEGE_FALLBACK_LINE}")
     lines.append("")
 
     # Phase 81 / CMVP-06: Algorithm Inventory with FIPS 140-3 CMVP Coverage column.

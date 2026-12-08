@@ -65,6 +65,24 @@ def _compute_undetermined_hosts(endpoints) -> tuple:
     return count, breakdown
 
 
+def _compute_liveness_privilege_fallback(endpoints) -> bool:
+    """Phase 257 SCORE-15 D-13 (RESEARCH F8): did the liveness pre-pass lose privilege?
+
+    True when `endpoints` carries the `privilege_fallback` ADVISORY row that
+    run_scan.py's _emit_privilege_fallback_advisory() persists (host
+    `liveness-prepass`, port 0). A separate flag rather than a third key of
+    _compute_undetermined_hosts()'s breakdown: the row's host is a sentinel,
+    not a target, so counting it would overstate "Hosts undetermined" by one.
+    """
+    for ep in (endpoints or []):
+        if (
+            getattr(ep, "protocol", None) == "ADVISORY"
+            and getattr(ep, "scan_error_category", None) == "privilege_fallback"
+        ):
+            return True
+    return False
+
+
 def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
     """Phase 161 HWLC-19: load the newest vendor-scoped PQC status trend rows.
 
@@ -873,6 +891,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     _undetermined_count, _undetermined_breakdown = _compute_undetermined_hosts(endpoints)
     exec_content.undetermined_hosts_count = _undetermined_count
     exec_content.undetermined_hosts_breakdown = _undetermined_breakdown
+    # Phase 257 SCORE-15 D-13: privilege-fallback disclosure flag, computed from
+    # the same endpoints list (F8: never a breakdown key).
+    exec_content.liveness_privilege_fallback = _compute_liveness_privilege_fallback(endpoints)
 
     # 3a) Executive markdown — built here (after score_raw/exec_content) with shared model
     exec_md = build_exec_markdown(
