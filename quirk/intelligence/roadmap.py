@@ -162,7 +162,19 @@ def build_phased_roadmap(
     # the old `rate >= 0.2` trigger a large estate with a few scan errors lost
     # points with no item and no lift, and a small one got the item.
     scan_error_count = max(0, _as_int(scan_error.get("count", 0)))
-    evidenced_count = max(0, endpoints - scan_error_count)
+    # Phase 257 F4 (SCORE-15 D-12 follow-on): scan_error.count now counts only
+    # scanned assets (closed ports and advisory rows are excluded), so both
+    # figures in the why text come from assessable_endpoint_count, the same
+    # population. totals.endpoints is the fallback only for hand-built dicts
+    # without the key.
+    assessable_count = max(
+        0, _as_int(evidence.get("assessable_endpoint_count", endpoints))
+    )
+    evidenced_count = max(0, assessable_count - scan_error_count)
+    if assessable_count:
+        error_pct = round(min(100.0, scan_error_count * 100.0 / assessable_count), 1)
+    else:
+        error_pct = round(scan_error_rate * 100, 1)
     tls_enum_cov = max(
         0.0,
         min(1.0, _as_float(evidence.get("tls_enum_coverage_ratio", 1.0))),
@@ -235,11 +247,10 @@ def build_phased_roadmap(
             title="Increase scan coverage",
             why=_why(
                 (
-                    f"Only {evidenced_count} of {endpoints} probed ports "
-                    f"({round(100.0 - scan_error_rate * 100, 1)}%) returned crypto "
-                    f"evidence; the remaining {round(scan_error_rate * 100, 1)}% were "
-                    "closed, unreachable, or not listening. Low assessable coverage "
-                    "weakens evidence quality."
+                    f"Only {evidenced_count} of {assessable_count} scanned endpoints "
+                    f"({round(100.0 - error_pct, 1)}%) returned crypto "
+                    f"evidence; the remaining {error_pct}% failed with a scan "
+                    "error. Low assessable coverage weakens evidence quality."
                 ),
                 _driver_hint(reasons, ("scan error", "visibility blocker")),
             ),
