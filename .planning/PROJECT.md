@@ -693,9 +693,10 @@ on 2027-01-05.
   standalone `chore:` commit before 2027-01-05. Never bump a date without re-verifying.
 - **Deferred, stated rather than absorbed:** Scope B "Detection Truth" (mail/broker, identity, API/fuzzer
   detection, ops logging; v5.33) and Scope C "Lab & Operator Surfaces" (chaos-lab bring-up, dashboard state,
-  Export PDF truth, notifications/sensors, accessibility; v5.34). Out of scope: a social announcement,
-  `A0527:PUBREPO-PLANNING-EXCL` and `261027-score-newly-assessed-domain-step-is-coverage-credit` (decision rows
-  the review recommends deferring).
+  Export PDF truth, notifications/sensors, accessibility; v5.34). Out of scope: a social announcement.
+  Decided at kickoff (operator, 2026-12-06): `A0527:PUBREPO-PLANNING-EXCL` closed by keeping the curated
+  `.planning/` set public (`.planning/decisions/A0527-planning-dir-public-curated-set.md`); the coverage-credit
+  step gets a neutral entry value in Phase 257 (SCORE-24).
 - **Human items:** HUMAN-UAT UAT-251-17, UAT-251-18 and 252 Part 3 (authNoPriv badge) stay carried and are
   listed in the 5.32.0 release notes; the cloud-init VM boot (`261201`) stays open for the operator.
 
