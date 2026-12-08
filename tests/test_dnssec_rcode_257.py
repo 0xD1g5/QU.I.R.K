@@ -16,6 +16,7 @@ import base64
 from unittest.mock import MagicMock, patch
 
 import dns.exception
+import dns.flags
 import dns.message
 import dns.rcode
 import dns.rdatatype
@@ -61,7 +62,10 @@ def _fake_udp(dnskey_by_zone):
     """Build a udp_with_fallback fake.
 
     *dnskey_by_zone* maps a zone name to one of:
-      - ``("empty", rcode)``: a response with that rcode and no answer
+      - ``("empty", rcode)``: a response with that rcode and no answer, AA set
+        (an authoritative server's answer; 257 review WR-03)
+      - ``("empty-noaa", rcode)``: the same with AA clear (a referral, a lame
+        or recursive server)
       - ``("signed", None)``: NOERROR carrying one alg-13 DNSKEY rrset
       - ``("timeout", None)``: no answer at all (the scanner sees ``None``)
     Every non-DNSKEY query (DS at the parent, the NSEC probe) gets NOERROR-empty.
@@ -79,17 +83,19 @@ def _fake_udp(dnskey_by_zone):
             resp.answer.append(dns.rrset.from_text(
                 q.name, 300, "IN", "DNSKEY", f"257 3 13 {_P256_KEY}"))
             return resp, False
+        if shape == "empty":
+            resp.flags |= dns.flags.AA
         resp.set_rcode(rc)
         return resp, False
     return fake
 
 
-def _scan(dnskey_by_zone, zones, outcomes=None):
+def _scan(dnskey_by_zone, zones, outcomes=None, resolver=None):
     with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=_ns_resolve), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=_fake_udp(dnskey_by_zone)), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
-        return scan_dnssec_targets(zones, timeout=5, outcomes=outcomes)
+        return scan_dnssec_targets(zones, timeout=5, outcomes=outcomes, resolver=resolver)
 
 
 def _kinds(sink, zone):
@@ -206,3 +212,47 @@ def test_servfail_only_zone_yields_no_findings_without_outcomes():
     rows = _scan({"zone.example": ("empty", dns.rcode.SERVFAIL)}, ["zone.example"])
     for derive in _derivers():
         assert not [f for f in derive(rows) if f.get("title") == "DNSSEC: NONE"]
+
+
+# ---------------------------------------------------------------------------
+# 257 review WR-03: NOERROR-empty without AA
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
+def test_direct_noerror_empty_without_aa_is_not_unsigned(with_sink):
+    """Direct path (no dnssec_resolver): the DNSKEY query went to the zone's own
+    nameserver, so NOERROR + no DNSKEY + AA clear is a referral or a lame
+    server. It is an unanswered target and yields no row."""
+    sink = TargetOutcomes(["zone.example"]) if with_sink else None
+    rows = _scan({"zone.example": ("empty-noaa", dns.rcode.NOERROR)},
+                 ["zone.example"], outcomes=sink)
+    assert rows == []
+    if with_sink:
+        assert sink.items["zone.example"] == [(
+            OUTCOME_UNEXPECTED_RESPONSE,
+            f"nameserver {NS_IP} answered the DNSKEY query non-authoritatively "
+            "(NOERROR, no DNSKEY, AA flag clear)",
+            False,
+        )]
+
+
+@pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
+def test_configured_resolver_noerror_empty_without_aa_is_still_unsigned(with_sink):
+    """Resolver path (connectors.dnssec_resolver set, e.g. a recursive 8.8.8.8):
+    recursive answers never carry AA, so AA is not required there, or every
+    genuinely unsigned zone would disappear."""
+    sink = TargetOutcomes(["zone.example"]) if with_sink else None
+    rows = _scan({"zone.example": ("empty-noaa", dns.rcode.NOERROR)},
+                 ["zone.example"], outcomes=sink, resolver="192.0.2.53:53")
+    assert len(rows) == 1
+    assert rows[0].cert_pubkey_alg == "NONE"
+    assert rows[0].service_detail == "unsigned-zone"
+    if with_sink:
+        assert _kinds(sink, "zone.example") == [OUTCOME_ANSWERED]
+
+
+def test_direct_signed_answer_without_aa_still_yields_dnskey_rows():
+    """The AA gate only guards the unsigned conclusion; DNSKEY data present in
+    the answer is parsed as before."""
+    rows = _scan({"zone.example": ("signed", None)}, ["zone.example"])
+    assert any(r.cert_pubkey_alg == "ECDSAP256SHA256" for r in rows)

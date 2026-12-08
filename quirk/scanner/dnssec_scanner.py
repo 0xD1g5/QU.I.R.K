@@ -406,9 +406,6 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             )
         return []
 
-    if outcomes is not None:
-        outcomes.record(domain, OUTCOME_ANSWERED)
-
     # Find DNSKEY rrset in answer section
     dnskey_rrset = None
     if dnskey_response:
@@ -416,6 +413,34 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             if rrset.rdtype == dns.rdatatype.DNSKEY:
                 dnskey_rrset = rrset
                 break
+
+    # 257 review WR-03 (narrows D-35: NOERROR stays necessary, not sufficient).
+    # On the direct path (no connectors.dnssec_resolver) the DNSKEY query goes
+    # to the zone's own nameserver, so a NOERROR answer with no DNSKEY and the
+    # AA flag clear is a referral or a lame / non-authoritative server, not
+    # proof the zone is unsigned. A configured resolver may be recursive, whose
+    # answers never carry AA, so the AA requirement applies only here.
+    if (
+        dnskey_rrset is None
+        and not resolver_host
+        and not (dnskey_response.flags & dns.flags.AA)
+    ):
+        if outcomes is not None:
+            outcomes.record(
+                domain, OUTCOME_UNEXPECTED_RESPONSE,
+                f"nameserver {ns_ip} answered the DNSKEY query non-authoritatively "
+                "(NOERROR, no DNSKEY, AA flag clear)",
+            )
+        if logger:
+            logger.warning(
+                "DNSSEC: nameserver %s answered the DNSKEY query for %s "
+                "non-authoritatively (AA clear); not treated as unsigned",
+                ns_ip, domain,
+            )
+        return []
+
+    if outcomes is not None:
+        outcomes.record(domain, OUTCOME_ANSWERED)
 
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 

@@ -47,19 +47,24 @@ def _mock_rrset(rdtype: int, rdata_list: list):
     return rrset
 
 
-def _mock_dns_response(answer_rrsets=None, authority_rrsets=None, rcode=None):
+def _mock_dns_response(answer_rrsets=None, authority_rrsets=None, rcode=None, aa=True):
     """Create a mock DNS response message.
 
     Phase 257 SCORE-25 (RESEARCH F7): ``rcode()`` defaults to NOERROR. A bare
     MagicMock would auto-vivify ``rcode()`` into a child mock that compares
     unequal to NOERROR, so the scanner's rcode gate would treat every mocked
     response as an unexpected answer.
+
+    257 review WR-03: ``flags`` carries AA by default, as a real authoritative
+    server's answer does. On the direct path a NOERROR answer with no DNSKEY
+    and AA clear is no longer an unsigned zone.
     """
+    import dns.flags
     import dns.rcode
     response = MagicMock()
     response.answer = answer_rrsets or []
     response.authority = authority_rrsets or []
-    response.flags = 0
+    response.flags = dns.flags.AA if aa else 0
     response.rcode.return_value = dns.rcode.NOERROR if rcode is None else rcode
     return response
 
