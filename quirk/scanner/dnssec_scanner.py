@@ -138,6 +138,16 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 if rrset.rdtype == dns.rdatatype.NS:
                     for rdata in rrset:
                         ns_names.append(str(rdata.target))
+            if not ns_names:
+                # 257 review R3-WR-01 (A-04): a name with no NS records is not
+                # a zone apex. Do not fall back to the resolver below: a
+                # recursive resolver answers NOERROR-empty for any non-apex
+                # name, which the AA waiver would turn into a false unsigned
+                # zone. Same shape as the direct path (D-03).
+                diag["detail"] = (
+                    "nxdomain" if result.rcode() == dns.rcode.NXDOMAIN else "no-ns-answer"
+                )
+                return []
             # Resolve each NS name via the same custom resolver
             ips = []
             for ns_name in ns_names:
@@ -157,9 +167,10 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                                 ips.append(a_rdata.address)
                 except Exception:
                     pass
-            # Fall back to using the resolver host itself as the NS IP
-            # if no A records were found — lab bind9 is authoritative for
-            # the zone, so direct queries to it work even without A glue.
+            # Fall back to using the resolver host itself as the NS IP when
+            # the zone HAS NS records but none of their names resolved — lab
+            # bind9 is authoritative for the zone, so direct queries to it
+            # work even without A glue.
             if not ips and resolver_host:
                 ips = [resolver_host]
             return ips

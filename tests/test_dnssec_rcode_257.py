@@ -240,13 +240,16 @@ def _answer(request, shape):
 
 
 def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=None,
-                ns_ips_via_resolver=None):
+                ns_ips_via_resolver=None, ns_rcode=None, udp=None):
     """Scan with one NS per entry of *shapes_by_ip* (dict order = NS order).
 
     Direct path: the system resolver returns those NS addresses. With
     *resolver*, the resolver answers the NS query with names that resolve to
-    *ns_ips_via_resolver* (empty list -> nothing resolves -> fallback to the
-    resolver host itself, the only query that is sent to the resolver).
+    *ns_ips_via_resolver*: one NS name per entry; a ``None`` entry is an NS
+    name with no A record (glueless). An empty list is an NS answer with no NS
+    records at all (NODATA, or *ns_rcode* such as NXDOMAIN): not a zone apex.
+    *udp* optionally replaces the DNSKEY leg of the fake (``udp(request,
+    where, timeout)``) for timing tests.
     """
     ips = list(shapes_by_ip)
 
@@ -272,16 +275,21 @@ def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=N
         q = request.question[0]
         resp = dns.message.make_response(request)
         if q.rdtype == dns.rdatatype.NS and where == RESOLVER_IP:
+            if ns_rcode is not None:
+                resp.set_rcode(ns_rcode)
             for n in range(len(via)):
                 resp.answer.append(dns.rrset.from_text(
                     q.name, 300, "IN", "NS", f"ns{n}.example."))
             return resp, False
         if q.rdtype == dns.rdatatype.A and where == RESOLVER_IP:
             n = int(q.name.to_text()[2:].split(".")[0])
-            resp.answer.append(dns.rrset.from_text(q.name, 300, "IN", "A", via[n]))
+            if via[n] is not None:
+                resp.answer.append(dns.rrset.from_text(q.name, 300, "IN", "A", via[n]))
             return resp, False
         if q.rdtype != dns.rdatatype.DNSKEY:
             return resp, False
+        if udp is not None:
+            return udp(request, where, timeout), False
         shape = shapes_by_ip[where]
         if shape == "timeout":
             raise dns.exception.Timeout()
@@ -335,16 +343,37 @@ def test_resolver_configured_query_to_zone_ns_still_needs_aa(with_sink):
 
 
 @pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
-def test_resolver_fallback_query_noerror_empty_without_aa_is_unsigned(with_sink):
-    """R2-WR-01: only when no NS address resolved does the DNSKEY query go to
-    the configured resolver itself. That answer is resolver-trusting: AA is
-    not required (a recursive resolver never sets it)."""
+def test_resolver_glueless_ns_fallback_noerror_empty_without_aa_is_unsigned(with_sink):
+    """R2-WR-01 / R3-WR-01 (A-04): the zone has NS records, but no NS name
+    resolves to an address (glueless, as in the lab bind9), so the DNSKEY
+    query goes to the configured resolver itself. That answer is
+    resolver-trusting: AA is not required (a recursive resolver never sets it)."""
     sink = TargetOutcomes(["zone.example"]) if with_sink else None
     rows = _scan_multi({RESOLVER_IP: "lame"}, outcomes=sink, resolver=RESOLVER_IP,
-                       ns_ips_via_resolver=[])
+                       ns_ips_via_resolver=[None])
     assert _verdict(rows) == "unsigned"
     if with_sink:
         assert _kinds(sink, "zone.example") == [OUTCOME_ANSWERED]
+
+
+@pytest.mark.parametrize("ns_rcode, detail", [
+    pytest.param(None, "no-ns-answer", id="nodata"),
+    pytest.param(dns.rcode.NXDOMAIN, "nxdomain", id="nxdomain"),
+])
+def test_resolver_no_ns_records_is_not_a_zone(ns_rcode, detail):
+    """R3-WR-01 (A-04): a name with no NS records (www.example.com under its
+    parent) is not a zone apex. The resolver path must not fall back to the
+    resolver with the AA waiver (a recursive resolver answers NOERROR-empty,
+    AA clear, for any non-apex name): no row, one outcome, the same shape as
+    the direct path (D-03: answered / no-ns-answer or nxdomain)."""
+    sink = TargetOutcomes(["www.example"])
+    rows = _scan_multi({RESOLVER_IP: "lame"}, zones=("www.example",), outcomes=sink,
+                       resolver=RESOLVER_IP, ns_ips_via_resolver=[], ns_rcode=ns_rcode)
+    assert rows == []
+    assert sink.items["www.example"] == [(OUTCOME_ANSWERED, detail, False)]
+    assert _scan_multi({RESOLVER_IP: "lame"}, zones=("www.example",),
+                       resolver=RESOLVER_IP, ns_ips_via_resolver=[],
+                       ns_rcode=ns_rcode) == []
 
 
 @pytest.mark.parametrize("order", ["as-listed", "swapped"])

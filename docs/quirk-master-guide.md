@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,566 lines, in reading order.
+Five guides, 8,568 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5279,9 +5279,11 @@ digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependen
 A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with
 NOERROR and no DNSKEY record, and that answer must carry the authoritative-answer (AA) flag.
 This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
-zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone whose
-nameserver addresses do not resolve: the scanner then asks the configured resolver itself and
-trusts its answer without AA, since a recursive resolver never sets it. The scanner asks each of
+zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has
+NS records but none of whose nameserver names resolves to an address: the scanner then asks the
+configured resolver itself and trusts its answer without AA, since a recursive resolver never
+sets it. A name with no NS records (for example `www.example.com`) is not a zone and gives no
+row. The scanner asks each of
 the zone's nameservers in turn, within the DNSSEC timeout, and the first authoritative NOERROR
 answer decides whether the zone is signed or unsigned. A SERVFAIL, REFUSED or NXDOMAIN reply, a
 NOERROR reply without AA (a referral or a lame server), or no answer moves on to the next
