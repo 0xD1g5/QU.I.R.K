@@ -149,10 +149,10 @@ def build_phased_roadmap(
     # and an unrelated LOW (e.g. legacy cipher suites) is not legacy TLS.
     legacy_tls_count = legacy_tls_count_of(evidence)
     scan_error_rate = max(0.0, min(1.0, _as_float(scan_error.get("rate", 0.0))))
-    # 999.113 tail: `scan_error` is set on ANY probed port that yielded no crypto
-    # evidence -- overwhelmingly ports where nothing was listening, not scanner
-    # faults. Carry the evidenced count so the item can say which it is instead of
-    # reporting a closed-port sweep as unreliability.
+    # 999.113 tail: carry the evidenced count so the item can say how much of the
+    # estate was assessed. Since Phase 257 (SCORE-15) `scan_error` counts only
+    # scanned assets that yielded no crypto evidence; closed ports and advisory
+    # rows are not in it, so this is no longer a closed-port sweep figure.
     #
     # Phase 234 review D-31 (WR-04): scoring 4.0 penalises the scan-error COUNT
     # (D-03, through the count curve); it no longer reads the rate. So the

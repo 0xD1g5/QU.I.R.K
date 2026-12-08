@@ -29,7 +29,7 @@ from quirk.util.tls_rows import is_pqc_probe_row
 # import is still free before trusting it (see the subprocess check in
 # tests/test_evidence_finding_vocabulary_parity.py). Unifying the two
 # vocabularies instead of bridging is explicitly forbidden by
-# quirk/dashboard/api/schemas.py:126-129 ("DO NOT UNIFY"); the coverage gate
+# the "DO NOT UNIFY" comment in quirk/dashboard/api/schemas.py; the coverage gate
 # in tests/test_finding_title_bridge.py (plan 211-04 lineage) is what keeps
 # this mapping honest, not the mapping table itself.
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
@@ -59,7 +59,7 @@ _PQC_CERT_KEY_TOKENS = (
 # missing-extra notices, broker_scanner.py cleartext/credential advisories), not scanned
 # endpoints. CLOSED originates in quirk/scanner/fingerprint.py for TIMEOUT / REFUSED /
 # UNREACHABLE probes and is already filtered out of the client-facing inventory by
-# quirk/reports/technical.py:88. This set is guarded at test-run time by
+# quirk.reports.technical (its inv_eps CLOSED filter). This set is guarded at test-run time by
 # tests/test_evidence_protocol_disposition.py, not by this comment — a new protocol
 # literal must be classified there before it can be trusted here.
 _NON_ASSET_PROTOCOLS = frozenset({"ADVISORY", "CLOSED"})
@@ -190,7 +190,8 @@ SCORE_NEUTRAL_FINDING_CATEGORIES = frozenset({"config_advisory"})
 def is_counted_weak_broker_cipher(cipher: Optional[str]) -> bool:
     """The motion_broker_weak_cipher_count predicate.
 
-    Mirrors risk_engine.py:564-567 — HIGH-only weak-cipher predicate (per A5).
+    Mirrors findings_evaluator.evaluate_broker_endpoints' HIGH-only weak-cipher
+    predicate (is_weak_broker_cipher, per A5).
     Phase 73 / D-10: token portion unified via is_weak_cipher; structural
     TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses stay here. Shared with
     run_scan's D-20 broker row merge (256 review iteration 2 CR-01).
@@ -312,12 +313,12 @@ def build_evidence_summary(
     # Motion / data-in-motion counters (Phase 34)
     motion_email_starttls_missing_count = 0  # *-STARTTLS endpoints with no tls_version (handshake never completed)
     motion_email_plaintext_count = 0          # SMTPS/IMAPS/POP3S endpoints with no tls_version (implicit TLS unresponsive)
-    motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors risk_engine.py:483-489)
+    motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors findings_evaluator.evaluate_email_endpoints)
     motion_broker_plaintext_count = 0         # KAFKA-PLAIN / AMQP-PLAIN / REDIS-PLAIN
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
     _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
     _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
-    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors risk_engine.py:564-567)
+    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors findings_evaluator.is_weak_broker_cipher)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
     # scoring.py's old `sev.get("LOW", 0)` severity-count proxy, which was
@@ -725,7 +726,7 @@ def build_evidence_summary(
                 motion_email_starttls_missing_count += 1
             else:
                 cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                # Mirrors risk_engine.py:483-489 — HIGH-only (A5).
+                # Mirrors findings_evaluator.evaluate_email_endpoints' EMAIL-09 HIGH (A5).
                 # Phase 73 / D-02 (WR-11): token portion unified via is_weak_cipher
                 # — email now covers the same token set as broker.
                 if cipher and (

@@ -721,14 +721,15 @@ def rollup_computed_score(
     equation held by coincidence. v3 caps hard and often, so it now shows on
     most real estates.
 
-    This mirrors `quirk/intelligence/scoring.py`'s own pre-cap derivation
-    (`total_score = int(round(sum(assessed) / (domains_assessed * 25) * 100))`
-    at scoring.py:666, where `score_divisor = domains_assessed * 25 / 100`, so
-    `sum / (d*25) * 100` and `raw_sum / divisor` are the same quantity). It is
-    re-derived here (the fallback) rather than read from the model because, before
-    Phase 257, the pre-cap value was not exposed as a structured key: it
-    survived only inside the `rating_cap_reason` prose as "(computed N)", and
-    parsing prose back into a number would be worse than reproducing one
+    The fallback reproduces the scorer's pre-257 derivation, the plain mean of
+    the assessed domains (`raw_sum / divisor`, `divisor = domains_assessed * 25
+    / 100`). Since Phase 257 SCORE-24 the scorer no longer takes that mean: it
+    anchors on the base domains (`_aggregate_headline` in
+    quirk.intelligence.scoring), so for a current score dict `computed_score`
+    is the only true value and the fallback applies only to a dict saved before
+    Phase 257, which was scored by the plain mean. Before Phase 257 the pre-cap
+    value survived only inside the `rating_cap_reason` prose as "(computed N)",
+    and parsing prose back into a number would be worse than reproducing one
     documented line of arithmetic.
 
     **If `compute_readiness_score()` ever changes how the pre-cap total is

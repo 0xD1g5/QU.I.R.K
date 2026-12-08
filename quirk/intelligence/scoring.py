@@ -86,7 +86,8 @@ _IDENTITY_PROTOCOL_KEYS: Tuple[str, ...] = ("KERBEROS", "SAML", "DNSSEC", "SMIME
 # SCORE_WEIGHTS invariant (D-04, WR-06 — Phase 73 documentation, NOT normalization)
 # ----------------------------------------------------------------------------
 # These values are ABSOLUTE per-ratio coefficients, NOT probabilities, NOT
-# a normalized PMF. Their sum is 275.0 BY DESIGN (Phase 83 rebalance).
+# a normalized PMF. The expected sum is asserted by
+# tests/test_score_weights_invariant.py; this comment does not repeat it.
 #
 # Scoring contract (v4.10.1, Phase 86 D-01; rescale updated Phase 188 SCORE-06):
 #   Each of the six categories is scored on a 0-25 scale via
