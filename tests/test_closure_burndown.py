@@ -11,11 +11,13 @@ report SEPARATELY, buckets OVERLAP and are NEVER summed, and there is no
 top-level scalar anywhere in the return value (D-36).
 
 D-34's accepted under-claim: the algorithm evidence `compute_burndown` reads
-is limited to a matched `CryptoEndpoint`'s three declared columns
-(`cert_pubkey_alg`, `cert_sig_alg`, `cipher_suite`). A finding whose only
-algorithm evidence lives in a JSON blob (ssh_audit_json, JWT/container/cloud
-blobs) resolves to `unmapped`, not a date bucket — this is a decided,
-documented under-claim (D-34), not a missed case. `unmapped` is a
+starts with a matched `CryptoEndpoint`'s three declared columns
+(`cert_pubkey_alg`, `cert_sig_alg`, `cipher_suite`). Phase 257 D-21 added
+observed key exchange (decomposed TLS suite, implied TLS 1.3 group, SSH kex
+from ssh_audit_json; proof in tests/test_burndown_key_establishment_257.py).
+A finding whose only algorithm evidence lives in another JSON blob
+(JWT/container/cloud blobs) still resolves to `unmapped`, not a date bucket —
+a decided, documented under-claim (D-34), not a missed case. `unmapped` is a
 first-class REPORTED bucket (D-35), never a silent drop.
 """
 from __future__ import annotations
@@ -255,14 +257,30 @@ def test_burndown_states_use_the_closure_vocabulary(tmp_path):
 # ---------------------------------------------------------------------------
 # No parallel algorithm->deadline table
 # ---------------------------------------------------------------------------
+_CLASSIFIER_FILTER_FUNCS = frozenset({"_is_classical_kex"})
+
+
 def _uses_only_deadline_for_algorithm(source: str) -> bool:
     """AST-walk `source`; return True iff the ONLY algorithm-classification
     call present is `deadline_for_algorithm` (never `classify_algorithm`
     called directly, and never a dict literal mapping an algorithm string to
     a date literal).
+
+    Phase 257 D-21 narrows this pin by exactly one site: the key-exchange
+    quantum-level FILTER ``_is_classical_kex`` may call ``classify_algorithm``
+    (a hybrid group such as X25519MLKEM768 is a KEM that
+    ``deadline_for_algorithm`` buckets as key_establishment, so the level-0
+    test D-21 locks needs the classifier). It maps nothing to a date; every
+    other call site still fails this check.
     """
     tree = ast.parse(source)
+    allowed = set()
     for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in _CLASSIFIER_FILTER_FUNCS:
+            allowed.update(id(child) for child in ast.walk(node))
+    for node in ast.walk(tree):
+        if id(node) in allowed:
+            continue
         if isinstance(node, ast.Call):
             func = node.func
             name = None
@@ -301,6 +319,19 @@ def test_burndown_uses_classify_algorithm_only(tmp_path):
         "burndown.py appears to contain a parallel algorithm->date dict literal"
     )
     assert "deadline_for_algorithm" in source
+
+    # Negative control (Phase 257): a classify_algorithm call outside the
+    # one allowed filter is still a violation.
+    stray_call = (
+        "def _is_classical_kex(name):\n"
+        "    return classify_algorithm(name)[1] == 0\n"
+        "def _resolve(value):\n"
+        "    return classify_algorithm(value)\n"
+    )
+    assert not _uses_only_deadline_for_algorithm(stray_call), (
+        "negative control failed — a classify_algorithm call outside "
+        "_is_classical_kex was not flagged"
+    )
 
     # Negative control: the SAME check against a fixture that DOES contain a
     # parallel table must report a violation.
