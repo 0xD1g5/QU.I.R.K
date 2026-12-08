@@ -164,8 +164,15 @@ def _amqp_broker(conn, _stop):
 
 
 def _amqp_version_mismatch(conn, _stop):
+    # 257 review WR-01: a version-mismatch reply names the version the broker
+    # DOES support (here 0-10), never the 0-9-1 header the probe sent.
     _read_header(conn)
-    conn.sendall(b"AMQP\x00\x00\x09\x01")
+    conn.sendall(b"AMQP\x01\x01\x00\x0a")
+
+
+def _echo(conn, _stop):
+    """A TCP echo / reflecting service: sends back exactly what it received."""
+    conn.sendall(_read_header(conn))
 
 
 def _amqp10_header_reply(conn, _stop):
@@ -230,6 +237,13 @@ def test_protocol_header_version_mismatch_reply_is_detected(serve):
 def test_amqp10_protocol_header_reply_is_detected(serve):
     port = serve(_amqp10_header_reply)
     assert _detect_amqp_plaintext("127.0.0.1", port, timeout=1) is True
+
+
+def test_echoed_probe_header_is_not_amqp(serve):
+    """257 review WR-01: an echo service reflects ``AMQP\\x00\\x00\\x09\\x01``
+    byte-for-byte. That is not a version offer, so it is not a listener."""
+    port = serve(_echo)
+    assert _detect_amqp_plaintext("127.0.0.1", port, timeout=1) is False
 
 
 def test_tls_server_is_not_amqp(serve, tmp_path):

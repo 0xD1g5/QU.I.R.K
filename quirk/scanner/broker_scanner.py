@@ -510,6 +510,8 @@ def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
       rejected in Phase 33);
     - an AMQP protocol-header reply (``b'AMQP'`` + 4 bytes), which a broker
       sends when it does not support the requested version (incl. AMQP 1.0).
+      It names a different version, so a reply byte-identical to the header
+      the probe sent is a reflection and is rejected (257 review WR-01).
 
     Anything else is False: a TLS alert record (AMQPS / Redis TLS ports), Redis
     ``-ERR``, Kafka bytes, random bytes, another frame or method, silence,
@@ -524,7 +526,11 @@ def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
             if len(head) < 8:
                 return False
             if head[:4] == b"AMQP":
-                return True
+                # 257 review WR-01: a broker answers with a protocol header only
+                # to name a version it DOES support, so a reply byte-identical to
+                # the 0-9-1 header we sent is a reflection (echo service, mirroring
+                # middlebox), not a version offer.
+                return head != AMQP_HEADER
             frame = head + _read_exact(sock, 3)
         if len(frame) < 11:
             return False

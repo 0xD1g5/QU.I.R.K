@@ -1856,7 +1856,8 @@ connection, or answers as Redis, AMQP or TLS, is not. Known limit: a Kafka broke
 0.10 has no ApiVersions request, closes the connection and is not detected. A plaintext AMQP
 listener is reported only when the port answers the AMQP protocol header with a Connection.Start
 frame or with the AMQP header a broker sends back for an unsupported version; a TLS alert, a
-Redis or Kafka reply, or silence is not AMQP. Both rules apply to new scans; stored rows keep
+Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or silence is
+not AMQP. Both rules apply to new scans; stored rows keep
 their findings until re-scanned.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
