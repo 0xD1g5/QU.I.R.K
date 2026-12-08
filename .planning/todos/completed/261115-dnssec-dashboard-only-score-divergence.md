@@ -4,7 +4,7 @@ created: 2026-11-15
 source: Phase 236 plan 01 (behaviour-derived severity-divergence gate, census at HEAD 44c1955f); 236-CONTEXT D-19
 priority: medium
 area: quirk/dashboard/api/routes/scan.py (_derive_identity_findings, _DNSSEC_WEAK_MAP), quirk/engine/findings_evaluator.py
-status: pending
+status: completed
 resolves_phase:
 owner: "999.132"
 ---
@@ -33,3 +33,7 @@ Is a zone with no DNSSEC signing a HIGH readiness defect for a quantum-readiness
 **Feasibility: LIKELY.** `_DNSSEC_WEAK_MAP` is a self-contained table; the SAML evaluator is the precedent for a shared one.
 **Effort: M.** Same shape as the Kerberos todo (`261115-kerberos-weak-etype-dashboard-only-score-divergence.md`); the two can be
 fixed together under one identity-evaluator extraction.
+
+## Resolution
+
+DNSSEC findings come from the shared evaluator, one per zone (KSK/ZSK duplicates collapse); DNSSEC residual 10 -> 0. Merged via PR #127. Evidence: tests/test_identity_findings_256.py::test_dnssec_one_finding_per_zone, ::test_dnssec_readiness_score_equal_on_both_surfaces. The `dnssec_rsasha256` scanner map gap stays OPEN as 261207-dnssec-scanner-severity-map-vs-finding-map. Closed 2026-12-08 (merge commit 06b606c3).

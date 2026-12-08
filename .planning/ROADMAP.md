@@ -122,7 +122,7 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 2026-12-22, 5.32.0 published by 2026-12-31.
 
 - [x] **Phase 255: Classification and CBOM Correctness** - DNSSEC ECDSA, P-256 SAML, ML-DSA certificates, the SSH advisory, legacy-TLS tiers, the DES narrative and CMVP 4885 are classified right, the CBOM has no phantom components, and README/report-interpretation/vault hub catch up (completed 2026-12-07, PR #126 6c6aeec9)
-- [ ] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles
+- [x] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles (completed 2026-12-08, PR #127 06b606c3)
 - [ ] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow
 - [ ] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag
 - [ ] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory
@@ -173,23 +173,23 @@ Plans:
 
 Plans:
 
-- [ ] 256-01-PLAN.md — deferred ledger rows, uncovered fixture families, 5.28.0/5.29.0 changelog snapshots frozen (AGREE-04, AGREE-07)
-- [ ] 256-02-PLAN.md — dashboard S/MIME and AD CS identity cards, SMIME/ADCS/BROKER filter options, bundle (AGREE-02, AGREE-06)
-- [ ] 256-03-PLAN.md — one Kerberos etype predicate; AES etypes produce no weak-etype finding; evidence counter and scanner map (AGREE-01)
-- [ ] 256-04-PLAN.md — divergence gate rebuilt title-aware with exact residual counts, population leg, mutations M1-M6 (AGREE-04, AGREE-07)
-- [ ] 256-05-PLAN.md — Kerberos weak-etype finding in the shared identity evaluator; catalog override bypassed (AGREE-01)
-- [ ] 256-06-PLAN.md — DNSSEC findings in the shared identity evaluator; KSK/ZSK duplicates collapsed (AGREE-01, AGREE-07)
-- [ ] 256-07-PLAN.md — S/MIME and AD CS findings on both surfaces; ESC6 MEDIUM (AGREE-02)
-- [ ] 256-08-PLAN.md — one shared HTTP rewrite beside mTLS-required TLS rows; storyline siblings resolved (AGREE-03, AGREE-04)
-- [ ] 256-09-PLAN.md — report-only MEDIUM/LOW population on both surfaces; quantum-vulnerable key predicate (AGREE-04)
-- [ ] 256-10-PLAN.md — shared scan-error findings for every protocol; CLOSED rows skipped; SSH advisory and unknown service shared (AGREE-04, AGREE-07)
-- [ ] 256-11-PLAN.md — post-handshake TLS failure keeps observed findings plus an incomplete-enumeration finding (AGREE-05)
-- [ ] 256-12-PLAN.md — broker dedupe in evaluator, scanner and counter; History = Trends = Findings; divergence census zero (AGREE-06, AGREE-07)
-- [ ] 256-13-PLAN.md — report-format render test; README :125/:157 rewrite and live README test (AGREE-01, AGREE-02, AGREE-07)
-- [ ] 256-14-PLAN.md — 256-SCORE-MOVEMENT.md with the before/after harness (all)
-- [ ] 256-15-PLAN.md — docs, lab oracles, master guide, vault sync (all)
-- [ ] 256-16-PLAN.md — CHANGELOG [Unreleased] incl. score movements, UAT Series 256, 999.132 narrowed (all)
-- [ ] 256-17-PLAN.md — full suite, PR, branch CI, VALIDATION, close manifest for Phase 257's branch (all)
+- [x] 256-01-PLAN.md — deferred ledger rows, uncovered fixture families, 5.28.0/5.29.0 changelog snapshots frozen (AGREE-04, AGREE-07)
+- [x] 256-02-PLAN.md — dashboard S/MIME and AD CS identity cards, SMIME/ADCS/BROKER filter options, bundle (AGREE-02, AGREE-06)
+- [x] 256-03-PLAN.md — one Kerberos etype predicate; AES etypes produce no weak-etype finding; evidence counter and scanner map (AGREE-01)
+- [x] 256-04-PLAN.md — divergence gate rebuilt title-aware with exact residual counts, population leg, mutations M1-M6 (AGREE-04, AGREE-07)
+- [x] 256-05-PLAN.md — Kerberos weak-etype finding in the shared identity evaluator; catalog override bypassed (AGREE-01)
+- [x] 256-06-PLAN.md — DNSSEC findings in the shared identity evaluator; KSK/ZSK duplicates collapsed (AGREE-01, AGREE-07)
+- [x] 256-07-PLAN.md — S/MIME and AD CS findings on both surfaces; ESC6 MEDIUM (AGREE-02)
+- [x] 256-08-PLAN.md — one shared HTTP rewrite beside mTLS-required TLS rows; storyline siblings resolved (AGREE-03, AGREE-04)
+- [x] 256-09-PLAN.md — report-only MEDIUM/LOW population on both surfaces; quantum-vulnerable key predicate (AGREE-04)
+- [x] 256-10-PLAN.md — shared scan-error findings for every protocol; CLOSED rows skipped; SSH advisory and unknown service shared (AGREE-04, AGREE-07)
+- [x] 256-11-PLAN.md — post-handshake TLS failure keeps observed findings plus an incomplete-enumeration finding (AGREE-05)
+- [x] 256-12-PLAN.md — broker dedupe in evaluator, scanner and counter; History = Trends = Findings; divergence census zero (AGREE-06, AGREE-07)
+- [x] 256-13-PLAN.md — report-format render test; README :125/:157 rewrite and live README test (AGREE-01, AGREE-02, AGREE-07)
+- [x] 256-14-PLAN.md — 256-SCORE-MOVEMENT.md with the before/after harness (all)
+- [x] 256-15-PLAN.md — docs, lab oracles, master guide, vault sync (all)
+- [x] 256-16-PLAN.md — CHANGELOG [Unreleased] incl. score movements, UAT Series 256, 999.132 narrowed (all)
+- [x] 256-17-PLAN.md — full suite, PR, branch CI, VALIDATION, close manifest for Phase 257's branch (all)
 **UI hint**: yes
 
 ### Phase 257: Score Inputs

@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-LAB; ledger rows DCL-CHAOSLAB-0332 and DCL-CHAOSLAB-0348 (docs/chaos-lab.md smime and adcs "Expected findings")
 priority: medium
 area: quirk/engine/findings_evaluator.py, quirk/dashboard/api/routes/scan.py (_derive_findings, _derive_identity_findings), quantum-chaos-enterprise-lab/expected_results_v4.md (smime, adcs sections)
-status: pending
+status: completed
 resolves_phase: null
 owner: "999.132"
 ---
@@ -61,3 +61,7 @@ pattern already exists (`evaluate_identity_endpoints`, `quirk/engine/findings_ev
 `run_scan.py:4102` and the dashboard route), so a new branch keyed on `protocol in {"SMIME", "ADCS"}` with the
 row's own severity is small; most of the effort is titles, tests and the parity fixture. Unknown: whether ADCS
 coverage-gap LOW rows should become findings or stay disclosure-only. No spike needed.
+
+## Resolution
+
+S/MIME and AD CS scanner severities surface as findings on the report and the dashboard (`_evaluate_smime_row`, `_evaluate_adcs_row`), score-moving only for HIGH; ESC6 is MEDIUM; the AD CS coverage gap is one INFO. Merged via PR #127. Evidence: tests/test_identity_findings_256.py (S/MIME/AD CS legs), tests/test_coverage_gap_severity_invariant.py. Live lab titles were derived from source and are a HUMAN-UAT item (256-HUMAN-UAT.md section 2). Closed 2026-12-08 (merge commit 06b606c3).

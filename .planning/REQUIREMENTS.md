@@ -93,25 +93,25 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Report and dashboard agreement (AGREE)
 
-- [ ] **AGREE-01**: The CLI report (HTML, DOCX, PDF and technical markdown) lists Kerberos and DNSSEC
+- [x] **AGREE-01**: The CLI report (HTML, DOCX, PDF and technical markdown) lists Kerberos and DNSSEC
   weaknesses as findings with the same title and severity the dashboard shows, and both surfaces score one
   KDC or zone the same. Sources: `260927-kerberos-dnssec-may-share-the-saml-cli-reporting-gap`,
   `261115-kerberos-weak-etype-dashboard-only-score-divergence`, `261115-dnssec-dashboard-only-score-divergence`.
-- [ ] **AGREE-02**: S/MIME and AD CS weaknesses that the scanners rate appear as findings in the report and
+- [x] **AGREE-02**: S/MIME and AD CS weaknesses that the scanners rate appear as findings in the report and
   on the dashboard. Source: `261013-doc224-smime-adcs-severities-never-surface-as-findings`.
-- [ ] **AGREE-03**: An HTTP row beside an mTLS-required TLS row carries one severity on both surfaces, as
+- [x] **AGREE-03**: An HTTP row beside an mTLS-required TLS row carries one severity on both surfaces, as
   decided in 256-CONTEXT.md. Source: `261115-http-mtls-pair-dashboard-only-score-divergence`.
-- [ ] **AGREE-04**: The report and the dashboard Findings page show one finding population: the report-only
+- [x] **AGREE-04**: The report and the dashboard Findings page show one finding population: the report-only
   MEDIUM "TLS certificate uses quantum-vulnerable RSA key" and LOW "Legacy TLS cipher suites accepted"
   findings, and the scan-error findings for errored TLS/HTTP rows, appear on both or on neither. Sources:
   `261116-report-only-medium-low-population-gap`, `261116-errored-tls-http-rows-absent-from-dashboard-findings`.
-- [ ] **AGREE-05**: A TLS failure after a successful handshake keeps the findings already observed (legacy
+- [x] **AGREE-05**: A TLS failure after a successful handshake keeps the findings already observed (legacy
   version, expired certificate and the rest) and records the error beside them, not instead of them. Source:
   `261116-post-handshake-tls-failure-drops-observed-findings`.
-- [ ] **AGREE-06**: A broker endpoint with a weak cipher yields one "Weak cipher suite on broker TLS
+- [x] **AGREE-06**: A broker endpoint with a weak cipher yields one "Weak cipher suite on broker TLS
   endpoint" finding, and History and Trends report the same HIGH count. Source:
   `261120-duplicate-broker-weak-cipher-findings`.
-- [ ] **AGREE-07**: The severity divergence gate keys on canonical finding titles, one disposition cannot
+- [x] **AGREE-07**: The severity divergence gate keys on canonical finding titles, one disposition cannot
   absorb unrelated residuals at its key, and the gate reports zero undispositioned divergences; the
   `999.132` umbrella closes or narrows to named members outside v5.32. Sources:
   `261116-divergence-gate-title-blind-and-disposition-absorbs-residuals`, `999.132`.
@@ -286,13 +286,13 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | DOCS-06 | Phase 255 | Complete |
 | DOCS-07 | Phase 255 | Complete |
 | DOCS-08 | Phase 255 | Complete |
-| AGREE-01 | Phase 256 | Pending |
-| AGREE-02 | Phase 256 | Pending |
-| AGREE-03 | Phase 256 | Pending |
-| AGREE-04 | Phase 256 | Pending |
-| AGREE-05 | Phase 256 | Pending |
-| AGREE-06 | Phase 256 | Pending |
-| AGREE-07 | Phase 256 | Pending |
+| AGREE-01 | Phase 256 | Complete |
+| AGREE-02 | Phase 256 | Complete |
+| AGREE-03 | Phase 256 | Complete |
+| AGREE-04 | Phase 256 | Complete |
+| AGREE-05 | Phase 256 | Complete |
+| AGREE-06 | Phase 256 | Complete |
+| AGREE-07 | Phase 256 | Complete |
 | SCORE-15 | Phase 257 | Pending |
 | SCORE-16 | Phase 257 | Pending |
 | SCORE-17 | Phase 257 | Pending |
