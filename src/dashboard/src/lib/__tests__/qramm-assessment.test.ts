@@ -203,3 +203,61 @@ describe("notAssessedCountLabel", () => {
     expect(notAssessedCountLabel(4)).toBe("4 dimensions not assessed")
   })
 })
+
+// Phase 257 D-26 / D-27 (SCORE-21): the persisted answer values, not only the counts. Python twin:
+// quirk/qramm/assessment_state.py row_coverage_status steps 3-4; both read the contract cases.
+describe("dimensionStateFromAnswered — answer values (Phase 257 D-26)", () => {
+  type AnswerMap = Record<string, Record<string, unknown>>
+  const DIMS = ["CVI", "SGRM", "DPE", "ITR"] as const
+  const qd = contract.question_dimensions as Record<string, string>
+
+  function liveMaps(list: Array<{ question_number: number; answer_value: number }>): Record<string, Record<string, number>> {
+    const out: Record<string, Record<string, number>> = { CVI: {}, SGRM: {}, DPE: {}, ITR: {} }
+    for (const a of list) out[qd[String(a.question_number)]][String(a.question_number)] = a.answer_value
+    return out
+  }
+
+  function apply(
+    base: Array<{ question_number: number; answer_value: number }>,
+    after: Array<{ question_number: number; answer_value: number }>,
+  ) {
+    const byQn = new Map(base.map((a) => [a.question_number, a.answer_value]))
+    for (const a of after) byQn.set(a.question_number, a.answer_value)
+    return [...byQn].map(([question_number, answer_value]) => ({ question_number, answer_value }))
+  }
+
+  function states(scored: AnswerMap | undefined, live: Record<string, Record<string, number>>) {
+    return Object.fromEntries(
+      DIMS.map((d) => {
+        const n = Object.keys(live[d]).length
+        return [d, dimensionStateFromAnswered(d, n, n, true, scored?.[d], live[d])]
+      }),
+    )
+  }
+
+  it("reads a changed value with an unchanged count as stale (contract changed_value_case)", () => {
+    const c = contract.changed_value_case
+    expect(liveMaps(c.answers_before_score)).toEqual(c.expected_answers_by_dimension)
+    const live = liveMaps(apply(c.answers_before_score, c.answers_after_score))
+    expect(states(c.expected_answers_by_dimension, live)).toEqual(c.expected_dimension_state)
+  })
+
+  it("falls back to the count rule when the score has no answer values (contract legacy_counts_only_case)", () => {
+    const c = contract.legacy_counts_only_case
+    const live = liveMaps(apply(c.answers, c.answers_after_score))
+    expect(states(undefined, live)).toEqual(c.expected_dimension_state)
+  })
+
+  it("reads a non-integer persisted value as stale, never current (contract non_integer_answer_values_case)", () => {
+    const c = contract.non_integer_answer_values_case
+    const live = liveMaps(contract.answers)
+    expect(states(c.answers_by_dimension as unknown as AnswerMap, live)).toEqual(c.expected_dimension_state)
+  })
+
+  it("reads a malformed extra persisted key as stale, and equal maps as current", () => {
+    expect(dimensionStateFromAnswered("SGRM", 1, 1, true, { "31": 2, "99": "x" }, { "31": 2 })).toBe("stale")
+    expect(dimensionStateFromAnswered("SGRM", 1, 1, true, { "31": 2 }, { "31": 2 })).toBe("self-assessed")
+    expect(dimensionStateFromAnswered("CVI", 1, 1, true, { "1": 3 }, { "1": 3 })).toBe("scanner-measured")
+    expect(dimensionStateFromAnswered("ITR", 0, 0, true, { "91": 4 }, {})).toBe("not-assessed")
+  })
+})

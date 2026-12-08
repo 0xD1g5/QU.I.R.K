@@ -594,4 +594,77 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     expect(cells.ITR).toBe(NOT_ASSESSED)
     expect(screen.queryByTestId("qramm-score-stale")).not.toBeNull()
   })
+  // Phase 257 D-26 / D-27 (SCORE-21): the pytest half asserts the same cases against the real API.
+  it("a changed answer value with unchanged counts reads Stale on every QRAMM surface", async () => {
+    const cv = contract.changed_value_case
+    const expectedState = cv.expected_dimension_state as Record<Dim, AssessmentState>
+    expect(DIMS.filter((d) => expectedState[d] === "stale")).toEqual(["SGRM"])
+    // The score was saved against answers_before_score, with its answer values persisted.
+    const scored: ScoreResult = {
+      ...SCORE,
+      answered_by_dimension: answeredCounts(cv.answers_before_score),
+      answers_by_dimension: cv.expected_answers_by_dimension,
+    }
+    const live = contractAnswers([...cv.answers_before_score, ...cv.answers_after_score])
+    // The counts really are unchanged: only the values can notice the change.
+    expect(answeredCounts([...live.keys()].map((question_number) => ({ question_number })))).toEqual(
+      scored.answered_by_dimension,
+    )
+
+    renderScorecard(scored, live)
+    const cells = scorecardMaturityCells()
+    for (const d of DIMS) {
+      const stale = expectedState[d] === "stale"
+      expect({ dim: d, stale: cells[d] === ASSESSMENT_LABEL.stale }).toEqual({ dim: d, stale })
+    }
+    expect(cells.ITR).toBe(NOT_ASSESSED)
+    expect(cells.SGRM).not.toBe(SELF_ASSESSED)
+    expect(screen.queryByTestId("qramm-score-stale")).not.toBeNull()
+    expect(screen.queryByTestId("qramm-overall")?.textContent ?? null).toBe(cv.expected_overall_label)
+    expect(screen.queryByTestId("qramm-overall-maturity")).toBeNull()
+    cleanup()
+
+    const rows = rowsWithStatus(cv.expected_coverage_status)
+    const section = await renderPrintSection(scored, rows, cv.expected_score_stale, cv.expected_overall_state)
+    expect(printOverallRow(section)).toBe(`Overall maturity: ${cv.expected_overall_label}`)
+    cleanup()
+    const print = await printStates(scored, rows, cv.expected_score_stale, cv.expected_overall_state)
+    for (const d of DIMS) {
+      expect({ dim: d, surface: "print", state: print[d] }).toEqual({
+        dim: d,
+        surface: "print",
+        state: ASSESSMENT_LABEL[expectedState[d]],
+      })
+    }
+  })
+
+  it("a score saved without answer values keeps the count rule (legacy_counts_only_case)", () => {
+    const lc = contract.legacy_counts_only_case
+    const expectedState = lc.expected_dimension_state as Record<Dim, AssessmentState>
+    const scored: ScoreResult = { ...SCORE, answered_by_dimension: answeredCounts(lc.answers) }
+    expect(scored).not.toHaveProperty("answers_by_dimension")
+    renderScorecard(scored, contractAnswers([...lc.answers, ...lc.answers_after_score]))
+    const cells = scorecardMaturityCells()
+    expect(Object.values(cells)).not.toContain(ASSESSMENT_LABEL.stale)
+    expect(cells.ITR).toBe(ASSESSMENT_LABEL[expectedState.ITR])
+    expect(screen.queryByTestId("qramm-score-stale")).toBeNull()
+    expect(screen.queryByTestId("qramm-overall-maturity")?.textContent ?? null).toBe(contract.expected_maturity)
+  })
+
+  it("a saved score with non-integer answer values reads those dimensions Stale on both twins", () => {
+    const nv = contract.non_integer_answer_values_case
+    const expectedState = nv.expected_dimension_state as Record<Dim, AssessmentState>
+    const scored = {
+      ...SCORE,
+      answers_by_dimension: nv.answers_by_dimension,
+    } as unknown as ScoreResult
+    renderScorecard(scored, contractAnswers())
+    const cells = scorecardMaturityCells()
+    for (const d of DIMS) {
+      const stale = expectedState[d] === "stale"
+      expect({ dim: d, stale: cells[d] === ASSESSMENT_LABEL.stale }).toEqual({ dim: d, stale })
+    }
+    expect(Object.values(cells)).not.toContain(SELF_ASSESSED)
+    expect(screen.queryByTestId("qramm-overall")?.textContent ?? null).toBe(ASSESSMENT_LABEL.stale)
+  })
 })

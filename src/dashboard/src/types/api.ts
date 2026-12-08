@@ -571,6 +571,9 @@ export interface QRAMMScoreResponse {
   profile_multiplier: number
   // Phase 234 D-15/D-23: optional because a score saved before Phase 234 lacks them (D-25 legacy).
   answered_by_dimension?: Record<string, number>
+  // Phase 257 D-26 (SCORE-21): the answer values the score was computed from,
+  // {dimension: {str(question_number): answer_value}}; absent on a score saved before Phase 257.
+  answers_by_dimension?: Record<string, Record<string, number>>
   assessed_dimensions?: string[]
   dimensions_assessed?: number
   dimensions_total?: number
