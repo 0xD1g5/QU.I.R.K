@@ -144,6 +144,13 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
   `test_newly_assessed_domain_step_is_deliberate_coverage_credit` changes to assert the new property, and the
   ladder movement is part of SCORE-23's measurement. Source:
   `261027-score-newly-assessed-domain-step-is-coverage-credit` (operator decision 2026-12-06: neutral entry).
+- [ ] **SCORE-25**: A DNSSEC zone whose DNSKEY query is answered with SERVFAIL, REFUSED or any rcode other than
+  NOERROR, or is not answered, is never recorded as an unsigned zone or reported as "DNSSEC: NONE"; it is recorded
+  as an unanswered target. Source: `261208-dnssec-servfail-reported-as-unsigned-zone-high` (added 2026-12-08 from
+  the Phase 256 HUMAN-UAT, 257-CONTEXT D-34..D-39).
+- [ ] **SCORE-26**: A port is recorded as a plaintext Kafka listener only when it answers a Kafka ApiVersions request
+  with a well-formed reply, so a Redis, AMQP or TLS port never gets "Plaintext Kafka listener detected". Source:
+  `261208-kafka-plaintext-probe-claims-any-open-port` (added 2026-12-08, 257-CONTEXT D-34..D-39).
 
 ### One calibration profile (CAL, SCORE)
 
@@ -306,6 +313,8 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SCORE-21 | Phase 257 | Pending |
 | SCORE-22 | Phase 257 | Pending |
 | SCORE-24 | Phase 257 | Pending |
+| SCORE-25 | Phase 257 | Pending |
+| SCORE-26 | Phase 257 | Pending |
 | CAL-01 | Phase 258 | Pending |
 | CAL-02 | Phase 258 | Pending |
 | CAL-03 | Phase 258 | Pending |
@@ -328,4 +337,4 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | REL-22 | Phase 261 | Pending |
 | REL-23 | Phase 261 | Pending |
 
-**Coverage:** 48 requirements, 48 mapped, 0 unmapped.
+**Coverage:** 50 requirements, 50 mapped, 0 unmapped.

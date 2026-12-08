@@ -1605,6 +1605,7 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 Phase: 257 of 255–261: NEXT (discuss). Phases 255 and 256 are CLOSED.
 Plan: 0 (not yet planned)
 Status: Phase 256 CLOSED 2026-12-08. Next `/gsd-discuss-phase 257` on `v532-phase-257` (autonomous run).
+- 2026-12-08: Phase 257 discussed (257-CONTEXT D-01..D-45, recommend-and-lock). Restored the stranded operator decision commit 5bea6a80 as 64df4a8f (SCORE-24, A0527 DONE). Added SCORE-25 (DNSSEC SERVFAIL is not unsigned) and SCORE-26 (Kafka plaintext needs an ApiVersions reply) from the 256 HUMAN-UAT; 50 requirements. Next: plan 257.
 - Verification: human_needed 5/5 -> closed after the operator-led HUMAN-UAT (2026-12-07). `ci:` re-recorded from `branch_ci_state.py --branch main` at merge 06b606c3 (Python CI 47878516075, Dashboard Quality 47878516035, both push, green); pre-merge branch observation green at a5041524.
 - PR #127 merged as 06b606c3 (merge commit). AGREE-01..07 complete; 17/17 plans.
 - HUMAN-UAT: PASS broker (1), S/MIME (2), Export PDF (4), UAT-251-17, UAT-251-18; FAIL (pre-existing) AD CS live titles, DNSSEC live zones; FAIL (display) HTML coverage-gap table; DEFERRED 252 Part 3. Kerberos and ESC6 sub-checks unobservable on macOS / the lab.
