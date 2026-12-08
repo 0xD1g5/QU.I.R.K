@@ -1219,6 +1219,18 @@ def render_html_report(
         # Phase 201 Plan 07: no exec_content on the compat path -> no projection to show.
         projected_score = None
 
+    # 257 review CR-01: since SCORE-24 the numerator is the scorer's rollup_sum
+    # (anchored aggregation), which differs from the sum of the subscores in the
+    # decomposition table whenever a non-base domain is assessed and the base is
+    # below 25. The "are summed" sentence is only printed when it is true.
+    _subscore_sum = sum(
+        v for v in (subscores_ctx or {}).values()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    )
+    rollup_is_subscore_sum = (
+        isinstance(raw_sum, (int, float)) and abs(float(raw_sum) - _subscore_sum) < 0.05
+    )
+
     # 188 review CR-01: pre-map unassessed (None) subscores to an em dash ONCE,
     # after raw_sum above has consumed the numeric values. The template's
     # `subscores.get(key, '—')` default never fires for a present-but-None key
@@ -1345,6 +1357,7 @@ def render_html_report(
         rollup_computed=rollup_computed_score(raw_sum, score_divisor, rollup_computed_input),
         # Phase 257 SCORE-24 prep: the numerator as every surface prints it.
         raw_sum_text=format_rollup_sum(raw_sum),
+        rollup_is_subscore_sum=rollup_is_subscore_sum,  # 257 review CR-01
         # Phase 188 SCORE-06 / 188-03: coverage-disclosure seam — dynamic divisor
         # (never the retired fixed rollup literal), the assessed-domain count, and the
         # once-composed disclosure/not-computed sentences.

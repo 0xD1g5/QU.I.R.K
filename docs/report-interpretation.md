@@ -163,7 +163,10 @@ uses the divisor `domains_assessed * 25 / 100` (for example, "÷ 1" for a 4-of-6
 the scorer's own pre-cap sum, the computed score times that divisor at one decimal. It is not the
 sum of the subscores listed beside it, and the two differ whenever a domain outside the base is
 assessed and the base is below 25: a scan whose three endpoint domains score 20 each and whose
-identity domain scores 25 prints `80 ÷ 1 = 80`, although its subscores add up to 85. **A rollup
+identity domain scores 25 prints `80 ÷ 1 = 80`, although its subscores add up to 85. The HTML/PDF
+report's "How this score was computed" sentence says the subscores are summed only when the
+numerator really is their sum; otherwise it says they are combined from the anchor and are not
+summed, and names the numerator it divides. **A rollup
 divisor other than 1.5 is expected and correct** for any scan with partial domain coverage; a full
 6-of-6 scan still divides by 1.5. `intelligence-{stamp}.json` carries both figures as
 `score.rollup_sum` and `score.computed_score`. A score saved before this rule carries no

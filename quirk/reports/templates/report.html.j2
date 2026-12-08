@@ -536,7 +536,15 @@
        scales with them). #}
     <div class="rollup-formula">
       <strong>How this score was computed</strong><br>
+      {# 257 review CR-01: since SCORE-24 the numerator is the scorer's rollup_sum
+         (anchored aggregation). "Summed" is printed only when the numerator really
+         is the sum of the subscores in the table above; otherwise the sentence says
+         how the subscores combine and that the numerator is not their sum. #}
+      {%- if rollup_is_subscore_sum %}
       {{ domains_assessed }} of {{ domains_total }} assessed pillar subscores (each /25) are summed and divided by {{ score_divisor }} to produce a 0&ndash;100 readiness score.
+      {%- else %}
+      {{ domains_assessed }} of {{ domains_total }} assessed pillar subscores (each /25) are combined, not summed: the mean of the endpoint pillars (Hygiene, Modern TLS, Agility) is the anchor, and each other assessed pillar lowers the score by its shortfall from 25, spread over all {{ domains_total }} pillars. The resulting total, {{ raw_sum_text }}, is divided by {{ score_divisor }} to produce a 0&ndash;100 readiness score; it is not the sum of the subscores in the table.
+      {%- endif %}
     </div>
     {% elif total_score is none %}
     <div class="rollup-formula">
