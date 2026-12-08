@@ -22,6 +22,7 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: staleness caveat metadata
 from quirk.reports.content_model import NOT_COMPUTED_STATEMENT, effective_score_divisor  # Phase 188 SCORE-06 / 188-03
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
 from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
+from quirk.reports.content_model import format_rollup_sum  # Phase 257 SCORE-24 prep
 # Phase 200 / RPT-01: shared logo size cap (T-200-10) — reused, not re-defined.
 # Not a docx import, safe at module level.
 from quirk.reports.html_renderer import _MAX_LOGO_BYTES
@@ -778,16 +779,22 @@ def render_docx_report(
         # 2026-09-14: render what the division actually produces. Substituting
         # the capped score printed false arithmetic into client DOCX reports on
         # every capped estate. The Cap reason paragraph below carries the WHY.
-        _computed = rollup_computed_score(raw_sum, score_divisor)
+        # Phase 257 SCORE-24 prep (F2, Q2): raw_sum is the scorer's
+        # rollup_sum and computed_score its pre-cap value when present.
+        _computed = rollup_computed_score(
+            raw_sum, score_divisor,
+            getattr(exec_content, "computed_score", None) if exec_content else None,
+        )
+        _raw_sum_text = format_rollup_sum(raw_sum)
         if _computed is not None and _computed != score_total:
             doc.add_paragraph(
-                f"{raw_sum} ÷ {score_divisor:g} = {_computed}, "
+                f"{_raw_sum_text} ÷ {score_divisor:g} = {_computed}, "
                 f"capped to {score_total} / 100",
                 style="Normal",
             )
         else:
             doc.add_paragraph(
-                f"{raw_sum} ÷ {score_divisor:g} = {score_total} / 100",
+                f"{_raw_sum_text} ÷ {score_divisor:g} = {score_total} / 100",
                 style="Normal",
             )
     elif score_total is None:

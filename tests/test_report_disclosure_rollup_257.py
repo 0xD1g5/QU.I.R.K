@@ -25,6 +25,10 @@ import pytest
 from quirk.reports.content_model import (
     LIVENESS_PRIVILEGE_FALLBACK_LINE,
     ExecContent,
+    build_exec_content,
+    format_rollup_sum,
+    rollup_computed_score,
+    rollup_sum_of,
 )
 
 _LINE = "Liveness pre-pass ran as a TCP connect sweep: no raw-socket privilege"
@@ -235,3 +239,175 @@ def test_privilege_line_through_write_reports(tmp_path):
 def test_no_privilege_line_through_write_reports(tmp_path):
     md = _write_reports_exec_md(tmp_path, [])
     assert _LINE not in md
+
+
+# ---------------------------------------------------------------------------
+# Task 2: structured rollup keys (SCORE-24 prep, F2, Q2)
+# ---------------------------------------------------------------------------
+
+_SUBS_100 = {
+    "hygiene": 20, "modern_tls": 20, "identity_trust": 20,
+    "agility_signals": 20, "data_at_rest": 20, "data_in_motion": 0,
+}
+
+
+def _score_raw(**extra):
+    base = {
+        "score": 71,
+        "rating": "GOOD",
+        "subscores": dict(_SUBS_100),
+        "drivers": [],
+        "domains_assessed": 6,
+        "domains_total": 6,
+        "score_divisor": 4.0,
+        "coverage_disclosure": "6 of 6 domains assessed.",
+        "scoring_version": "4.0",
+    }
+    base.update(extra)
+    return base
+
+
+def test_rollup_helpers_contract():
+    assert rollup_sum_of({"rollup_sum": 284.0}, 100) == 284.0
+    assert rollup_sum_of({"subscores": _SUBS_100}, 100) == 100
+    assert rollup_sum_of({"rollup_sum": None}, 100) == 100
+    assert rollup_sum_of({"rollup_sum": True}, 100) == 100
+    assert format_rollup_sum(284.0) == "284"
+    assert format_rollup_sum(284) == "284"
+    assert format_rollup_sum(76.44) == "76.4"
+    assert rollup_computed_score(100, 4.0, computed_score=71) == 71
+    assert rollup_computed_score(100, 4.0) == 25
+    assert rollup_computed_score(100, None, computed_score=71) is None
+
+
+def test_build_exec_content_reads_structured_keys():
+    ec = build_exec_content(_score_raw(computed_score=71, rollup_sum=284.0), [], [])
+    assert ec.raw_sum == 284.0
+    assert ec.computed_score == 71
+    legacy = build_exec_content(_score_raw(), [], [])
+    assert legacy.raw_sum == 100
+    assert legacy.computed_score is None
+
+
+def _uncapped():
+    return _score_raw(computed_score=71, rollup_sum=284.0)
+
+
+def _capped():
+    return _score_raw(score=64, computed_score=71, rollup_sum=284.0,
+                      rating="FAIR", rating_cap_reason="capped to FAIR (computed 71)")
+
+
+def test_structured_rollup_markdown_exec_uncapped():
+    md = _markdown(build_exec_content(_uncapped(), [], []), _uncapped())
+    assert "**Rollup:** 284 ÷ 4 = **71 / 100**" in md
+    assert "100 ÷ 4" not in md
+
+
+def test_structured_rollup_markdown_exec_capped():
+    md = _markdown(build_exec_content(_capped(), [], []), _capped())
+    assert "**Rollup:** 284 ÷ 4 = **71**, capped to **64 / 100**" in md
+    assert "100 ÷ 4" not in md
+
+
+@pytest.mark.parametrize("score_raw,expected", [
+    (_uncapped(), "**Rollup:** 284 ÷ 4 = **71 / 100**"),
+    (_capped(), "**Rollup:** 284 ÷ 4 = **71**, capped to **64 / 100**"),
+])
+def test_structured_rollup_markdown_legacy_path(monkeypatch, score_raw, expected):
+    """exec_content=None: executive.py derives score_raw itself; inject the dict."""
+    import quirk.reports.executive as executive
+
+    monkeypatch.setattr(executive, "compute_readiness_score", lambda *a, **k: dict(score_raw))
+    md = executive.build_exec_markdown(cfg=_cfg(), endpoints=[], findings=[],
+                                       exec_content=None)
+    assert expected in md
+    assert "100 ÷ 4" not in md
+
+
+@pytest.mark.parametrize("score_raw,expected", [
+    (_uncapped(), "**Rollup:** 284 ÷ 4 = **71 / 100**"),
+    (_capped(), "**Rollup:** 284 ÷ 4 = **71**, capped to **64 / 100**"),
+])
+def test_structured_rollup_scorecard(score_raw, expected):
+    from quirk.reports.writer import _scorecard_markdown
+
+    md = _scorecard_markdown(_cfg(), {**score_raw, "total": score_raw["score"]},
+                             {"confidence": 64}, [], [])
+    assert expected in md
+    assert "100 ÷ 4" not in md
+
+
+@pytest.mark.parametrize("score_raw,expected", [
+    (_uncapped(), "284 ÷ 4 = 71 / 100"),
+    (_capped(), "284 ÷ 4 = 71, capped to 64 / 100"),
+])
+def test_structured_rollup_docx(tmp_path, score_raw, expected):
+    text = _docx(tmp_path, build_exec_content(score_raw, [], []))
+    assert expected in text
+    assert "100 ÷ 4" not in text
+
+
+@pytest.mark.parametrize("score_raw,expected", [
+    (_uncapped(), "284 &divide; 4.0 = <strong>71 / 100</strong>"),
+    (_capped(), "284 &divide; 4.0 = <strong>71</strong>, capped to <strong>64 / 100</strong>"),
+])
+def test_structured_rollup_html(tmp_path, score_raw, expected):
+    ec = build_exec_content(score_raw, [], [])
+    html = _html(tmp_path, ec, score={**score_raw, "total": score_raw["score"]})
+    assert expected in html
+    assert "100 &divide;" not in html
+
+
+@pytest.mark.parametrize("score_raw,expected", [
+    (_uncapped(), "284 &divide; 4.0 = <strong>71 / 100</strong>"),
+    (_capped(), "284 &divide; 4.0 = <strong>71</strong>, capped to <strong>64 / 100</strong>"),
+])
+def test_structured_rollup_html_compat_path(tmp_path, score_raw, expected):
+    """No exec_content: the HTML compat path reads the score dict's keys."""
+    from quirk.reports.html_renderer import render_html_report
+
+    path = os.path.join(str(tmp_path), "compat.html")
+    render_html_report(
+        path=path, cfg=_cfg(), endpoints=[], findings=[],
+        score=score_raw, conf={"confidence": 60, "confidence_factors": {}},
+        roadmap_items=[], exec_content=None,
+    )
+    with open(path, encoding="utf-8") as fh:
+        html = fh.read()
+    assert expected in html
+    assert "100 &divide;" not in html
+
+
+def test_fractional_rollup_sum_prints_one_decimal():
+    sr = _score_raw(computed_score=71, rollup_sum=284.2)
+    md = _markdown(build_exec_content(sr, [], []), sr)
+    assert "**Rollup:** 284.2 ÷ 4 = **71 / 100**" in md
+
+
+def test_without_keys_rollup_is_subscore_arithmetic():
+    """Fallback: a score dict saved before Phase 257 keeps today's equation."""
+    sr = _score_raw(score=25)
+    md = _markdown(build_exec_content(sr, [], []), sr)
+    assert "**Rollup:** 100 ÷ 4 = **25 / 100**" in md
+
+
+def test_structured_rollup_through_write_reports(tmp_path, monkeypatch):
+    """Production seam: write_reports threads the keys into the scorecard and
+    executive Markdown (compat dict + shared model), not only the unit renderers."""
+    import glob
+
+    import quirk.reports.writer as writer
+
+    real = writer.compute_readiness_score
+
+    def _with_keys(*a, **k):
+        result = real(*a, **k)
+        return {**result, "computed_score": result["score"], "rollup_sum": 999.5}
+
+    monkeypatch.setattr(writer, "compute_readiness_score", _with_keys)
+    _write_reports_exec_md(tmp_path, [])
+    for pattern in ("executive-summary-*.md", "scorecard-*.md"):
+        (path,) = glob.glob(str(tmp_path / pattern))
+        with open(path, encoding="utf-8") as fh:
+            assert "**Rollup:** 999.5 ÷ " in fh.read(), pattern

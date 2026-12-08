@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 # ---------------------------------------------------------------------------
 # Dataclasses — plain @dataclass (mutable build-time objects, per PATTERNS.md)
@@ -93,7 +93,10 @@ class ExecContent:
     score_total: Optional[int]
     score_band: str
     subscores: Dict[str, Any]   # {hygiene, modern_tls, identity_trust, agility_signals, data_at_rest, data_in_motion}
-    raw_sum: int                # sum(subscores.values()); 0 when subscores is empty — no error
+    # Rollup numerator. Phase 257 SCORE-24 prep (RESEARCH F2, Q2): the scorer's
+    # `rollup_sum` (contribution sum, may be fractional) when the score dict
+    # carries it; otherwise sum(subscores.values()), 0 when subscores is empty.
+    raw_sum: Union[int, float]
 
     # TRANS-03 / D-06: severity counts computed once; feeds congruence guard + both renderers
     sev_counts: Dict[str, int]  # {"CRITICAL": n, "HIGH": n, ...}
@@ -129,6 +132,14 @@ class ExecContent:
     score_divisor: Optional[float] = None
     coverage_disclosure: str = ""
     scoring_version: Optional[str] = None
+
+    # Phase 257 SCORE-24 prep (RESEARCH F2, Open Questions (RESOLVED) Q2):
+    # pass-through of the scorer's structured rollup keys. `computed_score` is
+    # the pre-ceiling int, `rollup_sum` the contribution sum it was divided
+    # from. None for a score dict saved before Phase 257; renderers then fall
+    # back to the subscore arithmetic (rollup_computed_score()).
+    computed_score: Optional[int] = None
+    rollup_sum: Optional[float] = None
 
     # Phase 128 D-08: hardware advisory — populated by writer.py from HardwareDevice rows
     # Advisory-only; never routed through _build_finding() / findings_evaluator.py (D-08 DISPOSITION).
@@ -647,10 +658,55 @@ def effective_score_divisor(
     return _LEGACY_FULL_COVERAGE_DIVISOR
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def rollup_sum_of(
+    score: Optional[Mapping[str, Any]], subscore_sum: Union[int, float]
+) -> Union[int, float]:
+    """Phase 257 SCORE-24 prep (RESEARCH F2, Q2): the rollup numerator to print.
+
+    The scorer's own `rollup_sum` (its contribution sum) when the score dict
+    carries a numeric one; otherwise `subscore_sum`, the caller's existing
+    subscore arithmetic, so a score dict saved before Phase 257 renders exactly
+    what it always rendered.
+    """
+    value = (score or {}).get("rollup_sum")
+    return value if _is_number(value) else subscore_sum
+
+
+def computed_score_of(score: Optional[Mapping[str, Any]]) -> Optional[int]:
+    """Phase 257 SCORE-24 prep: the scorer's pre-ceiling `computed_score`, or None."""
+    value = (score or {}).get("computed_score")
+    return int(value) if _is_number(value) else None
+
+
+def format_rollup_sum(value: Union[int, float]) -> str:
+    """Phase 257 SCORE-24 prep: the one way every surface prints the rollup numerator.
+
+    Integral values print as an int ("284", also for 284.0); a fractional
+    contribution sum prints with one decimal ("284.2").
+    """
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else f"{value:.1f}"
+    return str(value)
+
+
 def rollup_computed_score(
-    raw_sum: Optional[int], divisor: Optional[float]
+    raw_sum: Optional[Union[int, float]],
+    divisor: Optional[float],
+    computed_score: Optional[int] = None,
 ) -> Optional[int]:
     """The score the rollup arithmetic ACTUALLY produces, before any cap.
+
+    **Phase 257 (SCORE-24 prep, RESEARCH F2):** the scorer now owns the pre-cap
+    value. When `computed_score` is given (the score dict's structured
+    `computed_score` key), it is returned as is, and the caller prints the
+    scorer's `rollup_sum` as the numerator (rollup_sum_of()), so the equation
+    stays true whatever aggregation compute_readiness_score() uses. The
+    subscore arithmetic below is the fallback for score dicts saved before
+    Phase 257, which carry neither key.
 
     Every surface renders the rollup as `raw_sum ÷ divisor = <score>`, and until
     2026-09-14 every surface substituted the **capped** score into it. On a
@@ -669,10 +725,11 @@ def rollup_computed_score(
     (`total_score = int(round(sum(assessed) / (domains_assessed * 25) * 100))`
     at scoring.py:666, where `score_divisor = domains_assessed * 25 / 100`, so
     `sum / (d*25) * 100` and `raw_sum / divisor` are the same quantity). It is
-    re-derived here rather than read from the model because the pre-cap value is
-    not exposed as a structured key — it currently survives only inside the
-    `rating_cap_reason` prose as "(computed N)", and parsing prose back into a
-    number would be worse than reproducing one documented line of arithmetic.
+    re-derived here (the fallback) rather than read from the model because, before
+    Phase 257, the pre-cap value was not exposed as a structured key: it
+    survived only inside the `rating_cap_reason` prose as "(computed N)", and
+    parsing prose back into a number would be worse than reproducing one
+    documented line of arithmetic.
 
     **If `compute_readiness_score()` ever changes how the pre-cap total is
     derived, this must change with it.** That coupling is not left to memory:
@@ -683,7 +740,11 @@ def rollup_computed_score(
     Returns None when either input is missing (not-computed score), matching
     `effective_score_divisor()`'s contract so callers can guard once.
     """
-    if raw_sum is None or not divisor:
+    if not divisor:
+        return None
+    if computed_score is not None:
+        return int(computed_score)
+    if raw_sum is None:
         return None
     return int(round(raw_sum / divisor))
 
@@ -955,13 +1016,20 @@ def build_exec_content(
     # strings, None, "—"): sum only numeric entries so build never raises mid-report
     # after earlier artifacts were already written (CR-01). bool is an int subclass
     # and is intentionally excluded as non-meaningful.
-    raw_sum: int = int(
+    raw_sum: Union[int, float] = int(
         sum(
             v
             for v in subscores.values()
             if isinstance(v, (int, float)) and not isinstance(v, bool)
         )
     )
+    # Phase 257 SCORE-24 prep (F2, Q2): the scorer's structured rollup keys win
+    # when present; the subscore sum above is the fallback for older dicts.
+    computed_score: Optional[int] = computed_score_of(score_raw)
+    rollup_sum: Optional[float] = (
+        score_raw.get("rollup_sum") if _is_number(score_raw.get("rollup_sum")) else None
+    )
+    raw_sum = rollup_sum_of(score_raw, raw_sum)
 
     # Phase 188 SCORE-06 / plan 188-03: a not-computed score has no band that could
     # possibly exist in _NARRATIVE_LEADS ("NOT_ASSESSED" is not a key there), so the
@@ -1025,6 +1093,8 @@ def build_exec_content(
         score_divisor=score_divisor,
         coverage_disclosure=coverage_disclosure,
         scoring_version=scoring_version,
+        computed_score=computed_score,
+        rollup_sum=rollup_sum,
         # Phase 201 Plan 05 (LIFT-03): pass-through only — computed by the
         # caller (writer.py/executive.py) via compute_projected_score(),
         # never re-derived here.
@@ -1053,6 +1123,10 @@ __all__ = [
     "LIVENESS_PRIVILEGE_FALLBACK_LINE",
     "effective_score_divisor",
     "effective_domain_counts",
+    "rollup_computed_score",
+    "rollup_sum_of",
+    "computed_score_of",
+    "format_rollup_sum",
     # Error
     "ReportCongruenceError",
     # Functions

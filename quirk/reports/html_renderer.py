@@ -16,6 +16,7 @@ from quirk.util.sanitize import sanitize_scanner_text
 from quirk.reports.content_model import ExecContent, assert_congruent, NOT_COMPUTED_STATEMENT, effective_score_divisor, effective_domain_counts  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
 from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
+from quirk.reports.content_model import computed_score_of, format_rollup_sum, rollup_sum_of  # Phase 257 SCORE-24 prep
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: NVD link helper
 from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
 from quirk.severity_bands import band_for_score, cap_band_for_severity, cap_reason  # Phase 184.4 D-05
@@ -1187,6 +1188,8 @@ def render_html_report(
         # WR-03 / IN-01: consume the model's pre-computed numerator so the HTML rollup
         # matches the CLI markdown exactly (and survives a future 7th subscore).
         raw_sum = exec_content.raw_sum
+        # Phase 257 SCORE-24 prep (F2, Q2): the scorer's pre-cap value when present.
+        rollup_computed_input = getattr(exec_content, "computed_score", None)
         # Phase 201 Plan 07 (LIFT-02/LIFT-05): advisory-only forward-projection
         # aggregate, read from the model — never recomputed here. getattr guard
         # so an older ExecContent instance without the field cannot raise.
@@ -1210,6 +1213,9 @@ def render_html_report(
         # WR-03: mirror the CLI's six-key sum on the compat path (no exec_content available).
         raw_sum = sum(int(v) for v in subscores_ctx.values()
                       if isinstance(v, (int, float)) and not isinstance(v, bool))
+        # Phase 257 SCORE-24 prep (F2, Q2): structured keys win when present.
+        raw_sum = rollup_sum_of(score, raw_sum)
+        rollup_computed_input = computed_score_of(score)
         # Phase 201 Plan 07: no exec_content on the compat path -> no projection to show.
         projected_score = None
 
@@ -1336,7 +1342,9 @@ def render_html_report(
         # cap. The template rendered `= total_score`, which is false on a capped
         # estate ("76 ÷ 1.25 = 15"; the division gives 61). Same shared helper the
         # CLI/DOCX surfaces use, so all four agree by construction.
-        rollup_computed=rollup_computed_score(raw_sum, score_divisor),
+        rollup_computed=rollup_computed_score(raw_sum, score_divisor, rollup_computed_input),
+        # Phase 257 SCORE-24 prep: the numerator as every surface prints it.
+        raw_sum_text=format_rollup_sum(raw_sum),
         # Phase 188 SCORE-06 / 188-03: coverage-disclosure seam — dynamic divisor
         # (never the retired fixed rollup literal), the assessed-domain count, and the
         # once-composed disclosure/not-computed sentences.

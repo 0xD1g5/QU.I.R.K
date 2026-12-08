@@ -12,6 +12,7 @@ from quirk.reports.technical import build_tech_markdown
 from quirk.reports._md_escape import md_cell  # Phase 78 / HARDEN-01: scanner-cell escape
 from quirk.reports.content_model import build_exec_content, ReportCongruenceError, NOT_COMPUTED_STATEMENT, effective_score_divisor  # D-03 / D-06 / Phase 188 SCORE-06
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.reports.content_model import computed_score_of, format_rollup_sum, rollup_sum_of  # Phase 257 SCORE-24 prep
 from quirk.reports.coverage import load_scan_coverage  # Phase 192 Plan 07 (OBS-02)
 
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
@@ -409,6 +410,10 @@ def _scorecard_markdown(cfg, score: Dict[str, Any], conf: Dict[str, Any], driver
     # Phase 188 SCORE-06: subscores.get(k) is None for an unassessed category
     # (exclude-and-rescale) -- `or 0` prevents a TypeError here.
     raw_sum = sum((subscores.get(k) or 0) for k, _ in _SUBSCORE_LABELS)
+    # Phase 257 SCORE-24 prep (F2, Q2): the scorer's rollup_sum/computed_score
+    # win when present; the subscore sum is the fallback for older dicts.
+    raw_sum = rollup_sum_of(score, raw_sum)
+    _raw_sum_text = format_rollup_sum(raw_sum)
     # Phase 188 SCORE-06 / 188-03: dynamic divisor (never the retired fixed rollup literal) —
     # rollup arithmetic only rendered when a score was actually computed. Falls back
     # to the legacy fixed divisor for a pre-188 compat dict with no score_divisor key.
@@ -419,14 +424,14 @@ def _scorecard_markdown(cfg, score: Dict[str, Any], conf: Dict[str, Any], driver
         # rendered "76 ÷ 1.25 = 15 / 100" (the division gives 61). See
         # rollup_computed_score()'s docstring and
         # tests/test_rollup_arithmetic_is_true.py.
-        _computed = rollup_computed_score(raw_sum, _divisor)
+        _computed = rollup_computed_score(raw_sum, _divisor, computed_score_of(score))
         if _computed is not None and _computed != _score_total:
             lines.append(
-                f"\n**Rollup:** {raw_sum} ÷ {_divisor:g} = **{_computed}**, "
+                f"\n**Rollup:** {_raw_sum_text} ÷ {_divisor:g} = **{_computed}**, "
                 f"capped to **{_score_total} / 100**\n"
             )
         else:
-            lines.append(f"\n**Rollup:** {raw_sum} ÷ {_divisor:g} = **{_score_total} / 100**\n")
+            lines.append(f"\n**Rollup:** {_raw_sum_text} ÷ {_divisor:g} = **{_score_total} / 100**\n")
 
     lines.append("## Why this score\n")
     for d in (drivers or []):
@@ -642,6 +647,11 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         "score_divisor": exec_content.score_divisor,
         "coverage_disclosure": exec_content.coverage_disclosure,
         "scoring_version": exec_content.scoring_version,
+        # Phase 257 SCORE-24 prep (F2, Q2): the scorer's structured rollup keys,
+        # from the shared model, so the scorecard prints the same equation as
+        # every other surface. None for a score dict without them.
+        "computed_score": exec_content.computed_score,
+        "rollup_sum": exec_content.rollup_sum,
     }
     conf = {
         "confidence": conf_raw.get("confidence_score", 0),

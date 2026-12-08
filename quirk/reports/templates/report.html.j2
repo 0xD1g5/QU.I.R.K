@@ -520,11 +520,13 @@
          score_raw values, never re-derived here. #}
       {# 2026-09-14: the right-hand side is the value the division actually
          produces (rollup_computed), not the capped headline. Rendering the
-         capped score here made the equation false on every capped estate. #}
+         capped score here made the equation false on every capped estate.
+         Phase 257 SCORE-24 prep (F2, Q2): raw_sum_text is format_rollup_sum() of the
+         scorer's rollup_sum when present, else of the subscore sum. #}
       {%- if rollup_computed is not none and rollup_computed != total_score %}
-      {{ raw_sum }} &divide; {{ score_divisor }} = <strong>{{ rollup_computed }}</strong>, capped to <strong>{{ total_score }} / 100</strong>
+      {{ raw_sum_text }} &divide; {{ score_divisor }} = <strong>{{ rollup_computed }}</strong>, capped to <strong>{{ total_score }} / 100</strong>
       {%- else %}
-      {{ raw_sum }} &divide; {{ score_divisor }} = <strong>{{ total_score }} / 100</strong>
+      {{ raw_sum_text }} &divide; {{ score_divisor }} = <strong>{{ total_score }} / 100</strong>
       {%- endif %}
     </p>
     {# Phase 98 / TRANS-02 / D-03: Rollup formula explanation block — static prose, no sanitize.
