@@ -299,3 +299,86 @@ def test_burndown_buckets_from_the_real_row_not_the_probe_row():
     finally:
         session.close()
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Evidence TLS enumeration and coverage counters (F5, RESEARCH Q4; plan 257-10)
+# ---------------------------------------------------------------------------
+
+from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings  # noqa: E402
+from quirk.engine.findings_evaluator import derive_report_findings  # noqa: E402
+from quirk.intelligence.confidence import compute_confidence  # noqa: E402
+from quirk.intelligence.evidence import build_evidence_summary  # noqa: E402
+from quirk.intelligence.roadmap import build_phased_roadmap  # noqa: E402
+from quirk.intelligence.scoring import compute_readiness_score  # noqa: E402
+from tests.fixtures.divergence_rows import _fam_host, _tls  # noqa: E402
+
+DERIVERS = {
+    "report": derive_report_findings,
+    "dashboard": derive_dashboard_scoring_findings,
+}
+ENUM_ROADMAP_TITLE = "Increase TLS enumeration coverage"
+EVIDENCE_HOST = _fam_host(40)
+
+
+def _ev_real(host=EVIDENCE_HOST, **kw):
+    return _tls(host, **kw)
+
+
+def _ev_probe(host=EVIDENCE_HOST):
+    """The run_scan.py genuine-detection row: no certificate, no enumeration."""
+    return _tls(
+        host,
+        cert_subject=None, cert_issuer=None, cert_pubkey_alg=None,
+        cert_pubkey_size=None, cert_not_before=None, cert_not_after=None,
+        chain_verified=None, tls_supported_versions=None,
+        cipher_suite="X25519MLKEM768", service_detail=PROBE_DETAIL,
+    )
+
+
+def _evaluate(rows, deriver):
+    findings = deriver(rows)
+    ev = build_evidence_summary(rows, findings)
+    score = compute_readiness_score(ev, profile=None)
+    return ev, score, compute_confidence(ev), build_phased_roadmap(ev, score)
+
+
+def _roadmap_titles(roadmap):
+    return ENUM_ROADMAP_TITLE in str(roadmap)
+
+
+@pytest.mark.parametrize("surface", sorted(DERIVERS))
+def test_probe_row_does_not_dilute_tls_enumeration_coverage(surface):
+    ev, score, conf, roadmap = _evaluate([_ev_real(), _ev_probe()], DERIVERS[surface])
+    assert ev["tls_enum_coverage_ratio"] == 1.0
+    assert ev["assessable_endpoint_count"] == 1
+    assert ev["assessed_crypto_count"] == 1
+    # Kept on purpose: protocol_counts is a row count (reports, CBOM, dashboard).
+    assert ev["protocol_counts"]["TLS"] == 2
+    assert ev["pqc_hybrid_endpoint_count"] == 1
+    assert not _roadmap_titles(roadmap)
+    # Measured at 30d5e9e0 with the probe row present: 100 (the coverage
+    # terms are a boolean gate in the scorer, so the score does not move).
+    assert score["score"] == 100
+
+
+@pytest.mark.parametrize("surface", sorted(DERIVERS))
+def test_probe_row_leaves_confidence_as_without_it(surface):
+    deriver = DERIVERS[surface]
+    _, _, with_probe, _ = _evaluate([_ev_real(), _ev_probe()], deriver)
+    _, _, without, _ = _evaluate([_ev_real()], deriver)
+    assert with_probe["confidence_score"] == without["confidence_score"] == 100
+    assert with_probe["factor_breakdown"] == without["factor_breakdown"]
+
+
+def test_real_unenumerated_tls_row_still_lowers_enum_coverage():
+    """T-257-24: only probe rows leave tls_total; a real TLS row whose
+    enumeration failed still counts against the ratio."""
+    rows = [
+        _ev_real(),
+        _ev_real(host=_fam_host(41), tls_supported_versions=None),
+        _ev_probe(),
+    ]
+    ev = build_evidence_summary(rows, derive_report_findings(rows))
+    assert ev["tls_enum_coverage_ratio"] == 0.5
+    assert ev["assessable_endpoint_count"] == 2

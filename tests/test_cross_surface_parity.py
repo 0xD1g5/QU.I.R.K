@@ -879,12 +879,25 @@ def _xsurf07_seed(TestingSession):
             return _CryptoEndpoint(
                 scan_run_id=_XSURF07_RUN_ID, scanned_at=now,
                 host=host, port=443, protocol="TLS", segment=seg, sensor_id=sensor,
-                service_detail="pqc-hybrid-detected",
                 tls_version="TLSv1.3", cipher_suite="TLS_AES_256_GCM_SHA384",
                 tls_weak_ciphers_present=False, tls_legacy_suites_present=False,
                 cert_pubkey_alg="ECDSA", cert_pubkey_size=256,
                 cert_not_after=not_after, cert_subject=f"CN={host}",
                 cert_issuer="CN=CA", tls_supported_versions="TLSv1.3",
+            )
+
+        # Phase 257 SCORE-20 (D-20): each server is hybrid, so it is the
+        # scanner's two-row shape: the real TLS row plus the PQC probe's extra
+        # TLS row at the same host:port (run_scan.py genuine-detection writer).
+        # The sentinel used to sit on the real certificate row; a TLS row that
+        # carries it IS the probe row (is_pqc_probe_row), which is not a
+        # distinct endpoint, so the real row now carries none.
+        def _probe(host, sensor, seg):
+            return _CryptoEndpoint(
+                scan_run_id=_XSURF07_RUN_ID, scanned_at=now,
+                host=host, port=443, protocol="TLS", segment=seg, sensor_id=sensor,
+                service_detail="pqc-hybrid-detected|group=X25519MLKEM768",
+                tls_version="TLSv1.3", cipher_suite="X25519MLKEM768",
             )
 
         good = wall + _timedelta(days=200)
@@ -894,6 +907,10 @@ def _xsurf07_seed(TestingSession):
         db.add(_ep("a1.example.com", "s2", "seg-a", good))
         db.add(_ep("b1.example.com", "s3", "seg-b", good))
         db.add(_ep("b2.example.com", "s4", "seg-b", good))
+        db.add(_probe("bad.example.com", "s1", "seg-a"))
+        db.add(_probe("a1.example.com", "s2", "seg-a"))
+        db.add(_probe("b1.example.com", "s3", "seg-b"))
+        db.add(_probe("b2.example.com", "s4", "seg-b"))
         db.commit()
         from quirk.models import MergeRun
         db.add(MergeRun(

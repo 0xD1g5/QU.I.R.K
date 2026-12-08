@@ -17,6 +17,7 @@ from quirk.util.weak_crypto import (
     is_weak_saml_key,
     kerberos_weak_etype,
 )
+from quirk.util.tls_rows import is_pqc_probe_row
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
 # consumer of the Phase 202 title-vocabulary split (the first being
@@ -226,6 +227,9 @@ def build_evidence_summary(
     protocol_counts = {k: 0 for k in _PROTOCOL_KEYS}
     cert_key_type_counts = {"RSA": 0, "ECDSA": 0, "PQC": 0}
     tls_enum_success_count = 0
+    # Phase 257 SCORE-20 (F5): TLS rows that are not PQC probe rows; the
+    # tls_enum_coverage_ratio denominator.
+    tls_enum_row_count = 0
 
     certs_observed = 0
     cert_expired_count = 0
@@ -337,6 +341,14 @@ def build_evidence_summary(
         # before every counter, so they tick neither protocol_counts, coverage, nor motion.
         if _is_unanswered_email_probe(ep):
             continue
+        # Phase 257 SCORE-20 (F5, RESEARCH Q4): the PQC probe's extra TLS row at
+        # the same host:port as the real TLS row is not a distinct endpoint.
+        # Kept in protocol_counts on purpose: that is a row count read by
+        # reports, the CBOM and the dashboard. Kept in the legacy-TLS counter
+        # (the row is TLSv1.3 only, so it never ticks it) and in
+        # pqc_hybrid_endpoint_count (it is the intended signal). Excluded from
+        # tls_enum_coverage_ratio and the coverage counters below.
+        is_probe_row = is_pqc_probe_row(ep)
         if proto in protocol_counts:
             protocol_counts[proto] += 1
 
@@ -353,8 +365,13 @@ def build_evidence_summary(
                 pqc_probe_inconclusive_count += 1
             else:
                 pqc_hybrid_endpoint_count += 1
-        if proto == "TLS" and (getattr(ep, "tls_supported_versions", "") or ""):
-            tls_enum_success_count += 1
+        # Phase 257 SCORE-20 (F5): the probe row carries no enumeration, so
+        # counting it halved the ratio for one hybrid server, cost confidence
+        # and fired a false "Increase TLS enumeration coverage" roadmap item.
+        if proto == "TLS" and not is_probe_row:
+            tls_enum_row_count += 1
+            if getattr(ep, "tls_supported_versions", "") or "":
+                tls_enum_success_count += 1
         if proto == "TLS" and has_any_legacy_tls(
             getattr(ep, "tls_version", "") or "",
             getattr(ep, "tls_supported_versions", "") or "",
@@ -428,7 +445,13 @@ def build_evidence_summary(
         # Phase 184.1 SCORE-01 D-01/D-02/D-05/D-06/D-07/D-09 — coverage counters.
         # Phase 246 review WR-01: a D-20 sslyze API-error row is not counted
         # (see is_sslyze_api_error_row above).
-        if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
+        # Phase 257 SCORE-20 (F5, RESEARCH Q4): a PQC probe row is not a
+        # distinct endpoint, so it is in neither coverage counter.
+        if (
+            proto not in _NON_ASSET_PROTOCOLS
+            and not is_sslyze_api_error_row
+            and not is_probe_row
+        ):
             assessable_endpoint_count += 1
             if proto != "UNKNOWN" and not scan_error and not is_kerberos_placeholder:
                 assessed_crypto_count += 1
@@ -766,7 +789,9 @@ def build_evidence_summary(
     # rate is a share of rows that were probed; one row counts once.
     probe_rows = total_endpoints - advisory_only_error_rows
     probe_error_rate = round((probe_error_count / probe_rows), 4) if probe_rows else 0.0
-    tls_total = protocol_counts["TLS"]
+    # Phase 257 SCORE-20 (F5): TLS rows minus PQC probe rows, not
+    # protocol_counts["TLS"] (which keeps the probe row as a row count).
+    tls_total = tls_enum_row_count
     tls_enum_coverage_ratio = round((tls_enum_success_count / tls_total), 4) if tls_total else 1.0
 
     return {

@@ -316,7 +316,6 @@ def _ladder_rows(*, key_alg: str, expired: int, expiring: int,
             tls_version="TLSv1.1" if is_legacy else "TLSv1.3",
             tls_supported_versions=(
                 "TLSv1.1,TLSv1.2" if is_legacy else "TLSv1.2,TLSv1.3"),
-            service_detail=marker,
         ))
     if len(rows) != total:
         raise AssertionError(f"built {len(rows)} rows, expected {total}")
@@ -330,6 +329,20 @@ def _ladder_rows(*, key_alg: str, expired: int, expiring: int,
         row.cert_subject = f"CN=r{j}"
         row.cert_issuer = row.cert_subject if j >= total - self_signed else "CN=Corp CA"
         row.cert_pubkey_alg = key_alg
+    # Phase 257 SCORE-20 (D-20): a hybrid TLS server is the scanner's two-row
+    # shape, the real TLS row plus the PQC probe's extra TLS row at the same
+    # host:port (run_scan.py genuine-detection writer). A TLS row carrying the
+    # sentinel IS the probe row (is_pqc_probe_row), so the marker cannot sit
+    # on the real row: that row would leave assessable_endpoint_count. The
+    # probe rows are appended after the certificate loop; they move only the
+    # GAP_PATHS reads (protocol_counts.TLS, totals.endpoints).
+    if marker:
+        rows += [
+            _row(host=r.host, port=r.port, protocol="TLS",
+                 tls_version="TLSv1.3", cipher_suite="X25519MLKEM768",
+                 service_detail=_detail(marker, "group=X25519MLKEM768"))
+            for r in rows if r.protocol == "TLS"
+        ]
     return rows
 
 

@@ -25,7 +25,10 @@ CONFIDENCE_WEIGHTS: Dict[str, float] = {
 # stays 1.6.0 because the evidence summary keeps the same keys and shape.
 # 2.4.0 (Phase 257 SCORE-15): scan_error {count, rate} excludes ADVISORY/CLOSED
 # rows and divides by assessable_endpoint_count, so the 0.30 scan-error factor
-# re-derives for stored scans.
+# re-derives for stored scans. Phase 257 SCORE-20 (same version, no second
+# bump in the phase): the PQC probe's extra TLS row leaves the
+# tls_enum_coverage_ratio denominator and the coverage counters, so the 0.20
+# TLS-enumeration factor and the coverage factor re-derive too.
 CONFIDENCE_FORMULA_VERSION = "2.4.0"
 
 # Phase 240 SCORE-11: CLOSED rows leave the coverage denominator, so a scan whose
