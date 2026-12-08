@@ -335,6 +335,19 @@ def _scored_severity_counts(evidence: Mapping[str, Any]) -> Mapping[str, Any]:
     return legacy if isinstance(legacy, Mapping) else {}
 
 
+def legacy_tls_count_of(evidence: Mapping[str, Any]) -> int:
+    """The legacy-TLS endpoint count the score reads (SCORE-17, D-19).
+
+    Reads ``evidence["legacy_tls_count"]``, which both live pipelines always
+    emit. The scored LOW severity count is a fallback ONLY for hand-built
+    evidence dicts without the key. The scorer, the "Disable legacy TLS
+    versions" roadmap trigger and its score lift all read this one value, so
+    the item fires exactly when the scorer's legacy-TLS penalty does.
+    """
+    sev = _scored_severity_counts(evidence)
+    return max(0, _as_int(evidence.get("legacy_tls_count", sev.get("LOW", 0))))
+
+
 def _consequence_ceiling(critical_count: int, high_count: int) -> Tuple[Optional[int], Optional[str]]:
     """999.115 C — the highest score an estate may hold given its ABSOLUTE
     count of high-consequence findings, irrespective of how small a proportion
@@ -572,7 +585,9 @@ def compute_readiness_score(
     # `assessable_endpoint_count`'s identical `evidence.get(key, fallback)`
     # fallback at :412 had to be positively proven not to be firing during
     # this phase's own research (211-CONTEXT.md D-07/H2).
-    legacy_tls_count = max(0, _as_int(evidence.get("legacy_tls_count", sev.get("LOW", 0))))
+    # SCORE-17 (D-19): the expression lives in legacy_tls_count_of so the
+    # roadmap trigger and its lift read the same value.
+    legacy_tls_count = legacy_tls_count_of(evidence)
     # 999.115: `high_impact` is gone with the ratio it fed. CRITICAL and HIGH
     # counts now reach the score through `_consequence_ceiling()`, which reads
     # `sev` directly at the cap site below. Phase 184.4 D-03's "do NOT remove

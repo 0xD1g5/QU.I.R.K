@@ -95,6 +95,9 @@ def _resolve_legacy_tls_versions(evidence: Dict[str, Any]) -> None:
     for key in ("finding_severity_counts", "scored_finding_severity_counts"):
         if key in evidence or key == "finding_severity_counts":
             _zero(_ensure(evidence, key), ("LOW",))
+    # SCORE-17 (D-19): the scorer reads legacy_tls_count, so zeroing LOW
+    # alone leaves the lift at 0 on real evidence.
+    evidence["legacy_tls_count"] = 0
 
 
 def _resolve_ecdsa_adoption_planning(evidence: Dict[str, Any]) -> None:
