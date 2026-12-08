@@ -220,7 +220,10 @@ not how harsh the scale is. The calibration estates the project uses keep their 
 it at 18. Estates whose score was propped up by many healthy endpoints score lower, small estates
 score somewhat higher (§3, "Small estates"), and an estate with classical ECDSA certificates loses
 the old +4 ECDSA credit and takes the −8 classical-key penalty instead (§3.4). For example, the
-project's remediated multi-host reference estate moves from 84 to 80.
+project's remediated multi-host reference estate moves from 84 to 80. Those are the v3-to-v4 figures. Later,
+still under scoring version 4.0, neutral entry for a newly assessed domain ("How the assessed
+domains combine" above) moved the three middle calibration estates from 78, 46 and 24 to 74, 42
+and 19.
 
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
