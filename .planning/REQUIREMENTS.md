@@ -151,6 +151,9 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 - [ ] **SCORE-26**: A port is recorded as a plaintext Kafka listener only when it answers a Kafka ApiVersions request
   with a well-formed reply, so a Redis, AMQP or TLS port never gets "Plaintext Kafka listener detected". Source:
   `261208-kafka-plaintext-probe-claims-any-open-port` (added 2026-12-08, 257-CONTEXT D-34..D-39).
+- [ ] **SCORE-27**: A port is recorded as a plaintext AMQP listener only when it answers the AMQP protocol header
+  with a well-formed AMQP reply, so a TLS, Redis or Kafka port never gets "Plaintext AMQP listener detected". Source:
+  `261208-amqp-plaintext-probe-accepts-any-reply` (found live in 257-06, 2026-12-08; 257-CONTEXT A-03).
 
 ### One calibration profile (CAL, SCORE)
 
@@ -315,6 +318,7 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SCORE-24 | Phase 257 | Pending |
 | SCORE-25 | Phase 257 | Pending |
 | SCORE-26 | Phase 257 | Pending |
+| SCORE-27 | Phase 257 | Pending |
 | CAL-01 | Phase 258 | Pending |
 | CAL-02 | Phase 258 | Pending |
 | CAL-03 | Phase 258 | Pending |
@@ -337,4 +341,4 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | REL-22 | Phase 261 | Pending |
 | REL-23 | Phase 261 | Pending |
 
-**Coverage:** 50 requirements, 50 mapped, 0 unmapped.
+**Coverage:** 51 requirements, 51 mapped, 0 unmapped.
