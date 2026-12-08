@@ -12,6 +12,7 @@ from quirk.scanner.target_outcome import (
 from quirk.util.weak_crypto import (
     has_any_legacy_tls,
     is_legacy_tls_version,
+    is_weak_bearer_alg,
     is_weak_cipher,
     is_weak_saml_key,
     kerberos_weak_etype,
@@ -608,14 +609,17 @@ def build_evidence_summary(
 
         # ---- Phase 94 — Bearer token weak algorithm counter (TOKEN-02, SCORE-01) ----
         elif proto == "BEARER_TOKEN":
-            # Increment when a bearer token has a declared algorithm that is not alg:none.
+            # Phase 257 SCORE-16 (D-16/D-17): count a declared algorithm the CBOM
+            # classifier rates quantum-vulnerable or does not recognise
+            # (is_weak_bearer_alg). ML-DSA / SLH-DSA tokens are not counted.
             # alg:none is the separate CRITICAL "Bearer token is unsigned (alg:none)"
             # (findings_evaluator.evaluate_bearer_token_endpoints); a missing alg is stored
-            # as cert_pubkey_alg=None so it is not counted here either (D-15, no double
-            # count). This counter tracks quantum-vulnerable conventional algorithms
-            # like HS256, RS256, ES256.
+            # as cert_pubkey_alg=None so it is not counted here either (Phase 230 D-15,
+            # no double count). HS256/HS384/HS512 stay counted because the classifier
+            # rates HMAC level 0; that policy is owned by ledger row
+            # 261206-classifier-symmetric-hash-level-inconsistencies, not this counter.
             _bt_alg = str(getattr(ep, "cert_pubkey_alg", "") or "")
-            if _bt_alg and _bt_alg.lower() != "none":
+            if is_weak_bearer_alg(_bt_alg):
                 bearer_token_weak_alg_count += 1
 
         # ---- Phase 94 — OpenAPI plaintext server counter (SCORE-01) ----

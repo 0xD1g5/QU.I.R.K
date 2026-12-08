@@ -21,6 +21,7 @@ Public surface:
   is_weak_signature_hash(name: str | None) -> bool             # Phase 238 D-17
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
   kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
+  is_weak_bearer_alg(alg: str | None) -> bool                  # Phase 257 SCORE-16 D-16
 """
 from __future__ import annotations
 
@@ -340,6 +341,34 @@ def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
     from quirk.cbom.classifier import classify_algorithm
 
     return classify_algorithm(name)[1] == 0
+
+
+def is_weak_bearer_alg(alg: str | None) -> bool:
+    """Return True iff a bearer token's declared algorithm counts as weak
+    (Phase 257 SCORE-16 D-16).
+
+    One predicate for ``bearer_token_weak_alg_count``. Empty and ``none`` (any
+    case) are never counted: the unsigned-token CRITICAL owns them (Phase 230
+    D-15, no double count), and they are checked first because
+    ``classify_algorithm("none")`` reports level 0. Otherwise the decision is
+    the classifier's: level 0 (RS256, PS256, ES256, EdDSA, HS256 ...) is weak,
+    level >= 1 (ML-DSA, SLH-DSA) is not, and an unclassified name (``None``,
+    e.g. ``MLDSA65`` or a typo) is weak, because an unrecognised algorithm is
+    never assumed quantum-safe. HS* stays weak because the classifier rates
+    HMAC level 0; that policy is the classifier's (D-17, ledger row
+    261206-classifier-symmetric-hash-level-inconsistencies), not this
+    predicate's.
+
+    The classifier is imported lazily: ``quirk.cbom.classifier`` pulls in
+    cyclonedx, which this leaf util module must not require at import time.
+    """
+    name = (alg or "").strip()
+    if not name or name.lower() == "none":
+        return False
+    from quirk.cbom.classifier import classify_algorithm
+
+    level = classify_algorithm(name)[1]
+    return level is None or level == 0
 
 
 def kerberos_weak_etype(service_detail: str | None) -> tuple[str, str, str] | None:
