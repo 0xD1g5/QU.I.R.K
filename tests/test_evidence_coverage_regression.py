@@ -195,7 +195,9 @@ class EvidenceCoverageRegressionTests(unittest.TestCase):
         )
 
         score = compute_readiness_score(evidence)
-        self.assertEqual(score["score"], 72)   # Phase 234 scoring 4.0: was 76, see docstring
+        # Phase 234 scoring 4.0: was 76, see docstring; Phase 257 SCORE-24
+        # neutral entry: 72 -> 70 (subscores below are unmoved).
+        self.assertEqual(score["score"], 70)
         # Pin the per-domain subscores too, so a future move lands on the domain that
         # actually moved instead of only on the aggregate. This is what would have
         # localised the 96 -> 76 move to curve D without a probe.
@@ -207,7 +209,8 @@ class EvidenceCoverageRegressionTests(unittest.TestCase):
         # from a subscore change at the assertion site.
         self.assertEqual(
             score["rating_cap_reason"],
-            "no post-quantum key exchange observed — score limited to 72 (computed 86)",
+            # Phase 257 SCORE-24 neutral entry: was 72 (computed 86).
+            "no post-quantum key exchange observed — score limited to 70 (computed 83)",
         )
         self.assertEqual(score["domains_assessed"], 4)
         self.assertEqual(score["domains_total"], 6)

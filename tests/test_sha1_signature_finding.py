@@ -5,8 +5,9 @@ Severity (D-18): HIGH for a CA-issued leaf, LOW for a self-signed leaf (the
 self-signed HIGH already carries the trust problem). Only the stored leaf is
 evaluated (D-19). Rows with a scan_error never get the finding.
 
-Score proof: one healthy TLS row scores 77; the same row with a SHA-1 leaf
-gains one HIGH and the compressed ceiling lands it on 63, on both derivers.
+Score proof: one healthy TLS row scores 75; the same row with a SHA-1 leaf
+gains one HIGH and the compressed ceiling lands it on 61, on both derivers
+(Phase 257 SCORE-24 neutral entry: was 77 and 63).
 """
 from __future__ import annotations
 
@@ -71,8 +72,9 @@ def test_sha1_ca_issued_leaf_high_on_both_surfaces():
     eps = [_row()]
     assert _of(_report(eps), TITLE) == ["HIGH"]
     assert _of(_dash(eps), TITLE) == ["HIGH"]
-    assert _scores(eps) == [63, 63]
-    assert _scores([_row(cert_sig_alg="sha256")]) == [77, 77]
+    # Phase 257 SCORE-24 neutral entry: was 63 and 77.
+    assert _scores(eps) == [61, 61]
+    assert _scores([_row(cert_sig_alg="sha256")]) == [75, 75]
 
 
 def test_sha1_self_signed_leaf_low():

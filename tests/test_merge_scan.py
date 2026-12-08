@@ -583,7 +583,8 @@ def _ceiling_sensors():
 
 
 # Scoring 4.0 (Phase 234): 27 -> 31, still capped <= 34 (POOR) by the CRITICAL ceiling.
-PINNED_MERGE_CEILING_SCORE = 31
+# Phase 257 SCORE-24 neutral entry: 31 -> 30.
+PINNED_MERGE_CEILING_SCORE = 30
 
 
 def test_merge_score_applies_critical_ceiling(tmp_path):

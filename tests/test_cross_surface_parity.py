@@ -691,7 +691,8 @@ _XSURF0508_RUN_ID = "2026-10-15T11:00:00"
 # Scoring 4.0 (Phase 234): 73 -> 76, absolute-count curve; both surfaces moved together.
 # Phase 256 AGREE-02: the S/MIME RSA-1024 row is now a HIGH finding on both
 # surfaces (was score-only): 76 -> 63.
-_EXPECTED_XSURF0508_SCORE = 63
+# Phase 257 SCORE-24 neutral entry: 63 -> 61.
+_EXPECTED_XSURF0508_SCORE = 61
 # HIGH count: the SMIME RSA-1024 row is NOT a TLS cert row (D-05) so it adds no
 # TLS finding, but since Phase 256 AGREE-02 it carries its own S/MIME HIGH
 # ("S/MIME certificate uses undersized RSA key") on both surfaces (was 0);
@@ -703,11 +704,13 @@ _EXPECTED_XSURF0508_HIGH_COUNT = 1
 # scoring 4.0, Phase 234; was computed 87 -> displayed 73 on 3.0); a
 # CRITICAL-ceiling reason here would mean a CRITICAL leaked in.
 _EXPECTED_XSURF0508_CAP_REASON = (
-    "1 open HIGH finding \u2014 score limited to 63 (computed 91)"
+    # Phase 257 SCORE-24 neutral entry: was 63 (computed 91).
+    "1 open HIGH finding \u2014 score limited to 61 (computed 89)"
 )
 # Lift for the `high-impact-findings` slug; None == slug absent. Phase 256
 # AGREE-02: the S/MIME HIGH now feeds this slug (None -> 13, equal on both).
-_EXPECTED_XSURF0508_HIGH_IMPACT_LIFT = 13
+# Phase 257 SCORE-24 neutral entry: 13 -> 14 (61 -> 75 when the HIGH is lifted).
+_EXPECTED_XSURF0508_HIGH_IMPACT_LIFT = 14
 
 
 def _xsurf0508_seed_scan_run(TestingSession, scan_run_id: str) -> None:
@@ -855,10 +858,12 @@ _XSURF07_RUN_ID = "2026-10-15T12:00:00"
 # showed ~78+ -- the surfaces disagreed with the headline by 40+ points, but a
 # bare a == b between two findings-less surfaces would never see it.
 # Scoring 4.0 (Phase 234): 32 -> 33, still capped <= 34 by the CRITICAL ceiling.
-_EXPECTED_XSURF07_HEADLINE = 33
+# Phase 257 SCORE-24 neutral entry: 33 -> 34 (still <= 34; see the SUMMARY).
+_EXPECTED_XSURF07_HEADLINE = 34
 # seg-a holds the expired row; seg-b is healthy so it is NOT capped.
 # Scoring 4.0 (Phase 234): seg-a 31 -> 33, still capped <= 34.
-_EXPECTED_XSURF07_SEG_A = 33
+# Phase 257 SCORE-24 neutral entry: seg-a 33 -> 34 (same estate as the headline).
+_EXPECTED_XSURF07_SEG_A = 34
 _EXPECTED_XSURF07_SEG_B = 100
 # /compare side B (the XSURF-04 SAML-CRITICAL scan): identity findings must be
 # included (D-23), which caps it at 30 (the XSURF-04 headline under scoring 4.0, Phase 234;
@@ -1001,15 +1006,17 @@ _XSURF236_SCAN_ERROR_TLS_RUN_ID = "2026-11-16T10:01:00"
 
 # Measured, not derived (Phase 236 D-13): (score, CRITICAL count, HIGH count).
 _EXPECTED_XSURF236 = {
-    "legacy_max_tls10": (62, 0, 1),
-    "weak_cipher": (63, 0, 1),
-    "ecdsa_192": (63, 0, 1),
-    "container_openssl_111": (63, 0, 1),
-    "container_openssl_102": (31, 1, 0),
+    # Phase 257 SCORE-24 neutral entry: scores were 62 / 63 / 63 / 63 / 31.
+    "legacy_max_tls10": (60, 0, 1),
+    "weak_cipher": (61, 0, 1),
+    "ecdsa_192": (61, 0, 1),
+    "container_openssl_111": (61, 0, 1),
+    "container_openssl_102": (30, 1, 0),
     # Phase 256 AGREE-05 (256-11): was (73, 0, 0). The row now keeps its
     # observed legacy-version and self-signed HIGHs beside the MEDIUM
     # enumeration-incomplete finding, on both surfaces.
-    "tls_scan_error_with_fields": (60, 0, 2),
+    # Phase 257 SCORE-24 neutral entry: 60 -> 57.
+    "tls_scan_error_with_fields": (57, 0, 2),
 }
 _XSURF236_RUN_IDS = {
     "legacy_max_tls10": _XSURF236_LEGACY_MAX_RUN_ID,

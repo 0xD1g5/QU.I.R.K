@@ -69,14 +69,14 @@ def test_rsa_size_0_no_undersized_high_either_surface():
     assert _of(report, UNDERSIZED) == []
     assert _of(_dash(eps), UNDERSIZED) == []
     assert len(_of(report, QV_RSA)) == 1
-    assert _scores(eps) == [77, 77]
+    assert _scores(eps) == [75, 75]  # Phase 257 SCORE-24 neutral entry: was 77
 
 
 def test_rsa_pss_1024_high_on_both_surfaces():
     eps = [_row("RSA-PSS", 1024)]
     assert _of(_report(eps), UNDERSIZED) == ["HIGH"]
     assert _of(_dash(eps), UNDERSIZED) == ["HIGH"]
-    assert _scores(eps) == [63, 63]
+    assert _scores(eps) == [61, 61]  # Phase 257 SCORE-24 neutral entry: was 63
 
 
 def test_rsa_1024_unchanged():

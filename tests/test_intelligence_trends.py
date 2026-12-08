@@ -262,7 +262,8 @@ def test_sample_arrays_capped_at_5(db):
 # ---------------------------------------------------------------------------
 
 # Scoring 4.0 (Phase 234): 27 -> 31, still capped <= 34 by the CRITICAL ceiling.
-PINNED_CEILING_SCORE = 31
+# Phase 257 SCORE-24 neutral entry: 31 -> 30.
+PINNED_CEILING_SCORE = 30
 
 
 def _seed_expired_session(db, ts):

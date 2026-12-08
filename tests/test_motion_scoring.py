@@ -411,13 +411,15 @@ def test_redis_tls_error_row_scores_as_before_phase_246():
     82, 4 domains, data_in_motion 25 (measured by running this input against
     `git archive 4be74882`; at eb655c97 it gave data_in_motion None). The
     review quoted 76 for its own TLS row fixture; the property locked here is
-    "identical to base", on this file's _tls_row."""
+    "identical to base", on this file's _tls_row. Phase 257 SCORE-24 neutral
+    entry moved the headline 82 -> 81 for every input of this shape (the base
+    anchors it now); domains and subscores are unchanged."""
     from quirk.intelligence.evidence import build_evidence_summary
     from quirk.intelligence.scoring import compute_readiness_score
     ev = build_evidence_summary([_tls_row("a.example"), _redis_tls_timeout_row()])
     assert ev["motion_broker_scan_error_count"] == 0
     result = compute_readiness_score(ev)
-    assert result["score"] == 82
+    assert result["score"] == 81  # Phase 257 SCORE-24 neutral entry: was 82
     assert sum(1 for v in result["subscores"].values() if v is not None) == 4
     assert result["subscores"]["data_in_motion"] == 25
 

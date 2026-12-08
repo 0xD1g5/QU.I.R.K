@@ -16,8 +16,8 @@ JWT rows never reach the OIDC RS-family lookup, where RS256 is HIGH.
 
 Score treatment (D-04/D-27): an ordinary CRITICAL or HIGH. It moves the score
 only through the existing consequence ceiling, with no new SCORE_WEIGHTS key.
-One healthy TLS row scores 77; adding a CRITICAL JWKS key scores 31 and a HIGH
-one scores 63, on derive_report_findings and derive_dashboard_scoring_findings.
+One healthy TLS row scores 75; adding a CRITICAL JWKS key scores 30 and a HIGH
+one scores 61 (Phase 257 SCORE-24 neutral entry: was 77/31/63), on derive_report_findings and derive_dashboard_scoring_findings.
 """
 from __future__ import annotations
 
@@ -174,7 +174,9 @@ def test_healthy_keys_produce_no_finding():
         assert _dash(eps) == []
         assert _ident(eps) == []
         scored = _scores([_tls_row(), _jwt_row(_JWKS_HOST, jwk, bits)])
-        assert [s["score"] for s in scored] == [77, 77]
+        # Phase 257 SCORE-24 neutral entry: the clean identity domain no longer
+        # lifts the endpoint base (was 77).
+        assert [s["score"] for s in scored] == [75, 75]
 
 
 def test_kid_dedupe():
@@ -202,7 +204,7 @@ def test_keys_sharing_a_kid_are_evaluated_separately():
             assert _jwt_only(triples) == [(ALG_NONE, "CRITICAL", "JWT")]
             assert len([t for t in triples if t[1] == "CRITICAL"]) == 1
         scored = _scores([_tls_row()] + eps)
-        assert [s["score"] for s in scored] == [31, 31]
+        assert [s["score"] for s in scored] == [30, 30]  # Phase 257 SCORE-24: was 31
 
 
 def test_three_keys_sharing_a_kid_each_get_their_own_rule():
@@ -241,11 +243,12 @@ def test_findings_for_endpoint_never_sees_jwt_rows():
 @pytest.mark.parametrize(
     "case, expected",
     [
-        ("healthy_rs256", 77),
-        ("alg_none", 31),
-        ("key_material", 31),
-        ("hmac_no_material", 63),
-        ("rsa_1024", 63),
+        # Phase 257 SCORE-24 neutral entry: was 77 / 31 / 31 / 63 / 63.
+        ("healthy_rs256", 75),
+        ("alg_none", 30),
+        ("key_material", 30),
+        ("hmac_no_material", 61),
+        ("rsa_1024", 61),
     ],
 )
 def test_weak_jwks_key_lowers_score_on_both_surfaces(case, expected):
@@ -258,9 +261,9 @@ def test_weak_jwks_key_lowers_score_on_both_surfaces(case, expected):
     assert [s["score"] for s in scored] == [expected, expected]
     for s in scored:
         reason = s.get("rating_cap_reason") or ""
-        if expected == 31:
+        if expected == 30:
             assert "1 open CRITICAL finding" in reason
-        elif expected == 63:
+        elif expected == 61:
             assert "1 open HIGH finding" in reason
 
 
