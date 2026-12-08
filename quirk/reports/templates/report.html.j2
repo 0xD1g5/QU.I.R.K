@@ -532,8 +532,9 @@
     {# Phase 98 / TRANS-02 / D-03: Rollup formula explanation block — static prose, no sanitize.
        Phase 188 SCORE-06 / 188-03: the assessed-count and divisor are now interpolated —
        the prior static "six pillar subscores... divided by one-and-a-half" sentence was
-       false for any partial-coverage scan (only assessed domains are summed; the divisor
-       scales with them). #}
+       false for any partial-coverage scan (only assessed domains count; the divisor
+       scales with them). Since SCORE-24 they are combined by the anchored rule, not
+       summed; see the 257 review CR-01 branch below. #}
     <div class="rollup-formula">
       <strong>How this score was computed</strong><br>
       {# 257 review CR-01: since SCORE-24 the numerator is the scorer's rollup_sum
