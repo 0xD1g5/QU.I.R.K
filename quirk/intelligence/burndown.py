@@ -79,6 +79,7 @@ from quirk.intelligence.remediation import ITEM_STATES, OPEN_LIKE_STATES
 from quirk.intelligence.scope_signature import family_for_protocol
 from quirk.models import CryptoEndpoint, RemediationItemFingerprint
 from quirk.scanner.pqc_deadlines import PQC_DEADLINES, deadline_for_algorithm
+from quirk.util.tls_rows import is_pqc_probe_row
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,10 @@ BURNDOWN_MODEL_VERSION = "1.0.0"
 BURNDOWN_BUCKETS = ("key_establishment", "digital_signature", "unmapped")
 
 _UNMAPPED = "unmapped"
+
+# Phase 257 D-20 / F11: rows that carry no observed algorithm of the service
+# (skip advisories, closed ports, error placeholders) are never bucket sources.
+_NON_SOURCE_PROTOCOLS = frozenset({"ADVISORY", "CLOSED", "ERROR"})
 
 
 def _empty_bucket(bucket_name: str) -> Dict[str, Any]:
@@ -235,12 +240,28 @@ def compute_burndown(session: Any, *, scan_run_id: str) -> Dict[str, Dict[str, A
         bucket_name: _empty_bucket(bucket_name) for bucket_name in BURNDOWN_BUCKETS
     }
 
-    endpoints_by_key = {
-        (row.host, row.port): row
-        for row in session.query(CryptoEndpoint)
+    # Phase 257 D-20 / RESEARCH F11: the old ``{(host, port): row}`` map was
+    # last-row-wins with no ORDER BY, so the PQC probe row (persisted after
+    # the TLS row) or a JWT/OIDC row at the same host:443 replaced the real
+    # TLS row as the bucket source. Now: probe rows and ADVISORY/CLOSED/ERROR
+    # rows are never bucket sources; a host:port's buckets are the UNION over
+    # its remaining rows (planner choice, 257-09: a fingerprint at a shared
+    # host:port is late against every deadline any real row there evidences).
+    # Probe rows only feed the TLS 1.3 hybrid check.
+    endpoints_by_key: Dict[tuple, list] = {}
+    probe_keys = set()
+    for row in (
+        session.query(CryptoEndpoint)
         .filter(CryptoEndpoint.scan_run_id == scan_run_id)
         .all()
-    }
+    ):
+        key = (row.host, row.port)
+        if is_pqc_probe_row(row):
+            probe_keys.add(key)
+            continue
+        if (getattr(row, "protocol", None) or "").upper() in _NON_SOURCE_PROTOCOLS:
+            continue
+        endpoints_by_key.setdefault(key, []).append(row)
 
     fingerprint_rows = (
         session.query(RemediationItemFingerprint)
@@ -249,8 +270,20 @@ def compute_burndown(session: Any, *, scan_run_id: str) -> Dict[str, Dict[str, A
     )
 
     for fp_row in fingerprint_rows:
-        endpoint = endpoints_by_key.get((fp_row.host, fp_row.port))
-        buckets = _resolve_buckets_for_endpoint(endpoint)
+        key = (fp_row.host, fp_row.port)
+        rows = endpoints_by_key.get(key) or [None]
+        union = set()
+        for endpoint in rows:
+            union.update(
+                _resolve_buckets_for_endpoint(
+                    endpoint, hybrid_confirmed=key in probe_keys
+                )
+            )
+        if len(union) > 1:
+            # One real row may resolve while a sibling row is unmapped; the
+            # fingerprint is mapped then, so unmapped does not also count it.
+            union.discard(_UNMAPPED)
+        buckets = sorted(union)
 
         state = fp_row.state if fp_row.state in ITEM_STATES else None
 

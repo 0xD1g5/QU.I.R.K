@@ -283,3 +283,50 @@ def test_ssh_without_ssh_audit_json_stays_unmapped(tmp_path):
         "digital_signature": 0,
         "unmapped": 1,
     }
+
+
+# ---------------------------------------------------------------------------
+# D-20 / RESEARCH F11: bucket sources are the union of the real rows
+# ---------------------------------------------------------------------------
+
+
+def test_jwt_row_at_same_host_port_does_not_override_tls_row(tmp_path):
+    """A JWT row persisted after the TLS row at host:443 used to replace it
+    (last row wins). The buckets are now the union of both rows."""
+
+    def seed(session):
+        _seed_endpoint(
+            session,
+            host="10.0.1.1",
+            port=443,
+            tls_version="TLSv1.2",
+            cipher_suite="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+        )
+        _seed_endpoint(session, host="10.0.1.1", port=443, protocol="JWT", cipher_suite="HS256")
+        _seed_fingerprint(session, host="10.0.1.1", port=443)
+
+    assert _counts(_burndown(tmp_path, seed)) == {
+        "key_establishment": 1,
+        "digital_signature": 0,
+        "unmapped": 0,
+    }
+
+
+def test_advisory_and_closed_rows_are_not_bucket_sources(tmp_path):
+    def seed(session):
+        _seed_endpoint(
+            session,
+            host="10.0.1.2",
+            port=443,
+            protocol="ADVISORY",
+            cipher_suite="rsa-kex",
+            scan_error="coverage_skip: advisory",
+        )
+        _seed_endpoint(session, host="10.0.1.2", port=443, protocol="CLOSED", cert_sig_alg="rsasha256")
+        _seed_fingerprint(session, host="10.0.1.2", port=443)
+
+    assert _counts(_burndown(tmp_path, seed)) == {
+        "key_establishment": 0,
+        "digital_signature": 0,
+        "unmapped": 1,
+    }

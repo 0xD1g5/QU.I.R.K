@@ -258,3 +258,44 @@ def test_python_and_sql_probe_filters_select_the_same_rows():
     finally:
         session.close()
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Burndown bucket source (D-20, D-22, D-25; plan 257-09)
+# ---------------------------------------------------------------------------
+
+
+def test_burndown_buckets_from_the_real_row_not_the_probe_row():
+    """Real row + its probe row at one host:port: fingerprints there are
+    bucketed from the real row (RSA certificate -> digital_signature), never
+    from the probe row's X25519MLKEM768 (a KEM -> key_establishment), and the
+    confirmed hybrid suppresses the implied TLS 1.3 classical group."""
+    from quirk.intelligence.burndown import compute_burndown
+    from quirk.models import RemediationItemFingerprint
+
+    engine, TestingSession = _make_session_factory()
+    session = TestingSession()
+    try:
+        # Probe row persisted AFTER the real row, as run_scan.py does.
+        session.add_all([_real_row(), _probe_row()])
+        session.add(
+            RemediationItemFingerprint(
+                remediation_item_id=None,
+                slug="weak-tls-cipher",
+                scan_run_id=SCAN_RUN_ID,
+                finding_fingerprint="fp-probe-host",
+                host="10.0.0.1",
+                port=443,
+                finding_title="RSA certificate key",
+                state="open",
+                observed_at=SCANNED_AT,
+            )
+        )
+        session.commit()
+        result = compute_burndown(session, scan_run_id=SCAN_RUN_ID)
+        assert result["digital_signature"]["fingerprints"] == 1
+        assert result["key_establishment"]["fingerprints"] == 0
+        assert result["unmapped"]["fingerprints"] == 0
+    finally:
+        session.close()
+        engine.dispose()
