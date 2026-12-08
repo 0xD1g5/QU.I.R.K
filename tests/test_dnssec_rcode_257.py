@@ -218,6 +218,92 @@ def test_servfail_only_zone_yields_no_findings_without_outcomes():
 # 257 review WR-03: NOERROR-empty without AA
 # ---------------------------------------------------------------------------
 
+RESOLVER_IP = "192.0.2.53"
+
+
+def _answer(request, shape):
+    """A real dnspython reply to a DNSKEY *request* in one of these shapes:
+    ``unsigned`` (NOERROR, empty, AA), ``signed`` (NOERROR, DNSKEY, AA),
+    ``lame`` (NOERROR, empty, AA clear), ``lame-signed`` (DNSKEY, AA clear),
+    ``servfail`` (AA clear)."""
+    q = request.question[0]
+    resp = dns.message.make_response(request)
+    if shape in ("signed", "lame-signed"):
+        resp.answer.append(dns.rrset.from_text(
+            q.name, 300, "IN", "DNSKEY", f"257 3 13 {_P256_KEY}"))
+    if shape in ("unsigned", "signed"):
+        resp.flags |= dns.flags.AA
+    if shape == "servfail":
+        resp.set_rcode(dns.rcode.SERVFAIL)
+    return resp
+
+
+def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=None,
+                ns_ips_via_resolver=None):
+    """Scan with one NS per entry of *shapes_by_ip* (dict order = NS order).
+
+    Direct path: the system resolver returns those NS addresses. With
+    *resolver*, the resolver answers the NS query with names that resolve to
+    *ns_ips_via_resolver* (empty list -> nothing resolves -> fallback to the
+    resolver host itself, the only query that is sent to the resolver).
+    """
+    ips = list(shapes_by_ip)
+
+    def ns_resolve(qname, rdtype, **kwargs):
+        if rdtype == "NS":
+            recs = []
+            for n in range(len(ips)):
+                rec = MagicMock()
+                rec.target = f"ns{n}.example."
+                recs.append(rec)
+            ans = MagicMock()
+            ans.__iter__ = MagicMock(return_value=iter(recs))
+            return ans
+        a = MagicMock()
+        a.address = ips[int(str(qname)[2:].split(".")[0])]
+        ans = MagicMock()
+        ans.__iter__ = MagicMock(return_value=iter([a]))
+        return ans
+
+    via = ns_ips_via_resolver if ns_ips_via_resolver is not None else ips
+
+    def fake(request, where, port=53, timeout=None, **kw):
+        q = request.question[0]
+        resp = dns.message.make_response(request)
+        if q.rdtype == dns.rdatatype.NS and where == RESOLVER_IP:
+            for n in range(len(via)):
+                resp.answer.append(dns.rrset.from_text(
+                    q.name, 300, "IN", "NS", f"ns{n}.example."))
+            return resp, False
+        if q.rdtype == dns.rdatatype.A and where == RESOLVER_IP:
+            n = int(q.name.to_text()[2:].split(".")[0])
+            resp.answer.append(dns.rrset.from_text(q.name, 300, "IN", "A", via[n]))
+            return resp, False
+        if q.rdtype != dns.rdatatype.DNSKEY:
+            return resp, False
+        shape = shapes_by_ip[where]
+        if shape == "timeout":
+            raise dns.exception.Timeout()
+        return _answer(request, shape), False
+
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=ns_resolve), \
+         patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=fake), \
+         patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
+        return scan_dnssec_targets(
+            list(zones), timeout=5, outcomes=outcomes,
+            resolver=f"{resolver}:53" if resolver else None,
+        )
+
+
+def _verdict(rows):
+    if not rows:
+        return "none"
+    if any(r.service_detail == "unsigned-zone" for r in rows):
+        return "unsigned"
+    assert any(r.cert_pubkey_alg == "ECDSAP256SHA256" for r in rows)
+    return "signed"
+
+
 @pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
 def test_direct_noerror_empty_without_aa_is_not_unsigned(with_sink):
     """Direct path (no dnssec_resolver): the DNSKEY query went to the zone's own
@@ -237,16 +323,26 @@ def test_direct_noerror_empty_without_aa_is_not_unsigned(with_sink):
 
 
 @pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
-def test_configured_resolver_noerror_empty_without_aa_is_still_unsigned(with_sink):
-    """Resolver path (connectors.dnssec_resolver set, e.g. a recursive 8.8.8.8):
-    recursive answers never carry AA, so AA is not required there, or every
-    genuinely unsigned zone would disappear."""
+def test_resolver_configured_query_to_zone_ns_still_needs_aa(with_sink):
+    """R2-WR-01: with dnssec_resolver set, the resolver only locates the
+    nameservers; the DNSKEY query goes to the zone's NS (10.0.0.9 here), which
+    must answer authoritatively. A lame NS gives no unsigned row."""
     sink = TargetOutcomes(["zone.example"]) if with_sink else None
-    rows = _scan({"zone.example": ("empty-noaa", dns.rcode.NOERROR)},
-                 ["zone.example"], outcomes=sink, resolver="192.0.2.53:53")
-    assert len(rows) == 1
-    assert rows[0].cert_pubkey_alg == "NONE"
-    assert rows[0].service_detail == "unsigned-zone"
+    rows = _scan_multi({"10.0.0.9": "lame"}, outcomes=sink, resolver=RESOLVER_IP)
+    assert rows == []
+    if with_sink:
+        assert _kinds(sink, "zone.example") == [OUTCOME_UNEXPECTED_RESPONSE]
+
+
+@pytest.mark.parametrize("with_sink", [True, False], ids=["outcomes", "no-outcomes"])
+def test_resolver_fallback_query_noerror_empty_without_aa_is_unsigned(with_sink):
+    """R2-WR-01: only when no NS address resolved does the DNSKEY query go to
+    the configured resolver itself. That answer is resolver-trusting: AA is
+    not required (a recursive resolver never sets it)."""
+    sink = TargetOutcomes(["zone.example"]) if with_sink else None
+    rows = _scan_multi({RESOLVER_IP: "lame"}, outcomes=sink, resolver=RESOLVER_IP,
+                       ns_ips_via_resolver=[])
+    assert _verdict(rows) == "unsigned"
     if with_sink:
         assert _kinds(sink, "zone.example") == [OUTCOME_ANSWERED]
 

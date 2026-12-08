@@ -415,14 +415,18 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
                 break
 
     # 257 review WR-03 (narrows D-35: NOERROR stays necessary, not sufficient).
-    # On the direct path (no connectors.dnssec_resolver) the DNSKEY query goes
-    # to the zone's own nameserver, so a NOERROR answer with no DNSKEY and the
-    # AA flag clear is a referral or a lame / non-authoritative server, not
-    # proof the zone is unsigned. A configured resolver may be recursive, whose
-    # answers never carry AA, so the AA requirement applies only here.
+    # A NOERROR answer with no DNSKEY and the AA flag clear from a zone's own
+    # nameserver is a referral or a lame / non-authoritative server, not proof
+    # the zone is unsigned.
+    # 257 review R2-WR-01: with connectors.dnssec_resolver set, the resolver
+    # only locates the nameservers; the DNSKEY query still goes to them, so AA
+    # is required there too. It is waived only when the query actually went
+    # to the configured resolver (``_resolve_ns`` falls back to the resolver
+    # host when no NS address resolved); that answer is resolver-trusting.
+    queried_resolver = bool(resolver_host) and ns_ip == resolver_host
     if (
         dnskey_rrset is None
-        and not resolver_host
+        and not queried_resolver
         and not (dnskey_response.flags & dns.flags.AA)
     ):
         if outcomes is not None:

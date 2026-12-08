@@ -1664,10 +1664,11 @@ signing algorithms (RSASHA1, RSASHA256, ECDSAP256SHA256, ED25519, etc.) against 
 digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependency.
 
 A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with
-NOERROR and no DNSKEY record. When the scanner asks the zone's own nameserver (no
-`connectors.dnssec_resolver` set), that answer must also carry the authoritative-answer (AA)
-flag; a configured resolver may be recursive, whose answers never carry AA, so it is not held to
-it. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA from the zone's own
+NOERROR and no DNSKEY record, and that answer must carry the authoritative-answer (AA) flag.
+This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
+zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone whose
+nameserver addresses do not resolve: the scanner then asks the configured resolver itself and
+trusts its answer without AA, since a recursive resolver never sets it. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA from the zone's own
 nameserver (a referral or a lame server), or no answer at all, is a target that did not answer: it produces no `unsigned-zone` row and no "DNSSEC: NONE"
 finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
 (it counts as one scan error and can lower confidence); when no zone answered, the DNSSEC
