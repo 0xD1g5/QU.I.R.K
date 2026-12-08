@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 231 D-09 assessed-state contract, extended by Phase 234 SCORE-10: hand-authored test input read by both tests/test_qramm_assessment_parity.py (pytest, real API) and src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx (vitest); not a generator artifact. Three cases: (1) the top-level scenario (rows, statuses, and the D-14 overall over assessed dimensions only: expected_overall = mean(CVI 0.0, SGRM 2.0, DPE 0.0) = 0.6667, ITR not assessed and excluded); (2) stale_case (D-15: answers saved after the score make the dimension stale, never self-assessed); (3) legacy_score_json (D-25: a score_json without answered_by_dimension reads stale per answered dimension and the overall reads recalculate). Phase 234 review D-31 (WR-05): overall_maturity_levels is the one overall maturity mapping (CSNP levels from Basic = 1.0 up; a mean below 1.0 reads 'Below Basic', never 'Basic'); Python quirk.qramm.scoring and the TS twin are both pinned to it by overall_maturity_probes, so expected_maturity for the 0.6667 scenario is 'Below Basic'.",
+  "_comment": "Phase 231 D-09 assessed-state contract, extended by Phase 234 SCORE-10: hand-authored test input read by both tests/test_qramm_assessment_parity.py (pytest, real API) and src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx (vitest); not a generator artifact. Three cases: (1) the top-level scenario (rows, statuses, and the D-14 overall over assessed dimensions only: expected_overall = mean(CVI 0.0, SGRM 2.0, DPE 0.0) = 0.6667, ITR not assessed and excluded); (2) stale_case (D-15: answers saved after the score make the dimension stale, never self-assessed); (3) legacy_score_json (D-25: a score_json without answered_by_dimension reads stale per answered dimension and the overall reads recalculate). Phase 257 SCORE-21 (D-26/D-27) adds changed_value_case (same counts, one answer value changed -> that dimension stale, overall stale), legacy_counts_only_case (a score without answers_by_dimension falls back to the count comparison) and non_integer_answer_values_case (a crafted non-integer persisted value can only make a dimension stale). Phase 234 review D-31 (WR-05): overall_maturity_levels is the one overall maturity mapping (CSNP levels from Basic = 1.0 up; a mean below 1.0 reads 'Below Basic', never 'Basic'); Python quirk.qramm.scoring and the TS twin are both pinned to it by overall_maturity_probes, so expected_maturity for the 0.6667 scenario is 'Below Basic'.",
   "answers": [
     {
       "question_number": 1,
@@ -814,6 +814,475 @@
     "expected_score_stale": true,
     "expected_overall_state": "recalculate",
     "expected_overall_label": "Recalculate to apply the updated overall"
+  },
+  "changed_value_case": {
+    "_comment": "Phase 257 D-26 / D-27 (SCORE-21): score the scenario's answers, then change ONE answer's value (SGRM question 31, level 2 -> 3) WITHOUT rescoring. Every dimension's answered count is unchanged, so the pre-257 count comparison read this score current; the answer values persisted with the score (answers_by_dimension, {dimension: {str(question_number): answer_value}}) differ from the live values for SGRM, so SGRM reads stale (relevance null) and the overall is stale. CVI and DPE are unchanged; ITR has no answers and stays pending.",
+    "answers_before_score": [
+      {
+        "question_number": 1,
+        "answer_value": 3
+      },
+      {
+        "question_number": 2,
+        "answer_value": 3
+      },
+      {
+        "question_number": 3,
+        "answer_value": 3
+      },
+      {
+        "question_number": 31,
+        "answer_value": 2
+      },
+      {
+        "question_number": 32,
+        "answer_value": 2
+      },
+      {
+        "question_number": 33,
+        "answer_value": 2
+      },
+      {
+        "question_number": 34,
+        "answer_value": 2
+      },
+      {
+        "question_number": 35,
+        "answer_value": 2
+      },
+      {
+        "question_number": 36,
+        "answer_value": 2
+      },
+      {
+        "question_number": 37,
+        "answer_value": 2
+      },
+      {
+        "question_number": 38,
+        "answer_value": 2
+      },
+      {
+        "question_number": 39,
+        "answer_value": 2
+      },
+      {
+        "question_number": 40,
+        "answer_value": 2
+      },
+      {
+        "question_number": 41,
+        "answer_value": 2
+      },
+      {
+        "question_number": 42,
+        "answer_value": 2
+      },
+      {
+        "question_number": 43,
+        "answer_value": 2
+      },
+      {
+        "question_number": 44,
+        "answer_value": 2
+      },
+      {
+        "question_number": 45,
+        "answer_value": 2
+      },
+      {
+        "question_number": 46,
+        "answer_value": 2
+      },
+      {
+        "question_number": 47,
+        "answer_value": 2
+      },
+      {
+        "question_number": 48,
+        "answer_value": 2
+      },
+      {
+        "question_number": 49,
+        "answer_value": 2
+      },
+      {
+        "question_number": 50,
+        "answer_value": 2
+      },
+      {
+        "question_number": 51,
+        "answer_value": 2
+      },
+      {
+        "question_number": 52,
+        "answer_value": 2
+      },
+      {
+        "question_number": 53,
+        "answer_value": 2
+      },
+      {
+        "question_number": 54,
+        "answer_value": 2
+      },
+      {
+        "question_number": 55,
+        "answer_value": 2
+      },
+      {
+        "question_number": 56,
+        "answer_value": 2
+      },
+      {
+        "question_number": 57,
+        "answer_value": 2
+      },
+      {
+        "question_number": 58,
+        "answer_value": 2
+      },
+      {
+        "question_number": 59,
+        "answer_value": 2
+      },
+      {
+        "question_number": 60,
+        "answer_value": 2
+      },
+      {
+        "question_number": 61,
+        "answer_value": 4
+      },
+      {
+        "question_number": 62,
+        "answer_value": 4
+      },
+      {
+        "question_number": 63,
+        "answer_value": 4
+      },
+      {
+        "question_number": 64,
+        "answer_value": 4
+      },
+      {
+        "question_number": 65,
+        "answer_value": 4
+      }
+    ],
+    "expected_answers_by_dimension": {
+      "CVI": {
+        "1": 3,
+        "2": 3,
+        "3": 3
+      },
+      "SGRM": {
+        "31": 2,
+        "32": 2,
+        "33": 2,
+        "34": 2,
+        "35": 2,
+        "36": 2,
+        "37": 2,
+        "38": 2,
+        "39": 2,
+        "40": 2,
+        "41": 2,
+        "42": 2,
+        "43": 2,
+        "44": 2,
+        "45": 2,
+        "46": 2,
+        "47": 2,
+        "48": 2,
+        "49": 2,
+        "50": 2,
+        "51": 2,
+        "52": 2,
+        "53": 2,
+        "54": 2,
+        "55": 2,
+        "56": 2,
+        "57": 2,
+        "58": 2,
+        "59": 2,
+        "60": 2
+      },
+      "DPE": {
+        "61": 4,
+        "62": 4,
+        "63": 4,
+        "64": 4,
+        "65": 4
+      },
+      "ITR": {}
+    },
+    "answers_after_score": [
+      {
+        "question_number": 31,
+        "answer_value": 3
+      }
+    ],
+    "expected_coverage_status": {
+      "CVI": "covered",
+      "SGRM": "stale",
+      "DPE": "self-assessed",
+      "ITR": "pending"
+    },
+    "expected_dimension_state": {
+      "CVI": "scanner-measured",
+      "SGRM": "stale",
+      "DPE": "self-assessed",
+      "ITR": "not-assessed"
+    },
+    "expected_score_stale": true,
+    "expected_overall_state": "stale",
+    "expected_overall_label": "Stale — recalculate"
+  },
+  "legacy_counts_only_case": {
+    "_comment": "Phase 257 D-26 fallback: the scenario's answers, scored, then answers_by_dimension is removed from the persisted score_json (a score saved before Phase 257, which carries answered counts but no answer values), then SGRM question 31 changes value (count unchanged). Without the persisted values the count comparison is the unchanged fallback: the counts still match, so every dimension keeps its current state and the overall reads current.",
+    "answers": [
+      {
+        "question_number": 1,
+        "answer_value": 3
+      },
+      {
+        "question_number": 2,
+        "answer_value": 3
+      },
+      {
+        "question_number": 3,
+        "answer_value": 3
+      },
+      {
+        "question_number": 31,
+        "answer_value": 2
+      },
+      {
+        "question_number": 32,
+        "answer_value": 2
+      },
+      {
+        "question_number": 33,
+        "answer_value": 2
+      },
+      {
+        "question_number": 34,
+        "answer_value": 2
+      },
+      {
+        "question_number": 35,
+        "answer_value": 2
+      },
+      {
+        "question_number": 36,
+        "answer_value": 2
+      },
+      {
+        "question_number": 37,
+        "answer_value": 2
+      },
+      {
+        "question_number": 38,
+        "answer_value": 2
+      },
+      {
+        "question_number": 39,
+        "answer_value": 2
+      },
+      {
+        "question_number": 40,
+        "answer_value": 2
+      },
+      {
+        "question_number": 41,
+        "answer_value": 2
+      },
+      {
+        "question_number": 42,
+        "answer_value": 2
+      },
+      {
+        "question_number": 43,
+        "answer_value": 2
+      },
+      {
+        "question_number": 44,
+        "answer_value": 2
+      },
+      {
+        "question_number": 45,
+        "answer_value": 2
+      },
+      {
+        "question_number": 46,
+        "answer_value": 2
+      },
+      {
+        "question_number": 47,
+        "answer_value": 2
+      },
+      {
+        "question_number": 48,
+        "answer_value": 2
+      },
+      {
+        "question_number": 49,
+        "answer_value": 2
+      },
+      {
+        "question_number": 50,
+        "answer_value": 2
+      },
+      {
+        "question_number": 51,
+        "answer_value": 2
+      },
+      {
+        "question_number": 52,
+        "answer_value": 2
+      },
+      {
+        "question_number": 53,
+        "answer_value": 2
+      },
+      {
+        "question_number": 54,
+        "answer_value": 2
+      },
+      {
+        "question_number": 55,
+        "answer_value": 2
+      },
+      {
+        "question_number": 56,
+        "answer_value": 2
+      },
+      {
+        "question_number": 57,
+        "answer_value": 2
+      },
+      {
+        "question_number": 58,
+        "answer_value": 2
+      },
+      {
+        "question_number": 59,
+        "answer_value": 2
+      },
+      {
+        "question_number": 60,
+        "answer_value": 2
+      },
+      {
+        "question_number": 61,
+        "answer_value": 4
+      },
+      {
+        "question_number": 62,
+        "answer_value": 4
+      },
+      {
+        "question_number": 63,
+        "answer_value": 4
+      },
+      {
+        "question_number": 64,
+        "answer_value": 4
+      },
+      {
+        "question_number": 65,
+        "answer_value": 4
+      }
+    ],
+    "removed_score_keys": [
+      "answers_by_dimension"
+    ],
+    "answers_after_score": [
+      {
+        "question_number": 31,
+        "answer_value": 3
+      }
+    ],
+    "expected_coverage_status": {
+      "CVI": "covered",
+      "SGRM": "self-assessed",
+      "DPE": "self-assessed",
+      "ITR": "pending"
+    },
+    "expected_dimension_state": {
+      "CVI": "scanner-measured",
+      "SGRM": "self-assessed",
+      "DPE": "self-assessed",
+      "ITR": "not-assessed"
+    },
+    "expected_score_stale": false,
+    "expected_overall_state": "current"
+  },
+  "non_integer_answer_values_case": {
+    "_comment": "Phase 257 D-26 untrusted-blob rule (T-234-02, T-257-07): the scenario's answers, scored, then the persisted answers_by_dimension is replaced with crafted values. A value that is not an integer (the string \"2\" for SGRM 31, the fraction 4.5 for DPE 61) cannot vouch for the live answer, so SGRM and DPE read stale on both twins, never current. 3.0 is an integer value that JSON and JavaScript cannot tell from 3, so CVI stays current. ITR has zero live answers and stays pending.",
+    "answers_by_dimension": {
+      "CVI": {
+        "1": 3.0,
+        "2": 3,
+        "3": 3
+      },
+      "SGRM": {
+        "31": "2",
+        "32": 2,
+        "33": 2,
+        "34": 2,
+        "35": 2,
+        "36": 2,
+        "37": 2,
+        "38": 2,
+        "39": 2,
+        "40": 2,
+        "41": 2,
+        "42": 2,
+        "43": 2,
+        "44": 2,
+        "45": 2,
+        "46": 2,
+        "47": 2,
+        "48": 2,
+        "49": 2,
+        "50": 2,
+        "51": 2,
+        "52": 2,
+        "53": 2,
+        "54": 2,
+        "55": 2,
+        "56": 2,
+        "57": 2,
+        "58": 2,
+        "59": 2,
+        "60": 2
+      },
+      "DPE": {
+        "61": 4.5,
+        "62": 4,
+        "63": 4,
+        "64": 4,
+        "65": 4
+      },
+      "ITR": {}
+    },
+    "expected_coverage_status": {
+      "CVI": "covered",
+      "SGRM": "stale",
+      "DPE": "stale",
+      "ITR": "pending"
+    },
+    "expected_dimension_state": {
+      "CVI": "scanner-measured",
+      "SGRM": "stale",
+      "DPE": "stale",
+      "ITR": "not-assessed"
+    },
+    "expected_score_stale": true,
+    "expected_overall_state": "stale"
   },
   "rows": [
     {

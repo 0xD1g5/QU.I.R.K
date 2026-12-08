@@ -37,6 +37,9 @@ def test_qramm_score_response_has_canonical_fields() -> None:
         "dimensions_assessed",
         "dimensions_total",
     }
+    # Phase 257 D-26 (SCORE-21): the answer values persisted with the score
+    # so a changed value (same count) marks it stale.
+    expected |= {"answers_by_dimension"}
     missing = expected - fields
     assert not missing, f"QrammScoreResponse missing fields: {missing}"
 
@@ -58,6 +61,8 @@ def test_qramm_score_response_overall_is_optional() -> None:
     }
     assert QrammScoreResponse(overall=None, **base).overall is None
     assert QrammScoreResponse(overall=0.6667, **base).overall == 0.6667
+    # Phase 257 D-26: answers_by_dimension defaults to an empty map.
+    assert QrammScoreResponse(overall=None, **base).answers_by_dimension == {}
 
 
 def test_score_endpoint_declares_response_model() -> None:
