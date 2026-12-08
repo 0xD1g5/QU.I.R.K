@@ -106,15 +106,14 @@ def _html(tmp_path, exec_content, score=None):
 
 
 def _docx(tmp_path, exec_content):
-    try:
-        from docx import Document
-    except ImportError:
-        pytest.skip("python-docx not installed")
+    # importorskip maps to the declared `docx` extra (skip registry auto-allow, Phase 184 D-05).
+    # Once python-docx imports, a False from the renderer is a failure, never a skip.
+    Document = pytest.importorskip("docx").Document
     from quirk.reports.docx_renderer import render_docx_report
 
     path = os.path.join(str(tmp_path), "r.docx")
-    if render_docx_report(path=path, cfg=_cfg(), findings=[], exec_content=exec_content) is False:
-        pytest.skip("python-docx not installed")
+    rendered = render_docx_report(path=path, cfg=_cfg(), findings=[], exec_content=exec_content)
+    assert rendered is not False, "render_docx_report returned False with python-docx installed"
     return "\n".join(p.text for p in Document(path).paragraphs)
 
 
