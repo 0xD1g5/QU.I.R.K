@@ -9,6 +9,7 @@ try:
     import dns.exception
     import dns.message
     import dns.query
+    import dns.rcode
     import dns.rdatatype
     import dns.resolver
     import dns.dnssec
@@ -20,6 +21,7 @@ except ImportError:
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
+    OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
 )
@@ -369,20 +371,42 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         if _t else None
     )
 
-    if outcomes is not None:
-        if dnskey_response is None:
-            # 235.3 review A-WR-06: a silent authoritative server (timeout,
-            # UDP/TCP 53 egress blocked) is not an answer, and an
-            # ``unsigned-zone`` row here would be a false negative.
+    if dnskey_response is None:
+        # 235.3 review A-WR-06: a silent authoritative server (timeout,
+        # UDP/TCP 53 egress blocked) is not an answer, and an
+        # ``unsigned-zone`` row here would be a false negative.
+        # Phase 257 SCORE-25 (D-35): the same holds with no outcome sink.
+        if outcomes is not None:
             outcomes.record(
                 domain, OUTCOME_UNREACHABLE,
                 f"authoritative nameserver {ns_ip} did not answer the DNSKEY query",
             )
-            if logger:
-                logger.warning(
-                    "DNSSEC: authoritative NS %s did not answer for %s", ns_ip, domain,
-                )
-            return []
+        if logger:
+            logger.warning(
+                "DNSSEC: authoritative NS %s did not answer for %s", ns_ip, domain,
+            )
+        return []
+
+    # Phase 257 SCORE-25 (D-35): only NOERROR can mean "no DNSKEY, unsigned".
+    # A SERVFAIL / REFUSED / NXDOMAIN / NOTAUTH answer has an empty answer
+    # section too, so without this check a broken or refusing server became
+    # an unsigned zone and a false HIGH "DNSSEC: NONE".
+    rc = dnskey_response.rcode()
+    if rc != dns.rcode.NOERROR:
+        rc_text = dns.rcode.to_text(rc)
+        if outcomes is not None:
+            outcomes.record(
+                domain, OUTCOME_UNEXPECTED_RESPONSE,
+                f"authoritative nameserver {ns_ip} answered {rc_text} to the DNSKEY query",
+            )
+        if logger:
+            logger.warning(
+                "DNSSEC: authoritative NS %s answered %s to the DNSKEY query for %s",
+                ns_ip, rc_text, domain,
+            )
+        return []
+
+    if outcomes is not None:
         outcomes.record(domain, OUTCOME_ANSWERED)
 
     # Find DNSKEY rrset in answer section
