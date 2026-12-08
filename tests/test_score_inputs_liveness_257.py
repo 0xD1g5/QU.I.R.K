@@ -240,3 +240,23 @@ def test_liveness_prepass_rows_no_finding_on_either_surface(surface):
 @pytest.mark.parametrize("kind", ["liveness_skip", "privilege_fallback"])
 def test_liveness_prepass_row_alone_no_finding(surface, kind):
     assert DERIVERS[surface](ADDED[kind]()) == []
+
+
+# Only the two liveness pre-pass categories change (D-13). These are the
+# findings each other ADVISORY row produced at 30d5e9e0, checked against that
+# tree in 257-01-SUMMARY.md.
+_UNCHANGED_ADVISORY_FINDINGS = {
+    ("old_openssl", "report"): [("INFO", "Informational protocol observation")],
+    ("old_openssl", "dashboard"): [("INFO", "Informational protocol observation")],
+    ("connector_outage", "report"): [("INFO", "Connector skipped — no target answered")],
+    ("connector_outage", "dashboard"): [],
+    ("unreached_broker", "report"): [("INFO", "Informational protocol observation")],
+    ("unreached_broker", "dashboard"): [("INFO", "Informational protocol observation")],
+}
+
+
+@pytest.mark.parametrize("kind,surface", sorted(_UNCHANGED_ADVISORY_FINDINGS))
+def test_other_advisory_rows_keep_their_findings(kind, surface):
+    got = sorted((str(f["severity"]).upper(), f["title"])
+                 for f in DERIVERS[surface](ADDED[kind]()))
+    assert got == _UNCHANGED_ADVISORY_FINDINGS[(kind, surface)]
