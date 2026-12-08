@@ -34255,24 +34255,24 @@ grep -c "test_p2b_score_does_not_improve_by_observing_more_healthy_endpoints" te
 **Date:** 2026-10-27  **Tester:** automated
 **Notes:** Plan 234-03 (D-11; the first node was renamed in 234-03, D-26) closed todo 261023. Review fix D-30 (`53c8a460`) added the scan-error half: the review's probe (40 legacy-TLS rows plus one Kerberos scan-error row) went from 71 with identity 25 over 4 domains to 66 with identity not assessed over 3 domains; the remaining 2 points below 68 come from the row's own scan error (the D-19 class).
 
-### UAT-234-07: A newly assessed domain still raises the headline, as deliberate coverage credit
+### UAT-234-07: A newly assessed domain enters the headline neutrally
 
 **ID:** UAT-234-07
-**Title:** A newly assessed domain still raises the headline, as deliberate coverage credit
-**Maps to:** CONTEXT O-6 (not SCORE-09's property)
+**Title:** A newly assessed domain enters the headline neutrally
+**Maps to:** SCORE-24 (ROADMAP Phase 257 criterion 6; supersedes CONTEXT O-6's coverage credit)
 
-**What to test:** SCORE-09 covers more endpoints in domains that are already assessed. The first clean row of a domain that was not assessed still raises the headline through Phase 188's exclude-and-rescale. This is pinned so the step stays visible and deliberate.
+**What to test:** SCORE-09 covers more endpoints in domains that are already assessed. This case covers the first row of a domain that was not assessed before. A clean first row must leave the headline and the computed score exactly where they were; a weak first row must lower the computed score.
 
 **Steps:**
 ```
-.venv/bin/python -m pytest -q -m "" tests/test_score_newly_assessed_domain.py::test_newly_assessed_domain_step_is_deliberate_coverage_credit
+.venv/bin/python -m pytest -q -m "" tests/test_score_newly_assessed_domain.py::test_newly_assessed_clean_domain_is_neutral tests/test_score_newly_assessed_domain.py::test_newly_assessed_weak_domain_lowers
 ```
 
-**Pass Criteria:** The run reports 3 passed (R2, R3, R4).
+**Pass Criteria:** The run reports 6 passed (R2, R3, R4 for each test).
 
-**Result:** - [x] PASS (2026-10-27 3 passed — covered by `tests/test_score_newly_assessed_domain.py::test_newly_assessed_domain_step_is_deliberate_coverage_credit`)  - [ ] FAIL  - [ ] SKIP
-**Date:** 2026-10-27  **Tester:** automated
-**Notes:** Plan 234-03 (`f87efc34`). This is NOT SCORE-09's property: it pins a deliberate step, it does not claim one is absent. Measured (record §10): one clean SMTP-STARTTLS row moves R2 77/92 to 78/93, R3 44/82 to 46/85 and R4 22/66 to 24/72; the 3.0 scorer gives the same numbers. Whether the first clean row of a domain should move the headline is an open decision, filed as `.planning/todos/pending/261027-score-newly-assessed-domain-step-is-coverage-credit.md` under HORIZON 999.139.
+**Result:** - [x] PASS (2026-12-08 6 passed — covered by `tests/test_score_newly_assessed_domain.py::test_newly_assessed_clean_domain_is_neutral` and `tests/test_score_newly_assessed_domain.py::test_newly_assessed_weak_domain_lowers`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-08  **Tester:** automated
+**Notes:** Re-dispositioned in Phase 257 (SCORE-24, operator decision 2026-12-06, formula amendment A-01 2026-12-08). Until then this case pinned the opposite: one clean SMTP-STARTTLS row raised R2 77/92 to 78/93, R3 44/82 to 46/85 and R4 22/66 to 24/72 (emitted/computed). The headline now anchors on the mean of the three endpoint domains and each other assessed domain subtracts only its shortfall, divided over all six domains. Measured: R2 74/88, R3 42/77 and R4 19/55 with and without the clean row; with a weak email cipher on that row (data in motion 24) R2 73/87, R3 41/76, R4 18/54. The no-base fallback and the all-six-domains equivalence are pinned by the same file's `test_no_base_domain_keeps_the_raw_mean` and `test_all_six_assessed_equals_literal_d31`.
 
 ### UAT-234-08: The retargeted roadmap items fire on the scored inputs and carry a real lift
 

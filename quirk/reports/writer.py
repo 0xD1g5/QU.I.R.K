@@ -694,6 +694,12 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
             # the rollup arithmetic (domains_assessed * 25 / 100) that every
             # other headline surface (CLI/HTML/DOCX/scorecard/ScoreData) exposes.
             "score_divisor": score.get("score_divisor"),
+            # Phase 257 SCORE-24 (same reason as WR-07 above): under neutral
+            # entry the subscore sum no longer divides to the headline, so a
+            # consumer needs the scorer's own rollup numerator and pre-ceiling
+            # score to check `rollup_sum / score_divisor = computed_score`.
+            "computed_score": score.get("computed_score"),
+            "rollup_sum": score.get("rollup_sum"),
             "coverage_disclosure": score.get("coverage_disclosure"),
             "scoring_version": score.get("scoring_version"),
         },
