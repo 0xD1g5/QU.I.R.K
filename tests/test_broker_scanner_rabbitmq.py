@@ -135,15 +135,29 @@ def test_scan_one_rabbitmq_5671_returns_amqps_endpoint():
 # Test 2 — RABBIT-02 positive: recv returns binary METHOD frame -> True
 # ---------------------------------------------------------------------------
 
-def test_detect_amqp_plaintext_true_on_binary_response():
-    """RABBIT-02 positive: recv returns binary METHOD frame (non-empty) -> True.
+def _recv_from(data: bytes):
+    """A recv(n) side effect that serves ``data`` like a real socket, then EOF."""
+    state = {"buf": data}
 
-    Proves len(data) > 0 logic — the response is a binary frame, not b'AMQP'-prefixed.
+    def _recv(n):
+        out, state["buf"] = state["buf"][:n], state["buf"][n:]
+        return out
+    return _recv
+
+
+def test_detect_amqp_plaintext_true_on_binary_response():
+    """RABBIT-02 / SCORE-27 positive: a binary Connection.Start METHOD frame -> True.
+
+    The response is a binary frame, not b'AMQP'-prefixed. Since Phase 257
+    (A-03) the frame must be a METHOD frame on channel 0 with class 10 /
+    method 10 (Connection.Start); any other non-empty reply is False (see
+    test_detect_amqp_plaintext_false_on_non_amqp_reply). Name kept for
+    docs/UAT-SERIES.md UAT-33-05.
     """
-    binary_method_frame = b"\x01\x00\x00\x00\x00\x00\xbe\x00\x0a\x00\x00"
+    binary_method_frame = b"\x01\x00\x00\x00\x00\x00\xbe\x00\x0a\x00\x0a\x00\x09"
 
     mock_sock = MagicMock()
-    mock_sock.recv.return_value = binary_method_frame
+    mock_sock.recv.side_effect = _recv_from(binary_method_frame)
     mock_ctx = MagicMock()
     mock_ctx.__enter__.return_value = mock_sock
     mock_ctx.__exit__.return_value = False
@@ -151,7 +165,21 @@ def test_detect_amqp_plaintext_true_on_binary_response():
     with patch("socket.create_connection", return_value=mock_ctx):
         result = _detect_amqp_plaintext("rabbitmq.example.com", 5672)
 
-    assert result is True, "Binary METHOD frame response should return True (len(data)>0)"
+    assert result is True, "Connection.Start METHOD frame response should return True"
+
+
+def test_detect_amqp_plaintext_false_on_non_amqp_reply():
+    """SCORE-27 (257 A-03): a non-empty non-AMQP reply (TLS alert) -> False."""
+    mock_sock = MagicMock()
+    mock_sock.recv.side_effect = _recv_from(b"\x15\x03\x03\x00\x02\x02\x46")
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_sock
+    mock_ctx.__exit__.return_value = False
+
+    with patch("socket.create_connection", return_value=mock_ctx):
+        result = _detect_amqp_plaintext("rabbitmq.example.com", 5672)
+
+    assert result is False
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +189,7 @@ def test_detect_amqp_plaintext_true_on_binary_response():
 def test_detect_amqp_plaintext_false_on_empty_response():
     """RABBIT-02 empty bytes: recv returns b'' -> False.
 
-    Proves len(data)>0 logic: empty response is not a positive detection, even though
+    Empty response is not a positive detection (SCORE-27 also needs a valid AMQP frame), even though
     the old b'AMQP' prefix approach would have also returned False here.
     """
     mock_sock = MagicMock()

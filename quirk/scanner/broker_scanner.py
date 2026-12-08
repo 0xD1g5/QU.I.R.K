@@ -483,20 +483,60 @@ _scan_one_sslyze_kafka = _scan_one_sslyze_broker
 # RabbitMQ: AMQP plaintext detection (RABBIT-02)
 # ---------------------------------------------------------------------------
 
-def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
-    """RABBIT-02. Send AMQP 0-9-1 header; len(data) > 0 = AMQP speaker (CONTEXT.md 2026-04-27).
+_AMQP_FRAME_METHOD = 1
+_AMQP_CONNECTION_START = (10, 10)     # class Connection, method Start
+_AMQP_MAX_FRAME = 1 << 20             # 1 MiB plausibility cap on the frame size
 
-    NOTE: original spec said b'AMQP' prefix match — that yields false negatives because
-    the AMQP 0-9-1 Connection.Start response is a binary METHOD frame, not ASCII-prefixed.
+
+def _read_exact(sock: socket.socket, n: int) -> bytes:
+    """Read up to ``n`` bytes, stopping early only on EOF (short result)."""
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
+def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
+    """RABBIT-02 / SCORE-27 (Phase 257 A-03): True only when the port speaks AMQP.
+
+    Sends the AMQP 0-9-1 protocol header and accepts exactly two replies:
+
+    - a Connection.Start METHOD frame: type 1, channel 0, size >= 4 and below
+      ``_AMQP_MAX_FRAME``, payload starting class 10 / method 10 (the reply is
+      binary, not ``b'AMQP'``-prefixed, which is why a prefix match alone was
+      rejected in Phase 33);
+    - an AMQP protocol-header reply (``b'AMQP'`` + 4 bytes), which a broker
+      sends when it does not support the requested version (incl. AMQP 1.0).
+
+    Anything else is False: a TLS alert record (AMQPS / Redis TLS ports), Redis
+    ``-ERR``, Kafka bytes, random bytes, another frame or method, silence,
+    reset, short read. The old rule (any non-empty reply) reported TLS ports as
+    plaintext AMQP. The frame body is never parsed beyond the method ids.
     """
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.sendall(AMQP_HEADER)
             sock.settimeout(timeout)
-            data = sock.recv(256)
-            return len(data) > 0
-    except (ConnectionRefusedError, OSError, socket.timeout):
+            sock.sendall(AMQP_HEADER)
+            head = _read_exact(sock, 8)
+            if len(head) < 8:
+                return False
+            if head[:4] == b"AMQP":
+                return True
+            frame = head + _read_exact(sock, 3)
+        if len(frame) < 11:
+            return False
+        ftype, channel, size, class_id, method_id = struct.unpack(">BHIHH", frame)
+    except (OSError, struct.error):
         return False
+    return (
+        ftype == _AMQP_FRAME_METHOD
+        and channel == 0
+        and 4 <= size < _AMQP_MAX_FRAME
+        and (class_id, method_id) == _AMQP_CONNECTION_START
+    )
 
 
 # ---------------------------------------------------------------------------
