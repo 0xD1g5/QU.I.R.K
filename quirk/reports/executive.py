@@ -15,7 +15,10 @@ from quirk.reports.html_renderer import build_algorithm_inventory  # Phase 81 / 
 from quirk.reports.content_model import ExecContent  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import NOT_COMPUTED_STATEMENT, effective_score_divisor  # Phase 188 SCORE-06 / 188-03
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
+from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
+from quirk.reports.content_model import computed_score_of, format_rollup_sum, rollup_sum_of  # Phase 257 SCORE-24 prep
 from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
+from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (F5)
 
 # D-07 / WR-09 (Phase 73): fallback bullet when score dict is malformed.
 _INTERPRETATION_UNAVAILABLE = "Score data unavailable for this run."
@@ -86,11 +89,15 @@ def _build_interpretation(
         bullets.append(f"Top score drivers: {drivers_txt}.")
 
     # TLS/SSH visibility framing
+    # Phase 257 SCORE-20 (F5): the PQC probe's extra TLS row at the same
+    # host:port is not a second TLS endpoint, so a hybrid server counts once.
     tls_ok = len(
         [
             e
             for e in (endpoints or [])
-            if getattr(e, "protocol", "") == "TLS" and not getattr(e, "scan_error", None)
+            if getattr(e, "protocol", "") == "TLS"
+            and not getattr(e, "scan_error", None)
+            and not is_pqc_probe_row(e)
         ]
     )
     ssh_ok = len(
@@ -199,11 +206,14 @@ def build_exec_markdown(
     high_crit = sev_counts.get("HIGH", 0) + sev_counts.get("CRITICAL", 0)
 
     # Discovery counts from evidence
+    # Phase 257 SCORE-20 (F5): the PQC probe row is not a second TLS endpoint.
     tls_ok = len(
         [
             e
             for e in endpoints
-            if getattr(e, "protocol", "") == "TLS" and not getattr(e, "scan_error", None)
+            if getattr(e, "protocol", "") == "TLS"
+            and not getattr(e, "scan_error", None)
+            and not is_pqc_probe_row(e)
         ]
     )
     ssh_ok = len(
@@ -355,15 +365,20 @@ def build_exec_markdown(
             # produces. Substituting the capped score rendered false arithmetic
             # on every capped estate ("76 ÷ 1.25 = 15"; the division gives 61).
             # The Cap reason line below still carries the WHY.
-            _computed = rollup_computed_score(exec_content.raw_sum, _divisor)
+            # Phase 257 SCORE-24 prep (F2, Q2): raw_sum is the scorer's
+            # rollup_sum and computed_score its pre-cap value when present.
+            _computed = rollup_computed_score(
+                exec_content.raw_sum, _divisor, getattr(exec_content, "computed_score", None)
+            )
+            _raw_sum_text = format_rollup_sum(exec_content.raw_sum)
             if _computed is not None and _computed != exec_content.score_total:
                 lines.append(
-                    f"**Rollup:** {exec_content.raw_sum} ÷ {_divisor:g}"
+                    f"**Rollup:** {_raw_sum_text} ÷ {_divisor:g}"
                     f" = **{_computed}**, capped to **{exec_content.score_total} / 100**"
                 )
             else:
                 lines.append(
-                    f"**Rollup:** {exec_content.raw_sum} ÷ {_divisor:g}"
+                    f"**Rollup:** {_raw_sum_text} ÷ {_divisor:g}"
                     f" = **{exec_content.score_total} / 100**"
                 )
         # D-09 / 184.4-06: annotate a capped band beside the arithmetic that would
@@ -411,6 +426,9 @@ def build_exec_markdown(
         # Phase 188 SCORE-06: subscores.get(k) is None for an unassessed category
         # (exclude-and-rescale) -- `or 0` prevents a TypeError here.
         raw_sum = sum((subscores.get(k) or 0) for k, _ in _SUBSCORE_LABELS)
+        # Phase 257 SCORE-24 prep (F2, Q2): structured keys win when present.
+        raw_sum = rollup_sum_of(score_raw, raw_sum)
+        _raw_sum_text = format_rollup_sum(raw_sum)
         lines.append("")
         # Phase 188 SCORE-06 / 188-03: dynamic divisor, read from score_raw since
         # exec_content is unavailable on this legacy path. Falls back to the
@@ -419,14 +437,14 @@ def build_exec_markdown(
         _divisor = effective_score_divisor(_score_total, score_raw.get("score_divisor"))
         if _divisor:
             # Same true-arithmetic rule as the exec_content branch above.
-            _computed = rollup_computed_score(raw_sum, _divisor)
+            _computed = rollup_computed_score(raw_sum, _divisor, computed_score_of(score_raw))
             if _computed is not None and _computed != _score_total:
                 lines.append(
-                    f"**Rollup:** {raw_sum} ÷ {_divisor:g} = **{_computed}**, "
+                    f"**Rollup:** {_raw_sum_text} ÷ {_divisor:g} = **{_computed}**, "
                     f"capped to **{_score_total} / 100**"
                 )
             else:
-                lines.append(f"**Rollup:** {raw_sum} ÷ {_divisor:g} = **{_score_total} / 100**")
+                lines.append(f"**Rollup:** {_raw_sum_text} ÷ {_divisor:g} = **{_score_total} / 100**")
         # D-09 / 184.4-06: same cap-reason annotation as the exec_content branch,
         # so both surfaces agree (see comment above).
         # 184.4 WR-01: this branch reads score_raw by necessity — it is the
@@ -502,6 +520,10 @@ def build_exec_markdown(
         _exception_n = _undetermined_breakdown.get("discovery_exception", 0)
         lines.append(f"  - no response to liveness pre-pass: {_liveness_skip_n}")
         lines.append(f"  - discovery batch errors: {_exception_n}")
+    # Phase 257 SCORE-15 D-13: privilege-fallback disclosure, independent of the
+    # undetermined count (F8: the row is not a host).
+    if exec_content is not None and getattr(exec_content, "liveness_privilege_fallback", False):
+        lines.append(f"- {LIVENESS_PRIVILEGE_FALLBACK_LINE}")
     lines.append("")
 
     # Phase 81 / CMVP-06: Algorithm Inventory with FIPS 140-3 CMVP Coverage column.

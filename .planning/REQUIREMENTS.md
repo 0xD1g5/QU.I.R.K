@@ -93,25 +93,25 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Report and dashboard agreement (AGREE)
 
-- [ ] **AGREE-01**: The CLI report (HTML, DOCX, PDF and technical markdown) lists Kerberos and DNSSEC
+- [x] **AGREE-01**: The CLI report (HTML, DOCX, PDF and technical markdown) lists Kerberos and DNSSEC
   weaknesses as findings with the same title and severity the dashboard shows, and both surfaces score one
   KDC or zone the same. Sources: `260927-kerberos-dnssec-may-share-the-saml-cli-reporting-gap`,
   `261115-kerberos-weak-etype-dashboard-only-score-divergence`, `261115-dnssec-dashboard-only-score-divergence`.
-- [ ] **AGREE-02**: S/MIME and AD CS weaknesses that the scanners rate appear as findings in the report and
+- [x] **AGREE-02**: S/MIME and AD CS weaknesses that the scanners rate appear as findings in the report and
   on the dashboard. Source: `261013-doc224-smime-adcs-severities-never-surface-as-findings`.
-- [ ] **AGREE-03**: An HTTP row beside an mTLS-required TLS row carries one severity on both surfaces, as
+- [x] **AGREE-03**: An HTTP row beside an mTLS-required TLS row carries one severity on both surfaces, as
   decided in 256-CONTEXT.md. Source: `261115-http-mtls-pair-dashboard-only-score-divergence`.
-- [ ] **AGREE-04**: The report and the dashboard Findings page show one finding population: the report-only
+- [x] **AGREE-04**: The report and the dashboard Findings page show one finding population: the report-only
   MEDIUM "TLS certificate uses quantum-vulnerable RSA key" and LOW "Legacy TLS cipher suites accepted"
   findings, and the scan-error findings for errored TLS/HTTP rows, appear on both or on neither. Sources:
   `261116-report-only-medium-low-population-gap`, `261116-errored-tls-http-rows-absent-from-dashboard-findings`.
-- [ ] **AGREE-05**: A TLS failure after a successful handshake keeps the findings already observed (legacy
+- [x] **AGREE-05**: A TLS failure after a successful handshake keeps the findings already observed (legacy
   version, expired certificate and the rest) and records the error beside them, not instead of them. Source:
   `261116-post-handshake-tls-failure-drops-observed-findings`.
-- [ ] **AGREE-06**: A broker endpoint with a weak cipher yields one "Weak cipher suite on broker TLS
+- [x] **AGREE-06**: A broker endpoint with a weak cipher yields one "Weak cipher suite on broker TLS
   endpoint" finding, and History and Trends report the same HIGH count. Source:
   `261120-duplicate-broker-weak-cipher-findings`.
-- [ ] **AGREE-07**: The severity divergence gate keys on canonical finding titles, one disposition cannot
+- [x] **AGREE-07**: The severity divergence gate keys on canonical finding titles, one disposition cannot
   absorb unrelated residuals at its key, and the gate reports zero undispositioned divergences; the
   `999.132` umbrella closes or narrows to named members outside v5.32. Sources:
   `261116-divergence-gate-title-blind-and-disposition-absorbs-residuals`, `999.132`.
@@ -138,6 +138,22 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 - [ ] **SCORE-22**: The `999.131` and `999.139` umbrellas close, or narrow to named members outside v5.32
   with the reason recorded, and the scoring code comments stop quoting stale weight sums and line numbers.
   Sources: `999.131`, `999.139`, `261012-doc224-stale-scoring-weight-and-technical-line-comments`.
+- [ ] **SCORE-24**: A domain assessed for the first time enters the headline score at the mean of the domains
+  already assessed, not at 25/25, so a clean first row no longer raises the score while the domain's weaknesses
+  still lower it (behaviour when no domain is yet assessed is decided in 257-CONTEXT.md). The pin
+  `test_newly_assessed_domain_step_is_deliberate_coverage_credit` changes to assert the new property, and the
+  ladder movement is part of SCORE-23's measurement. Source:
+  `261027-score-newly-assessed-domain-step-is-coverage-credit` (operator decision 2026-12-06: neutral entry).
+- [ ] **SCORE-25**: A DNSSEC zone whose DNSKEY query is answered with SERVFAIL, REFUSED or any rcode other than
+  NOERROR, or is not answered, is never recorded as an unsigned zone or reported as "DNSSEC: NONE"; it is recorded
+  as an unanswered target. Source: `261208-dnssec-servfail-reported-as-unsigned-zone-high` (added 2026-12-08 from
+  the Phase 256 HUMAN-UAT, 257-CONTEXT D-34..D-39).
+- [ ] **SCORE-26**: A port is recorded as a plaintext Kafka listener only when it answers a Kafka ApiVersions request
+  with a well-formed reply, so a Redis, AMQP or TLS port never gets "Plaintext Kafka listener detected". Source:
+  `261208-kafka-plaintext-probe-claims-any-open-port` (added 2026-12-08, 257-CONTEXT D-34..D-39).
+- [ ] **SCORE-27**: A port is recorded as a plaintext AMQP listener only when it answers the AMQP protocol header
+  with a well-formed AMQP reply, so a TLS, Redis or Kafka port never gets "Plaintext AMQP listener detected". Source:
+  `261208-amqp-plaintext-probe-accepts-any-reply` (found live in 257-06, 2026-12-08; 257-CONTEXT A-03).
 
 ### One calibration profile (CAL, SCORE)
 
@@ -265,8 +281,6 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | Item | Reason |
 |------|--------|
 | A social announcement for 5.32.0 | Not part of this milestone; the release ships without a launch post |
-| `A0527:PUBREPO-PLANNING-EXCL` (`.planning/` tracked in the public repo) | A decision row, recommended DEFERRED by the PM review: the force-add convention for grandfathered files is established practice |
-| `261027-score-newly-assessed-domain-step-is-coverage-credit` | Deliberate in SCORE-09; a design question, not a defect; recommended DEFERRED by the PM review |
 | Any score-formula change inside Phase 261 | 212 §8: re-scoring inside a tag freezes an unmeasured number; score changes end at SCORE-23 |
 | Scopes B and C | v5.33 and v5.34 candidates (see Future Requirements) |
 | `docs/api-reference.md` | Already ledgered (`261205-api-reference-doc-missing`, P3) |
@@ -286,13 +300,13 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | DOCS-06 | Phase 255 | Complete |
 | DOCS-07 | Phase 255 | Complete |
 | DOCS-08 | Phase 255 | Complete |
-| AGREE-01 | Phase 256 | Pending |
-| AGREE-02 | Phase 256 | Pending |
-| AGREE-03 | Phase 256 | Pending |
-| AGREE-04 | Phase 256 | Pending |
-| AGREE-05 | Phase 256 | Pending |
-| AGREE-06 | Phase 256 | Pending |
-| AGREE-07 | Phase 256 | Pending |
+| AGREE-01 | Phase 256 | Complete |
+| AGREE-02 | Phase 256 | Complete |
+| AGREE-03 | Phase 256 | Complete |
+| AGREE-04 | Phase 256 | Complete |
+| AGREE-05 | Phase 256 | Complete |
+| AGREE-06 | Phase 256 | Complete |
+| AGREE-07 | Phase 256 | Complete |
 | SCORE-15 | Phase 257 | Pending |
 | SCORE-16 | Phase 257 | Pending |
 | SCORE-17 | Phase 257 | Pending |
@@ -301,6 +315,10 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SCORE-20 | Phase 257 | Pending |
 | SCORE-21 | Phase 257 | Pending |
 | SCORE-22 | Phase 257 | Pending |
+| SCORE-24 | Phase 257 | Pending |
+| SCORE-25 | Phase 257 | Pending |
+| SCORE-26 | Phase 257 | Pending |
+| SCORE-27 | Phase 257 | Pending |
 | CAL-01 | Phase 258 | Pending |
 | CAL-02 | Phase 258 | Pending |
 | CAL-03 | Phase 258 | Pending |
@@ -323,4 +341,4 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | REL-22 | Phase 261 | Pending |
 | REL-23 | Phase 261 | Pending |
 
-**Coverage:** 47 requirements, 47 mapped, 0 unmapped.
+**Coverage:** 51 requirements, 51 mapped, 0 unmapped.

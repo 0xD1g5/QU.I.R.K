@@ -12,6 +12,10 @@ Audit W2 (v5.29): one assessed TLS endpoint plus two refused-connector skip rows
 - ``scan_error.count`` / ``scan_error.rate`` and the readiness score do not move.
 - CONFIDENCE_FORMULA_VERSION 2.3.0 (2.2.0 before 5.30.1), EVIDENCE_SCHEMA_VERSION 1.5.0 (D-08); 1.6.0
   since Phase 246 (motion_broker_scan_error_count), before 5.30 shipped.
+- Phase 257 SCORE-15 (D-12): ``scan_error`` now excludes ADVISORY/CLOSED rows and
+  divides by ``assessable_endpoint_count``, so the ADVISORY fixtures below read
+  scan_error 0 and the 0.30 scan-error factor scores full; CONFIDENCE_FORMULA_VERSION
+  2.4.0. probe_error, and so the ceiling, is unchanged.
 
 Every fixture except the D-07 fallback node is built from real CryptoEndpoint
 rows through build_evidence_summary. Constants are imported inside test bodies so
@@ -64,8 +68,10 @@ def _ceiling(conf):
 
 def test_refused_skip_rows_do_not_cap():
     conf = compute_confidence(_evidence(_rows(REFUSED)))
-    assert conf["confidence_score"] == 80, conf
-    assert conf["confidence_rating"] == "MEDIUM"
+    # inverted by Phase 257 SCORE-15 (D-12): the two ADVISORY rows no longer
+    # cost the 0.30 scan-error factor (was 80 MEDIUM).
+    assert conf["confidence_score"] == 100, conf
+    assert conf["confidence_rating"] == "HIGH"
     assert _ceiling(conf)["applied"] is False
 
 
@@ -75,13 +81,18 @@ def test_unreachable_outages_still_cap():
     assert conf["confidence_rating"] == "LOW"
     ceiling = _ceiling(conf)
     assert ceiling["applied"] is True
-    assert ceiling["uncapped_score"] == 80
+    # Phase 257 SCORE-15 (D-12): the outage rows still cap through probe_error;
+    # only the uncapped figure rises, because scan_error no longer counts them
+    # (was 80).
+    assert ceiling["uncapped_score"] == 100
 
 
 def test_scan_error_block_and_score_unchanged():
     ev = _evidence(_rows(REFUSED))
-    # D-05: scoring 4.0 reads the count and the roadmap reads the rate; both stay.
-    assert ev["scan_error"] == {"count": 2, "rate": 0.6667}
+    # D-05: scoring 4.0 reads the count and the roadmap reads the rate; probe_error
+    # does not move them. Phase 257 SCORE-15 (D-12): ADVISORY rows are out of
+    # scan_error, so the block is zero (was {"count": 2, "rate": 0.6667}).
+    assert ev["scan_error"] == {"count": 0, "rate": 0.0}
     without_probe = {k: v for k, v in ev.items() if k != "probe_error"}
     assert compute_readiness_score(ev) == compute_readiness_score(without_probe)
 
@@ -96,7 +107,9 @@ def test_probe_error_block_shape():
 
 def test_probe_error_equals_scan_error_without_advisory_rows():
     # Ledger 261119 (unanswered-email dilution) must not get worse: with no
-    # advisory-only rows the two blocks are identical.
+    # ADVISORY rows the two blocks are identical. Phase 257 SCORE-15 (D-12): an
+    # ADVISORY outage row now counts in probe_error only, so the identity holds
+    # on scanned-asset rows and the outage row splits the two blocks.
     rows = [
         _tls_row("a.example.com"),
         _tls_row("b.example.com"),
@@ -104,11 +117,13 @@ def test_probe_error_equals_scan_error_without_advisory_rows():
                        scan_error="target did not answer", scan_error_category="target_unanswered"),
         CryptoEndpoint(host="c.example.com", port=443, protocol="TLS",
                        scan_error="TIMEOUT: handshake", scan_error_category="timeout"),
-        _advisory_row(UNREACHABLE, 9),
     ]
     ev = _evidence(rows)
     assert ev["probe_error"] == ev["scan_error"]
+    assert ev["probe_error"] == {"count": 2, "rate": 0.5}
+    ev = _evidence(rows + [_advisory_row(UNREACHABLE, 9)])
     assert ev["probe_error"] == {"count": 3, "rate": 0.6}
+    assert ev["scan_error"] == {"count": 2, "rate": 0.5}
 
 
 def test_advisory_set_is_one_object():
@@ -139,6 +154,10 @@ def test_old_evidence_falls_back_to_scan_error():
     ev = _evidence(_rows(REFUSED))
     old = {k: v for k, v in ev.items() if k != "probe_error"}
     old["evidence_schema_version"] = "1.4.0"
+    # Phase 257 SCORE-15 (D-12): evidence stored before 1.5.0 was also stored
+    # before 257, so it carries the old scan_error block for these rows; a live
+    # build_evidence_summary now reports {"count": 0, "rate": 0.0} for them.
+    old["scan_error"] = {"count": 2, "rate": 0.6667}
     conf = compute_confidence(old)
     assert conf["confidence_score"] == 59
     assert conf["confidence_rating"] == "LOW"
@@ -164,7 +183,9 @@ def test_mixed_rows_pin_the_denominator():
     )
     ev = _evidence(rows)
     assert ev["probe_error"] == {"count": 2, "rate": 0.6667}
-    assert ev["scan_error"] == {"count": 5, "rate": 0.8333}
+    # inverted by Phase 257 SCORE-15 (D-12): all five error rows are ADVISORY
+    # (was {"count": 5, "rate": 0.8333}).
+    assert ev["scan_error"] == {"count": 0, "rate": 0.0}
     ceiling = _ceiling(compute_confidence(ev))
     assert ceiling["applied"] is True
     assert ceiling["rate_source"] == "probe_error"
@@ -179,7 +200,8 @@ def test_scanning_host_limit_rows_do_not_cap():
     emits one ``coverage_gap`` ADVISORY row per TLS target (run_scan.py PQC
     advisory fallback) and one ``privilege_fallback`` row (liveness SYN
     pre-pass degraded to TCP connect). Every probe answered, so probe_error is
-    0 and the ceiling stays off; scan_error and the score do not move.
+    0 and the ceiling stays off; the score does not move. Since Phase 257
+    SCORE-15 (D-12) both rows are also out of scan_error.
     """
     host_limit_rows = [
         CryptoEndpoint(
@@ -196,7 +218,8 @@ def test_scanning_host_limit_rows_do_not_cap():
     ]
     ev = _evidence([_tls_row()] + host_limit_rows)
     assert ev["probe_error"] == {"count": 0, "rate": 0.0}
-    assert ev["scan_error"] == {"count": 2, "rate": 0.6667}
+    # inverted by Phase 257 SCORE-15 (D-12): was {"count": 2, "rate": 0.6667}.
+    assert ev["scan_error"] == {"count": 0, "rate": 0.0}
     without_probe = {k: v for k, v in ev.items() if k != "probe_error"}
     assert compute_readiness_score(ev) == compute_readiness_score(without_probe)
     conf = compute_confidence(ev)
@@ -207,9 +230,11 @@ def test_scanning_host_limit_rows_do_not_cap():
 def test_versions():
     from quirk.intelligence.confidence import CONFIDENCE_FORMULA_VERSION
 
-    assert CONFIDENCE_FORMULA_VERSION == "2.3.0"
-    # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0).
-    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.6.0"
+    # Phase 257 SCORE-15 (D-12): scan_error excludes ADVISORY/CLOSED rows (2.4.0).
+    assert CONFIDENCE_FORMULA_VERSION == "2.4.0"
+    # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0);
+    # Phase 257 SCORE-19 added pqc_probe_inconclusive_count (1.7.0).
+    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.7.0"
 
 
 def _api_client():
@@ -241,11 +266,11 @@ def _api_client():
 
 
 def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
-    """/api/scan/latest carries the 2.3.0 (2.2.0 before 5.30.1) confidence on the refused fixture.
+    """/api/scan/latest carries the 2.4.0 (2.3.0 before Phase 257, 2.2.0 before 5.30.1) confidence on the refused fixture.
 
     Narrowed (plan 245-02 allowance): the /api/scan response has no evidence
     summary and no evidence_schema_version field (ScanResponse never exposes
-    the evidence dict), so the evidence-version truth (1.6.0 since Phase 246) is asserted on
+    the evidence dict), so the evidence-version truth (1.7.0 since Phase 257, 1.6.0 since Phase 246) is asserted on
     build_evidence_summary in test_versions, and this node asserts the field is
     absent so a future exposure is noticed rather than assumed.
     """
@@ -265,8 +290,10 @@ def test_api_scan_reports_evidence_schema_1_5_0(monkeypatch):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     conf = body["confidence"]
-    assert conf["confidence_formula_version"] == "2.3.0"
-    assert conf["confidence_score"] == 80
-    assert conf["confidence_rating"] == "MEDIUM"
+    # Phase 257 SCORE-15 (D-12): 2.4.0; the refused ADVISORY rows no longer
+    # cost the scan-error factor (was 2.3.0, 80 MEDIUM).
+    assert conf["confidence_formula_version"] == "2.4.0"
+    assert conf["confidence_score"] == 100
+    assert conf["confidence_rating"] == "HIGH"
     assert conf["factor_breakdown"]["high_error_rate_ceiling"]["rate_source"] == "probe_error"
     assert "evidence_schema_version" not in body

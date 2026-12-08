@@ -38,7 +38,7 @@ Each subscore is worth 0–25 points. The headline Quantum-Readiness Score (0–
 
 **Small estates.** Because the curve counts weaknesses rather than taking their share, a weakness on a very small estate costs less than its share would suggest. A scan of one endpoint that is a plaintext HTTP service scores hygiene 22 under scoring 4.0 (25 − 18 × √(1/40) = 22.15), where scoring v3 gave it 7 (the full 18-point penalty for 1 of 1 endpoints affected). Read a small scan's subscores with that in mind.
 
-**Newly assessed domains.** Adding healthy endpoints to a domain that is already assessed does not raise the score. The first clean result in a domain that was **not** assessed before is different: that domain joins the average (§3.6), which can raise the headline. This is coverage credit, not dilution. Measured on the project's calibration estates, one clean SMTP-STARTTLS result moved their scores from 77 to 78, 44 to 46, and 22 to 24, each going from 5 to 6 domains assessed. Scoring v3 gave the same numbers.
+**Newly assessed domains.** Adding healthy endpoints to a domain that is already assessed does not raise the score, and assessing a new domain that turns out clean does not raise it either. The three endpoint domains (hygiene, modern TLS and crypto agility) set the level; each other assessed domain (identity and trust, data at rest, data in motion) can only take points away, by its own shortfall from 25. A clean first result in a domain that was not assessed before therefore leaves the score where it was, and a weak one lowers it. Measured on the project's calibration estates, one clean SMTP-STARTTLS result left their scores at 74, 42 and 19 while the domains assessed went from 5 to 6; the same result with a weak email cipher lowered them to 73, 41 and 18.
 
 ### 3.1 Hygiene (0–25 points)
 
@@ -48,7 +48,7 @@ Hygiene measures whether your services are using encryption in the first place. 
 |--------|-----------|---------|
 | Plaintext HTTP exposure | −18 pts | HTTP services responding on non-TLS ports |
 | HTTP on TLS-designated ports | −16 pts | HTTP found on ports expected to serve TLS (by default 443, 4433, 5001, 8443, 9443 and 10443, plus any `scan.tls_designated_ports` you configure) |
-| Scan errors | −6 pts | Number of probed endpoints whose probe recorded a scan error (for example a connection error or timeout), saturating at 40 |
+| Scan errors | −6 pts | Number of scanned endpoints whose probe recorded a scan error (for example a TLS handshake that failed or timed out), saturating at 40. Closed ports, hosts that did not answer the liveness check and advisory rows (a skipped connector, a missing tool, an unreached broker target) are not scanned endpoints and are not counted; some of them still count toward the confidence rating (§17), never toward this score |
 
 > **Client Conversation — Hygiene:**
 > "Hygiene measures whether your services are using encryption in the first place. A low score here often means HTTP services are publicly accessible — not a quantum problem, a basic security problem. We recommend addressing these before the quantum migration work."
@@ -102,8 +102,8 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Unknown service inventory | −6 pts | Services that couldn't be identified |
 | Quantum-vulnerable certificate keys (RSA/ECDSA/EdDSA) | −8 pts | At least one RSA, ECDSA or EdDSA (Ed25519, Ed448) certificate key found. A flat penalty, not count-based: one classical certificate needs replacing as surely as forty |
 | Certificate key types undetermined | −8 pts | Certificates were observed and at least one was not recognised as RSA, EC, EdDSA or post-quantum: no key type was recorded, or the key type is another algorithm such as DSA (treated as the worst case, the same penalty as a classical key). It applies even when other certificates on the scan are post-quantum: one post-quantum certificate does not excuse the undetermined ones, and the post-quantum credit below is counted separately. When classical keys were also found, the classical penalty applies instead, never both |
-| Post-quantum key exchange or certificate key | +8 pts | At least one endpoint negotiated the hybrid post-quantum key exchange X25519MLKEM768, or at least one certificate key is ML-DSA, SLH-DSA or a composite key that includes one (the earlier names Dilithium and SPHINCS+, and Falcon / FN-DSA, count too). A post-quantum or composite key name on a result that carries no certificate, such as a KMS or token-signing key, earns nothing and is not counted as a classical certificate key either. One credit, never both. Only the key exchange lifts the 84 ceiling (§3.6); a post-quantum certificate key alone does not. The TLS scanner records an ML-DSA or SLH-DSA leaf certificate with its key name and expiry date, so that certificate earns the credit and counts as an observed certificate. A scan run from a host whose own OpenSSL is too old to probe the key exchange also records a placeholder that currently counts here, so the credit can appear without a real detection |
-| Bearer token weak algorithm | −6 pts | Number of assessable endpoints with a bearer token declaring any algorithm other than `none`. Every declared algorithm counts, including one the CBOM classifier labels quantum-safe such as `ML-DSA-65` (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
+| Post-quantum key exchange or certificate key | +8 pts | At least one endpoint negotiated the hybrid post-quantum key exchange X25519MLKEM768, or at least one certificate key is ML-DSA, SLH-DSA or a composite key that includes one (the earlier names Dilithium and SPHINCS+, and Falcon / FN-DSA, count too). A post-quantum or composite key name on a result that carries no certificate, such as a KMS or token-signing key, earns nothing and is not counted as a classical certificate key either. One credit, never both. Only the key exchange lifts the 84 ceiling (§3.6); a post-quantum certificate key alone does not. The TLS scanner records an ML-DSA or SLH-DSA leaf certificate with its key name and expiry date, so that certificate earns the credit and counts as an observed certificate. A scan run from a host whose own OpenSSL is too old to probe the key exchange (older than 3.5) records an advisory instead, and that advisory is not a hybrid detection: it earns no credit here and does not lift the 84 ceiling. The reason is that the scanning host could not test the target, so nothing post-quantum was observed; the advisory names the cause, and re-scanning from a host with OpenSSL 3.5 or later gives a real answer. The evidence counts these advisories as `pqc_probe_inconclusive_count`, which the score does not read |
+| Bearer token weak algorithm | −6 pts | Number of assessable endpoints whose bearer token carries a declared algorithm the CBOM classifier rates quantum-vulnerable or does not recognise. RS256, PS256, ES256, EdDSA and HS256 count, and so does a name the classifier does not know (an unrecognised algorithm is never assumed quantum-safe); `ML-DSA-44/65/87` and the SLH-DSA parameter sets do not (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
 | OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
 | Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing |
@@ -136,17 +136,41 @@ actually clean. That inflated the headline score and hid the fact that part of t
 never looked at. As of scoring v2, this is no longer the case.
 
 **Exclude-and-rescale.** The headline score is now computed only from the domains that were
-actually assessed:
+actually assessed. An unassessed domain neither helps nor hurts the score — it is simply excluded,
+rather than contributing a fabricated 25.
+
+**How the assessed domains combine.** The three endpoint domains (hygiene, modern TLS and crypto
+agility) are the base; they are assessed together whenever the scan has a scanned endpoint. The
+mean of the base subscores is the anchor, and each other assessed domain (identity and trust, data
+at rest, data in motion) lowers the score by its own shortfall from 25, spread over all six
+domains:
 
 ```
-total_score = round( sum(assessed domain subscores) / (domains_assessed * 25) * 100 )
+anchor         = mean of the assessed base subscores
+shortfall(d)   = min(anchor, 25 − subscore(d))      for each other assessed domain d
+computed_score = round( max(0, anchor / 25 * 100 − sum of shortfalls / (6 * 25) * 100) )
 ```
 
-An unassessed domain neither helps nor hurts the score — it is simply excluded from both the
-numerator and the denominator, rather than contributing a fabricated 25. This is why the rollup
-arithmetic you see in a report (for example, "÷ 1.0" for a 4-of-6-domain scan, because the divisor is the number of assessed domains times 25, divided by 100) is not always the
-same divisor from scan to scan: **a rollup divisor other than 1.5 is expected and correct** for any
-scan with partial domain coverage. A full 6-of-6 scan still divides by 1.5 exactly as before.
+So a clean domain assessed for the first time (shortfall 0) leaves the score where the base put
+it, and a weak one lowers it by its own shortfall. When no base domain is assessed (for example a
+scan that only ran a cloud connector, which assesses data at rest alone), there is nothing to
+anchor on and the score is the plain mean of the assessed subscores,
+`round( sum(assessed subscores) / (domains_assessed * 25) * 100 )`. The finding ceilings described
+below apply after this step.
+
+**The rollup line.** The rollup arithmetic a report prints, `rollup_sum ÷ divisor = computed`,
+uses the divisor `domains_assessed * 25 / 100` (for example, "÷ 1" for a 4-of-6-domain scan) and
+the scorer's own pre-cap sum, the computed score times that divisor at one decimal. It is not the
+sum of the subscores listed beside it, and the two differ whenever a domain outside the base is
+assessed and the base is below 25: a scan whose three endpoint domains score 20 each and whose
+identity domain scores 25 prints `80 ÷ 1 = 80`, although its subscores add up to 85. The HTML/PDF
+report's "How this score was computed" sentence says the subscores are summed only when the
+numerator really is their sum; otherwise it says they are combined from the anchor and are not
+summed, and names the numerator it divides. **A rollup
+divisor other than 1.5 is expected and correct** for any scan with partial domain coverage; a full
+6-of-6 scan still divides by 1.5. `intelligence-{stamp}.json` carries both figures as
+`score.rollup_sum` and `score.computed_score`. A score saved before this rule carries no
+`rollup_sum`; rendered again, its rollup line falls back to the subscore sum.
 
 **"N of 6 domains assessed."** The executive summary and scorecard markdown, the HTML report,
 the DOCX report, the dashboard executive page, and `intelligence-{stamp}.json` disclose this
@@ -199,7 +223,10 @@ not how harsh the scale is. The calibration estates the project uses keep their 
 it at 18. Estates whose score was propped up by many healthy endpoints score lower, small estates
 score somewhat higher (§3, "Small estates"), and an estate with classical ECDSA certificates loses
 the old +4 ECDSA credit and takes the −8 classical-key penalty instead (§3.4). For example, the
-project's remediated multi-host reference estate moves from 84 to 80.
+project's remediated multi-host reference estate moves from 84 to 80. Those are the v3-to-v4 figures. Later,
+still under scoring version 4.0, neutral entry for a newly assessed domain ("How the assessed
+domains combine" above) moved the three middle calibration estates from 78, 46 and 24 to 74, 42
+and 19.
 
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
@@ -217,6 +244,10 @@ changes a client will notice:
   post-quantum key exchange is capped at the top of GOOD (84). On a quantum-readiness assessment, 100
   has to mean quantum-ready; an estate that is immaculate by every classical measure is still
   exactly as exposed to harvest-now-decrypt-later as it was before the engagement began.
+  The advisory a scan records when the scanning host's own OpenSSL is too old to test for the
+  hybrid key exchange does not lift this ceiling: the scanning host could not test the target, so
+  nothing post-quantum was observed, and the ceiling's reason ("no post-quantum key exchange
+  observed") stays true. Re-scan from a host with OpenSSL 3.5 or later to get a real answer (§3.4).
 
 **A capped headline score says so.** Whenever a ceiling binds, the headline score in the executive
 summary and scorecard markdown, the HTML and DOCX reports, and the dashboard Executive page,
@@ -247,8 +278,8 @@ because the endpoint and certificate counts that most ratio terms divided by gre
 and a single newly observed ECDSA certificate also lifted the agility subscore. Under v4 each
 weakness is weighed by its own count (§3), scan errors are counted the same way, and the ECDSA
 credit is gone (§3.4), so adding only healthy endpoints in domains that are already assessed no
-longer raises the score. A domain assessed for the first time can still raise it (§3, "Newly
-assessed domains"). The before-and-after measurement, rung by rung, is recorded in
+longer raises the score. A domain assessed for the first time no longer raises it either (§3,
+"Newly assessed domains", and "How the assessed domains combine" above). The before-and-after measurement, rung by rung, is recorded in
 `.planning/decisions/234-p2b-fix-and-ladder-remeasurement.md`.
 
 **Gauge colors now agree with the report band (SCORE-07).** The dashboard's subscore gauges (the
@@ -328,7 +359,9 @@ The table below maps common finding titles to their plain-English explanation an
 | TLS capability enumeration incomplete | MEDIUM | The TLS handshake completed and the negotiated version was recorded, but a later step failed: listing the supported versions and cipher suites, or (when the certificate could not be parsed) recording the certificate itself. The error detail says which. The endpoint keeps the findings that were observed (legacy TLS, expired or self-signed certificate, weak key) and gains this finding, because weaker protocols or suites the server also offers may be missing. An endpoint whose handshake itself failed still gets only "TLS handshake blocked assessment" | Re-scan the endpoint and check that it answers repeated connections and non-default protocol offers |
 | TLS certificate uses quantum-vulnerable {alg} key | MEDIUM | The leaf certificate key is RSA, ECDSA or EdDSA (Ed25519, Ed448), all broken by a large quantum computer. The title names the key algorithm (for example "TLS certificate uses quantum-vulnerable RSA key"). One finding per certificate key; an ECDSA key under 256 bits is HIGH under its own "undersized ECDSA key" title instead. An ECDSA or RSA key whose size was not recorded (stored as 0) is not undersized and keeps this MEDIUM. The dashboard's older "Quantum-vulnerable algorithm: ..." title is retired and no longer appears | Plan migration to a post-quantum or hybrid certificate when your CA offers one |
 | Kerberos weak etype: *name* | CRITICAL / HIGH | The KDC accepts a weak Kerberos encryption type: DES etypes are CRITICAL, RC4-HMAC is HIGH. AES-128 and AES-256 are not weak and raise no finding. One finding per host, port and etype, on both the report and the dashboard | Disable RC4-HMAC and DES etypes in the KDC configuration; enforce AES-256 as the minimum |
-| DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY; MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
+| DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY. A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. That answer must also carry the authoritative-answer (AA) flag, with or without `connectors.dnssec_resolver`: a configured resolver only locates the zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has NS records but none of whose nameserver names resolves to an address: the scanner then asks the configured resolver itself and trusts its answer without AA. A name with no NS records (for example `www.example.com`) is not a zone: it gives no row. Each of the zone's nameservers is asked in turn and the first authoritative NOERROR answer decides, so the result does not depend on nameserver order. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA (a referral or lame server), or no answer moves on to the next nameserver; only when none answers authoritatively is the zone a target that did not answer, not an unsigned zone: it gives no DNSSEC finding. When another zone answered, the failing zone gets an error row (an INFO "Informational protocol observation" that counts as one scan error and can lower confidence); when no zone answered, the connector is skipped (§22); MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
+| Plaintext Kafka listener detected | HIGH | A broker port answered a Kafka ApiVersions request without TLS, so topic data and SASL credentials cross the network unencrypted. The port must send back a Kafka reply: a port that only accepts the connection, or that answers as Redis, AMQP or TLS, is not reported. A Kafka broker older than 0.10 has no ApiVersions request and is not detected | Disable the PLAINTEXT listener or restrict access to it; require SSL or SASL_SSL |
+| Plaintext AMQP listener detected | HIGH | A broker port answered the AMQP protocol header with an AMQP reply (a Connection.Start frame, or the AMQP header a broker sends back when it does not support the requested version) without TLS. A port that sends a TLS alert, a Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or nothing is not reported | Disable plaintext AMQP; require AMQPS for every client |
 | S/MIME certificate uses a weak signature hash | HIGH | An S/MIME certificate published in the directory is signed with SHA-1 or MD5. The finding names the certificate holder's distinguished name (sanitised). The scanner reads the directory and no mail | Reissue the certificate from a CA that signs with SHA-256 or stronger |
 | S/MIME certificate uses undersized RSA key | HIGH | An S/MIME certificate has an RSA key below 2048 bits | Reissue with an RSA key of at least 2048 bits and revoke the old certificate |
 | S/MIME certificate expired | MEDIUM | An S/MIME certificate published in the directory is past its end date | Renew it or remove it from the directory |
@@ -389,7 +422,7 @@ The migration roadmap organizes findings and recommendations into three planning
 
 Which items appear depends on what the scan found: only items whose trigger is present are listed. Up to three baseline process items (assign remediation owners and SLAs, automate evidence refresh, establish crypto governance review) are added, in that order, until six items are listed, and the governance item is always present, so a scan that triggers nothing shows exactly those three. A scan that observed no endpoints at all gets three placeholder items after those three (collect initial asset scope, run baseline discovery and fingerprinting, establish recurring readiness reporting), six items in all. The list never exceeds twelve items.
 
-- **NOW** — Fix active classical security problems first. These are risks you have today, regardless of quantum. A client cannot justify deferring an expired certificate or plaintext HTTP service because "we'll handle everything during the quantum migration." The "Increase scan coverage" item appears whenever any probed endpoint recorded a scan error, because that count is what lowers the Hygiene and Modern TLS subscores (§3.1, §3.2); its score lift is the points those errors cost. Before the Phase 234 code review it appeared only when 20% or more of the probed endpoints had errors, so a large estate with a few errors lost points with no roadmap item.
+- **NOW** — Fix active classical security problems first. These are risks you have today, regardless of quantum. A client cannot justify deferring an expired certificate or plaintext HTTP service because "we'll handle everything during the quantum migration." The "Increase scan coverage" item appears whenever any scanned endpoint recorded a scan error, because that count is what lowers the Hygiene and Modern TLS subscores (§3.1, §3.2); its score lift is the points those errors cost. Its text counts scanned endpoints, for example "Only 9 of 12 scanned endpoints (75.0%) returned crypto evidence; the remaining 25.0% failed with a scan error." Closed ports, hosts that did not answer the liveness check and advisory rows are not scanned endpoints, so they neither trigger the item nor appear in its figures. Before the Phase 234 code review it appeared only when 20% or more of the probed endpoints had errors, so a large estate with a few errors lost points with no roadmap item.
 - **NEXT** — Early quantum preparation that fits into the normal modernization cycle. Disabling legacy TLS, replacing self-signed certificates, and renewing near-expiry certificates are all work your team can do in regular sprint cycles without waiting for post-quantum standards to stabilize.
 - **LATER** — Agility work that prepares the estate for algorithm migration, such as planning post-quantum (PQC/hybrid) certificate adoption and standardizing mTLS lifecycle operations, plus governance review. The roadmap item "Plan post-quantum (PQC/hybrid) certificate adoption" appears whenever certificate keys are classical (RSA, ECDSA or EdDSA) or undetermined, which replaced the earlier ECDSA-adoption item: ECDSA is classical too, so moving to it does not prepare an estate for quantum migration. The post-quantum standards themselves are NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), and FIPS 205 (SLH-DSA); for the dated federal deadlines see §16.
 
@@ -552,7 +585,7 @@ CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibilit
 
 **Maturity label below 1.0.** The overall's label comes from the QRAMM maturity levels: Basic from 1.0, Developing from 1.5, Established from 2.5, Advanced from 3.5 and Optimizing from 3.95. An overall below 1.0 reads **Below Basic**, because it sits under Basic's own floor. This is common for a partly answered assessment: a dimension's score is the weakest of its practice areas, and an unanswered practice inside an answered dimension scores 0, so a dimension with a few answers can score 0.0. Before the Phase 234 code review such an overall read "Basic".
 
-**Stale — recalculate.** A saved score records how many questions were answered in each dimension. If a dimension's answered count changes after the score was saved, that dimension reads "Stale — recalculate" until **Calculate Score** is run again. A stale dimension is never shown as Self-assessed and never counts toward a maturity level, because its saved score no longer describes its answers. The overall of a stale score reads "Stale — recalculate" too, on the Scorecard tab, on the print page and in the API (`score_overall_state` is `stale`), never a maturity level or "N of 4 dimensions assessed". The check compares answered **counts**, not answer values: re-answering a question that was already answered, with a different value, does not mark the dimension stale, so run Calculate Score after any change to the answers.
+**Stale — recalculate.** A saved score records how many questions were answered in each dimension and the value of each answer. If a dimension's answered count or any of its answer values changes after the score was saved, that dimension reads "Stale — recalculate" until **Calculate Score** is run again. A stale dimension is never shown as Self-assessed and never counts toward a maturity level, because its saved score no longer describes its answers. The overall of a stale score reads "Stale — recalculate" too, on the Scorecard tab, on the print page and in the API (`score_overall_state` is `stale`), never a maturity level or "N of 4 dimensions assessed". Re-answering a question that was already answered, with a different value, marks its dimension stale too. A score saved by an earlier version recorded only the counts, so for it only a change in the number of answered questions is detected until it is recalculated.
 
 **Scores saved before this release.** A QRAMM score saved before Phase 234 carries no answer counts and its stored overall still averaged a Not assessed dimension in as 0. No surface shows it as a maturity level: its overall reads "Recalculate to apply the updated overall", and every answered dimension of that session reads "Stale — recalculate", because without saved counts newer answers cannot be ruled out. Both clear when the session is scored again. The print page is where this shows today, since it reads the saved score; the dashboard Scorecard tab shows a score only after a fresh Calculate Score.
 
@@ -1159,20 +1192,23 @@ liveness pre-pass that runs ahead of the full port sweep on each nmap-discovery 
 sweeps (a batch, or a whole discovery result, reused from cache on a resumed run gets no pre-pass)
 (see `docs/operators-guide.md` §10 for the full mechanism). Both appear as
 `CryptoEndpoint` rows with `protocol="ADVISORY"`. They describe normal outcomes, not
-failures, but the report pipeline currently handles them like any other row that carries a
-scan error: each one becomes an INFO "Informational protocol observation" finding, and each
-one counts toward the scan-error rate that lowers the hygiene and modern-TLS subscores. A
-sparse range with many unresponsive hosts can therefore score lower than a dense range with
-the same services. This is a known defect, not intended behaviour.
+failures, so neither becomes a finding on any surface and neither counts as a scan error: a
+sparse range with many unresponsive hosts scores the same as a dense range with the same
+services. They are disclosed instead: `liveness_skip` rows in the "Hosts undetermined" count and
+its breakdown (§13), and a `privilege_fallback` row as the line "Liveness pre-pass ran as a TCP
+connect sweep: no raw-socket privilege" beside that count in the executive markdown, HTML and
+DOCX reports. `liveness_skip` rows still count toward the probe-error rate behind the confidence
+rating's high error-rate ceiling (§17), so a range where most hosts did not answer can still read
+LOW confidence; a `privilege_fallback` row does not.
 
 | `scan_error_category` | Cardinality | `host` value | `port` | Meaning |
 |------------------------|-------------|--------------|--------|---------|
 | `liveness_skip` | One row per non-responsive host | The real host address | `0` | The host did not answer the TCP-based liveness probe on any of the sweep's ports and was excluded from the port sweep. This is a normal outcome for a sparse range — not a scan failure — and does not mark the discovery stage as partially failed. |
 | `privilege_fallback` | At most one row per scan | `"liveness-prepass"` (a sentinel, not a real host) | `0` | The scanning process could not confirm raw-socket privilege, so nmap's SYN-ping probe may have silently degraded to a slower TCP connect probe. Results remain valid; this row only discloses that the pre-pass ran without the intended privilege level. Absent when the scan ran as root/`sudo`. |
 
-They do not follow the `missing_extra` convention. A `missing_extra` row becomes a
-`coverage_gap` advisory that the HTML report lists under Coverage Gaps and keeps out of its
-findings tables; a liveness row becomes an ordinary INFO finding (see above).
+They do not follow the `missing_extra` convention either. A `missing_extra` row becomes a
+`coverage_gap` advisory that the HTML report lists under Coverage Gaps; a liveness row appears
+in no findings table, only in the disclosure described above.
 
 > **Client Conversation — Liveness Pre-Pass Rows:**
 > "Before we sweep a range of addresses for open ports, we run a much cheaper check to
@@ -1246,6 +1282,13 @@ HTML report as a `meta-table` row (with the breakdown shown when non-empty); in 
 report as an Executive Summary paragraph; and in the terminal summary table as a "Hosts
 undetermined" row directly beneath "Hosts scanned". The dashboard, including its `/print` page
 and the Export PDF printed from it, does not show this count.
+
+**The privilege-fallback line.** When the liveness pre-pass ran without raw-socket privilege (a
+`privilege_fallback` row, §12), the executive markdown (a bullet in "Discovery and Coverage"), the
+HTML report (a "Liveness pre-pass" row) and the DOCX report print "Liveness pre-pass ran as a TCP
+connect sweep: no raw-socket privilege" beside the count. It is not part of the count or its
+breakdown, and it appears even when the count is zero. The terminal summary table and the
+dashboard do not show it.
 
 **This count is not a scan-health signal.** A high `liveness_skip` count is a normal,
 expected outcome on a sparse or segmented range — most addresses in a large CIDR often
@@ -1466,13 +1509,26 @@ Summing across deadlines would double-count it. Read each deadline's figures on 
 not add them together, and do not look for a single readiness-style burndown scalar, because one
 does not exist and will not be added — CLOSE-03 eliminated it deliberately.
 
-**Known gap: TLS and SSH findings do not reach the key-establishment row today.** The burndown reads
-only an endpoint's certificate key algorithm, certificate signature field and cipher-suite name. A
-TLS cipher-suite name such as `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` (or the OpenSSL form
-`ECDHE-RSA-AES128-GCM-SHA256`) resolves to no deadline, and an SSH row stores only the marker `SSH`
-there. So a TLS finding counts only under digital signatures (from its certificate key) or under
-`unmapped`, an SSH finding counts under `unmapped`, and the key-establishment row under-counts.
-This is a known defect.
+**How TLS and SSH findings reach the key-establishment row.** Besides an endpoint's certificate key
+algorithm, certificate signature field and cipher-suite name, the burndown reads the key exchange
+the scan observed on it, and counts it under key establishment when that key exchange is
+classical (quantum-vulnerable):
+
+- **TLS 1.2 and earlier:** the key-exchange part of the cipher-suite name, so
+  `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` counts under key establishment (from ECDHE) and under
+  digital signatures (from its certificate). Only the IANA form is split this way; an OpenSSL-form
+  name such as `ECDHE-RSA-AES128-GCM-SHA256` is not, and adds no key-establishment count.
+- **TLS 1.3:** the suite name carries no key exchange, and the scan does not record the group.
+  A completed TLS 1.3 handshake used a classical (EC)DHE key exchange unless the post-quantum
+  probe confirmed a hybrid group at the same host and port, so it counts under key establishment
+  in that case only.
+- **SSH:** the key-exchange algorithms ssh-audit reported. Any classical one counts; an endpoint
+  that offers only a hybrid such as `mlkem768x25519-sha256` does not. Without ssh-audit output the
+  key exchange was not observed, nothing is inferred, and the finding stays under `unmapped` unless
+  another column resolves it.
+
+The extra row the post-quantum probe writes for a hybrid server is never a candidate itself, so
+it does not decide the bucket of that server's findings.
 
 ### Reading the CBOM VEX entries
 
@@ -1589,9 +1645,9 @@ from four weighted factors:
 | Factor | Weight | Numerator | Denominator |
 |--------|--------|-----------|-------------|
 | `coverage_ratio` | 0.35 | `assessed_crypto_count` — endpoints QUIRK actually assessed | `assessable_endpoint_count` — endpoints that were real scan targets |
-| `scan_error_ratio` | 0.30 | endpoints whose probe errored | all endpoints |
+| `scan_error_ratio` | 0.30 | scanned endpoints whose probe errored | `assessable_endpoint_count` |
 | `unknown_ratio` | 0.15 | endpoints classified `UNKNOWN` | all endpoints |
-| `tls_enum_coverage_ratio` | 0.20 | TLS cipher/version enumeration actually completed | TLS endpoints found |
+| `tls_enum_coverage_ratio` | 0.20 | TLS cipher/version enumeration actually completed | TLS endpoints found, not counting the post-quantum probe's extra row |
 
 **`coverage_ratio` (weight 0.35).** Both the numerator (`assessed_crypto_count`) and denominator
 (`assessable_endpoint_count`) are emitted by `build_evidence_summary`
@@ -1621,17 +1677,23 @@ them) and would silently under-count any protocol missing from that list. The ru
   observation" finding, and counts against the data-in-motion subscore as an email endpoint with
   no TLS. This is a known defect: the rule was meant to count such hosts as assessed.
 
-**`scan_error_ratio` (weight 0.30).** Numerator: endpoints whose probe raised a scan error, as a
-fraction of all endpoints. Points awarded scale with `(1 - scan_error_ratio)` — fewer errors,
-more points. This factor still reads `scan_error.rate`, which counts every error row, including
-coverage skips; only the high error-rate ceiling below reads the narrower `probe_error.rate`
-(formula 2.2.0 and later).
+**`scan_error_ratio` (weight 0.30).** Numerator: scanned endpoints whose probe raised a scan
+error, as a fraction of `assessable_endpoint_count`. Points awarded scale with
+`(1 - scan_error_ratio)` — fewer errors, more points. This factor reads `scan_error.rate`. Since
+formula 2.4.0 that rate leaves out `ADVISORY` and `CLOSED` rows on both sides (connector skips,
+an unreached broker target, liveness pre-pass rows, closed ports), the same rows the coverage
+ratio leaves out. The high error-rate ceiling below reads `probe_error.rate` instead, which still
+counts most of those rows (formula 2.2.0 and later).
 
 **`unknown_ratio` (weight 0.15).** Numerator: endpoints classified `UNKNOWN`, as a fraction of all
 endpoints. Points awarded scale with `(1 - unknown_ratio)`.
 
 **`tls_enum_coverage_ratio` (weight 0.20).** Measures how completely TLS cipher/version
-enumeration finished across TLS endpoints. Guarded by the `CR-01` rule below.
+enumeration finished across TLS endpoints. Guarded by the `CR-01` rule below. Since formula 2.4.0
+the extra TLS row the post-quantum probe writes for each server where it confirms a hybrid key
+exchange is left out of both sides of this ratio and of the coverage ratio: it is the same server,
+not a second endpoint, so a hybrid server no longer halves the ratio, and it no longer triggers the
+"Increase TLS enumeration coverage" roadmap item.
 
 ### The deliberate double penalty
 
@@ -1678,18 +1740,31 @@ minus the advisory-only error rows, and a row counts once. A scan-error row with
 as a probe failure. Worked example: one assessed TLS endpoint, two unreachable targets and three
 refused-connector skip rows give `probe_error.rate` 2 of 3 = 0.6667, so the ceiling applies. Two
 unreachable targets still cap a scan, but one assessed endpoint plus two refused-connector skip rows
-does not: that scan reads 80 (`MEDIUM`), where formula 2.1.0 capped it at 59 because it read
-`scan_error.rate` (0.6667, every error row over all rows).
+does not: that scan reads 100 (`HIGH`) under formula 2.4.0 and read 80 (`MEDIUM`) under 2.2.0 and
+2.3.0, where formula 2.1.0 capped it at 59 because it read `scan_error.rate` (0.6667, every error
+row over all rows).
 
 Nothing else moves. `scan_error.rate` still drives the 30-point `scan_error_ratio` factor and the
 roadmap's "Increase scan coverage" item, `scan_error.count` still drives the readiness score, and
-the readiness score does not change. With no advisory-only error rows, `probe_error` equals
-`scan_error` exactly.
+the readiness score does not change.
 
 Formula 2.3.0 (5.30.1) keeps the ceiling and changes its input: a config refusal categorised
 `invalid_input` no longer counts toward `probe_error`, and an all-targets broker sslyze API error
 counts once instead of once per row plus the advisory. The same stored rows can therefore read a
 different confidence than they did under 2.2.0.
+
+Formula 2.4.0 changes what feeds `scan_error` and the TLS-enumeration ratio, not the ceiling.
+`scan_error {count, rate}` no longer counts `ADVISORY` or `CLOSED` rows and divides by
+`assessable_endpoint_count`, so connector skips, an unreached broker target, liveness pre-pass rows
+and closed ports no longer lower the readiness score or the 30-point factor; the post-quantum
+probe's extra row leaves the coverage and TLS-enumeration ratios (above). `probe_error` is
+unchanged, so most of those rows still count toward the ceiling, and `probe_error` now differs from
+`scan_error` whenever a scan has any of them. Measured on two-endpoint examples: a scan with one
+unreachable connector reads 100 instead of 85, and a hybrid server reads 100 instead of 90. The
+same stored rows therefore read a different confidence under 2.4.0. (A separate scanner change
+moves confidence the other way for new scans only: a DNSSEC zone whose nameserver answers SERVFAIL
+beside a zone that answered is now an error row instead of an unsigned zone, and a two-zone
+example reads 78 instead of 100; see the DNSSEC row in §5.)
 
 The block `confidence_factors.high_error_rate_ceiling` reports `applied`, `threshold`, `ceiling`,
 `uncapped_score` (the number the scan would have scored without the cap), `rate` (the rate the
@@ -2037,10 +2112,10 @@ N TLS endpoints failed handshake and are not shown.
 never a client-side re-filter of the certificate list — so a reader can always reconcile the number
 of TLS endpoints the scan actually reached against the number of certificates shown in the table.
 The line appears identically on both surfaces because both read the same fixed payload; it is
-absent entirely when the exclusion count is zero. `N` counts every TLS row of the scan that is not
-listed, not only failed handshakes. That includes the extra TLS row the PQC probe writes for each
-server where it confirms a hybrid post-quantum key exchange (no certificate, no error), so such a
-server adds one to `N` even though its handshake succeeded.
+absent entirely when the exclusion count is zero. `N` counts the TLS rows of the scan that are not
+listed. It does not count the extra TLS row the PQC probe writes for each server where it confirms
+a hybrid post-quantum key exchange (no certificate, no error): that row is the same server, whose
+own row is listed, so a hybrid server is not reported as a failed handshake.
 
 ### Reading an empty table alongside a non-zero exclusion count
 
@@ -2071,11 +2146,12 @@ The unreached-target advisory exists specifically because an operator-named targ
 deliberate assertion ("a broker lives here") that deserves an explicit answer, unlike a
 default-port probe which is exploratory.
 
-**Advisory, but not invisible to the score:** the row is `INFO` severity and is not a cryptographic
-posture finding. The written report still lists it in its findings tables as an `INFO`
-"Informational protocol observation" (the dashboard's findings list shows it too), and its scan
-error counts toward the scan-error rate that the hygiene and modern-TLS subscores penalise, so an
-unreached target can lower the readiness score slightly.
+**Advisory, and not part of the score:** the row is `INFO` severity and is not a cryptographic
+posture finding. The written report lists it in its findings tables as an `INFO`
+"Informational protocol observation" (the dashboard's findings list shows it too). It is not a
+scanned endpoint, so it does not count as a scan error and does not lower the readiness score; it
+still counts toward the probe-error rate behind the confidence rating's high error-rate ceiling
+(§17).
 
 > **Client Conversation — Unreached Broker Target:**
 > "You listed `broker.internal:29099` as a broker endpoint we should check, but our scan
@@ -2096,7 +2172,8 @@ rows of all stored scans.
 
 **What the section shows:** a coverage line — `"N of M TLS endpoints have SPKI fingerprints."`, where
 `M` counts every stored TLS row across all scans, including rows that never carried a certificate
-(failed handshakes, and the PQC probe's extra row per confirmed hybrid server) —
+(failed handshakes), but not the PQC probe's extra row per confirmed hybrid server, which is the
+same server as its own row —
 followed by either a list of shared-key clusters, ordered biggest-first, or an explicit statement
 that no shared keys were found. Each cluster identifies the shared key (certificate subject,
 public-key algorithm and size, and a truncated fingerprint) and lists every stored row (`host:port`)
@@ -2129,7 +2206,7 @@ scan. A row written before this feature shipped keeps `cert_spki_fingerprint` `N
 re-scanning the host adds a new, fingerprinted row, and the old row stays in `M`. So if your
 coverage line reads `"40 of 120 TLS endpoints have SPKI fingerprints,"` the other 80 are a mix of
 pre-5.21 rows (including older rows for hosts you have since re-scanned) and rows with no
-certificate (failed handshakes, PQC probe rows). Re-scanning is the only way to fingerprint a
+certificate (failed handshakes). Re-scanning is the only way to fingerprint a
 host, but it does not bring the ratio to 100%.
 
 **What "no shared keys detected" does and does not mean:** the zero-reuse sentence —
@@ -2180,23 +2257,25 @@ eleven skip reasons, each implying a specific operator action:
 | `missing-extra` | The scanner needs an optional Python package that isn't installed. | Install the optional extra that provides the named package (see `docs/operators-guide.md` §2.2, Optional extras matrix). Advisories are per scanner (GCP, Kubernetes and Vault each name their own missing package) and per database driver (PostgreSQL, MySQL), and SNMP, Modbus and BACnet advise `pip install 'quirk-scanner[hw]'` when enabled without it. A core dependency that fails to import reads `<pkg> failed to import (a core dependency; reinstall quirk-scanner)` instead; reinstall the package rather than adding an extra. |
 | `no-eligible-targets` | The scanner is enabled, but no targets were configured for it. | Add hosts/addresses to the named config key (e.g. `connectors.vault_targets`). |
 | `missing-credentials` | The scanner is enabled and has targets, but the credential it needs to authenticate is not set. The Vault phase checks this before it starts (`connectors.vault_token` / `VAULT_TOKEN`); the S3, AWS, Azure and GCP phases are classified after the attempt, when no usable credential was found; a dashboard submit does not check it. | Supply the named config key or environment variable — see the Effective config panel (`docs/operators-guide.md` §3.1.2) to check credential status before submitting a scan; the panel shows each credential as set or not set and never shows a value. |
-| `missing-binary` | A required external tool (semgrep for source code, syft for container images) is not installed. The domain is Not assessed and the missing tool is counted as a scan error. | Install the tool and re-scan; run `quirk doctor` to see which binary is missing. |
+| `missing-binary` | A required external tool (semgrep for source code, syft for container images) is not installed. The domain is Not assessed. The skip is not a scan error and does not lower the readiness score or the confidence rating. | Install the tool and re-scan; run `quirk doctor` to see which binary is missing. |
 | `internal-target-refused` | Every target of the connector is an internal address that server policy refuses to scan (for example an internal IdP on a `10.x` address). Nothing was attempted against it. | Run the scan from a host whose policy allows internal targets, or change the server's internal-target policy; the New Scan page warns about this before you submit. |
-| `auth-failed` | Every target answered but rejected the credentials. The domain is Not assessed and the skip counts as a scan error. | Renew or replace the credential (for example after an expired SSO session) and re-scan. |
-| `unexpected-response` | (5.29) Every target that answered sent something other than the expected document: for a SAML target, neither SAML 2.0 metadata nor an OIDC discovery document (an HTML login page, a 404, other XML); for a JWT target, no JWKS (no `keys` list, an HTTP error, a discovery document whose `jwks_uri` gives no JWKS). (Phase 241) For a database target it also means the client library failed while talking to a server that did answer. The detail names each target and what it returned, for example `not SAML metadata (HTML page)`, `HTTP 404` or `not a JWKS (no keys array)`. The domain is Not assessed and the skip counts as a scan error. | Check the configured URL: point the SAML target at the IdP's metadata or discovery URL, and the JWT target at the API base URL that publishes the JWKS. |
-| `scanner-error` | (5.30) QUIRK could not assess any target, because its own probe library failed rather than the target: today, an explicit broker target (`connectors.broker_targets`) whose sslyze call raised an internal error (§12a). It says nothing about whether the target answered. The detail reads `N of N targets could not be assessed (scanner error)` and names each target, for example `h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))`. The domain is Not assessed and the skip counts as a scan error. | Reinstall `quirk-scanner` (`pip install -U quirk-scanner`, then `pip check`) and re-scan; if it persists, report the exception class named in the scan's WARNING line. |
+| `auth-failed` | Every target answered but rejected the credentials. The domain is Not assessed. The skip is not a scan error and does not lower the readiness score; it still counts toward the confidence rating's probe-error ceiling (§17). | Renew or replace the credential (for example after an expired SSO session) and re-scan. |
+| `unexpected-response` | (5.29) Every target that answered sent something other than the expected document: for a SAML target, neither SAML 2.0 metadata nor an OIDC discovery document (an HTML login page, a 404, other XML); for a JWT target, no JWKS (no `keys` list, an HTTP error, a discovery document whose `jwks_uri` gives no JWKS). (Phase 241) For a database target it also means the client library failed while talking to a server that did answer. The detail names each target and what it returned, for example `not SAML metadata (HTML page)`, `HTTP 404` or `not a JWKS (no keys array)`. The domain is Not assessed. The skip is not a scan error and does not lower the readiness score; it still counts toward the confidence rating's probe-error ceiling (§17). | Check the configured URL: point the SAML target at the IdP's metadata or discovery URL, and the JWT target at the API base URL that publishes the JWKS. |
+| `scanner-error` | (5.30) QUIRK could not assess any target, because its own probe library failed rather than the target: today, an explicit broker target (`connectors.broker_targets`) whose sslyze call raised an internal error (§12a). It says nothing about whether the target answered. The detail reads `N of N targets could not be assessed (scanner error)` and names each target, for example `h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))`. The domain is Not assessed. The skip is not a scan error and does not lower the readiness score; it still counts toward the confidence rating's probe-error ceiling (§17). | Reinstall `quirk-scanner` (`pip install -U quirk-scanner`, then `pip check`) and re-scan; if it persists, report the exception class named in the scan's WARNING line. |
 | `invalid-config` | (Phase 247) Every entry of the connector was refused as invalid configuration before any probe: a malformed Kubernetes cluster entry, a URL in `source_targets`, an invalid image reference or Kerberos name. The detail names each refused entry. It does not lower confidence or add a Trends outage. | Fix the named entry in your config and re-scan. |
 | `failed` | Either the phase started and aborted with an error, or (5.28.2) none of its targets answered and no more specific reason applies. The detail tells them apart: a no-answer row reads `N of N targets did not answer`, and the dashboard empty state says "no target answered" rather than "the scanner stopped with an error". | For a no-answer row, check that the targets are reachable from the scanning host. For an aborted phase, check the error rows / logs for that phase; that case is a runtime failure, not a configuration gap. |
 
-Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. A source target list in which every entry was refused (a URL, which is not a local directory) reads skipped `invalid-config`, not `failed`; a refused entry beside a real failure still reads `failed`. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary`, the domain reads *Not assessed*, and the missing tool counts as a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
+Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. A source target list in which every entry was refused (a URL, which is not a local directory) reads skipped `invalid-config`, not `failed`; a refused entry beside a real failure still reads `failed`. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary` and the domain reads *Not assessed*; the missing tool is not a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
 
 A connector reads `ran` only if at least one of its targets answered. A target that answers with
 nothing (an empty bucket, a JWT endpoint whose JWKS lists no keys) still counts as answering. From
 5.29 a SAML or JWT target counts as answered only when it returned the expected document: SAML 2.0
 metadata or an OIDC discovery document for SAML, and a JWKS (directly, or through a discovery
-document whose `jwks_uri` yields one) for JWT. Any other answer reads `unexpected-response`. Each coverage
-skip counts as one scan error and lowers the score; against an answered-empty connector in a
-one-endpoint TLSv1.3 fixture the headline moved from 84 to 81. A source scan where every target
+document whose `jwks_uri` yields one) for JWT. Any other answer reads `unexpected-response`. A
+coverage skip is not a scan error and does not lower the readiness score: a skipped connector and
+an answered-empty one leave the same headline. Most skip reasons still count toward the confidence
+rating's probe-error ceiling (§17); `missing-extra`, `missing-binary`, `internal-target-refused` and `invalid-config`
+do not. A source scan where every target
 fails is recorded `failed` (with a counted error row), not `skipped`, unchanged from 5.28.1 (except that a list refused entirely as invalid configuration reads skipped `invalid-config`), while
 other connectors with no answering target read `skipped` with a named reason.
 
@@ -2965,7 +3044,7 @@ under TLS Blockers; a row whose handshake itself was refused is still listed the
 
 A SAML or JWT target counts as answered only when it returned the expected document (§22). Anything
 else reads `unexpected-response` with a named detail, the phase is skipped when no target qualified,
-and the skip counts as a scan error. SAML metadata served with a byte-order mark, or SAML metadata
+and the skip counts toward the confidence rating, not the readiness score (§22). SAML metadata served with a byte-order mark, or SAML metadata
 served from a `.well-known` URL, still reads answered. The dashboard and the Export PDF show the reason
 in words; they do not show the internal outcome code. Scans of SAML or JWT targets that used to read
-`ran` with no results can therefore read skipped from 5.29, with a lower score.
+`ran` with no results can therefore read skipped from 5.29.

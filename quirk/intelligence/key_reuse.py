@@ -34,9 +34,28 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from quirk.models import CryptoEndpoint
+from quirk.util.tls_rows import PQC_PROBE_SERVICE_DETAIL_PREFIX
+
+
+def _not_pqc_probe_row(query):
+    """Drop the PQC probe's extra TLS row from ``query`` (Phase 257 D-20, SCORE-20).
+
+    The SQL form of ``quirk.util.tls_rows.is_pqc_probe_row``, built from the
+    same constant. NULL-safe: ``NOT LIKE`` on a NULL ``service_detail`` is
+    NULL, so the ``IS NULL`` branch keeps real rows with no service detail.
+    Every TLS query in ``compute_key_reuse_clusters`` applies it, for the same
+    reason ``_in_scope`` exists: a partly-filtered derivation would let the
+    probe row back into ``total`` (M) through one query but not another.
+    """
+    return query.filter(
+        or_(
+            CryptoEndpoint.service_detail.is_(None),
+            ~CryptoEndpoint.service_detail.like(PQC_PROBE_SERVICE_DETAIL_PREFIX + "%"),
+        )
+    )
 
 
 def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
@@ -79,7 +98,8 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
     Read-only: this function persists nothing and performs no writes.
     """
     # One place that decides what "in scope" means, so the four queries below
-    # cannot drift apart — a partially-scoped derivation (clusters filtered but
+    # cannot drift apart (Phase 257 D-20: each also goes through
+    # _not_pqc_probe_row for the same reason) — a partially-scoped derivation (clusters filtered but
     # members not, say) would silently reintroduce the cross-scan members this
     # parameter exists to exclude.
     def _in_scope(query):
@@ -88,27 +108,27 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
         return query.filter(CryptoEndpoint.scan_run_id == scan_run_id)
 
     total = (
-        _in_scope(
+        _in_scope(_not_pqc_probe_row(
             session.query(func.count(CryptoEndpoint.id))
             .filter(CryptoEndpoint.protocol == "TLS")
-        )
+        ))
         .scalar()
         or 0
     )
     fingerprinted = (
-        _in_scope(
+        _in_scope(_not_pqc_probe_row(
             session.query(func.count(CryptoEndpoint.id))
             .filter(
                 CryptoEndpoint.protocol == "TLS",
                 CryptoEndpoint.cert_spki_fingerprint.isnot(None),
             )
-        )
+        ))
         .scalar()
         or 0
     )
 
     dupe_fingerprints = (
-        _in_scope(
+        _in_scope(_not_pqc_probe_row(
             session.query(
                 CryptoEndpoint.cert_spki_fingerprint,
                 func.count(CryptoEndpoint.id).label("member_count"),
@@ -117,7 +137,7 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
                 CryptoEndpoint.protocol == "TLS",
                 CryptoEndpoint.cert_spki_fingerprint.isnot(None),  # D-12: exclude NULL
             )
-        )
+        ))
         .group_by(CryptoEndpoint.cert_spki_fingerprint)
         .having(func.count(CryptoEndpoint.id) >= 2)
         .order_by(
@@ -130,13 +150,13 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
     clusters = []
     for fingerprint, member_count in dupe_fingerprints:
         members = (
-            _in_scope(
+            _in_scope(_not_pqc_probe_row(
                 session.query(CryptoEndpoint)
                 .filter(
                     CryptoEndpoint.protocol == "TLS",
                     CryptoEndpoint.cert_spki_fingerprint == fingerprint,
                 )
-            )
+            ))
             .order_by(CryptoEndpoint.host.asc(), CryptoEndpoint.port.asc())
             .all()
         )

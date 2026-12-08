@@ -148,3 +148,7 @@ now agree" ship as an unqualified claim — matching the exact prior mistake `.c
 records for 210-07/210-06 (a documentation claim outrunning its evidence). A future scan estate
 that does trip this condition would silently ship a wrong Hygiene score on the dashboard side with
 no error, no warning, and no test failure — GAP-worthy, not tag-blocking.
+
+## Resolution
+
+"HTTP on TLS-designated port" is emitted by the shared HTTP rewrite on the dashboard as well as the report, HIGH on both; the latent-divergence disposition was removed from finding_title_bridge.py. Merged via PR #127. Evidence: tests/test_mtls_required_findings.py::test_http_on_tls_port_is_high_on_both_surfaces. Closed 2026-12-08 (merge commit 06b606c3).

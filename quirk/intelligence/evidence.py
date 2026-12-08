@@ -12,10 +12,12 @@ from quirk.scanner.target_outcome import (
 from quirk.util.weak_crypto import (
     has_any_legacy_tls,
     is_legacy_tls_version,
+    is_weak_bearer_alg,
     is_weak_cipher,
     is_weak_saml_key,
     kerberos_weak_etype,
 )
+from quirk.util.tls_rows import is_pqc_probe_row
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
 # consumer of the Phase 202 title-vocabulary split (the first being
@@ -27,7 +29,7 @@ from quirk.util.weak_crypto import (
 # import is still free before trusting it (see the subprocess check in
 # tests/test_evidence_finding_vocabulary_parity.py). Unifying the two
 # vocabularies instead of bridging is explicitly forbidden by
-# quirk/dashboard/api/schemas.py:126-129 ("DO NOT UNIFY"); the coverage gate
+# the "DO NOT UNIFY" comment in quirk/dashboard/api/schemas.py; the coverage gate
 # in tests/test_finding_title_bridge.py (plan 211-04 lineage) is what keeps
 # this mapping honest, not the mapping table itself.
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
@@ -38,7 +40,8 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # 1.5.0 (Phase 245 SCORE-12, additive): probe_error {count, rate} - scan_error
 # rows whose category is not advisory-only, over non-advisory rows.
 # 1.6.0 (Phase 246 code review CR-01, additive): motion_broker_scan_error_count.
-EVIDENCE_SCHEMA_VERSION = "1.6.0"
+# 1.7.0 (Phase 257 SCORE-19, additive): pqc_probe_inconclusive_count.
+EVIDENCE_SCHEMA_VERSION = "1.7.0"
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -56,7 +59,7 @@ _PQC_CERT_KEY_TOKENS = (
 # missing-extra notices, broker_scanner.py cleartext/credential advisories), not scanned
 # endpoints. CLOSED originates in quirk/scanner/fingerprint.py for TIMEOUT / REFUSED /
 # UNREACHABLE probes and is already filtered out of the client-facing inventory by
-# quirk/reports/technical.py:88. This set is guarded at test-run time by
+# quirk.reports.technical (its inv_eps CLOSED filter). This set is guarded at test-run time by
 # tests/test_evidence_protocol_disposition.py, not by this comment — a new protocol
 # literal must be classified there before it can be trusted here.
 _NON_ASSET_PROTOCOLS = frozenset({"ADVISORY", "CLOSED"})
@@ -187,7 +190,8 @@ SCORE_NEUTRAL_FINDING_CATEGORIES = frozenset({"config_advisory"})
 def is_counted_weak_broker_cipher(cipher: Optional[str]) -> bool:
     """The motion_broker_weak_cipher_count predicate.
 
-    Mirrors risk_engine.py:564-567 — HIGH-only weak-cipher predicate (per A5).
+    Mirrors findings_evaluator.evaluate_broker_endpoints' HIGH-only weak-cipher
+    predicate (is_weak_broker_cipher, per A5).
     Phase 73 / D-10: token portion unified via is_weak_cipher; structural
     TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses stay here. Shared with
     run_scan's D-20 broker row merge (256 review iteration 2 CR-01).
@@ -224,6 +228,9 @@ def build_evidence_summary(
     protocol_counts = {k: 0 for k in _PROTOCOL_KEYS}
     cert_key_type_counts = {"RSA": 0, "ECDSA": 0, "PQC": 0}
     tls_enum_success_count = 0
+    # Phase 257 SCORE-20 (F5): TLS rows that are not PQC probe rows; the
+    # tls_enum_coverage_ratio denominator.
+    tls_enum_row_count = 0
 
     certs_observed = 0
     cert_expired_count = 0
@@ -285,11 +292,13 @@ def build_evidence_summary(
     # Vault DAR counters (Phase 30, per D-11)
     dar_vault_weak_count = 0   # HIGH severity: PKI RSA<4096, PKI SHA-1, token auth, ldap auth
 
-    # PQC-hybrid counter (Phase 90 PQC-02, D-05)
-    # Increments when an endpoint carries service_detail "pqc-hybrid-detected" —
-    # applies to BOTH the genuine-component path (TLS endpoint with X25519MLKEM768)
-    # AND the advisory-fallback path (ADVISORY endpoint emitted on old-OpenSSL hosts).
+    # PQC-hybrid counters (Phase 90 PQC-02; split by Phase 257 SCORE-19 D-23).
+    # pqc_hybrid_endpoint_count: non-ADVISORY rows carrying "pqc-hybrid-detected"
+    # (the genuine-component path, a TLS row with X25519MLKEM768).
+    # pqc_probe_inconclusive_count: ADVISORY rows carrying it (the old-OpenSSL
+    # advisory-fallback path). The scorer does not read the second counter.
     pqc_hybrid_endpoint_count = 0
+    pqc_probe_inconclusive_count = 0
 
     # Phase 94 — Bearer token and OpenAPI spec analysis counters (TOKEN-02, SCORE-01)
     bearer_token_weak_alg_count = 0     # BEARER_TOKEN endpoints with quantum-vulnerable declared algorithm
@@ -304,12 +313,12 @@ def build_evidence_summary(
     # Motion / data-in-motion counters (Phase 34)
     motion_email_starttls_missing_count = 0  # *-STARTTLS endpoints with no tls_version (handshake never completed)
     motion_email_plaintext_count = 0          # SMTPS/IMAPS/POP3S endpoints with no tls_version (implicit TLS unresponsive)
-    motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors risk_engine.py:483-489)
+    motion_email_weak_cipher_count = 0        # email TLS with TLS_RSA_WITH_*, 3DES, RC4 (HIGH only, mirrors findings_evaluator.evaluate_email_endpoints)
     motion_broker_plaintext_count = 0         # KAFKA-PLAIN / AMQP-PLAIN / REDIS-PLAIN
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
     _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
     _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
-    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors risk_engine.py:564-567)
+    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors findings_evaluator.is_weak_broker_cipher)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
     # scoring.py's old `sev.get("LOW", 0)` severity-count proxy, which was
@@ -333,15 +342,37 @@ def build_evidence_summary(
         # before every counter, so they tick neither protocol_counts, coverage, nor motion.
         if _is_unanswered_email_probe(ep):
             continue
+        # Phase 257 SCORE-20 (F5, RESEARCH Q4): the PQC probe's extra TLS row at
+        # the same host:port as the real TLS row is not a distinct endpoint.
+        # Kept in protocol_counts on purpose: that is a row count read by
+        # reports, the CBOM and the dashboard. Kept in the legacy-TLS counter
+        # (the row is TLSv1.3 only, so it never ticks it) and in
+        # pqc_hybrid_endpoint_count (it is the intended signal). Excluded from
+        # tls_enum_coverage_ratio and the coverage counters below.
+        is_probe_row = is_pqc_probe_row(ep)
         if proto in protocol_counts:
             protocol_counts[proto] += 1
 
-        # PQC-02 D-05: increment on both genuine-component and advisory paths.
+        # Phase 257 SCORE-19 (D-23): the old-OpenSSL ADVISORY row is not a hybrid
+        # detection. It says the scanning host could not test the target; nothing
+        # post-quantum was observed, so it earns neither the agility credit nor
+        # relief from the "no post-quantum key exchange observed" ceiling.
+        # PQC-02 D-05 counted it "so PQC-03 scoring works on old-OpenSSL hosts";
+        # that predates the 999.115 ceiling, which turned a small bonus into a
+        # ceiling lift decided by the scanning host's OpenSSL build.
         _ep_sd = str(getattr(ep, "service_detail", "") or "")
         if "pqc-hybrid-detected" in _ep_sd:
-            pqc_hybrid_endpoint_count += 1
-        if proto == "TLS" and (getattr(ep, "tls_supported_versions", "") or ""):
-            tls_enum_success_count += 1
+            if proto == "ADVISORY":
+                pqc_probe_inconclusive_count += 1
+            else:
+                pqc_hybrid_endpoint_count += 1
+        # Phase 257 SCORE-20 (F5): the probe row carries no enumeration, so
+        # counting it halved the ratio for one hybrid server, cost confidence
+        # and fired a false "Increase TLS enumeration coverage" roadmap item.
+        if proto == "TLS" and not is_probe_row:
+            tls_enum_row_count += 1
+            if getattr(ep, "tls_supported_versions", "") or "":
+                tls_enum_success_count += 1
         if proto == "TLS" and has_any_legacy_tls(
             getattr(ep, "tls_version", "") or "",
             getattr(ep, "tls_supported_versions", "") or "",
@@ -372,7 +403,14 @@ def build_evidence_summary(
         if is_sslyze_api_error_row:
             sslyze_api_error_rows += 1
         if scan_error:
-            if not is_sslyze_api_error_row:
+            # Phase 257 SCORE-15 (D-12): scan_error {count, rate} counts only
+            # scanned assets, by the same _NON_ASSET_PROTOCOLS rule the
+            # coverage counters below use, so the two cannot drift. ADVISORY
+            # rows (liveness pre-pass, connector outages, unreached brokers,
+            # the old-OpenSSL PQC advisory) and CLOSED ports say nothing about
+            # the estate's cryptography. probe_error (confidence) is unchanged:
+            # a skipped or broken probe still lowers confidence.
+            if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
                 scan_error_count += 1
             if is_advisory_only_error_row(ep):
                 advisory_only_error_rows += 1
@@ -408,7 +446,13 @@ def build_evidence_summary(
         # Phase 184.1 SCORE-01 D-01/D-02/D-05/D-06/D-07/D-09 — coverage counters.
         # Phase 246 review WR-01: a D-20 sslyze API-error row is not counted
         # (see is_sslyze_api_error_row above).
-        if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
+        # Phase 257 SCORE-20 (F5, RESEARCH Q4): a PQC probe row is not a
+        # distinct endpoint, so it is in neither coverage counter.
+        if (
+            proto not in _NON_ASSET_PROTOCOLS
+            and not is_sslyze_api_error_row
+            and not is_probe_row
+        ):
             assessable_endpoint_count += 1
             if proto != "UNKNOWN" and not scan_error and not is_kerberos_placeholder:
                 assessed_crypto_count += 1
@@ -601,14 +645,17 @@ def build_evidence_summary(
 
         # ---- Phase 94 — Bearer token weak algorithm counter (TOKEN-02, SCORE-01) ----
         elif proto == "BEARER_TOKEN":
-            # Increment when a bearer token has a declared algorithm that is not alg:none.
+            # Phase 257 SCORE-16 (D-16/D-17): count a declared algorithm the CBOM
+            # classifier rates quantum-vulnerable or does not recognise
+            # (is_weak_bearer_alg). ML-DSA / SLH-DSA tokens are not counted.
             # alg:none is the separate CRITICAL "Bearer token is unsigned (alg:none)"
             # (findings_evaluator.evaluate_bearer_token_endpoints); a missing alg is stored
-            # as cert_pubkey_alg=None so it is not counted here either (D-15, no double
-            # count). This counter tracks quantum-vulnerable conventional algorithms
-            # like HS256, RS256, ES256.
+            # as cert_pubkey_alg=None so it is not counted here either (Phase 230 D-15,
+            # no double count). HS256/HS384/HS512 stay counted because the classifier
+            # rates HMAC level 0; that policy is owned by ledger row
+            # 261206-classifier-symmetric-hash-level-inconsistencies, not this counter.
             _bt_alg = str(getattr(ep, "cert_pubkey_alg", "") or "")
-            if _bt_alg and _bt_alg.lower() != "none":
+            if is_weak_bearer_alg(_bt_alg):
                 bearer_token_weak_alg_count += 1
 
         # ---- Phase 94 — OpenAPI plaintext server counter (SCORE-01) ----
@@ -679,7 +726,7 @@ def build_evidence_summary(
                 motion_email_starttls_missing_count += 1
             else:
                 cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                # Mirrors risk_engine.py:483-489 — HIGH-only (A5).
+                # Mirrors findings_evaluator.evaluate_email_endpoints' EMAIL-09 HIGH (A5).
                 # Phase 73 / D-02 (WR-11): token portion unified via is_weak_cipher
                 # — email now covers the same token set as broker.
                 if cipher and (
@@ -732,13 +779,20 @@ def build_evidence_summary(
     total_endpoints = len(endpoint_list)
     # Phase 246 review WR-01: D-20 sslyze API-error rows are outside both the
     # scan_error count and its denominator, as if the endpoint were dropped.
-    scan_error_rows = total_endpoints - sslyze_api_error_rows
-    scan_error_rate = round((scan_error_count / scan_error_rows), 4) if scan_error_rows else 0.0
+    # Phase 257 SCORE-15 (D-12): the denominator is assessable_endpoint_count,
+    # which already excludes _NON_ASSET_PROTOCOLS rows and sslyze API-error
+    # rows, so the count can never exceed it and the rate stays in [0, 1].
+    scan_error_rate = (
+        round((scan_error_count / assessable_endpoint_count), 4)
+        if assessable_endpoint_count else 0.0
+    )
     # D-06 (amended): probe rows = all rows minus advisory-only error rows, so the
     # rate is a share of rows that were probed; one row counts once.
     probe_rows = total_endpoints - advisory_only_error_rows
     probe_error_rate = round((probe_error_count / probe_rows), 4) if probe_rows else 0.0
-    tls_total = protocol_counts["TLS"]
+    # Phase 257 SCORE-20 (F5): TLS rows minus PQC probe rows, not
+    # protocol_counts["TLS"] (which keeps the probe row as a row count).
+    tls_total = tls_enum_row_count
     tls_enum_coverage_ratio = round((tls_enum_success_count / tls_total), 4) if tls_total else 1.0
 
     return {
@@ -823,8 +877,11 @@ def build_evidence_summary(
             motion_broker_weak_tls_count / total_endpoints, 4) if total_endpoints else 0.0,
         "motion_broker_weak_cipher_ratio": round(
             motion_broker_weak_cipher_count / total_endpoints, 4) if total_endpoints else 0.0,
-        # PQC-02 D-05: counter primed for PQC-03 scoring agility bonus.
+        # PQC-03 agility bonus + 999.115 ceiling input: observed hybrid rows only
+        # (Phase 257 SCORE-19 D-23).
         "pqc_hybrid_endpoint_count": pqc_hybrid_endpoint_count,
+        # Phase 257 SCORE-19 (1.7.0): old-OpenSSL advisory rows; not read by the scorer.
+        "pqc_probe_inconclusive_count": pqc_probe_inconclusive_count,
         # Phase 94 SCORE-01 — bearer token and OpenAPI agility signals
         "bearer_token_weak_alg_count": bearer_token_weak_alg_count,
         "openapi_plaintext_server_count": openapi_plaintext_server_count,

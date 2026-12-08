@@ -358,7 +358,9 @@ cryptographic assets the scan discovered.
 As of scoring v2, the headline Quantum-Readiness Score is computed only from the domains a scan
 actually assessed — an unassessed domain is excluded, never fabricated as a full 25/25 (see
 [`docs/report-interpretation.md`](report-interpretation.md#36-coverage-exclude-and-rescale-and-the-not-computed-state-phase-188-score-06)
-for the reader-facing explanation). Operators should know how to tell which domains were
+for the reader-facing explanation). The three endpoint domains set the level and each other
+assessed domain can only subtract its own shortfall, so a domain assessed for the first time does
+not raise the score when it is clean. Operators should know how to tell which domains were
 unassessed and what to do about it:
 
 - **Where to look.** Every report surface — CLI markdown, HTML, DOCX, the dashboard executive
@@ -466,8 +468,8 @@ instead of a generic empty line, and Data at Rest lists a database target that f
 a failed row. `missing-binary` (5.28.1) means a
 configured container scan (or source scan) could not run because its required external
 binary is not on `PATH`:
-unlike the neutral reasons it is counted as a scan error, the domain reads Not assessed, and one
-`missing_binary` advisory row is recorded.
+the domain reads Not assessed and one `missing_binary` advisory row is recorded. Like every
+other skip reason it is not a scan error, so it does not lower the readiness score.
 
 **Scans from before this feature (pre-v5.21)** show an honest two-line notice — "Coverage data not
 recorded" / "This scan predates per-phase coverage tracking (pre-v5.21). Re-scan to get full
@@ -886,8 +888,8 @@ HTTP request.
 **`unexpected-response`.** A SAML or JWT target that answered with something other than the expected
 document reads `skipped` with reason `unexpected-response` when no target qualified. The Scan Coverage
 chip shows it in orange, the detail names each target and what it returned, the Identity card note
-reads "a target answered with something other than the expected document", and the skip counts as a
-scan error. Fix the configured URL. Dashboard sentences show the reason in words, never the internal
+reads "a target answered with something other than the expected document", and the skip counts toward
+the confidence rating's probe-error ceiling, not the readiness score. Fix the configured URL. Dashboard sentences show the reason in words, never the internal
 outcome code; the raw reason slug appears only in the Scan Coverage detail table.
 
 ### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
@@ -1101,9 +1103,13 @@ scoring engine over a copy of the scan's evidence, never a fixed points table. I
 resolution changes no scoring input (the three process/governance items, "Increase TLS
 enumeration coverage" and "Standardize mTLS lifecycle operations") show no badge at all, and neither
 does a modelable item whose rescore gains nothing. A badge is shown only for a positive gain, never
-as `0 pts`. "Increase scan coverage" appears whenever any probed endpoint recorded a scan error,
+as `0 pts`. "Increase scan coverage" appears whenever any scanned endpoint recorded a scan error,
 because that count is what the score penalises, and its badge is the points those errors cost
 (since the Phase 234 code review; it used to need 20% or more of the probed endpoints in error).
+Its text counts scanned endpoints ("Only 9 of 12 scanned endpoints (75.0%) returned crypto
+evidence; ..."): closed ports, hosts that did not answer the liveness check and advisory rows
+such as a skipped connector are not scanned endpoints, so they neither raise the item nor appear
+in its figures.
 The score driver behind it is labelled "Scan errors". A separate "Projected score if all items resolved:
 {N}" figure is one additional independent rescore with everything resolved at once — it is
 usually smaller than summing the individual badges, because the score's six domain subscores are
@@ -1479,7 +1485,7 @@ the connector rows.
 | Kerberos | KDC enctype enumeration (port 88) | `connectors.enable_kerberos`, `kerberos_targets`, `kerberos_probe_principal`, `timeouts.kerberos_seconds` | `quirk-scanner[identity]` (`impacket`) | (DES / RC4 / AES-128 etype findings) |
 | SAML | SAML IdP metadata: signing certificates and SHA-1 algorithm URIs | `connectors.enable_saml`, `saml_targets`, `timeouts.saml_seconds` | (none, core: `lxml`) | "SHA-1 algorithm URI detected in SAML metadata" |
 | Email | 7-port email TLS probe (SMTP/IMAP/POP3 ± STARTTLS) | `connectors.enable_email`, `timeouts.email_seconds` | `sslyze` (core) | "STARTTLS downgrade risk on SMTP" |
-| Broker | Kafka / AMQP / Redis / Azure Service Bus / SQS | `connectors.enable_broker`, `connectors.broker_targets`, `broker_azure_namespaces`, `broker_sqs_regions`, `timeouts.broker_seconds` | `sslyze` (core) + `quirk-scanner[motion]` | "Plaintext Kafka listener detected" |
+| Broker | Kafka / AMQP / Redis / Azure Service Bus / SQS | `connectors.enable_broker`, `connectors.broker_targets`, `broker_azure_namespaces`, `broker_sqs_regions`, `timeouts.broker_seconds` | `sslyze` (core) + `quirk-scanner[motion]` | "Plaintext Kafka listener detected" (only when the port answers a Kafka ApiVersions request) |
 | AWS | ACM certs, KMS keys, CloudFront, ELB, RDS encryption at rest | `connectors.enable_aws`, `aws_region`, `aws_profile` | `boto3` (core) | (KMS / cert findings) — see [`docs/connectors/aws.md`](connectors/aws.md) |
 | Azure | Key Vault keys, App Gateway TLS policies | `connectors.enable_azure`, `azure_subscription_id`, `azure_keyvault_urls` | (none, core) | — see [`docs/connectors/azure.md`](connectors/azure.md) |
 | GCP | Cloud KMS, Cloud SQL TLS enforcement, GCS bucket encryption | `connectors.enable_gcp`, `gcp_project_id` | `quirk-scanner[cloud]` | [connector-field-reference.md](connector-field-reference.md#kubernetes--enable_k8s--gcp--enable_gcp) |
@@ -1656,6 +1662,24 @@ signing algorithms (RSASHA1, RSASHA256, ECDSAP256SHA256, ED25519, etc.) against 
 8624 / RFC 9905 severities. Reports unsigned zones (`unsigned-zone`), NSEC exposure
 (`nsec-exposure`), a DS record that matches no DNSKEY (`ds-chain-broken`), and SHA-1 DS
 digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependency.
+
+A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with
+NOERROR and no DNSKEY record, and that answer must carry the authoritative-answer (AA) flag.
+This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
+zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has
+NS records but none of whose nameserver names resolves to an address: the scanner then asks the
+configured resolver itself and trusts its answer without AA, since a recursive resolver never
+sets it. A name with no NS records (for example `www.example.com`) is not a zone and gives no
+row. The scanner asks each of
+the zone's nameservers in turn, within the DNSSEC timeout, and the first authoritative NOERROR
+answer decides whether the zone is signed or unsigned. A SERVFAIL, REFUSED or NXDOMAIN reply, a
+NOERROR reply without AA (a referral or a lame server), or no answer moves on to the next
+nameserver, so the result does not depend on nameserver order. Only when no nameserver answers
+authoritatively is the zone a target that did not answer: it produces no `unsigned-zone` row and
+no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
+(it counts as one scan error and can lower confidence); when no zone answered, the DNSSEC
+phase is skipped with reason `unexpected-response`. Rows stored by earlier scans keep their
+finding until the zone is scanned again.
 
 #### Kerberos scanner
 
@@ -1836,6 +1860,16 @@ broker TLS endpoint"). Gated by `connectors.enable_broker=true` and requires
 `quirk-scanner[motion]` for its Kafka/Redis clients (`sslyze`, which drives the TLS probe
 itself, is a core dependency).
 
+A plaintext Kafka listener is reported only when the port answers a Kafka ApiVersions
+request with a reply that echoes the request's correlation id; a port that merely accepts the
+connection, or answers as Redis, AMQP or TLS, is not. Known limit: a Kafka broker older than
+0.10 has no ApiVersions request, closes the connection and is not detected. A plaintext AMQP
+listener is reported only when the port answers the AMQP protocol header with a Connection.Start
+frame or with the AMQP header a broker sends back for an unsupported version; a TLS alert, a
+Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or silence is
+not AMQP. Both rules apply to new scans; stored rows keep
+their findings until re-scanned.
+
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
 (`host` / `host:port` / `[ipv6]:port`). Declared ports are probed *in addition to* the
@@ -1852,10 +1886,14 @@ records a TLS endpoint tagged `pqc-hybrid-detected` when the negotiated TLS 1.3 
 `X25519MLKEM768`; the probe has an 8-second timeout and there is no config key to
 disable it. If the scanning host's own `openssl` does not list ML-KEM
 (`openssl list -kem-algorithms`), the probe cannot test the target, and it emits an
-`ADVISORY` row (`pqc-hybrid-detected|advisory=openssl-too-old`) instead. That advisory
-row is counted in `pqc_hybrid_endpoint_count`, the same evidence counter a real
-detection feeds, so on such a host the probe can count as a hybrid endpoint in the
-PQC readiness score without having detected one.
+`ADVISORY` row (`pqc-hybrid-detected|advisory=openssl-too-old`) instead. That advisory is
+not a hybrid detection: it is counted in `pqc_probe_inconclusive_count`, not in
+`pqc_hybrid_endpoint_count`, so it earns no agility credit and does not lift the "no
+post-quantum key exchange observed" ceiling. The reason is that the scanning host could not
+test the target, so nothing post-quantum was observed. Run the scan from a host whose
+OpenSSL is 3.5 or later to get a real answer. A real detection's extra TLS row is the same
+server as its ordinary TLS row: it is not counted as a failed handshake, a second endpoint
+for coverage, a key-reuse member or a burndown source.
 
 #### S/MIME scanner
 
@@ -3646,7 +3684,9 @@ discloses the possible downgrade two ways:
   a TCP connect probe (no raw-socket privileges detected) — results remain valid but the
   pre-pass will run slower than intended."*
 - A single persisted `privilege_fallback` advisory row in the scan artifact (one per
-  scan, not one per batch — see §10.5).
+  scan, not one per batch — see §10.5). The executive markdown, HTML and DOCX reports
+  show it as the line "Liveness pre-pass ran as a TCP connect sweep: no raw-socket
+  privilege" beside the "Hosts undetermined" count.
 
 **Results remain valid either way** — a TCP connect probe still correctly determines
 host liveness, it is just slower than a raw SYN probe. Running the scan as root (or via
@@ -3670,8 +3710,10 @@ with `scan_error_category="liveness_skip"` and the real host address, so a skipp
 is never silently dropped from that scan's record. The exception is a rerun that reuses cached
 discovery results (`--cache --resume`): it replays only the cached targets, runs no pre-pass,
 and records no `liveness_skip` or `privilege_fallback` rows, so hosts the original run skipped
-are absent from the rerun's record. See `docs/report-interpretation.md` for how
-to interpret `liveness_skip` and `privilege_fallback` rows in a delivered report.
+are absent from the rerun's record. Neither kind of row is a finding or a scan error, so
+neither lowers the readiness score: `liveness_skip` rows are disclosed in the "Hosts
+undetermined" count and its breakdown, and a `privilege_fallback` row as the line above. See
+`docs/report-interpretation.md` §12 and §13 for how to interpret them in a delivered report.
 
 > **Operator note:** the total number of undetermined (skipped) hosts is now surfaced
 > as an aggregate "Hosts undetermined" count in the HTML (and PDF) and DOCX reports, the
@@ -4660,7 +4702,7 @@ The dashboard's QRAMM Assessment page (`/qramm/assessment`; **QRAMM Assessment**
 | **Scanner-measured** | CVI with at least one answered question. Scored with QUIRK scanner evidence, capped by the scanner coverage ceiling. |
 | **Self-assessed** | SGRM, DPE or ITR with at least one answered question. Scored from the answers entered by hand, at full weight (static weight x dimension score / 4) with no scanner ceiling. No scanner evidence backs these scores. |
 | **Not assessed** | Any dimension, CVI included, with no answered question. The tabs show no score and no maturity level for it, instead of a 0.0 that reads as level 1. |
-| **Stale — recalculate** | An answered dimension whose answered-question count has changed since the score was saved (Phase 234). Its saved score no longer describes its answers, so it shows no score, is never shown as Self-assessed and never counts toward a maturity level. It clears when you run **Calculate Score** again. |
+| **Stale — recalculate** | An answered dimension whose answered-question count, or any of whose answer values, has changed since the score was saved (Phase 234; answer values are compared for scores saved by this version, counts only for older ones). Its saved score no longer describes its answers, so it shows no score, is never shown as Self-assessed and never counts toward a maturity level. It clears when you run **Calculate Score** again. |
 
 A dimension counts as assessed as soon as one of its questions is answered. A score of 0.0 does not make it Not assessed, and a partly answered dimension is assessed. Since Phase 234 the overall QRAMM score averages the assessed dimensions only: a Not assessed dimension is left out instead of counting as 0, and the overall states how many dimensions it rests on, "N of 4 dimensions assessed". With no dimension assessed the overall is pending ("Indeterminate"), never 0.
 

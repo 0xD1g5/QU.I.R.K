@@ -5,11 +5,13 @@ source: v5.28 milestone audit (.planning/milestones/v5.28-MILESTONE-AUDIT.md), g
 priority: medium
 area: quirk/dashboard/api/routes/trends.py, quirk/dashboard/api/routes/scan.py (compare), quirk/dashboard/api/routes/merge.py, quirk/intelligence/trends.py, quirk/cli/sensor_cmd.py
 status: pending
-resolves_phase: null
-owner: "999.131"
+resolves_phase: 258
+owner: "CAL-02"
 ---
 
 # Calibration profile is applied to the headline score only; trend, compare, merge and notify always score as "balanced"
+
+Phase 258 (CAL-02) owns this; moved out of the 999.131 umbrella by Phase 257 (D-29).
 
 **Filed:** 2026-11-02 (v5.28 milestone audit; the cross-phase integration check found it, and the audit re-read each call site)
 **Priority:** medium. With the default profile, every surface agrees. With a strict or lenient profile, the headline and the other surfaces disagree.

@@ -10,9 +10,12 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Changed
 
-- The readiness score formula and its version are unchanged (`SCORING_VERSION` is still 4.0). The fixes below change
-  what a scan records or which finding it raises, so the scores of some estates move, as the next seventeen entries say.
-  Each example is measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server.
+- The readiness score version is unchanged (`SCORING_VERSION` is still 4.0). Most fixes below change what a scan
+  records or which finding it raises, and one changes how a newly assessed area enters the score, so the scores of
+  some estates move, as the next twenty-eight entries say. Each example is measured on a two-endpoint estate: the
+  changed endpoint plus one ordinary TLS 1.3 server. The first seventeen were measured before the last of the
+  twenty-eight (a newly assessed area enters the score neutrally), which lowers most of those estates by 1 to 3 more
+  points.
 - An ECDSA P-256 (or larger) SAML signing certificate is no longer reported as a weak CRITICAL key, so estates with
   one no longer have their readiness score capped by it (measured 31 -> 77 on a two-endpoint example); RSA keys
   below 2048 bits still score as before.
@@ -70,10 +73,54 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - TLS: an ECDSA certificate key whose size was not recorded (stored as 0) no longer raises the HIGH "TLS certificate
   uses undersized ECDSA key". Like an RSA key of unknown size, it raises the MEDIUM "TLS certificate uses
   quantum-vulnerable ECDSA key", so the score rises on both surfaces (63 -> 77).
+- Closed ports, hosts that did not answer the liveness check, a liveness check that fell back to a TCP connect,
+  connectors that could not reach their targets and other advisory rows no longer count as scan errors, so they no
+  longer lower the readiness score (20 closed ports: 71 -> 75 between releases, 71 -> 77 from this change alone). They
+  still lower the confidence rating where they did before, and the liveness rows no longer produce "Informational
+  protocol observation" findings.
+- The scan-confidence formula is now version 2.4.0: because those rows are no longer scan errors, a scan with one
+  unreachable connector rises from 85 to 100 confidence.
+- A post-quantum (ML-DSA or SLH-DSA) bearer token is no longer counted as a weak token algorithm (76 -> 75 between
+  releases, 76 -> 77 from this change alone, the same as having no weak token); RS256 and other classical algorithms
+  still count.
+- A scan from a host whose OpenSSL is too old to test for post-quantum key exchange no longer counts as having
+  observed it. Such a scan now gets the "no post-quantum key exchange observed" ceiling and loses the post-quantum
+  agility credit (98 -> 75 between releases; 100 -> 77 from this change alone). The evidence carries the new
+  `pqc_probe_inconclusive_count` (schema 1.7.0).
+- A server where the post-quantum probe found a hybrid key exchange is counted once, not twice: it is no longer
+  reported as a failed handshake on the Certificates page, no longer halves TLS enumeration coverage (confidence 90 ->
+  100, and the "Increase TLS enumeration coverage" roadmap item no longer appears), is counted once in the executive
+  report and in key reuse. The score does not change.
+- An endpoint that offers only TLS 1.0 or 1.1 now gets the "Disable legacy TLS versions" roadmap item, which it was
+  missing because the item counted LOW findings and such an endpoint is a HIGH. Its estimated lift is small (1 point)
+  because it does not yet model removing the HIGH.
+- The EO 14412 burndown now counts observed classical key exchange (TLS 1.2 key exchange, TLS 1.3, SSH key exchange
+  from ssh-audit) under key establishment. A server's post-quantum probe row no longer decides its bucket. The score
+  does not change.
+- A DNSSEC zone whose nameserver answers SERVFAIL, REFUSED or NXDOMAIN to the DNSKEY query is no longer reported as an
+  unsigned zone with a HIGH "DNSSEC: NONE". It is recorded as a target that did not answer (63 -> 75 between releases
+  for a lone failing zone; 63 -> 73 when another zone answered, where the failing zone still counts as one scan error
+  and confidence drops from 100 to 78). This applies to new scans; stored rows keep their finding until re-scanned.
+- A Redis, AMQP or TLS port is no longer reported as "Plaintext Kafka listener detected": the probe now needs a Kafka
+  ApiVersions reply (63 -> 75 between releases, 63 -> 77 from this change alone). A TLS port is likewise no longer
+  reported as "Plaintext AMQP listener detected" (same numbers). New scans only.
+- QRAMM: changing an answer's value after scoring, without changing how many questions are answered, now marks that
+  dimension and the overall score stale on the Scorecard and in print (scores saved before this release keep the old
+  count-only check until recalculated).
+- Adding the first result for a domain that was not yet assessed (identity, data at rest or data in motion) no longer
+  raises the readiness score: a clean domain is neutral and a weak one lowers it. The three endpoint domains set the
+  score and each other domain can only subtract its own shortfall. Most estates move down by 1 to 3 points (an
+  ordinary TLS 1.3 server 77 -> 75; the reference ladder 78 -> 74, 46 -> 42, 24 -> 19). Estates capped by a CRITICAL
+  finding with a weak identity domain can move up by 1 (33 -> 34). The formula version stays 4.0.
 - Stored scans are re-read through the current rules, so the Kerberos, DNSSEC, S/MIME, AD CS, HTTP, post-handshake,
   broker and ECDSA changes above also apply to scans stored before this release: the score shown when such a scan is
   opened can differ from the score saved with it, while reports already generated keep their numbers. One change
   applies to new scans only: AD CS ESC6 (Subordinate CA EKU) rows stored as HIGH read as MEDIUM now.
+- The liveness, bearer-token, old-OpenSSL, post-quantum probe row, legacy-TLS roadmap, burndown and neutral-entry
+  changes above are read at query time, so a scan stored before this release reads differently when its report or
+  dashboard page is rebuilt (its saved score is unchanged). The DNSSEC, Kafka and AMQP fixes are in the scanners and
+  apply to new scans only: stored "DNSSEC: NONE", "Plaintext Kafka listener detected" and "Plaintext AMQP listener
+  detected" rows keep their HIGH until the target is re-scanned.
 - AD CS: the "Subordinate CA EKU" (ESC6) template signal is now MEDIUM instead of HIGH, because it is a partial signal
   of the weakness, not the weakness itself.
 - The report no longer emits an informational "Informational protocol observation" finding for each closed port; the
@@ -141,6 +188,27 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   can also follow a certificate that failed to parse after the handshake, when it was not recorded.
 - The CBOM no longer lists a protocol component for a post-quantum advisory row, a closed port, or a mail probe that
   was refused or timed out.
+- Closed ports and hosts that did not answer the liveness check no longer lower the readiness score or appear as
+  "Informational protocol observation" findings, and connectors that were skipped or could not reach their targets no
+  longer lower the score. A skipped connector never scores higher than the same estate where the connector answered
+  with nothing to report: the two now score the same.
+- An ML-DSA or SLH-DSA bearer token (JWT or API token) is no longer counted as a weak token algorithm.
+- An endpoint that offers only legacy TLS versions now gets the "Disable legacy TLS versions" roadmap item and its
+  estimated lift.
+- TLS and SSH key exchange now reach the key-establishment row of the EO 14412 burndown.
+- The extra row the post-quantum probe records for a hybrid server is no longer counted as a failed handshake, a
+  key-reuse member or a gap in TLS enumeration coverage, and an old-OpenSSL "probe could not run" row no longer counts
+  as a hybrid detection.
+- QRAMM notices when an answer's value changes after scoring, not only when the number of answered questions changes.
+- A DNSSEC zone whose nameserver answers SERVFAIL (or REFUSED, NXDOMAIN or any rcode other than NOERROR) is no longer
+  reported as unsigned.
+- A Redis, AMQP or TLS port is no longer reported as plaintext Kafka (the probe needs a Kafka ApiVersions reply), and
+  a TLS port is no longer reported as plaintext AMQP (the probe needs an AMQP Connection.Start frame or
+  protocol-header reply).
+- When the liveness check fell back to a TCP connect sweep for lack of raw-socket privilege, the HTML, DOCX and
+  executive Markdown reports now say so ("Liveness pre-pass ran as a TCP connect sweep: no raw-socket privilege").
+- The chaos lab's broker profile now runs Kafka on the ports its oracle describes (29092 plaintext, 29093 TLS); the
+  Kafka service used to ignore its mounted configuration and listen on neither.
 
 ## [5.31.0] - 2026-12-06
 

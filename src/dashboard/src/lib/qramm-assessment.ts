@@ -30,19 +30,46 @@ export function stateFromCoverageStatus(
   }
 }
 
+// Phase 257 D-26 (SCORE-21): does one dimension's answer map persisted with the score
+// ({str(question_number): answer_value}) match its live answers? Strict keys and values: a persisted
+// value that is not a number equal to the live one (a string, a fraction, a boolean, null) never
+// matches, and a persisted entry that is not a plain object reads as {}, so an untrusted blob can
+// only make a dimension stale (T-234-02). Python twin: assessment_state.score_answer_maps.
+export function answerMapsMatch(
+  scored: unknown,
+  live: Readonly<Record<string, number>> | undefined,
+): boolean {
+  const s =
+    scored != null && typeof scored === "object" && !Array.isArray(scored)
+      ? (scored as Record<string, unknown>)
+      : {}
+  const l = live ?? {}
+  const liveKeys = Object.keys(l)
+  if (Object.keys(s).length !== liveKeys.length) return false
+  return liveKeys.every(
+    (k) => Object.prototype.hasOwnProperty.call(s, k) && typeof s[k] === "number" && s[k] === l[k],
+  )
+}
+
 // Live-answers derivation used by the scorecard: same mapping and precedence as the server's
-// row_coverage_status (Phase 234 D-15/D-25): unanswered -> not-assessed FIRST; then a score with
-// no persisted count for this dimension (legacy, or a count missing from the blob) -> stale; then a
-// persisted count that differs from the live one -> stale; then today's mapping.
+// row_coverage_status (Phase 234 D-15/D-25, Phase 257 D-26): unanswered -> not-assessed FIRST; then
+// a score with no persisted count for this dimension (legacy, or a count missing from the blob) ->
+// stale; then a persisted count that differs from the live one -> stale; then, when the score
+// persisted its answer values (scoredAnswers given), values that differ from the live ones -> stale
+// (same count, a changed answer); then today's mapping. scoredAnswers undefined (a score saved
+// before Phase 257) keeps the count comparison as the fallback.
 export function dimensionStateFromAnswered(
   dimension: string,
   answered: number,
   scoredAnswered?: number,
   scoreHasCounts = true,
+  scoredAnswers?: unknown,
+  liveAnswers?: Readonly<Record<string, number>>,
 ): AssessmentState {
   if (!isDimensionAssessed(answered)) return "not-assessed"
   if (!scoreHasCounts) return "stale"
   if (scoredAnswered !== undefined && scoredAnswered !== answered) return "stale"
+  if (scoredAnswers !== undefined && !answerMapsMatch(scoredAnswers, liveAnswers)) return "stale"
   return (SCANNER_MEASURED_DIMENSIONS as readonly string[]).includes(dimension)
     ? "scanner-measured"
     : "self-assessed"

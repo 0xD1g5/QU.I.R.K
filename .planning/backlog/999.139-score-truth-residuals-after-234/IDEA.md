@@ -36,3 +36,16 @@ Not a member: RESEARCH Pitfall 8 (the legacy-TLS lift is 0 on live evidence) is 
 | D-21 QRAMM answers digest | **CONFIRMED** (`quirk/qramm/assessment_state.py:101` compares counts) | S | Fallback for scores saved before the digest; one new shared-contract case | No |
 | Scorecard legacy branch (residual b) | **CONFIRMED** (`QRAMMProvider.tsx:18` initialises `scoreResult` to null) | S | UX decision: load the saved score into the scorecard, or remove the branch | No |
 | Doc-claim-ledger cite drift | **CONFIRMED** by 234-07's scripted count | M | Tolerance rule for quoted text spanning lines; recount before and after | No |
+
+## Phase 257 narrowing (2026-12-08)
+
+Re-counted from disk with `grep -l 'owner: "999.139"' .planning/todos/pending/*.md`: 4 (Phase 257 D-29).
+
+- Fixed in Phase 257 (move to `todos/completed/` when their rows close on Phase 258's branch):
+  `261027-qramm-stale-detection-compares-counts-not-values` (SCORE-21) and
+  `261027-score-newly-assessed-domain-step-is-coverage-credit` (SCORE-24, neutral entry for a newly assessed domain).
+- Remaining members, outside v5.32: `261027-qramm-scorecard-legacy-recalculate-branch-unreachable` (P3 UX decision
+  with no score effect; Scope C "Dashboard state truth"; Phase 257 D-28) and
+  `261027-doc-claim-ledger-source-line-cites-drift` (P3 internal gate quality).
+
+The umbrella stays OPEN for those two.

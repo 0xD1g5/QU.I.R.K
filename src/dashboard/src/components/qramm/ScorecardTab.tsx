@@ -84,6 +84,21 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
   // stale for that dimension (234-02 Deviation 2, T-234-02): it can never vouch for answers.
   const scoredAnswered = ctx.scoreResult?.answered_by_dimension
   const scoreHasCounts = ctx.scoreResult == null || scoredAnswered !== undefined
+  // Phase 257 D-26 (SCORE-21): then compare the answer values saved with the score against the live
+  // answers, so a changed answer with an unchanged count reads stale. A score saved before 257 has no
+  // answers_by_dimension and keeps the count comparison; a dimension missing from a present map
+  // reads {} (never vouches for live answers), as on the server.
+  const scoredAnswerMaps = ctx.scoreResult?.answers_by_dimension as unknown
+  const scoreHasAnswerMaps =
+    scoredAnswerMaps != null && typeof scoredAnswerMaps === "object" && !Array.isArray(scoredAnswerMaps)
+  const liveAnswersByDim = useMemo(() => {
+    const out: Record<string, Record<string, number>> = Object.fromEntries(DIMENSIONS.map(d => [d, {}]))
+    for (const [qn, dim] of qnToDim) {
+      const value = ctx.answers.get(qn)?.answer_value
+      if (value != null && out[dim]) out[dim][String(qn)] = value
+    }
+    return out
+  }, [ctx.answers, qnToDim])
   const stateByDim = useMemo(() => {
     const out: Record<string, AssessmentState> = {}
     for (const d of DIMENSIONS) {
@@ -95,10 +110,20 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
         completionByDim[d].answered,
         typeof count === "number" ? count : undefined,
         dimHasCount,
+        scoreHasAnswerMaps ? ((scoredAnswerMaps as Record<string, unknown>)[d] ?? {}) : undefined,
+        liveAnswersByDim[d],
       )
     }
     return out
-  }, [ctx.scoreResult, scoredAnswered, scoreHasCounts, completionByDim])
+  }, [
+    ctx.scoreResult,
+    scoredAnswered,
+    scoreHasCounts,
+    completionByDim,
+    scoreHasAnswerMaps,
+    scoredAnswerMaps,
+    liveAnswersByDim,
+  ])
   const staleByDim = useMemo(
     () =>
       Object.fromEntries(

@@ -172,8 +172,16 @@ def test_overall_score_zero_when_all_subscores_zero():
     )
 
 
-def test_overall_score_canonical_example_120_to_80(monkeypatch):
-    """Canonical live-dashboard subscores 25+25+23+3+25+19=120 → overall=80, GOOD.
+def test_overall_score_canonical_example_aggregates_not_clamps(monkeypatch):
+    """Canonical live-dashboard subscores 25+25+23+3+25+19 → overall=65, MODERATE.
+
+    Phase 257 SCORE-24 (neutral entry, CONTEXT D-31 as amended by A-01): this
+    test was ``test_overall_score_canonical_example_120_to_80`` and pinned the
+    plain mean 120 / 1.5 = 80, GOOD. The headline now anchors on the endpoint
+    base (hygiene, modern_tls, agility_signals: mean 53 / 3) and each other
+    domain subtracts its shortfall over all six domains:
+    53/3/25*100 - (2 + 0 + 6) / 150 * 100 = 70.67 - 5.33 = 65.33 -> 65.
+    With all six domains assessed that is D-31's literal formula too.
 
     D-09: This test exercises the REAL compute_readiness_score aggregator end-to-end
     by monkeypatching quirk.intelligence.scoring._apply_weighted_impacts to return
@@ -181,7 +189,7 @@ def test_overall_score_canonical_example_120_to_80(monkeypatch):
     formula — NOT just arithmetic identity.
 
     Before the fix (clamp): int(min(120, 100)) = 100, EXCELLENT  ← FAILS this test
-    After the fix (normalize): int(round(120 / 1.5)) = 80, GOOD  ← PASSES
+    After the fix (normalize): int(round(120 / 1.5)) = 80, GOOD (until Phase 257)
 
     Canonical source: 2026-05-22 live dashboard scan (CONTEXT.md D-01).
     """
@@ -217,11 +225,12 @@ def test_overall_score_canonical_example_120_to_80(monkeypatch):
         "pqc_hybrid_endpoint_count": 1,   # 999.115, see above
     })
 
-    assert result["score"] == 80, (
-        f"Canonical sum 25+25+23+3+25+19=120: expected int(round(120/1.5))=80, "
+    assert result["score"] == 65, (
+        f"Canonical subscores 25,25,23,3,25,19: expected base-anchored "
+        f"int(round(53/3/25*100 - 8/150*100))=65 (Phase 257 SCORE-24; was 80), "
         f"got {result['score']}. "
         f"If this returns 100, the broken clamp is still in effect."
     )
-    assert result["rating"] == "GOOD", (
-        f"Expected GOOD for score 80, got {result['rating']}"
+    assert result["rating"] == "MODERATE", (
+        f"Expected MODERATE for score 65, got {result['rating']}"
     )

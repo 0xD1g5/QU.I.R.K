@@ -1,9 +1,9 @@
 # Phase 33 — Broker Scanner Expected Results
 
-**Lab:** apache/kafka:3.6 + rabbitmq:3.12-management + redis:7-alpine (Docker Compose profile `broker`)
+**Lab:** apache/kafka:3.7.0 + rabbitmq:3.12-management + redis:7-alpine (Docker Compose profile `broker`)
 **Phase:** 33 — Broker TLS Scanner
 **Requirements:** BROKER-LAB-01, BROKER-LAB-02
-**Last updated:** 2026-04-27
+**Last updated:** 2026-12-08
 **Image source:** Official images per CONTEXT.md D-15 (2026-04-27 revision) — Bitnami images cannot
 configure cipher suites via env vars; only official images support the cipher-level control needed
 for Success Criterion 4 (weak-cipher HIGH on ≥2 brokers).
@@ -77,14 +77,24 @@ endpoint list:
 
 | Severity | Title                                              | Port  | Source |
 |----------|----------------------------------------------------|-------|--------|
-| HIGH     | Kafka plaintext listener detected                  | 29092 | KAFKA-02 |
+| HIGH     | Plaintext Kafka listener detected                  | 29092 | KAFKA-02 |
 | HIGH     | Weak cipher suite on broker TLS endpoint           | 29093 | KAFKA-01 + weak-cipher |
-| HIGH     | AMQP plaintext listener detected                   | 25672 | RABBIT-02 |
+| HIGH     | Plaintext AMQP listener detected                   | 25672 | RABBIT-02 |
 | HIGH     | Weak cipher suite on broker TLS endpoint           | 25671 | RABBIT-01 + weak-cipher |
-| HIGH     | Redis plaintext listener (no authentication)       | 26379 | REDIS-02 |
+| HIGH     | Plaintext Redis listener (no auth)                 | 26379 | REDIS-02 |
 | HIGH     | Weak cipher suite on broker TLS endpoint           | 26380 | REDIS-01 + weak-cipher |
 
 **Severity counts:** HIGH = 6 (3 plaintext + 3 weak-cipher).
+**Plaintext detection rules (Phase 257).** `KAFKA-PLAIN` needs the port to answer a Kafka
+ApiVersions request with a reply that echoes its correlation id (a Kafka broker older than 0.10 is
+not detected); `AMQP-PLAIN` needs a Connection.Start frame or an AMQP protocol-header reply to the
+AMQP header. A bare TCP accept, a Redis `-ERR`, a RabbitMQ AMQP header reply (to the Kafka probe) or a
+TLS alert is no longer a plaintext listener, so only 29092 gives the Kafka row and only 25672 the
+AMQP row; the count stays 6 HIGH, one per port (re-measured 2026-12-08 after the Kafka config
+mount fix described below). In a `broker_targets` run the 25671 and 26380 weak-cipher rows can
+carry the `KAFKA-TLS` label instead of `AMQPS` / `REDIS-TLS`, because Kafka's TLS probe also runs
+on the other families' override ports (see `docs/chaos-lab.md`, broker profile).
+
 **D-11 layering verified:** each broker host can emit BOTH a plaintext-listener HIGH (from
 plaintext-port detection) AND a weak-cipher HIGH (from TLS-port enumeration), because the
 (host, port, title) dedup keys are distinct.
@@ -126,13 +136,20 @@ for f in findings:
 
 ## Caveats
 
-### Kafka server.properties mount path
+### Kafka server.properties mount path (corrected 2026-12-08, Phase 257 A-02)
 
-`apache/kafka:3.6` reads config from `/etc/kafka/server.properties` by default. The Compose bind
-mount provides the weak-TLS `server.properties` at that path. If the Kafka container does not pick
-up the config (check `docker logs kafka-broker`), the PEM keystore path
-(`ssl.keystore.location=/etc/kafka/secrets/kafka.keystore.pem`) may need adjustment — the PEM
-keystore format requires the cert + key in one file. See Plan 33-07 SUMMARY.md for details.
+`apache/kafka` (pinned `3.7.0`) reads a mounted config **only** from `/mnt/shared/config/` (its
+`KafkaDockerWrapper` "mounted-configs-dir"). Until Phase 257 the Compose file mounted
+`server.properties` at `/etc/kafka/server.properties`, which the image ignores, so the broker ran
+on the image defaults (9092/9093 inside the container) and **nothing listened on 29092/29093**.
+Docker Desktop's port proxy still accepted TCP connects on those host ports and then reset them,
+so the old connect-only Kafka probe reported a `KAFKA-PLAIN` row on 29092 that no Kafka was behind.
+The mount is now `/mnt/shared/config/server.properties`, and the healthcheck probes
+`localhost:29092`, so a config that is ignored again shows as unhealthy. The TLS listener reads the
+PEM key and certificate straight from the mounted `kafka.key`/`kafka.crt` through Kafka's
+`DirectoryConfigProvider` (`ssl.keystore.key=${dir:/etc/kafka/secrets:kafka.key}`), so no combined
+keystore file is needed. Verify with `docker logs chaoslab-kafka-broker-1 | grep "listeners ="`
+(expect `PLAINTEXT://:29092,SSL://:29093,CONTROLLER://:9094`).
 
 ### RabbitMQ TLS 1.0 limitation
 

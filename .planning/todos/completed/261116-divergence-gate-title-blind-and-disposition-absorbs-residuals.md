@@ -4,7 +4,7 @@ created: 2026-11-16
 source: Phase 236 review WR-04 and WR-05 (236-REVIEW.md), filed by plan 236-09
 priority: low
 area: tests/test_severity_divergence_behaviour.py
-status: pending
+status: completed
 resolves_phase:
 owner: "999.132"
 ---
@@ -20,3 +20,7 @@ Fix: match each residual's own title and assert expected residual counts per ent
 ## Feasibility & Effort
 
 **Feasibility: HIGH.** Test-only. **Effort: M.** Needs care so the three existing dispositions keep matching.
+
+## Resolution
+
+The divergence gate keys on canonical finding titles with exact per-residual counts, has a population leg and a row-order-invariance leg, and is mutation-proven red with empty dispositions. At close all three disposition dicts (SEVERITY_DIVERGENCES, POPULATION_DIVERGENCES, UNBRIDGED_DASHBOARD_TITLES) are empty. Merged via PR #127. Evidence: tests/test_severity_divergence_behaviour.py::test_gate_is_red_with_empty_dispositions and ::test_title_substitution_is_red_on_new_gate_and_blind_on_old_key. Closed 2026-12-08 (merge commit 06b606c3).

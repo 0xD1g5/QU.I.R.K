@@ -63,6 +63,25 @@ def answered_by_dimension(
     return counts
 
 
+def answer_maps_by_dimension(
+    answers: Iterable[Tuple[int, int]],
+) -> Dict[str, Dict[str, int]]:
+    """Answer values per dimension: {dimension: {str(question_number): value}}.
+
+    Phase 257 D-26 (SCORE-21). ``answers`` is (question_number, answer_value)
+    pairs for the ANSWERED questions. Keys are always the four dimensions
+    (an unanswered dimension maps to {}); question numbers absent from the
+    catalog are ignored. Question numbers are strings because the map is
+    persisted in score_json, where JSON object keys are strings.
+    """
+    maps: Dict[str, Dict[str, int]] = {dim: {} for dim in DIMENSIONS}
+    for qn, value in answers:
+        dim = _QUESTION_DIMENSION.get(qn)
+        if dim is not None:
+            maps[dim][str(qn)] = int(value)
+    return maps
+
+
 def is_dimension_assessed(answered: int) -> bool:
     """The one "assessed" predicate: at least one answered question (D-07)."""
     return answered >= 1
@@ -74,6 +93,8 @@ def row_coverage_status(
     scored_answered: Optional[int] = None,
     *,
     score_has_counts: bool = True,
+    scored_answers: Optional[Mapping[str, Optional[int]]] = None,
+    live_answers: Optional[Mapping[str, int]] = None,
 ) -> RowCoverageStatus:
     """Per-session coverage status for a compliance-map row (D-02, D-02a).
 
@@ -85,20 +106,33 @@ def row_coverage_status(
        persisted answered counts, so newer answers cannot be ruled out).
     3. ``scored_answered`` given and != ``answered`` -> "stale" (D-15: answers
        changed after the score was saved; todo 261025, WR-01).
-    4. Otherwise the scanner status when the scanner covers the dimension
+    4. ``scored_answers`` given (this dimension's answer values persisted
+       with the score) and != ``live_answers`` -> "stale" (Phase 257 D-26:
+       an answer changed value without changing the count).
+    5. Otherwise the scanner status when the scanner covers the dimension
        ("covered"/"partial"), "n/a" when the dimension is intentionally out
        of scope, else "self-assessed".
 
     A stale dimension is never "self-assessed" and never counts toward a
-    maturity level. D-21: staleness compares COUNTS, not values, so
-    re-answering an already-answered question with a different value is not
-    detected (disclosed; an answers-digest todo is filed in plan 234-08).
+    maturity level. Phase 257 D-26 (SCORE-21) replaces 234's D-21 count-only
+    rule: a score saved from Phase 257 on persists its answer values
+    (``answers_by_dimension``), so re-answering an already-answered question
+    with a different value reads stale. ``scored_answers`` None means the
+    score predates 257 (no persisted values): the count comparison in step 3
+    is the unchanged fallback, and a same-count value change is not detected
+    for such a score until it is recalculated. Pass the maps from
+    ``score_answer_maps`` (malformed persisted values are already None, so
+    they compare unequal and can only make a dimension stale).
     """
     if not is_dimension_assessed(answered):
         return "pending"
     if not score_has_counts:
         return "stale"
     if scored_answered is not None and scored_answered != answered:
+        return "stale"
+    if scored_answers is not None and (
+        dict(scored_answers) != dict(live_answers or {})
+    ):
         return "stale"
     static = SCANNER_COVERAGE_STATUS.get(dimension)
     if static in ("covered", "partial"):
@@ -143,6 +177,51 @@ def score_answered_counts(
     return counts
 
 
+def score_answer_maps(
+    score_data: Optional[Mapping[str, Any]],
+) -> Optional[Dict[str, Dict[str, Optional[int]]]]:
+    """The per-dimension answer values persisted with a score, or None.
+
+    Phase 257 D-26 (SCORE-21). None when the session is unscored or the
+    score_json carries no dict-valued ``answers_by_dimension`` (a score saved
+    before Phase 257): the caller then keeps the count comparison.
+
+    Otherwise every one of the four dimensions is present. The persisted
+    blob is untrusted (T-234-02, T-257-07), with exactly the rule
+    ``score_answered_counts`` applies and the TS twin applies
+    (``typeof value === "number"`` and strict equality): a value that is not
+    an integer (a string, a fraction, a boolean, null) is kept as None, which
+    never equals a live answer value, and a dimension whose entry is missing
+    or not a map reads as {}. It is kept rather than dropped so that a
+    malformed EXTRA key (a question with no live answer) also compares
+    unequal, exactly as the TS twin's strict key-and-value comparison does.
+    So a malformed blob can only make an answered dimension stale, never
+    current. A float with an integer value (3.0) is kept as 3, because JSON
+    and JavaScript cannot tell it from 3.
+    """
+    if not isinstance(score_data, Mapping):
+        return None
+    raw = score_data.get("answers_by_dimension")
+    if not isinstance(raw, Mapping):
+        return None
+    maps: Dict[str, Dict[str, Optional[int]]] = {}
+    for dim in DIMENSIONS:
+        entry = raw.get(dim)
+        values: Dict[str, Optional[int]] = {}
+        if isinstance(entry, Mapping):
+            for qn, value in entry.items():
+                if isinstance(value, bool):
+                    values[str(qn)] = None
+                elif isinstance(value, int):
+                    values[str(qn)] = value
+                elif isinstance(value, float) and value.is_integer():
+                    values[str(qn)] = int(value)
+                else:
+                    values[str(qn)] = None
+        maps[dim] = values
+    return maps
+
+
 def overall_state(
     score_data: Optional[Mapping[str, Any]],
     *,
@@ -180,8 +259,10 @@ def is_score_stale(
     scored_answered: Optional[Dict[str, int]],
     *,
     score_has_counts: bool = True,
+    scored_answers: Optional[Mapping[str, Mapping[str, Optional[int]]]] = None,
+    live_answers: Optional[Mapping[str, Mapping[str, int]]] = None,
 ) -> bool:
-    """Session-level stale flag (Phase 234 D-15 / D-25).
+    """Session-level stale flag (Phase 234 D-15 / D-25, Phase 257 D-26).
 
     True when ``score_has_counts`` is False and any dimension is assessed
     live (D-25: a legacy score cannot rule out newer answers). Otherwise
@@ -189,17 +270,26 @@ def is_score_stale(
     count persisted with the score, or has no persisted count at all
     (Tampering, T-234-02). Same precedence as row_coverage_status:
     a dimension with zero live answers never makes the score stale.
-    D-21: counts, not values (see row_coverage_status).
+    Phase 257 D-26: then True when any live-assessed dimension's persisted
+    answer values (``scored_answers``, from ``score_answer_maps``) differ
+    from its live answer values. ``scored_answers`` None (a score saved
+    before 257) keeps the count comparison alone (see row_coverage_status).
     """
     live_assessed = [
         d for d in DIMENSIONS if is_dimension_assessed(answered.get(d, 0))
     ]
     if not score_has_counts:
         return bool(live_assessed)
-    if scored_answered is None:
-        return False
     # A count missing for a live-assessed dimension reads stale (None != n):
     # a persisted blob can never vouch for answers it does not count.
-    return any(
+    if scored_answered is not None and any(
         scored_answered.get(d) != answered.get(d, 0) for d in live_assessed
+    ):
+        return True
+    if scored_answers is None:
+        return False
+    live = live_answers or {}
+    return any(
+        dict(scored_answers.get(d) or {}) != dict(live.get(d) or {})
+        for d in live_assessed
     )

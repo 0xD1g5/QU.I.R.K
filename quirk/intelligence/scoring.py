@@ -86,7 +86,8 @@ _IDENTITY_PROTOCOL_KEYS: Tuple[str, ...] = ("KERBEROS", "SAML", "DNSSEC", "SMIME
 # SCORE_WEIGHTS invariant (D-04, WR-06 — Phase 73 documentation, NOT normalization)
 # ----------------------------------------------------------------------------
 # These values are ABSOLUTE per-ratio coefficients, NOT probabilities, NOT
-# a normalized PMF. Their sum is 275.0 BY DESIGN (Phase 83 rebalance).
+# a normalized PMF. The expected sum is asserted by
+# tests/test_score_weights_invariant.py; this comment does not repeat it.
 #
 # Scoring contract (v4.10.1, Phase 86 D-01; rescale updated Phase 188 SCORE-06):
 #   Each of the six categories is scored on a 0-25 scale via
@@ -94,8 +95,11 @@ _IDENTITY_PROTOCOL_KEYS: Tuple[str, ...] = ("KERBEROS", "SAML", "DNSSEC", "SMIME
 #   evidence to assess (zero endpoints, zero DAR/motion protocol counts, zero
 #   identity signals -- see the `_*_assessed()` predicates below) is EXCLUDED
 #   from the headline rather than contributing a full 25/25. The overall
-#   readiness score is then exclude-and-rescale:
-#       total_score = int(round(sum(assessed 0-25 subscores) / (domains_assessed * 25) * 100))
+#   readiness score is then exclude-and-rescale, anchored on the base
+#   (Phase 257 SCORE-24, see `_aggregate_headline` below for the formula):
+#   a newly assessed domain enters neutrally, its deficit lowers the score,
+#   and with no base domain assessed the headline is the plain mean
+#       sum(assessed 0-25 subscores) / (domains_assessed * 25) * 100
 #   with `domains_assessed` derived from the same evidence counters this
 #   function already reads (never a hand-maintained flag). When
 #   domains_assessed == 0, `total_score` is None ("not computed") rather than
@@ -335,6 +339,19 @@ def _scored_severity_counts(evidence: Mapping[str, Any]) -> Mapping[str, Any]:
     return legacy if isinstance(legacy, Mapping) else {}
 
 
+def legacy_tls_count_of(evidence: Mapping[str, Any]) -> int:
+    """The legacy-TLS endpoint count the score reads (SCORE-17, D-19).
+
+    Reads ``evidence["legacy_tls_count"]``, which both live pipelines always
+    emit. The scored LOW severity count is a fallback ONLY for hand-built
+    evidence dicts without the key. The scorer, the "Disable legacy TLS
+    versions" roadmap trigger and its score lift all read this one value, so
+    the item fires exactly when the scorer's legacy-TLS penalty does.
+    """
+    sev = _scored_severity_counts(evidence)
+    return max(0, _as_int(evidence.get("legacy_tls_count", sev.get("LOW", 0))))
+
+
 def _consequence_ceiling(critical_count: int, high_count: int) -> Tuple[Optional[int], Optional[str]]:
     """999.115 C — the highest score an estate may hold given its ABSOLUTE
     count of high-consequence findings, irrespective of how small a proportion
@@ -405,6 +422,75 @@ def _apply_weighted_impacts(
 # CONTEXT.md's locked "derived, not hand-maintained" decision). Do NOT use
 # `denom == 0` as a predicate anywhere: `denom` is clamped to 1 below and can
 # never be zero by construction (RESEARCH Anti-Patterns).
+
+
+# Phase 257 SCORE-24 (CONTEXT D-31, amended by A-01): the three domains read
+# from endpoint rows are assessed together (`_endpoints_assessed`) and form the
+# base the other domains are measured against.
+_BASE_DOMAINS: Tuple[str, ...] = ("hygiene", "modern_tls", "agility_signals")
+
+
+def _aggregate_headline(
+    assessed_scores: Dict[str, int], domains_total: int
+) -> Tuple[float, float]:
+    """The exact pre-ceiling headline and its rollup numerator.
+
+    SCORE-24: a domain assessed for the first time must not raise the headline
+    just by being observed. When any base domain is assessed, the anchor ``A``
+    is the mean of the assessed base subscores and each other assessed domain
+    (identity_trust, data_at_rest, data_in_motion) contributes only its
+    deficit, floored so no domain removes more than ``A``:
+
+        computed = max(0, A / 25 * 100
+                          - sum(min(A, 25 - s_d)) / (domains_total * 25) * 100)
+
+    The deficits divide by ``domains_total * 25`` (every domain), not by
+    ``domains_assessed * 25``. That is CONTEXT D-31 as amended by A-01 (operator
+    choice, 2026-12-08, 257-RESEARCH.md F1): D-31's literal ``domains_assessed``
+    divisor let a clean new domain dilute the deficits already present and
+    still raise the score. With the ``domains_total`` divisor a clean new
+    domain is exactly neutral, a weak one lowers the score by its own deficit,
+    and when all six domains are assessed the result equals D-31 exactly.
+
+    D-32: with no base domain assessed there is nothing to anchor on, so the
+    headline is the plain mean of the assessed subscores (the pre-257 rule).
+
+    Returns ``(computed_exact, rollup_exact)`` where ``rollup_exact`` is the
+    contribution sum, ``computed_exact * domains_assessed * 25 / 100``, the
+    numerator every report surface prints over ``score_divisor``.
+    """
+    domains_assessed = len(assessed_scores)
+    base = [assessed_scores[name] for name in _BASE_DOMAINS if name in assessed_scores]
+    if base:
+        anchor = sum(base) / len(base)
+        deficits = sum(
+            min(anchor, 25 - score)
+            for name, score in assessed_scores.items()
+            if name not in _BASE_DOMAINS
+        )
+        computed_exact = max(
+            0.0, anchor / 25 * 100 - deficits / (domains_total * 25) * 100
+        )
+    else:
+        computed_exact = sum(assessed_scores.values()) / (domains_assessed * 25) * 100
+    return computed_exact, computed_exact * domains_assessed * 25 / 100
+
+
+def _rollup_sum_for(rollup_exact: float, divisor: float, computed: int) -> float:
+    """The rollup numerator at one decimal, chosen so the printed equation holds.
+
+    Surfaces print ``rollup_sum ÷ score_divisor = computed_score`` with the
+    numerator at one decimal. Rounding the exact sum can, at a .5 boundary,
+    land on a value that divides to the neighbouring integer, so the nearest
+    one-decimal value that still rounds to ``computed`` is returned. One
+    always exists: the divisor is at least 0.25, wider than the 0.1 grid.
+    """
+    first = round(rollup_exact, 1)
+    for step in (0, -1, 1, -2, 2, -3, 3):
+        candidate = round(first + step / 10, 1)
+        if candidate >= 0 and int(round(candidate / divisor)) == computed:
+            return candidate
+    return round(computed * divisor, 1)
 
 
 def _endpoints_assessed(endpoints: int) -> bool:
@@ -572,7 +658,9 @@ def compute_readiness_score(
     # `assessable_endpoint_count`'s identical `evidence.get(key, fallback)`
     # fallback at :412 had to be positively proven not to be firing during
     # this phase's own research (211-CONTEXT.md D-07/H2).
-    legacy_tls_count = max(0, _as_int(evidence.get("legacy_tls_count", sev.get("LOW", 0))))
+    # SCORE-17 (D-19): the expression lives in legacy_tls_count_of so the
+    # roadmap trigger and its lift read the same value.
+    legacy_tls_count = legacy_tls_count_of(evidence)
     # 999.115: `high_impact` is gone with the ratio it fed. CRITICAL and HIGH
     # counts now reach the score through `_consequence_ceiling()`, which reads
     # `sev` directly at the cap site below. Phase 184.4 D-03's "do NOT remove
@@ -815,6 +903,8 @@ def compute_readiness_score(
     total_score: Optional[int]
     score_divisor: Optional[float]
     rating_cap_reason: Optional[str]
+    computed_score: Optional[int] = None
+    rollup_sum: Optional[float] = None
 
     if domains_assessed == 0:
         # Phase 181 honest-absence precedent: never fabricate a 0/100 headline
@@ -829,7 +919,11 @@ def compute_readiness_score(
         rating_cap_reason = None
     else:
         score_divisor = domains_assessed * 25 / 100
-        total_score = int(round(sum(assessed_scores.values()) / (domains_assessed * 25) * 100))
+        # SCORE-24: neutral entry for a newly assessed domain (A-01 divisor).
+        computed_exact, rollup_exact = _aggregate_headline(assessed_scores, domains_total)
+        total_score = int(round(computed_exact))
+        computed_score = total_score
+        rollup_sum = _rollup_sum_for(rollup_exact, score_divisor, computed_score)
 
         # 999.115 C — apply the absolute consequence ceiling BEFORE the band is
         # derived, so the number and the label agree. Ordering matters: capping
@@ -951,6 +1045,12 @@ def compute_readiness_score(
         "domains_assessed": domains_assessed,
         "domains_total": domains_total,
         "score_divisor": score_divisor,
+        # Phase 257 SCORE-24 (RESEARCH F2): the pre-ceiling score and the
+        # contribution sum it is divided from; the rollup line on every report
+        # surface prints `rollup_sum ÷ score_divisor = computed_score`. Both are
+        # None when nothing was assessed.
+        "computed_score": computed_score,
+        "rollup_sum": rollup_sum,
         "coverage_disclosure": coverage_disclosure,
         "scoring_version": SCORING_VERSION,
         "scoring_version_note": SCORING_VERSION_NOTE,

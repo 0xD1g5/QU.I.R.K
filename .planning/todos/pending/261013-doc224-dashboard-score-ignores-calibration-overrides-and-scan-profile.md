@@ -5,11 +5,13 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork A2); ledg
 priority: medium
 area: quirk/dashboard/api/routes/scan.py (get_latest_scan scoring block, _derive_roadmap)
 status: pending
-resolves_phase: null
-owner: "999.131"
+resolves_phase: 258
+owner: "CAL-01"
 ---
 
 # Dashboard score ignores `intelligence.calibration_overrides` and uses the newest run's profile for every scan
+
+Phase 258 (CAL-01) owns this; moved out of the 999.131 umbrella by Phase 257 (D-29).
 
 The operators-guide used to say that `"HTTP on TLS-designated port"` is "the one known way" the report and the
 dashboard can still diverge on the headline score / subscores. Two more code-evident ways exist:

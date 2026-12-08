@@ -431,6 +431,12 @@
       {% if undetermined_hosts_count > 0 %}
       <tr><td>Undetermined breakdown</td><td>no response to liveness pre-pass: {{ undetermined_hosts_breakdown.liveness_skip | default(0) }}; discovery batch errors: {{ undetermined_hosts_breakdown.discovery_exception | default(0) }}</td></tr>
       {% endif %}
+      {# Phase 257 SCORE-15 D-13: privilege-fallback disclosure, independent of the
+         undetermined count (RESEARCH F8: the row's host is a sentinel, not a target).
+         Static sentence from content_model, autoescaped, no |safe. #}
+      {% if liveness_privilege_fallback %}
+      <tr><td>Liveness pre-pass</td><td>{{ liveness_privilege_fallback_line }}</td></tr>
+      {% endif %}
     </table>
 
     {# Phase 192 Plan 08 (OBS-02 / D-13/D-15): scan coverage — UNCONDITIONAL, no
@@ -514,21 +520,32 @@
          score_raw values, never re-derived here. #}
       {# 2026-09-14: the right-hand side is the value the division actually
          produces (rollup_computed), not the capped headline. Rendering the
-         capped score here made the equation false on every capped estate. #}
+         capped score here made the equation false on every capped estate.
+         Phase 257 SCORE-24 prep (F2, Q2): raw_sum_text is format_rollup_sum() of the
+         scorer's rollup_sum when present, else of the subscore sum. #}
       {%- if rollup_computed is not none and rollup_computed != total_score %}
-      {{ raw_sum }} &divide; {{ score_divisor }} = <strong>{{ rollup_computed }}</strong>, capped to <strong>{{ total_score }} / 100</strong>
+      {{ raw_sum_text }} &divide; {{ score_divisor }} = <strong>{{ rollup_computed }}</strong>, capped to <strong>{{ total_score }} / 100</strong>
       {%- else %}
-      {{ raw_sum }} &divide; {{ score_divisor }} = <strong>{{ total_score }} / 100</strong>
+      {{ raw_sum_text }} &divide; {{ score_divisor }} = <strong>{{ total_score }} / 100</strong>
       {%- endif %}
     </p>
     {# Phase 98 / TRANS-02 / D-03: Rollup formula explanation block — static prose, no sanitize.
        Phase 188 SCORE-06 / 188-03: the assessed-count and divisor are now interpolated —
        the prior static "six pillar subscores... divided by one-and-a-half" sentence was
-       false for any partial-coverage scan (only assessed domains are summed; the divisor
-       scales with them). #}
+       false for any partial-coverage scan (only assessed domains count; the divisor
+       scales with them). Since SCORE-24 they are combined by the anchored rule, not
+       summed; see the 257 review CR-01 branch below. #}
     <div class="rollup-formula">
       <strong>How this score was computed</strong><br>
+      {# 257 review CR-01: since SCORE-24 the numerator is the scorer's rollup_sum
+         (anchored aggregation). "Summed" is printed only when the numerator really
+         is the sum of the subscores in the table above; otherwise the sentence says
+         how the subscores combine and that the numerator is not their sum. #}
+      {%- if rollup_is_subscore_sum %}
       {{ domains_assessed }} of {{ domains_total }} assessed pillar subscores (each /25) are summed and divided by {{ score_divisor }} to produce a 0&ndash;100 readiness score.
+      {%- else %}
+      {{ domains_assessed }} of {{ domains_total }} assessed pillar subscores (each /25) are combined, not summed: the mean of the endpoint pillars (Hygiene, Modern TLS, Agility) is the anchor, and each other assessed pillar lowers the score by its shortfall from 25, spread over all {{ domains_total }} pillars. The resulting total, {{ raw_sum_text }}, is divided by {{ score_divisor }} to produce a 0&ndash;100 readiness score; it is not the sum of the subscores in the table.
+      {%- endif %}
     </div>
     {% elif total_score is none %}
     <div class="rollup-formula">

@@ -47,12 +47,25 @@ def _mock_rrset(rdtype: int, rdata_list: list):
     return rrset
 
 
-def _mock_dns_response(answer_rrsets=None, authority_rrsets=None):
-    """Create a mock DNS response message."""
+def _mock_dns_response(answer_rrsets=None, authority_rrsets=None, rcode=None, aa=True):
+    """Create a mock DNS response message.
+
+    Phase 257 SCORE-25 (RESEARCH F7): ``rcode()`` defaults to NOERROR. A bare
+    MagicMock would auto-vivify ``rcode()`` into a child mock that compares
+    unequal to NOERROR, so the scanner's rcode gate would treat every mocked
+    response as an unexpected answer.
+
+    257 review WR-03: ``flags`` carries AA by default, as a real authoritative
+    server's answer does. On the direct path a NOERROR answer with no DNSKEY
+    and AA clear is no longer an unsigned zone.
+    """
+    import dns.flags
+    import dns.rcode
     response = MagicMock()
     response.answer = answer_rrsets or []
     response.authority = authority_rrsets or []
-    response.flags = 0
+    response.flags = dns.flags.AA if aa else 0
+    response.rcode.return_value = dns.rcode.NOERROR if rcode is None else rcode
     return response
 
 
@@ -668,15 +681,20 @@ def test_outcome_silent_authoritative_is_unreachable_no_unsigned_row():
     assert o.kind == OUTCOME_UNREACHABLE and "did not answer" in o.detail
 
 
-def test_outcome_silent_authoritative_none_sink_unchanged():
-    """outcomes=None keeps the pre-235.3 behaviour (an unsigned-zone row)."""
+def test_outcome_silent_authoritative_none_sink_no_unsigned_row():
+    """Phase 257 SCORE-25 (D-10/D-35): outcomes=None no longer yields an unsigned-zone row.
+
+    Before 257 this pinned the pre-235.3 behaviour (a silent server became an
+    ``unsigned-zone`` row when no sink was passed), which is the false
+    "DNSSEC: NONE" D-35 removes.
+    """
     with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
                side_effect=_ns_ok_resolve()), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=TimeoutError("udp/53 egress blocked")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["quiet.example.com"])
-    assert len(result) == 1 and result[0].service_detail == "unsigned-zone"
+    assert result == []
 
 
 def test_outcome_ns_names_unresolvable_is_unreachable():

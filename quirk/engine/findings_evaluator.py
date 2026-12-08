@@ -29,6 +29,7 @@ from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
 from quirk.scanner.target_outcome import (
     COVERAGE_SKIP_ADVISORY_CATEGORIES,
+    LIVENESS_PREPASS_CATEGORIES,
     SKIP_REASON_TO_ADVISORY_CATEGORY,
 )
 from quirk.util.jwt_alg import (
@@ -859,8 +860,10 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
     The single builder the report (``evaluate_endpoints``) and the dashboard
     (``findings_for_endpoint``) both call, for every protocol. Each finding
     carries the error text in ``detail``. Rows of protocol ``CLOSED`` (no
-    service observed) yield nothing: Phase 256 A-05/OQ5, score-neutral;
-    Phase 257 SCORE-15 owns liveness counting.
+    service observed) yield nothing: Phase 256 A-05/OQ5, score-neutral.
+    Phase 257 SCORE-15 (D-13): ADVISORY rows whose category is in
+    ``LIVENESS_PREPASS_CATEGORIES`` (liveness_skip, privilege_fallback) yield
+    nothing on either surface; they are disclosed in the report instead.
     """
     scan_err = getattr(e, "scan_error", None)
     if not scan_err:
@@ -877,6 +880,14 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
     # generic "Informational protocol observation" below.
     if proto == "ADVISORY" and (
         getattr(e, "scan_error_category", "") in COVERAGE_SKIP_ADVISORY_CATEGORIES
+    ):
+        return []
+    # Phase 257 SCORE-15 (D-13): a liveness pre-pass row (a host that did not
+    # answer the pre-pass, or the pre-pass degraded to TCP connect) is not a
+    # finding on either surface. Disclosure stays in the report's undetermined
+    # host breakdown and its privilege-fallback line.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") in LIVENESS_PREPASS_CATEGORIES
     ):
         return []
     err_cat = _error_category(scan_err)
@@ -1074,9 +1085,10 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
         # Phase 45 / D-04, D-05: ADVISORY rows produced by quirk.util.optional_extra
         # become coverage_gap findings. INFO severity. The coverage_gap finding
         # itself is score-neutral (see quirk/intelligence/evidence.py for the
-        # score-exclusion path), but a missing_binary ADVISORY endpoint's
-        # scan_error IS counted by evidence.scan_error_count (Phase 235 D-09 /
-        # 235.1 D-07), so the skipped scan is not entirely free of score impact.
+        # score-exclusion path). A missing_binary ADVISORY row is disclosed and
+        # lowers confidence (probe_error), but since Phase 257 SCORE-15 (D-12)
+        # it no longer counts in evidence scan_error or the readiness score
+        # (Phase 235 D-09 / 235.1 D-07 counted it there).
         # The `continue` is critical: it prevents the row from also being
         # processed by the generic scan_err handler below (which would emit a
         # duplicate "Informational protocol observation" finding).
@@ -1162,8 +1174,11 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
 
         # 235.3 D-07: a connector phase whose targets all went unanswered
         # (refused / auth failed / no credentials / unreachable). One INFO
-        # coverage_gap; the row's scan_error counts in the readiness score via
-        # evidence.scan_error_count. `continue` avoids the generic duplicate.
+        # coverage_gap. The row is disclosed and lowers confidence
+        # (probe_error); since Phase 257 SCORE-15 (D-12) it no longer counts in
+        # evidence scan_error or the readiness score, because an unanswered
+        # target says nothing about the estate's cryptography. `continue`
+        # avoids the generic duplicate.
         if proto == "ADVISORY" and getattr(e, "scan_error_category", "") in set(
             SKIP_REASON_TO_ADVISORY_CATEGORY.values()
         ):

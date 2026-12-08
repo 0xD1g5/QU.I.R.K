@@ -197,6 +197,21 @@ class AddCandidateMergeRuleTests(unittest.TestCase):
         self._call(items, phase="NOW", title="Same Title", priority=3)
         self.assertEqual(items["Same Title"].get("_marker"), "first")
 
+    def test_scan_coverage_why_counts_scanned_endpoints(self) -> None:
+        # Phase 257 F4 (SCORE-15 D-12): scan_error.count counts only scanned
+        # assets, so both figures come from assessable_endpoint_count and the
+        # text never blames closed ports.
+        evidence = _evidence()
+        evidence["totals"]["endpoints"] = 40
+        evidence["assessable_endpoint_count"] = 8
+        evidence["scan_error"] = {"count": 2, "rate": 0.25}
+        items = {i["title"]: i for i in build_phased_roadmap(evidence, _scoring())["items"]}
+        why = items["Increase scan coverage"]["why"]
+        self.assertIn("Only 6 of 8 scanned endpoints (75.0%)", why)
+        self.assertIn("the remaining 25.0% failed with a scan error", why)
+        self.assertNotIn("closed", why)
+        self.assertNotIn("of 40", why)
+
 
 if __name__ == "__main__":
     unittest.main()

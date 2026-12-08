@@ -9,6 +9,7 @@ try:
     import dns.exception
     import dns.message
     import dns.query
+    import dns.rcode
     import dns.rdatatype
     import dns.resolver
     import dns.dnssec
@@ -20,6 +21,7 @@ except ImportError:
 from quirk.models import CryptoEndpoint
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
+    OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
 )
@@ -136,6 +138,27 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 if rrset.rdtype == dns.rdatatype.NS:
                     for rdata in rrset:
                         ns_names.append(str(rdata.target))
+            if not ns_names:
+                # 257 review R3-WR-01 (A-04): a name with no NS records is not
+                # a zone apex. Do not fall back to the resolver below: a
+                # recursive resolver answers NOERROR-empty for any non-apex
+                # name, which the AA waiver would turn into a false unsigned
+                # zone. Same shape as the direct path (D-03).
+                rcode = result.rcode()
+                if rcode not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+                    # LEDGER 261208-dnssec-resolver-servfail-ns-silently-answered:
+                    # SERVFAIL / REFUSED says nothing about the name's NS
+                    # records. Record an unanswered target (D-35), as the
+                    # direct path does via NoNameservers, instead of an answer.
+                    diag["kind"] = OUTCOME_UNEXPECTED_RESPONSE
+                    diag["detail"] = (
+                        f"resolver answered {dns.rcode.to_text(rcode)} to the NS query"
+                    )
+                    return []
+                diag["detail"] = (
+                    "nxdomain" if rcode == dns.rcode.NXDOMAIN else "no-ns-answer"
+                )
+                return []
             # Resolve each NS name via the same custom resolver
             ips = []
             for ns_name in ns_names:
@@ -155,9 +178,10 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                                 ips.append(a_rdata.address)
                 except Exception:
                     pass
-            # Fall back to using the resolver host itself as the NS IP
-            # if no A records were found — lab bind9 is authoritative for
-            # the zone, so direct queries to it work even without A glue.
+            # Fall back to using the resolver host itself as the NS IP when
+            # the zone HAS NS records but none of their names resolved — lab
+            # bind9 is authoritative for the zone, so direct queries to it
+            # work even without A glue.
             if not ips and resolver_host:
                 ips = [resolver_host]
             return ips
@@ -360,38 +384,86 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             logger.warning("DNSSEC: could not resolve NS for %s", domain)
         return []
 
+    # 257 review R2-WR-02: decide per nameserver. Each of the zone's
+    # nameservers is asked in order, within the per-domain deadline (the time
+    # left is shared among the servers not yet asked, so one silent server
+    # cannot use up the budget). The first authoritative NOERROR answer
+    # decides: DNSKEY present -> signed, absent -> unsigned. A silent server,
+    # a non-NOERROR rcode (D-35) or a NOERROR answer without the AA flag (a
+    # referral, lame or stale server) moves on to the next one. Only when no
+    # server answers authoritatively is the zone an unanswered target with no
+    # row (D-35's shape), so the verdict does not depend on NS order when at
+    # least one server is authoritative.
+    #
+    # 257 review R2-WR-01: AA is waived only for a query that actually went to
+    # the configured resolver (``_resolve_ns`` falls back to the resolver host
+    # when no NS address resolved). That answer is resolver-trusting: a
+    # recursive resolver never sets AA. A query to a zone's own nameserver
+    # needs AA whether or not a resolver is configured.
     ns_ip = ns_ips[0]
-
-    # Query DNSKEY (use resolver_port when a custom resolver is configured)
-    _t = _left()
-    dnskey_response = (
-        _query_rrset(domain, dns.rdatatype.DNSKEY, ns_ip, _t, ns_port=resolver_port)
-        if _t else None
-    )
-
-    if outcomes is not None:
-        if dnskey_response is None:
-            # 235.3 review A-WR-06: a silent authoritative server (timeout,
-            # UDP/TCP 53 egress blocked) is not an answer, and an
-            # ``unsigned-zone`` row here would be a false negative.
-            outcomes.record(
-                domain, OUTCOME_UNREACHABLE,
-                f"authoritative nameserver {ns_ip} did not answer the DNSKEY query",
-            )
-            if logger:
-                logger.warning(
-                    "DNSSEC: authoritative NS %s did not answer for %s", ns_ip, domain,
+    dnskey_response = None
+    failure_kind = OUTCOME_UNREACHABLE
+    failure_detail = ""
+    for index, candidate_ip in enumerate(ns_ips):
+        _t = _left()
+        if not _t:
+            break
+        _t = _t / (len(ns_ips) - index)
+        response = _query_rrset(
+            domain, dns.rdatatype.DNSKEY, candidate_ip, _t, ns_port=resolver_port,
+        )
+        if response is None:
+            # 235.3 review A-WR-06: a silent server is not an answer.
+            if failure_kind == OUTCOME_UNREACHABLE:
+                failure_detail = (
+                    f"authoritative nameserver {candidate_ip} did not answer the DNSKEY query"
                 )
-            return []
-        outcomes.record(domain, OUTCOME_ANSWERED)
+            continue
+        rc = response.rcode()
+        if rc != dns.rcode.NOERROR:
+            # Phase 257 SCORE-25 (D-35): only NOERROR can mean "unsigned".
+            failure_kind = OUTCOME_UNEXPECTED_RESPONSE
+            failure_detail = (
+                f"authoritative nameserver {candidate_ip} answered "
+                f"{dns.rcode.to_text(rc)} to the DNSKEY query"
+            )
+            continue
+        queried_resolver = bool(resolver_host) and candidate_ip == resolver_host
+        if not queried_resolver and not (response.flags & dns.flags.AA):
+            failure_kind = OUTCOME_UNEXPECTED_RESPONSE
+            failure_detail = (
+                f"nameserver {candidate_ip} answered the DNSKEY query "
+                "non-authoritatively (NOERROR, AA flag clear)"
+            )
+            continue
+        ns_ip = candidate_ip
+        dnskey_response = response
+        break
+
+    if dnskey_response is None:
+        if not failure_detail:
+            failure_detail = (
+                f"authoritative nameserver {ns_ip} did not answer the DNSKEY query"
+            )
+        if len(ns_ips) > 1:
+            failure_detail += f" (no authoritative answer from {len(ns_ips)} nameservers)"
+        if outcomes is not None:
+            outcomes.record(domain, failure_kind, failure_detail)
+        if logger:
+            logger.warning(
+                "DNSSEC: no authoritative DNSKEY answer for %s: %s", domain, failure_detail,
+            )
+        return []
 
     # Find DNSKEY rrset in answer section
     dnskey_rrset = None
-    if dnskey_response:
-        for rrset in dnskey_response.answer:
-            if rrset.rdtype == dns.rdatatype.DNSKEY:
-                dnskey_rrset = rrset
-                break
+    for rrset in dnskey_response.answer:
+        if rrset.rdtype == dns.rdatatype.DNSKEY:
+            dnskey_rrset = rrset
+            break
+
+    if outcomes is not None:
+        outcomes.record(domain, OUTCOME_ANSWERED)
 
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 

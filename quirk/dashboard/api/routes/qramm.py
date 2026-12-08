@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from quirk.errors import format_error
 
@@ -39,11 +39,13 @@ from quirk.qramm.compliance_map import (
 )
 from quirk.qramm.assessment_state import (
     DIMENSIONS,
+    answer_maps_by_dimension,
     answered_by_dimension,
     is_dimension_assessed,
     is_score_stale,
     overall_state,
     row_coverage_status,
+    score_answer_maps,
     score_answered_counts,
 )
 from quirk.qramm.evidence_bridge import populate_cvi_suggestions
@@ -158,6 +160,13 @@ class QrammScoreResponse(BaseModel):
     and ``dimensions_total`` ("N of 4 assessed"). ``overall`` is the mean
     over assessed dimensions only and is None only when no dimension is
     assessed, which this route cannot reach (it returns 422 with no answers).
+
+    Phase 257 D-26 (SCORE-21) adds ``answers_by_dimension``
+    ({dimension: {str(question_number): answer_value}}), persisted with the
+    score through ``model_dump`` so a later change of one answer's value
+    (same count) marks the score stale. It defaults to {} for a caller that
+    builds the model without it; the read paths never build this model from
+    stored JSON (they read the dict through ``score_answer_maps``).
     """
     session_id: int
     overall: Optional[float]
@@ -169,6 +178,7 @@ class QrammScoreResponse(BaseModel):
     dimensions: Dict[str, Any]
     profile_multiplier: float
     answered_by_dimension: Dict[str, int]
+    answers_by_dimension: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     assessed_dimensions: List[str]
     dimensions_assessed: int
     dimensions_total: int
@@ -365,14 +375,18 @@ def read_session(session_id: int, db: Session = Depends(get_db)) -> SessionRead:
                 detail=f"Session JSON corrupt: {safe_str(e)}",
             )
     # Phase 234 D-15 / D-25: compare live answered counts (catalog-mapped,
-    # 231 D-09) with the counts persisted alongside the score.
+    # 231 D-09) with the counts persisted alongside the score; Phase 257
+    # D-26: then the live answer values with the values persisted with it.
     score_stale = False
     if score is not None:
         scored_answered = score_answered_counts(score)
+        live_counts, live_answers = _live_answer_state(db, session_id)
         score_stale = is_score_stale(
-            _live_answered_by_dimension(db, session_id),
+            live_counts,
             scored_answered,
             score_has_counts=scored_answered is not None,
+            scored_answers=score_answer_maps(score),
+            live_answers=live_answers,
         )
     return SessionRead(
         session_id=session.id,
@@ -512,6 +526,11 @@ def score_session(
     # (SCOREFIX-02's 0.0 is a placeholder). The counts are persisted with the
     # score so a later answer marks it stale (D-15).
     answered = answered_by_dimension([r.question_number for r in rows])
+    # Phase 257 D-26: the answer values the score is computed from, persisted
+    # beside the counts so a same-count value change also marks it stale.
+    answers_map = answer_maps_by_dimension(
+        (r.question_number, int(r.answer_value)) for r in rows
+    )
     assessed = [d for d in DIMENSIONS if is_dimension_assessed(answered[d])]
 
     # Overall via scoring.compute_overall_score (applies multiplier + maturity)
@@ -535,6 +554,7 @@ def score_session(
         dimensions=dim_breakdown,
         profile_multiplier=float(multiplier),
         answered_by_dimension=answered,
+        answers_by_dimension=answers_map,
         assessed_dimensions=list(overall_block["assessed_dimensions"]),
         dimensions_assessed=int(overall_block["dimensions_assessed"]),
         dimensions_total=int(overall_block["dimensions_total"]),
@@ -768,26 +788,40 @@ def get_compliance_map(
         except (TypeError, ValueError):
             score_data = None
 
-    # Phase 231 D-02: one query of the session's answered question numbers,
-    # mapped to dimensions through the QRAMM_QUESTIONS catalog (D-09).
-    answered = _live_answered_by_dimension(db, session_id)
-    return build_compliance_rows(score_data, answered)
+    # Phase 231 D-02: one query of the session's answered questions, mapped
+    # to dimensions through the QRAMM_QUESTIONS catalog (D-09); Phase 257
+    # D-26: the same query carries the live answer values.
+    answered, live_answers = _live_answer_state(db, session_id)
+    return build_compliance_rows(score_data, answered, live_answers)
 
 
-def _live_answered_by_dimension(db: Session, session_id: int) -> Dict[str, int]:
-    """Live per-dimension answered counts for a session (231 D-09 catalog)."""
-    answered_qns = [
-        qn for (qn,) in db.query(QRAMMAnswer.question_number).filter(
+def _live_answer_state(
+    db: Session, session_id: int,
+) -> Tuple[Dict[str, int], Dict[str, Dict[str, int]]]:
+    """Live per-dimension answered counts and answer values (one query).
+
+    Counts per 231 D-09 (catalog-mapped); values per Phase 257 D-26
+    ({dimension: {str(question_number): answer_value}}).
+    """
+    pairs = [
+        (qn, int(value))
+        for (qn, value) in db.query(
+            QRAMMAnswer.question_number, QRAMMAnswer.answer_value
+        ).filter(
             QRAMMAnswer.session_id == session_id,
             QRAMMAnswer.answer_value.isnot(None),
         )
     ]
-    return answered_by_dimension(answered_qns)
+    return (
+        answered_by_dimension([qn for qn, _ in pairs]),
+        answer_maps_by_dimension(pairs),
+    )
 
 
 def build_compliance_rows(
     score_data: Optional[Dict[str, Any]],
     answered: Dict[str, int],
+    live_answers: Optional[Dict[str, Dict[str, int]]] = None,
 ) -> List[ComplianceMapRow]:
     """Pure row builder behind GET /compliance-map (Phase 231).
 
@@ -802,6 +836,12 @@ def build_compliance_rows(
     - 'stale' (Phase 234 D-15 / D-25) -> None: the live answered count
       differs from the count persisted with the score, or the score has no
       persisted counts (legacy). Never self-assessed, never in the rollup.
+      Phase 257 D-26: also stale when the score carries persisted answer
+      values (``answers_by_dimension``) and this dimension's differ from
+      ``live_answers`` (same count, a changed value). A score without them
+      (saved before 257) keeps the count comparison. ``live_answers`` None
+      (a direct caller that loaded no answer values) skips the value step,
+      which is the same count-only fallback.
     scanner_informed stays SCANNER_COVERAGE[dimension] > 0.0 (D-04).
 
     An unscored session (``score_data`` None) has no score to be stale, so
@@ -814,6 +854,9 @@ def build_compliance_rows(
     if score_data is not None:
         scored_counts = score_answered_counts(score_data)
         score_has_counts = scored_counts is not None
+    scored_maps: Optional[Dict[str, Dict[str, Optional[int]]]] = None
+    if score_data is not None and live_answers is not None:
+        scored_maps = score_answer_maps(score_data)
     rows: List[ComplianceMapRow] = []
     # Sort practice areas for stable ordering across responses.
     for practice_area in sorted(QRAMM_COMPLIANCE_WEIGHTS.keys()):
@@ -834,6 +877,10 @@ def build_compliance_rows(
             answered.get(dimension, 0),
             scored_answered,
             score_has_counts=dim_has_count,
+            scored_answers=(
+                scored_maps[dimension] if scored_maps is not None else None
+            ),
+            live_answers=(live_answers or {}).get(dimension, {}),
         )
 
         # Read raw dimension score (0.0–4.0 scale) — see Phase 55

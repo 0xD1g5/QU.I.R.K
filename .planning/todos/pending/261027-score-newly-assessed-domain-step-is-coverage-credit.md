@@ -5,7 +5,7 @@ source: Phase 234 (O-6; decision record §10)
 priority: medium
 area: quirk/intelligence/scoring.py (Phase 188 exclude-and-rescale), tests/test_score_newly_assessed_domain.py
 status: pending
-resolves_phase: null
+resolves_phase: 257
 owner: "999.139"
 ---
 
@@ -47,3 +47,8 @@ re-measured (every rung moves if the entry value changes).
 ## Feasibility & Effort
 
 **CONFIRMED** by the measurement above. Effort **S-M** once decided; the decision is the unknown.
+
+## Decision (2026-12-06)
+
+Operator chose **neutral entry**: a newly assessed domain enters at the mean of the already-assessed domains.
+Scheduled as v5.32 Phase 257 SCORE-24; the ladder is re-measured in Phase 258 (SCORE-23).

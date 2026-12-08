@@ -100,3 +100,151 @@ def test_no_engine_imports_in_assessment_state() -> None:
         assert forbidden not in import_code, (
             f"assessment_state.py must not import {forbidden}"
         )
+
+
+# ---------- Phase 257 SCORE-21 (D-26): answer values, not only counts ----------
+
+
+def _maps(cvi=None, sgrm=None, dpe=None, itr=None) -> dict:
+    return {
+        "CVI": dict(cvi or {}), "SGRM": dict(sgrm or {}),
+        "DPE": dict(dpe or {}), "ITR": dict(itr or {}),
+    }
+
+
+def test_answer_maps_by_dimension_keys_by_string_question_number() -> None:
+    from quirk.qramm.assessment_state import answer_maps_by_dimension
+
+    cvi = _qns("CVI")
+    sgrm = _qns("SGRM")
+    known = {q["question_number"] for q in QRAMM_QUESTIONS}
+    got = answer_maps_by_dimension(
+        [(cvi[0], 3), (sgrm[0], 2), (sgrm[1], 4), (max(known) + 1, 1)]
+    )
+    assert got == _maps(
+        cvi={str(cvi[0]): 3}, sgrm={str(sgrm[0]): 2, str(sgrm[1]): 4}
+    )
+
+
+def test_score_answer_maps_absent_is_none_and_malformed_values_never_equal() -> None:
+    from quirk.qramm.assessment_state import score_answer_maps
+
+    assert score_answer_maps(None) is None
+    assert score_answer_maps({"answered_by_dimension": {"CVI": 1}}) is None
+    assert score_answer_maps({"answers_by_dimension": None}) is None
+    assert score_answer_maps({"answers_by_dimension": [1, 2]}) is None
+    got = score_answer_maps({"answers_by_dimension": {
+        "CVI": {"1": 3.0, "2": 3, "3": "3", "4": 2.5, "5": True},
+        "SGRM": "not a map",
+    }})
+    # 3.0 is an integer value (JSON/JS cannot tell it from 3); "3", 2.5 and
+    # True are kept as None (never equal to a live value); a non-map or
+    # missing dimension reads as {}.
+    assert got == _maps(cvi={"1": 3, "2": 3, "3": None, "4": None, "5": None})
+
+
+def test_malformed_extra_persisted_key_reads_stale() -> None:
+    """Parity with the TS twin's strict comparison: a malformed value on a
+    question with NO live answer still makes the dimension stale (it would
+    compare equal if it were dropped)."""
+    from quirk.qramm.assessment_state import (
+        row_coverage_status,
+        score_answer_maps,
+    )
+
+    scored = score_answer_maps(
+        {"answers_by_dimension": {"SGRM": {"31": 2, "99": "x"}}}
+    )
+    assert scored is not None
+    assert row_coverage_status(
+        "SGRM", 1, 1, scored_answers=scored["SGRM"],
+        live_answers={"31": 2},
+    ) == "stale"
+
+
+def test_row_coverage_status_value_change_is_stale() -> None:
+    from quirk.qramm.assessment_state import row_coverage_status
+
+    live = {"31": 3, "32": 2}
+    scored = {"31": 2, "32": 2}
+    # Same count, one value changed: stale (D-26).
+    assert row_coverage_status(
+        "SGRM", 2, 2, scored_answers=scored, live_answers=live
+    ) == "stale"
+    assert row_coverage_status(
+        "CVI", 2, 2, scored_answers=scored, live_answers=live
+    ) == "stale"
+    # Same values: unchanged precedence.
+    assert row_coverage_status(
+        "SGRM", 2, 2, scored_answers=dict(live), live_answers=live
+    ) == "self-assessed"
+    assert row_coverage_status(
+        "CVI", 2, 2, scored_answers=dict(live), live_answers=live
+    ) == "covered"
+    # No persisted map (score saved before 257): the count fallback.
+    assert row_coverage_status(
+        "SGRM", 2, 2, scored_answers=None, live_answers=live
+    ) == "self-assessed"
+    # Pending first: zero live answers never reads stale.
+    assert row_coverage_status(
+        "ITR", 0, 0, scored_answers={"91": 4}, live_answers={}
+    ) == "pending"
+
+
+def test_is_score_stale_compares_answer_values() -> None:
+    from quirk.qramm.assessment_state import is_score_stale
+
+    counts = {"CVI": 0, "SGRM": 2, "DPE": 0, "ITR": 0}
+    live = _maps(sgrm={"31": 3, "32": 2})
+    assert is_score_stale(
+        counts, dict(counts), scored_answers=_maps(sgrm={"31": 2, "32": 2}),
+        live_answers=live,
+    ) is True
+    assert is_score_stale(
+        counts, dict(counts), scored_answers=_maps(sgrm={"31": 3, "32": 2}),
+        live_answers=live,
+    ) is False
+    # Absent persisted map: the count fallback (same counts -> current).
+    assert is_score_stale(
+        counts, dict(counts), scored_answers=None, live_answers=live
+    ) is False
+    # A difference in a dimension with no live answers never makes it stale.
+    assert is_score_stale(
+        counts, dict(counts),
+        scored_answers=_maps(sgrm={"31": 3, "32": 2}, itr={"91": 4}),
+        live_answers=live,
+    ) is False
+
+
+def test_non_integer_persisted_value_never_upgrades_to_current() -> None:
+    """T-257-07: a malformed persisted value can only make a dimension stale."""
+    from quirk.qramm.assessment_state import (
+        is_score_stale,
+        row_coverage_status,
+        score_answer_maps,
+    )
+
+    live = _maps(sgrm={"31": 2, "32": 2})
+    counts = {"CVI": 0, "SGRM": 2, "DPE": 0, "ITR": 0}
+    for bad in ("2", 2.5, True, None, [2], {"v": 2}):
+        scored = score_answer_maps(
+            {"answers_by_dimension": {"SGRM": {"31": bad, "32": 2}}}
+        )
+        assert scored is not None
+        assert row_coverage_status(
+            "SGRM", 2, 2, scored_answers=scored["SGRM"],
+            live_answers=live["SGRM"],
+        ) == "stale", bad
+        assert is_score_stale(
+            counts, dict(counts), scored_answers=scored, live_answers=live
+        ) is True, bad
+
+
+def test_assessment_state_docstrings_state_value_comparison() -> None:
+    import quirk.qramm.assessment_state as mod
+    from pathlib import Path
+
+    src = Path(mod.__file__).read_text(encoding="utf-8")
+    assert "counts, not values" not in src
+    assert "COUNTS, not values" not in src
+    assert "D-26" in src

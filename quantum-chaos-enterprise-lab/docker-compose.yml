@@ -1092,11 +1092,17 @@ services:
       - "29092:29092"
       - "29093:29093"
     volumes:
-      - ../labs/broker/kafka/server.properties:/etc/kafka/server.properties:ro
+      # Phase 257 A-02: apache/kafka reads a mounted config only from
+      # /mnt/shared/config (its KafkaDockerWrapper "mounted-configs-dir"); the
+      # old /etc/kafka/server.properties mount was ignored, so the broker ran on
+      # the image defaults (9092/9093 inside) and nothing listened on 29092/29093.
+      - ../labs/broker/kafka/server.properties:/mnt/shared/config/server.properties:ro
       - ../labs/broker/certs/kafka.crt:/etc/kafka/secrets/kafka.crt:ro
       - ../labs/broker/certs/kafka.key:/etc/kafka/secrets/kafka.key:ro
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      # Probes the published PLAINTEXT listener itself, so a config that is
+      # silently ignored again turns the service unhealthy.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 6

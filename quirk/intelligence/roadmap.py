@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
-from quirk.intelligence.scoring import _scored_severity_counts
+from quirk.intelligence.scoring import _scored_severity_counts, legacy_tls_count_of
 
 ROADMAP_VERSION = "1.0.0"
 
@@ -144,12 +144,15 @@ def build_phased_roadmap(
     expiring_count = max(0, _as_int(cert_obs.get("expiring_count", 0)))
     self_signed_count = max(0, _as_int(cert_obs.get("self_signed_count", 0)))
     high_impact = max(0, _as_int(sev.get("HIGH", 0)) + _as_int(sev.get("CRITICAL", 0)))
-    legacy_tls_count = max(0, _as_int(sev.get("LOW", 0)))
+    # SCORE-17 (D-19): the trigger reads the legacy-TLS evidence the scorer
+    # reads, not the LOW count. Since 255 D-22 a legacy-only endpoint is HIGH,
+    # and an unrelated LOW (e.g. legacy cipher suites) is not legacy TLS.
+    legacy_tls_count = legacy_tls_count_of(evidence)
     scan_error_rate = max(0.0, min(1.0, _as_float(scan_error.get("rate", 0.0))))
-    # 999.113 tail: `scan_error` is set on ANY probed port that yielded no crypto
-    # evidence -- overwhelmingly ports where nothing was listening, not scanner
-    # faults. Carry the evidenced count so the item can say which it is instead of
-    # reporting a closed-port sweep as unreliability.
+    # 999.113 tail: carry the evidenced count so the item can say how much of the
+    # estate was assessed. Since Phase 257 (SCORE-15) `scan_error` counts only
+    # scanned assets that yielded no crypto evidence; closed ports and advisory
+    # rows are not in it, so this is no longer a closed-port sweep figure.
     #
     # Phase 234 review D-31 (WR-04): scoring 4.0 penalises the scan-error COUNT
     # (D-03, through the count curve); it no longer reads the rate. So the
@@ -159,7 +162,19 @@ def build_phased_roadmap(
     # the old `rate >= 0.2` trigger a large estate with a few scan errors lost
     # points with no item and no lift, and a small one got the item.
     scan_error_count = max(0, _as_int(scan_error.get("count", 0)))
-    evidenced_count = max(0, endpoints - scan_error_count)
+    # Phase 257 F4 (SCORE-15 D-12 follow-on): scan_error.count now counts only
+    # scanned assets (closed ports and advisory rows are excluded), so both
+    # figures in the why text come from assessable_endpoint_count, the same
+    # population. totals.endpoints is the fallback only for hand-built dicts
+    # without the key.
+    assessable_count = max(
+        0, _as_int(evidence.get("assessable_endpoint_count", endpoints))
+    )
+    evidenced_count = max(0, assessable_count - scan_error_count)
+    if assessable_count:
+        error_pct = round(min(100.0, scan_error_count * 100.0 / assessable_count), 1)
+    else:
+        error_pct = round(scan_error_rate * 100, 1)
     tls_enum_cov = max(
         0.0,
         min(1.0, _as_float(evidence.get("tls_enum_coverage_ratio", 1.0))),
@@ -232,11 +247,10 @@ def build_phased_roadmap(
             title="Increase scan coverage",
             why=_why(
                 (
-                    f"Only {evidenced_count} of {endpoints} probed ports "
-                    f"({round(100.0 - scan_error_rate * 100, 1)}%) returned crypto "
-                    f"evidence; the remaining {round(scan_error_rate * 100, 1)}% were "
-                    "closed, unreachable, or not listening. Low assessable coverage "
-                    "weakens evidence quality."
+                    f"Only {evidenced_count} of {assessable_count} scanned endpoints "
+                    f"({round(100.0 - error_pct, 1)}%) returned crypto "
+                    f"evidence; the remaining {error_pct}% failed with a scan "
+                    "error. Low assessable coverage weakens evidence quality."
                 ),
                 _driver_hint(reasons, ("scan error", "visibility blocker")),
             ),

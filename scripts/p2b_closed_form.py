@@ -147,6 +147,12 @@ assessed nothing). n is the number
 assessed; n == 0 raises ``UncoveredBranch``. Unassessed subscores are
 reported as None.
 
+Aggregation (SCORE-24, CONTEXT D-31 as amended by A-01). The endpoint domains
+hygiene, modern_tls and agility_signals are the base. If any base domain is
+assessed, A = mean of the assessed base subscores, each other assessed domain d
+has deficit min(A, 25 - s_d), and
+computed = int(round(max(0, A / 25 x 100 - sum(deficits) / (6 x 25) x 100))),
+the 6 being every domain, assessed or not. With no base domain assessed,
 computed = int(round(sum of assessed subscores / (n x 25) x 100)).
 
 Ceilings. Consequence ceiling, first match only: CRITICAL >= 5 -> 25
@@ -216,6 +222,7 @@ DOMAINS = (
     "data_at_rest",
     "data_in_motion",
 )
+BASE_DOMAINS = ("hygiene", "modern_tls", "agility_signals")
 
 # (domain, count key path, weight, sign). No denominator column: under
 # 4.0 every term is a curve of the weakness count alone (D-01). mTLS left
@@ -470,8 +477,18 @@ def closed_form(evidence: Mapping[str, Any],
     if n_assessed == 0:
         raise UncoveredBranch("zero domains assessed")
 
-    total = sum(subscores[d] for d in DOMAINS if assessed[d])
-    computed = int(round(total / (n_assessed * DOMAIN_CAP) * 100))
+    base_scores = [subscores[d] for d in BASE_DOMAINS if assessed[d]]
+    if base_scores:
+        anchor = sum(base_scores) / len(base_scores)
+        shortfall = 0.0
+        for d in DOMAINS:
+            if assessed[d] and d not in BASE_DOMAINS:
+                shortfall += min(anchor, DOMAIN_CAP - subscores[d])
+        exact = anchor / DOMAIN_CAP * 100 - shortfall / (len(DOMAINS) * DOMAIN_CAP) * 100
+        computed = int(round(max(0.0, exact)))
+    else:
+        total = sum(subscores[d] for d in DOMAINS if assessed[d])
+        computed = int(round(total / (n_assessed * DOMAIN_CAP) * 100))
 
     ceilings = sorted(_ceilings(evidence), key=lambda c: (c[0], c[1]))
     if ceilings:

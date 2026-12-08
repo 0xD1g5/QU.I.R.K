@@ -81,6 +81,7 @@ from quirk.intelligence.trends import (
 )
 from quirk.engine.findings_evaluator import evaluate_identity_endpoints, evaluate_protocol_service_endpoints
 from quirk.util.safe_exc import safe_str
+from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (D-20)
 
 logger = logging.getLogger(__name__)
 
@@ -1560,7 +1561,13 @@ def get_latest_scan(
     # handshakes with no cert_subject, or a recorded scan_error) BEFORE
     # CertItem construction so no consumer of this response ever sees a
     # phantom row. See _is_real_cert_endpoint() for the one-place rule.
-    tls_endpoints = [ep for ep in endpoints if ep.protocol and ep.protocol.upper() == "TLS"]
+    # Phase 257 SCORE-20 (D-20): the PQC probe's extra TLS row (no cert, no
+    # error) is not a failed handshake, so it leaves both the list and the
+    # excluded_cert_count.
+    tls_endpoints = [
+        ep for ep in endpoints
+        if ep.protocol and ep.protocol.upper() == "TLS" and not is_pqc_probe_row(ep)
+    ]
     real_cert_endpoints = [ep for ep in tls_endpoints if _is_real_cert_endpoint(ep)]
     excluded_cert_count = len(tls_endpoints) - len(real_cert_endpoints)
     certificates = [

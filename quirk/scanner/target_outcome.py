@@ -121,6 +121,19 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
     }
 )
 
+# Phase 257 SCORE-15 (D-13): the liveness pre-pass categories. A liveness_skip
+# row (a host that did not answer the pre-pass) and a privilege_fallback row
+# (the SYN pre-pass degraded to TCP connect on a non-root run) are never a
+# finding on either surface; read by findings_evaluator.scan_error_findings.
+# Disclosure stays in the report's undetermined-host breakdown and its
+# privilege-fallback line. Locked, do not copy it into either module.
+# Deliberately distinct from ADVISORY_ONLY_ERROR_CATEGORIES above, which holds
+# privilege_fallback but not liveness_skip (liveness_skip still lowers
+# confidence through probe_error).
+LIVENESS_PREPASS_CATEGORIES: Final[frozenset] = frozenset(
+    {"liveness_skip", "privilege_fallback"}
+)
+
 _FAILED_TARGETS_RE: Final = re.compile(r"^\d+ of (\d+) targets ")
 
 # Phase 247 SCORE-13 (D-17, D-23): persisted marker on a coverage ADVISORY row.

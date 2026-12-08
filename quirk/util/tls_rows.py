@@ -11,12 +11,19 @@ Public surface:
   mtls_required_variant(ep) -> str | None   # Phase 238 D-14
   is_observed_mtls(ep) -> bool              # Phase 238 WR-07
   is_post_handshake_failure(ep) -> bool     # Phase 256 D-17
+  is_pqc_probe_row(ep) -> bool              # Phase 257 D-20
+  PQC_PROBE_SERVICE_DETAIL_PREFIX           # Phase 257 D-20 (SQL form)
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
 MTLS_REQUIRED = "MTLS_REQUIRED"
+
+# Phase 257 D-20: the service_detail sentinel the PQC probe writes on its extra
+# TLS row (run_scan.py, genuine-detection path). SQL consumers build their
+# ``like(PREFIX + "%")`` filter from this constant, never a literal copy.
+PQC_PROBE_SERVICE_DETAIL_PREFIX = "pqc-hybrid-detected"
 
 
 def runs_tls_certificate_checks(ep: Any) -> bool:
@@ -85,3 +92,24 @@ def is_post_handshake_failure(ep: Any) -> bool:
         and bool(getattr(ep, "tls_version", None))
         and _scan_error_category(ep) != MTLS_REQUIRED
     )
+
+
+def is_pqc_probe_row(ep: Any) -> bool:
+    """True for the PQC probe's extra TLS row (Phase 257 D-20, SCORE-20).
+
+    When the probe detects a hybrid post-quantum group it writes a second
+    ``protocol="TLS"`` row at the same host:port as the real TLS row, with
+    ``service_detail`` starting ``"pqc-hybrid-detected"``, no certificate
+    fields and no ``scan_error``. That row is not a failed handshake, not a
+    key-reuse member and not a burndown stand-in for the real row.
+    Column-based on purpose, so stored scans re-derive at query time; the
+    row's protocol is not changed. Every consumer calls this (or builds its
+    SQL filter from ``PQC_PROBE_SERVICE_DETAIL_PREFIX``), never an inline
+    copy. The old-OpenSSL advisory row carries the same sentinel but is
+    ``protocol="ADVISORY"``, so it is not a probe row; evidence handles it
+    under D-23.
+    """
+    if not runs_tls_certificate_checks(ep):
+        return False
+    detail = getattr(ep, "service_detail", None)
+    return isinstance(detail, str) and detail.startswith(PQC_PROBE_SERVICE_DETAIL_PREFIX)

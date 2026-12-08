@@ -37,8 +37,10 @@ import pytest
 
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.reports.content_model import (
+    computed_score_of,
     effective_score_divisor,
     rollup_computed_score,
+    rollup_sum_of,
 )
 
 _COMPUTED_RE = re.compile(r"\(computed (\d+)\)")
@@ -100,7 +102,13 @@ def test_helper_agrees_with_the_models_own_precap_value() -> None:
     model_precap = int(match.group(1))
 
     divisor = effective_score_divisor(result["score"], result.get("score_divisor"))
-    assert rollup_computed_score(_raw_sum(result), divisor) == model_precap
+    # Phase 257 SCORE-24: the aggregation is no longer the plain subscore mean,
+    # so surfaces read the scorer's structured keys (rollup_sum_of /
+    # computed_score_of); the subscore arithmetic is only the fallback for
+    # score dicts saved before Phase 257.
+    numerator = rollup_sum_of(result, _raw_sum(result))
+    assert rollup_computed_score(numerator, divisor, computed_score_of(result)) == model_precap
+    assert int(round(numerator / divisor)) == model_precap
 
 
 def test_the_capped_case_is_actually_exercised() -> None:
@@ -111,7 +119,9 @@ def test_the_capped_case_is_actually_exercised() -> None:
     """
     result = compute_readiness_score(_capped_estate())
     divisor = effective_score_divisor(result["score"], result.get("score_divisor"))
-    computed = rollup_computed_score(_raw_sum(result), divisor)
+    computed = rollup_computed_score(
+        rollup_sum_of(result, _raw_sum(result)), divisor, computed_score_of(result)
+    )
     assert computed != result["score"], (
         "Fixture is no longer capped — the test would pass without proving "
         f"anything (computed {computed} == emitted {result['score']})."
@@ -162,10 +172,101 @@ def test_markdown_scorecard_equation_is_true() -> None:
     rendered_score = {**result, "total": result["score"]}
     md = _scorecard_markdown(_StubCfg(), rendered_score, {"confidence": 64}, [], [])
 
-    match = re.search(r"\*\*Rollup:\*\*\s*(\d+)\s*÷\s*([\d.]+)\s*=\s*\*\*(\d+)", md)
+    # Phase 257 SCORE-24: the numerator is the scorer's rollup_sum, which can be
+    # fractional ("95.8 ÷ 1.25"), so it is parsed as a decimal.
+    match = re.search(r"\*\*Rollup:\*\*\s*([\d.]+)\s*÷\s*([\d.]+)\s*=\s*\*\*(\d+)", md)
     assert match, f"No rollup line found in rendered scorecard:\n{md}"
-    raw_sum, divisor, rendered = int(match.group(1)), float(match.group(2)), int(match.group(3))
+    raw_sum, divisor, rendered = float(match.group(1)), float(match.group(2)), int(match.group(3))
     assert rendered == int(round(raw_sum / divisor)), (
         f"Rendered rollup does not compute: {raw_sum} / {divisor} = "
         f"{raw_sum / divisor:.2f}, but the report printed {rendered}.\n{md}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 257 SCORE-24 (RESEARCH F2, Open Questions (RESOLVED) Q2): the scorer
+# returns its own pre-ceiling `computed_score` and the contribution sum
+# `rollup_sum`. Under neutral entry the subscore sum no longer divides to the
+# headline, so every surface prints `rollup_sum ÷ score_divisor = computed`.
+# ---------------------------------------------------------------------------
+
+def _ladder_cases():
+    from tests.test_score_newly_assessed_domain import (  # noqa: PLC0415
+        _RUNGS,
+        _with_clean_motion,
+        _with_weak_motion,
+        _without_motion,
+    )
+
+    cases = [("capped-multihost", _capped_estate())]
+    for rung, builder in _RUNGS:
+        base = _without_motion(builder())
+        cases += [
+            (f"{rung}", builder()),
+            (f"{rung}-base", base),
+            (f"{rung}-clean", _with_clean_motion(base)),
+            (f"{rung}-weak", _with_weak_motion(base)),
+        ]
+    cases.append((
+        "no-base",
+        {
+            "totals": {"endpoints": 2},
+            "protocol_counts": {"S3": 1, "SMTP-STARTTLS": 1},
+            "assessable_endpoint_count": 0,
+            "dar_storage_unencrypted_count": 1,
+        },
+    ))
+    return cases
+
+
+@pytest.mark.parametrize("label,evidence", _ladder_cases(), ids=[c[0] for c in _ladder_cases()])
+def test_scorer_rollup_keys_make_the_equation_true(label: str, evidence: Dict[str, Any]) -> None:
+    result = compute_readiness_score(evidence)
+    computed = result["computed_score"]
+    rollup_sum = result["rollup_sum"]
+    divisor = result["score_divisor"]
+    assert isinstance(computed, int), f"{label}: computed_score missing: {result}"
+    assert isinstance(rollup_sum, (int, float)), f"{label}: rollup_sum missing: {result}"
+
+    match = _COMPUTED_RE.search(result.get("rating_cap_reason") or "")
+    model_precap = int(match.group(1)) if match else result["score"]
+    assert computed == model_precap, (
+        f"{label}: computed_score {computed} != the model's own pre-cap {model_precap}"
+    )
+    assert int(round(rollup_sum / divisor)) == computed, (
+        f"{label}: {rollup_sum} / {divisor} = {rollup_sum / divisor:.3f} does not "
+        f"round to computed_score {computed}"
+    )
+    # The rendered numerator is printed with one decimal; that printed value
+    # must divide to the same number.
+    assert round(rollup_sum, 1) == rollup_sum, f"{label}: rollup_sum {rollup_sum} not 1-dp"
+    # What every surface prints: the helpers read the structured keys.
+    numerator = rollup_sum_of(result, _raw_sum(result))
+    assert numerator == rollup_sum
+    assert rollup_computed_score(numerator, divisor, computed_score_of(result)) == computed
+
+
+def test_intelligence_json_carries_the_rollup_keys(tmp_path) -> None:
+    """intelligence-{stamp}.json lets a consumer check the rollup (188 WR-07).
+
+    Under neutral entry the subscore sum ÷ score_divisor is no longer the
+    headline, so without `rollup_sum` and `computed_score` a JSON consumer
+    could not verify the arithmetic every other surface prints.
+    """
+    import glob  # noqa: PLC0415
+    import json  # noqa: PLC0415
+
+    from quirk.reports.writer import write_reports  # noqa: PLC0415
+    from tests.test_confidence_formula_version_surfaces import (  # noqa: PLC0415
+        _endpoints_fixture,
+        _make_cfg,
+    )
+
+    write_reports(_make_cfg(str(tmp_path)), _endpoints_fixture(), [])
+    intel_files = glob.glob(str(tmp_path / "intelligence-*.json"))
+    assert intel_files
+    with open(intel_files[0], "r", encoding="utf-8") as f:
+        score = json.load(f)["score"]
+    assert "computed_score" in score and "rollup_sum" in score, sorted(score)
+    assert isinstance(score["computed_score"], int)
+    assert int(round(score["rollup_sum"] / score["score_divisor"])) == score["computed_score"]

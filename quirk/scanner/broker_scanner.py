@@ -12,6 +12,8 @@ import json
 import os
 import socket
 import ssl
+import struct
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -177,13 +179,76 @@ def build_unreached_target_advisories(
 AMQP_HEADER = b'AMQP\x00\x00\x09\x01'   # AMQP 0-9-1 protocol header (Plan 04 uses this)
 
 
+_KAFKA_API_VERSIONS_KEY = 18          # Kafka ApiVersions api_key
+_KAFKA_PROBE_CORRELATION_ID = 0x51524B31   # fixed int32, echoed by a broker
+_KAFKA_PROBE_CLIENT_ID = b"quirk"
+_KAFKA_MAX_REPLY = 1 << 20            # 1 MiB plausibility cap on the size prefix
+
+
+def _read_exact(sock: socket.socket, n: int, deadline: float) -> bytes:
+    """Read up to ``n`` bytes, stopping early on EOF or at ``deadline``.
+
+    257 review WR-02: ``deadline`` is a ``time.monotonic()`` value shared by
+    the whole probe. Each ``recv`` gets only the time left, so a peer that
+    drips one byte just under the per-recv timeout cannot stretch the probe
+    to a multiple of ``timeout``. A short result means EOF or deadline.
+    """
+    buf = b""
+    while len(buf) < n:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        sock.settimeout(left)
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
 def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
-    """KAFKA-02: bare TCP connect succeeds = plaintext Kafka listener present."""
+    """KAFKA-02 / SCORE-26 (Phase 257 D-36): True only when the port speaks Kafka.
+
+    Sends a Kafka ApiVersions v0 request (int32 size, int16 api_key 18,
+    int16 api_version 0, int32 correlation_id, int16 client_id length +
+    client_id) and returns True only when it reads exactly 8 reply bytes whose
+    int32 size is >= 4 and below ``_KAFKA_MAX_REPLY`` and whose next int32
+    equals the correlation id, within ``timeout``. Anything else (a TLS alert,
+    Redis ``-ERR``, the AMQP header, random bytes, silence, reset, short read)
+    is False. The reply body is never parsed and the claimed size is never
+    allocated. A bare TCP connect used to be enough, which reported Redis,
+    AMQP and TLS ports as plaintext Kafka (a false HIGH).
+
+    Known limits:
+    - Kafka brokers older than 0.10 have no ApiVersions; they close the
+      connection and are not detected.
+    - Kafka 4.x removed ApiVersions v0-v1 (KIP-896). Detection there relies on
+      the broker's UNSUPPORTED_VERSION error reply still echoing the
+      correlation id (257-RESEARCH A1, unverified).
+    """
+    header = struct.pack(
+        ">hhih",
+        _KAFKA_API_VERSIONS_KEY,
+        0,
+        _KAFKA_PROBE_CORRELATION_ID,
+        len(_KAFKA_PROBE_CLIENT_ID),
+    ) + _KAFKA_PROBE_CLIENT_ID
+    frame = struct.pack(">i", len(header)) + header
+    # 257 review WR-02: one overall deadline for connect + send + reads.
+    deadline = time.monotonic() + timeout
     try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except (ConnectionRefusedError, OSError, socket.timeout):
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(max(deadline - time.monotonic(), 0.001))
+            sock.sendall(frame)
+            buf = _read_exact(sock, 8, deadline)
+        if len(buf) < 8:
+            return False
+        size, corr = struct.unpack(">ii", buf)
+    except (OSError, struct.error):
+        # OSError covers socket.timeout, ConnectionResetError and
+        # ConnectionRefusedError; struct.error a malformed buffer.
         return False
+    return 4 <= size < _KAFKA_MAX_REPLY and corr == _KAFKA_PROBE_CORRELATION_ID
 
 
 def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:
@@ -439,20 +504,57 @@ _scan_one_sslyze_kafka = _scan_one_sslyze_broker
 # RabbitMQ: AMQP plaintext detection (RABBIT-02)
 # ---------------------------------------------------------------------------
 
-def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
-    """RABBIT-02. Send AMQP 0-9-1 header; len(data) > 0 = AMQP speaker (CONTEXT.md 2026-04-27).
+_AMQP_FRAME_METHOD = 1
+_AMQP_CONNECTION_START = (10, 10)     # class Connection, method Start
+_AMQP_MAX_FRAME = 1 << 20             # 1 MiB plausibility cap on the frame size
 
-    NOTE: original spec said b'AMQP' prefix match — that yields false negatives because
-    the AMQP 0-9-1 Connection.Start response is a binary METHOD frame, not ASCII-prefixed.
+
+def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
+    """RABBIT-02 / SCORE-27 (Phase 257 A-03): True only when the port speaks AMQP.
+
+    Sends the AMQP 0-9-1 protocol header and accepts exactly two replies:
+
+    - a Connection.Start METHOD frame: type 1, channel 0, size >= 4 and below
+      ``_AMQP_MAX_FRAME``, payload starting class 10 / method 10 (the reply is
+      binary, not ``b'AMQP'``-prefixed, which is why a prefix match alone was
+      rejected in Phase 33);
+    - an AMQP protocol-header reply (``b'AMQP'`` + 4 bytes), which a broker
+      sends when it does not support the requested version (incl. AMQP 1.0).
+      It names a different version, so a reply byte-identical to the header
+      the probe sent is a reflection and is rejected (257 review WR-01).
+
+    Anything else is False: a TLS alert record (AMQPS / Redis TLS ports), Redis
+    ``-ERR``, Kafka bytes, random bytes, another frame or method, silence,
+    reset, short read. The old rule (any non-empty reply) reported TLS ports as
+    plaintext AMQP. The frame body is never parsed beyond the method ids.
     """
+    # 257 review WR-02: one overall deadline for connect + send + reads.
+    deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(max(deadline - time.monotonic(), 0.001))
             sock.sendall(AMQP_HEADER)
-            sock.settimeout(timeout)
-            data = sock.recv(256)
-            return len(data) > 0
-    except (ConnectionRefusedError, OSError, socket.timeout):
+            head = _read_exact(sock, 8, deadline)
+            if len(head) < 8:
+                return False
+            if head[:4] == b"AMQP":
+                # 257 review WR-01: a broker answers with a protocol header only
+                # to name a version it DOES support, so a reply byte-identical to
+                # the 0-9-1 header we sent is a reflection (echo service, mirroring
+                # middlebox), not a version offer.
+                return head != AMQP_HEADER
+            frame = head + _read_exact(sock, 3, deadline)
+        if len(frame) < 11:
+            return False
+        ftype, channel, size, class_id, method_id = struct.unpack(">BHIHH", frame)
+    except (OSError, struct.error):
         return False
+    return (
+        ftype == _AMQP_FRAME_METHOD
+        and channel == 0
+        and 4 <= size < _AMQP_MAX_FRAME
+        and (class_id, method_id) == _AMQP_CONNECTION_START
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -27,6 +27,11 @@ same fixture so the vitest half (plan 234-04) asserts the same values:
   ``answered_by_dimension``, so every live-answered dimension reads ``stale``
   and the overall reads ``recalculate``; zero-answer dimensions stay
   ``pending``.
+
+Phase 257 SCORE-21 (D-26 / D-27) adds ``changed_value_case`` (same counts,
+one answer value changed -> that dimension ``stale``, overall ``stale``),
+``legacy_counts_only_case`` (a score without ``answers_by_dimension`` keeps
+the count comparison) and ``non_integer_answer_values_case``.
 """
 from __future__ import annotations
 
@@ -359,6 +364,115 @@ def test_non_integer_persisted_counts_read_stale_like_the_ts_twin() -> None:
         session = db.query(QRAMMSession).filter(QRAMMSession.id == sid).one()
         score = json.loads(session.score_json)
         score["answered_by_dimension"] = case["answered_by_dimension"]
+        session.score_json = json.dumps(score)
+        db.commit()
+    finally:
+        db.close()
+
+    rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
+    got_status = _dimension_statuses(rows)
+    assert got_status == case["expected_coverage_status"]
+    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
+    assert got_state == case["expected_dimension_state"]
+    session_body = client.get(f"/api/qramm/sessions/{sid}").json()
+    assert session_body["score_stale"] is case["expected_score_stale"]
+    assert session_body["score_overall_state"] == case["expected_overall_state"]
+
+
+# ---------- Phase 257 SCORE-21 (D-26 / D-27) ----------
+
+
+def _set_answers_and_read(client, sid: int, answers: list) -> Tuple[dict, dict]:
+    """Save ``answers`` WITHOUT rescoring; return (dimension statuses, session)."""
+    resp = client.post(
+        f"/api/qramm/sessions/{sid}/answers", json={"answers": answers}
+    )
+    assert resp.status_code == 200, resp.text
+    rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
+    assert len(rows) == 96
+    statuses = _dimension_statuses(rows)
+    for r in rows:
+        if statuses[r["dimension"]] == "stale":
+            assert r["relevance_score"] is None, r["practice_number"]
+    return statuses, client.get(f"/api/qramm/sessions/{sid}").json()
+
+
+def test_score_persists_answer_values_per_dimension() -> None:
+    """D-26: score_session writes answers_by_dimension (a declared
+    QrammScoreResponse field) into score_json, and the session read returns it."""
+    case = _contract()["changed_value_case"]
+    client, sid, _, body = _seed_and_score(case["answers_before_score"])
+    assert body["answers_by_dimension"] == case["expected_answers_by_dimension"]
+    session = client.get(f"/api/qramm/sessions/{sid}").json()
+    assert session["score"]["answers_by_dimension"] == (
+        case["expected_answers_by_dimension"]
+    )
+    assert session["score_stale"] is False
+    assert session["score_overall_state"] == "current"
+
+
+def test_changed_value_case_reads_stale_with_unchanged_counts() -> None:
+    """D-27 / ROADMAP criterion 4 (todo 261027): one answer changes value, no
+    count changes, so only the persisted answer values can notice it."""
+    case = _contract()["changed_value_case"]
+    client, sid, _, body = _seed_and_score(case["answers_before_score"])
+    counts_before = body["answered_by_dimension"]
+
+    got_status, session = _set_answers_and_read(
+        client, sid, case["answers_after_score"]
+    )
+    # The counts really are unchanged: the count rule alone cannot see this.
+    assert session["score"]["answered_by_dimension"] == counts_before
+    assert got_status == case["expected_coverage_status"]
+    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
+    assert got_state == case["expected_dimension_state"]
+    assert session["score_stale"] is case["expected_score_stale"]
+    assert session["score_overall_state"] == case["expected_overall_state"]
+
+
+def test_legacy_counts_only_case_falls_back_to_the_count_rule() -> None:
+    """D-26 fallback: a score saved before 257 (counts, no answer values)
+    keeps the unchanged count comparison, so a same-count value change is
+    not detected and the dimensions keep their current state."""
+    from quirk.models import QRAMMSession
+
+    case = _contract()["legacy_counts_only_case"]
+    client, sid, testing_session, _ = _seed_and_score(case["answers"])
+    db = testing_session()
+    try:
+        session = db.query(QRAMMSession).filter(QRAMMSession.id == sid).one()
+        score = json.loads(session.score_json)
+        for key in case["removed_score_keys"]:
+            assert key in score, key
+            score.pop(key)
+        session.score_json = json.dumps(score)
+        db.commit()
+    finally:
+        db.close()
+
+    got_status, session_body = _set_answers_and_read(
+        client, sid, case["answers_after_score"]
+    )
+    assert got_status == case["expected_coverage_status"]
+    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
+    assert got_state == case["expected_dimension_state"]
+    assert session_body["score_stale"] is case["expected_score_stale"]
+    assert session_body["score_overall_state"] == case["expected_overall_state"]
+
+
+def test_non_integer_persisted_answer_values_read_stale() -> None:
+    """T-257-07 (T-234-02 rule): a crafted non-integer persisted answer value
+    can only make its dimension stale, never current. 3.0 is accepted."""
+    from quirk.models import QRAMMSession
+
+    contract = _contract()
+    case = contract["non_integer_answer_values_case"]
+    client, sid, testing_session, _ = _seed_and_score(contract["answers"])
+    db = testing_session()
+    try:
+        session = db.query(QRAMMSession).filter(QRAMMSession.id == sid).one()
+        score = json.loads(session.score_json)
+        score["answers_by_dimension"] = case["answers_by_dimension"]
         session.score_json = json.dumps(score)
         db.commit()
     finally:

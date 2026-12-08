@@ -4035,9 +4035,12 @@ def main():
                 )
             elif not capability_ok:
                 # Advisory-fallback path: host OpenSSL lacks ML-KEM support (D-01 graceful
-                # degradation).  Emit a scoped ADVISORY documenting the limitation.  The
-                # "pqc-hybrid-detected" sentinel still increments pqc_hybrid_endpoint_count
-                # (D-05) so PQC-03 scoring works on old-OpenSSL hosts.
+                # degradation).  Emit a scoped ADVISORY documenting the limitation.  Since
+                # Phase 257 SCORE-19 (D-23) the sentinel on this ADVISORY row counts in
+                # pqc_probe_inconclusive_count, not pqc_hybrid_endpoint_count: the
+                # scanning host could not test the target, nothing post-quantum was
+                # observed, so it earns neither the PQC agility credit nor relief from
+                # the "no post-quantum key exchange observed" ceiling.
                 ep = CryptoEndpoint(
                     host=_host,
                     port=int(_port),

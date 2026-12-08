@@ -82,3 +82,7 @@ now say so: `docs/chaos-lab.md` §3 "Reading the finding columns" and the chaos-
 - Do not fold this into Phase 210 retroactively. Its scope boundary was a recorded decision (D-08),
   and the phase's verification is written against SAML.
 - Do not assume the SAML dedupe key transfers. A Kerberos weak etype is not a certificate.
+
+## Resolution
+
+Kerberos weak-etype and DNSSEC findings come from one shared identity evaluator (`evaluate_identity_endpoints`, quirk/engine/findings_evaluator.py), so the CLI report (HTML, DOCX, PDF source, technical markdown) lists them with the same titles and severities as the dashboard. Kerberos AES etypes produce no finding (A-01). Merged via PR #127. Evidence: tests/test_identity_findings_256.py (Kerberos and DNSSEC multiset legs), tests/test_identity_findings_render_256.py. Closed 2026-12-08 (merge commit 06b606c3).

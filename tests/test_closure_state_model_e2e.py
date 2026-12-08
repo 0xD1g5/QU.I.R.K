@@ -18,12 +18,14 @@ Observed burndown (HTTP fast mode, h7 moved to TLS on scan 2), per bucket
     scan 1 before scan 2 ran: {"unmapped": open 16, closed 0, not_observed 0}
     scan 1 after scan 2's closure: unmapped open 14, closed 2 (closure also
         flips the PRIOR scan's h7 rows, one per slug)
-    scan 2: unmapped open 14, closed 2
+    scan 2: unmapped open 14; key_establishment closed 2 (Phase 257 D-21:
+        h7's scan-2 row is a completed TLS 1.3 handshake, so the closed rows
+        follow it into key_establishment, the Pitfall 4 movement)
     scan 3: unmapped open 14, closed 0
     The 16/14/2 are two slugs (plaintext-http-exposure AND high-impact-findings,
-    Pitfall 3) x 8/7/1 hosts. Plaintext HTTP has no algorithm, so every row sits
-    in the single "unmapped" bucket; the plan's predicted bucket movement
-    (Pitfall 4) does not arise for this shape. The plan's "scan 1 closed == 0"
+    Pitfall 3) x 8/7/1 hosts. Plaintext HTTP has no algorithm, so every HTTP
+    row sits in the single "unmapped" bucket; the Pitfall 4 movement arises
+    only for h7's TLS 1.3 row on scan 2 (Phase 257 D-21). The plan's "scan 1 closed == 0"
     holds for scan 1 as recorded before scan 2's closure, not after.
 """
 from __future__ import annotations
@@ -206,7 +208,14 @@ def _http_scan2(db_path, moved=(7,), **kw):
 _BURNDOWN_PIN = {
     "S1_before": {"unmapped": {"open": 16, "closed": 0, "not_observed": 0}},
     "S1_after": {"unmapped": {"open": 14, "closed": 2, "not_observed": 0}},
-    "S2": {"unmapped": {"open": 14, "closed": 2, "not_observed": 0}},
+    # Phase 257 D-21 (SCORE-18): h7's current scan-2 endpoint is a completed
+    # TLS 1.3 handshake, which now evidences the implied classical group
+    # (X25519) -> key_establishment. The two closed h7 rows follow the CURRENT
+    # endpoint (Pitfall 4), so they move out of unmapped.
+    "S2": {
+        "unmapped": {"open": 14, "closed": 0, "not_observed": 0},
+        "key_establishment": {"open": 0, "closed": 2, "not_observed": 0},
+    },
     "S3": {"unmapped": {"open": 14, "closed": 0, "not_observed": 0}},
 }
 
@@ -406,6 +415,15 @@ _NEGATIVES = {
 }
 
 
+# Phase 257 D-21: h7 rows that are TLS 1.3 without a terminal scan error (the
+# fixture's "handshake failed" row has a tls_version, so it is a
+# post-handshake failure, Phase 256 D-17) evidence key establishment.
+_H7_NOT_OBSERVED_BUCKET = {
+    "tls-scan-error": "key_establishment",
+    "no-fingerprinting-timing": "key_establishment",
+}
+
+
 @pytest.mark.parametrize("case", sorted(_NEGATIVES))
 def test_guardrail_negatives_refuse_and_write_no_closed_row(db, case):
     """A refusal writes no closed row anywhere, and (229-REVIEW WR-03) carries
@@ -424,8 +442,15 @@ def test_guardrail_negatives_refuse_and_write_no_closed_row(db, case):
     # 8 findings per slug x 2 slugs (Pitfall 3): h7 is not_observed in each, so
     # it stays in scan 2's burndown. (The UNKNOWN case adds h7's own finding as
     # one more open row, so `open` is not pinned across cases.)
-    burn = _burn(db, S2)["unmapped"]
-    assert (burn["closed"], burn["not_observed"]) == (0, 2)
+    # Phase 257 D-21: where h7's scan-2 row is a TLS 1.3 row with no terminal
+    # scan error, its not_observed rows follow it into key_establishment
+    # (Pitfall 4); every other case keeps them in unmapped.
+    burns = _burn(db, S2)
+    h7_bucket = _H7_NOT_OBSERVED_BUCKET.get(case, "unmapped")
+    h7 = burns[h7_bucket]
+    assert (h7["closed"], h7["not_observed"]) == (0, 2)
+    burn = burns["unmapped"]
+    assert burn["closed"] == 0
     if case != "unknown-open-not-tls":
         assert burn["open"] == 14
 

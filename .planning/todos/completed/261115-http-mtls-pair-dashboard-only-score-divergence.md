@@ -4,7 +4,7 @@ created: 2026-11-15
 source: Phase 236 plan 01 census extra (behaviour-derived severity-divergence gate, HEAD 44c1955f); 236-CONTEXT D-09
 priority: medium
 area: quirk/engine/findings_evaluator.py (_postprocess_findings), quirk/dashboard/api/routes/scan.py (findings_for_endpoint)
-status: pending
+status: completed
 resolves_phase:
 owner: "999.132"
 ---
@@ -30,3 +30,7 @@ Dispositioned, not fixed, in Phase 236 (`SEVERITY_DIVERGENCES["Unencrypted HTTP 
 **Feasibility: LIKELY.** `_postprocess_findings` is a pure function of (cfg, endpoints, findings).
 **Effort: S to M.** Either run the dashboard's HTTP findings through the report's post-process, or factor the sibling-row check
 into a shared helper both call. Then delete the entry and extend the parity fixtures.
+
+## Resolution
+
+One HTTP finding rewrite (`rewrite_http_findings`) is shared by both surfaces: an HTTP row beside an mTLS-required TLS row yields one INFO "mTLS required", independent of row order (review CR-01). Dashboard fixture score 66 -> 84, equal to the report's. Merged via PR #127. Evidence: tests/test_mtls_required_findings.py, tests/test_review_fix_256.py. Closed 2026-12-08 (merge commit 06b606c3).
