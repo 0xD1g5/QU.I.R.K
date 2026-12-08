@@ -382,3 +382,36 @@ def test_real_unenumerated_tls_row_still_lowers_enum_coverage():
     ev = build_evidence_summary(rows, derive_report_findings(rows))
     assert ev["tls_enum_coverage_ratio"] == 0.5
     assert ev["assessable_endpoint_count"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Executive report TLS counts (F5; plan 257-10)
+# ---------------------------------------------------------------------------
+
+
+def _exec_cfg():
+    return SimpleNamespace(
+        assessment=SimpleNamespace(
+            name="t", report_owner="o", data_classification="c", timezone="UTC"
+        ),
+        intelligence=SimpleNamespace(profile="balanced", calibration_overrides={}),
+    )
+
+
+def _exec_md(rows):
+    from quirk.reports.executive import build_exec_markdown
+
+    return build_exec_markdown(_exec_cfg(), rows, derive_report_findings(rows), exec_content=None)
+
+
+def test_executive_discovery_counts_a_hybrid_server_once():
+    md = _exec_md([_ev_real(), _ev_probe()])
+    assert "- **TLS endpoints successfully scanned:** 1" in md.splitlines()
+    assert md.count("TLS endpoints successfully scanned:") == 1
+
+
+def test_executive_interpretation_counts_a_hybrid_server_once():
+    md = _exec_md([_ev_real(), _ev_probe()])
+    assert "Successfully profiled **1 TLS** and **0 SSH**" in md
+    alone = _exec_md([_ev_real()])
+    assert "Successfully profiled **1 TLS** and **0 SSH**" in alone

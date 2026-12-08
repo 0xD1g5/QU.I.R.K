@@ -18,6 +18,7 @@ from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: cap
 from quirk.reports.content_model import LIVENESS_PRIVILEGE_FALLBACK_LINE  # Phase 257 SCORE-15 D-13
 from quirk.reports.content_model import computed_score_of, format_rollup_sum, rollup_sum_of  # Phase 257 SCORE-24 prep
 from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11
+from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (F5)
 
 # D-07 / WR-09 (Phase 73): fallback bullet when score dict is malformed.
 _INTERPRETATION_UNAVAILABLE = "Score data unavailable for this run."
@@ -88,11 +89,15 @@ def _build_interpretation(
         bullets.append(f"Top score drivers: {drivers_txt}.")
 
     # TLS/SSH visibility framing
+    # Phase 257 SCORE-20 (F5): the PQC probe's extra TLS row at the same
+    # host:port is not a second TLS endpoint, so a hybrid server counts once.
     tls_ok = len(
         [
             e
             for e in (endpoints or [])
-            if getattr(e, "protocol", "") == "TLS" and not getattr(e, "scan_error", None)
+            if getattr(e, "protocol", "") == "TLS"
+            and not getattr(e, "scan_error", None)
+            and not is_pqc_probe_row(e)
         ]
     )
     ssh_ok = len(
@@ -201,11 +206,14 @@ def build_exec_markdown(
     high_crit = sev_counts.get("HIGH", 0) + sev_counts.get("CRITICAL", 0)
 
     # Discovery counts from evidence
+    # Phase 257 SCORE-20 (F5): the PQC probe row is not a second TLS endpoint.
     tls_ok = len(
         [
             e
             for e in endpoints
-            if getattr(e, "protocol", "") == "TLS" and not getattr(e, "scan_error", None)
+            if getattr(e, "protocol", "") == "TLS"
+            and not getattr(e, "scan_error", None)
+            and not is_pqc_probe_row(e)
         ]
     )
     ssh_ok = len(
