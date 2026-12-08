@@ -227,7 +227,8 @@ def test_contract_error_in_production_records_failed_with_error_row():
 
 
 # ---------------------------------------------------------------------------
-# D-07 (235.1 D-07 rule): each skip reason lowers the score through the real pipeline
+# D-07 (235.1 D-07 rule), inverted by Phase 257 SCORE-15 (D-12): each skip
+# reason now leaves the score unchanged through the real pipeline
 # ---------------------------------------------------------------------------
 
 import pytest  # noqa: E402
@@ -239,20 +240,20 @@ import pytest  # noqa: E402
      "unexpected-response"],  # Phase 238 D-10
 )
 def test_coverage_skip_advisory_lowers_score_through_real_pipeline(reason, capsys):
-    """Baseline is an ANSWERED-EMPTY connector (contributes nothing to evidence).
+    """Inverted by Phase 257 SCORE-15 (D-12): the name is kept for its
+    UAT/doc-claim citations, but a skip no longer lowers the score.
 
-    Against a connector that ran and found weak keys a skip may score
-    differently (RESEARCH Pitfall 7); that is outside the D-07 statement.
-    Findings come from derive_report_findings and are passed as
-    build_evidence_summary(findings=...) before compute_readiness_score.
+    Baseline is an ANSWERED-EMPTY connector (contributes nothing to evidence).
+    The coverage-skip ADVISORY row is not a scanned asset, so it leaves
+    scan_error and every subscore untouched; a skipped connector still scores
+    no higher than the answered-empty one, and still lowers confidence through
+    probe_error unless its category is advisory-only. Findings come from
+    derive_report_findings and are passed as build_evidence_summary(findings=...)
+    before compute_readiness_score.
     """
     from quirk.engine.findings_evaluator import derive_report_findings
     from quirk.intelligence.evidence import build_evidence_summary
-    from quirk.intelligence.scoring import (
-        SCORE_WEIGHTS,
-        _count_curve,
-        compute_readiness_score,
-    )
+    from quirk.intelligence.scoring import compute_readiness_score
 
     tls = CryptoEndpoint(
         host="10.0.0.1", port=443, protocol="TLS",
@@ -271,28 +272,21 @@ def test_coverage_skip_advisory_lowers_score_through_real_pipeline(reason, capsy
     for with_findings in (True, False):
         ev0, s0 = _measure(base_eps, with_findings)
         ev1, s1 = _measure(skipped_eps, with_findings)
+        # inverted by Phase 257 SCORE-15 (D-12): was count 1 and a lower score.
         assert ev0["scan_error"]["count"] == 0
-        assert ev1["scan_error"]["count"] == 1
-        assert s1["score"] < s0["score"]
+        assert ev1["scan_error"]["count"] == 0
+        assert s1["score"] == s0["score"]
+        assert s1["subscores"] == s0["subscores"]
         results[with_findings] = (s0, s1)
 
     s0, s1 = results[True]
-    curve = _count_curve(1)
-    w_h = SCORE_WEIGHTS["hygiene_scan_error_rate"]
-    w_m = SCORE_WEIGHTS["modern_tls_scan_error_rate"]
-    expected = (w_h + w_m) * curve
-    assert s1["subscores"]["hygiene"] == round(25 - w_h * curve)
-    assert s1["subscores"]["modern_tls"] == round(25 - w_m * curve)
-    raw_drop = (25 - s1["subscores"]["hygiene"]) + (25 - s1["subscores"]["modern_tls"])
-    assert abs(raw_drop - expected) <= 1.0  # integer rounding of two subscores
     d_with = results[True][0]["score"] - results[True][1]["score"]
     d_without = results[False][0]["score"] - results[False][1]["score"]
-    assert d_with == d_without
+    assert d_with == d_without == 0
     with capsys.disabled():
         print(
-            f"\n[235.3-09] {reason}: evaluator-inclusive delta {d_with} "
-            f"({s0['score']} -> {s1['score']}); endpoint-only delta {d_without}; "
-            f"expected subscore delta {expected:.3f}"
+            f"\n[257-01] {reason}: evaluator-inclusive delta {d_with} "
+            f"({s0['score']} -> {s1['score']}); endpoint-only delta {d_without}"
         )
 
 
@@ -386,7 +380,9 @@ def test_answered_empty_intel_score_skipped_lower(answered_empty_pair):
     _, err_a, _, score_a = _tls_set_and_evidence(a["db"], a["scan_run_id"])
     _, err_b, _, score_b = _tls_set_and_evidence(b["db"], b["scan_run_id"])
     assert err_a == err_b + 1
-    assert score_a["score"] < score_b["score"], (score_a["score"], score_b["score"])
+    # inverted by Phase 257 SCORE-15 (D-12): the skip row is an ADVISORY, not a
+    # scanned asset, so the skipped scan scores the same (never higher).
+    assert score_a["score"] == score_b["score"], (score_a["score"], score_b["score"])
 
 
 def _html_score(out):
@@ -410,7 +406,8 @@ def test_answered_empty_html_report_score_and_coverage_row(answered_empty_pair):
         assert m, "no score in HTML report"
         return int(m.group(1))
 
-    assert _score(html_a) < _score(html_b)
+    # inverted by Phase 257 SCORE-15 (D-12): equal, never higher.
+    assert _score(html_a) == _score(html_b)
 
 
 def _api_client(monkeypatch, db, scan_run_id):
@@ -461,7 +458,8 @@ def test_answered_empty_api_scan_latest_score_and_coverage(answered_empty_pair, 
     body_a, cov_a = out["a"]
     body_b, cov_b = out["b"]
     assert body_a["score"]["score"] is not None
-    assert body_a["score"]["score"] < body_b["score"]["score"]
+    # inverted by Phase 257 SCORE-15 (D-12): equal, never higher.
+    assert body_a["score"]["score"] == body_b["score"]["score"]
     jwt_a = next(p for p in cov_a["phases"] if p["phase_name"] == "jwt_scanning")
     assert jwt_a["status"] == "skipped" and jwt_a["reason"] == "internal-target-refused"
     assert "security.allow_internal_targets" in jwt_a["detail"]

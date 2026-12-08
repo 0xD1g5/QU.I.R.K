@@ -101,24 +101,23 @@ def test_skip_note_renders_missing_binary():
 
 
 # ---------------------------------------------------------------------------
-# D-07: the counted advisory moves the score by a measured amount
+# D-07 (inverted by Phase 257 SCORE-15): the advisory no longer moves the score
 # ---------------------------------------------------------------------------
 
 
 def test_missing_binary_advisory_score_delta_is_measured_through_real_pipeline(capsys):
-    """D-07 / 212 §8: measured through the real pipeline. Findings come from the
-    real evaluator (derive_report_findings, the call run_scan.py makes) and are
-    passed as build_evidence_summary(findings=...) before compute_readiness_score.
-    The expected subscore delta is read from live scoring constants:
-    SCORE_WEIGHTS['hygiene_scan_error_rate'] (6.0) and
-    SCORE_WEIGHTS['modern_tls_scan_error_rate'] (5.0) times _count_curve(1)."""
+    """Inverted by Phase 257 SCORE-15 (D-12): the measured delta is now zero.
+
+    Measured through the real pipeline: findings come from the real evaluator
+    (derive_report_findings, the call run_scan.py makes) and are passed as
+    build_evidence_summary(findings=...) before compute_readiness_score. Until
+    Phase 257 the missing_binary ADVISORY row counted in scan_error and cost
+    (6.0 + 5.0) * _count_curve(1); it is not a scanned asset, so it now leaves
+    scan_error and every subscore untouched. It still lowers confidence
+    (probe_error) and stays disclosed (coverage row, INFO coverage_gap)."""
     from quirk.engine.findings_evaluator import derive_report_findings
     from quirk.intelligence.evidence import build_evidence_summary
-    from quirk.intelligence.scoring import (
-        SCORE_WEIGHTS,
-        _count_curve,
-        compute_readiness_score,
-    )
+    from quirk.intelligence.scoring import compute_readiness_score
 
     tls = CryptoEndpoint(
         host="10.0.0.1", port=443, protocol="TLS",
@@ -137,33 +136,26 @@ def test_missing_binary_advisory_score_delta_is_measured_through_real_pipeline(c
     for with_findings in (True, False):
         ev0, s0 = _measure(base_eps, with_findings)
         ev1, s1 = _measure(mb_eps, with_findings)
+        # inverted by Phase 257 SCORE-15 (D-12): was count 1 and a lower score.
         assert ev0["scan_error"]["count"] == 0
-        assert ev1["scan_error"]["count"] == 1
-        assert s1["score"] < s0["score"]
+        assert ev1["scan_error"]["count"] == 0
+        assert s1["score"] == s0["score"]
+        assert s1["subscores"] == s0["subscores"]
         results[with_findings] = (s0, s1)
 
     s0, s1 = results[True]
-    curve = _count_curve(1)
-    w_h = SCORE_WEIGHTS["hygiene_scan_error_rate"]
-    w_m = SCORE_WEIGHTS["modern_tls_scan_error_rate"]
-    expected = (w_h + w_m) * curve
-    assert abs(expected - 11.0 * curve) < 0.01  # live weights are 6.0 + 5.0
-    # Subscores are rounded ints: each must equal round(25 - weight * curve).
     assert s0["subscores"]["hygiene"] == 25
-    assert s1["subscores"]["hygiene"] == round(25 - w_h * curve)
-    assert s1["subscores"]["modern_tls"] == round(25 - w_m * curve)
-    raw_drop = (25 - s1["subscores"]["hygiene"]) + (25 - s1["subscores"]["modern_tls"])
-    assert abs(raw_drop - expected) <= 1.0  # integer rounding of two subscores
-    # Endpoint-only and evaluator-inclusive deltas must agree (D-07: the
-    # advisory is the only thing that moved; plan 02's INFO finding is neutral).
+    assert s1["subscores"]["hygiene"] == 25
+    assert s1["subscores"]["modern_tls"] == s0["subscores"]["modern_tls"]
+    # Endpoint-only and evaluator-inclusive deltas agree (both zero): the
+    # INFO coverage_gap finding is score-neutral too.
     assert results[True][0]["score"] - results[True][1]["score"] == \
-        results[False][0]["score"] - results[False][1]["score"]
+        results[False][0]["score"] - results[False][1]["score"] == 0
     with capsys.disabled():
         print(
-            f"\n[235.1-01] evaluator-inclusive headline {s0['score']} -> {s1['score']} "
+            f"\n[257-01] evaluator-inclusive headline {s0['score']} -> {s1['score']} "
             f"(delta {s0['score'] - s1['score']}); endpoint-only "
-            f"{results[False][0]['score']} -> {results[False][1]['score']}; "
-            f"expected subscore delta {expected:.3f}"
+            f"{results[False][0]['score']} -> {results[False][1]['score']}"
         )
 
 

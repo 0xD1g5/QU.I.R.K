@@ -97,8 +97,10 @@ def test_no_data_paths_carry_key_and_version():
     for out in (zero, nonassess):
         assert out["confidence_rating"] == "NO_DATA"
         assert out["factor_breakdown"]["high_error_rate_ceiling"]["applied"] is False
-        assert out["confidence_formula_version"] == "2.3.0"
+        # Phase 257 SCORE-15 (D-12) bumped the formula version (was "2.3.0").
+        assert out["confidence_formula_version"] == "2.4.0"
 
 
 def test_formula_version_literal_on_main_path():
-    assert compute_confidence(_evidence(0.1))["confidence_formula_version"] == "2.3.0"
+    # Phase 257 SCORE-15 (D-12) bumped the formula version (was "2.3.0").
+    assert compute_confidence(_evidence(0.1))["confidence_formula_version"] == "2.4.0"
