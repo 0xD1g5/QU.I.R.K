@@ -240,7 +240,7 @@ def _answer(request, shape):
 
 
 def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=None,
-                ns_ips_via_resolver=None, ns_rcode=None, udp=None):
+                ns_ips_via_resolver=None, ns_rcode=None, udp=None, scan_timeout=5):
     """Scan with one NS per entry of *shapes_by_ip* (dict order = NS order).
 
     Direct path: the system resolver returns those NS addresses. With
@@ -299,7 +299,7 @@ def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=N
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=fake), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         return scan_dnssec_targets(
-            list(zones), timeout=5, outcomes=outcomes,
+            list(zones), timeout=scan_timeout, outcomes=outcomes,
             resolver=f"{resolver}:53" if resolver else None,
         )
 
@@ -421,3 +421,60 @@ def test_all_nameservers_silent_is_unreachable():
     rows = _scan_multi({"10.0.0.1": "timeout", "10.0.0.2": "timeout"}, outcomes=sink)
     assert rows == []
     assert _kinds(sink, "zone.example") == [OUTCOME_UNREACHABLE]
+
+
+# ---------------------------------------------------------------------------
+# 257 review R3-WR-02: the per-domain deadline is shared among nameservers
+# ---------------------------------------------------------------------------
+
+class _FakeClock:
+    """Stands in for the scanner module's ``time``: ``monotonic()`` only moves
+    when a silent nameserver uses up the timeout it was given."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+def _timed_scan(shapes, scan_timeout):
+    """Scan one zone whose NS answer per *shapes*; a ``timeout`` NS consumes
+    exactly the ``timeout=`` it is passed. Returns (rows, [(ip, timeout)],
+    elapsed fake seconds)."""
+    clock = _FakeClock()
+    start = clock.now
+    calls = []
+    shapes_by_ip = {f"10.0.0.{n + 1}": shape for n, shape in enumerate(shapes)}
+
+    def udp(request, where, timeout):
+        calls.append((where, timeout))
+        shape = shapes_by_ip[where]
+        if shape == "timeout":
+            clock.now += timeout
+            raise dns.exception.Timeout()
+        return _answer(request, shape)
+
+    with patch("quirk.scanner.dnssec_scanner.time", clock):
+        rows = _scan_multi(shapes_by_ip, udp=udp, scan_timeout=scan_timeout)
+    return rows, calls, clock.now - start
+
+
+def test_silent_nameservers_share_the_deadline_evenly():
+    """Four silent NS within T=4: each gets ~T/4 and together they stay within
+    T. Without the split the first one takes all of T and the rest are never
+    asked."""
+    rows, calls, elapsed = _timed_scan(["timeout"] * 4, scan_timeout=4)
+    assert rows == []
+    assert [ip for ip, _ in calls] == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
+    for _ip, t in calls:
+        assert t == pytest.approx(1.0, abs=0.01)
+    assert elapsed <= 4 + 1e-6
+
+
+def test_silent_first_nameserver_does_not_starve_the_authoritative_one():
+    rows, calls, elapsed = _timed_scan(["timeout", "unsigned"], scan_timeout=4)
+    assert _verdict(rows) == "unsigned"
+    assert [ip for ip, _ in calls] == ["10.0.0.1", "10.0.0.2"]
+    assert calls[0][1] == pytest.approx(2.0, abs=0.01)
+    assert elapsed <= 4 + 1e-6
