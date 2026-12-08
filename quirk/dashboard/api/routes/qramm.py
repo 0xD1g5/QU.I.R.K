@@ -854,7 +854,7 @@ def build_compliance_rows(
     if score_data is not None:
         scored_counts = score_answered_counts(score_data)
         score_has_counts = scored_counts is not None
-    scored_maps: Optional[Dict[str, Dict[str, int]]] = None
+    scored_maps: Optional[Dict[str, Dict[str, Optional[int]]]] = None
     if score_data is not None and live_answers is not None:
         scored_maps = score_answer_maps(score_data)
     rows: List[ComplianceMapRow] = []

@@ -93,7 +93,7 @@ def row_coverage_status(
     scored_answered: Optional[int] = None,
     *,
     score_has_counts: bool = True,
-    scored_answers: Optional[Mapping[str, int]] = None,
+    scored_answers: Optional[Mapping[str, Optional[int]]] = None,
     live_answers: Optional[Mapping[str, int]] = None,
 ) -> RowCoverageStatus:
     """Per-session coverage status for a compliance-map row (D-02, D-02a).
@@ -121,8 +121,8 @@ def row_coverage_status(
     score predates 257 (no persisted values): the count comparison in step 3
     is the unchanged fallback, and a same-count value change is not detected
     for such a score until it is recalculated. Pass the maps from
-    ``score_answer_maps`` (malformed persisted values are already dropped,
-    so they compare unequal and can only make a dimension stale).
+    ``score_answer_maps`` (malformed persisted values are already None, so
+    they compare unequal and can only make a dimension stale).
     """
     if not is_dimension_assessed(answered):
         return "pending"
@@ -179,7 +179,7 @@ def score_answered_counts(
 
 def score_answer_maps(
     score_data: Optional[Mapping[str, Any]],
-) -> Optional[Dict[str, Dict[str, int]]]:
+) -> Optional[Dict[str, Dict[str, Optional[int]]]]:
     """The per-dimension answer values persisted with a score, or None.
 
     Phase 257 D-26 (SCORE-21). None when the session is unscored or the
@@ -190,29 +190,34 @@ def score_answer_maps(
     blob is untrusted (T-234-02, T-257-07), with exactly the rule
     ``score_answered_counts`` applies and the TS twin applies
     (``typeof value === "number"`` and strict equality): a value that is not
-    an integer (a string, a fraction, a boolean, null) is dropped, and a
-    dimension whose entry is missing or not a map reads as {}. Either way the
-    map no longer equals the live answers, so a malformed blob can only make
-    an answered dimension stale, never current. A float with an integer value
-    (3.0) is kept, because JSON and JavaScript cannot tell it from 3.
+    an integer (a string, a fraction, a boolean, null) is kept as None, which
+    never equals a live answer value, and a dimension whose entry is missing
+    or not a map reads as {}. It is kept rather than dropped so that a
+    malformed EXTRA key (a question with no live answer) also compares
+    unequal, exactly as the TS twin's strict key-and-value comparison does.
+    So a malformed blob can only make an answered dimension stale, never
+    current. A float with an integer value (3.0) is kept as 3, because JSON
+    and JavaScript cannot tell it from 3.
     """
     if not isinstance(score_data, Mapping):
         return None
     raw = score_data.get("answers_by_dimension")
     if not isinstance(raw, Mapping):
         return None
-    maps: Dict[str, Dict[str, int]] = {}
+    maps: Dict[str, Dict[str, Optional[int]]] = {}
     for dim in DIMENSIONS:
         entry = raw.get(dim)
-        values: Dict[str, int] = {}
+        values: Dict[str, Optional[int]] = {}
         if isinstance(entry, Mapping):
             for qn, value in entry.items():
                 if isinstance(value, bool):
-                    continue
-                if isinstance(value, int):
+                    values[str(qn)] = None
+                elif isinstance(value, int):
                     values[str(qn)] = value
                 elif isinstance(value, float) and value.is_integer():
                     values[str(qn)] = int(value)
+                else:
+                    values[str(qn)] = None
         maps[dim] = values
     return maps
 
@@ -254,7 +259,7 @@ def is_score_stale(
     scored_answered: Optional[Dict[str, int]],
     *,
     score_has_counts: bool = True,
-    scored_answers: Optional[Mapping[str, Mapping[str, int]]] = None,
+    scored_answers: Optional[Mapping[str, Mapping[str, Optional[int]]]] = None,
     live_answers: Optional[Mapping[str, Mapping[str, int]]] = None,
 ) -> bool:
     """Session-level stale flag (Phase 234 D-15 / D-25, Phase 257 D-26).

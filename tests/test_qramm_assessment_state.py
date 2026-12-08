@@ -126,7 +126,7 @@ def test_answer_maps_by_dimension_keys_by_string_question_number() -> None:
     )
 
 
-def test_score_answer_maps_absent_is_none_and_malformed_values_drop() -> None:
+def test_score_answer_maps_absent_is_none_and_malformed_values_never_equal() -> None:
     from quirk.qramm.assessment_state import score_answer_maps
 
     assert score_answer_maps(None) is None
@@ -138,8 +138,28 @@ def test_score_answer_maps_absent_is_none_and_malformed_values_drop() -> None:
         "SGRM": "not a map",
     }})
     # 3.0 is an integer value (JSON/JS cannot tell it from 3); "3", 2.5 and
-    # True are dropped; a non-map or missing dimension reads as {}.
-    assert got == _maps(cvi={"1": 3, "2": 3})
+    # True are kept as None (never equal to a live value); a non-map or
+    # missing dimension reads as {}.
+    assert got == _maps(cvi={"1": 3, "2": 3, "3": None, "4": None, "5": None})
+
+
+def test_malformed_extra_persisted_key_reads_stale() -> None:
+    """Parity with the TS twin's strict comparison: a malformed value on a
+    question with NO live answer still makes the dimension stale (it would
+    compare equal if it were dropped)."""
+    from quirk.qramm.assessment_state import (
+        row_coverage_status,
+        score_answer_maps,
+    )
+
+    scored = score_answer_maps(
+        {"answers_by_dimension": {"SGRM": {"31": 2, "99": "x"}}}
+    )
+    assert scored is not None
+    assert row_coverage_status(
+        "SGRM", 1, 1, scored_answers=scored["SGRM"],
+        live_answers={"31": 2},
+    ) == "stale"
 
 
 def test_row_coverage_status_value_change_is_stale() -> None:
@@ -206,7 +226,7 @@ def test_non_integer_persisted_value_never_upgrades_to_current() -> None:
 
     live = _maps(sgrm={"31": 2, "32": 2})
     counts = {"CVI": 0, "SGRM": 2, "DPE": 0, "ITR": 0}
-    for bad in ("2", 2.5, True, None, [2]):
+    for bad in ("2", 2.5, True, None, [2], {"v": 2}):
         scored = score_answer_maps(
             {"answers_by_dimension": {"SGRM": {"31": bad, "32": 2}}}
         )
