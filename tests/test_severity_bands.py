@@ -166,9 +166,9 @@ def test_cap_reason_signature_accepts_no_finding_argument():
 
 
 # ---------------------------------------------------------------------------
-# 7. Import-boundary test: content_model.py's only `quirk`-rooted import must
-#    be quirk.severity_bands (D-04). Parsed with ast at run time — no
-#    hand-written list of allowed imports.
+# 7. Import-boundary test: content_model.py's only `quirk`-rooted imports must
+#    be quirk.severity_bands (D-04) and quirk.score_strings (258 D-12).
+#    Parsed with ast at run time.
 # ---------------------------------------------------------------------------
 
 def test_content_model_only_imports_severity_bands_from_quirk():
@@ -186,11 +186,37 @@ def test_content_model_only_imports_severity_bands_from_quirk():
                 if alias.name.startswith("quirk"):
                     quirk_rooted_imports.append(alias.name)
 
-    assert quirk_rooted_imports == ["quirk.severity_bands"], (
+    # Phase 258 D-12: dump_score_strings_json also reads the MEDIUM-ceiling
+    # reason template from quirk.score_strings, a second stdlib-only leaf shared
+    # with the scorer (its own stdlib-only test is below). Any other quirk
+    # import still fails here.
+    assert sorted(quirk_rooted_imports) == ["quirk.score_strings", "quirk.severity_bands"], (
         f"content_model.py's quirk-rooted imports are {quirk_rooted_imports!r}, "
-        "expected exactly ['quirk.severity_bands']. content_model.py must stay "
-        "stdlib-only plus this one shared module to preserve its pre-I/O guard "
-        "property (D-04)."
+        "expected exactly ['quirk.severity_bands', 'quirk.score_strings']. "
+        "content_model.py must stay stdlib-only plus these two stdlib-only "
+        "shared modules to preserve its pre-I/O guard property (D-04)."
+    )
+
+
+def test_score_strings_module_is_stdlib_only():
+    """Phase 258 D-12: quirk/score_strings.py is imported by both the scorer
+    and content_model, so it must import nothing from quirk (same reason as
+    severity_bands below)."""
+    import quirk.score_strings as score_strings
+
+    tree = ast.parse(inspect.getsource(score_strings), filename=score_strings.__file__)
+    quirk_rooted_imports = [
+        name
+        for node in ast.walk(tree)
+        for name in (
+            [node.module] if isinstance(node, ast.ImportFrom) and node.module
+            else [a.name for a in node.names] if isinstance(node, ast.Import)
+            else []
+        )
+        if name.startswith("quirk")
+    ]
+    assert quirk_rooted_imports == [], (
+        f"quirk/score_strings.py has quirk-rooted imports {quirk_rooted_imports!r}"
     )
 
 

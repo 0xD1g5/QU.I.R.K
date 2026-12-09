@@ -4,8 +4,8 @@ created: 2026-10-27
 source: Phase 234 (D-21; decision record §10)
 priority: medium
 area: quirk/qramm/assessment_state.py (row_coverage_status, overall_state), quirk/dashboard/api/routes/qramm.py (score_session), src/dashboard/src/lib/qramm-assessment.ts
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.139"
 ---
 
@@ -32,3 +32,7 @@ the pytest and vitest halves both cover it.
 
 **CONFIRMED** by reading the comparison above. Effort **S**: one key in `score_json`, the two twins and one
 contract case.
+
+## Resolution
+
+A saved score persists `answers_by_dimension`; `assessment_state` and the TS twin `qramm-assessment.ts` compare answer maps (no hashing), so one changed value with an unchanged count reads stale; scores saved before 257 keep the count comparison. Shared contract cases `changed_value_case` / `legacy_counts_only_case` drive pytest and vitest. Merged via PR #128. Evidence: tests/test_qramm_assessment_parity.py, tests/test_qramm_assessment_state.py, qramm-assessment-parity.test.tsx. Closed 2026-12-08 (merge commit c426341a).

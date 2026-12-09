@@ -8,8 +8,8 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1385
-- Disposition counts: DEFERRED 50, FAIL 7, GAP 40, OBSOLETE 2, PASS 1203, SKIP_OTHER 83
+- Total case headings: 1406
+- Disposition counts: DEFERRED 50, FAIL 7, GAP 40, OBSOLETE 2, PASS 1224, SKIP_OTHER 83
 - Open GAP (drainable) cases: 53
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
@@ -66,11 +66,11 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-251-15 | 251 | The /health route has real API fixtures and no axe violations in the dark, light, empty and loading variants | no substitute coverage a node citation can carry: the axe legs are npm scripts, outside the pytest and vitest-under-src dialects |
 | UAT-255-16 | 255 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by tests/test_legacy_tls_tiers_255.py::test_sslv3_only_scores_no_higher_than_tls10_only and the finding-level nodes in UAT-255-03, -06 and -08 |
 | UAT-256-13 | 256 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by the finding-level nodes in UAT-256-01..11 |
-| UAT-257-09 | 257 | The Certificates page shows no failed handshake for a live hybrid server | no substitute coverage: live walkthrough owed to 257-HUMAN-UAT.md |
-| UAT-257-11 | 257 | A changed QRAMM answer reads stale on the live Scorecard and print page | no substitute coverage: live walkthrough owed to 257-HUMAN-UAT.md |
-| UAT-257-15 | 257 | The DNSSEC chaos-lab profile shows no unsigned-zone HIGH for a SERVFAIL zone on a live scan | no substitute coverage: live walkthrough owed to 257-HUMAN-UAT.md |
-| UAT-257-18 | 257 | The broker chaos lab shows plaintext Kafka on 29092 only and the oracle's six HIGH findings | no substitute coverage: live walkthrough owed to 257-HUMAN-UAT.md |
-| UAT-257-19 | 257 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by UAT-257-01..17 |
+| UAT-258-06 | 258 | The calibration note reads correctly on the live dashboard, light and dark | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
+| UAT-258-10 | 258 | The merged view shows a sensor's skipped surface and the merged calibration on the live dashboard | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
+| UAT-258-14 | 258 | The Roadmap refusal and not-recorded sentences read correctly on the live dashboard | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
+| UAT-258-17 | 258 | The MEDIUM limit reason shows on the live Executive verdict | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
+| UAT-258-18 | 258 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change trees, which no test node can carry; the direction-only legs are proven by UAT-258-01..16 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

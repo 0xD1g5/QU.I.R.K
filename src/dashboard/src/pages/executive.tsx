@@ -2,7 +2,7 @@ import { useScanData } from "@/hooks/useScanData"
 import { useSelectedScan } from "@/hooks/useSelectedScan"
 import { formatInstantDate } from "@/lib/datetime"
 import { fetchApi } from "@/lib/api"
-import { COVERAGE_SKIP_ADVISORY_CATEGORIES } from "@/lib/coverage-reason"
+import { COVERAGE_SKIP_ADVISORY_CATEGORIES, humanSkipCategory } from "@/lib/coverage-reason"
 import { ScoreGauge } from "@/components/gauges/ScoreGauge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -29,6 +29,7 @@ import {
 import { useMergeLatest } from "@/hooks/useMergeLatest"
 import { RegressionAlertChip } from "@/components/RegressionAlertChip"
 import { ExecutiveVerdict } from "@/components/ExecutiveVerdict"
+import { CalibrationNote } from "@/components/CalibrationNote"
 import { coerceErrorDetail } from "./executive-utils"
 import type { PartialFailureEntry } from "@/types/api"
 import { useVertical } from "@/context/vertical-context"
@@ -676,6 +677,14 @@ export function ExecutivePage() {
                   Scoring version: {score.scoring_version}
                 </span>
               )}
+              {/* Phase 258 D-03: the calibration this score was computed under —
+                  the API's note verbatim when not recorded, else the profile. */}
+              <CalibrationNote
+                profile={score.calibration_profile}
+                recorded={score.calibration_recorded}
+                note={score.calibration_note}
+                className="mt-1 text-center max-w-[180px]"
+              />
             </div>
             <SubscoreSlot score={score.subscores.hygiene} label="Hygiene" maxValue={25} />
             <SubscoreSlot score={score.subscores.modern_tls} label="Modern TLS" maxValue={25} />
@@ -703,6 +712,45 @@ export function ExecutivePage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Phase 258 D-04 / D-06: the merged view's calibration and what the
+          sensors did not scan. An older sensor's push reads "not reported",
+          never "no skips". Host/segment are sensor-supplied strings rendered
+          as React text only (T-258-23). */}
+      {merge && (
+        <CalibrationNote
+          profile={merge.calibration_profile}
+          recorded={merge.calibration_recorded}
+          note={merge.calibration_note}
+          className="block"
+        />
+      )}
+      {merge && ((merge.coverage_skips?.length ?? 0) > 0 || (merge.sensors_without_skip_reporting?.length ?? 0) > 0) && (
+        <Card>
+          <section aria-labelledby="merged-skipped-surfaces-heading">
+            <CardHeader className="pb-3">
+              <h2 id="merged-skipped-surfaces-heading" style={{ fontSize: 16, fontWeight: 600 }}>
+                Skipped surfaces (not scanned)
+              </h2>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-1 text-sm">
+                {(merge.coverage_skips ?? []).map((skip, idx) => (
+                  <li key={`skip-${idx}`}>
+                    {skip.host ?? "unknown host"} — {humanSkipCategory(skip.category)}
+                    {skip.segment ? ` (segment ${skip.segment})` : ""}
+                  </li>
+                ))}
+                {(merge.sensors_without_skip_reporting ?? []).map((sensorId) => (
+                  <li key={`sensor-${sensorId}`} className="text-muted-foreground">
+                    {sensorId} — Sensor version does not report skipped surfaces
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </section>
+        </Card>
+      )}
 
       {/* Severity breakdown */}
       <Card>

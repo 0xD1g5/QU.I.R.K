@@ -622,3 +622,129 @@ def test_phase246_sslyze_fallback_roundtrip(tmp_path: Path) -> None:
     with Session() as s:
         ep = s.query(CryptoEndpoint).filter_by(host="h").one()
         assert ep.sslyze_fallback == "api_error"
+
+
+# ---------------------------------------------------------------------------
+# Phase 258 CAL-01 D-01 / CAL-05 D-10 / D-04 / A-04: per-scan calibration and
+# closure-state tables, merge-run calibration columns, push schema_version.
+# The quirk.db names are imported inside each test so a missing name is a red
+# test, not a collection error for the whole module.
+# ---------------------------------------------------------------------------
+
+
+def _phase258_names():
+    import quirk.db as qdb
+
+    return qdb._PHASE258_MERGE_RUN_COLUMNS, qdb._PHASE258_SENSOR_PUSH_COLUMNS
+
+
+def test_phase258_columns_registered() -> None:
+    merge_cols, push_cols = _phase258_names()
+    assert merge_cols == (
+        ("calibration_profile", "VARCHAR(16)"),
+        ("calibration_overrides_json", "TEXT"),
+    )
+    assert push_cols == (("schema_version", "VARCHAR(16)"),)
+    assert ("merge_runs", merge_cols) in _ADDITIVE_MIGRATIONS
+    assert ("sensor_pushes", push_cols) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase258_fresh_init_creates_tables_idempotently(tmp_path: Path) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    import quirk.db as qdb
+
+    assert callable(qdb._ensure_scan_calibration_table)
+    assert callable(qdb._ensure_scan_closure_state_table)
+    db_path = tmp_path / "p258_fresh.db"
+    init_db(str(db_path))
+    init_db(str(db_path))  # second call is a no-op
+    insp = sa_inspect(get_engine(str(db_path)))
+    cal = {c["name"]: c for c in insp.get_columns("scan_calibration")}
+    assert set(cal) == {"scan_run_id", "profile", "overrides_json", "recorded_at"}
+    assert insp.get_pk_constraint("scan_calibration")["constrained_columns"] == ["scan_run_id"]
+    assert cal["overrides_json"]["nullable"] is True
+    assert cal["profile"]["nullable"] is False
+    closure = {c["name"]: c for c in insp.get_columns("scan_closure_state")}
+    assert set(closure) == {"scan_run_id", "reason_key", "computed_at"}
+    assert insp.get_pk_constraint("scan_closure_state")["constrained_columns"] == ["scan_run_id"]
+    assert closure["reason_key"]["nullable"] is True
+
+
+def _seed_pre258(db_path: Path) -> None:
+    """A pre-258 database: merge_runs and sensor_pushes without the new columns,
+    and neither new table."""
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "CREATE TABLE merge_runs (id INTEGER PRIMARY KEY, scan_id VARCHAR(64) NOT NULL, "
+            "merged_at DATETIME NOT NULL, endpoint_count INTEGER NOT NULL, "
+            "sensor_count INTEGER NOT NULL, score INTEGER, coverage_warning_json TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO merge_runs (scan_id, merged_at, endpoint_count, sensor_count, score) "
+            "VALUES ('m1', '2026-12-01 00:00:00', 3, 1, 70)"
+        )
+        conn.execute(
+            "CREATE TABLE sensor_pushes (id INTEGER PRIMARY KEY, payload_id VARCHAR(64) NOT NULL, "
+            "sensor_id VARCHAR(36) NOT NULL, received_at DATETIME NOT NULL)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_phase258_pre258_db_gains_columns_via_init_db(tmp_path: Path) -> None:
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p258_legacy_init.db"
+    _seed_pre258(db_path)
+    engine = init_db(str(db_path))
+    insp = sa_inspect(engine)
+    merge = {c["name"] for c in insp.get_columns("merge_runs")}
+    assert {"calibration_profile", "calibration_overrides_json"} <= merge
+    assert "schema_version" in {c["name"] for c in insp.get_columns("sensor_pushes")}
+    assert insp.has_table("scan_calibration")
+    assert insp.has_table("scan_closure_state")
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute(
+            "SELECT scan_id, score, calibration_profile FROM merge_runs"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == ("m1", 70, None)
+
+
+def test_phase258_pre258_db_migrate_dry_run_then_apply_idempotent(tmp_path: Path) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p258_legacy_migrate.db"
+    _seed_pre258(db_path)
+    engine = get_engine(str(db_path))
+    wanted = {
+        ("merge_runs", "calibration_profile"),
+        ("merge_runs", "calibration_overrides_json"),
+        ("sensor_pushes", "schema_version"),
+    }
+
+    dry = run_additive_migration(engine, dry_run=True)
+    dry_status = {(r.table, r.column): r.status for r in dry if (r.table, r.column) in wanted}
+    assert dry_status == {k: "added" for k in wanted}
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("merge_runs")}
+    assert "calibration_profile" not in cols  # dry-run wrote nothing
+
+    run_additive_migration(engine, dry_run=False)
+    insp = sa_inspect(engine)
+    assert {"calibration_profile", "calibration_overrides_json"} <= {
+        c["name"] for c in insp.get_columns("merge_runs")
+    }
+    assert "schema_version" in {c["name"] for c in insp.get_columns("sensor_pushes")}
+
+    again = run_additive_migration(engine, dry_run=False)
+    again_status = {(r.table, r.column): r.status for r in again if (r.table, r.column) in wanted}
+    assert again_status == {k: "already-present" for k in wanted}

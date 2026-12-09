@@ -168,8 +168,14 @@ pass-through analytically (D-12).
 emitted = computed when no ceiling applies, else
 int(round(winner x computed / 100)): a LINEAR SQUEEZE, not a cap.
 
+MEDIUM clamp (Phase 258 D-12 / A-01), applied after the squeeze: when the
+scored MEDIUM count is >= 1 and emitted > 95, emitted = 95. A CLAMP, not a
+squeeze, and it wins only when it lowered the number; then ceiling = 95,
+ceiling_source "medium_clamp", ceiling_rule "medium", and any squeeze ceiling
+is impossible (every squeeze ceiling is <= 84).
+
 Return keys: ``emitted``, ``computed``, ``ceiling``, ``ceiling_source``
-("none" | "consequence" | "pqc_readiness"), ``ceiling_rule``,
+("none" | "consequence" | "pqc_readiness" | "medium_clamp"), ``ceiling_rule``,
 ``losing_ceilings`` (list of ``[value, source]``), ``subscores`` and
 ``domains_assessed``.
 """
@@ -202,6 +208,9 @@ TOP_POOR = 34
 DEEP_CRITICAL_COUNT = 5
 DEEP_CRITICAL_CEILING = 25
 HIGH_MANY_COUNT = 3
+
+# Phase 258 D-12: an open MEDIUM clamps the emitted score to 95.
+MEDIUM_CLAMP = 95
 
 # Classical certificate keys (RSA, ECDSA, EdDSA) are never positive (O-2).
 KEY_TYPE_CLASSICAL = -8.0
@@ -504,6 +513,12 @@ def closed_form(evidence: Mapping[str, Any],
         ceiling = None
         source = "none"
         rule = None
+
+    if _count(_severity(evidence).get("MEDIUM", 0)) >= 1 and emitted > MEDIUM_CLAMP:
+        emitted = MEDIUM_CLAMP
+        ceiling = MEDIUM_CLAMP
+        source = "medium_clamp"
+        rule = "medium"
 
     return {
         "emitted": emitted,

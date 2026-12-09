@@ -24,6 +24,16 @@ from quirk.intelligence.confidence import compute_confidence
 from quirk.intelligence.roadmap import build_phased_roadmap, _TIMEFRAME_BY_PHASE
 from quirk.intelligence.remediation import slug_for_title  # Phase 201 Plan 05 (LIFT-01)
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score  # Phase 201 Plan 05
+from quirk.intelligence.calibration import calibration_from_cfg  # Phase 258 CAL-01 D-01
+# Phase 258 CAL-05 D-10 / A-04: the Phase 181 refusal keys, axis phrases and
+# sentence builder live in quirk/intelligence/closure_disclosure.py so the
+# dashboard Roadmap prints the same sentence. Re-exported here under the names
+# the writer and tests/test_burndown_writer_load.py already use.
+from quirk.intelligence.closure_disclosure import (
+    _REFUSAL_AXIS,
+    _SCAN_LEVEL_REFUSAL_KEYS,
+    closure_refusal_from_counters as _closure_refusal_from_counters,
+)
 from quirk.cbom import build_cbom, write_cbom_files
 from quirk.cbom.bridge import _detect_crypto_bridges, _confirm_upstream_mitigation  # Phase 129 HWCOMPAT-03 / Phase 140 BRIDGE-01
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
@@ -123,74 +133,6 @@ def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
         return []
 
 
-# Phase 181 SURF-01: these five closure_counters keys are set to 1 for the
-# WHOLE scan when comparability fails (no prior scan, missing/version-gapped
-# signature, missing target-set digest, or scope mismatch) — see
-# quirk/intelligence/closure.py::COMPARABILITY_REASONS / compute_closure.
-# `refused_probe` and `refused_absent_endpoint` are deliberately NOT included
-# here: those are per-item increments that already resolve to `not_observed`
-# (published as IN_TRIAGE), not scan-level refusals.
-_SCAN_LEVEL_REFUSAL_KEYS: tuple = (
-    "refused_no_prior",
-    "refused_missing_signature",
-    "refused_signature_version_gap",
-    "refused_missing_target_set_digest",
-    "refused_scope_mismatch",
-)
-
-# Phase 181 Plan 05 (SURF-02): one axis phrase per _SCAN_LEVEL_REFUSAL_KEYS
-# entry, naming the dimension that differed. Adding a sixth scan-level
-# refusal reason to quirk/intelligence/closure.py::_COUNTER_KEYS requires a
-# phrase here — Plan 181-02's parametrized
-# test_refusal_names_the_differing_axis will fail loudly if one is missing,
-# rather than the report silently rendering an empty axis.
-_REFUSAL_AXIS: Dict[str, str] = {
-    "refused_no_prior": "no comparable prior scan exists",
-    "refused_missing_signature": (
-        "a scope signature is missing on one side of the comparison"
-    ),
-    "refused_signature_version_gap": (
-        "the scope signature version differs between the two scans"
-    ),
-    "refused_missing_target_set_digest": "the target-set digest is absent",
-    "refused_scope_mismatch": "scan scope differs from the prior scan",
-}
-
-
-def _closure_refusal_from_counters(closure_counters: Optional[Dict[str, Any]]) -> dict:
-    """Phase 181 Plan 05 (SURF-02): build the closure-refusal disclosure from the
-    pipeline's already-computed `closure_counters` — NEVER from a second
-    comparability evaluation. writer.py must never call `scans_are_comparable`
-    or `compute_closure`; a second derivation could diverge from the one the
-    pipeline already computed, which is the defect class this milestone has
-    corrected repeatedly.
-
-    Returns `{}` when `closure_counters` is falsy, or when none of the five
-    `_SCAN_LEVEL_REFUSAL_KEYS` counters are non-zero (per-item refusals such
-    as `refused_probe` already resolve to `not_observed` and are not a
-    scan-level refusal). Otherwise resolves the FIRST non-zero scan-level key
-    in `_SCAN_LEVEL_REFUSAL_KEYS` order and returns
-    `{"refused": True, "reason_key": <key>, "axis": <phrase>, "statement": <sentence>}`
-    where the sentence is built here, in exactly one place, so it cannot
-    drift between the three renderers that will print it verbatim (Plan
-    181-06).
-    """
-    if not closure_counters:
-        return {}
-
-    for key in _SCAN_LEVEL_REFUSAL_KEYS:
-        if closure_counters.get(key):
-            axis = _REFUSAL_AXIS[key]
-            return {
-                "refused": True,
-                "reason_key": key,
-                "axis": axis,
-                "statement": f"Closure not computed: {axis}.",
-            }
-
-    return {}
-
-
 def _load_closure_burndown(db_path, scan_run_id) -> dict:
     """Phase 181 Plan 05 (SURF-02): one non-fatal read of `compute_burndown()`'s
     per-deadline bucket aggregate, unmodified — never a closure recomputation.
@@ -219,17 +161,21 @@ def _load_closure_burndown(db_path, scan_run_id) -> dict:
         return {}
 
 
-def _load_key_reuse(db_path) -> dict:
-    """Phase 191 Plan 04 (SPKI-02, D-02/D-03): one non-fatal read of
-    `compute_key_reuse_clusters()`'s cross-scan cluster aggregate, unmodified.
+def _load_key_reuse(db_path, scan_run_id) -> dict:
+    """Phase 191 Plan 04 (SPKI-02) / Phase 258 D-07, D-08: one non-fatal read
+    of `compute_key_reuse_clusters()` for the reported scan only.
 
-    Returns `{}` immediately when `db_path` is falsy, and `{}` on any read
-    failure (broad except-log-return-{} guard, mirroring
-    `_load_closure_burndown`'s idiom). Unlike `_load_closure_burndown`, this
-    takes no `scan_run_id` — D-03 makes key reuse a global, cross-scan query
-    rather than a scan-scoped one.
+    Scoped to `scan_run_id` (258 D-07), as the exposure map already is. A
+    client report never carries a cross-scan key-reuse view (258 D-08): the
+    shared `quirk.db` holds other engagements, and a cross-scan list could
+    print another client's hosts in this client's report. So this returns
+    `{}` when `scan_run_id` (or `db_path`) is falsy, never the unscoped
+    aggregate. 191 D-03's cross-scan rationale no longer applies to reports.
+
+    Returns `{}` on any read failure (broad except-log-return-{} guard,
+    mirroring `_load_closure_burndown`'s idiom).
     """
-    if not db_path:
+    if not db_path or not scan_run_id:
         return {}
 
     try:
@@ -237,7 +183,7 @@ def _load_key_reuse(db_path) -> dict:
         from quirk.intelligence.key_reuse import compute_key_reuse_clusters as _compute_key_reuse_clusters
 
         with _get_session(db_path) as _key_reuse_sess:
-            return _compute_key_reuse_clusters(_key_reuse_sess)
+            return _compute_key_reuse_clusters(_key_reuse_sess, scan_run_id=scan_run_id)
     except Exception:
         import logging as _log
         _log.getLogger(__name__).warning(
@@ -539,8 +485,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     vendor_pqc_trends = _load_vendor_pqc_trends(getattr(cfg.output, "db_path", None))
     # Phase 191 Plan 04 (SPKI-02): key reuse has no score dependency either —
     # loaded here alongside vendor_pqc_trends, single DB read feeding both
-    # the CLI markdown (below) and exec_content (further down).
-    _key_reuse = _load_key_reuse(getattr(cfg.output, "db_path", None))
+    # the CLI markdown (below) and exec_content (further down). Phase 258
+    # D-07/D-08: scoped to this scan's run, never the cross-scan aggregate.
+    _key_reuse = _load_key_reuse(getattr(cfg.output, "db_path", None), _scan_run_id)
     # Phase 192 Plan 07 (OBS-02): one load feeding both the CLI markdown
     # (below) and exec_content (further down) — no second loader call.
     # Review WR-02: run_scan.py threads the SAME resolved db_path it flushed
@@ -551,11 +498,28 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         cfg.output, "db_path", None
     )
     _coverage = load_scan_coverage(_coverage_db_path, _scan_run_id)
+    # Phase 181 Plan 05 (SURF-02) / Phase 258 D-09: the refusal disclosure is
+    # derived from the pipeline's already-computed closure_counters, never a
+    # second comparability evaluation. A refused scan renders its refusal,
+    # never a burndown table, so the loader only runs when closure was NOT
+    # refused (mutually exclusive payloads). 258 D-09 moved this derivation
+    # here, above build_tech_markdown, so the CLI technical report renders the
+    # burndown or the refusal sentence; before 258 it ran after the markdown
+    # was built and only HTML/DOCX/PDF showed it. exec_content reuses these
+    # same two objects further down (one derivation, Phase 181 rule).
+    _closure_refusal = _closure_refusal_from_counters(closure_counters)
+    _burndown = (
+        {}
+        if _closure_refusal
+        else _load_closure_burndown(getattr(cfg.output, "db_path", None), _scan_run_id)
+    )
     tech_md = build_tech_markdown(
         cfg,
         endpoints,
         findings,
         vendor_pqc_trends=vendor_pqc_trends,
+        burndown=_burndown,
+        closure_refusal=_closure_refusal,
         scan_completed_at=_scan_completed_at,
         key_reuse=_key_reuse,
         coverage=_coverage,
@@ -566,10 +530,13 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
 
     # 3) Intelligence outputs — single authoritative scoring path
     evidence = build_evidence_summary(endpoints, findings)
+    # Phase 258 CAL-01 D-01: score with exactly the (profile, overrides)
+    # run_scan records in scan_calibration for this scan.
+    _cal_profile, _cal_overrides = calibration_from_cfg(cfg)
     score_raw = compute_readiness_score(
         evidence,
-        profile=cfg.intelligence.profile,
-        weights=cfg.intelligence.calibration_overrides or None,
+        profile=_cal_profile,
+        weights=_cal_overrides,
     )
     conf_raw = compute_confidence(evidence)
     roadmap_raw = build_phased_roadmap(evidence, score_raw)
@@ -587,8 +554,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         _lifts_by_slug = compute_item_lifts(
             evidence,
             _roadmap_items_raw,
-            profile=cfg.intelligence.profile,
-            weights=cfg.intelligence.calibration_overrides or None,
+            profile=_cal_profile,
+            weights=_cal_overrides,
         )
     except Exception:
         import logging as _log
@@ -598,8 +565,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         projected_score = compute_projected_score(
             evidence,
             _roadmap_items_raw,
-            profile=cfg.intelligence.profile,
-            weights=cfg.intelligence.calibration_overrides or None,
+            profile=_cal_profile,
+            weights=_cal_overrides,
         )
     except Exception:
         import logging as _log
@@ -706,8 +673,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         "confidence": conf,
         "roadmap": roadmap_raw,
         "calibration": {
-            "profile": cfg.intelligence.profile,
-            "overrides_applied": bool(cfg.intelligence.calibration_overrides),
+            "profile": _cal_profile,
+            "overrides_applied": bool(_cal_overrides),
         },
     }
     intelligence_path = os.path.join(outdir, f"intelligence-{stamp}.json")
@@ -878,17 +845,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     # no second database read.
     exec_content.vendor_pqc_trends = vendor_pqc_trends
 
-    # Phase 181 Plan 05 (SURF-02): the refusal disclosure is derived from the
-    # pipeline's already-computed closure_counters — never a second
-    # comparability evaluation. A refused scan renders its refusal, never a
-    # burndown table, so the loader is only invoked when closure was NOT
-    # refused (mutually exclusive payloads).
-    _closure_refusal = _closure_refusal_from_counters(closure_counters)
-    _burndown = (
-        {}
-        if _closure_refusal
-        else _load_closure_burndown(getattr(cfg.output, "db_path", None), _scan_run_id)
-    )
+    # Phase 181 Plan 05 (SURF-02) / Phase 258 D-09: the same two values
+    # derived above, before build_tech_markdown, feed exec_content here, so
+    # the CLI markdown and HTML/DOCX/PDF render one derivation.
     exec_content.closure_refusal = _closure_refusal
     exec_content.burndown = _burndown
 

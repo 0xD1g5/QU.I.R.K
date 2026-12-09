@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
+from quirk.intelligence.calibration import calibration_from_cfg  # Phase 258 CAL-01 D-01
 from quirk.intelligence.confidence import compute_confidence
 from quirk.intelligence.roadmap import build_phased_roadmap
 from quirk.assessment.migration_advisor import recommend_migration_paths
@@ -175,10 +176,12 @@ def build_exec_markdown(
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     evidence = build_evidence_summary(endpoints, findings)
+    # Phase 258 CAL-01 D-01: the (profile, overrides) run_scan records.
+    _cal_profile, _cal_overrides = calibration_from_cfg(cfg)
     score_raw = compute_readiness_score(
         evidence,
-        profile=cfg.intelligence.profile,
-        weights=cfg.intelligence.calibration_overrides or None,
+        profile=_cal_profile,
+        weights=_cal_overrides,
     )
     conf_raw = compute_confidence(evidence)
     roadmap_raw = build_phased_roadmap(evidence, score_raw)

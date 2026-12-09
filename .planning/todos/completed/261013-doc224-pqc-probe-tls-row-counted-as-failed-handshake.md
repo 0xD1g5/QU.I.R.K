@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §19.6 certificate inventory, §21)
 priority: medium
 area: run_scan.py (PQC probe row), quirk/dashboard/api/routes/scan.py (excluded_cert_count)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -25,3 +25,7 @@ When fixed, update docs/report-interpretation.md §19.6 (`N` counts the PQC prob
 - **Verdict: CONFIRMED, effort S.** `run_scan.py:2832`; `scan.py:1923`; `key_reuse.py:90-97`.
 - Fix: exclude `service_detail LIKE 'pqc-hybrid-detected%'` rows from both counts, or give them their own protocol.
 - Unknown: check CBOM and `evidence.py` `pqc_hybrid_endpoint_count` consumers before changing the protocol.
+
+## Resolution
+
+`is_pqc_probe_row` (quirk/util/tls_rows.py) keeps the probe's extra TLS row out of `/api/scan/latest` `excluded_cert_count`, every key-reuse TLS query (NULL-safe NOT LIKE from the same constant), the burndown, TLS enumeration coverage (confidence 90 -> 100) and the executive TLS counts. Score unchanged. Merged via PR #128. Evidence: tests/test_pqc_probe_row_257.py. Live Certificates walkthrough: 257-HUMAN-UAT item 1. Edge cases ledgered: 261208-closure-pqc-probe-row-as-tls-evidence, 261208-pqc-probe-only-tls-earns-enum-confidence-bonus, 261208-pqc-probe-row-predicate-sql-python-case-differ. Closed 2026-12-08 (merge commit c426341a).

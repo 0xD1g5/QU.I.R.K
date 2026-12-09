@@ -14,6 +14,7 @@ import { PageSpinner } from "@/components/PageSpinner"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
 import { ScanCoverageChip } from "@/components/ScanCoverageChip"
 import { ReportsDialog } from "@/components/ReportsDialog"
+import { CalibrationNote } from "@/components/CalibrationNote"
 import { Card, CardContent } from "@/components/ui/card"
 
 const SEVERITY_STYLES: Record<string, string> = {
@@ -159,7 +160,16 @@ export function ScanHistoryPage() {
                   ) : s.status === "incomplete" ? (
                     <Badge aria-label="status: Incomplete" className="bg-[hsl(var(--status-neutral))] text-white text-xs">Incomplete</Badge>
                   ) : (
-                    s.score ?? <span className="text-muted-foreground">—</span>
+                    <>
+                      {s.score ?? <span className="text-muted-foreground">—</span>}
+                      {/* Phase 258 D-03: this scan's own calibration, never another scan's. */}
+                      <CalibrationNote
+                        profile={s.calibration_profile}
+                        recorded={s.calibration_recorded}
+                        note={s.calibration_note}
+                        className="block font-sans"
+                      />
+                    </>
                   )}
                 </TableCell>
                 <TableCell>

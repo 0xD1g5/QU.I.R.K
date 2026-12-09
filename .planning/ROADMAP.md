@@ -123,7 +123,7 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 
 - [x] **Phase 255: Classification and CBOM Correctness** - DNSSEC ECDSA, P-256 SAML, ML-DSA certificates, the SSH advisory, legacy-TLS tiers, the DES narrative and CMVP 4885 are classified right, the CBOM has no phantom components, and README/report-interpretation/vault hub catch up (completed 2026-12-07, PR #126 6c6aeec9)
 - [x] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles (completed 2026-12-08, PR #127 06b606c3)
-- [ ] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow
+- [x] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow (completed 2026-12-08, PR #128 c426341a)
 - [ ] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag
 - [ ] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory
 - [ ] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened
@@ -204,7 +204,26 @@ Plans:
   5. The `999.131` and `999.139` ledger rows are closed or name only members outside v5.32 with a reason, and each score movement this phase causes is recorded.
   6. On the score ladder, adding one clean row of a not-yet-assessed domain no longer raises the headline (R2/R3/R4 re-measured), while a weak first row still lowers it.
   7. A zone whose authoritative server answers SERVFAIL produces no DNSSEC finding and no unsigned-zone row, and a Redis, AMQP or TLS port produces no plaintext Kafka finding, a TLS, Redis or Kafka port produces no plaintext AMQP finding; the chaos-lab broker oracle's per-port HIGH count holds.
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+
+- [x] 257-01-PLAN.md — SCORE-15 scan_error counts scanned assets; liveness rows not findings
+- [x] 257-02-PLAN.md — SCORE-17 legacy-TLS roadmap item and lift
+- [x] 257-03-PLAN.md — SCORE-20 probe-row predicate (Certificates, key reuse)
+- [x] 257-04-PLAN.md — SCORE-21 QRAMM staleness compares values (Py + TS, bundle)
+- [x] 257-05-PLAN.md — SCORE-25 DNSKEY non-NOERROR is an unanswered target
+- [x] 257-06-PLAN.md — SCORE-26/27 Kafka ApiVersions and AMQP reply probes; A-02 broker lab fix
+- [x] 257-07-PLAN.md — SCORE-16 bearer predicate; SCORE-19 advisory not hybrid
+- [x] 257-08-PLAN.md — SCORE-15 privilege-fallback disclosure; SCORE-24 rollup keys
+- [x] 257-09-PLAN.md — SCORE-18 burndown key establishment; SCORE-20 probe-free buckets
+- [x] 257-10-PLAN.md — SCORE-20 probe row out of TLS enumeration and executive counts
+- [x] 257-11-PLAN.md — SCORE-24 neutral entry (A-01 variant V) and pin moves
+- [x] 257-12-PLAN.md — SCORE-22 comments guard; 999.131 / 999.139 narrowed; deferred rows
+- [x] 257-13-PLAN.md — score movement measurement
+- [x] 257-14-PLAN.md — docs, master guide, oracles, doc-claim, vault sync
+- [x] 257-15-PLAN.md — CHANGELOG, UAT Series 257, re-dispositions
+- [x] 257-16-PLAN.md — full suite, PR, branch CI, VALIDATION, close manifest
 
 ### Phase 258: One Calibration Profile
 **Goal**: One scan has one score everywhere. The headline, Trends, Compare, merged per-segment and overall scores, notifications and merged sensor scores all use the scan's stored profile, overrides and coverage skips; the report's key reuse is per scan; the CLI technical report and the dashboard show the burndown and closure refusal truthfully; `quirk.validate` accepts its own output. The milestone's score changes are measured once, here, before any tag.

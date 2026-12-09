@@ -172,6 +172,8 @@ def test_forged_console_assigned_keys_ignored(tmp_path, monkeypatch) -> None:
     assert row.push_payload_id == env["payload_id"]
 
 
-def test_envelope_schema_version_is_1_1_0() -> None:
+def test_envelope_schema_version_is_1_2_0() -> None:
+    """Phase 258 A-04: 1.1.0 (Phase 248, error fields) -> 1.2.0 (coverage-skip
+    ADVISORY rows are pushed, D-06). Older envelopes are still accepted."""
     cfg = {"sensor_version": "5.30.1", "sensor_id": "s", "segment": "dmz"}
-    assert _build_envelope(cfg, [])["schema_version"] == "1.1.0"
+    assert _build_envelope(cfg, [])["schema_version"] == "1.2.0"

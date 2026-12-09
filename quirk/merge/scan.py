@@ -22,6 +22,7 @@ from quirk.cbom.builder import build_cbom
 from quirk.cbom.writer import write_cbom_files
 
 logger = logging.getLogger(__name__)
+from quirk.intelligence.calibration import DEFAULT_PROFILE, VALID_PROFILES
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.models import CryptoEndpoint, MergeRun, Sensor, SensorPush
@@ -218,6 +219,7 @@ def merge_scan(
     weights: Optional[Dict[str, float]] = None,
     output_dir: Optional[str] = None,
     findings_deriver: Optional[FindingsDeriver] = None,
+    calibration_recorded: bool = False,
 ) -> Dict[str, Any]:
     """Run the cross-sensor merge pipeline and return a result dict.
 
@@ -236,8 +238,21 @@ def merge_scan(
         now: Injectable reference time (defaults to datetime.now(timezone.utc) naive)
             for testing.
         stale_days: Sensors silent for longer than this are excluded from coverage checks.
-        profile: Scoring profile — "balanced" | "aggressive" | "conservative".
-        weights: Optional per-weight override dict for compute_readiness_score.
+        profile: Scoring profile — "strict" | "balanced" | "lenient" (Phase 258
+            D-04: callers pass the console's configured intelligence.profile,
+            resolved by load_console_calibration() at merge time).
+        weights: Optional intelligence.calibration_overrides dict for
+            compute_readiness_score. profile and weights are recorded on the
+            MergeRun row (calibration_profile / calibration_overrides_json) so
+            /api/merge/latest rescoring uses the same calibration (D-04).
+        calibration_recorded: 258 review WR-03. False when ``profile`` /
+            ``weights`` are a fallback (no readable console config, see
+            load_console_calibration's ``from_config``): the MergeRun records
+            NULL calibration columns, so resolve_merge_calibration reports it
+            as not recorded (D-03). 258 review-2 IN-01: it defaults to False
+            (a caller that omits it records nothing), and when False the merge
+            is scored balanced without overrides, the same calibration
+            /api/merge/latest rescores an unrecorded run with.
         output_dir: Directory for CBOM artifact output.  When None, CBOM artifacts
             are not written and cbom_json_path / cbom_xml_path will be None in the
             result dict.
@@ -250,6 +265,24 @@ def merge_scan(
     """
     if now is None:
         now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # Phase 258 D-04: one calibration for the whole merged view, recorded on
+    # the MergeRun row (both the normal and the empty-union row) in the same
+    # normalised form compute_readiness_score scores with.
+    cal_profile = str(profile or DEFAULT_PROFILE).strip().lower()
+    if cal_profile not in VALID_PROFILES:
+        cal_profile = DEFAULT_PROFILE
+    cal_overrides_json = (
+        json.dumps(dict(weights), sort_keys=True) if weights else None
+    )
+    # 258 review WR-03: a fallback calibration is never recorded as if the
+    # console had configured it. review-2 IN-01: an unrecorded merge is scored
+    # balanced without overrides, so MergeRun.score equals the number
+    # /api/merge/latest computes for it (resolve_merge_calibration -> balanced).
+    if not calibration_recorded:
+        cal_profile, weights, cal_overrides_json = DEFAULT_PROFILE, None, None
+    rec_profile = cal_profile if calibration_recorded else None
+    rec_overrides_json = cal_overrides_json if calibration_recorded else None
 
     # 1. Assemble union (READ ONLY — never mutate scanned_at)
     union = _assemble_union(db)
@@ -274,6 +307,8 @@ def merge_scan(
             sensor_count=len(sensors),
             score=None,
             coverage_warning_json=json.dumps(coverage_warning),
+            calibration_profile=rec_profile,
+            calibration_overrides_json=rec_overrides_json,
         )
         db.add(merge_row)
         db.flush()
@@ -298,7 +333,7 @@ def merge_scan(
     # Optional[float]; no code here changed.
     derive = findings_deriver or _default_report_deriver
     evidence = build_evidence_summary(union, derive(union))
-    score_result = compute_readiness_score(evidence, profile=profile, weights=weights)
+    score_result = compute_readiness_score(evidence, profile=cal_profile, weights=weights)
 
     # 5. Build CBOM over the full union and write artifacts (CR-01)
     # Phase 129 HWCOMPAT-03/05: load HardwareDevice rows for bridge detection + CBOM Pass 4.
@@ -363,13 +398,22 @@ def merge_scan(
     scan_id = now.isoformat(sep=" ")
     cw_json = json.dumps(coverage_warning) if coverage_warning is not None else None
 
+    # Phase 258 A-04: ADVISORY sentinel rows (port 0, coverage skips pushed
+    # by 1.2.0 sensors) are disclosure rows, not endpoints, so they never
+    # count toward the merged endpoint_count.
+    endpoint_count = sum(
+        1 for ep in union if (getattr(ep, "protocol", None) or "") != "ADVISORY"
+    )
+
     merge_row = MergeRun(
         scan_id=scan_id,
         merged_at=now,
-        endpoint_count=len(union),
+        endpoint_count=endpoint_count,
         sensor_count=len(sensors),
         score=int(score_result["score"]) if score_result.get("score") is not None else None,
         coverage_warning_json=cw_json,
+        calibration_profile=rec_profile,
+        calibration_overrides_json=rec_overrides_json,
     )
     db.add(merge_row)
     db.flush()
@@ -381,7 +425,7 @@ def merge_scan(
         "subscores": score_result.get("subscores", {}),
         "drivers": score_result.get("drivers", []),
         "coverage_warning": coverage_warning,
-        "endpoint_count": len(union),
+        "endpoint_count": endpoint_count,
         "sensor_count": len(sensors),
         "cbom_json_path": cbom_json_path,
         "cbom_xml_path": cbom_xml_path,

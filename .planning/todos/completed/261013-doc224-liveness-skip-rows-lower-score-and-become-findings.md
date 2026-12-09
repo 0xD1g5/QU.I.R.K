@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-R05; ledger rows DCL-REPORTINT-0122 / 0813 / 0814 (docs/report-interpretation.md §12 "excluded from the readiness score and from every severity-ranked findings table")
 priority: medium
 area: quirk/intelligence/evidence.py (scan_error_count / rate), quirk/engine/findings_evaluator.py (generic scan_err branch)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -79,3 +79,7 @@ re-check the §12 claim about every ADVISORY row, which is not in this chunk).
   it interacts with `SCORING_VERSION` disclosure (`scoring.py:29`): decide whether it needs a bump.
 - **UNKNOWN**: whether `discovery_exception` rows (`protocol="ERROR"`, `run_scan.py:2416-2424`)
   should also stop counting; they are real failures, so probably keep. No spike needed.
+
+## Resolution
+
+Every ADVISORY and CLOSED row is out of `scan_error {count, rate}` (the `_NON_ASSET_PROTOCOLS` rule the coverage counters already used) and the rate divides by `assessable_endpoint_count`; `liveness_skip` and `privilege_fallback` rows yield no finding on either surface (`LIVENESS_PREPASS_CATEGORIES`); the report states a privilege fallback on HTML, DOCX and executive Markdown. Confidence formula 2.4.0 (probe errors still lower confidence). 20 closed ports: 71 -> 75 between releases. Merged via PR #128. Evidence: tests/test_score_inputs_liveness_257.py, tests/test_report_disclosure_rollup_257.py. Dashboard parity of the disclosure: 261208-privilege-fallback-disclosure-missing-on-dashboard. Closed 2026-12-08 (merge commit c426341a).

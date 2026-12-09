@@ -433,6 +433,10 @@ class SensorPush(Base):
         nullable=False,
     )
     received_at = Column(DateTime,   nullable=False)
+    # Phase 258 A-04 (CAL-03): the sensor payload schema version of this push.
+    # NULL for pushes accepted before Phase 258, so an older sensor reads
+    # "not reported" rather than "no coverage skips".
+    schema_version = Column(String(16), nullable=True)
 
 
 class MergeRun(Base):
@@ -455,6 +459,10 @@ class MergeRun(Base):
     sensor_count          = Column(Integer,    nullable=False, default=0)
     score                 = Column(Integer,    nullable=True)
     coverage_warning_json = Column(Text,       nullable=True)  # JSON or NULL
+    # Phase 258 D-04 (CAL-01): the console calibration this merged view was
+    # scored under. NULL on merge runs written before Phase 258 (not recorded).
+    calibration_profile        = Column(String(16), nullable=True)
+    calibration_overrides_json = Column(Text,       nullable=True)  # sorted-key JSON or NULL
 
 
 class HardwareDriftEvent(Base):
@@ -849,3 +857,39 @@ class ServerSettingAudit(Base):
     new_value_json = Column(Text, nullable=True)
     changed_by     = Column(String(64), nullable=False)
     changed_at     = Column(DateTime, nullable=False)
+
+
+class ScanCalibration(Base):
+    """Phase 258 CAL-01 D-01: the calibration one scan was scored under.
+
+    One row per scan_run_id, written where the score is computed (run_scan.py,
+    after the scope signature). ``overrides_json`` is the applied
+    ``intelligence.calibration_overrides`` as sorted-key JSON, NULL when none.
+    A missing row means "calibration not recorded for this scan" (D-03): the
+    resolver in quirk/intelligence/calibration.py falls back to
+    ScanJob.calibration, then balanced, and says so. Kept off
+    ScanScopeSignature on purpose: scoring config is not a comparability input.
+    """
+
+    __tablename__ = "scan_calibration"
+
+    scan_run_id    = Column(String(64), primary_key=True)
+    profile        = Column(String(16), nullable=False)   # strict|balanced|lenient
+    overrides_json = Column(Text,       nullable=True)    # sorted-key JSON or NULL
+    recorded_at    = Column(DateTime,   nullable=False)
+
+
+class ScanClosureState(Base):
+    """Phase 258 CAL-05 D-10 / A-04: the scan-level closure outcome per scan.
+
+    Written when closure runs for a scan. ``reason_key`` is the scan-level
+    refusal key (quirk/intelligence/closure_disclosure.py); NULL means closure
+    ran comparably. A missing row means "closure state was not recorded for
+    this scan", never a recompute at read time.
+    """
+
+    __tablename__ = "scan_closure_state"
+
+    scan_run_id = Column(String(64), primary_key=True)
+    reason_key  = Column(String(48), nullable=True)
+    computed_at = Column(DateTime,   nullable=False)

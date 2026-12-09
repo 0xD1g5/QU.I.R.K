@@ -142,7 +142,7 @@ def test_fractional_score_round_trips_merge_per_segment(monkeypatch):
     """Injected 71.4 must survive per-segment; pre-fix truncates to 71."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.merge.compute_readiness_score",
-        lambda evidence: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -161,7 +161,7 @@ def test_fractional_score_round_trips_merge_overall(monkeypatch):
     """Injected 71.4 must survive on the overall `score`; pre-fix truncates to 71."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.merge.compute_readiness_score",
-        lambda evidence: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -180,7 +180,7 @@ def test_absent_score_stays_null_not_zero_merge(monkeypatch):
     """Injected `None` must stay `None` on both surfaces; pre-fix fabricates `0`."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.merge.compute_readiness_score",
-        lambda evidence: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -205,7 +205,7 @@ def test_per_segment_scoring_failure_yields_null_not_zero(monkeypatch):
     """
     call_counter = itertools.count()
 
-    def _raise_once_then_fractional(evidence):
+    def _raise_once_then_fractional(evidence, profile=None, weights=None):
         if next(call_counter) == 0:
             raise RuntimeError("synthetic per-segment scoring failure")
         return dict(_FRACTIONAL)
@@ -236,7 +236,7 @@ def test_fractional_score_round_trips_timeline(monkeypatch):
     """Injected 71.4 must survive on a timeline point; pre-fix truncates to 71."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.trends.compute_readiness_score",
-        lambda evidence: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -257,7 +257,7 @@ def test_timeline_absent_score_stays_null_not_zero(monkeypatch):
     """Injected `None` must stay `None` on a timeline point; pre-fix fabricates `0`."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.trends.compute_readiness_score",
-        lambda evidence: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -288,7 +288,7 @@ def _make_ordered_fractional_side_effect(first_score, second_score):
     """
     counter = itertools.count()
 
-    def _side_effect(evidence):
+    def _side_effect(evidence, profile=None, weights=None):
         idx = next(counter)
         value = first_score if idx == 0 else second_score
         return {**_FRACTIONAL, "score": value}
@@ -332,7 +332,7 @@ def test_trend_report_null_scores_stay_null_contract_lock(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.intelligence.trends.compute_readiness_score",
-        lambda evidence: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -364,7 +364,7 @@ def test_fractional_score_round_trips_scan_session(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.scan.compute_readiness_score",
-        lambda evidence, profile=None: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -396,7 +396,7 @@ def test_scan_session_absent_score_stays_null(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.scan.compute_readiness_score",
-        lambda evidence, profile=None: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()

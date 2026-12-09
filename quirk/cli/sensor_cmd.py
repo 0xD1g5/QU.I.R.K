@@ -166,6 +166,16 @@ def run_sensor(argv: list[str]) -> None:
     )
     merge_p.add_argument("--db", default=None, help="Override console DB path")
     merge_p.add_argument(
+        "--config",
+        default=None,
+        help=(
+            "Console config.yaml whose intelligence.* calibration scores the "
+            "merged view (default: as the console server resolves it, "
+            "$QUIRK_CONFIG_PATH, else ./config.yaml when the database is "
+            "this directory's default)"
+        ),
+    )
+    merge_p.add_argument(
         "--stale-days",
         type=int,
         default=30,
@@ -506,7 +516,10 @@ def _build_envelope(
     return {
         "payload_id": str(uuid.uuid4()),
         "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "schema_version": "1.1.0",
+        # Phase 258 A-04: 1.2.0 = findings include coverage-skip ADVISORY rows
+        # (D-06). The console stores this so a 1.1.0 sensor reads "skips not
+        # reported" on the merged view rather than "no skips".
+        "schema_version": "1.2.0",
         "sensor_version": sensor_cfg["sensor_version"],
         "sensor_id": sensor_cfg["sensor_id"],
         "segment": sensor_cfg["segment"],
@@ -682,43 +695,26 @@ def _scan_db_or_exit(output_dir: Path, verb: str) -> str:
 
 
 def _read_scan_endpoints(db_path: str) -> list:
-    """Open the scan SQLite DB produced by the local scan and return non-advisory CryptoEndpoint rows.
+    """Open the scan SQLite DB produced by the local scan and return every CryptoEndpoint row.
 
-    STAB-04: filters out advisory sentinel rows with scan_error_category in COVERAGE_SKIP_ADVISORY_CATEGORIES
-    (missing_extra, missing_binary and the 235.3 coverage-skip categories).
-    These rows are written by run_scan._emit_missing_extra_advisory when an optional
-    scanner extra (e.g. [motion]) is absent, or _emit_missing_binary_advisory when
-    semgrep/syft is absent (235.1 D-06).  They carry host=<scanner_name>, port=0,
-    scanned_at=None and must NOT enter the push envelope or export payload.
-    Advisory rows remain in the local DB so trends.py can track missing-extra incidents.
-
-    Phase 247 D-21: only ADVISORY sentinel rows are dropped. Per-target rows that
-    carry a coverage category (invalid_input from source/container/kerberos,
-    scanner_error from the broker, degraded REST_FUZZ/OPENAPI missing_extra rows)
-    are real endpoint evidence and are pushed.
-
-    NULL guard: SQLite's != operator does NOT match NULL (SQL three-valued logic).
-    The explicit IS NULL or-clause is MANDATORY to include normal finding rows whose
-    scan_error_category is not set (Pitfall 3 / T-115-04).
+    Phase 258 D-06 / A-04: coverage-skip ADVISORY sentinel rows (protocol
+    ADVISORY, scan_error_category in COVERAGE_SKIP_ADVISORY_CATEGORIES:
+    missing_extra, missing_binary and the 235.3 coverage-skip categories) are
+    pushed too. STAB-04 used to drop them here, which made a sensor's skipped
+    surface read as clean on the merged view. Since SCORE-15 these rows move
+    neither the score nor any subscore, so pushing them changes disclosure
+    only: the console lists them as coverage skips and merge_scan keeps them
+    out of the merged endpoint_count. The envelope that carries them is
+    schema_version 1.2.0.
     """
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from quirk.models import CryptoEndpoint
-    from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
 
     engine = create_engine(f"sqlite:///{db_path}")
     with Session(engine) as session:
-        return (
-            session.query(CryptoEndpoint)
-            .filter(
-                (CryptoEndpoint.protocol != "ADVISORY")
-                | CryptoEndpoint.protocol.is_(None)
-                | (CryptoEndpoint.scan_error_category.notin_(tuple(sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES))))
-                | CryptoEndpoint.scan_error_category.is_(None)
-            )
-            .all()
-        )
+        return session.query(CryptoEndpoint).all()
 
 
 def _read_scan_hardware_devices(db_path: str) -> list:
@@ -1139,10 +1135,72 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     from quirk.db import get_session, init_db
 
     db_path = args.db or _default_db_path()
+    # Phase 258 D-04: the merged view is scored under the console's configured
+    # intelligence.* read at merge time and recorded on the MergeRun. No
+    # --profile flag: the calibration is a console setting the dashboard can
+    # change, so a CLI-only override would break dashboard parity
+    # (feedback_yaml_settings_need_dashboard_parity). 258 review-2 WR-03: the
+    # config resolves exactly as the console server resolves it (and the DB
+    # above as the server's _default_db_path does): --config, else
+    # QUIRK_CONFIG_PATH, else ./config.yaml. With no readable config the merge
+    # is scored balanced and recorded as not recorded (D-03 note).
+    from quirk.intelligence.calibration import (
+        db_pairs_with_cwd_config,
+        load_console_calibration,
+    )
+
+    explicit_config = getattr(args, "config", None)
+    cal_profile, cal_weights, cal_from_config = load_console_calibration(
+        explicit_config, db_path=db_path,
+    )
+    if explicit_config and not cal_from_config:
+        # 258 review-2 WR-04: a --config the operator named on purpose that is
+        # missing, unreadable or not a console config (e.g. a sensor.yaml) must
+        # not write a "not recorded" MergeRun, which A-05 would make the
+        # calibration of every sensor surface. Exit before merging.
+        print(
+            f"ERROR: --config {explicit_config} could not be loaded as a console "
+            "config.yaml (missing, unreadable, or not a console config); no "
+            "merge was run.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    if not cal_from_config and not (
+        explicit_config or os.environ.get("QUIRK_CONFIG_PATH")
+        or db_pairs_with_cwd_config(db_path)
+    ):
+        # 258 review-3 WR-02: the console server reads its DB and ./config.yaml
+        # from one directory; a DB named by --db / QUIRK_DB_PATH is not paired
+        # with this directory's config.yaml.
+        print(
+            f"WARNING: the database {db_path} was named by --db or "
+            "QUIRK_DB_PATH, so ./config.yaml in this directory is not taken as "
+            "its console config. Pass --config <console config.yaml> or set "
+            "QUIRK_CONFIG_PATH. The merged view is scored as balanced and its "
+            "calibration is recorded as not recorded.",
+            file=sys.stderr,
+        )
+    elif not cal_from_config:
+        print(
+            "WARNING: no readable console config (pass --config, set "
+            "QUIRK_CONFIG_PATH, or run beside the console's ./config.yaml); the "
+            "merged view is scored as balanced and its calibration is recorded "
+            "as not recorded.",
+            file=sys.stderr,
+        )
+    # 258 review-3 IN-01: the database is created or migrated only after a bad
+    # --config has been refused, so "no merge was run" leaves no DB behind.
     init_db(db_path)
     output_dir = os.path.dirname(os.path.abspath(db_path))
     with get_session(db_path) as db:
-        result = merge_scan(db, stale_days=args.stale_days, output_dir=output_dir)
+        result = merge_scan(
+            db,
+            stale_days=args.stale_days,
+            profile=cal_profile,
+            weights=cal_weights,
+            output_dir=output_dir,
+            calibration_recorded=cal_from_config,
+        )
 
     print(f"Merged scan_id: {result['scan_id']}")
     print(f"Score: {result['score']} ({result['rating']})")

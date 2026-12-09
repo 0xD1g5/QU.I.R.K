@@ -4,7 +4,7 @@ created: 2026-10-27
 source: Phase 234 (O-6; decision record §10)
 priority: medium
 area: quirk/intelligence/scoring.py (Phase 188 exclude-and-rescale), tests/test_score_newly_assessed_domain.py
-status: pending
+status: completed
 resolves_phase: 257
 owner: "999.139"
 ---
@@ -52,3 +52,7 @@ re-measured (every rung moves if the entry value changes).
 
 Operator chose **neutral entry**: a newly assessed domain enters at the mean of the already-assessed domains.
 Scheduled as v5.32 Phase 257 SCORE-24; the ladder is re-measured in Phase 258 (SCORE-23).
+
+## Resolution
+
+Neutral entry (operator decision 2026-12-06, restored on the branch in 64df4a8f; A-01 variant V): hygiene, modern TLS and agility set the anchor A; identity, data at rest and data in motion each subtract min(A, 25 - s) over domains_total * 25. A clean first row is exactly neutral, a weak one lowers the score, no base keeps the raw mean. The scorer returns computed_score and rollup_sum and every rollup line prints them (CR-01). Reference ladder 78 -> 74, 46 -> 42, 24 -> 19; SCORE-23 (Phase 258) re-measures and decides SCORING_VERSION (still 4.0). Merged via PR #128. Evidence: tests/test_score_newly_assessed_domain.py, tests/test_rollup_sentence_truth_257.py. Closed 2026-12-08 (merge commit c426341a).

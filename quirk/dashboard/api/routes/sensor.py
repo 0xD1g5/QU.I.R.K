@@ -231,6 +231,7 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
     Never propagates to the push transaction (D-11 structural isolation).
     """
     from quirk.db import get_session, init_db
+    from quirk.intelligence.calibration import load_console_calibration
     from quirk.merge.scan import merge_scan
 
     # Mirror _cmd_merge exactly (D-02)
@@ -249,7 +250,18 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
             # D-12: reuse merge_scan() exactly as _cmd_merge does. No findings_deriver:
             # MergeRun.score must not depend on which entry point ran the merge
             # (228-REVIEW CR-01); /api/merge/latest recomputes its displayed score live.
-            result = merge_scan(db, output_dir=output_dir)
+            # Phase 258 D-04: score and record the console's configured
+            # intelligence.* calibration, read at merge time from the same
+            # config file the trigger evaluated (WR-01). Same calibration as
+            # `quirk sensor merge`; no per-sensor profiles.
+            # 258 review WR-03: a missing or unreadable config is scored
+            # balanced but recorded as not recorded (D-03 note), never as a
+            # configured balanced.
+            cal_profile, cal_weights, cal_from_config = load_console_calibration(config_path)
+            result = merge_scan(
+                db, profile=cal_profile, weights=cal_weights, output_dir=output_dir,
+                calibration_recorded=cal_from_config,
+            )
             # get_session commit-on-exit persists MergeRun (merge_scan used flush)
 
             # D-10: success audit row in SAME session (Pitfall 6)

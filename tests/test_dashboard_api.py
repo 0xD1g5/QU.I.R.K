@@ -1143,8 +1143,15 @@ def test_list_scans_no_critical_returns_uncapped_null_reason():
     item = items[run_id]
 
     assert item["rating"] != "FAIR"
-    assert item.get("rating_cap_reason") in (None, ""), (
-        f"Uncapped session must have a null/absent rating_cap_reason; got "
+    # 258 D-12: open MEDIUM clamps to 95. The five clean RSA endpoints each
+    # carry the quantum-vulnerable-key MEDIUM, so the computed 100 is clamped
+    # to 95 (still EXCELLENT) and that clamp, and only it, is disclosed. No
+    # consequence (CRITICAL/HIGH) cap may appear.
+    assert item["score"] == 95 and item["rating"] == "EXCELLENT"
+    assert item.get("rating_cap_reason") == (
+        "5 open MEDIUM findings — score limited to 95 (computed 100)"
+    ), (
+        f"Session without a CRITICAL must carry only the MEDIUM clamp reason; got "
         f"{item.get('rating_cap_reason')!r}."
     )
 
@@ -1196,8 +1203,14 @@ def test_compare_scans_caps_only_the_side_carrying_the_critical():
     assert body["scan_b"]["rating"] != "POOR", (
         f"Side B is clean and must NOT be capped; got {body['scan_b']['rating']!r}."
     )
-    assert not body["scan_b"].get("rating_cap_reason"), (
-        "Side B (clean) must have a null/absent rating_cap_reason."
+    # 258 D-12: open MEDIUM clamps to 95. Side B's computed 100 is clamped to
+    # 95 by its five RSA-key MEDIUMs; that is the only reason it may carry.
+    assert body["scan_b"]["score"] == 95 and body["scan_b"]["rating"] == "EXCELLENT"
+    assert body["scan_b"].get("rating_cap_reason") == (
+        "5 open MEDIUM findings — score limited to 95 (computed 100)"
+    ), (
+        "Side B (clean) must carry only the MEDIUM clamp reason, never a "
+        f"CRITICAL cap; got {body['scan_b'].get('rating_cap_reason')!r}."
     )
     assert body["scan_a"]["rating"] != body["scan_b"]["rating"], (
         "Side A and side B must return DIFFERENT bands -- identical bands here "

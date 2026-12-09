@@ -82,6 +82,9 @@ EXPECTED_KEYS = frozenset({
     "scan_errors_new_count",
     "current_session_ts",
     "previous_session_ts",
+    # 258 review-2 WR-02 / IN-06: aggregate calibration-change disclosure.
+    "calibration_changed",
+    "like_for_like_score_delta",
 })
 
 FORBIDDEN_KEYS = frozenset({"host", "port", "protocol", "new_findings_sample", "resolved_findings_sample"})

@@ -204,18 +204,19 @@ changes — not just the underlying findings — a score computed under one scor
 directly comparable to one computed under another, even for the identical estate. The executive
 and scorecard markdown, the HTML and DOCX reports, the dashboard executive page and
 `intelligence-{stamp}.json` carry a version marker next to the headline score, currently
-`Scoring version: 4.0` (on the dashboard, hovering it shows `scoring v4 — not comparable with v3 or
+`Scoring version: 4.1` (on the dashboard, hovering it shows `scoring v4.1 — not comparable with v4.0 or
 earlier scores`), for
 exactly this reason; see `CHANGELOG.md`'s 5.25.0 entry for the v3 migration decision record.
 The dashboard's Export PDF (`/print`), trend timeline, scan history and Compare page show scores
 without the marker. QU.I.R.K. does not rewrite old report files or `intelligence-{stamp}.json`
 files to make old and new scores artificially comparable, so compare those only within the same
 scoring version. The dashboard keeps no per-scan score: its trend timeline, scan history and
-Compare page rescore every past scan from its stored endpoints with the current scoring code, so
-an old scan shows a v4 score there. Saved report files, `intelligence-{stamp}.json` files and
+Compare page rescore every past scan from its stored endpoints with the current scoring code and
+with that scan's own recorded calibration (see "One scan, one calibration" below), so
+an old scan shows a v4.1 score there. Saved report files, `intelligence-{stamp}.json` files and
 merge-run records keep the version they were written with: a scan from 2026-09-14 whose
 intelligence file records `scoring_version: "3.0"` and a score of 15 (computed 61) reads 18
-(computed 71) when the dashboard rescores it under 4.0.
+(computed 71) when the dashboard rescored it under 4.0, before the 4.1 changes.
 
 **What moves under scoring v4.** v4 changes how a weakness is weighed (§3: by count, not by share),
 not how harsh the scale is. The calibration estates the project uses keep their scores: 100, 78,
@@ -224,9 +225,21 @@ it at 18. Estates whose score was propped up by many healthy endpoints score low
 score somewhat higher (§3, "Small estates"), and an estate with classical ECDSA certificates loses
 the old +4 ECDSA credit and takes the −8 classical-key penalty instead (§3.4). For example, the
 project's remediated multi-host reference estate moves from 84 to 80. Those are the v3-to-v4 figures. Later,
-still under scoring version 4.0, neutral entry for a newly assessed domain ("How the assessed
+under scoring version 4.1, neutral entry for a newly assessed domain ("How the assessed
 domains combine" above) moved the three middle calibration estates from 78, 46 and 24 to 74, 42
 and 19.
+
+**What moves under scoring v4.1.** v4.1 keeps the v4 curve, the weights and the existing ceilings.
+It changes two rules for the same evidence: closed ports, hosts that did not answer the liveness
+check and other advisory rows no longer count as scan errors, and a newly assessed domain enters the
+score neutrally. It also adds one ceiling: an open MEDIUM finding limits the score to 95 (see "An
+open MEDIUM finding limits the score to 95" below), which moves only a score that would otherwise
+be 96 to 100, so no rating changes because of it. The pristine calibration estate has no open
+MEDIUM finding, so it stays at 100. The project's
+oqs-nginx lab (an ML-DSA leaf certificate from an untrusted CA plus a hybrid post-quantum key
+exchange) moves from 100 to 95. On the dashboard, hovering the marker shows `scoring v4.1 — not
+comparable with v4.0 or earlier scores`. `CHANGELOG.md` names every other estate whose score moved
+in this release and why.
 
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
@@ -249,6 +262,16 @@ changes a client will notice:
   nothing post-quantum was observed, and the ceiling's reason ("no post-quantum key exchange
   observed") stays true. Re-scan from a host with OpenSSL 3.5 or later to get a real answer (§3.4).
 
+**An open MEDIUM finding limits the score to 95 (scoring v4.1).** A scan with at least one open
+MEDIUM finding cannot score above 95, which is still EXCELLENT (§2). Unlike the CRITICAL and HIGH
+ceilings, this one does not compress the range: a score of 95 or below keeps its number, and a
+score that would otherwise be 96 to 100 reads 95. Its reason reads *"N open MEDIUM findings —
+score limited to 95 (computed C)"*, for example *"1 open MEDIUM finding — score limited to 95
+(computed 100)"*. The reason appears only when this ceiling actually lowered the number. When
+another ceiling (open CRITICAL or HIGH findings, or no post-quantum key exchange observed) already
+holds the score lower, the MEDIUM ceiling changes nothing and that ceiling's reason is the one
+shown.
+
 **A capped headline score says so.** Whenever a ceiling binds, the headline score in the executive
 summary and scorecard markdown, the HTML and DOCX reports, and the dashboard Executive page,
 Executive Verdict and Export PDF carries a reason naming what capped it and disclosing the uncapped
@@ -261,6 +284,40 @@ per-segment gauges), `quirk sensor merge`'s printed band and the Slack drift not
 derive findings the same way the headline score does, so the CRITICAL and HIGH ceilings bind there
 too. Merge-run scores recorded before this release were computed without findings and are not
 recomputed. A history chart can therefore show a step at the release that introduced this.
+
+**One scan, one calibration.** When a scan runs, it records the calibration it was scored with:
+the profile (`intelligence.profile`) and any `intelligence.calibration_overrides` (configuration
+guide). Every surface scores that scan with its own recorded calibration: the CLI and HTML/DOCX
+reports, the dashboard headline (including an older scan picked in the scan selector), the
+roadmap's score-lift badges and Projected Score, scan history, both sides of Compare, the Trends
+page and its timeline, and the scheduled-scan notification. So one scan shows one score
+everywhere, and changing the calibration later changes new scans only. A scan stored before
+this release has no recorded calibration. It is scored with the profile of the dashboard job
+that ran it, or balanced when there is none, never with another scan's calibration, and the
+Executive page, the scan-history row, the Trends panel, each side of Compare and the Export PDF
+say *"Calibration not recorded for this scan; scored as <profile>."*
+
+When the Trends score delta compares two scans scored under different calibrations, the Score
+Delta panel and the scheduled-scan Slack and email alerts say *"Scored under different
+calibrations (<previous> -> <current>); the score delta is not a like-for-like posture change."*
+For its score trigger the scheduled-scan alert re-scores the previous scan under the current
+scan's calibration and tests that like-for-like delta, so a calibration change alone does not
+alert and a real drop still does. The Slack and email alerts then add *"Like-for-like delta (both
+scans under the current calibration): <delta>"*, and the webhook payload carries
+`calibration_changed` and `like_for_like_score_delta`. Every channel sets the like-for-like delta
+only across a calibration change; otherwise the webhook sends `null` for it.
+
+The merged (multi-sensor) view is scored as one estate with one calibration: the console's
+calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
+is recorded with the merge and used for the overall score, every per-segment gauge and every
+dashboard view of pushed sensor rows: the headline with or without a selected segment, their
+scan-history row, Trends and Compare. That includes a latest headline whose five-minute window
+also holds rows of a local scan that ran just before the push: the set includes sensor rows, so it
+is a merged view. Rows from local scans only keep each scan's own calibration,
+even when a segment is selected. A merge recorded before this release is scored balanced and
+carries the same not-recorded sentence. Sensors' own profiles are not used, because one score
+over a union scored under several profiles would mean nothing. There is no merged-view
+notification.
 
 > **Client Conversation — Why the score dropped after an upgrade:**
 > "Your infrastructure didn't get worse and we didn't start grading harder for its own sake. The
@@ -473,10 +530,10 @@ this line, verbatim:
 days" actions (per-item badge only), the HTML and PDF reports, the DOCX report, the dashboard's roadmap detail panel
 (per-item badge) and its Projected Score card (aggregate), and the print/export view.
 `tests/test_score_lift_cross_surface_numbers.py` checks that the CLI markdown, HTML, DOCX and
-dashboard roadmap numbers agree for one set of evidence scored with default weights. The
-dashboard can still show different numbers for the same scan when
-`intelligence.calibration_overrides` is set: the CLI, HTML/PDF and DOCX numbers apply
-them and the dashboard's roadmap numbers do not. The dashboard now runs its TLS certificate checks
+dashboard roadmap numbers agree for one set of evidence scored with default weights. They also
+agree when `intelligence.calibration_overrides` is set: the dashboard's roadmap numbers use the
+profile and overrides the scan recorded when it ran, as the reports do (§3.6, "One scan, one
+calibration"). The dashboard now runs its TLS certificate checks
 only on TLS rows, as the report does, so certificate data on email, broker, code-signing, S/MIME,
 AD CS, Vault, cloud (AWS, Azure, GCP and Cloud SQL), JWT and OpenAPI rows no longer produces
 dashboard-only findings. Both surfaces now build their findings from one shared evaluator, so
@@ -490,10 +547,9 @@ depends on the order rows were stored in. Several rows at one host and port that
 same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
 recommendation), so two undersized RSA keys of different sizes, or TLS 1.0 and TLS 1.1 rows, at one address are one
 finding even though the dashboard's text names each row's own key size or version. A skipped scanner or connector is a coverage gap
-in the report and adds nothing to the dashboard Findings page. Two cases are still known to
+in the report and adds nothing to the dashboard Findings page. One case is still known to
 differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
-(`scan.tls_ports`), and the dashboard does not apply a scan's calibration profile and overrides
-(the report does; the dashboard gets this in Phase 258). An endpoint whose TLS handshake failed raises only "TLS
+(`scan.tls_ports`). An endpoint whose TLS handshake failed raises only "TLS
 handshake blocked assessment"; one whose scan failed after a completed handshake keeps the findings it observed (a
 legacy version, an expired or self-signed certificate, and so on, which can be HIGH or CRITICAL) beside "TLS
 capability enumeration incomplete", on both surfaces. The scheduled-scan drift notification now uses the Trends
@@ -1075,9 +1131,8 @@ a check-in re-probe of already-known devices, not by a discovery pass. A check-i
 report and no score, so every report comes from a full scan. A check-in row appears in that report
 only when it is still a device's most recent successful observation, for example because the full
 scan did not probe that device or its probe failed. Such a row is therefore **older** than the rest
-of the report: the quantum-readiness score and every non-hardware section except Key Reuse (§21,
-which reads TLS endpoints from every scan in the database) come from the full scan that wrote the
-report.
+of the report: the quantum-readiness score and every non-hardware section, Key Reuse (§21)
+included, come from the full scan that wrote the report.
 
 **`/compare`'s hardware-drift list still includes check-in-sourced events — badged, not
 hidden.** By design (D-159-I), a drift event written by a check-in run appears in
@@ -1474,22 +1529,23 @@ entries in the CBOM. For the full four-state model — what each state means, wh
 limits (sensor-origin exclusion, `evidence_only` items, the `unmapped` burndown bucket) — see
 `docs/operators-guide.md` §16, which this section does not repeat.
 
-The CLI technical markdown report does not carry closure state. `technical.py` has a burndown
-renderer, but `writer.py` never passes it the burndown or the refusal, so that file never shows
-the section. This is a known defect.
+The CLI technical markdown report carries the same section: the burndown table, or, when closure
+was refused, the refusal statement instead of the table (see "When closure was not computed"
+below).
 
 ### Where closure state appears
 
-- The HTML and DOCX reports each carry a **"Remediation Burndown"** section, with a
+- The HTML and DOCX reports and the CLI technical markdown each carry a **"Remediation Burndown"** section, with a
   byte-identical advisory caption: *"Advisory - remediation burndown does not
   affect the readiness score."* The caption is duplicated once per renderer by design (matching
-  this repo's existing vendor-trend precedent). The three renderer copies (HTML, DOCX, and the unused
-  CLI markdown renderer) are held equal by a test — it is not a single shared
+  this repo's existing vendor-trend precedent). The three renderer copies (HTML, DOCX, and the CLI
+  technical markdown) are held equal by a test — it is not a single shared
   string, but the copies cannot drift apart without that test failing.
 - The CBOM carries a `vulnerabilities` array — CycloneDX VEX — with one entry per remediation item.
 - The dashboard shows closure state on the roadmap items it already displays (the roadmap detail
   panel's closure-state badge), and the Roadmap page carries its own Remediation Burndown table.
-  That table does not show a closure refusal; see "When closure was not computed" below.
+  When closure was refused, the page shows the refusal statement instead of that table; see "When
+  closure was not computed" below.
 
 ### Reading the burndown
 
@@ -1611,9 +1667,13 @@ to prevent: a consultant reading silence as "no progress" is just as wrong as re
 "everything's fine." When you see a refusal statement, the honest response is "we don't have a
 comparable answer this run," not "0 closed."
 
-The dashboard does not show the refusal. Its Roadmap page still renders the burndown table for a
-refused scan, with every item in the Not Verified column and no refusal statement. Read a refusal
-from the exported HTML, PDF or DOCX report, not from the dashboard or the CLI technical markdown.
+The dashboard's Roadmap page shows the same refusal statement, from the same sentence builder the
+reports use, in place of the burndown table; it never shows a burndown table beside a refusal. The
+CLI technical markdown, the HTML, PDF and DOCX reports and the dashboard therefore all state a
+refusal the same way. A scan stored before this release that has remediation fingerprints but no
+recorded closure outcome shows *"Closure state was not recorded for this scan."* on the Roadmap
+page instead of a table: the outcome was never stored for it, and the dashboard does not recompute
+it later, because a recompute could compare it with the wrong prior scan.
 
 > **Client Conversation — Remediation Burndown:**
 > "This burndown section is per deadline, not a single number — we deliberately don't add a
@@ -1775,9 +1835,12 @@ written before 5.30) falls back to `scan_error.rate`, which is exactly the 2.1.0
 `rate_source` then reads `scan_error`.
 
 A fleet scan merged from 5.30.1 sensors counts each sensor's error rows the way the sensor's own
-scan does, so probe-error rates and assessable counts match the sensor's. Coverage-skip advisory
-rows still stay on the sensor, so the console's `scan_error` count can be a little lower than the
-sensor's.
+scan does, so probe-error rates and assessable counts match the sensor's. Sensors on push schema
+1.2.0 also push their coverage-skip advisory rows, so the merged score, assessed domains,
+`scan_error` and `probe_error` match the sensor's own scan; those rows never count as endpoints and
+do not move the score. An older sensor does not push them, so the console's `probe_error` for its
+rows can be a little lower than the sensor's, and the merged view names that sensor (§22,
+"Skipped surfaces in the merged view").
 
 Unanswered mail probes count in the rate's denominator without counting as errors, so a scan
 dominated by refused mail ports can stay under the threshold and escape the ceiling.
@@ -2166,19 +2229,26 @@ The TLS scanner now fingerprints the public key of every leaf certificate it par
 the certificate's SubjectPublicKeyInfo (SPKI), the same construction used by RFC 7469 HPKP
 pinning. A "Key Reuse" section appears in every generated report (CLI technical markdown, HTML,
 and DOCX; the HTML and DOCX leave it out only when the scan database cannot be read) and shows
-which TLS endpoints share the exact same public key. The section reads every scan in the database,
-not only the current one (unlike the exposure map, §23), so its counts and clusters cover the TLS
-rows of all stored scans.
+which TLS endpoints share the exact same public key. The section covers the reported scan only,
+like the exposure map (§23): its counts and clusters come from that scan's TLS endpoints, never
+from other scans stored in the same database, which can belong to other engagements. No report
+and no dashboard page lists key reuse across scans.
 
 **What the section shows:** a coverage line — `"N of M TLS endpoints have SPKI fingerprints."`, where
-`M` counts every stored TLS row across all scans, including rows that never carried a certificate
+`M` counts the scan's distinct TLS endpoints (`host:port`), including endpoints that never carried a certificate
 (failed handshakes), but not the PQC probe's extra row per confirmed hybrid server, which is the
 same server as its own row —
 followed by either a list of shared-key clusters, ordered biggest-first, or an explicit statement
 that no shared keys were found. Each cluster identifies the shared key (certificate subject,
-public-key algorithm and size, and a truncated fingerprint) and lists every stored row (`host:port`)
-using that key. Because the section spans scans, the same `host:port` appears once for each scan
-that saw it, so an endpoint scanned twice with an unchanged key forms a cluster on its own.
+public-key algorithm and size, and a truncated fingerprint) and lists every endpoint (`host:port`)
+using that key, once. An endpoint recorded twice in the scan, or also present in an earlier scan,
+counts once, so it never forms a cluster with itself.
+
+**Known limit: one server under an IP address and a hostname counts as two endpoints.** A scan
+stores each endpoint's host as it was scanned and records no resolved address, so a server
+scanned once by IP address and once by hostname is two `host:port` entries, and with the same
+key they form a two-member cluster. Before treating a two-member cluster as reuse, check whether
+its members are one server under two names.
 
 **Why it is advisory-only:** the italic caption directly under the "Key Reuse" heading —
 `"Advisory - key reuse does not affect the readiness score."` — is not a formality. Key reuse is
@@ -2194,20 +2264,19 @@ scanner cannot make responsibly.
 **How to read the leverage framing:** each cluster is phrased as
 `"Re-keying this certificate remediates N endpoints."` — read this as one remediation action
 (rotate this one certificate/key) that closes N exposures at once, not as N separate problems to
-fix independently. If a cluster lists 12 endpoints, that is one ticket, not twelve. Count the
-distinct `host:port` entries rather than trusting N: N counts rows across scans and can count the
-same endpoint more than once.
+fix independently. If a cluster lists 12 endpoints, that is one ticket, not twelve. N counts
+distinct `host:port` endpoints in this scan, so it matches the list (see the known limit above for
+a server listed under both an IP address and a hostname).
 
 **What the coverage line implies about endpoints scanned before this feature existed:** SPKI
 fingerprints are computed at TLS certificate parse time, starting with 5.21.0. There is no
 backfill — the raw certificate bytes are not persisted anywhere in the database, so a fingerprint
 cannot be reconstructed after the fact for a `crypto_endpoints` row that was written by an older
-scan. A row written before this feature shipped keeps `cert_spki_fingerprint` `NULL` for good:
-re-scanning the host adds a new, fingerprinted row, and the old row stays in `M`. So if your
-coverage line reads `"40 of 120 TLS endpoints have SPKI fingerprints,"` the other 80 are a mix of
-pre-5.21 rows (including older rows for hosts you have since re-scanned) and rows with no
-certificate (failed handshakes). Re-scanning is the only way to fingerprint a
-host, but it does not bring the ratio to 100%.
+scan. A row written before this feature shipped keeps `cert_spki_fingerprint` `NULL` for good,
+but a report covers only its own scan, so re-scanning the host gives the new scan's report a
+fingerprinted endpoint. So if your coverage line reads `"40 of 120 TLS endpoints have SPKI
+fingerprints,"` the other 80 are endpoints with no certificate (failed handshakes), or, in a
+report regenerated for a scan made before 5.21, rows that predate fingerprinting.
 
 **What "no shared keys detected" does and does not mean:** the zero-reuse sentence —
 `"No shared keys detected across N fingerprinted endpoints."` — is a statement about the N
@@ -2347,6 +2416,17 @@ sole per-phase disclosure surface.
 > configured. That's not a finding against your posture — it just means we weren't able to check
 > that domain this time. Add the token and re-scan, and that domain will show up in your coverage
 > going forward."
+
+### Skipped surfaces in the merged view
+
+When sensors are merged, the dashboard's Executive page lists the surfaces the sensors did not
+scan under **Skipped surfaces (not scanned)**: one line per skipped surface, with its host, the
+reason in plain words (for example a database connector that could not reach its targets) and its
+segment. Sensors send these rows from push schema 1.2.0 on. A sensor whose latest push uses an
+older schema (1.1.0 pushes are still accepted) cannot report them, so the list names it with
+"Sensor version does not report skipped surfaces" rather than implying it skipped nothing. The
+skipped rows never count as merged endpoints and do not change the merged score. Each sensor's
+phase record and a merged coverage or confidence summary are not shown yet.
 
 ### `missing-credentials` vs. `disabled-by-config` vs. `missing-extra` — a dashboard scan submitted without credentials (Phase 193)
 
@@ -2704,12 +2784,11 @@ to the two closed ones.
 
 **What this means in practice:** the two pipelines' headline scores agree for the fixtures the
 regression tests cover. If you ever see the headline score, a subscore, the CRITICAL count, or the
-certificate count differ across the two pipelines for the same scan, check the three known causes
-first: a report-side `"HTTP on TLS-designated port"` finding; `intelligence.calibration_overrides`
-in the scan's config, which the report applies and the dashboard does not; and, when you are viewing
-an older scan, a scoring profile that differs from the newest run's, because the dashboard rescores
-every scan with the profile from the newest intelligence file. Any other divergence is a defect to
-report, not an expected artifact difference.
+certificate count differ across the two pipelines for the same scan, check the known cause
+first: a report-side `"HTTP on TLS-designated port"` finding. The calibration is no longer a cause:
+both pipelines score a scan with the profile and `intelligence.calibration_overrides` it recorded
+when it ran (§3.6, "One scan, one calibration"), whichever scan you are viewing. Any other
+divergence is a defect to report, not an expected artifact difference.
 
 ### Formats can be unavailable, with a reason
 

@@ -10,12 +10,16 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Changed
 
-- The readiness score version is unchanged (`SCORING_VERSION` is still 4.0). Most fixes below change what a scan
-  records or which finding it raises, and one changes how a newly assessed area enters the score, so the scores of
-  some estates move, as the next twenty-eight entries say. Each example is measured on a two-endpoint estate: the
-  changed endpoint plus one ordinary TLS 1.3 server. The first seventeen were measured before the last of the
-  twenty-eight (a newly assessed area enters the score neutrally), which lowers most of those estates by 1 to 3 more
-  points.
+- The readiness score version is now 4.1 (`SCORING_VERSION` 4.1, "scoring v4.1 — not comparable with v4.0 or earlier
+  scores"), so a score from this release should not be compared with one from 5.31.0 or earlier, including reports
+  already generated. Two scoring rules changed for the same evidence (closed ports, liveness and other advisory rows
+  are no longer scan errors, and a newly assessed area enters the score neutrally), and an open MEDIUM finding now
+  limits the score to 95. The score curve, the weights and the existing ceilings are unchanged. Most other fixes
+  below change what a scan records or which finding it raises, so the scores of some estates move, as the next
+  thirty-one entries say. Unless an entry says otherwise, each example is measured on a two-endpoint estate: the
+  changed endpoint plus one ordinary TLS 1.3 server. The first seventeen were measured before the twenty-eighth (a
+  newly assessed area enters the score neutrally), which lowers most of those estates by 1 to 3 more points; the
+  last three were measured at the end of this release.
 - An ECDSA P-256 (or larger) SAML signing certificate is no longer reported as a weak CRITICAL key, so estates with
   one no longer have their readiness score capped by it (measured 31 -> 77 on a two-endpoint example); RSA keys
   below 2048 bits still score as before.
@@ -111,13 +115,30 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   raises the readiness score: a clean domain is neutral and a weak one lowers it. The three endpoint domains set the
   score and each other domain can only subtract its own shortfall. Most estates move down by 1 to 3 points (an
   ordinary TLS 1.3 server 77 -> 75; the reference ladder 78 -> 74, 46 -> 42, 24 -> 19). Estates capped by a CRITICAL
-  finding with a weak identity domain can move up by 1 (33 -> 34). The formula version stays 4.0.
+  finding with a weak identity domain can move up by 1 (33 -> 34). This is one of the changes that make the score
+  version 4.1.
+- An open MEDIUM finding now limits the readiness score to 95, which is still EXCELLENT. A scan that would otherwise
+  score 96 to 100 reads 95, with the reason "N open MEDIUM finding(s) — score limited to 95 (computed C)"; a score
+  of 95 or below is unchanged, so no rating changes. The oqs-nginx lab (an ML-DSA leaf certificate from an untrusted
+  CA plus a hybrid post-quantum key exchange) moves from 100 to 95, and so does an RSA-2048 server with a certificate
+  from an untrusted CA and a hybrid key exchange.
+- Every dashboard score for a scan now uses the calibration (profile and calibration overrides) that scan ran with:
+  the headline, scan history, both sides of Compare, the Trends page and its timeline, and the scheduled-scan
+  notification. Before, each surface chose its own: the headline used the newest report's profile without its
+  overrides and the others used balanced, so one scan could show several numbers (measured: a scan run as strict
+  with overrides that scores 23 read 28 on the headline and 30 everywhere else; it now reads 23 on every surface). A
+  scan stored before this release has no recorded calibration: it is scored with its dashboard job's profile, or
+  balanced, and the page says "Calibration not recorded for this scan; scored as <profile>."
+- A merged (multi-sensor) score now uses the console's calibration as configured when the merge ran, for the overall
+  score and every segment, and records it with the merge; `quirk sensor merge` and the automatic merge both do this.
+  It used to be balanced whatever the console was set to (the same scan merged under strict with overrides: 30, now
+  23). Merges recorded before this release are scored balanced and say that the calibration was not recorded.
 - Stored scans are re-read through the current rules, so the Kerberos, DNSSEC, S/MIME, AD CS, HTTP, post-handshake,
   broker and ECDSA changes above also apply to scans stored before this release: the score shown when such a scan is
   opened can differ from the score saved with it, while reports already generated keep their numbers. One change
   applies to new scans only: AD CS ESC6 (Subordinate CA EKU) rows stored as HIGH read as MEDIUM now.
-- The liveness, bearer-token, old-OpenSSL, post-quantum probe row, legacy-TLS roadmap, burndown and neutral-entry
-  changes above are read at query time, so a scan stored before this release reads differently when its report or
+- The liveness, bearer-token, old-OpenSSL, post-quantum probe row, legacy-TLS roadmap, burndown, neutral-entry and
+  MEDIUM-limit changes above are read at query time, so a scan stored before this release reads differently when its report or
   dashboard page is rebuilt (its saved score is unchanged). The DNSSEC, Kafka and AMQP fixes are in the scanners and
   apply to new scans only: stored "DNSSEC: NONE", "Plaintext Kafka listener detected" and "Plaintext AMQP listener
   detected" rows keep their HIGH until the target is re-scanned.
@@ -209,6 +230,18 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   executive Markdown reports now say so ("Liveness pre-pass ran as a TCP connect sweep: no raw-socket privilege").
 - The chaos lab's broker profile now runs Kafka on the ports its oracle describes (29092 plaintext, 29093 TLS); the
   Kafka service used to ignore its mounted configuration and listen on neither.
+- The CLI technical report now shows the remediation burndown, or, when this scan could not be compared with the
+  previous one, the reason instead of a burndown table.
+- The dashboard Roadmap page shows the reason a scan's closure could not be computed instead of a burndown table, and
+  says "Closure state was not recorded for this scan." for scans stored before this release.
+- Key reuse counts each endpoint once: an endpoint recorded twice in one scan, or also present in an earlier scan, no
+  longer forms a key-reuse cluster with itself, and the report's key reuse covers only the reported scan. One limit
+  remains: an endpoint recorded once by IP address and once by hostname still counts as two.
+- `quirk.validate` no longer reports "intelligence.roadmap must be a list" for the intelligence file every scan
+  writes: it accepts the roadmap object the scan writes, and still the older list.
+- The merged view now lists the surfaces sensors skipped (for example a database connector that could not reach its
+  targets) and names sensors whose version does not report them. Sensors push those rows in push schema 1.2.0 (1.1.0
+  pushes are still accepted); the rows never count as endpoints and do not change the score.
 
 ## [5.31.0] - 2026-12-06
 

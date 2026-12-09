@@ -97,9 +97,18 @@ def _validate_intelligence(intel: Dict[str, Any], errors: List[str], warnings: L
     conf = intel.get("confidence")
     _require_keys(conf, ["confidence", "confidence_factors"], "intelligence.confidence", errors)
 
+    # Phase 258 CAL-06 D-11: the writer emits build_phased_roadmap()'s dict
+    # ({"roadmap_version", "item_count", "phase_counts", "items": [...]});
+    # only `items` is required, and it must be a list. The legacy list form
+    # (pre-Phase 201 intelligence files) is still accepted.
     roadmap = intel.get("roadmap")
-    if not isinstance(roadmap, list):
-        errors.append("intelligence.roadmap must be a list")
+    if isinstance(roadmap, dict):
+        if not isinstance(roadmap.get("items"), list):
+            errors.append("intelligence.roadmap.items must be a list")
+    elif not isinstance(roadmap, list):
+        errors.append(
+            "intelligence.roadmap must be a dict with a list 'items' or a legacy list"
+        )
 
 
 def validate_run(output_dir: Path) -> ValidationResult:

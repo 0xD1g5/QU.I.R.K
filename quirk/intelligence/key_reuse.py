@@ -2,7 +2,9 @@
 
 Key reuse — two or more TLS endpoints presenting the same public key
 (the same SPKI SHA-256 fingerprint) — is derived HERE, at read time, by a
-``GROUP BY cert_spki_fingerprint HAVING COUNT(*) >= 2`` aggregate query.
+``GROUP BY cert_spki_fingerprint HAVING COUNT(*) >= 2`` aggregate query over
+the DISTINCT (fingerprint, host, port) set (Phase 258 D-07: endpoints, not
+rows).
 There is no denormalized ``is_shared_key`` boolean column and no stored
 ``key_reuse_clusters`` table anywhere in this codebase (D-03, ROADMAP
 success criterion 2) — the persisted fingerprint on ``CryptoEndpoint`` is
@@ -61,34 +63,46 @@ def _not_pqc_probe_row(query):
 def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
     """Derive key-reuse clusters from persisted SPKI fingerprints.
 
-    ``scan_run_id`` is OPT-IN scoping, added 2026-09-14. When ``None`` (the
-    default) this aggregates across every scan in the database — D-03's
-    deliberate choice, which ``quirk/reports/writer.py::_load_key_reuse``
-    depends on ("key reuse [is] a global, cross-scan query rather than a
-    scan-scoped one"). When a ``scan_run_id`` is supplied, every query below is
-    filtered to that run.
+    ``scan_run_id`` scopes every query below to that run. Every report
+    surface passes it (Phase 258 D-08, wired in 258-06), as the exposure map
+    already did: a report shows key reuse for the reported scan only, never a
+    cross-scan list, because the shared ``quirk.db`` holds other engagements
+    and a cross-scan list could disclose another client's hosts. ``None`` is
+    the cross-scan aggregate over every scan in the database, kept only for
+    non-report callers; any surface that shows it must say it is not limited
+    to one scan. Before 2026-09-14 ``None`` was the only behaviour, and the
+    exposure map drew endpoints the displayed scan never touched (see
+    ``tests/test_exposure_map_scan_scoping.py``).
 
-    The exposure map opts in; the report surface does not. That asymmetry is
-    deliberate, because the two answer different questions: a report asks "has
-    this key ever been seen reused", the map draws "the estate as this scan
-    found it". Rendering the cross-scan answer on the map drew endpoints the
-    displayed scan never touched, and manufactured self-edges when one endpoint
-    appeared once per run and was all-paired against itself. See
-    ``tests/test_exposure_map_scan_scoping.py`` for the measured shape.
+    Counting unit (Phase 258 D-07): one endpoint is one distinct
+    ``(host, port)``. ``member_count``, the HAVING/ORDER BY count, ``total``
+    and ``fingerprinted`` all count distinct ``(host, port)`` pairs, and
+    ``members`` lists each pair once, so an endpoint recorded twice in one
+    scan (or, when ``scan_run_id`` is ``None``, scanned in several runs) can
+    never form a cluster with itself.
+
+    Known limit (Phase 258 A-02): ``CryptoEndpoint`` stores ``host`` and
+    ``port`` only and has no resolved-IP column, so a row recorded by IP and a
+    row recorded by hostname for the same server are two distinct
+    ``(host, port)`` pairs and can still form a cluster. Tracked as ledger row
+    ``261208-key-reuse-ip-and-hostname-rows-count-as-two-endpoints``;
+    ``tests/test_key_reuse_query.py::test_ip_and_hostname_rows_still_cluster_known_limit``
+    pins the current behaviour.
 
     Returns, with ALL THREE keys ALWAYS present (never sparse):
         {
             "clusters": [...],    # ordered by member_count DESC (D-04),
                                    # fingerprint ASC tiebreaker; [] when
                                    # no reuse exists
-            "fingerprinted": int, # TLS endpoints with a non-NULL fingerprint
-            "total": int,         # TLS endpoints in total
+            "fingerprinted": int, # distinct TLS (host, port) with a
+                                   # non-NULL fingerprint
+            "total": int,         # distinct TLS (host, port) in total
         }
 
     Each cluster element:
         {
             "fingerprint": str,        # full 64-char hex digest
-            "member_count": int,       # >= 2
+            "member_count": int,       # distinct (host, port), >= 2
             "cert_subject": str | None,
             "cert_pubkey_alg": str | None,
             "cert_pubkey_size": int | None,
@@ -97,7 +111,7 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
 
     Read-only: this function persists nothing and performs no writes.
     """
-    # One place that decides what "in scope" means, so the four queries below
+    # One place that decides what "in scope" means, so the queries below
     # cannot drift apart (Phase 257 D-20: each also goes through
     # _not_pqc_probe_row for the same reason) — a partially-scoped derivation (clusters filtered but
     # members not, say) would silently reintroduce the cross-scan members this
@@ -107,49 +121,47 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
             return query
         return query.filter(CryptoEndpoint.scan_run_id == scan_run_id)
 
-    total = (
-        _in_scope(_not_pqc_probe_row(
-            session.query(func.count(CryptoEndpoint.id))
-            .filter(CryptoEndpoint.protocol == "TLS")
-        ))
-        .scalar()
-        or 0
-    )
-    fingerprinted = (
-        _in_scope(_not_pqc_probe_row(
-            session.query(func.count(CryptoEndpoint.id))
-            .filter(
-                CryptoEndpoint.protocol == "TLS",
-                CryptoEndpoint.cert_spki_fingerprint.isnot(None),
+    # Phase 258 D-07: every count is over DISTINCT (host, port) endpoints,
+    # never over rows. One endpoint recorded twice (a double row inside one
+    # scan, or the same host:port in an earlier run when unscoped) is one
+    # endpoint, so it can never form a cluster with itself.
+    def _distinct_tls_endpoints(*extra_columns, fingerprinted_only=False):
+        query = session.query(
+            *extra_columns, CryptoEndpoint.host, CryptoEndpoint.port
+        ).filter(CryptoEndpoint.protocol == "TLS")
+        if fingerprinted_only:
+            query = query.filter(
+                CryptoEndpoint.cert_spki_fingerprint.isnot(None)  # D-12: exclude NULL
             )
-        ))
-        .scalar()
-        or 0
+        return _in_scope(_not_pqc_probe_row(query)).distinct().subquery()
+
+    total_set = _distinct_tls_endpoints()
+    total = session.query(func.count()).select_from(total_set).scalar() or 0
+
+    fingerprinted_set = _distinct_tls_endpoints(fingerprinted_only=True)
+    fingerprinted = (
+        session.query(func.count()).select_from(fingerprinted_set).scalar() or 0
     )
 
+    # (fingerprint, host, port) triples, distinct, then grouped per fingerprint.
+    pairs = _distinct_tls_endpoints(
+        CryptoEndpoint.cert_spki_fingerprint, fingerprinted_only=True
+    )
+    endpoint_count = func.count().label("member_count")
     dupe_fingerprints = (
-        _in_scope(_not_pqc_probe_row(
-            session.query(
-                CryptoEndpoint.cert_spki_fingerprint,
-                func.count(CryptoEndpoint.id).label("member_count"),
-            )
-            .filter(
-                CryptoEndpoint.protocol == "TLS",
-                CryptoEndpoint.cert_spki_fingerprint.isnot(None),  # D-12: exclude NULL
-            )
-        ))
-        .group_by(CryptoEndpoint.cert_spki_fingerprint)
-        .having(func.count(CryptoEndpoint.id) >= 2)
+        session.query(pairs.c.cert_spki_fingerprint, endpoint_count)
+        .group_by(pairs.c.cert_spki_fingerprint)
+        .having(func.count() >= 2)
         .order_by(
-            func.count(CryptoEndpoint.id).desc(),  # D-04: biggest leverage first
-            CryptoEndpoint.cert_spki_fingerprint.asc(),  # deterministic tiebreaker
+            func.count().desc(),  # D-04: biggest leverage first
+            pairs.c.cert_spki_fingerprint.asc(),  # deterministic tiebreaker
         )
         .all()
     )
 
     clusters = []
     for fingerprint, member_count in dupe_fingerprints:
-        members = (
+        rows = (
             _in_scope(_not_pqc_probe_row(
                 session.query(CryptoEndpoint)
                 .filter(
@@ -157,9 +169,22 @@ def compute_key_reuse_clusters(session: Any, scan_run_id: Any = None) -> dict:
                     CryptoEndpoint.cert_spki_fingerprint == fingerprint,
                 )
             ))
-            .order_by(CryptoEndpoint.host.asc(), CryptoEndpoint.port.asc())
+            .order_by(
+                CryptoEndpoint.host.asc(),
+                CryptoEndpoint.port.asc(),
+                CryptoEndpoint.id.asc(),
+            )
             .all()
         )
+        # Dedupe by (host, port): each endpoint is listed once (D-07).
+        members = []
+        seen = set()
+        for row in rows:
+            key = (row.host, row.port)
+            if key in seen:
+                continue
+            seen.add(key)
+            members.append(row)
         identity = members[0]
         clusters.append(
             {

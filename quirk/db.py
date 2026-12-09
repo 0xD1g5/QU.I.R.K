@@ -216,6 +216,16 @@ _PHASE180_SCOPE_SIGNATURE_COLUMNS: tuple[tuple[str, str], ...] = (
     # written under signature_version 1.0.0 (pre-Phase-180) predate it.
     ("target_set_digest", "VARCHAR(64)"),
 )
+# Phase 258 CAL-01 D-04: the console calibration a merged view was scored under.
+# Nullable; merge runs written before Phase 258 read as "not recorded".
+_PHASE258_MERGE_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("calibration_profile", "VARCHAR(16)"),
+    ("calibration_overrides_json", "TEXT"),
+)
+# Phase 258 CAL-03 A-04: sensor payload schema version per accepted push.
+_PHASE258_SENSOR_PUSH_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("schema_version", "VARCHAR(16)"),
+)
 # Phase 225.1 D-12: source address + sensor id on sensor-push audit rows.
 _PHASE2251_DELIVERY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("client_ip", "VARCHAR(64)"),
@@ -313,6 +323,8 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("crypto_endpoints", _PHASE230_COLUMNS),  # Phase 230 DETECT-01 D-02a
     ("crypto_endpoints", _PHASE246_COLUMNS),  # Phase 246 TLSENG-02 D-19
     ("integration_deliveries", _PHASE2251_DELIVERY_COLUMNS),  # Phase 225.1 D-12
+    ("merge_runs",       _PHASE258_MERGE_RUN_COLUMNS),    # Phase 258 CAL-01 D-04
+    ("sensor_pushes",    _PHASE258_SENSOR_PUSH_COLUMNS),  # Phase 258 CAL-03 A-04
 )
 
 
@@ -607,6 +619,27 @@ def _ensure_server_settings_tables(engine) -> None:
     Base.metadata.create_all(engine, checkfirst=True)
 
 
+# Phase 258 — CAL-01 D-01
+def _ensure_scan_calibration_table(engine) -> None:
+    """Phase 258 CAL-01 D-01: create scan_calibration if absent (idempotent).
+
+    ScanCalibration is registered on Base.metadata via import of quirk.models.
+    Same checkfirst=True pattern as _ensure_server_settings_tables. New table
+    only, NOT new columns.
+    """
+    Base.metadata.tables["scan_calibration"].create(engine, checkfirst=True)
+
+
+# Phase 258 — CAL-05 D-10
+def _ensure_scan_closure_state_table(engine) -> None:
+    """Phase 258 CAL-05 D-10 / A-04: create scan_closure_state if absent (idempotent).
+
+    ScanClosureState is registered on Base.metadata via import of quirk.models.
+    New table only, NOT new columns.
+    """
+    Base.metadata.tables["scan_closure_state"].create(engine, checkfirst=True)
+
+
 def init_db(db_path: str) -> Engine:
     """
     Ensure the sqlite DB file exists on disk and all tables are created.
@@ -650,6 +683,8 @@ def init_db(db_path: str) -> Engine:
     _ensure_remediation_closure_events_table(engine)  # Phase 180 — CLOSE-02
     _ensure_scan_phase_records_table(engine)  # Phase 192 — OBS-01
     _ensure_server_settings_tables(engine)  # Phase 250 — ADMIN-04
+    _ensure_scan_calibration_table(engine)  # Phase 258 — CAL-01 D-01
+    _ensure_scan_closure_state_table(engine)  # Phase 258 — CAL-05 D-10
     # Phase 107 D-02: explicit idempotent index on crypto_endpoints.sensor_id.
     # Column(index=True) + create_all(checkfirst=True) does NOT retro-add an
     # index to a pre-existing table, so this step is required for backward

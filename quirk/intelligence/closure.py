@@ -114,6 +114,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from sqlalchemy import func
 
 from quirk.db import get_session
+from quirk.intelligence.closure_disclosure import record_closure_state
 from quirk.intelligence.remediation import (
     CLOSURE_EVENT_TYPES,
     DEFAULT_ITEM_STATE,
@@ -439,6 +440,7 @@ def compute_closure(
             )
             if prior_scan_run_id is None:
                 counters["refused_no_prior"] = 1
+                _record_refusal(session, scan_run_id, "refused_no_prior")
                 return counters
 
             comparable, reason = scans_are_comparable(
@@ -448,6 +450,7 @@ def compute_closure(
             )
             if not comparable:
                 counters[f"refused_{reason}"] = 1
+                _record_refusal(session, scan_run_id, f"refused_{reason}")
                 return counters
 
             current_sig = (
@@ -587,6 +590,7 @@ def compute_closure(
                     scan_run_id,
                 )
                 counters["refused_missing_snapshot"] = 1
+                _record_refusal(session, scan_run_id, "refused_missing_snapshot")
                 return counters
 
             prior_rows = (
@@ -975,13 +979,48 @@ def compute_closure(
                     if inserted.remediation_item_id is None:
                         inserted.remediation_item_id = closed_item.id
 
+            # Phase 258 D-10: closure ran comparably; NULL reason_key, committed
+            # with the closure rows themselves.
+            record_closure_state(session, scan_run_id, None)
             session.commit()
         return counters
     except Exception:  # noqa: BLE001 — must never fail a scan
+        # Phase 258 D-10 / RESEARCH Q1: write nothing here. get_session rolls
+        # back, so the scan has no scan_closure_state row and the dashboard
+        # reads "Closure state was not recorded for this scan." A row built
+        # from these zeroed counters would claim a comparability nobody
+        # established.
         logger.exception(
             "closure: failed to compute closure for scan_run_id=%s", scan_run_id
         )
         return _zero_counters()
+
+
+def _record_refusal(session: Any, scan_run_id: str, reason_key: str) -> None:
+    """Phase 258 D-10 / A-04: persist a scan-level refusal before returning.
+
+    ``reason_key`` is exactly the counter key compute_closure returns, so the
+    dashboard (closure_refusal_from_reason_key) and the report
+    (closure_refusal_from_counters) build the same sentence. The early return
+    leaves the with-block without the success commit, so commit here.
+
+    258 review WR-02: this write is disclosure bookkeeping only. A failure here
+    (e.g. ``database is locked``) is logged and rolled back, and never reaches
+    compute_closure's broad except: the caller's refusal counters stay intact,
+    so the report still prints the refusal, never a burndown table (D-09).
+    """
+    try:
+        record_closure_state(session, scan_run_id, reason_key)
+        session.commit()
+    except Exception:  # noqa: BLE001 - disclosure bookkeeping only
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001 - nothing more to undo
+            pass
+        logger.exception(
+            "closure: could not persist refusal %s for scan_run_id=%s",
+            reason_key, scan_run_id,
+        )
 
 
 def closure_counts(session: Any, *, scan_run_id: str) -> Dict[str, int]:

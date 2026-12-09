@@ -101,6 +101,32 @@ export function humanSkipReason(reason: string | null | undefined): string {
 }
 
 /**
+ * Phase 258 D-06: a coverage-skip ADVISORY row's scan_error_category in plain words, for the
+ * merged view's skipped-surfaces list. Mirrors target_outcome.py SKIP_REASON_TO_ADVISORY_CATEGORY
+ * (category -> skip reason) so the wording is HUMAN_REASON's, never a second copy. The two
+ * environment categories have no skip reason and carry their own phrase.
+ */
+const CATEGORY_TO_SKIP_REASON: Record<string, string> = {
+  internal_target_refused: "internal-target-refused",
+  auth_failed: "auth-failed",
+  missing_credentials: "missing-credentials",
+  targets_unreachable: "failed",
+  unexpected_response: "unexpected-response",
+  scanner_error: "scanner-error",
+  invalid_input: "invalid-config",
+}
+const ENVIRONMENT_CATEGORY: Record<string, string> = {
+  missing_extra: "an optional QUIRK component is not installed on the sensor",
+  missing_binary: "a required tool is not installed on the sensor",
+}
+
+export function humanSkipCategory(category: string): string {
+  const reason = CATEGORY_TO_SKIP_REASON[category]
+  if (reason) return humanSkipReason(reason)
+  return ENVIRONMENT_CATEGORY[category] ?? category.replace(/_/g, " ")
+}
+
+/**
  * Honest empty-state text for a card fed by `phaseNames`. Returns `fallback` when no coverage is
  * recorded, a listed phase is absent, or every listed phase is disabled-by-config.
  */

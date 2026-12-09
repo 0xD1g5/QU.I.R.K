@@ -20,6 +20,7 @@ import {
   type AssessmentState,
 } from "@/lib/qramm-assessment"
 import quirkLogoUrl from "@/assets/brand/quirk-logo.svg"
+import { CalibrationNote } from "@/components/CalibrationNote"
 
 const FRAMEWORK_DISPLAY: Record<string, string> = {
   NIST_PQC: "NIST PQC Standards",
@@ -571,6 +572,14 @@ export function PrintPage() {
               {score.rating_cap_reason && (
                 <div className="score-cap-reason">{score.rating_cap_reason}</div>
               )}
+              {/* Phase 258 D-03: the API's calibration note verbatim, else the profile. */}
+              <div>
+                <CalibrationNote
+                  profile={score.calibration_profile}
+                  recorded={score.calibration_recorded}
+                  note={score.calibration_note}
+                />
+              </div>
             </div>
             <div className="score-item">
               <div className="score-number">{score.subscores.hygiene ?? "—"}</div>

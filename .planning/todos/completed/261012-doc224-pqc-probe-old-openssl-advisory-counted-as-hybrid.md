@@ -4,8 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-OPS-A-* (operators-guide.md section 6.2, PQC-hybrid probe)
 priority: medium
 area: run_scan.py, quirk/intelligence/evidence.py, quirk/intelligence/scoring.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -40,3 +40,7 @@ scanner host's OpenSSL build rather than on the estate. The operators guide now 
 `run_scan.py` `_run_pqc_phase`. Effort **S** to **M**: a counter split in `evidence.py` plus one branch in `scoring.py`
 and a test; **M** if report wording and golden fixtures (`REGEN_CBOM_FIXTURES`) move. Unknown: whether the D-05 decision was
 made for a reason beyond the code comment (PQC-03 requirements text). No spike needed.
+
+## Resolution
+
+Decision D-23: the advisory is not a hybrid detection. It counts in `pqc_probe_inconclusive_count` (evidence schema 1.7.0), which the scorer does not read, so the no-PQC ceiling applies and the agility credit is not granted; it also stopped costing a scan-error penalty (SCORE-15). Old-OpenSSL host 98 -> 75 between releases. Reason in docs/report-interpretation.md §3 / §3.6 and docs/operators-guide.md. Merged via PR #128. Evidence: tests/test_pqc_advisory_not_hybrid_257.py. Closed 2026-12-08 (merge commit c426341a).

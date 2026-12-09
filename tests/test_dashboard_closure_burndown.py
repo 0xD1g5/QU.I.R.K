@@ -8,6 +8,15 @@ Covers:
 - `_derive_closure_burndown()` honest-absence and firewall behavior.
 - The `/api/scan/latest` route: 200 (never 500) on a closure-lookup failure,
   and no `total`/`percent` key anywhere in the serialized burndown payload.
+
+Phase 258 CAL-05 D-10: with fingerprints present, the burndown reads the
+persisted `scan_closure_state` row. A scan-level refusal there yields no
+buckets and the refusal sentence from `closure_disclosure` (the same builder
+the reports use); a missing row yields "Closure state was not recorded for
+this scan."; only a row with a NULL reason_key (closure ran comparably) yields
+the bucket table. Fixtures that expect buckets therefore seed a NULL-reason
+row (`_closure_ran`). Mutation M4 (ignore the stored refusal) turns the
+refusal tests red.
 """
 from __future__ import annotations
 
@@ -19,7 +28,22 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from quirk.dashboard.api.routes.scan import _derive_closure_burndown, _derive_roadmap
-from quirk.models import Base, CryptoEndpoint, RemediationItem, RemediationItemFingerprint
+from quirk.models import (
+    Base,
+    CryptoEndpoint,
+    RemediationItem,
+    RemediationItemFingerprint,
+    ScanClosureState,
+)
+
+
+def _closure_ran(db, scan_run_id: str, reason_key=None) -> None:
+    """258 D-10: the closure-state row run_scan writes when closure runs."""
+    db.add(ScanClosureState(
+        scan_run_id=scan_run_id,
+        reason_key=reason_key,
+        computed_at=datetime.datetime(2026, 12, 1, 0, 0, 0),
+    ))
 
 
 def _make_session():
@@ -214,6 +238,7 @@ def test_derive_closure_burndown_with_fingerprints_returns_unmapped_bucket():
             port=80,
             state="open",
         ))
+        _closure_ran(db, "scan-2")
         db.commit()
 
         result = _derive_closure_burndown(db, "scan-2")
@@ -246,6 +271,7 @@ def test_derive_closure_burndown_raise_injection_returns_none(monkeypatch):
             port=80,
             state="open",
         ))
+        _closure_ran(db, "scan-3")
         db.commit()
 
         def _boom(session, *, scan_run_id):
@@ -305,6 +331,7 @@ def _seed_scan(TestingSession, scan_run_id: str, scanned_at: datetime.datetime, 
                 port=443,
                 state="open",
             ))
+            _closure_ran(db, scan_run_id)
         db.commit()
     finally:
         db.close()
@@ -390,6 +417,232 @@ def test_scan_latest_roadmap_nodes_carry_closure_state_field():
         for node in data["roadmap"]["nodes"]:
             assert "closure_state" in node
             assert "slug" in node
+    finally:
+        client.close()
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Phase 258 CAL-05 D-10: the stored closure outcome decides the payload
+# ---------------------------------------------------------------------------
+
+
+def _seed_fingerprint(db, scan_run_id: str) -> None:
+    db.add(RemediationItemFingerprint(
+        scan_run_id=scan_run_id,
+        slug="plaintext-http-exposure",
+        finding_fingerprint=f"fp-{scan_run_id}",
+        host="10.0.0.1",
+        port=80,
+        state="open",
+    ))
+
+
+def test_stored_scan_level_refusal_yields_refusal_not_a_table():
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _seed_fingerprint(db, "scan-r")
+        _closure_ran(db, "scan-r", "refused_scope_mismatch")
+        db.commit()
+        result = _derive_closure_burndown(db, "scan-r")
+        assert result is not None
+        assert result.buckets == []
+        assert result.unavailable_reason == (
+            "Closure not computed: scan scope differs from the prior scan."
+        )
+        assert result.refusal_reason_key == "refused_scope_mismatch"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_refusal_sentence_is_the_shared_builder_for_every_scan_level_key():
+    from quirk.intelligence.closure_disclosure import (
+        _SCAN_LEVEL_REFUSAL_KEYS,
+        closure_refusal_from_counters,
+    )
+
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        for i, key in enumerate(_SCAN_LEVEL_REFUSAL_KEYS):
+            sid = f"scan-k{i}"
+            _seed_fingerprint(db, sid)
+            _closure_ran(db, sid, key)
+        db.commit()
+        for i, key in enumerate(_SCAN_LEVEL_REFUSAL_KEYS):
+            result = _derive_closure_burndown(db, f"scan-k{i}")
+            assert result.buckets == []
+            assert result.unavailable_reason == closure_refusal_from_counters({key: 1})["statement"]
+            assert result.refusal_reason_key == key
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_fingerprints_without_a_stored_row_read_not_recorded():
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _seed_fingerprint(db, "scan-n")
+        db.commit()
+        result = _derive_closure_burndown(db, "scan-n")
+        assert result is not None
+        assert result.buckets == []
+        assert result.unavailable_reason == "Closure state was not recorded for this scan."
+        assert result.refusal_reason_key is None
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_null_reason_row_yields_the_bucket_table():
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _seed_fingerprint(db, "scan-ok")
+        _closure_ran(db, "scan-ok", None)
+        db.commit()
+        result = _derive_closure_burndown(db, "scan-ok")
+        assert result.unavailable_reason is None
+        assert result.refusal_reason_key is None
+        assert {b.bucket for b in result.buckets} >= {"unmapped", "key_establishment"}
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_non_scan_level_reason_key_is_never_a_table():
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _seed_fingerprint(db, "scan-x")
+        _closure_ran(db, "scan-x", "refused_missing_snapshot")
+        db.commit()
+        result = _derive_closure_burndown(db, "scan-x")
+        assert result.buckets == []
+        assert result.unavailable_reason == "Closure state was not computed for this scan."
+        assert result.refusal_reason_key is None
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_zero_fingerprints_keep_not_computed_even_with_a_refusal_row():
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _closure_ran(db, "scan-z", "refused_no_prior")
+        db.commit()
+        result = _derive_closure_burndown(db, "scan-z")
+        assert result.buckets == []
+        assert result.unavailable_reason == "Closure state was not computed for this scan."
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_scan_latest_route_carries_the_stored_refusal():
+    client, TestingSession, engine = _client_and_session()
+    try:
+        scanned_at = datetime.datetime(2026, 9, 1, 16, 0, 0)
+        scan_run_id = scanned_at.isoformat()
+        _seed_scan(TestingSession, scan_run_id, scanned_at, with_fingerprint=False)
+        db = TestingSession()
+        _seed_fingerprint(db, scan_run_id)
+        _closure_ran(db, scan_run_id, "refused_no_prior")
+        db.commit()
+        db.close()
+
+        burndown = client.get("/api/scan/latest").json()["burndown"]
+        assert burndown["buckets"] == []
+        assert burndown["unavailable_reason"] == (
+            "Closure not computed: no comparable prior scan exists."
+        )
+        assert burndown["refusal_reason_key"] == "refused_no_prior"
+    finally:
+        client.close()
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 258-07 post-plan fix: the route keys closure on the real scan_run_id
+# ---------------------------------------------------------------------------
+#
+# run_scan writes RemediationItem, RemediationItemFingerprint and
+# ScanClosureState under the run's scan_run_id (started_utc, tz-aware ISO).
+# /api/scan/latest with no scan_id anchors on MAX(scanned_at), a different
+# instant. Every route fixture above sets scan_run_id = scanned_at.isoformat(),
+# which made the two keys equal and hid the route joining on the wrong one.
+# These fixtures keep them apart the way a real scan does.
+
+_REAL_RUN_ID = "2026-09-02T09:58:03.412907+00:00"
+_REAL_SCANNED_AT = datetime.datetime(2026, 9, 2, 10, 4, 17, 250000)
+
+
+def _seed_realistic_scan(TestingSession, reason_key) -> None:
+    assert _REAL_RUN_ID != _REAL_SCANNED_AT.isoformat()
+    db = TestingSession()
+    try:
+        db.add(CryptoEndpoint(
+            host="10.0.0.1", port=443, protocol="TLS",
+            scanned_at=_REAL_SCANNED_AT, scan_run_id=_REAL_RUN_ID,
+        ))
+        db.add(RemediationItem(
+            slug="plaintext-http-exposure", scan_run_id=_REAL_RUN_ID,
+            title="Remove plaintext HTTP exposure", phase="NOW", state="closed",
+        ))
+        _seed_fingerprint(db, _REAL_RUN_ID)
+        _closure_ran(db, _REAL_RUN_ID, reason_key)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_scan_latest_without_scan_id_shows_stored_refusal_for_real_run_id():
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, "refused_no_prior")
+        data = client.get("/api/scan/latest").json()
+        assert data["meta"]["scan_id"] == _REAL_SCANNED_AT.isoformat()
+        burndown = data["burndown"]
+        assert burndown["buckets"] == []
+        assert burndown["refusal_reason_key"] == "refused_no_prior"
+        assert burndown["unavailable_reason"] == (
+            "Closure not computed: no comparable prior scan exists."
+        )
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_scan_latest_without_scan_id_shows_burndown_for_null_reason_row():
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, None)
+        burndown = client.get("/api/scan/latest").json()["burndown"]
+        assert burndown["unavailable_reason"] is None
+        assert burndown["refusal_reason_key"] is None
+        assert {b["bucket"] for b in burndown["buckets"]} >= {"unmapped"}
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_scan_latest_without_scan_id_roadmap_node_carries_real_run_state(monkeypatch):
+    monkeypatch.setattr(
+        "quirk.intelligence.roadmap.build_phased_roadmap",
+        lambda evidence, scoring: _fake_roadmap_items(
+            [("Remove plaintext HTTP exposure", "NOW")]
+        ),
+    )
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, None)
+        nodes = client.get("/api/scan/latest").json()["roadmap"]["nodes"]
+        node = next(n for n in nodes if n["slug"] == "plaintext-http-exposure")
+        assert node["closure_state"] == "closed"
     finally:
         client.close()
         engine.dispose()

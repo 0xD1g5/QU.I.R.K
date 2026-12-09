@@ -9,7 +9,7 @@ Each scan writes `intelligence-<timestamp>.json` in the configured output direct
 
 ## Top-level fields
 
-`quirk/validate.py` (`python -m quirk.validate --output-dir <dir>`) checks the file's required keys. Its `roadmap` check currently expects a list while `write_reports()` emits an object (shown below), so a freshly written intelligence file is reported as `intelligence.roadmap must be a list`. The shape documented here is the one `write_reports()` emits. Top-level keys:
+`quirk/validate.py` (`python -m quirk.validate --output-dir <dir>`) checks the file's required keys. Its `roadmap` check accepts the object `write_reports()` emits (shown below), whose `items` must be a list, and still accepts the older list form, so a freshly written intelligence file validates with no errors. A roadmap object without a list `items` is reported as `intelligence.roadmap.items must be a list`; any other type as `intelligence.roadmap must be a dict with a list 'items' or a legacy list`. The shape documented here is the one `write_reports()` emits. Top-level keys:
 
 - `intelligence_version`: string
 - `assessment`: metadata only

@@ -1,14 +1,16 @@
-"""STAB-04 regression tests: advisory sentinel rows must not enter the push/export envelope.
+"""STAB-04 regression tests, inverted by Phase 258 D-06 / A-04.
 
-These tests verify that _read_scan_endpoints excludes CryptoEndpoint rows with
-scan_error_category='missing_extra' (advisory sentinels written by
-_emit_missing_extra_advisory when an optional scanner extra is absent), while
-retaining normal finding rows whose scan_error_category is NULL.
+History: STAB-04 made _read_scan_endpoints drop ADVISORY sentinel rows whose
+scan_error_category is a coverage-skip category, so a sensor's missing-extra or
+skipped-connector rows never reached the console. Since SCORE-15 those rows move
+neither the score nor any subscore, so dropping them only hid the skip: a merged
+view showed a skipped surface as clean. Phase 258 D-06 pushes every row (envelope
+schema_version 1.2.0); A-04 keeps them out of the merged endpoint_count instead.
 
-Defect trace: run_scan._emit_missing_extra_advisory writes host='email_scanner',
-port=0, scanned_at=None rows to the local scan DB.  _read_scan_endpoints previously
-returned all rows without filtering, causing advisory rows to ride the push envelope
-into the console DB (phantom endpoints in merged output).
+These tests now assert the opposite of the original drop: the coverage-skip
+ADVISORY rows ARE returned, alongside the normal rows (NULL-category rows
+included, T-115-04), and the console stores the envelope's schema_version so an
+older sensor reads "not reported" rather than "no skips".
 """
 from __future__ import annotations
 
@@ -16,10 +18,10 @@ import pytest
 from datetime import datetime, timezone
 
 
-def test_read_scan_endpoints_excludes_advisory(tmp_path):
-    """STAB-04: _read_scan_endpoints must not return rows with
-    scan_error_category='missing_extra' (advisory sentinels), but must include
-    rows whose scan_error_category is NULL (normal finding rows).
+def test_read_scan_endpoints_includes_missing_extra_advisory(tmp_path):
+    """258 D-06 (inverts STAB-04): _read_scan_endpoints returns the
+    missing_extra ADVISORY sentinel so the console can show the skip, and still
+    includes rows whose scan_error_category is NULL (normal finding rows).
     """
     from sqlalchemy.orm import sessionmaker
 
@@ -32,7 +34,7 @@ def test_read_scan_endpoints_excludes_advisory(tmp_path):
     Session = sessionmaker(bind=engine)
 
     with Session() as db:
-        # Advisory sentinel row (should be excluded)
+        # Advisory sentinel row (258 D-06: pushed)
         db.add(CryptoEndpoint(
             host="email_scanner",
             port=0,
@@ -52,10 +54,10 @@ def test_read_scan_endpoints_excludes_advisory(tmp_path):
 
     rows = _read_scan_endpoints(db_path)
 
-    # Advisory row excluded
+    # Advisory row pushed (258 D-06)
     advisory_rows = [r for r in rows if r.scan_error_category == "missing_extra"]
-    assert advisory_rows == [], (
-        f"Advisory rows must be excluded from push envelope; got: {advisory_rows}"
+    assert [(r.host, r.protocol) for r in advisory_rows] == [("email_scanner", "ADVISORY")], (
+        "258 D-06: the missing_extra advisory must ride the push envelope"
     )
 
     # Normal row with NULL scan_error_category included (SQL 3VL: != does NOT match NULL)
@@ -65,16 +67,22 @@ def test_read_scan_endpoints_excludes_advisory(tmp_path):
     )
 
 
-def test_no_phantom_rows_in_merged_output(tmp_path):
-    """STAB-04 D-05 regression: after building a push envelope from a scan DB that
-    contains advisory rows, the endpoint list returned by _read_scan_endpoints must
-    contain zero entries with scanned_at=None or port=0.
+def test_skip_rows_reach_merged_union_but_never_endpoint_count(tmp_path, monkeypatch):
+    """258 D-06 / A-04 (replaces STAB-04 D-05 test_no_phantom_rows_in_merged_output):
+    the advisory sentinels ride the push into the merged union, so the merged
+    view can list them, but merge_scan's endpoint_count counts only the real
+    endpoint. The sentinels are disclosure rows, not endpoints.
     """
+    import json
+    import uuid
+
     from sqlalchemy.orm import sessionmaker
 
-    from quirk.db import init_db
-    from quirk.models import CryptoEndpoint
-    from quirk.cli.sensor_cmd import _read_scan_endpoints
+    from quirk.cli.console_cmd import _ingest_envelope
+    from quirk.cli.sensor_cmd import _build_envelope, _read_scan_endpoints
+    from quirk.db import get_session, init_db
+    from quirk.merge.scan import _assemble_union, merge_scan
+    from quirk.models import CryptoEndpoint, MergeRun, Sensor
 
     db_path = str(tmp_path / "scan.db")
     engine = init_db(db_path)
@@ -102,24 +110,43 @@ def test_no_phantom_rows_in_merged_output(tmp_path):
         db.commit()
 
     endpoints = _read_scan_endpoints(db_path)
+    assert sorted(e.host for e in endpoints) == [
+        "192.168.1.100", "broker_scanner", "email_scanner",
+    ]
 
-    # D-05: zero endpoints with scanned_at=None or port=0
-    phantom_scanned_at = [e for e in endpoints if e.scanned_at is None]
-    phantom_port_zero = [e for e in endpoints if e.port == 0]
+    console_db = str(tmp_path / "console.db")
+    init_db(console_db)
+    sensor_id = str(uuid.uuid4())
+    with get_session(console_db) as session:
+        session.add(Sensor(
+            sensor_id=sensor_id, segment="dmz",
+            enrolled_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            expected_cadence_minutes=60,
+        ))
+        session.commit()
+    monkeypatch.setattr("quirk.dashboard.api.deps._default_db_path", lambda: console_db)
 
-    assert phantom_scanned_at == [], (
-        f"Merged output must not contain scanned_at=None endpoints; got: "
-        f"{[(e.host, e.port) for e in phantom_scanned_at]}"
+    envelope = _build_envelope(
+        {"sensor_id": sensor_id, "segment": "dmz", "sensor_version": "5.32.0"},
+        endpoints,
     )
-    assert phantom_port_zero == [], (
-        f"Merged output must not contain port=0 endpoints; got: "
-        f"{[(e.host, e.port) for e in phantom_port_zero]}"
-    )
+    envelope = json.loads(json.dumps(envelope))
+    _ingest_envelope(envelope, config_path="", skip_replay_window=True)
+
+    with get_session(console_db) as session:
+        union_hosts = sorted(u.host for u in _assemble_union(session))
+    assert union_hosts == ["192.168.1.100", "broker_scanner", "email_scanner"]
+
+    with get_session(console_db) as session:
+        result = merge_scan(session)
+        run = session.query(MergeRun).order_by(MergeRun.id.desc()).first()
+        assert result["endpoint_count"] == 1
+        assert run.endpoint_count == 1
 
 
-def test_read_scan_endpoints_excludes_missing_binary_advisory(tmp_path):
-    """235.1 D-06: missing_binary advisory rows are filtered like missing_extra;
-    real SOURCE rows and NULL-category rows stay."""
+def test_read_scan_endpoints_includes_missing_binary_advisory(tmp_path):
+    """258 D-06 (inverts 235.1 D-06's filter): missing_binary advisory rows are
+    pushed like missing_extra; real SOURCE rows and NULL-category rows stay."""
     from sqlalchemy.orm import sessionmaker
 
     from quirk.cli.sensor_cmd import _read_scan_endpoints
@@ -142,16 +169,15 @@ def test_read_scan_endpoints_excludes_missing_binary_advisory(tmp_path):
         db.commit()
 
     hosts = {r.host for r in _read_scan_endpoints(db_path)}
-    assert "source_scanner" not in hosts
-    assert "repo/app.py" in hosts
+    assert hosts == {"source_scanner", "repo/app.py"}
 
 
-@pytest.mark.parametrize("category", [
-    "internal_target_refused", "auth_failed", "missing_credentials", "targets_unreachable",
-])
-def test_read_scan_endpoints_excludes_coverage_skip_advisory(tmp_path, category):
-    """235.3 D-07: the four coverage-skip advisory rows never enter the push
-    envelope; NULL-category rows stay (T-115-04 IS NULL clause)."""
+@pytest.mark.parametrize("category", sorted(
+    __import__("quirk.scanner.target_outcome", fromlist=["x"]).COVERAGE_SKIP_ADVISORY_CATEGORIES
+))
+def test_read_scan_endpoints_includes_coverage_skip_advisory(tmp_path, category):
+    """258 D-06 (inverts 235.3 D-07's filter): every coverage-skip advisory row
+    enters the push envelope; NULL-category rows stay (T-115-04)."""
     from sqlalchemy.orm import sessionmaker
 
     from quirk.cli.sensor_cmd import _read_scan_endpoints
@@ -174,14 +200,14 @@ def test_read_scan_endpoints_excludes_coverage_skip_advisory(tmp_path, category)
         db.commit()
 
     hosts = {r.host for r in _read_scan_endpoints(db_path)}
-    assert "jwt_scanner" not in hosts
-    assert "repo/app.py" in hosts
+    assert hosts == {"jwt_scanner", "repo/app.py"}
 
 
-def test_read_scan_endpoints_drops_only_advisory_sentinels(tmp_path):
-    """Phase 247 D-21: per-target invalid_input / scanner_error rows are pushed;
-    ADVISORY sentinels carrying the same categories are not. Degraded REST_FUZZ
-    missing_extra rows (non-ADVISORY writers) are pushed too."""
+def test_read_scan_endpoints_pushes_coverage_skip_advisories(tmp_path):
+    """258 D-06 (inverts Phase 247 D-21's drop): the ADVISORY sentinels carrying
+    coverage-skip categories are pushed so a skipped surface reads as skipped,
+    not clean, on the merged view. Per-target invalid_input / scanner_error rows
+    and degraded REST_FUZZ missing_extra rows are pushed as before."""
     from sqlalchemy.orm import sessionmaker
 
     from quirk.cli.sensor_cmd import _read_scan_endpoints
@@ -220,4 +246,57 @@ def test_read_scan_endpoints_drops_only_advisory_sentinels(tmp_path):
         db.commit()
 
     hosts = {r.host for r in _read_scan_endpoints(db_path)}
-    assert hosts == {"krbtgt@EXAMPLE", "kafka.example", "api.example", "10.0.0.1"}
+    assert hosts == {
+        "source_scanner", "broker_scanner", "jwt_scanner",
+        "krbtgt@EXAMPLE", "kafka.example", "api.example", "10.0.0.1",
+    }
+
+
+def _seed_console(tmp_path, monkeypatch):
+    import uuid
+
+    from quirk.db import get_session, init_db
+    from quirk.models import Sensor
+
+    db_path = str(tmp_path / "console.db")
+    init_db(db_path)
+    sensor_id = str(uuid.uuid4())
+    with get_session(db_path) as session:
+        session.add(Sensor(
+            sensor_id=sensor_id, segment="dmz",
+            enrolled_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            expected_cadence_minutes=60,
+        ))
+        session.commit()
+    monkeypatch.setattr("quirk.dashboard.api.deps._default_db_path", lambda: db_path)
+    return db_path, sensor_id
+
+
+@pytest.mark.parametrize("version", ["1.2.0", "1.1.0", None])
+def test_ingest_persists_envelope_schema_version(tmp_path, monkeypatch, version):
+    """258 A-04: the console stores the envelope's schema_version on the
+    SensorPush row; a 1.1.0 envelope and one without the key are still accepted
+    (stored as-is / NULL), never rejected."""
+    import uuid
+
+    from quirk.cli.console_cmd import _ingest_envelope
+    from quirk.db import get_session
+    from quirk.models import SensorPush
+
+    db_path, sensor_id = _seed_console(tmp_path, monkeypatch)
+    payload_id = str(uuid.uuid4())
+    envelope = {
+        "payload_id": payload_id,
+        "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "sensor_version": "5.30.1",
+        "sensor_id": sensor_id,
+        "segment": "dmz",
+        "findings": [],
+    }
+    if version is not None:
+        envelope["schema_version"] = version
+    _ingest_envelope(envelope, config_path="", skip_replay_window=True)
+
+    with get_session(db_path) as session:
+        push = session.query(SensorPush).filter_by(payload_id=payload_id).one()
+        assert push.schema_version == version

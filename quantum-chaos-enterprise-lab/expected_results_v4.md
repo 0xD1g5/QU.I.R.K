@@ -1377,7 +1377,22 @@ equivalent classical-TLS-only scan.**  Verified live (2026-05-22, host OpenSSL 3
 > the live oqs-nginx scan returned agility **25**, strictly exceeding both 17 and 18.  The 18 row
 > above remains the canonical documented reference for the before/after demo.
 
-> **Current reading (2026-12-06, scoring 4.0, Phase 255):** the table above predates scoring 4.0,
+> **Current reading (2026-12-08, scoring 4.1, Phase 258):** an open MEDIUM finding now limits the
+> readiness score to 95 (still EXCELLENT). The untrusted-CA MEDIUM below no longer leaves the score
+> at 100: it limits it to 95.
+>
+> | Scenario | `pqc_hybrid_endpoint_count` | `cert_key_type_counts` | Agility subscore (/25) | Overall score |
+> |----------|-----------------------------|------------------------|------------------------|---------------|
+> | oqs-nginx alone, ML-DSA-65 leaf recorded, 1 open MEDIUM (untrusted CA) | 1 | `{'PQC': 1}` | 25 | 95 (EXCELLENT), "1 open MEDIUM finding — score limited to 95 (computed 100)" |
+>
+> This number is measured on the reproduction of the 2026-12-06 live scan's two rows (the ML-DSA-65
+> leaf and the hybrid key-exchange row), scored by the Phase 258 code on both the report and the
+> dashboard pipeline: `.planning/phases/258-one-calibration-profile/258-SCORE-MOVEMENT.md`, the
+> oqs-nginx row and input M1 (the same untrusted-CA estate with an RSA-2048 leaf, also 100 -> 95).
+> It is not a new live scan; the live lab re-scan is part of the Phase 258 human UAT. The reading
+> below is kept as history.
+>
+> **Earlier reading (2026-12-06, scoring 4.0, Phase 255):** the table above predates scoring 4.0,
 > and its Overall score column (83 / 87) no longer matches any current reading. A live scan of
 > this profile alone, with the ML-DSA-65 leaf now recorded, measured:
 >

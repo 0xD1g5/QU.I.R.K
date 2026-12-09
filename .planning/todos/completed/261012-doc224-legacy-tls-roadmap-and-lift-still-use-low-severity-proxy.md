@@ -4,8 +4,8 @@ created: 2026-10-12
 source: Phase 224 gap closure A (docs/report-interpretation.md section 7 and 7.1)
 priority: medium
 area: quirk/intelligence/roadmap.py, quirk/intelligence/score_lift.py, quirk/intelligence/scoring.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -40,3 +40,7 @@ cannot on a real scan.
 **CONFIRMED** by the two live `compute_item_lifts` calls above and by reading `roadmap.py:149` and `score_lift.py:79-81`.
 Effort **S** (three one-line changes plus a test). Moving the roadmap trigger changes which items some scans list
 (roadmap goldens may move). **Spike**: not needed.
+
+## Resolution
+
+`legacy_tls_count_of(evidence)` (quirk/intelligence/scoring.py) is the one source for the legacy-TLS count; the roadmap trigger reads it and the lift zeroes `legacy_tls_count` as well as LOW. A legacy-only endpoint (a HIGH since 255 D-22) now gets "Disable legacy TLS versions" with a positive lift. Merged via PR #128. Evidence: tests/test_legacy_tls_roadmap_lift_257.py. The lift's missing HIGH relief is 261208-legacy-tls-lift-omits-high-ceiling-relief. Closed 2026-12-08 (merge commit c426341a).

@@ -1250,6 +1250,31 @@ intelligence:
     agility_rsa_only_penalty: 4.0  # Override strict's amplified RSA penalty
 ```
 
+**Calibration is recorded per scan.** When a scan runs, it records the profile it was scored with
+(`intelligence.profile`, or `--score-profile` when given on the command line) and the
+`calibration_overrides` it applied. Every report and dashboard surface then scores that scan with
+its own recorded values, so changing `profile` or `calibration_overrides` affects new scans only,
+never a scan already stored. A scan stored before this was recorded is scored with its dashboard
+job's profile, or `balanced`, and the dashboard says "Calibration not recorded for this scan; scored
+as <profile>." (see `docs/report-interpretation.md` §3.6, "One scan, one calibration").
+
+**The merged (multi-sensor) view uses the console's calibration.** `quirk sensor merge` and the
+automatic merge read the console's `intelligence.profile` and `calibration_overrides` when the merge
+runs. Both resolve the console config the way the dashboard server does: the file named by
+`QUIRK_CONFIG_PATH`, else `./config.yaml` in the working directory (the same directory whose
+`./quirk-output/quirk.db` is the default database). `quirk sensor merge` uses that `./config.yaml`
+only when its database is also this directory's default; given another database by `--db` or
+`QUIRK_DB_PATH` and no `--config` or `QUIRK_CONFIG_PATH`, it warns and records no calibration.
+`quirk sensor merge --config <file>` names the
+console config explicitly. Only the file's `intelligence:` block is read, so a console config.yaml
+that holds just `intelligence:`, `security:` and `console:` is enough; a `sensor.yaml` (it carries
+`sensor_id`, `hmac_key`, `console_api_token` or `console_url`) is not a console config. That calibration is recorded with
+the merge and scores the overall merged view and every segment; a sensor's own `intelligence`
+settings are not used. A missing or unreadable console config merges as `balanced`, records no
+calibration, and the merged view says "Calibration not recorded for this scan; scored as balanced."
+That applies to the default lookup only: a `--config` file that cannot be loaded stops `quirk sensor
+merge` with exit status 2 and no merge.
+
 ```yaml
 intelligence:
   intelligence_version: "4.2.0"

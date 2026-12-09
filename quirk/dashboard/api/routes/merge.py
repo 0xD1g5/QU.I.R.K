@@ -22,13 +22,68 @@ from sqlalchemy.orm import Session
 from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings
-from quirk.dashboard.api.schemas import MergeLatestData, MergeLatestResponse
+from quirk.dashboard.api.schemas import (
+    MergeCoverageSkip,
+    MergeLatestData,
+    MergeLatestResponse,
+)
+from quirk.intelligence.calibration import calibration_note, resolve_merge_calibration
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.merge.scan import _assemble_union
-from quirk.models import CryptoEndpoint, MergeRun
+from quirk.models import CryptoEndpoint, MergeRun, SensorPush
+from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
 
 logger = logging.getLogger(__name__)
+
+# Phase 258 A-04: the first push envelope version that carries coverage-skip
+# ADVISORY rows (D-06). A sensor whose latest push is older reports "not
+# reported", never "no skips".
+_SKIP_REPORTING_MIN_SCHEMA = (1, 2, 0)
+
+
+def _schema_tuple(version: Optional[str]) -> Optional[tuple]:
+    """'1.2.0' -> (1, 2, 0); None or unparseable -> None (treated as older)."""
+    if not isinstance(version, str):
+        return None
+    try:
+        return tuple(int(part) for part in version.strip().split("."))
+    except ValueError:
+        return None
+
+
+def _coverage_skips(endpoints: List[CryptoEndpoint]) -> List[MergeCoverageSkip]:
+    """Phase 258 D-06: one entry per coverage-skip ADVISORY row in the union."""
+    return [
+        MergeCoverageSkip(
+            sensor_id=ep.sensor_id,
+            segment=ep.segment,
+            host=ep.host,
+            category=ep.scan_error_category,
+        )
+        for ep in endpoints
+        if ep.protocol == "ADVISORY"
+        and ep.scan_error_category in COVERAGE_SKIP_ADVISORY_CATEGORIES
+    ]
+
+
+def _sensors_without_skip_reporting(db: Session) -> List[str]:
+    """Phase 258 A-04: sensors whose latest push (max received_at, tie max id,
+    the same "latest" _assemble_union uses) has schema_version NULL or below
+    1.2.0. Read-only."""
+    latest: Dict[str, Optional[str]] = {}
+    for sid, version in (
+        db.query(SensorPush.sensor_id, SensorPush.schema_version)
+        .order_by(SensorPush.sensor_id, SensorPush.received_at, SensorPush.id)
+        .all()
+    ):
+        latest[sid] = version  # last wins
+    out = []
+    for sid, version in latest.items():
+        parsed = _schema_tuple(version)
+        if parsed is None or parsed < _SKIP_REPORTING_MIN_SCHEMA:
+            out.append(sid)
+    return sorted(out)
 
 # ---------------------------------------------------------------------------
 # Router — router-level auth (M2M read endpoint — T-111-01)
@@ -79,6 +134,15 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
     endpoints: List[CryptoEndpoint] = _assemble_union(db)
 
     # ------------------------------------------------------------------
+    # Phase 258 D-04 / D-02: ONE calibration for the whole merged view —
+    # the one recorded on this MergeRun at merge time — used for the overall
+    # score and every per-segment score. Never per-sensor profiles, never the
+    # console config as it is now. NULL columns (pre-258 run) or malformed
+    # overrides -> fallback + the D-03 note (resolver contract, T-258-19).
+    # ------------------------------------------------------------------
+    cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db, latest_run)
+
+    # ------------------------------------------------------------------
     # Per-segment recompute: group by ep.segment, NOT ep.sensor_id — Trap T5
     # One Option-A score per distinct non-null segment.
     # ------------------------------------------------------------------
@@ -92,7 +156,9 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
         try:
             # Phase 228 D-08/D-10: findings derived over this segment's subset.
             evidence = build_evidence_summary(eps, derive_dashboard_scoring_findings(eps))
-            result = compute_readiness_score(evidence)
+            result = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
             per_segment_scores[seg] = result.get("score")
         except Exception as exc:
             logger.warning(
@@ -118,7 +184,9 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
             overall_evidence = build_evidence_summary(
                 endpoints, derive_dashboard_scoring_findings(endpoints)
             )
-            overall_result = compute_readiness_score(overall_evidence)
+            overall_result = compute_readiness_score(
+                overall_evidence, profile=cal_profile, weights=cal_weights,
+            )
             live_score = overall_result.get("score")
         except Exception as exc:
             logger.warning(
@@ -137,6 +205,12 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
         sensor_count=latest_run.sensor_count or 0,
         coverage_warning=coverage_warning,
         per_segment_scores=per_segment_scores,
+        calibration_profile=cal_profile,
+        calibration_recorded=cal_recorded,
+        calibration_note=calibration_note(cal_profile, cal_recorded),
+        # Phase 258 D-06 / A-04: what the merged view did not cover.
+        coverage_skips=_coverage_skips(endpoints),
+        sensors_without_skip_reporting=_sensors_without_skip_reporting(db),
     )
     # 199 review WR-01: mode="json" so merged_at is serialized through the
     # UTCDateTime PlainSerializer (when_used="json") and carries its +00:00

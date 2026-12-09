@@ -245,7 +245,7 @@ cloud console **must** present a valid certificate — which the reverse proxy d
 Then merge on the console as usual (against the console's database):
 
 ```bash
-sudo -u quirk env QUIRK_DB_PATH=/var/lib/quirk/quirk-output/quirk.db quirk sensor merge
+sudo -u quirk env QUIRK_DB_PATH=/var/lib/quirk/quirk-output/quirk.db quirk sensor merge --config /etc/quirk/config.yaml
 # one CBOM + one score across all sensors
 ```
 

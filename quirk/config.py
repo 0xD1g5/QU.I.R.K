@@ -800,10 +800,14 @@ def validate_report_path_field(field_name: str, value: Optional[str]) -> None:
 _KNOWN_CONNECTOR_KEYS = {f.name for f in dataclasses.fields(ConnectorsCfg)}
 
 
-def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
-    # Backward-compatible: if intelligence block missing, use defaults.
-    intel_raw = raw.get("intelligence", {}) or {}
+def intelligence_from_dict(intel_raw: Dict[str, Any]) -> IntelligenceCfg:
+    """Parse one ``intelligence:`` block (profile, legacy key, overrides).
 
+    The single parser of the calibration keys: ``config_from_dict`` uses it for
+    the scanner, and the console's merge-time reader
+    (``quirk.intelligence.calibration.load_console_calibration``) uses it on a
+    console config.yaml that has no scanner blocks (258 review-3 WR-01).
+    """
     # Advanced overrides are optional
     overrides = intel_raw.get("calibration_overrides")
     if overrides is None:
@@ -829,11 +833,16 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
     if profile not in ("lenient", "balanced", "strict"):
         profile = "balanced"
 
-    intelligence_cfg = IntelligenceCfg(
+    return IntelligenceCfg(
         intelligence_version=str(intel_raw.get("intelligence_version", "4.2.0") or "4.2.0"),
         profile=profile,
         calibration_overrides=overrides,
     )
+
+
+def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
+    # Backward-compatible: if intelligence block missing, use defaults.
+    intelligence_cfg = intelligence_from_dict(raw.get("intelligence", {}) or {})
 
     targets_raw = raw.get("targets") or {}
     targets = TargetsCfg(

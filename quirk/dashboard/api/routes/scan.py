@@ -63,9 +63,20 @@ from quirk.models import (
     HardwareDriftEvent,
     RemediationItem,
     RemediationItemFingerprint,
+    ScanClosureState,
     ScanJob,
 )
 from quirk.models_util import latest_successful_hardware_devices
+from quirk.intelligence.closure_disclosure import (
+    CLOSURE_NOT_RECORDED,
+    closure_refusal_from_reason_key,
+)
+from quirk.intelligence.calibration import (
+    calibration_note,
+    is_sensor_origin,
+    resolve_merge_calibration,
+    resolve_scan_calibration,
+)
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score
 from quirk.intelligence.scoring import compute_readiness_score
@@ -795,6 +806,7 @@ def _derive_roadmap(
     scan_run_id: Optional[str] = None,
     *,
     profile: Optional[str] = None,
+    weights: Optional[dict] = None,
 ) -> RoadmapData:
     """Build migration roadmap graph from build_phased_roadmap().
 
@@ -808,11 +820,10 @@ def _derive_roadmap(
     lookup key — it has no stable identity across responses.
 
     Phase 201 LIFT-05: `profile` is keyword-only with a `None` default so
-    every existing positional/2-arg call site keeps working unchanged. When
-    supplied, it is threaded into `compute_item_lifts` with NO `weights` —
-    mirroring the endpoint's own `compute_readiness_score(evidence,
-    profile=stored_profile)` call for its current score (RESEARCH Pitfall 4;
-    the CLI/dashboard calibration asymmetry is not normalized here).
+    every existing positional/2-arg call site keeps working unchanged.
+    Phase 258 D-02: `weights` (the scan's calibration overrides) is keyword-
+    only too, and both come from `resolve_scan_calibration` in the caller, so
+    the lifts are scored under exactly the calibration the headline uses.
     """
     try:
         from quirk.intelligence.roadmap import build_phased_roadmap
@@ -850,7 +861,9 @@ def _derive_roadmap(
     # roadmap or raise past this function — it is advisory-only.
     lifts_by_slug: dict = {}
     try:
-        lifts_by_slug = compute_item_lifts(evidence, items_list, profile=profile)
+        lifts_by_slug = compute_item_lifts(
+            evidence, items_list, profile=profile, weights=weights,
+        )
     except Exception:
         logger.exception("_derive_roadmap: score lift computation failed (advisory-only, skipping)")
         lifts_by_slug = {}
@@ -927,9 +940,9 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
     Phase 202 Plan 05 (STORY-02): this is the SAME pipeline `get_latest_scan`
     runs to feed `_derive_roadmap`'s `compute_item_lifts` call — endpoints ->
     `_derive_findings` + identity findings -> `build_evidence_summary` ->
-    `stored_profile` resolution -> `compute_readiness_score` -> raw items via
+    calibration resolution -> `compute_readiness_score` -> raw items via
     `build_phased_roadmap` -> `compute_item_lifts(evidence, items,
-    profile=stored_profile)`. It is extracted here (rather than threading a
+    profile=..., weights=...)`. It is extracted here (rather than threading a
     return value out of `_derive_roadmap`) because `_derive_roadmap`'s
     2-argument call sites are a pinned pre-existing contract exercised by
     `tests/test_dashboard_closure_burndown.py` and
@@ -940,10 +953,10 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
     same-scan, same-slug test (202-05 Task 3) that compares two live API
     responses.
 
-    `weights` is deliberately NOT passed to `compute_item_lifts` — mirrors
-    `_derive_roadmap`'s own call, which passes `profile=` only. Passing
-    `weights` here would reopen the CLI/dashboard calibration asymmetry
-    Phase 201 deliberately left unnormalised (RESEARCH Pitfall 4).
+    Phase 258 D-02: the profile AND the overrides come from
+    `resolve_scan_calibration(db, scan_run_id)`, the same resolver the
+    headline uses. This closes the Phase 201 asymmetry (profile only, read
+    from the newest intelligence file on disk rather than from this scan).
 
     Advisory-only, same posture as `_derive_roadmap`'s own lift computation
     (:1219-1228 above): any exception anywhere in this pipeline is
@@ -970,24 +983,19 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
         except Exception:
             evidence = {}
 
-        stored_profile = None
-        try:
-            from quirk.validate import _latest_intelligence
-            _output_dir = _resolve_output_dir()
-            _intel_path = _latest_intelligence(_output_dir)
-            if _intel_path:
-                _intel_data = json.loads(_intel_path.read_text(encoding="utf-8"))
-                stored_profile = _intel_data.get("calibration", {}).get("profile")
-        except Exception:
-            pass  # fall back to balanced default via profile=None
-
-        score_raw = compute_readiness_score(evidence, profile=stored_profile)
+        # Phase 258 D-02: this scan's own calibration, never the newest file.
+        cal_profile, cal_weights, _recorded = resolve_scan_calibration(db, scan_run_id)
+        score_raw = compute_readiness_score(
+            evidence, profile=cal_profile, weights=cal_weights,
+        )
 
         from quirk.intelligence.roadmap import build_phased_roadmap
         roadmap = build_phased_roadmap(evidence, score_raw)
         items_list = roadmap.get("items", []) if isinstance(roadmap, dict) else []
 
-        return compute_item_lifts(evidence, items_list, profile=stored_profile)
+        return compute_item_lifts(
+            evidence, items_list, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         logger.exception("lift_context_for_scan: lift computation failed (advisory-only, skipping)")
         return {}
@@ -1005,6 +1013,19 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
     — so an explicit row-existence check here is what prevents a
     zero-filled table being rendered as if it were a measured clean result.
     Zero rows yields `unavailable_reason` and an empty bucket list instead.
+
+    Phase 258 CAL-05 D-10: with fingerprints present, the scan's persisted
+    `scan_closure_state` row decides the payload, never a burndown table
+    beside a refusal:
+    - a scan-level refusal key -> no buckets, `unavailable_reason` is the
+      `closure_disclosure` sentence the reports print, `refusal_reason_key`
+      is the key;
+    - no row -> no buckets, "Closure state was not recorded for this scan.";
+    - a NULL reason_key (closure ran comparably) -> the buckets below;
+    - any other key -> treated as not computed, never a table.
+    Comparability is deliberately NOT recomputed at read time: closure.py's
+    prior-scan selection picks the newest OTHER scan, which is the wrong
+    baseline for an older scan viewed later.
     """
     try:
         if not scan_run_id:
@@ -1019,6 +1040,22 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
             .count()
         )
         if fingerprint_count == 0:
+            return ClosureBurndown(
+                buckets=[],
+                unavailable_reason="Closure state was not computed for this scan.",
+            )
+
+        state_row = db.get(ScanClosureState, scan_run_id)
+        if state_row is None:
+            return ClosureBurndown(buckets=[], unavailable_reason=CLOSURE_NOT_RECORDED)
+        if state_row.reason_key is not None:
+            refusal = closure_refusal_from_reason_key(state_row.reason_key)
+            if refusal:
+                return ClosureBurndown(
+                    buckets=[],
+                    unavailable_reason=refusal["statement"],
+                    refusal_reason_key=refusal["reason_key"],
+                )
             return ClosureBurndown(
                 buckets=[],
                 unavailable_reason="Closure state was not computed for this scan.",
@@ -1164,9 +1201,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # prefix LIKE, which used ts.isoformat()[:19] (T-separator) because
         # scan_run_id is stored via datetime.isoformat() while the legacy ts_str
         # uses a space separator (Pitfall 2).
-        # DASH-06: resolved BEFORE the score computation below so `calibration` is
-        # in scope for the compute_readiness_score() call — matches the correct
-        # sibling call shape at :1476.
+        # DASH-06: resolved BEFORE the score computation below.
         job = (
             db.query(ScanJob)
             .filter(ScanJob.scan_run_id == ts_str)
@@ -1193,12 +1228,30 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             profile = None
             calibration = None
 
-        # Per-session score (D-02). DASH-06: score under the session's OWN stored
-        # calibration (strict|balanced|lenient) rather than the compute_readiness_score()
-        # default. NOTE: pass `calibration`, not `profile` — ScanJob.profile is the scan
-        # DEPTH vocabulary (quick|standard|deep) and would silently no-op back to
-        # "balanced" inside compute_readiness_score(). `calibration` is None for
-        # ScanJob-less (CLI-launched) sessions, which is the intended balanced fallback.
+        # Per-session score (D-02). Phase 258 D-02 / D-03 (CAL-02): the score's
+        # calibration comes only from the resolver for this session's own
+        # scan_run_id: its stored scan_calibration row (profile + overrides),
+        # then its ScanJob.calibration (name only), then balanced, with the
+        # visible note whenever it is not the stored row. 258 review WR-01: the
+        # key is this row's scan_id, the same value the headline (?scan_id=),
+        # Compare and Trends resolve on. A legacy session (no scan_run_id) is
+        # keyed by its second-truncated timestamp, which matches no stored row
+        # and no job, so it scores balanced + note on every surface. It is
+        # never resolved through the prefix-matched job above, which can be
+        # another scan's. `calibration` above stays the
+        # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
+        # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
+        # A-05 (258 review WR-04): a session of pushed sensor rows is merged
+        # data and scores under the latest MergeRun's recorded calibration,
+        # the same as its headline, Compare and Trends.
+        try:
+            if is_sensor_origin(eps):
+                cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+            else:
+                cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
+        except Exception as exc:
+            logger.debug("calibration resolution failed (non-fatal): %s", safe_str(exc))
+            cal_profile, cal_weights, cal_recorded = "balanced", None, False
         # 188 review CR-04: None (not 0) is the honest default — a session with
         # no endpoints, or one whose score was not computed, must never surface
         # a fabricated 0/100 in the scan-history list. ScanSession.score is
@@ -1213,7 +1266,9 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             evidence = build_evidence_summary(
                 eps, [f.model_dump() for f in session_findings]
             )
-            score_dict = compute_readiness_score(evidence, profile=calibration)
+            score_dict = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
             # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
             # UNCHANGED — None means "not computed" and must survive to the
             # scan-history surface (ScanSession.score is Optional[float] as
@@ -1240,6 +1295,9 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 score=score,
                 profile=profile,
                 calibration=calibration,
+                calibration_profile=cal_profile,
+                calibration_recorded=cal_recorded,
+                calibration_note=calibration_note(cal_profile, cal_recorded),
                 target=target,
                 job_id=job_id,
                 finding_counts=FindingCounts(
@@ -1477,24 +1535,35 @@ def get_latest_scan(
     except Exception:
         evidence = {}
 
-    # Read scan-time profile from intelligence JSON (SCORE-04)
-    stored_profile = None
+    # Phase 258 D-02 / D-03 / A-03: the calibration comes only from the
+    # resolver: the scan's own stored row -> its ScanJob.calibration ->
+    # balanced (with the visible note). Never the newest intelligence file on
+    # disk, which belongs to whichever scan ran last. `_coverage_run_id` is
+    # the real scan_run_id (`response_scan_id` below is MAX(scanned_at) in
+    # the no-scan_id branch, which is not the key calibration rows use).
+    # A-03 / A-05 (258 review WR-04): pushed sensor rows carry no scan_run_id,
+    # so a view that includes them (even mixed with a local scan's rows in
+    # the 5-minute bracket, review-2 WR-01) uses the latest MergeRun's
+    # recorded calibration (D-04) with or without `?segment=`. Rows of one local scan keep that scan's own
+    # calibration even under `?segment=`: a query parameter never changes it.
     try:
-        from quirk.validate import _latest_intelligence
-        import json as _json
-        # Phase 75 / WR-15 / D-16: validated path-traversal-safe resolution
-        _output_dir = _resolve_output_dir()
-        _intel_path = _latest_intelligence(_output_dir)
-        if _intel_path:
-            _intel_data = _json.loads(_intel_path.read_text(encoding="utf-8"))
-            stored_profile = _intel_data.get("calibration", {}).get("profile")
+        if is_sensor_origin(endpoints):
+            cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+        else:
+            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(
+                db, _coverage_run_id,
+            )
     except Exception:
-        pass  # fall back to balanced default via profile=None
+        logger.exception("scan_latest: calibration resolution failed; scoring as balanced")
+        cal_profile, cal_weights, cal_recorded = "balanced", None, False
+    cal_note = calibration_note(cal_profile, cal_recorded)
 
     # Compute score and confidence
     try:
         from quirk.intelligence.scoring import compute_readiness_score
-        score_raw = compute_readiness_score(evidence, profile=stored_profile)
+        score_raw = compute_readiness_score(
+            evidence, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         score_raw = {"score": 0, "rating": "POOR", "subscores": {}, "drivers": []}
 
@@ -1545,6 +1614,9 @@ def get_latest_scan(
         coverage_disclosure=score_raw.get("coverage_disclosure"),
         scoring_version=score_raw.get("scoring_version"),
         scoring_version_note=score_raw.get("scoring_version_note"),
+        calibration_profile=cal_profile,
+        calibration_recorded=cal_recorded,
+        calibration_note=cal_note,
     )
 
     confidence = ConfidenceData(
@@ -1593,13 +1665,19 @@ def get_latest_scan(
     # useScanData.ts:31 — must stay byte-unchanged, never stamped.
     response_scan_id = latest_ts.isoformat() if hasattr(latest_ts, "isoformat") else str(latest_ts)
 
-    # Phase 181 SURF-03: closure/burndown data is scan-scoped via
-    # CryptoEndpoint.scan_run_id, which for any scan written since RVW-003
-    # IS response_scan_id (see _fetch_session_endpoints_by_id). Reusing that
-    # same value here (rather than the unrelated `_checkpoint_scan_run_id`
-    # derived below for partial_failures) keeps this join on the convention
-    # `quirk/intelligence/closure.py` writes against.
-    roadmap = _derive_roadmap(evidence, score_raw, db=db, scan_run_id=response_scan_id, profile=stored_profile)
+    # Phase 181 SURF-03: closure/burndown data is scan-scoped. run_scan writes
+    # RemediationItem, RemediationItemFingerprint and ScanClosureState keyed by
+    # the run's scan_run_id (started_utc), the same key as
+    # CryptoEndpoint.scan_run_id. `_coverage_run_id` is that key in both
+    # branches. `response_scan_id` is NOT: with no scan_id it is
+    # MAX(scanned_at), a different instant, so joining on it read every real
+    # scan as "not recorded" (258-07 post-plan fix). Legacy rows with a NULL
+    # scan_run_id have no closure rows at all, so None is the honest key.
+    _closure_scan_run_id: Optional[str] = _coverage_run_id
+    roadmap = _derive_roadmap(
+        evidence, score_raw, db=db, scan_run_id=_closure_scan_run_id,
+        profile=cal_profile, weights=cal_weights,
+    )
 
     # Phase 201 LIFT-05: projected_score is an independent aggregate
     # simulation, never a sum of the per-node score_lift values above
@@ -1615,7 +1693,9 @@ def get_latest_scan(
     try:
         from quirk.intelligence.roadmap import build_phased_roadmap
         _projection_items = build_phased_roadmap(evidence, score_raw).get("items", [])
-        projected_score = compute_projected_score(evidence, _projection_items, profile=stored_profile)
+        projected_score = compute_projected_score(
+            evidence, _projection_items, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         logger.exception("scan_latest: score projection failed (advisory-only, skipping)")
         projected_score = None
@@ -1684,7 +1764,7 @@ def get_latest_scan(
         hardware_findings=_derive_hardware_findings(db, latest_ts),  # Phase 128 HWCOMPAT-07
         hardware_devices=hardware_devices,                     # Phase 134 CBOM-02
         partial_failures=partial_failures,                     # Phase 67 RESUME-02
-        burndown=_derive_closure_burndown(db, response_scan_id),  # Phase 181 SURF-03
+        burndown=_derive_closure_burndown(db, _closure_scan_run_id),  # Phase 181 SURF-03
         excluded_cert_count=excluded_cert_count,                # Phase 194 DASH-09/D-13
         coverage=_coverage_for(_coverage_run_id),  # Phase 235.3 D-09
         projected_score=projected_score,                        # Phase 201 LIFT-05
@@ -1760,8 +1840,21 @@ def compare_scans(
     fb = derive_dashboard_scoring_findings(eps_b)
     evidence_a = build_evidence_summary(eps_a, fa)
     evidence_b = build_evidence_summary(eps_b, fb)
-    sd_a = compute_readiness_score(evidence_a)
-    sd_b = compute_readiness_score(evidence_b)
+    # Phase 258 D-02 (CAL-02): each side is scored under ITS OWN scan's
+    # calibration from the resolver, so a side's number here equals that
+    # scan's headline and history number. Never one side's profile for both.
+    # A-05 (258 review WR-04): a side made of pushed sensor rows uses the
+    # latest MergeRun's recorded calibration, as its headline does.
+    if is_sensor_origin(eps_a):
+        cal_a = resolve_merge_calibration(db)
+    else:
+        cal_a = resolve_scan_calibration(db, a)
+    if is_sensor_origin(eps_b):
+        cal_b = resolve_merge_calibration(db)
+    else:
+        cal_b = resolve_scan_calibration(db, b)
+    sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
+    sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
     # Phase 188 SCORE-06 / 188-04 Task 1 (RQ-3): sd_a["score"]/subscores may be
     # None (zero domains assessed / a specific category unassessed). Both
     # CompareScanSummary.score and SubscoreDelta's fields are now
@@ -1882,6 +1975,9 @@ def compare_scans(
             ),
             rating=sd_a.get("rating", ""),
             rating_cap_reason=sd_a.get("rating_cap_reason"),
+            calibration_profile=cal_a[0],
+            calibration_recorded=cal_a[2],
+            calibration_note=calibration_note(cal_a[0], cal_a[2]),
         ),
         scan_b=CompareScanSummary(
             scan_id=b, scanned_at=ts_b, score=score_b, subscores=SubScores(
@@ -1894,6 +1990,9 @@ def compare_scans(
             ),
             rating=sd_b.get("rating", ""),
             rating_cap_reason=sd_b.get("rating_cap_reason"),
+            calibration_profile=cal_b[0],
+            calibration_recorded=cal_b[2],
+            calibration_note=calibration_note(cal_b[0], cal_b[2]),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,
         subscore_deltas=subscore_deltas,

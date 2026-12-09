@@ -9,6 +9,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from quirk.db import init_db
 
 
+# The working-directory databases _default_db_path picks from when
+# QUIRK_DB_PATH is unset (legacy first, canonical last). The server reads
+# ./config.yaml from that same directory, so quirk sensor merge pairs its
+# ./config.yaml fallback with exactly these paths (258 review-3 WR-02).
+CWD_DB_CANDIDATES = ("./quirk.db", "./output/quirk.db", "./quirk-output/quirk.db")
+
+
 def _default_db_path() -> str:
     """Resolve default SQLite path (Phase 75 D-03 / WR-03).
 
@@ -22,8 +29,8 @@ def _default_db_path() -> str:
     """
     if val := os.environ.get("QUIRK_DB_PATH"):
         return val
-    canonical = "./quirk-output/quirk.db"
-    candidates = ["./quirk.db", "./output/quirk.db", canonical]
+    canonical = CWD_DB_CANDIDATES[-1]
+    candidates = list(CWD_DB_CANDIDATES)
     found = [p for p in candidates if os.path.isfile(p)]
     if len(found) > 1:
         raise ValueError(

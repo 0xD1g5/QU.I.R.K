@@ -56,6 +56,30 @@ class DriftSummary:
     dashboard_url: Optional[str]
     # Phase 237 D-16: integer only (ISEC-03); last so positional callers still work.
     scan_errors_new_count: int = 0
+    # 258 review WR-05: set when the delta compares two scans scored under
+    # different calibrations; the Slack and email text print it verbatim.
+    calibration_change_note: Optional[str] = None
+    # 258 review-2 WR-02: set only across a calibration change: the delta with
+    # both scans scored under the current calibration (the one the score
+    # trigger tests). Slack and email print it under the change note.
+    like_for_like_score_delta: Optional[float] = None
+
+
+LIKE_FOR_LIKE_LINE = (
+    "Like-for-like delta (both scans under the current calibration): {delta}"
+)
+
+
+def like_for_like_line(summary: "DriftSummary") -> Optional[str]:
+    """WR-02: the like-for-like delta line, or None when there is none."""
+    delta = getattr(summary, "like_for_like_score_delta", None)
+    if delta is None or not getattr(summary, "calibration_change_note", None):
+        return None
+    if isinstance(delta, float) and not delta.is_integer():
+        text = f"{delta:+.1f}"
+    else:
+        text = f"{int(delta):+d}"
+    return LIKE_FOR_LIKE_LINE.format(delta=text)
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +175,11 @@ def build_drift_summary(
         scan_id=scan_id,
         dashboard_url=dashboard_url,
         scan_errors_new_count=report.scan_errors_new_count,
+        calibration_change_note=getattr(report, "calibration_change_note", None),
+        like_for_like_score_delta=(
+            getattr(report, "like_for_like_score_delta", None)
+            if getattr(report, "calibration_changed", False) else None
+        ),
     )
 
 
@@ -257,6 +286,9 @@ def to_integration_payload(report: TrendReport) -> dict:
       scan_errors_new_count
       current_session_ts (ISO string or None)
       previous_session_ts (ISO string or None)
+      calibration_changed (bool), like_for_like_score_delta (258 review-2
+        WR-02 / IN-06: a webhook consumer can tell a delta that crosses two
+        calibrations from a like-for-like one; aggregates, no topology)
 
     EXCLUDED (ISEC-03 topology exclusion):
       new_findings_sample[].host / .port / .protocol — infra topology detail
@@ -283,6 +315,13 @@ def to_integration_payload(report: TrendReport) -> dict:
             report.previous_session_ts.isoformat()
             if report.previous_session_ts is not None
             else None
+        ),
+        "calibration_changed": bool(getattr(report, "calibration_changed", False)),
+        # 258 review-3 IN-02: the same rule as DriftSummary (Slack/email): the
+        # re-scored delta only across a calibration change, else None.
+        "like_for_like_score_delta": (
+            getattr(report, "like_for_like_score_delta", None)
+            if getattr(report, "calibration_changed", False) else None
         ),
         # EXCLUDED: new_findings_sample[].host/port/protocol — infra topology (ISEC-03)
         # EXCLUDED: resolved_findings_sample — same topology-disclosure concern

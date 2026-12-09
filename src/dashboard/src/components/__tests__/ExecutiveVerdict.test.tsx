@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { ExecutiveVerdict } from "../ExecutiveVerdict"
 import type { ScanLatestResponse } from "@/types/api"
+import scoreStrings from "@/lib/score-strings.json"
 
 function makeData(overrides: Partial<ScanLatestResponse> = {}): ScanLatestResponse {
   return {
@@ -152,6 +153,25 @@ describe("ExecutiveVerdict", () => {
     expect(
       screen.getByText("Score capped: capped by unencrypted database traffic"),
     ).toBeInTheDocument()
+  })
+
+  // Phase 258 D-12 / A-01: the MEDIUM ceiling reason arrives from the API,
+  // built from score-strings.json's generated template. The verdict renders
+  // it verbatim (after the existing "Score capped:" lead) and never re-words it.
+  it("verdict renders the MEDIUM ceiling reason verbatim", () => {
+    const reason = scoreStrings.medium_ceiling_reason_template
+      .replace("{count}", "3")
+      .replace("{plural}", "s")
+      .replace("{ceiling}", "95")
+    expect(reason).toBe("3 open MEDIUM findings — score limited to 95")
+    render(
+      <ExecutiveVerdict
+        data={makeData({
+          score: { ...makeData().score, score: 95, rating: "EXCELLENT", rating_cap_reason: reason },
+        })}
+      />,
+    )
+    expect(screen.getByText(`Score capped: ${reason}`)).toBeInTheDocument()
   })
 
   it("renders no cap-reason text when rating_cap_reason is null", () => {

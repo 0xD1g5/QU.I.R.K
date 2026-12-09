@@ -155,7 +155,7 @@ What each release changed is in [CHANGELOG.md](https://github.com/0xD1g5/QU.I.R.
 ### Known defects
 
 - **Scores.** The dashboard and the report can still differ in the score they give one scan in two cases: merged and notification scores ignore a customized list of TLS-designated ports, and the dashboard does not yet apply a scan's calibration profile and overrides (the report does; the dashboard gets this in a later release).
-- **Merged sensor scores.** A score merged from sensor reports does not see connector coverage skips, because a sensor push leaves out the rows that record them.
+- **Merged sensor view.** Sensors now push the surfaces they skipped and the merged view lists them, but a sensor push still carries no per-phase scan record, so the merged view shows no per-sensor phase coverage and no merged coverage or confidence summary.
 - **Firmware CVE matching.** Version-ranged firmware CVE matching uses only the firmware read by the Modbus or BACnet probes, so a device found by SNMP, SSH or HTTP (for example a Cisco IOS router) carries no firmware version into CVE correlation and does not match the catalog's version-ranged entries.
 
 ## Install

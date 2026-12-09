@@ -864,7 +864,10 @@ _EXPECTED_XSURF07_HEADLINE = 34
 # Scoring 4.0 (Phase 234): seg-a 31 -> 33, still capped <= 34.
 # Phase 257 SCORE-24 neutral entry: seg-a 33 -> 34 (same estate as the headline).
 _EXPECTED_XSURF07_SEG_A = 34
-_EXPECTED_XSURF07_SEG_B = 100
+# 258 D-12: open MEDIUM clamps to 95. seg-b's healthy rows carry the
+# quantum-vulnerable certificate-key MEDIUM, so its computed 100 is clamped
+# 100 -> 95 (still EXCELLENT).
+_EXPECTED_XSURF07_SEG_B = 95
 # /compare side B (the XSURF-04 SAML-CRITICAL scan): identity findings must be
 # included (D-23), which caps it at 30 (the XSURF-04 headline under scoring 4.0, Phase 234;
 # 31 after the 228-07 coverage rows on 3.0, 32 before).

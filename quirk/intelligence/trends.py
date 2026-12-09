@@ -11,6 +11,12 @@ _fetch_session_endpoints resolves a session timestamp back to its scan run.
 Scan-error counting (Phase 237 D-10/D-11): environment categories are advisory
 and weigh 0; an ADVISORY outage row weighs the number of targets it covers.
 
+Calibration (Phase 258 CAL-02, D-02 / D-03): each session is scored with its
+own recorded calibration via quirk.intelligence.calibration's resolver, keyed
+on the session's single distinct scan_run_id (never the session timestamp).
+Legacy sessions score balanced and carry the D-03 note. The resolver is a DB
+read only, so the module stays pure.
+
 NULL scanned_at rows (D-13): v4.2-era endpoints may have scanned_at IS NULL.
 These are excluded from session grouping AND from per-session endpoint fetches by
 filtering scanned_at.isnot(None) in every query.
@@ -19,12 +25,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from quirk.models import CryptoEndpoint
+from quirk.intelligence.calibration import (
+    DEFAULT_PROFILE,
+    calibration_change_note,
+    calibration_note,
+    is_sensor_origin,
+    resolve_merge_calibration,
+    resolve_scan_calibration,
+)
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
@@ -170,6 +184,22 @@ class TrendReport:
     severity_transitions: List[SeverityTransitionItem] = field(default_factory=list)
     new_total: int = 0
     resolved_total: int = 0
+    # Phase 258 D-02 / D-03: the current session's "not recorded" note, or None.
+    calibration_note: Optional[str] = None
+    # 258 review WR-05: the calibration each session was scored under, and,
+    # when they differ, the disclosure that the delta crosses calibrations.
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = False  # review-2 IN-01: fail closed
+    previous_calibration_profile: Optional[str] = None
+    previous_calibration_recorded: Optional[bool] = None
+    calibration_changed: bool = False
+    calibration_change_note: Optional[str] = None
+    # 258 review-2 WR-02: current_score minus the previous session re-scored
+    # under the CURRENT session's calibration. Equals score_delta when the
+    # calibration did not change. The scheduled-notification score trigger
+    # tests this, so a real drop still alerts across a calibration change and
+    # a calibration change alone does not. score_delta stays per-scan (D-02).
+    like_for_like_score_delta: Optional[float] = None
 
 
 # ---------------------------------------------------------------------------
@@ -396,9 +426,35 @@ def _default_report_deriver(endpoints: Sequence[Any]) -> List[Mapping[str, Any]]
     return derive_report_findings(endpoints)
 
 
+def _session_calibration(
+    db: Session, endpoints: Sequence[Any],
+) -> Tuple[str, Optional[dict], bool]:
+    """Phase 258 D-02 / D-03: (profile, overrides, recorded) for one session.
+
+    Exactly one distinct scan_run_id across the session's endpoints resolves
+    through resolve_scan_calibration on that id. Zero ids (legacy timestamp
+    sessions) or several ids score balanced, unrecorded: a session is never
+    given another scan's calibration. A-05 (258 review WR-04, review-2
+    WR-01): a session that includes pushed sensor rows is merged data and uses
+    the latest MergeRun's recorded calibration, as the headline, History and
+    Compare do.
+    """
+    if is_sensor_origin(endpoints):
+        return resolve_merge_calibration(db)
+    run_ids = {getattr(ep, "scan_run_id", None) for ep in endpoints}
+    if len(run_ids) == 1:
+        (run_id,) = run_ids
+        if run_id:
+            return resolve_scan_calibration(db, run_id)
+    return DEFAULT_PROFILE, None, False
+
+
 def _score_for_session(
     endpoints: List[CryptoEndpoint],
     findings_deriver: Optional[FindingsDeriver] = None,
+    *,
+    profile: Optional[str] = None,
+    weights: Optional[Mapping[str, float]] = None,
 ) -> Optional[float]:
     """Compute the readiness score for a list of endpoints.
 
@@ -410,16 +466,25 @@ def _score_for_session(
     """
     # Phase 228 (XSURF-07, D-09): findings come from the caller's deriver (dashboard) or the report composer; a findings-less score is not reachable by default.
     derive = findings_deriver or _default_report_deriver
-    return _score_from_findings(endpoints, derive(endpoints))
+    return _score_from_findings(
+        endpoints, derive(endpoints), profile=profile, weights=weights,
+    )
 
 
 def _score_from_findings(
     endpoints: List[CryptoEndpoint],
     findings: Sequence[Mapping[str, Any]],
+    *,
+    profile: Optional[str] = None,
+    weights: Optional[Mapping[str, float]] = None,
 ) -> Optional[float]:
-    """Score from an already-derived findings list (derive-once, D-01)."""
+    """Score from an already-derived findings list (derive-once, D-01).
+
+    Phase 258 D-02: ``profile`` / ``weights`` are the session's calibration
+    from _session_calibration, passed straight through.
+    """
     evidence = build_evidence_summary(endpoints, findings)
-    score_dict = compute_readiness_score(evidence)
+    score_dict = compute_readiness_score(evidence, profile=profile, weights=weights)
     return score_dict["score"]
 
 
@@ -486,7 +551,17 @@ def compute_trend_report(
     derive = findings_deriver or _default_report_deriver
     current_eps = _fetch_session_endpoints(db, current_ts)
     cur_f = list(derive(current_eps)) if current_eps else []
-    current_score = _score_from_findings(current_eps, cur_f) if current_eps else None
+    # Phase 258 D-02: each session is scored with its own calibration.
+    cur_profile, cur_weights, cur_recorded = _session_calibration(db, current_eps)
+    current_score = (
+        _score_from_findings(current_eps, cur_f, profile=cur_profile, weights=cur_weights)
+        if current_eps else None
+    )
+    cur_note = calibration_note(cur_profile, cur_recorded) if current_eps else None
+    cur_cal = (
+        {"calibration_profile": cur_profile, "calibration_recorded": cur_recorded}
+        if current_eps else {}
+    )
 
     # D-06: single-session early return — no previous data to compare
     if previous_ts is None:
@@ -506,15 +581,44 @@ def compute_trend_report(
             scan_errors_resolved_count=0,
             new_total=0,
             resolved_total=0,
+            calibration_note=cur_note,
+            **cur_cal,
         )
 
     previous_eps = _fetch_session_endpoints(db, previous_ts)
     prev_f = list(derive(previous_eps)) if previous_eps else []
-    previous_score = _score_from_findings(previous_eps, prev_f) if previous_eps else None
+    prev_profile, prev_weights, prev_recorded = _session_calibration(db, previous_eps)
+    previous_score = (
+        _score_from_findings(previous_eps, prev_f, profile=prev_profile, weights=prev_weights)
+        if previous_eps else None
+    )
     score_delta = (
         current_score - previous_score
         if current_score is not None and previous_score is not None
         else None
+    )
+    # 258 review WR-05: D-02 scores each session under its own calibration, so
+    # a delta between two calibrations is disclosed.
+    change_note = (
+        calibration_change_note(prev_profile, prev_weights, cur_profile, cur_weights)
+        if score_delta is not None else None
+    )
+    # 258 review-2 WR-02: the like-for-like delta for the notification trigger
+    # re-scores the previous session under the current session's calibration.
+    like_for_like_delta = score_delta
+    if change_note is not None:
+        like_prev = _score_from_findings(
+            previous_eps, prev_f, profile=cur_profile, weights=cur_weights,
+        )
+        like_for_like_delta = (
+            current_score - like_prev if like_prev is not None else None
+        )
+    prev_cal = (
+        {
+            "previous_calibration_profile": prev_profile,
+            "previous_calibration_recorded": prev_recorded,
+        }
+        if previous_eps else {}
     )
 
     # D-03: a (host, port) that errored in the current session is excluded from
@@ -584,4 +688,10 @@ def compute_trend_report(
         severity_transitions=severity_transitions,
         new_total=len(new_keys),
         resolved_total=len(resolved_keys),
+        calibration_note=cur_note,
+        calibration_changed=change_note is not None,
+        calibration_change_note=change_note,
+        like_for_like_score_delta=like_for_like_delta,
+        **cur_cal,
+        **prev_cal,
     )
