@@ -789,3 +789,26 @@ def test_vendor_pqc_trend_exception_is_swallowed_and_returns_empty(monkeypatch, 
         assert any("advisory-only" in r.message for r in caplog.records)
     finally:
         session.close()
+
+
+def test_compute_drift_candidates_correlation_error_keeps_other_events(
+    monkeypatch, caplog
+) -> None:
+    """259 review iteration 2, IN-06: a CVE correlation error drops only this
+    device's cve_delta candidate; its confirmed tier_crossing still emits
+    (the same per-device guard the API and writer carry)."""
+    from quirk.scanner import hw_cve
+
+    def boom(vendor, model, firmware, os_family=None):
+        raise TypeError("'<' not supported between instances of 'int' and 'str'")
+
+    monkeypatch.setattr(hw_cve, "correlate_device", boom)
+    rows = [
+        _make_row(tier="Tier 1", vendor="Cisco", modbus_firmware="1"),
+        _make_row(tier="Tier 1", vendor="Cisco", modbus_firmware="1"),
+        _make_row(tier="Tier 2", vendor="Cisco", modbus_firmware="1"),
+    ]
+    with caplog.at_level("WARNING"):
+        candidates = compute_drift_candidates(rows)
+    assert [c.event_type for c in candidates] == ["tier_crossing"]
+    assert "cve_delta drift candidate is skipped" in caplog.text

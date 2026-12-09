@@ -260,9 +260,20 @@ def compute_drift_candidates(
         )
 
     # CVE delta: direct two-row diff, deliberately ungated (D-11/D-12).
-    delta = cve_delta(rows[1], rows[0])
+    # 259 review iteration 2, IN-06: a correlation error drops only this
+    # device's CVE delta, never its tier / bridge / EOL candidates above (the
+    # same per-device guard routes/scan.py and writer.py carry).
+    try:
+        delta = cve_delta(rows[1], rows[0])
+        prior_ids = _cve_ids_for_row(rows[1]) if delta else set()
+    except Exception:
+        logger.warning(
+            "CVE correlation failed for one hardware device; its cve_delta "
+            "drift candidate is skipped (advisory-only)",
+            exc_info=True,
+        )
+        delta = set()
     if delta:
-        prior_ids = _cve_ids_for_row(rows[1])
         candidates.append(
             DriftCandidate(
                 event_type="cve_delta",
