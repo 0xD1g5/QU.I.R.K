@@ -169,6 +169,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The Report Interpretation guide now documents the hardware migration-window column per surface: the HTML report
   column (the PDF is a print of it), the DOCX advisory note, the `remediation` strings in `GET /api/scan/latest`, and
   the dashboard tables that do not show it.
+- Every failed scheduled run now records a reason, `<label>: <detail>` (for example `scan-config-unreadable: ...` or
+  `scan-exit-2`), with the detail scrubbed by `safe_str` and the reason cut at 500 characters. The dashboard Schedules
+  page shows it in a tooltip on a failed run's badge (on hover or focus), and `GET /api/schedules` returns it as
+  `last_run_failure_reason`, null unless the latest run failed. The Operator's Guide lists the labels.
 
 ### Fixed
 
@@ -242,6 +246,23 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The merged view now lists the surfaces sensors skipped (for example a database connector that could not reach its
   targets) and names sensors whose version does not report them. Sensors push those rows in push schema 1.2.0 (1.1.0
   pushes are still accepted); the rows never count as endpoints and do not change the score.
+
+- One failing schedule no longer stops `quirk scheduler run`. The daemon records that schedule's run as failed with a
+  reason, logs an ERROR, carries on with the other schedules and tries the failed one again at its next scheduled
+  time. A `--scan-config` that cannot be loaded at start-up now logs a WARNING, and each due schedule records a failed
+  run until the file is fixed. Three earlier failure cases (no target and no `--scan-config`, a scan config with a
+  field written twice, an unreadable server config) still record a failed run on every 60-second check while the
+  condition lasts.
+- `quirk sensor enroll` refuses an existing `sensor.yaml` that has the same field written twice (`QRK-CONFIG-005`,
+  exit 1) and leaves the file as it is, instead of replacing it with a fresh enrollment. A `sensor.yaml` that is
+  malformed in any other way is still replaced.
+
+### Security
+
+- Error text that contains an AWS access ID (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) is now
+  replaced by the exception class name wherever `safe_str` is used (log lines, stored scan errors, notification
+  delivery records and scheduled-run failure reasons), as other credential-shaped messages already were.
+- Sensor result ingest is hardened for pushed and imported results. Upgrade the console and sensors in either order; no re-enrollment is needed (999.124).
 
 ## [5.31.0] - 2026-12-06
 
