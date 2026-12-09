@@ -854,7 +854,10 @@ did before 5.29 because the old delta ignored them. Notify skips a failed or int
 previous pair is not re-alerted, and never alerts on scan errors when there is no previous scan (D-23). Known limit: a scheduled
 run that completes while a newer dashboard scan is running has its alert skipped and not re-sent.
 The alert scores each of the two scans it compares with that scan's own recorded calibration, so
-its score is the number Trends shows. There is no notification for the merged (multi-sensor) view.
+its score is the number Trends shows. When the two calibrations differ, the score trigger
+re-scores the previous scan under the current scan's calibration and tests that like-for-like
+delta, so a real drop still alerts after a calibration change and the change alone does not; the
+alert names both calibrations and the like-for-like delta, and the server log records the change. There is no notification for the merged (multi-sensor) view.
 
 ### 3.1.9 Identity page JWT/JWKS card, JWKS and certificate findings, and unexpected-response (Phase 238, IDENT-05..07, DETECT-06/07)
 

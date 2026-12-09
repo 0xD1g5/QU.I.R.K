@@ -16,6 +16,7 @@ import logging
 import os
 from importlib.util import find_spec
 
+from quirk.notify.payload import like_for_like_line
 from quirk.util.url_allowlist import validate_external_url
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,10 @@ def _format_slack_text(summary) -> str:
     change_note = getattr(summary, "calibration_change_note", None)
     if change_note:
         lines.append(change_note)
+    # 258 review-2 WR-02: the delta the score trigger tested.
+    like_line = like_for_like_line(summary)
+    if like_line:
+        lines.append(like_line)
 
     if summary.dashboard_url:
         lines.append(f"Dashboard: {summary.dashboard_url}")

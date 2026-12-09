@@ -47,6 +47,7 @@ from quirk.notify.payload import (
     HardwareLifecycleSummary,
     build_drift_summary,
     build_hardware_lifecycle_summary,
+    like_for_like_line,
     to_hardware_lifecycle_payload,
     to_integration_payload,
 )
@@ -117,6 +118,10 @@ def _channel_send_email(cfg, summary) -> None:
     change_note = getattr(summary, "calibration_change_note", None)
     if change_note:
         body += f"{change_note}\n"
+    # 258 review-2 WR-02: the delta the score trigger tested.
+    like_line = like_for_like_line(summary)
+    if like_line:
+        body += f"{like_line}\n"
     if summary.dashboard_url:
         body += f"\nDashboard: {summary.dashboard_url}\n"
     send_email(cfg, subject=subject, body=body)
@@ -175,18 +180,27 @@ def should_notify(report: TrendReport, threshold: int = 5) -> bool:
 
     MEDIUM-only changes (new_high==0, score_delta within floor) return False.
 
-    258 review WR-05: when the two sessions were scored under different
+    258 review-2 WR-02: when the two sessions were scored under different
     calibrations (``report.calibration_changed``), the score-delta trigger
-    does not fire: the drop may be the calibration change alone. The other
-    triggers still fire, and the alert text then carries the change note.
+    tests ``report.like_for_like_score_delta`` (the previous session re-scored
+    under the current calibration), so a real drop still alerts and a
+    calibration change alone does not. It never suppresses the trigger: with
+    no like-for-like delta it falls back to ``score_delta``. The change is
+    logged, and the alert text carries the change note.
     """
     if report.new_high > 0:
         return True
-    if (
-        report.score_delta is not None
-        and report.score_delta < -threshold
-        and not getattr(report, "calibration_changed", False)
-    ):
+    delta = report.score_delta
+    if getattr(report, "calibration_changed", False):
+        like = getattr(report, "like_for_like_score_delta", None)
+        if like is not None:
+            delta = like
+        logger.info(
+            "notify: the two sessions were scored under different calibrations "
+            "(%s); score trigger tests the like-for-like delta %s (per-scan delta %s)",
+            getattr(report, "calibration_change_note", None), like, report.score_delta,
+        )
+    if delta is not None and delta < -threshold:
         return True
     if report.scan_errors_new_count > 0 and report.previous_session_ts is not None:
         return True

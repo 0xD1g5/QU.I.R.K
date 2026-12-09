@@ -348,6 +348,9 @@ def test_api_trends_carries_profile_recorded_and_the_change_note(Session, client
     assert data["calibration_change_note"] == CHANGE_NOTE
 
 
+LIKE_FOR_LIKE_LINE = "Like-for-like delta (both scans under the current calibration): -12"
+
+
 def _regression_report(**kw):
     from quirk.intelligence.trends import TrendReport
 
@@ -362,16 +365,121 @@ def _regression_report(**kw):
     return TrendReport(**base)
 
 
-def test_calibration_only_regression_does_not_fire_the_score_trigger():
+def test_score_trigger_uses_the_like_for_like_delta_across_calibrations():
+    """258 review-2 WR-02: across a calibration change the score trigger tests
+    the like-for-like delta (previous re-scored under the current calibration),
+    never the raw per-scan delta, and never suppresses."""
     from quirk.notify.dispatcher import should_notify
 
     assert should_notify(_regression_report(), threshold=5) is True
-    changed = _regression_report(calibration_changed=True, calibration_change_note=CHANGE_NOTE)
-    assert should_notify(changed, threshold=5) is False
-    # A new HIGH finding still fires; only the score-delta trigger is suppressed.
+    # Calibration-only drop: the raw delta is -20, like-for-like is 0.
+    cal_only = _regression_report(
+        calibration_changed=True, calibration_change_note=CHANGE_NOTE,
+        like_for_like_score_delta=0,
+    )
+    assert should_notify(cal_only, threshold=5) is False
+    # A real drop the raw delta hides (+2 raw, -20 like-for-like) fires.
+    real = _regression_report(
+        score_delta=2, calibration_changed=True, calibration_change_note=CHANGE_NOTE,
+        like_for_like_score_delta=-20,
+    )
+    assert should_notify(real, threshold=5) is True
+    # No like-for-like delta available: the raw delta still decides (never
+    # a silent suppression).
+    assert should_notify(_regression_report(calibration_changed=True), threshold=5) is True
+    # A new HIGH finding still fires.
     assert should_notify(
-        _regression_report(calibration_changed=True, new_high=1), threshold=5,
+        _regression_report(calibration_changed=True, new_high=1, like_for_like_score_delta=0),
+        threshold=5,
     ) is True
+
+
+def _degrading_session_factory():
+    """P: four TLS 1.3-only hosts, recorded balanced (as a scheduled scan
+    stored before 258 resolves). C: the same hosts now also accept TLS 1.1,
+    recorded lenient. The posture really dropped (no new HIGH finding), and
+    the calibration changed too: lenient softens the raw delta to -2 while the
+    like-for-like delta is -4."""
+    engine = create_engine(
+        f"sqlite:///file:cal258d_{uuid.uuid4().hex}?mode=memory&cache=shared&uri=true",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = factory()
+    for i in range(4):
+        for run, ts, versions in (
+            (RUN_P, SCANNED_P, "TLSv1.3"),
+            (RUN_C, SCANNED_C, "TLSv1.1,TLSv1.2,TLSv1.3"),
+        ):
+            ep = _endpoint(run, ts, host=f"h{i}.example.com")
+            ep.cert_not_after = datetime(2030, 1, 1)
+            ep.tls_supported_versions = versions
+            db.add(ep)
+    record_scan_calibration(db, RUN_P, "balanced", None)
+    record_scan_calibration(db, RUN_C, "lenient", None)
+    db.commit()
+    db.close()
+    return engine, factory
+
+
+def test_real_drop_across_a_calibration_change_still_alerts(caplog):
+    from quirk.notify.dispatcher import should_notify
+
+    engine, factory = _degrading_session_factory()
+    try:
+        report = _report(factory)
+        like_prev = _score(_evidence(factory, run_id=RUN_P), "lenient")
+        assert report.calibration_changed is True
+        assert report.new_high == 0 and report.scan_errors_new_count == 0
+        assert report.like_for_like_score_delta == report.current_score - like_prev
+        # The raw per-scan delta stays inside the threshold; the like-for-like
+        # one does not. Pre-fix the trigger was suppressed outright.
+        threshold = 3
+        assert report.score_delta >= -threshold
+        assert report.like_for_like_score_delta < -threshold
+        with caplog.at_level("INFO", logger="quirk.notify.dispatcher"):
+            assert should_notify(report, threshold=threshold) is True
+        assert any(
+            "different calibrations" in r.getMessage() for r in caplog.records
+        ), caplog.text
+    finally:
+        engine.dispose()
+
+
+def test_calibration_only_change_does_not_alert_on_score(Session):
+    from quirk.notify.dispatcher import should_notify
+
+    report = _report(Session)
+    assert report.calibration_changed is True
+    # Same endpoint both sides: the raw delta is the calibration alone.
+    assert report.score_delta != 0
+    assert report.like_for_like_score_delta == 0
+    assert should_notify(report, threshold=0) is False
+
+
+def test_like_for_like_delta_equals_the_raw_delta_without_a_change(Session):
+    db = Session()
+    try:
+        record_scan_calibration(db, RUN_P, "strict", O_C)
+        db.commit()
+    finally:
+        db.close()
+    report = _report(Session)
+    assert report.calibration_changed is False
+    assert report.like_for_like_score_delta == report.score_delta
+
+
+def test_webhook_payload_flags_a_calibration_change():
+    from quirk.notify.payload import to_integration_payload
+
+    payload = to_integration_payload(_regression_report(
+        score_delta=2, calibration_changed=True, like_for_like_score_delta=-20,
+    ))
+    assert payload["calibration_changed"] is True
+    assert payload["like_for_like_score_delta"] == -20
+    plain = to_integration_payload(_regression_report())
+    assert plain["calibration_changed"] is False
 
 
 def test_notification_text_discloses_the_calibration_change():
@@ -380,10 +488,12 @@ def test_notification_text_discloses_the_calibration_change():
 
     report = _regression_report(
         new_high=1, calibration_changed=True, calibration_change_note=CHANGE_NOTE,
+        like_for_like_score_delta=-12,
     )
     summary = build_drift_summary(report, scan_id="x")
     assert summary.calibration_change_note == CHANGE_NOTE
     assert CHANGE_NOTE in _format_slack_text(summary)
+    assert LIKE_FOR_LIKE_LINE in _format_slack_text(summary)
 
     sent = {}
     import quirk.notify.channels.email as email_mod
@@ -396,3 +506,4 @@ def test_notification_text_discloses_the_calibration_change():
     finally:
         email_mod.send_email = orig
     assert CHANGE_NOTE in sent["body"]
+    assert LIKE_FOR_LIKE_LINE in sent["body"]

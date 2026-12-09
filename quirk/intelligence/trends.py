@@ -194,6 +194,12 @@ class TrendReport:
     previous_calibration_recorded: Optional[bool] = None
     calibration_changed: bool = False
     calibration_change_note: Optional[str] = None
+    # 258 review-2 WR-02: current_score minus the previous session re-scored
+    # under the CURRENT session's calibration. Equals score_delta when the
+    # calibration did not change. The scheduled-notification score trigger
+    # tests this, so a real drop still alerts across a calibration change and
+    # a calibration change alone does not. score_delta stays per-scan (D-02).
+    like_for_like_score_delta: Optional[float] = None
 
 
 # ---------------------------------------------------------------------------
@@ -592,12 +598,21 @@ def compute_trend_report(
         else None
     )
     # 258 review WR-05: D-02 scores each session under its own calibration, so
-    # a delta between two calibrations is disclosed (and the scheduled
-    # notification's score trigger ignores it, see dispatcher.should_notify).
+    # a delta between two calibrations is disclosed.
     change_note = (
         calibration_change_note(prev_profile, prev_weights, cur_profile, cur_weights)
         if score_delta is not None else None
     )
+    # 258 review-2 WR-02: the like-for-like delta for the notification trigger
+    # re-scores the previous session under the current session's calibration.
+    like_for_like_delta = score_delta
+    if change_note is not None:
+        like_prev = _score_from_findings(
+            previous_eps, prev_f, profile=cur_profile, weights=cur_weights,
+        )
+        like_for_like_delta = (
+            current_score - like_prev if like_prev is not None else None
+        )
     prev_cal = (
         {
             "previous_calibration_profile": prev_profile,
@@ -676,6 +691,7 @@ def compute_trend_report(
         calibration_note=cur_note,
         calibration_changed=change_note is not None,
         calibration_change_note=change_note,
+        like_for_like_score_delta=like_for_like_delta,
         **cur_cal,
         **prev_cal,
     )
