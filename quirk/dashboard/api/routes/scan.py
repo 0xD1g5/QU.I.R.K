@@ -1771,6 +1771,8 @@ def get_latest_scan(
         excluded_cert_count=excluded_cert_count,                # Phase 194 DASH-09/D-13
         coverage=_coverage_for(_coverage_run_id),  # Phase 235.3 D-09
         projected_score=projected_score,                        # Phase 201 LIFT-05
+        cve_snapshot_stale=hw_cve.is_cve_table_stale(),         # Phase 259 D-09
+        cve_last_verified=hw_cve.CVE_TABLE_META["last_verified"],  # Phase 259 D-09
     )
 
 

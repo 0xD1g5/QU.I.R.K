@@ -493,6 +493,12 @@ export interface ScanLatestResponse {
   // Required `number | null` (never `undefined`) per 201-UI-SPEC.md line
   // 112 — matches the Phase 199 `Optional[float]` widening convention.
   projected_score: number | null
+  // Phase 259 D-09 — scan-level curated CVE snapshot staleness; matches
+  // quirk/dashboard/api/schemas.py ScanLatestResponse.cve_snapshot_stale /
+  // cve_last_verified. Optional here because older fixtures omit them; the
+  // API always sends both (defaults false / null).
+  cve_snapshot_stale?: boolean
+  cve_last_verified?: string | null
 }
 
 export interface SampleFinding {

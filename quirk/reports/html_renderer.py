@@ -313,6 +313,17 @@ _CVE_SECTION_NOTE = (
     " Verify each CVE against the linked NVD entry before acting on it."
 )
 
+# Phase 259 D-10: hoisted from the inline literal in render_hardware_section
+# (rendered output byte-identical) so the /print copy in
+# src/dashboard/src/pages/hardware-advisory-strings.ts can be parity-tested
+# (tests/test_print_hardware_advisory_parity.py). Keep the closing disclaimer
+# verbatim: the CNSA attribution gate exempts exactly this negated wording.
+_HARDWARE_ADVISORY_CAPTION = (
+    "Advisory only — hardware findings are not scored and do not affect the"
+    " readiness score. Listed for post-quantum migration planning only. Planning windows"
+    " are QU.I.R.K. targets, not NSA CNSA 2.0 deadlines."
+)
+
 
 def _cve_cell_html(d: Dict[str, Any]) -> str:
     """Renders the per-device CVE advisory cell (D-13/D-14/D-15).
@@ -489,9 +500,7 @@ def render_hardware_section(devices: list, *, expanded: bool = False) -> str:
         "not included in readiness score</span></summary>"
         '<div style="margin-top:12px">'
         '<p style="font-size:12px;color:#888;margin-bottom:8px">'
-        "Advisory only — hardware findings are not scored and do not affect the"
-        " readiness score. Listed for post-quantum migration planning only. Planning windows"
-        " are QU.I.R.K. targets, not NSA CNSA 2.0 deadlines."
+        f"{_html.escape(_HARDWARE_ADVISORY_CAPTION)}"
         f"{caveat_html}</p>"
         f"{otics_caveat_html}"
         f"{cve_note_html}"

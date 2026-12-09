@@ -725,6 +725,13 @@ class ScanLatestResponse(BaseModel):
     # current score is None (unassessed) or the projection computation
     # failed; never a fabricated value.
     projected_score: Optional[float] = None
+    # Phase 259 D-09 / HWCVE-04: scan-level curated CVE snapshot staleness, so
+    # the /print Hardware PQC Advisory can carry the CLI report's staleness
+    # caveat without a second fetch. Same calls quirk/reports/writer.py uses
+    # (hw_cve.is_cve_table_stale() / CVE_TABLE_META["last_verified"]).
+    # Additive defaults (excluded_cert_count precedent).
+    cve_snapshot_stale: bool = False
+    cve_last_verified: Optional[str] = None
 
 
 class ScanSession(BaseModel):
