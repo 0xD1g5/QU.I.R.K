@@ -1552,6 +1552,10 @@ def run_snmp_sweep_and_persist(
             v3_success_outcome,
         )
         from quirk.scanner.hardware_tier import assign_tier
+        from quirk.scanner.hardware_scanner import (
+            apply_matrix_pqc_status,
+            fill_firmware_from_text,
+        )
 
         def _apply_snmp(_row, _res, _answered, fill_only_empty=False):
             """Record one SNMP outcome on an existing row (D-06). Fills only
@@ -1583,6 +1587,15 @@ def run_snmp_sweep_and_persist(
                     _vendor_filled or getattr(_row, "vendor", None) == _pv
                 ):
                     _row.model = _res.get("model")
+                # Phase 259 D-07 / D-01: the catalog PQC status fingerprinting
+                # gives (only an unknown status, only the row's own vendor)
+                # and the sysDescr firmware reading, both fill-if-empty.
+                try:
+                    apply_matrix_pqc_status(_row, _res.get("snmp_sysdescr") or "")
+                    fill_firmware_from_text(_row, _res.get("snmp_sysdescr"))
+                except AttributeError:
+                    # ORM columns not yet migrated — skip assignment
+                    pass
             else:
                 _row.snmp_version = _res.get("snmp_version")
             apply_eol_date(_row)
@@ -1761,6 +1774,14 @@ def run_snmp_sweep_and_persist(
                 # Phase 155-05/CR-01 + 252 D-08: this path builds its own row
                 # outside fingerprint_one()'s waterfall, so it must populate
                 # eol_date and then derive the tier itself.
+                # Phase 259 D-07 / D-01: same catalog PQC status and firmware
+                # reading as fingerprint Step 3, before the tier is derived.
+                try:
+                    apply_matrix_pqc_status(_snmp_dev, _res.get("snmp_sysdescr") or "")
+                    fill_firmware_from_text(_snmp_dev, _res.get("snmp_sysdescr"))
+                except AttributeError:
+                    # ORM columns not yet migrated — skip assignment
+                    pass
                 apply_eol_date(_snmp_dev)
                 _snmp_dev.remediation_tier = assign_tier(_snmp_dev)
                 _snmp_new_batch.append(_snmp_dev)
