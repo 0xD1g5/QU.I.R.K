@@ -1542,8 +1542,9 @@ def get_latest_scan(
     # the real scan_run_id (`response_scan_id` below is MAX(scanned_at) in
     # the no-scan_id branch, which is not the key calibration rows use).
     # A-03 / A-05 (258 review WR-04): pushed sensor rows carry no scan_run_id,
-    # so a view of them uses the latest MergeRun's recorded calibration (D-04)
-    # with or without `?segment=`. Rows of one local scan keep that scan's own
+    # so a view that includes them (even mixed with a local scan's rows in
+    # the 5-minute bracket, review-2 WR-01) uses the latest MergeRun's
+    # recorded calibration (D-04) with or without `?segment=`. Rows of one local scan keep that scan's own
     # calibration even under `?segment=`: a query parameter never changes it.
     try:
         if is_sensor_origin(endpoints):

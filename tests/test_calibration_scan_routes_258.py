@@ -455,3 +455,61 @@ def test_legacy_history_row_never_borrows_a_prefix_matched_scans_calibration(env
     assert row["calibration_note"] == NOT_RECORDED_BALANCED
     assert row["score"] == headline["score"] == compare["score"]
     assert row["calibration_note"] == headline["calibration_note"] == compare["calibration_note"]
+
+
+# ---------------------------------------------------------------------------
+# 258 review-2 WR-01 / A-05: the latest-headline window is SESSION_BRACKET
+# wide and has no origin filter, so it can hold sensor rows AND a local scan
+# that ran within 5 minutes. A scored set that includes sensor rows is a
+# merged view and uses the latest MergeRun's calibration, so the unsegmented
+# headline, ?segment= and the History row never disagree on calibration.
+# ---------------------------------------------------------------------------
+
+
+L_MIXED = "2026-12-03T09:57:30.000001+00:00"
+TS_L_MIXED = datetime(2026, 12, 3, 9, 58, 0)
+
+
+def _all_evidence(Session, flt) -> dict:
+    db = Session()
+    try:
+        eps = db.query(CryptoEndpoint).filter(*flt).all()
+        findings = derive_dashboard_finding_items(eps)
+        return build_evidence_summary(eps, [f.model_dump() for f in findings])
+    finally:
+        db.close()
+
+
+def test_mixed_window_headline_segment_and_history_share_one_calibration(sensor_env):
+    client, Session, _decoy = sensor_env
+    db = Session()
+    # A local strict scan that finished 2 minutes before the sensor push: it
+    # falls inside the headline's 5-minute bracket around the sensor row.
+    db.add(_endpoint(L_MIXED, TS_L_MIXED))
+    record_scan_calibration(db, L_MIXED, "strict", O_A)
+    db.commit()
+    db.close()
+
+    mixed_ev = _all_evidence(Session, (
+        CryptoEndpoint.scanned_at >= TS_S - timedelta(minutes=5),
+        CryptoEndpoint.scanned_at <= TS_S,
+    ))
+    sensor_ev = _sensor_evidence(Session)
+    expected_mixed = _score(mixed_ev, "lenient", O_MERGE)
+    expected_sensor = _score(sensor_ev, "lenient", O_MERGE)
+    # Non-vacuity: the merge calibration moves the mixed score off the
+    # balanced fallback the pre-fix headline used for a mixed set.
+    assert expected_mixed != _score(mixed_ev, "balanced")
+
+    unseg = client.get("/api/scan/latest").json()["score"]
+    seg = client.get("/api/scan/latest", params={"segment": "s1"}).json()["score"]
+    hist = {r["scan_id"]: r for r in client.get("/api/scans").json()}[S_KEY]
+
+    _assert_merge_calibration(unseg, expected_mixed)
+    _assert_merge_calibration(seg, expected_sensor)
+    _assert_merge_calibration(hist, expected_sensor)
+    assert seg["score"] == hist["score"]
+    # The local scan's own surfaces keep its own calibration (D-02).
+    local = client.get("/api/scan/latest", params={"scan_id": L_MIXED}).json()["score"]
+    assert (local["calibration_profile"], local["calibration_recorded"]) == ("strict", True)
+    assert local["score"] == _score(_evidence(Session, L_MIXED), "strict", O_A)

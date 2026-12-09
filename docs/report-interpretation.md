@@ -307,7 +307,9 @@ The merged (multi-sensor) view is scored as one estate with one calibration: the
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
 is recorded with the merge and used for the overall score, every per-segment gauge and every
 dashboard view of pushed sensor rows: the headline with or without a selected segment, their
-scan-history row, Trends and Compare. Rows from one local scan keep that scan's own calibration,
+scan-history row, Trends and Compare. That includes a latest headline whose five-minute window
+also holds rows of a local scan that ran just before the push: the set includes sensor rows, so it
+is a merged view. Rows from local scans only keep each scan's own calibration,
 even when a segment is selected. A merge recorded before this release is scored balanced and
 carries the same not-recorded sentence. Sensors' own profiles are not used, because one score
 over a union scored under several profiles would mean nothing. There is no merged-view

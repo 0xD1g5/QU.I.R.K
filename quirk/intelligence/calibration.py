@@ -191,18 +191,22 @@ def resolve_merge_calibration(session, merge_run: Optional[MergeRun] = None) -> 
 
 
 def is_sensor_origin(endpoints: Any) -> bool:
-    """A-05: True when every row is a pushed sensor row (merged sensor data).
+    """A-05: True when the scored rows include a pushed sensor row.
 
     Sensor rows carry ``sensor_id`` and no ``scan_run_id`` (the console assigns
-    none, ``sensor_wire.CONSOLE_ASSIGNED``). The dashboard scores such rows with
-    the latest MergeRun's recorded calibration (resolve_merge_calibration),
-    with or without ``?segment=``. Rows from one local scan, and mixed or empty
-    sets, resolve per scan (resolve_scan_calibration, D-02).
+    none, ``sensor_wire.CONSOLE_ASSIGNED``). A scored set that includes one is
+    a merged view, so the dashboard scores it with the latest MergeRun's
+    recorded calibration (resolve_merge_calibration), with or without
+    ``?segment=``. 258 review-2 WR-01: this includes a mixed set (the latest
+    headline's 5-minute window can hold sensor rows and a local scan's rows);
+    deciding on "every row" scored the mixed set balanced unsegmented and under
+    the merge calibration with ``?segment=``, two calibrations for the same
+    sensor rows. Rows from local scans only, and empty sets, resolve per scan
+    (resolve_scan_calibration, D-02).
     """
-    rows = list(endpoints or ())
-    return bool(rows) and all(
+    return any(
         getattr(ep, "sensor_id", None) and not getattr(ep, "scan_run_id", None)
-        for ep in rows
+        for ep in (endpoints or ())
     )
 
 

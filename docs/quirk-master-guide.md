@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,627 lines, in reading order.
+Five guides, 8,628 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -6042,8 +6042,9 @@ the merge runs: `intelligence.profile` and `intelligence.calibration_overrides` 
 else the file named by `QUIRK_CONFIG_PATH` (the automatic merge falls back to the server's
 `./config.yaml`; see `docs/configuration.md`, "The merged (multi-sensor) view uses the console's
 calibration"). The calibration is recorded with the merge and used for the overall score, every
-segment gauge and every dashboard view of pushed sensor rows (the headline with or without a
-selected segment, History, Trends and Compare), so editing the console config later does not change a
+segment gauge and every dashboard view that includes pushed sensor rows (the headline with or
+without a selected segment, even when its five-minute window also holds a local scan's rows,
+History, Trends and Compare), so editing the console config later does not change a
 merge already recorded. A merge recorded before this release is scored `balanced` and the page
 says "Calibration not recorded for this scan; scored as balanced." There is no merged-view
 notification; the scheduled-scan notification covers single scans only.

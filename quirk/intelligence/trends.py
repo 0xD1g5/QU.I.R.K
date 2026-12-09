@@ -428,9 +428,10 @@ def _session_calibration(
     Exactly one distinct scan_run_id across the session's endpoints resolves
     through resolve_scan_calibration on that id. Zero ids (legacy timestamp
     sessions) or several ids score balanced, unrecorded: a session is never
-    given another scan's calibration. A-05 (258 review WR-04): a session of
-    pushed sensor rows is merged data and uses the latest MergeRun's recorded
-    calibration, as the headline, History and Compare do.
+    given another scan's calibration. A-05 (258 review WR-04, review-2
+    WR-01): a session that includes pushed sensor rows is merged data and uses
+    the latest MergeRun's recorded calibration, as the headline, History and
+    Compare do.
     """
     if is_sensor_origin(endpoints):
         return resolve_merge_calibration(db)
