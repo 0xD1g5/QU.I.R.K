@@ -28,6 +28,9 @@ from typing import Optional
 # See CLAUDE.md "Staleness Review Cadence" for the re-verification bump procedure.
 STALENESS_THRESHOLD_DAYS: int = 30
 
+# Phase 259 D-11: "last_verified" is min() of the per-entry last_verified
+# dates in CVE_TABLE (kept a literal; tests/test_cve_staleness.py enforces
+# the min()). Re-verifying one entry never moves it on its own.
 CVE_TABLE_META = {
     "last_verified": "2026-12-06",
     "source": "NVD",
@@ -62,20 +65,34 @@ def _cve(
     cve_id: str,
     severity: str,
     description: str,
-    affected_before: Optional[str],
+    *,
+    affected_before: Optional[str] = None,
+    affected_branches: Optional[list] = None,
     published: str,
+    last_verified: str,
 ) -> dict:
     """Per-entry CVE builder (D-06). ``affected_before`` is exclusive
-    ("firmware < affected_before" is the affected range) — ``None`` means a
-    vendor+model-only match (D-08 'medium' confidence, no version distinction
-    is available/needed for this entry)."""
+    ("firmware < affected_before" is the affected range).
+
+    ``affected_branches`` (Phase 259 D-05 / A-02) is a list of
+    ``{"branch": "18.4R3", "fixed": "18.4R3-S9" | None}`` rows for entries
+    whose advisory names several release lines; ``fixed`` None means the
+    line has no fixed release (affected). An entry carries one or the other.
+    When both are ``None`` the entry is a vendor+model-only match (D-08
+    'medium' confidence, no version distinction is available/needed).
+
+    ``last_verified`` is required (Phase 259 D-11): each entry carries the
+    date it was itself re-verified against its ``source_url``; the
+    table-level date is min() of these dates (it is never read here).
+    """
     return {
         "cve_id": cve_id,
         "severity": severity,  # CVSS v3.x baseSeverity: CRITICAL|HIGH|MEDIUM|LOW
         "description": description,
         "affected_before": affected_before,
+        "affected_branches": affected_branches,
         "published": published,
-        "last_verified": CVE_TABLE_META["last_verified"],
+        "last_verified": last_verified,
         "source_url": nvd_url(cve_id),
     }
 
@@ -115,9 +132,59 @@ def _cve(
 # letters and has no lower bound, so some 15.6(x) trains NVD does not list
 # (and older 12.x / IOS-XE 03.x strings) also compare as affected.
 # CVE-2021-0283's single bound covers only the 12.3 branch (NVD also lists
-# 15.1-21.2); a schema limit, not corrected. Explicit mapping: NVD files
+# 15.1-21.2); a schema limit, not corrected (fixed by 259-02 below).
+# Explicit mapping: NVD files
 # CVE-2017-16744 under tridium:niagara / tridium:niagara_ax_framework, keyed
 # here as ("Johnson Controls", "Facility Explorer") on purpose (see below).
+# Re-verified 2026-12-09 (259-02), CVE-2021-0283 ONLY, re-entered with
+# affected_branches (D-05) from the Juniper-authored CNA record
+# (cveawg.mitre.org/api/cve/CVE-2021-0283, dateUpdated 2024-09-17) and the
+# NVD API (lastModified 2026-06-17, vulnStatus Modified, 341 junos CPEs):
+# all 22 CNA branches plus the R-line rows its lessThan lists name. The
+# 15.1F and 15.1A rows (fixed None) come from NVD's CPE list (15.1:f*,
+# 15.1:a1 vulnerable), not from the CNA text, which names no F/A fix.
+# JSA11200 (kb.juniper.net) was NOT read: it redirects to a Salesforce page
+# that serves no advisory text without a browser, and the executor had none.
+# Severity HIGH and published 2021-07-15 unchanged. The other five entries
+# were NOT re-verified in 259-02 and keep last_verified 2026-12-06, so
+# the table-level last_verified (min() of the entries) stays 2026-12-06.
+# Evidence: .planning/phases/259-firmware-cve-reach/259-evidence/catalogs/
+# hw_cve.md.
+_CVE_2021_0283_BRANCHES = [
+    {"branch": "12.3", "fixed": "12.3R12-S19"},
+    {"branch": "15.1", "fixed": "15.1R7-S10"},
+    {"branch": "15.1F", "fixed": None},  # NVD-sourced (15.1:f* CPEs)
+    {"branch": "15.1A", "fixed": None},  # NVD-sourced (15.1:a1 CPE)
+    {"branch": "16.1", "fixed": None},
+    {"branch": "16.2", "fixed": None},
+    {"branch": "17.1", "fixed": None},
+    {"branch": "17.2", "fixed": None},
+    {"branch": "17.3", "fixed": "17.3R3-S12"},
+    {"branch": "17.4", "fixed": None},
+    {"branch": "18.1", "fixed": "18.1R3-S13"},
+    {"branch": "18.2", "fixed": None},
+    {"branch": "18.3", "fixed": "18.3R3-S5"},
+    {"branch": "18.4", "fixed": "18.4R2-S9"},
+    {"branch": "18.4R3", "fixed": "18.4R3-S9"},
+    {"branch": "19.1", "fixed": "19.1R3-S6"},
+    {"branch": "19.2", "fixed": "19.2R1-S7"},
+    {"branch": "19.2R2", "fixed": None},  # no 19.2R2 fix; NVD lists R2-S1
+    {"branch": "19.2R3", "fixed": "19.2R3-S3"},
+    {"branch": "19.3", "fixed": "19.3R2-S7"},
+    {"branch": "19.3R3", "fixed": "19.3R3-S3"},
+    {"branch": "19.4", "fixed": "19.4R3-S5"},
+    {"branch": "20.1", "fixed": "20.1R2-S2"},
+    {"branch": "20.1R3", "fixed": "20.1R3-S1"},
+    {"branch": "20.2", "fixed": "20.2R3-S2"},
+    {"branch": "20.3", "fixed": "20.3R3"},
+    {"branch": "20.4", "fixed": "20.4R2-S1"},
+    {"branch": "20.4R3", "fixed": "20.4R3"},
+    {"branch": "21.1", "fixed": "21.1R1-S1"},
+    {"branch": "21.1R2", "fixed": "21.1R2"},
+    {"branch": "21.2", "fixed": "21.2R1-S1"},
+    {"branch": "21.2R2", "fixed": "21.2R2"},
+]
+
 CVE_TABLE: dict = {
     ("Schneider Electric", "M221"): [
         _cve(
@@ -125,12 +192,14 @@ CVE_TABLE: dict = {
             "Improper exception handling allows unauthorized remote reboot of "
             "Modicon M221 via crafted programming-protocol frames.",
             affected_before="1.6.2.0", published="2018-08-29",
+            last_verified="2026-12-06",
         ),
         _cve(
             "CVE-2018-7821", "HIGH",
             "Cycle-time impact when flooding the M221 Ethernet interface while "
             "the EtherNet/IP adapter is activated (affects SoMachine Basic too).",
             affected_before="1.10.0.0", published="2019-05-22",
+            last_verified="2026-12-06",
         ),
     ],
     ("Cisco", "IOS"): [
@@ -139,12 +208,14 @@ CVE_TABLE: dict = {
             "Buffer overflow in the DHCP relay subsystem allows unauthenticated "
             "remote code execution via crafted DHCPv4 packets (Cisco IOS 12.2-15.6).",
             affected_before="15.7", published="2017-09-29",
+            last_verified="2026-12-06",
         ),
         _cve(
             "CVE-2016-6382", "HIGH",
             "Malformed IPv6 PIM register packet causes unauthenticated remote "
             "device restart / DoS (Cisco IOS 15.2-15.6).",
             affected_before="15.6(3)", published="2016-10-05",
+            last_verified="2026-12-06",
         ),
     ],
     ("Juniper", "Junos"): [
@@ -152,7 +223,9 @@ CVE_TABLE: dict = {
             "CVE-2021-0283", "HIGH",
             "TCP/IP stack buffer overflow triggers SYSTEM_ABNORMAL_SHUTDOWN via "
             "crafted packet sequences targeting the device directly (multi-branch).",
-            affected_before="12.3R12-S19", published="2021-07-15",
+            affected_branches=_CVE_2021_0283_BRANCHES,
+            published="2021-07-15",
+            last_verified="2026-12-09",
         ),
     ],
     # RESEARCH.md Open Question 1: no NVD/CISA advisory names "FX16"
@@ -168,6 +241,7 @@ CVE_TABLE: dict = {
             "Path-traversal flaw in Tridium Niagara (used by Facility Explorer) "
             "exploitable by an authenticated admin on Windows installations.",
             affected_before=None, published="2018-08-20",
+            last_verified="2026-12-06",
         ),
     ],
 }
@@ -491,6 +565,69 @@ def version_before(
 
 
 # ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-02, D-05 / A-02): multi-branch entries
+# ---------------------------------------------------------------------------
+
+# A branch name: "15.1" (R releases), "15.1F" / "15.1A" (F/A releases) or an
+# R-line "18.4R3". Junos only: the only multi-branch entry is CVE-2021-0283.
+_JUNOS_BRANCH_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})(?:([RFA])(\d{1,3})?)?$")
+
+
+def _parse_branch(family: str, branch: Optional[str]) -> Optional[tuple]:
+    """Returns ``(branch_tuple, rline)`` for a catalog branch name, or None.
+
+    ``branch_tuple`` uses ``ParsedVersion.branch``'s shape
+    (``(maj, min, type)``); a bare ``"maj.min"`` means the R releases.
+    ``rline`` is the R-line number when the name carries one, else None.
+    """
+    if family != "Junos" or not branch:
+        return None
+    m = _JUNOS_BRANCH_RE.match(branch)
+    if not m:
+        return None
+    maj, mnr, rtype, rline = m.groups()
+    return (int(maj), int(mnr), rtype or "R"), (
+        int(rline) if rline is not None else None
+    )
+
+
+def _branch_affected(
+    family: str, device: ParsedVersion, branches: list
+) -> Optional[bool]:
+    """Multi-branch compare (A-02). True affected, False not affected, None
+    not compared.
+
+    The most specific branch whose parsed components equal the device's wins
+    (an R-line row beats the bare branch). Components, never string prefix:
+    ``15.1X49-D200`` is branch ``(15, 1, "X49")`` and matches no ``15.1`` row.
+    No matching branch -> False. ``fixed`` None -> True. Otherwise affected
+    iff the device is strictly below ``fixed`` on the same branch; a fixed
+    release on a different branch (type mismatch) -> None.
+    """
+    best = None
+    for row in branches:
+        parsed = _parse_branch(family, row.get("branch"))
+        if parsed is None:
+            continue
+        branch, rline = parsed
+        if branch != device.branch:
+            continue
+        if rline is not None and rline != device.numeric[2]:
+            continue
+        specific = rline is not None
+        if best is None or specific > best[0]:
+            best = (specific, row.get("fixed"))
+    if best is None:
+        return False
+    if best[1] is None:
+        return True
+    fixed = parse_version(family, best[1])
+    if fixed is None or fixed.branch != device.branch:
+        return None
+    return device.key < fixed.key
+
+
+# ---------------------------------------------------------------------------
 # Correlation join (D-01..D-04, D-08)
 # ---------------------------------------------------------------------------
 
@@ -566,6 +703,11 @@ def correlate_device(
     Logic (D-02/D-07/D-08, Phase 259 D-04):
     - No candidate entries: attempted=True, matches=[], confidence=None.
     - For each candidate CVE entry:
+      - ``affected_branches`` set (Phase 259 D-05 / A-02) -> checked FIRST,
+        never the medium path: the device version is parsed with the
+        grammar and ``_branch_affected`` decides (True appends "high", False
+        no match, None or an unparseable/absent version no match and
+        increments ``not_compared``).
       - ``affected_before is None`` -> vendor+key-only match (append,
         contributes "medium" confidence, D-08).
       - ``affected_before`` is set -> network-OS grammar: ``version_before``
@@ -608,6 +750,22 @@ def correlate_device(
     saw_medium = False
     not_compared = 0
     for entry in entries:
+        branches = entry.get("affected_branches")
+        if branches:
+            device = (
+                parse_version(grammar, firmware) if grammar is not None
+                else None
+            )
+            verdict = (
+                _branch_affected(grammar, device, branches)
+                if device is not None else None
+            )
+            if verdict is True:
+                matches.append(entry)
+                saw_high = True
+            elif verdict is None:
+                not_compared += 1
+            continue
         affected_before = entry["affected_before"]
         if affected_before is None:
             matches.append(entry)
@@ -647,8 +805,14 @@ def status_report(
     fmt: str = "text", today: Optional[datetime.date] = None
 ) -> None:
     """Prints ``CVE_TABLE_META`` version/last_verified/verdict plus a
-    per-entry (vendor, model, cve_id, severity, affected_before, source_url)
-    table. Used by ``quirk cve status`` (D-10, wired in Plan 02).
+    per-entry (vendor, model, cve_id, severity, affected_before,
+    affected_branches, source_url) table. Used by ``quirk cve status`` (D-10,
+    wired in Plan 02).
+
+    Phase 259 D-06: every JSON row keeps ``affected_before`` (null for a
+    multi-branch entry) and adds ``affected_branches``; a single-range entry
+    reports ``[{"branch": null, "fixed": affected_before}]``. The text table
+    prints one row per branch.
 
     The verdict is judged against ``today`` (default: the real clock). Phase
     253 HWSURF-03: ``quirk cve status`` passes the date it resolved from
@@ -660,13 +824,24 @@ def status_report(
     rows = []
     for (vendor, model), entries in CVE_TABLE.items():
         for entry in entries:
+            branches = entry.get("affected_branches")
+            if branches:
+                affected_before = None
+                branch_rows = [
+                    {"branch": b.get("branch"), "fixed": b.get("fixed")}
+                    for b in branches
+                ]
+            else:
+                affected_before = entry["affected_before"]
+                branch_rows = [{"branch": None, "fixed": affected_before}]
             rows.append(
                 {
                     "vendor": vendor,
                     "model": model,
                     "cve_id": entry["cve_id"],
                     "severity": entry["severity"],
-                    "affected_before": entry["affected_before"],
+                    "affected_before": affected_before,
+                    "affected_branches": branch_rows,
                     "source_url": entry["source_url"],
                 }
             )
@@ -693,14 +868,16 @@ def status_report(
     print(f"Verdict: {verdict}")
     print()
     print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
-          f"{'Affected Before':<18} Source URL")
-    print("-" * 120)
+          f"{'Branch':<8} {'Affected Before':<18} Source URL")
+    print("-" * 129)
     for row in rows:
-        print(
-            f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
-            f"{row['severity']:<10} {str(row['affected_before']):<18} "
-            f"{row['source_url']}"
-        )
+        for branch_row in row["affected_branches"]:
+            branch = branch_row["branch"] or "-"
+            print(
+                f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
+                f"{row['severity']:<10} {branch:<8} "
+                f"{str(branch_row['fixed']):<18} {row['source_url']}"
+            )
 
 
 __all__ = [
