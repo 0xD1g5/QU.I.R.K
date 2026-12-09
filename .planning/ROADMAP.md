@@ -125,7 +125,7 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 - [x] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles (completed 2026-12-08, PR #127 06b606c3)
 - [x] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow (completed 2026-12-08, PR #128 c426341a)
 - [x] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag (completed 2026-12-09, PR #129 81c9d177)
-- [ ] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory
+- [x] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory (completed 2026-12-09, PR #130 a75f727f)
 - [ ] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened
 - [ ] **Phase 261: Release 5.32.0** - Every catalog with a cadence of 90 days or less is re-verified, the CBOM guidance watch is re-checked, stale UAT results and release docs are fixed, and 5.32.0 is published with the carried HUMAN-UAT listed
 
@@ -272,16 +272,16 @@ Plans:
 
 Plans:
 
-- [ ] 259-01-PLAN.md — HWCVE-01 OS-family/version extractor and train-aware comparator
-- [ ] 259-02-PLAN.md — HWCVE-02 multi-branch entries, CVE-2021-0283 re-verified, per-entry last_verified, cve status
-- [ ] 259-03-PLAN.md — HWCVE-01 firmware_version and firmware_os_family columns, migration, sensor carry
-- [ ] 259-04-PLAN.md — HWCVE-01 correlation wiring with sysDescr fallback; fingerprint fill
-- [ ] 259-05-PLAN.md — HWCVE-03 one matrix_pqc helper for fingerprint and SNMP sweep; parity test
-- [ ] 259-06-PLAN.md — HWCVE-04 Export PDF Hardware PQC Advisory; staleness fields; parity tests
-- [ ] 259-07-PLAN.md — live hwcompat lab scan, oracle and ledger rows
-- [ ] 259-08-PLAN.md — docs, doc-claim ledger, master guide, vault sync
-- [ ] 259-09-PLAN.md — UAT Series 259 and HUMAN-UAT
-- [ ] 259-10-PLAN.md — full suite, PR, CI state, validation and close manifest
+- [x] 259-01-PLAN.md — HWCVE-01 OS-family/version extractor and train-aware comparator
+- [x] 259-02-PLAN.md — HWCVE-02 multi-branch entries, CVE-2021-0283 re-verified, per-entry last_verified, cve status
+- [x] 259-03-PLAN.md — HWCVE-01 firmware_version and firmware_os_family columns, migration, sensor carry
+- [x] 259-04-PLAN.md — HWCVE-01 correlation wiring with sysDescr fallback; fingerprint fill
+- [x] 259-05-PLAN.md — HWCVE-03 one matrix_pqc helper for fingerprint and SNMP sweep; parity test
+- [x] 259-06-PLAN.md — HWCVE-04 Export PDF Hardware PQC Advisory; staleness fields; parity tests
+- [x] 259-07-PLAN.md — live hwcompat lab scan, oracle and ledger rows
+- [x] 259-08-PLAN.md — docs, doc-claim ledger, master guide, vault sync
+- [x] 259-09-PLAN.md — UAT Series 259 and HUMAN-UAT
+- [x] 259-10-PLAN.md — full suite, PR, CI state, validation and close manifest
 **UI hint**: yes
 
 ### Phase 260: Security and Gate Integrity

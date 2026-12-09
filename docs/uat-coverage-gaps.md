@@ -9,12 +9,12 @@ Every total below is computed by the generator at generation time from the live 
 ## Totals
 
 - Total case headings: 1419
-- Disposition counts: DEFERRED 50, FAIL 7, GAP 41, OBSOLETE 2, PASS 1236, SKIP_OTHER 83
-- Open GAP (drainable) cases: 54
+- Disposition counts: DEFERRED 50, FAIL 7, GAP 40, OBSOLETE 2, PASS 1237, SKIP_OTHER 83
+- Open GAP (drainable) cases: 53
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (54 cases, all series)
+## Open GAP Worklist (53 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -71,7 +71,6 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-258-14 | 258 | The Roadmap refusal and not-recorded sentences read correctly on the live dashboard | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
 | UAT-258-17 | 258 | The MEDIUM limit reason shows on the live Executive verdict | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
 | UAT-258-18 | 258 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change trees, which no test node can carry; the direction-only legs are proven by UAT-258-01..16 |
-| UAT-259-13 | 259 | The printed Export PDF shows the Hardware PQC Advisory, matching the CLI report, in light and dark themes | no substitute coverage: live walkthrough owed to 259-HUMAN-UAT.md |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
