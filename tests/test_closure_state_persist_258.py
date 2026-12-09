@@ -78,6 +78,10 @@ _CASES = {
         p, prior_signature_version="1.0.0", prior_target_set_digest=None,
     ),
     "refused_missing_snapshot": _no_snapshot,
+    # 258 review IN-05: a v2 prior signature with no target-set digest.
+    "refused_missing_target_set_digest": lambda p: _seed_two_scans(
+        p, prior_target_set_digest=None,
+    ),
 }
 
 
