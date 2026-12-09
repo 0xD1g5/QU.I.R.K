@@ -825,6 +825,11 @@ def correlate_device(
       if any vendor+key-only match, else None.
     - Matches sorted by severity, most severe first (D-04).
     """
+    # WR-04 (D-02): only a NETWORK_OS_FAMILIES member is a family; any other
+    # value (a forged "Facility Explorer" or "M221") is treated as None, so
+    # it can never reach an OT entry through the family key.
+    if os_family not in NETWORK_OS_FAMILIES:
+        os_family = None
     # WR-03 (A-01 / D-02): network-OS entries are reached only through the
     # OS family read from device text, never through device.model; a model
     # that names a network-OS family ("IOS") reaches nothing, and with no

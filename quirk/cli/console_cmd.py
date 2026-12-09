@@ -473,6 +473,14 @@ class UnknownSensorError(Exception):
     """
 
 
+def _network_os_family(value: str | None) -> str | None:
+    """``value`` when it is a ``hw_cve.NETWORK_OS_FAMILIES`` member, else
+    ``None`` (259 review WR-04 / D-02)."""
+    from quirk.scanner.hw_cve import NETWORK_OS_FAMILIES
+
+    return value if value in NETWORK_OS_FAMILIES else None
+
+
 def _bounded_str(value: object, max_len: int) -> str | None:
     """Return ``value`` if it is a str of at most ``max_len`` characters,
     else None (Phase 259 T-259-07: sensor envelope fields are untrusted)."""
@@ -693,8 +701,11 @@ def _ingest_envelope(
                     firmware_version=_bounded_str(
                         d.get("firmware_version"), 64
                     ),
-                    firmware_os_family=_bounded_str(
-                        d.get("firmware_os_family"), 32
+                    # 259 review WR-04 (D-02): only a NETWORK_OS_FAMILIES
+                    # member is stored; any other value (a forged OT key
+                    # such as "Facility Explorer") is stored as NULL.
+                    firmware_os_family=_network_os_family(
+                        _bounded_str(d.get("firmware_os_family"), 32)
                     ),
                 ))
 

@@ -294,3 +294,21 @@ def test_model_equal_to_os_family_does_not_double_list() -> None:
     ids = [m["cve_id"] for m in result.matches]
     assert sorted(ids) == sorted(set(ids))
     assert len(ids) == 2
+
+
+def test_unknown_os_family_never_reaches_ot_entries() -> None:
+    """259 review WR-04 (D-02): a forged family equal to an OT catalog key
+    ("Facility Explorer", "M221") is not a NETWORK_OS_FAMILIES member, so it
+    is treated as no family and reaches nothing through the family key."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device(
+        "Johnson Controls", None, None, os_family="Facility Explorer"
+    )
+    assert result.matches == []
+    assert result.confidence is None
+    result = correlate_device(
+        "Schneider Electric", None, "1.6.1.0", os_family="M221"
+    )
+    assert result.matches == []
+    assert result.not_compared == 0

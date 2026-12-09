@@ -555,6 +555,8 @@ def test_console_ingest_populates_every_hardware_device_column(
         if c.name not in {"id", "scan_id"}
     ]
     device = _device_dict(host="10.0.0.42")
+    # WR-04: the console stores only a NETWORK_OS_FAMILIES member.
+    device["firmware_os_family"] = "IOS"
     for column in columns:
         if device.get(column.name) is None:
             device[column.name] = _populated_value(column)
@@ -585,3 +587,20 @@ def test_untrusted_firmware_values_store_null(
         assert row.firmware_os_family == family
     else:
         assert row.firmware_os_family is None
+
+
+@pytest.mark.parametrize(
+    "family", ["Facility Explorer", "M221", "ios", "IOSXE"],
+)
+def test_unknown_firmware_os_family_stores_null(
+    tmp_path, monkeypatch, family
+) -> None:
+    """259 review WR-04 (D-02): a family outside NETWORK_OS_FAMILIES (a forged
+    OT key, or a wrong spelling) is stored as NULL, so it can never reach an
+    OT catalog entry through the family key."""
+    device = _device_dict(
+        host="10.0.0.44", firmware_version="9.0.1", firmware_os_family=family
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    assert row.firmware_os_family is None
+    assert row.firmware_version == "9.0.1"
