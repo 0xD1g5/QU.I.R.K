@@ -634,6 +634,13 @@ class HardwareDevice(Base):
     # pre-Phase-159 row" — never backfilled. True = check-in re-probe; NULL/False
     # = full scan.
     is_partial_scan          = Column(Boolean,     nullable=True)
+    # Phase 259 HWCVE-01 (D-01/A-01): OS family + version read at fingerprint
+    # time from SNMP sysDescr / HTTP / SSH banners by
+    # hw_cve.extract_os_version. Persisted because the HTTP body is discarded
+    # after fingerprinting, and the family cannot be inferred from the version
+    # format (NX-OS / ASA look like IOS). NULL on older rows (no backfill).
+    firmware_version         = Column(String(64),  nullable=True)
+    firmware_os_family       = Column(String(32),  nullable=True)
 
 
 class RemediationItem(Base):

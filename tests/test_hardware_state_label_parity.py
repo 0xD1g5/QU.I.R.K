@@ -47,6 +47,14 @@ def test_cve_no_match_text_is_equal():
     )
 
 
+def test_cve_not_compared_text_is_equal_and_distinct():
+    """259 review WR-05: a device whose version could not be compared has
+    its own text on every surface, never the no-match text."""
+    assert html_renderer._CVE_NOT_COMPARED_TEXT == "version not compared with curated catalog"
+    assert docx_renderer._CVE_NOT_COMPARED_TEXT == html_renderer._CVE_NOT_COMPARED_TEXT
+    assert html_renderer._CVE_NOT_COMPARED_TEXT != html_renderer._CVE_NO_MATCH_TEXT
+
+
 def test_otics_abort_caveat_is_equal():
     assert html_renderer._OTICS_ABORT_CAVEAT == docx_renderer._OTICS_ABORT_CAVEAT, (
         "quirk/reports/html_renderer.py and quirk/reports/docx_renderer.py"
@@ -110,4 +118,15 @@ def test_ts_cve_no_match_text_matches_python():
     assert match, f"edit {_TS_LABELS}: export const CVE_NO_MATCH_TEXT is missing"
     assert match.group(1) == html_renderer._CVE_NO_MATCH_TEXT, (
         f"edit {_TS_LABELS} CVE_NO_MATCH_TEXT to match html_renderer._CVE_NO_MATCH_TEXT"
+    )
+
+
+def test_ts_cve_not_compared_text_matches_python():
+    """259 review WR-05: the dashboard and /print copy of the not-compared text."""
+    import re
+
+    match = re.search(r'export const CVE_NOT_COMPARED_TEXT = "([^"]*)"', _ts_source())
+    assert match, f"edit {_TS_LABELS}: export const CVE_NOT_COMPARED_TEXT is missing"
+    assert match.group(1) == html_renderer._CVE_NOT_COMPARED_TEXT, (
+        f"edit {_TS_LABELS} CVE_NOT_COMPARED_TEXT to match html_renderer._CVE_NOT_COMPARED_TEXT"
     )

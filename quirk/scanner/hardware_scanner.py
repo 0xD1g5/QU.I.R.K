@@ -77,42 +77,76 @@ def _match_matrix(text: str) -> Optional[dict]:
     return None
 
 
+def _matrix_token(entry: dict, text: str) -> Optional[str]:
+    """Return the text *entry*'s model_pattern matched in *text*, or None."""
+    pattern = entry.get("model_pattern", "")
+    try:
+        m = re.search(pattern, text or "", re.IGNORECASE) if pattern else None
+    except re.error:
+        m = None
+    return m.group(0) if m else None
+
+
+def matrix_pqc(entry: dict, text: str) -> tuple[str, str]:
+    """Return ``(pqc_status, confidence)`` for a matched HARDWARE_MATRIX entry.
+
+    Phase 259 D-07: the one rule for the catalog PQC status, used by
+    fingerprinting (``_apply_entry``) and the bulk SNMP sweep
+    (``apply_matrix_pqc_status``). Pure: reads *entry* and *text* only.
+
+    Confidence per D-05:
+    - ``high``   — the matched text contains a digit, or is multi-token /
+      hyphenated / underscored (e.g. "Cisco-1.25", "iLO5", "BIG-IP",
+      "Palo Alto")
+    - ``medium`` — a bare vendor token matched, or nothing matched
+    """
+    token = _matrix_token(entry, text)
+    if token is None:
+        confidence = "medium"
+    elif re.search(r"\d", token):
+        confidence = "high"
+    elif len(token.split()) > 1 or "-" in token or "_" in token:
+        confidence = "high"
+    else:
+        confidence = "medium"
+    return entry.get("pqc_status", "unknown"), confidence
+
+
 def _apply_entry(device: HardwareDevice, entry: dict, method: str, body: str = "") -> None:
     """Populate device fields from a matched HARDWARE_MATRIX entry.
 
-    Confidence per D-05:
-    - ``high``   — explicit model token captured (regex match beyond bare vendor)
-    - ``medium`` — vendor pattern matched, no distinct model token in text
+    ``pqc_status`` and ``confidence`` come from ``matrix_pqc`` (D-07); this
+    function adds vendor, fingerprint_method and the model capture.
     Caller is responsible for setting ``fingerprint_method``.
     """
     device.vendor = entry.get("vendor", "Unknown")
-    device.pqc_status = entry.get("pqc_status", "unknown")
+    combined = body if body else (device.raw_banner or "")
+    device.pqc_status, device.confidence = matrix_pqc(entry, combined)
     device.fingerprint_method = method
 
-    # Confidence: high if a version/model token follows the vendor keyword (D-05)
-    # We use a secondary check: does the matched text contain digit sequences or
-    # additional model tokens beyond the bare vendor name?
-    pattern = entry.get("model_pattern", "")
-    combined = body if body else (device.raw_banner or "")
-    try:
-        m = re.search(pattern, combined, re.IGNORECASE) if pattern else None
-    except re.error:
-        m = None
-
-    if m:
-        full_match = m.group(0)
-        # High confidence when the match string itself contains digits or a
-        # model-differentiating token (e.g. "Cisco-1.25", "iLO5", "BIG-IP")
-        if re.search(r"\d", full_match):
-            device.confidence = "high"
-        elif len(full_match.split()) > 1 or "-" in full_match or "_" in full_match:
-            device.confidence = "high"
-        else:
-            device.confidence = "medium"
+    token = _matrix_token(entry, combined)
+    if token is not None:
         # Capture model from matched group when a version token is present
-        device.model = full_match if full_match != device.vendor else None
-    else:
-        device.confidence = "medium"
+        device.model = token if token != device.vendor else None
+
+
+def apply_matrix_pqc_status(row, text: Optional[str]) -> bool:
+    """Set only ``pqc_status`` and ``confidence`` on *row* from HARDWARE_MATRIX.
+
+    Phase 259 D-07, for the bulk SNMP sweep: the same rule as fingerprinting
+    (``matrix_pqc``), but narrow. It acts only when the row's pqc_status is
+    None / '' / 'unknown' and the row's vendor equals the matched entry's
+    vendor, and never touches vendor, model or fingerprint_method, so a
+    banner/HTTP identity is never overridden (Phase 252 D-06, T-259-11).
+    Returns True when it set the status.
+    """
+    if getattr(row, "pqc_status", None) not in (None, "", "unknown"):
+        return False
+    entry = _match_matrix(text or "")
+    if entry is None or getattr(row, "vendor", None) != entry.get("vendor"):
+        return False
+    row.pqc_status, row.confidence = matrix_pqc(entry, text or "")
+    return True
 
 
 def apply_eol_date(device: HardwareDevice) -> None:
@@ -219,6 +253,91 @@ def _subnet_24(ip: str) -> str:
     if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
         return ".".join(parts[:3])
     return ip
+
+
+# 259 review WR-02: the documented firmware precedence, sysDescr > HTTP body >
+# SSH banner. The rank of the source that filled a row's reading is kept in
+# memory on the row (``_FIRMWARE_RANK_ATTR``; it is not a column).
+FIRMWARE_SOURCE_RANK = {"banner": 1, "http": 2, "sysdescr": 3}
+_FIRMWARE_RANK_ATTR = "_quirk_firmware_source_rank"
+
+
+def fill_firmware_from_text(
+    row, text: Optional[str], *, source: str = "sysdescr"
+) -> bool:
+    """Fills ``firmware_os_family`` / ``firmware_version`` from device text
+    (Phase 259 D-01 / A-01). Returns True when it set anything.
+
+    Reads ``(family, version)`` with ``hw_cve.extract_os_version`` (bounded
+    stdlib extractor; values come only from its version charset, T-259-09).
+    ``source`` is ``"sysdescr"``, ``"http"`` or ``"banner"``; the precedence
+    is sysDescr > HTTP > SSH banner (``FIRMWARE_SOURCE_RANK``).
+
+    - A reading from a HIGHER-ranked source than the one that filled the row
+      replaces the stored reading as a (family, version) pair (WR-02): a
+      different family brings its own version (or none); the same family
+      keeps the stored version only when the new text carries none, since
+      that version was read from text naming the same family (A-01).
+    - A reading from a same-or-lower-ranked source only fills empty fields:
+      the family when the row has none, and the version when the row has none
+      AND the text's family equals the row's family after the family step. A
+      version read from one OS is therefore never stored under another OS's
+      family (a PAN-OS sysDescr followed by a FortiGate HTTP body leaves the
+      version empty).
+    - A row whose reading was not filled in this process (a persisted row,
+      a sensor row) has no recorded source and is only ever filled, never
+      replaced.
+    - A stored version with no family is never given a family from other
+      text (A-01): the row is left alone unless a higher-ranked reading
+      replaces the pair.
+
+    Callers wrap this in ``except AttributeError`` for unmigrated ORM rows,
+    like every other optional-column write here.
+    """
+    from quirk.scanner.hw_cve import extract_os_version
+
+    family, version = extract_os_version(text)
+    if not family:
+        return False
+    rank = FIRMWARE_SOURCE_RANK[source]
+    stored_family = getattr(row, "firmware_os_family", None) or None
+    stored_version = getattr(row, "firmware_version", None) or None
+    if stored_family or stored_version:
+        stored_rank = getattr(row, _FIRMWARE_RANK_ATTR, None)
+        if stored_rank is None:
+            stored_rank = max(FIRMWARE_SOURCE_RANK.values())
+    else:
+        stored_rank = 0
+
+    if rank > stored_rank:
+        if family != stored_family:
+            new_pair = (family, version)
+        else:
+            new_pair = (family, version or stored_version)
+        setattr(row, _FIRMWARE_RANK_ATTR, rank)
+        if new_pair == (stored_family, stored_version):
+            return False
+        row.firmware_os_family, row.firmware_version = new_pair
+        return True
+
+    if stored_version and not stored_family:
+        # Iteration-2 IN-04 (A-01): a stored version with no family (e.g. a
+        # sensor row whose invalid family console ingest nulled, WR-04) is
+        # never paired with a family read from other text; only a
+        # higher-ranked reading replaces it, as a pair (above).
+        return False
+    changed = False
+    if not stored_family:
+        row.firmware_os_family = family
+        changed = True
+    if (
+        version
+        and not stored_version
+        and row.firmware_os_family == family
+    ):
+        row.firmware_version = version
+        changed = True
+    return changed
 
 
 def _snmp_enabled(cfg) -> bool:
@@ -504,12 +623,16 @@ def fingerprint_one(
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05) — these are bare fieldbus
         # devices with no SSH/IT-management endpoint at all.
+        # Phase 259 D-01: response bodies kept, in probe order, for the
+        # firmware fill below (sysDescr > HTTP > SSH banner).
+        _http_bodies: list = []
         if device.vendor == "Unknown" and not ot_only and not skip_http_mgmt:
             host = getattr(ep, "host", "")
             for port in _HTTP_MGMT_PORTS:
                 result = _probe_http_mgmt(host, port, timeout)
                 if result:
                     observed = True
+                    _http_bodies.append(result.get("body"))
                     if result.get("entry"):
                         _apply_entry(
                             device,
@@ -526,6 +649,7 @@ def fingerprint_one(
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05).
         # WR-04: with pysnmp missing nothing is sent, so nothing is recorded.
+        _snmp_raw = None
         if device.vendor == "Unknown" and not ot_only and _snmp_can_send(cfg):
             from quirk.scanner.snmp_scanner import (
                 resolve_snmp_community,
@@ -592,6 +716,7 @@ def fingerprint_one(
                 )
 
             _raw = _snmp_result.get("snmp_sysdescr") if _snmp_result else None
+            _snmp_raw = _raw
             if snmp_answered(_snmp_result):
                 observed = True  # sysName/sysObjectID alone is still an answer
             if _raw:
@@ -621,6 +746,22 @@ def fingerprint_one(
             except AttributeError:
                 # ORM columns not yet migrated — skip assignment
                 pass
+
+        # ── Phase 259 D-01 / A-01: firmware version + OS family ─────────
+        # Precedence SNMP sysDescr (Step 3) > HTTP body (Step 2) > SSH banner
+        # (Step 1), by source rank (WR-02): the sweep's later sysDescr
+        # replaces an HTTP/banner reading stored here. Vendor, model,
+        # pqc_status and confidence are not touched here.
+        try:
+            for _fw_text, _fw_source in (
+                (_snmp_raw, "sysdescr"),
+                *((_b, "http") for _b in _http_bodies),
+                (banner, "banner"),
+            ):
+                fill_firmware_from_text(device, _fw_text, source=_fw_source)
+        except AttributeError:
+            # ORM columns not yet migrated — skip assignment
+            pass
 
         # ── Step 4: Modbus/TCP probe (Phase 141 OTICS-01 / D-01/D-04) ────
         # NOT gated on device.vendor == "Unknown" — the trigger is the

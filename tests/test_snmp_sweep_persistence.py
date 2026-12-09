@@ -337,6 +337,102 @@ def test_silent_probe_never_overwrites_existing_sysdescr(db_path, snmp_stubs):
     assert rows[0].snmp_sysdescr == "kept descr"
 
 
+# --------------------------------------------- Phase 259 D-07 / D-01 on update
+
+LAB_DESCR = "Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)"
+
+
+def _reloaded(db_path, dev, **cols):
+    """Commit *cols* on *dev*'s row and return it freshly loaded and DETACHED,
+    so its committed state (what the sweep's UPDATE diffs against) holds them."""
+    with get_session(db_path) as s:
+        s.query(HardwareDevice).filter_by(id=dev.id).update(cols)
+        s.commit()
+    with get_session(db_path) as s:
+        row = s.get(HardwareDevice, dev.id)
+        for c in cols:
+            getattr(row, c)
+        s.expunge(row)
+    return row
+
+
+def test_banner_row_keeps_pqc_status_and_confidence(db_path, snmp_stubs):
+    # 252 D-06 / 259 D-07: a banner-identified Cisco row (unsupported / high)
+    # is never re-rated by the sweep's catalog lookup, even for its own vendor.
+    dev = _prefingerprinted(db_path, "10.0.3.1", 22, vendor="Cisco")
+    snmp_stubs.answers = {"10.0.3.1": LAB_DESCR}
+    _sweep(db_path, ["10.0.3.1"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.1")[0]
+    assert row.snmp_sysdescr == LAB_DESCR  # the update really landed
+    assert (row.vendor, row.pqc_status, row.confidence) == ("Cisco", "unsupported", "high")
+    assert row.fingerprint_method == "ssh_banner"
+
+
+def test_unknown_row_gets_catalog_pqc_on_update(db_path, snmp_stubs):
+    # The update path fills an unknown status once SNMP supplied the vendor.
+    dev = _reloaded(db_path, _prefingerprinted(db_path, "10.0.3.2", 443, vendor="Unknown"),
+                    pqc_status="unknown", confidence="low")
+    snmp_stubs.answers = {"10.0.3.2": "Palo Alto Networks PA-220 series firewall"}
+    _sweep(db_path, ["10.0.3.2"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.2")[0]
+    assert (row.vendor, row.pqc_status, row.confidence) == ("Palo Alto", "unsupported", "high")
+    assert row.fingerprint_method == "ssh_banner"  # never touched
+
+
+def test_update_fills_firmware_from_sysdescr(db_path, snmp_stubs):
+    dev = _prefingerprinted(db_path, "10.0.3.3", 22, vendor="Cisco")
+    snmp_stubs.answers = {"10.0.3.3": LAB_DESCR}
+    _sweep(db_path, ["10.0.3.3"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.3")[0]
+    assert (row.firmware_os_family, row.firmware_version) == ("IOS", "15.2(4)M3")
+
+
+def test_panos_row_gets_no_version_from_cisco_sysdescr(db_path, snmp_stubs):
+    # A-01: the sysDescr family (IOS) differs from the stored family, so the
+    # version is not stored and the family is not replaced.
+    dev = _reloaded(db_path, _prefingerprinted(db_path, "10.0.3.4", 443, vendor="Palo Alto"),
+                    firmware_os_family="PAN-OS")
+    snmp_stubs.answers = {"10.0.3.4": LAB_DESCR}
+    _sweep(db_path, ["10.0.3.4"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.4")[0]
+    assert row.snmp_sysdescr == LAB_DESCR
+    assert row.firmware_os_family == "PAN-OS"
+    assert row.firmware_version is None
+    assert (row.vendor, row.pqc_status) == ("Palo Alto", "unsupported")
+
+
+def test_http_identified_row_gets_the_sweep_sysdescr_reading(db_path, snmp_stubs,
+                                                              monkeypatch):
+    """259 review WR-02, end to end: fingerprint_one identifies the vendor from
+    a matched HTTP body, so Step 3 SNMP is skipped and the HTTP body fills
+    the firmware reading. The bulk sweep then probes the host (A-07 keeps rows
+    with snmp_version None) and its sysDescr, the higher-precedence source,
+    replaces the HTTP pair."""
+    import quirk.scanner.hardware_scanner as hw_mod
+    from quirk.models import CryptoEndpoint
+
+    body = ("<html>Cisco IOS Software, C800 Software (C800-UNIVERSALK9-M), "
+            "Version 15.1(1)SY, RELEASE SOFTWARE</html>")
+    answers = [{"entry": hw_mod._match_matrix(body), "body": body, "responded": True}]
+    monkeypatch.setattr(hw_mod, "_probe_http_mgmt",
+                        lambda host, port, timeout: answers.pop(0) if answers else None)
+    ep = CryptoEndpoint.__new__(CryptoEndpoint)
+    ep.__dict__.update(host="10.0.3.9", port=22, protocol="SSH",
+                       service_detail="SSH-2.0-OpenSSH_9.6", ssh_audit_json=None)
+    dev = hw_mod.fingerprint_one(ep, timeout=1, cfg=_cfg())
+    assert dev.vendor == "Cisco" and dev.snmp_version is None
+    assert (dev.firmware_os_family, dev.firmware_version) == ("IOS", "15.1(1)SY")
+    with get_session(db_path) as s:
+        s.add(dev)
+        s.commit()
+
+    snmp_stubs.answers = {"10.0.3.9": LAB_DESCR}
+    _sweep(db_path, ["10.0.3.9"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.9")[0]
+    assert row.snmp_sysdescr == LAB_DESCR
+    assert (row.firmware_os_family, row.firmware_version) == ("IOS", "15.2(4)M3")
+
+
 # --------------------------------------------------------------- D-08 tiers
 
 def test_new_row_tier_2_without_eol(db_path, snmp_stubs, monkeypatch):

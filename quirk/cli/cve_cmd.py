@@ -21,6 +21,7 @@ import sys
 from quirk.scanner.hw_cve import (
     CVE_TABLE_META,
     STALENESS_THRESHOLD_DAYS,
+    print_entry_table,
     status_report,
 )
 from quirk.util.staleness import resolve_today
@@ -46,7 +47,8 @@ def _resolve_today() -> datetime.date:
 def run_cve_status(fmt: str = "text") -> None:
     """Print CVE snapshot staleness and exit 0 (FRESH) or 1 (STALE).
 
-    ``fmt`` is ``"text"`` (the staleness table) or ``"json"`` (delegates to
+    ``fmt`` is ``"text"`` (the staleness table, then the per-entry table with
+    one row per affected branch, Phase 259 D-06) or ``"json"`` (delegates to
     ``hw_cve.status_report`` with the resolved date). Argument parsing lives in
     ``run_scan.py`` (Phase 231 QRAMM-20): argparse validates ``--format``
     against ``{text,json}`` and accepts both ``--format json`` and
@@ -83,5 +85,9 @@ def run_cve_status(fmt: str = "text") -> None:
         f"{days_remaining:<16} "
         f"{verdict}"
     )
+    # Phase 259 D-06: list each catalog entry, one row per affected branch
+    # (the same table ``status_report("text")`` prints).
+    print()
+    print_entry_table()
 
     sys.exit(0 if fresh else 1)

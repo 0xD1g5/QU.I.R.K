@@ -2831,10 +2831,20 @@ not a release gate: `release.yml` runs no tests.
 **Bump procedure** (the same as for every other date-gated catalog; never bump `last_verified`
 without actually re-verifying the entries against their source):
 
-1. Re-verify each `CVE_TABLE` entry against its NVD source (`source_url` on the entry).
-2. Bump `last_verified` in `CVE_TABLE_META` to today's ISO date.
-3. Commit with message `chore: re-verify CVE catalog (YYYY-MM-DD)`.
-4. Confirm `quirk cve status` prints `FRESH` and `pytest tests/test_cve_staleness.py -q`
+Each catalog entry carries its own `last_verified` date (Phase 259). The table-level date in
+`CVE_TABLE_META` is the oldest of the entry dates, and `quirk cve status` and the staleness gate
+read that table-level date.
+
+1. Re-verify a `CVE_TABLE` entry against its source (`source_url` on the entry, an NVD page,
+   plus any vendor advisory the entry cites).
+2. Set that entry's own `last_verified` (the `last_verified=` argument of its `_cve(...)` call
+   in `quirk/scanner/hw_cve.py`) to today's ISO date. Leave the dates of entries you did not
+   re-verify unchanged.
+3. Set `CVE_TABLE_META["last_verified"]` to the oldest entry date, and never bump it on its
+   own: re-verifying one entry does not move it while an older entry remains.
+   `tests/test_cve_staleness.py` fails when the table date is not the oldest entry date.
+4. Commit with message `chore: re-verify CVE catalog (YYYY-MM-DD)`.
+5. Confirm `quirk cve status` prints `FRESH` and `pytest tests/test_cve_staleness.py -q`
    passes.
 
 Operators can check current freshness at any time with `quirk cve status` (§9.5 of

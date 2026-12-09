@@ -390,6 +390,10 @@ class HardwareFinding(BaseModel):
     cve_matches: Optional[list[dict]] = None
     cve_confidence: Optional[str] = None
     cve_attempted: Optional[bool] = None
+    # 259 review WR-05: version-ranged entries the device's version could not
+    # be compared with (CveMatchResult.not_compared); > 0 with no match renders
+    # "version not compared with curated catalog", never "no CVE match".
+    cve_not_compared: Optional[int] = None
     # Phase 253 D-06 / A-07: True when this device row came from a
     # --check-in partial re-probe; NULL/absent device rows read as False
     # (mirrors HardwareDriftEventItem.is_partial_scan). Badge, not filter —
@@ -725,6 +729,13 @@ class ScanLatestResponse(BaseModel):
     # current score is None (unassessed) or the projection computation
     # failed; never a fabricated value.
     projected_score: Optional[float] = None
+    # Phase 259 D-09 / HWCVE-04: scan-level curated CVE snapshot staleness, so
+    # the /print Hardware PQC Advisory can carry the CLI report's staleness
+    # caveat without a second fetch. Same calls quirk/reports/writer.py uses
+    # (hw_cve.is_cve_table_stale() / CVE_TABLE_META["last_verified"]).
+    # Additive defaults (excluded_cert_count precedent).
+    cve_snapshot_stale: bool = False
+    cve_last_verified: Optional[str] = None
 
 
 class ScanSession(BaseModel):

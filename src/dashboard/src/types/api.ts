@@ -273,6 +273,10 @@ export interface HardwareFinding {
   cve_matches?: { cve_id: string; severity: string; source_url: string }[] | null
   cve_confidence?: string | null
   cve_attempted?: boolean | null
+  // 259 review WR-05 — HardwareFinding.cve_not_compared: version-ranged entries
+  // the device's version could not be compared with; > 0 with no match renders
+  // CVE_NOT_COMPARED_TEXT, never CVE_NO_MATCH_TEXT.
+  cve_not_compared?: number | null
   // Phase 253 D-06 / A-07 — matches quirk/dashboard/api/schemas.py
   // HardwareFinding.is_partial_scan wire name. True when the device row came from
   // a --check-in partial re-probe (rendered as a "Check-in" badge); NULL device
@@ -493,6 +497,12 @@ export interface ScanLatestResponse {
   // Required `number | null` (never `undefined`) per 201-UI-SPEC.md line
   // 112 — matches the Phase 199 `Optional[float]` widening convention.
   projected_score: number | null
+  // Phase 259 D-09 — scan-level curated CVE snapshot staleness; matches
+  // quirk/dashboard/api/schemas.py ScanLatestResponse.cve_snapshot_stale /
+  // cve_last_verified. Optional here because older fixtures omit them; the
+  // API always sends both (defaults false / null).
+  cve_snapshot_stale?: boolean
+  cve_last_verified?: string | null
 }
 
 export interface SampleFinding {

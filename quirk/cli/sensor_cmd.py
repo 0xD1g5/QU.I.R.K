@@ -497,6 +497,11 @@ def _hardware_device_to_dict(dev) -> dict:
         # bare bool/None (not _str-coerced) since it is a true JSON boolean,
         # never a string enum like the fields above.
         "is_partial_scan": getattr(dev, "is_partial_scan", None),
+        # Phase 259 HWCVE-01 (D-01/A-01): extracted OS family + version.
+        # Optional keys; an older console ignores them, an older sensor omits
+        # them and the console stores NULL.
+        "firmware_version": _str(getattr(dev, "firmware_version", None)),
+        "firmware_os_family": _str(getattr(dev, "firmware_os_family", None)),
     }
 
 

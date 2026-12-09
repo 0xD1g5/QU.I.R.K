@@ -190,7 +190,7 @@ def test_tier_direction() -> None:
 def test_cve_delta_returns_new_ids(monkeypatch) -> None:
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         if firmware == "old":
             return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
         return hw_cve.CveMatchResult(
@@ -206,7 +206,7 @@ def test_cve_delta_returns_new_ids(monkeypatch) -> None:
 def test_cve_delta_empty_when_same_set(monkeypatch) -> None:
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
 
     monkeypatch.setattr(hw_cve, "correlate_device", fake_correlate)
@@ -232,7 +232,7 @@ def test_cve_delta_uses_firmware_for_correlation(monkeypatch) -> None:
 
     calls = []
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         calls.append(firmware)
         return hw_cve.CveMatchResult(matches=[], confidence=None, attempted=True)
 
@@ -343,7 +343,7 @@ def test_compute_drift_candidates_cve_delta_ungated_two_row(monkeypatch) -> None
     diff), unlike tier/bridge/eol which require n=2 confirmations."""
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         if firmware == "old":
             return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
         return hw_cve.CveMatchResult(
@@ -494,7 +494,7 @@ def test_reconcile_device_history_dedup_is_per_event_type(monkeypatch) -> None:
         # Stage 2: two more rows with a recognized vendor/model/firmware
         # producing a CVE delta between the newest two; tier stays "Tier 1"
         # across the new 3-row window (no new tier_crossing).
-        def fake_correlate(vendor, model, firmware):
+        def fake_correlate(vendor, model, firmware, os_family=None):
             from quirk.scanner import hw_cve
 
             if firmware == "new":
@@ -789,3 +789,26 @@ def test_vendor_pqc_trend_exception_is_swallowed_and_returns_empty(monkeypatch, 
         assert any("advisory-only" in r.message for r in caplog.records)
     finally:
         session.close()
+
+
+def test_compute_drift_candidates_correlation_error_keeps_other_events(
+    monkeypatch, caplog
+) -> None:
+    """259 review iteration 2, IN-06: a CVE correlation error drops only this
+    device's cve_delta candidate; its confirmed tier_crossing still emits
+    (the same per-device guard the API and writer carry)."""
+    from quirk.scanner import hw_cve
+
+    def boom(vendor, model, firmware, os_family=None):
+        raise TypeError("'<' not supported between instances of 'int' and 'str'")
+
+    monkeypatch.setattr(hw_cve, "correlate_device", boom)
+    rows = [
+        _make_row(tier="Tier 1", vendor="Cisco", modbus_firmware="1"),
+        _make_row(tier="Tier 1", vendor="Cisco", modbus_firmware="1"),
+        _make_row(tier="Tier 2", vendor="Cisco", modbus_firmware="1"),
+    ]
+    with caplog.at_level("WARNING"):
+        candidates = compute_drift_candidates(rows)
+    assert [c.event_type for c in candidates] == ["tier_crossing"]
+    assert "cve_delta drift candidate is skipped" in caplog.text

@@ -226,6 +226,8 @@ _OTICS_ABORT_CAVEAT = (
 
 # Phase 253 D-01: CVE cell text after a lookup that matched nothing.
 _CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
+# 259 review WR-05: the version could not be compared with any entry.
+_CVE_NOT_COMPARED_TEXT = "version not compared with curated catalog"
 
 
 def _probe_state_label(raw: Any, identified_label: str) -> str:
@@ -874,7 +876,11 @@ def render_docx_report(
                     m["cve_id"] for m in _d.get("cve_matches", []) or []
                 )
             elif _d.get("cve_attempted"):
-                _row[11].text = _CVE_NO_MATCH_TEXT
+                _row[11].text = (
+                    _CVE_NOT_COMPARED_TEXT
+                    if (_d.get("cve_not_compared") or 0) > 0
+                    else _CVE_NO_MATCH_TEXT
+                )
             else:
                 _row[11].text = "—"
         _set_col_widths(

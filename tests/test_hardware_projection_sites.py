@@ -805,3 +805,94 @@ def test_recent_successful_hardware_rows_limit_default_and_limit1_matches_latest
     assert len(limit1_rows) == 1
     expected_latest = next(d for d in latest if d.host == "10.0.0.1" and d.port == 22)
     assert limit1_rows[0].id == expected_latest.id
+
+
+# ---------------------------------------------------------------------------
+# 259 review WR-06: one device's CVE correlation error never drops the section
+# ---------------------------------------------------------------------------
+
+
+def _seed_two_network_devices(session):
+    scanned_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    for host, vendor, family, version in (
+        ("10.0.7.1", "Cisco", "IOS", "15.2(4)M3"),
+        ("10.0.7.2", "Juniper", "Junos", "19.2R2-S1"),
+    ):
+        session.add(HardwareDevice(
+            host=host, port=22, vendor=vendor, pqc_status="unsupported",
+            confidence="high", fingerprint_method="ssh_banner",
+            scanned_at=scanned_at, probe_status="success",
+            remediation_tier="Tier 1",
+            firmware_os_family=family, firmware_version=version,
+        ))
+    session.commit()
+    return scanned_at
+
+
+def _raise_for_juniper(monkeypatch):
+    from quirk.scanner import hw_cve
+
+    real = hw_cve.correlate_device
+
+    def _correlate(vendor, *args, **kwargs):
+        if vendor == "Juniper":
+            raise TypeError("'<' not supported between instances of 'int' and 'str'")
+        return real(vendor, *args, **kwargs)
+
+    monkeypatch.setattr(hw_cve, "correlate_device", _correlate)
+
+
+def test_dashboard_one_device_correlation_error_keeps_the_advisory(monkeypatch):
+    from quirk.dashboard.api.routes.scan import _derive_hardware_findings
+
+    engine = create_engine("sqlite:///:memory:")
+    m.Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    scanned_at = _seed_two_network_devices(session)
+    _raise_for_juniper(monkeypatch)
+    try:
+        findings = _derive_hardware_findings(session, scanned_at)
+    finally:
+        session.close()
+
+    by_host = {f.host: f for f in findings}
+    assert set(by_host) == {"10.0.7.1", "10.0.7.2"}
+    assert {c["cve_id"] for c in by_host["10.0.7.1"].cve_matches} == {
+        "CVE-2017-12240", "CVE-2016-6382",
+    }
+    assert by_host["10.0.7.2"].cve_attempted is None
+    assert by_host["10.0.7.2"].cve_matches is None
+
+
+def test_writer_one_device_correlation_error_keeps_the_advisory(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "quirk.db")
+    from quirk.db import init_db
+
+    init_db(db_path)
+    engine = create_engine(f"sqlite:///{db_path}")
+    session = sessionmaker(bind=engine)()
+    _seed_two_network_devices(session)
+    session.close()
+
+    import quirk.cbom.bridge as bridge_mod
+
+    real_confirm = bridge_mod._confirm_upstream_mitigation
+    captured: dict = {}
+
+    def _spy(devices):
+        captured["devices"] = devices
+        return real_confirm(devices)
+
+    monkeypatch.setattr("quirk.reports.writer._confirm_upstream_mitigation", _spy)
+    _raise_for_juniper(monkeypatch)
+
+    from quirk.reports.writer import write_reports
+
+    write_reports(_make_writer_cfg(tmp_path, db_path), endpoints=[], findings=[])
+
+    by_host = {d["host"]: d for d in captured.get("devices") or []}
+    assert set(by_host) == {"10.0.7.1", "10.0.7.2"}
+    assert {c["cve_id"] for c in by_host["10.0.7.1"]["cve_matches"]} == {
+        "CVE-2017-12240", "CVE-2016-6382",
+    }
+    assert by_host["10.0.7.2"]["cve_attempted"] is None

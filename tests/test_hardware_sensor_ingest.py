@@ -467,3 +467,161 @@ def test_injected_session_hw_failure_does_not_wipe_caller_pending_rows(
         assert len(pushes) == 1
 
     assert _hw_rows(db_path, host="10.0.0.60") == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 259 HWCVE-01 (D-01 / A-01): firmware_version + firmware_os_family over
+# the sensor wire, and a console-side column-coverage gate (the sensor side has
+# test_device_dict_covers_all_hardware_device_columns; the ingest side had none).
+# ---------------------------------------------------------------------------
+
+
+def _ingest_one(tmp_path, monkeypatch, device: dict) -> HardwareDevice:
+    db_path = str(tmp_path / "hw_ingest.db")
+    init_db(db_path)
+    sensor_id = str(uuid.uuid4())
+    _seed_sensor(db_path, sensor_id)
+    monkeypatch.setattr(
+        "quirk.dashboard.api.deps._default_db_path", lambda: db_path
+    )
+    env = _make_envelope(sensor_id, hardware_devices=[device])
+    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    rows = _hw_rows(db_path, host=device["host"], port=device["port"])
+    assert len(rows) == 1
+    return rows[0]
+
+
+def test_firmware_fields_round_trip_sensor_to_console(
+    tmp_path, monkeypatch
+) -> None:
+    """A device built on the sensor, serialized by _hardware_device_to_dict and
+    ingested by the console keeps its firmware version and OS family."""
+    from quirk.cli.sensor_cmd import _hardware_device_to_dict
+
+    sensor_dev = HardwareDevice(
+        host="10.0.0.40",
+        port=161,
+        vendor="Juniper",
+        model="SRX300",
+        pqc_status="unsupported",
+        confidence="medium",
+        fingerprint_method="snmp",
+        scanned_at=datetime(2026, 12, 9, 12, 0, 0),
+        remediation_tier="Tier 2",
+        firmware_version="18.4R2-S3",
+        firmware_os_family="Junos",
+    )
+    wire = _hardware_device_to_dict(sensor_dev)
+    row = _ingest_one(tmp_path, monkeypatch, wire)
+    assert row.firmware_version == "18.4R2-S3"
+    assert row.firmware_os_family == "Junos"
+
+
+def test_older_sensor_without_firmware_keys_ingests_null(
+    tmp_path, monkeypatch
+) -> None:
+    """An envelope from a pre-259 sensor has neither key: both columns NULL."""
+    device = _device_dict(host="10.0.0.41")
+    assert "firmware_version" not in device
+    assert "firmware_os_family" not in device
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    assert row.firmware_version is None
+    assert row.firmware_os_family is None
+
+
+def _populated_value(column):
+    """A non-null wire value for ``column`` derived from its SQL type."""
+    from sqlalchemy import Boolean, Date, DateTime, Integer
+
+    if isinstance(column.type, Boolean):
+        return True
+    if isinstance(column.type, DateTime):
+        return "2026-12-09T12:00:00Z"
+    if isinstance(column.type, Date):
+        return "2027-01-01"
+    if isinstance(column.type, Integer):
+        return 1161
+    return f"v-{column.name}"[: column.type.length or 64]
+
+
+def test_console_ingest_populates_every_hardware_device_column(
+    tmp_path, monkeypatch
+) -> None:
+    """Every HardwareDevice column except id / scan_id is set from a fully
+    populated device dict. A new column the console ingest does not read (an
+    omitted kwarg) stays NULL here and fails this gate."""
+    columns = [
+        c for c in HardwareDevice.__table__.columns
+        if c.name not in {"id", "scan_id"}
+    ]
+    device = _device_dict(host="10.0.0.42")
+    # WR-04: the console stores only a NETWORK_OS_FAMILIES member.
+    device["firmware_os_family"] = "IOS"
+    for column in columns:
+        if device.get(column.name) is None:
+            device[column.name] = _populated_value(column)
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    missing = sorted(c.name for c in columns if getattr(row, c.name) is None)
+    assert missing == [], f"console ingest drops: {missing}"
+
+
+@pytest.mark.parametrize(
+    "version, family",
+    [("1" * 65, "IOS"), ("15.2(4)M3", "X" * 33), (15.2, ["IOS"])],
+    ids=["version-too-long", "family-too-long", "non-string"],
+)
+def test_untrusted_firmware_values_store_null(
+    tmp_path, monkeypatch, version, family
+) -> None:
+    """T-259-07: SQLite does not enforce VARCHAR(n); an over-length or
+    non-string value is stored as NULL, never truncated."""
+    device = _device_dict(
+        host="10.0.0.43", firmware_version=version, firmware_os_family=family
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    if isinstance(version, str) and len(version) <= 64:
+        assert row.firmware_version == version
+    else:
+        assert row.firmware_version is None
+    if isinstance(family, str) and len(family) <= 32:
+        assert row.firmware_os_family == family
+    else:
+        assert row.firmware_os_family is None
+
+
+@pytest.mark.parametrize(
+    "family", ["Facility Explorer", "M221", "ios", "IOSXE"],
+)
+def test_unknown_firmware_os_family_stores_null(
+    tmp_path, monkeypatch, family
+) -> None:
+    """259 review WR-04 (D-02): a family outside NETWORK_OS_FAMILIES (a forged
+    OT key, or a wrong spelling) is stored as NULL, so it can never reach an
+    OT catalog entry through the family key."""
+    device = _device_dict(
+        host="10.0.0.44", firmware_version="9.0.1", firmware_os_family=family
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    assert row.firmware_os_family is None
+    assert row.firmware_version == "9.0.1"
+
+
+def test_ingested_familyless_version_is_never_paired_with_a_read_family(
+    tmp_path, monkeypatch
+) -> None:
+    """259 review iteration 2, IN-04 (A-01): WR-04 ingest nulls an invalid
+    family and keeps the version, creating a row with a version and no
+    family. A later sysDescr reading must not pair its family with that
+    foreign version; it leaves the row alone (it has no recorded source, so
+    it is never replaced either)."""
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    device = _device_dict(
+        host="10.0.0.45", firmware_version="15.0(1)",
+        firmware_os_family="Facility Explorer",
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    assert (row.firmware_os_family, row.firmware_version) == (None, "15.0(1)")
+    sysdescr = "Cisco IOS Software, Version 15.9(3)M2, RELEASE SOFTWARE (fc1)"
+    assert fill_firmware_from_text(row, sysdescr, source="sysdescr") is False
+    assert (row.firmware_os_family, row.firmware_version) == (None, "15.0(1)")

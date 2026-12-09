@@ -28,6 +28,9 @@ from typing import Optional
 # See CLAUDE.md "Staleness Review Cadence" for the re-verification bump procedure.
 STALENESS_THRESHOLD_DAYS: int = 30
 
+# Phase 259 D-11: "last_verified" is min() of the per-entry last_verified
+# dates in CVE_TABLE (kept a literal; tests/test_cve_staleness.py enforces
+# the min()). Re-verifying one entry never moves it on its own.
 CVE_TABLE_META = {
     "last_verified": "2026-12-06",
     "source": "NVD",
@@ -62,20 +65,34 @@ def _cve(
     cve_id: str,
     severity: str,
     description: str,
-    affected_before: Optional[str],
+    *,
+    affected_before: Optional[str] = None,
+    affected_branches: Optional[list] = None,
     published: str,
+    last_verified: str,
 ) -> dict:
     """Per-entry CVE builder (D-06). ``affected_before`` is exclusive
-    ("firmware < affected_before" is the affected range) — ``None`` means a
-    vendor+model-only match (D-08 'medium' confidence, no version distinction
-    is available/needed for this entry)."""
+    ("firmware < affected_before" is the affected range).
+
+    ``affected_branches`` (Phase 259 D-05 / A-02) is a list of
+    ``{"branch": "18.4R3", "fixed": "18.4R3-S9" | None}`` rows for entries
+    whose advisory names several release lines; ``fixed`` None means the
+    line has no fixed release (affected). An entry carries one or the other.
+    When both are ``None`` the entry is a vendor+model-only match (D-08
+    'medium' confidence, no version distinction is available/needed).
+
+    ``last_verified`` is required (Phase 259 D-11): each entry carries the
+    date it was itself re-verified against its ``source_url``; the
+    table-level date is min() of these dates (it is never read here).
+    """
     return {
         "cve_id": cve_id,
         "severity": severity,  # CVSS v3.x baseSeverity: CRITICAL|HIGH|MEDIUM|LOW
         "description": description,
         "affected_before": affected_before,
+        "affected_branches": affected_branches,
         "published": published,
-        "last_verified": CVE_TABLE_META["last_verified"],
+        "last_verified": last_verified,
         "source_url": nvd_url(cve_id),
     }
 
@@ -115,9 +132,59 @@ def _cve(
 # letters and has no lower bound, so some 15.6(x) trains NVD does not list
 # (and older 12.x / IOS-XE 03.x strings) also compare as affected.
 # CVE-2021-0283's single bound covers only the 12.3 branch (NVD also lists
-# 15.1-21.2); a schema limit, not corrected. Explicit mapping: NVD files
+# 15.1-21.2); a schema limit, not corrected (fixed by 259-02 below).
+# Explicit mapping: NVD files
 # CVE-2017-16744 under tridium:niagara / tridium:niagara_ax_framework, keyed
 # here as ("Johnson Controls", "Facility Explorer") on purpose (see below).
+# Re-verified 2026-12-09 (259-02), CVE-2021-0283 ONLY, re-entered with
+# affected_branches (D-05) from the Juniper-authored CNA record
+# (cveawg.mitre.org/api/cve/CVE-2021-0283, dateUpdated 2024-09-17) and the
+# NVD API (lastModified 2026-06-17, vulnStatus Modified, 341 junos CPEs):
+# all 22 CNA branches plus the R-line rows its lessThan lists name. The
+# 15.1F and 15.1A rows (fixed None) come from NVD's CPE list (15.1:f*,
+# 15.1:a1 vulnerable), not from the CNA text, which names no F/A fix.
+# JSA11200 (kb.juniper.net) was NOT read: it redirects to a Salesforce page
+# that serves no advisory text without a browser, and the executor had none.
+# Severity HIGH and published 2021-07-15 unchanged. The other five entries
+# were NOT re-verified in 259-02 and keep last_verified 2026-12-06, so
+# the table-level last_verified (min() of the entries) stays 2026-12-06.
+# Evidence: .planning/phases/259-firmware-cve-reach/259-evidence/catalogs/
+# hw_cve.md.
+_CVE_2021_0283_BRANCHES = [
+    {"branch": "12.3", "fixed": "12.3R12-S19"},
+    {"branch": "15.1", "fixed": "15.1R7-S10"},
+    {"branch": "15.1F", "fixed": None},  # NVD-sourced (15.1:f* CPEs)
+    {"branch": "15.1A", "fixed": None},  # NVD-sourced (15.1:a1 CPE)
+    {"branch": "16.1", "fixed": None},
+    {"branch": "16.2", "fixed": None},
+    {"branch": "17.1", "fixed": None},
+    {"branch": "17.2", "fixed": None},
+    {"branch": "17.3", "fixed": "17.3R3-S12"},
+    {"branch": "17.4", "fixed": None},
+    {"branch": "18.1", "fixed": "18.1R3-S13"},
+    {"branch": "18.2", "fixed": None},
+    {"branch": "18.3", "fixed": "18.3R3-S5"},
+    {"branch": "18.4", "fixed": "18.4R2-S9"},
+    {"branch": "18.4R3", "fixed": "18.4R3-S9"},
+    {"branch": "19.1", "fixed": "19.1R3-S6"},
+    {"branch": "19.2", "fixed": "19.2R1-S7"},
+    {"branch": "19.2R2", "fixed": None},  # no 19.2R2 fix; NVD lists R2-S1
+    {"branch": "19.2R3", "fixed": "19.2R3-S3"},
+    {"branch": "19.3", "fixed": "19.3R2-S7"},
+    {"branch": "19.3R3", "fixed": "19.3R3-S3"},
+    {"branch": "19.4", "fixed": "19.4R3-S5"},
+    {"branch": "20.1", "fixed": "20.1R2-S2"},
+    {"branch": "20.1R3", "fixed": "20.1R3-S1"},
+    {"branch": "20.2", "fixed": "20.2R3-S2"},
+    {"branch": "20.3", "fixed": "20.3R3"},
+    {"branch": "20.4", "fixed": "20.4R2-S1"},
+    {"branch": "20.4R3", "fixed": "20.4R3"},
+    {"branch": "21.1", "fixed": "21.1R1-S1"},
+    {"branch": "21.1R2", "fixed": "21.1R2"},
+    {"branch": "21.2", "fixed": "21.2R1-S1"},
+    {"branch": "21.2R2", "fixed": "21.2R2"},
+]
+
 CVE_TABLE: dict = {
     ("Schneider Electric", "M221"): [
         _cve(
@@ -125,12 +192,14 @@ CVE_TABLE: dict = {
             "Improper exception handling allows unauthorized remote reboot of "
             "Modicon M221 via crafted programming-protocol frames.",
             affected_before="1.6.2.0", published="2018-08-29",
+            last_verified="2026-12-06",
         ),
         _cve(
             "CVE-2018-7821", "HIGH",
             "Cycle-time impact when flooding the M221 Ethernet interface while "
             "the EtherNet/IP adapter is activated (affects SoMachine Basic too).",
             affected_before="1.10.0.0", published="2019-05-22",
+            last_verified="2026-12-06",
         ),
     ],
     ("Cisco", "IOS"): [
@@ -139,12 +208,14 @@ CVE_TABLE: dict = {
             "Buffer overflow in the DHCP relay subsystem allows unauthenticated "
             "remote code execution via crafted DHCPv4 packets (Cisco IOS 12.2-15.6).",
             affected_before="15.7", published="2017-09-29",
+            last_verified="2026-12-06",
         ),
         _cve(
             "CVE-2016-6382", "HIGH",
             "Malformed IPv6 PIM register packet causes unauthenticated remote "
             "device restart / DoS (Cisco IOS 15.2-15.6).",
             affected_before="15.6(3)", published="2016-10-05",
+            last_verified="2026-12-06",
         ),
     ],
     ("Juniper", "Junos"): [
@@ -152,7 +223,9 @@ CVE_TABLE: dict = {
             "CVE-2021-0283", "HIGH",
             "TCP/IP stack buffer overflow triggers SYSTEM_ABNORMAL_SHUTDOWN via "
             "crafted packet sequences targeting the device directly (multi-branch).",
-            affected_before="12.3R12-S19", published="2021-07-15",
+            affected_branches=_CVE_2021_0283_BRANCHES,
+            published="2021-07-15",
+            last_verified="2026-12-09",
         ),
     ],
     # RESEARCH.md Open Question 1: no NVD/CISA advisory names "FX16"
@@ -168,6 +241,7 @@ CVE_TABLE: dict = {
             "Path-traversal flaw in Tridium Niagara (used by Facility Explorer) "
             "exploitable by an authenticated admin on Windows installations.",
             affected_before=None, published="2018-08-20",
+            last_verified="2026-12-06",
         ),
     ],
 }
@@ -235,6 +309,416 @@ def _in_range(fw_tuple: tuple, affected_before: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-01, D-01 / A-06): OS-family + version extractor
+# ---------------------------------------------------------------------------
+#
+# Our own stdlib extractor, not sysdescrparser (D-01): that library returns
+# None/'UNKNOWN' for the lab IOS string and for PAN-OS sysDescr text.
+#
+# T-259-01 (ReDoS): device text is attacker-controlled. Input is capped at
+# _TEXT_CAP characters before any regex runs, every repetition carries an
+# explicit {m,n} bound, and no pattern nests quantifiers.
+
+NETWORK_OS_FAMILIES = frozenset(
+    {"IOS", "IOS-XE", "IOS-XR", "NX-OS", "Junos", "Junos-Evolved",
+     "FortiOS", "PAN-OS"}
+)
+
+_TEXT_CAP = 4096
+
+# WR-01 (259 review, iterations 1 and 2): a Cisco version is read only from
+# the software banner's own shape, matched from the end of the family token.
+# One of three things may sit between the family token and ", Version X":
+#   - nothing, or " Software": "Cisco IOS Software, Version 15.2(4)M3" (the
+#     lab sysDescr), "Cisco IOS XE Software, Version 17.03.04a";
+#   - the rest of the image name the token sits in: "(CAT9K_IOSXE), Version",
+#     "(X86_64_LINUX_IOSD-UNIVERSALK9-M), Version";
+#   - "<platform> Software (<IMAGE>)", the image a hyphenated token:
+#     "C2960 Software (C2960-LANBASEK9-M), Version",
+#     "IOS (tm) C2600 Software (C2600-I-M), Version".
+# Page prose never matches: "Cisco IOS Software Configuration Guide,
+# Version 15.0" and "Cisco IOS Software docs. jquery Version 1.12" give no
+# version. Every repetition is bounded (T-259-01).
+_CISCO_VERSION_RE = re.compile(
+    r"(?:"
+    r"(?:\s{1,4}Software)?"
+    r"|[A-Za-z0-9_-]{0,40}\)"
+    r"|[^<>\n.]{0,160}?\bSoftware\s{1,4}"
+    r"\([A-Za-z0-9_]{1,40}(?:-[A-Za-z0-9_]{1,40}){1,6}\)"
+    r"),\s{0,4}Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})"
+)
+# A ROM / bootstrap image ("12.2(44r)SE3"): the "r" maintenance letter marks
+# ROMMON, which is not the running firmware.
+_ROM_VERSION_RE = re.compile(r"\(\d{1,3}r\)")
+# Detector hits examined per family (bounds the work on adversarial text).
+_MAX_FAMILY_HITS = 16
+_JUNOS_VERSION_RE = re.compile(
+    r"\bJUNOS\s{1,8}([0-9][0-9A-Za-z.\-]{0,40})", re.IGNORECASE
+)
+_FORTIOS_VERSION_RE = re.compile(
+    r"\b(v\d{1,2}\.\d{1,2}(?:\.\d{1,3})?,build\d{1,5})"
+)
+_PANOS_VERSION_RE = re.compile(
+    r"PAN-OS\s{1,8}(?:version\s{1,8})?(\d{1,2}\.\d{1,2}\.\d{1,3}(?:-h\d{1,3})?)"
+)
+
+# Ordered, first detector wins. NX-OS and IOS-XR precede IOS because their
+# version strings look like IOS. The IOS-XE detector has NO leading \b
+# (A-06 / Pitfall 1): "CAT9K_IOSXE" puts a word char ("_") before "IOSXE".
+# The third element says where the version is read: "after" = only in the
+# family's own phrase, starting where the detector hit ends (Cisco, WR-01);
+# "anywhere" = the version pattern itself carries the family token or a
+# family-specific shape ("JUNOS 12.3R12", "PAN-OS 10.2.3", "v7.2.5,build").
+_OS_RULES = (
+    ("NX-OS", re.compile(r"\bNX-OS\b"), _CISCO_VERSION_RE, "after"),
+    ("IOS-XR", re.compile(r"\bIOS[ -]XR\b"), _CISCO_VERSION_RE, "after"),
+    # 259 review IN-01: ISR4K / ASR1K images carry X86_64_LINUX_IOSD, not
+    # "IOS-XE"; "LINUX_IOSD" (no leading \b, after "_") marks IOS-XE too.
+    ("IOS-XE", re.compile(r"IOS[ -]?XE|LINUX_IOSD"), _CISCO_VERSION_RE, "after"),
+    (
+        "IOS",
+        re.compile(
+            r"Cisco IOS Software|Internetwork Operating System Software"
+            r"|\bIOS \(tm\)"
+        ),
+        _CISCO_VERSION_RE,
+        "after",
+    ),
+    ("Junos", re.compile(r"\bJUNOS\b", re.IGNORECASE), _JUNOS_VERSION_RE,
+     "anywhere"),
+    ("FortiOS", re.compile(r"FortiOS|FortiGate"), _FORTIOS_VERSION_RE,
+     "anywhere"),
+    ("PAN-OS", re.compile(r"PAN-OS|Palo Alto Networks"), _PANOS_VERSION_RE,
+     "anywhere"),
+)
+
+
+def _clean_version(raw: str) -> Optional[str]:
+    version = raw.rstrip(",.-") or None
+    if version and _ROM_VERSION_RE.search(version):
+        return None
+    return version
+
+
+def extract_os_version(
+    text: Optional[str],
+) -> tuple[Optional[str], Optional[str]]:
+    """Reads ``(os_family, version)`` from sysDescr / HTTP / SSH banner text.
+
+    Returns ``(family, None)`` when the family is detected but no version is
+    present (e.g. PAN-OS sysDescr, the "SSH partial" case), and
+    ``(None, None)`` when no family rule fires. Families are the members of
+    ``NETWORK_OS_FAMILIES``. A Junos version ending in ``-EVO`` is reported as
+    family ``Junos-Evolved`` (a different product, Pitfall 4).
+    """
+    if not text:
+        return None, None
+    capped = text[:_TEXT_CAP]
+    for family, detector, version_re, where in _OS_RULES:
+        hits = []
+        for hit in detector.finditer(capped):
+            hits.append(hit)
+            if len(hits) >= _MAX_FAMILY_HITS:
+                break
+        if not hits:
+            continue
+        version = None
+        if where == "after":
+            # WR-01: the version must sit in the phrase the family token
+            # opens; a ROM/bootstrap version is never the firmware version.
+            # Iteration-2 IN-01: the first version the family's grammar
+            # parses wins; a rejected one ("1.2") does not hide a real later
+            # banner. If none parses, the first candidate is kept (it is
+            # never compared: fail-closed).
+            first = None
+            for hit in hits:
+                m = version_re.match(capped, hit.end())
+                candidate = _clean_version(m.group(1)) if m else None
+                if not candidate:
+                    continue
+                if first is None:
+                    first = candidate
+                if (
+                    family not in _VERSION_PARSERS
+                    or parse_version(family, candidate) is not None
+                ):
+                    version = candidate
+                    break
+            if version is None:
+                version = first
+        else:
+            m = version_re.search(capped)
+            if m:
+                version = _clean_version(m.group(1))
+        if family == "Junos" and version and version.upper().endswith("-EVO"):
+            family = "Junos-Evolved"
+        return family, version
+    return None, None
+
+
+# ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-01, D-04): per-family version grammars
+# ---------------------------------------------------------------------------
+
+_VERSION_CAP = 64
+
+_IOS_RE = re.compile(
+    r"^(\d{1,2})\.(\d{1,2})"
+    r"(?:\((\d{1,3})([a-z])?\)([A-Z]{1,4})?(\d{1,3})?([a-z])?(\d{1,2})?)?$"
+)
+_IOSXE_DOTTED_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})([a-z])?$")
+_IOSXE_LEGACY_RE = re.compile(r"^0?(\d)\.(\d{1,2})\.(\d{1,2})\.?([A-Z]{1,2})$")
+_JUNOS_RE = re.compile(
+    r"^(\d{1,2})\.(\d{1,2})"
+    r"(?:([RFA])(\d{1,3})?(?:-S(\d{1,3}))?|X(\d{1,3})-D(\d{1,4}))"
+    r"(?:\.(\d{1,4}))?$"
+)
+_FORTIOS_RE = re.compile(
+    r"^v?(\d{1,2})\.(\d{1,2})(?:\.(\d{1,3}))?(?:,build(\d{1,5}))?"
+    r"(?:,[0-9A-Za-z .()]{0,40})?$"
+)
+_PANOS_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,3})(?:-h(\d{1,3}))?$")
+
+
+@dataclass(frozen=True)
+class ParsedVersion:
+    """A family-parsed network-OS version (D-04).
+
+    - ``numeric``: the numeric release components (IOS: maj, min, maint,
+      maint-letter ordinal).
+    - ``branch``: the comparability class; two versions on different branches
+      are never compared (Junos ``(maj, min, "R")`` vs ``(maj, min, "X49")``).
+    - ``train``: the IOS train letters (``"M"``) or the Junos release type;
+      ``None`` when the string names none.
+    - ``key``: the full ordering key, valid only between equal branches.
+    """
+
+    numeric: tuple
+    branch: tuple
+    train: Optional[str]
+    key: tuple
+
+
+def _letter_ord(letter: Optional[str]) -> int:
+    return (ord(letter) - ord("a") + 1) if letter else 0
+
+
+# WR-01: no IOS release has a major below 10 ("1.12", an ASA "9.16(3)").
+_IOS_MIN_MAJOR = 10
+
+
+def _parse_ios(raw: str, branch: tuple = ()) -> Optional[ParsedVersion]:
+    m = _IOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, maint, mletter, train, rebuild, sletter, sdigits = m.groups()
+    # WR-01: below the IOS floor, or a ROM/bootstrap image ("12.2(44r)").
+    if int(maj) < _IOS_MIN_MAJOR or mletter == "r":
+        return None
+    numeric = (int(maj), int(mnr), int(maint or 0), _letter_ord(mletter))
+    key = numeric + (
+        train or "",
+        int(rebuild or 0),
+        _letter_ord(sletter),
+        int(sdigits or 0),
+    )
+    return ParsedVersion(numeric=numeric, branch=branch, train=train, key=key)
+
+
+def _parse_iosxe(raw: str) -> Optional[ParsedVersion]:
+    m = _IOSXE_DOTTED_RE.match(raw)
+    if m:
+        a, b, c, letter = m.groups()
+        numeric = (int(a), int(b), int(c), _letter_ord(letter))
+        return ParsedVersion(numeric=numeric, branch=("XE",), train=None,
+                             key=numeric)
+    m = _IOSXE_LEGACY_RE.match(raw)
+    if m:
+        # 259 review WR-06: the legacy 3.x form is its own branch ("XE3"),
+        # never compared with the dotted 16.x+ form, and its suffix (E, S,
+        # SG ...) names a train, so two trains are never compared either.
+        # The key is ints only.
+        a, b, c, suffix = m.groups()
+        numeric = (int(a), int(b), int(c))
+        return ParsedVersion(numeric=numeric, branch=("XE3",), train=suffix,
+                             key=numeric)
+    # IOS-XE 3.x reports the IOSd version (15.5(3)S4) in sysDescr.
+    return _parse_ios(raw, branch=("IOSd",))
+
+
+def _parse_junos(raw: str) -> Optional[ParsedVersion]:
+    m = _JUNOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, rtype, rnum, svc, xnum, dnum, _spin = m.groups()
+    maj, mnr = int(maj), int(mnr)
+    if xnum is not None:
+        train = f"X{int(xnum)}"
+        numeric = (maj, mnr, int(dnum))
+    else:
+        train = rtype
+        numeric = (maj, mnr, int(rnum or 0), int(svc or 0))
+    # The spin (".N") is dropped: it does not order releases.
+    return ParsedVersion(numeric=numeric, branch=(maj, mnr, train),
+                         train=train, key=numeric)
+
+
+def _parse_fortios(raw: str) -> Optional[ParsedVersion]:
+    m = _FORTIOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, patch, _build = m.groups()
+    # The build number is informational only; it does not order releases.
+    numeric = (int(maj), int(mnr), int(patch or 0))
+    return ParsedVersion(numeric=numeric, branch=(), train=None, key=numeric)
+
+
+def _parse_panos(raw: str) -> Optional[ParsedVersion]:
+    m = _PANOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, patch, hotfix = m.groups()
+    numeric = (int(maj), int(mnr), int(patch), int(hotfix or 0))
+    return ParsedVersion(numeric=numeric, branch=(), train=None, key=numeric)
+
+
+_VERSION_PARSERS = {
+    "IOS": _parse_ios,
+    "IOS-XE": _parse_iosxe,
+    "Junos": _parse_junos,
+    "FortiOS": _parse_fortios,
+    "PAN-OS": _parse_panos,
+}
+
+# Families whose train-less boundaries compare (maj, min, maint) only, so
+# "15.6(3)M" is NOT before "15.6(3)" (locks 254-02's bounds).
+_IOS_GRAMMAR_BRANCHES = {(), ("IOSd",)}
+
+
+def parse_version(family: str, raw: Optional[str]) -> Optional[ParsedVersion]:
+    """Parses ``raw`` with ``family``'s grammar (D-04), or returns ``None``.
+
+    Fail-closed: an unknown family (NX-OS, IOS-XR, Junos-Evolved have no
+    grammar), an over-long string, or any string the anchored grammar does not
+    accept returns ``None`` and is never compared.
+    """
+    if not raw:
+        return None
+    raw = raw.strip()
+    if not raw or len(raw) > _VERSION_CAP:
+        return None
+    parser = _VERSION_PARSERS.get(family)
+    if parser is None:
+        return None
+    return parser(raw)
+
+
+def version_before(
+    family: str, device_raw: Optional[str], boundary_raw: Optional[str]
+) -> Optional[bool]:
+    """Train-aware "device < boundary" compare (D-04).
+
+    Returns True (affected), False (not affected) or None (not compared:
+    either side unparseable for ``family``, different branches, or the
+    boundary names a train the device is not on).
+
+    - A boundary that names a train (``15.2(4)M10``, any Junos release type)
+      only compares against a device on the same train; then the full key
+      is compared as ints, never lexically.
+    - A train-less IOS-grammar boundary (``15.7``, ``15.6(3)``) compares
+      ``(maj, min, maint)`` only, missing parts as 0, so ``15.6(3)M`` is NOT
+      before ``15.6(3)`` (tests/test_hw_cve_correlation.py 254-02 bounds).
+    - Other train-less grammars (FortiOS, PAN-OS, IOS-XE dotted) compare the
+      full key.
+    """
+    device = parse_version(family, device_raw)
+    boundary = parse_version(family, boundary_raw)
+    if device is None or boundary is None:
+        return None
+    if device.branch != boundary.branch:
+        return None
+    try:
+        if boundary.train is not None:
+            if device.train != boundary.train:
+                return None
+            return device.key < boundary.key
+        if boundary.branch in _IOS_GRAMMAR_BRANCHES and family in (
+            "IOS", "IOS-XE"
+        ):
+            return device.numeric[:3] < boundary.numeric[:3]
+        return device.key < boundary.key
+    except TypeError:
+        # WR-06 defence in depth: keys of different shapes are not compared.
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-02, D-05 / A-02): multi-branch entries
+# ---------------------------------------------------------------------------
+
+# A branch name: "15.1" (R releases), "15.1F" / "15.1A" (F/A releases) or an
+# R-line "18.4R3". Junos only: the only multi-branch entry is CVE-2021-0283.
+_JUNOS_BRANCH_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})(?:([RFA])(\d{1,3})?)?$")
+
+
+def _parse_branch(family: str, branch: Optional[str]) -> Optional[tuple]:
+    """Returns ``(branch_tuple, rline)`` for a catalog branch name, or None.
+
+    ``branch_tuple`` uses ``ParsedVersion.branch``'s shape
+    (``(maj, min, type)``); a bare ``"maj.min"`` means the R releases.
+    ``rline`` is the R-line number when the name carries one, else None.
+    """
+    if family != "Junos" or not branch:
+        return None
+    m = _JUNOS_BRANCH_RE.match(branch)
+    if not m:
+        return None
+    maj, mnr, rtype, rline = m.groups()
+    return (int(maj), int(mnr), rtype or "R"), (
+        int(rline) if rline is not None else None
+    )
+
+
+def _branch_affected(
+    family: str, device: ParsedVersion, branches: list
+) -> Optional[bool]:
+    """Multi-branch compare (A-02). True affected, False not affected, None
+    not compared.
+
+    The most specific branch whose parsed components equal the device's wins
+    (an R-line row beats the bare branch). Components, never string prefix:
+    ``15.1X49-D200`` is branch ``(15, 1, "X49")`` and matches no ``15.1`` row.
+    No matching branch -> False. ``fixed`` None -> True. Otherwise affected
+    iff the device is strictly below ``fixed`` on the same branch; a fixed
+    release on a different branch (type mismatch) -> None.
+    """
+    best = None
+    for row in branches:
+        parsed = _parse_branch(family, row.get("branch"))
+        if parsed is None:
+            continue
+        branch, rline = parsed
+        if branch != device.branch:
+            continue
+        if rline is not None and rline != device.numeric[2]:
+            continue
+        specific = rline is not None
+        if best is None or specific > best[0]:
+            best = (specific, row.get("fixed"))
+    if best is None:
+        return False
+    if best[1] is None:
+        return True
+    fixed = parse_version(family, best[1])
+    if fixed is None or fixed.branch != device.branch:
+        return None
+    try:
+        return device.key < fixed.key
+    except TypeError:
+        return None  # WR-06: keys of different shapes are not compared.
+
+
+# ---------------------------------------------------------------------------
 # Correlation join (D-01..D-04, D-08)
 # ---------------------------------------------------------------------------
 
@@ -249,38 +733,98 @@ class CveMatchResult:
     matches: list = field(default_factory=list)
     confidence: Optional[str] = None  # "high" | "medium" | None
     attempted: bool = False
+    # Phase 259 D-04: version-ranged entries that could not be compared
+    # (unparseable or absent device version, or a different branch/train).
+    not_compared: int = 0
+
+
+def _firmware_reading(device) -> tuple[Optional[str], Optional[str], str]:
+    """The one firmware-reading rule for CVE correlation (Phase 259 D-01).
+
+    Returns ``(version, os_family, source)`` where ``source`` is one of
+    ``"modbus"``, ``"bacnet"``, ``"stored"``, ``"sysdescr"`` or ``""``.
+    ``firmware_for_correlation`` and ``os_family_for_correlation`` are thin
+    views over this function so the version and the family can never come
+    from two different rules (Phase 154 WR-02).
+
+    Chain (first non-empty wins), using ``getattr`` defaults so it never
+    raises on an object lacking a column (pre-259 ORM rows, test doubles):
+
+    1. ``modbus_firmware`` -> family None (OT entries keep model keys).
+    2. ``bacnet_firmware`` -> family None.
+    3. ``firmware_version`` (filled at fingerprint time) with the stored
+       ``firmware_os_family``.
+    4. The read-time fallback for rows written before Phase 259:
+       ``extract_os_version(snmp_sysdescr)``. When a family is stored but no
+       version, the sysDescr version is used only if the sysDescr's family is
+       that same family (A-01: a version from one OS is never compared under
+       another OS's grammar); otherwise the version is None and the stored
+       family stands.
+
+    A stored version with no stored family keeps family None, so it reaches
+    no network-OS entry (A-01: the family is never inferred from the
+    version's shape).
+    """
+    modbus = getattr(device, "modbus_firmware", None)
+    if modbus:
+        return modbus, None, "modbus"
+    bacnet = getattr(device, "bacnet_firmware", None)
+    if bacnet:
+        return bacnet, None, "bacnet"
+    stored_version = getattr(device, "firmware_version", None) or None
+    stored_family = getattr(device, "firmware_os_family", None) or None
+    if stored_version:
+        return stored_version, stored_family, "stored"
+    family, version = extract_os_version(getattr(device, "snmp_sysdescr", None))
+    if stored_family:
+        if family == stored_family and version:
+            return version, stored_family, "sysdescr"
+        return None, stored_family, "stored"
+    if family:
+        return version, family, "sysdescr"
+    return None, None, ""
 
 
 def firmware_for_correlation(device) -> Optional[str]:
-    """Single home of the firmware-column-selection rule for CVE correlation
-    (Phase 155 D-155-03, RESEARCH.md Open Question 1).
+    """Single home of the firmware-version selection rule for CVE correlation
+    (Phase 155 D-155-03; widened by Phase 259 D-01).
 
-    ``HardwareDevice`` has no unified ``firmware`` column — only
-    ``modbus_firmware`` and ``bacnet_firmware`` (OT/ICS-specific fields from
-    Phase 141). Returns ``device.modbus_firmware`` when set, else
-    ``device.bacnet_firmware`` when set, else ``None`` (e.g. SSH/HTTP/SNMP-
-    fingerprinted devices carry neither). Uses ``getattr`` with a default so
-    it never raises on an object lacking either attribute.
+    Returns the version of ``_firmware_reading(device)``: ``modbus_firmware``,
+    else ``bacnet_firmware``, else the stored ``firmware_version``, else the
+    version parsed from the stored ``snmp_sysdescr`` (the read-time fallback
+    for rows written before Phase 259), else ``None``. Never raises on an
+    object lacking any of these attributes.
 
     Vendor-``"Unknown"`` gating remains the CALLER's responsibility — it is
     NOT performed here, matching this module's existing house rule for
     ``correlate_device()`` (D-03/Pitfall 4).
 
-    This consolidates what was previously two duplicated copies of the same
-    ``modbus_firmware or bacnet_firmware or None`` expression
-    (``quirk/dashboard/api/routes/scan.py`` and ``quirk/reports/writer.py``);
-    ``quirk/scanner/hardware_drift.py::cve_delta()`` would have been a third
-    copy, so the rule is consolidated here per the Phase 154 WR-02 lesson.
+    The three callers (``quirk/dashboard/api/routes/scan.py``,
+    ``quirk/reports/writer.py`` and
+    ``quirk/scanner/hardware_drift.py::cve_delta()``) all go through this
+    function and ``os_family_for_correlation()``, per the Phase 154 WR-02
+    lesson.
     """
-    return (
-        getattr(device, "modbus_firmware", None)
-        or getattr(device, "bacnet_firmware", None)
-        or None
-    )
+    return _firmware_reading(device)[0]
+
+
+def os_family_for_correlation(device) -> Optional[str]:
+    """The OS family paired with ``firmware_for_correlation(device)``
+    (Phase 259 D-01 / D-02 / A-01).
+
+    ``None`` when the version came from Modbus/BACnet (OT entries keep their
+    ``(vendor, model)`` keys); else the stored ``firmware_os_family``; else
+    the family read from ``snmp_sysdescr``; ``None`` when nothing parses, in
+    which case no network-OS catalog entry can match.
+    """
+    return _firmware_reading(device)[1]
 
 
 def correlate_device(
-    vendor: Optional[str], model: Optional[str], firmware: Optional[str]
+    vendor: Optional[str],
+    model: Optional[str],
+    firmware: Optional[str],
+    os_family: Optional[str] = None,
 ) -> CveMatchResult:
     """Joins a fingerprinted device against the curated ``CVE_TABLE``.
 
@@ -291,21 +835,62 @@ def correlate_device(
     themselves; calling this with an unidentified/absent vendor+model simply
     yields an empty (attempted, no-match) result here.
 
-    Logic (D-02/D-07/D-08):
-    - If ``(vendor, model)`` is absent from ``CVE_TABLE``: attempted=True,
-      matches=[], confidence=None.
+    Candidate entries (Phase 259 D-02 / A-01): ``CVE_TABLE[(vendor, model)]``
+    unless ``model`` names a ``NETWORK_OS_FAMILIES`` member, plus, when
+    ``os_family`` is set, ``CVE_TABLE[(vendor, os_family)]``, de-duplicated
+    by ``cve_id``. Network-OS entries are reached by the OS family the
+    extractor read from device text, never by ``device.model`` (WR-03): with
+    no family, no network-OS entry matches, whatever the model says. OT
+    entries (Modbus/BACnet) keep their ``(vendor, model)`` keys.
+
+    Version grammar per entry: ``os_family``'s grammar for an entry reached
+    by the family key; the legacy OT ``parse_firmware`` + ``_in_range``
+    numeric compare (unchanged) for an entry reached by the model key.
+
+    Logic (D-02/D-07/D-08, Phase 259 D-04):
+    - No candidate entries: attempted=True, matches=[], confidence=None.
     - For each candidate CVE entry:
-      - ``affected_before is None`` -> vendor+model-only match (append,
+      - ``affected_branches`` set (Phase 259 D-05 / A-02) -> checked FIRST,
+        never the medium path: the device version is parsed with the
+        grammar and ``_branch_affected`` decides (True appends "high", False
+        no match, None or an unparseable/absent version no match and
+        increments ``not_compared``).
+      - ``affected_before is None`` -> vendor+key-only match (append,
         contributes "medium" confidence, D-08).
-      - ``affected_before`` is set -> parse ``firmware``; if it parses AND
-        falls strictly inside the affected range, append (contributes
-        "high" confidence). If ``firmware`` is None/unparseable, that entry
-        does not match (CVE-03: never fuzzy-match).
+      - ``affected_before`` is set -> network-OS grammar: ``version_before``
+        True appends ("high"), False does not match, None does not match and
+        increments ``not_compared`` (fail-closed: an unparseable or
+        cross-family/cross-train version never matches). Legacy grammar:
+        parse ``firmware``; in range appends ("high"); unparseable or None
+        firmware does not match and increments ``not_compared``.
     - Overall confidence: "high" if any high-confidence match, else "medium"
-      if any vendor+model-only match, else None.
+      if any vendor+key-only match, else None.
     - Matches sorted by severity, most severe first (D-04).
     """
-    entries = CVE_TABLE.get((vendor, model))
+    # WR-04 (D-02): only a NETWORK_OS_FAMILIES member is a family; any other
+    # value (a forged "Facility Explorer" or "M221") is treated as None, so
+    # it can never reach an OT entry through the family key.
+    if os_family not in NETWORK_OS_FAMILIES:
+        os_family = None
+    # WR-03 (A-01 / D-02): network-OS entries are reached only through the
+    # OS family read from device text, never through device.model; a model
+    # that names a network-OS family ("IOS") reaches nothing, and with no
+    # family no network-OS entry can match. The grammar comes from the key
+    # that reached the entry: the family's grammar for the family key, the
+    # legacy OT parse_firmware compare for the (vendor, model) key.
+    entries: list = []  # (entry, grammar or None)
+    seen: set = set()
+    keyed: list = []
+    if model not in NETWORK_OS_FAMILIES:
+        keyed.append(((vendor, model), None))
+    if os_family:
+        keyed.append(((vendor, os_family), os_family))
+    for key, key_grammar in keyed:
+        for entry in CVE_TABLE.get(key) or ():
+            if entry["cve_id"] in seen:
+                continue
+            seen.add(entry["cve_id"])
+            entries.append((entry, key_grammar))
     if not entries:
         return CveMatchResult(matches=[], confidence=None, attempted=True)
 
@@ -314,21 +899,52 @@ def correlate_device(
     matches: list = []
     saw_high = False
     saw_medium = False
-    for entry in entries:
+    not_compared = 0
+    for entry, grammar in entries:
+        branches = entry.get("affected_branches")
+        if branches:
+            device = (
+                parse_version(grammar, firmware) if grammar is not None
+                else None
+            )
+            verdict = (
+                _branch_affected(grammar, device, branches)
+                if device is not None else None
+            )
+            if verdict is True:
+                matches.append(entry)
+                saw_high = True
+            elif verdict is None:
+                not_compared += 1
+            continue
         affected_before = entry["affected_before"]
         if affected_before is None:
             matches.append(entry)
             saw_medium = True
-        elif fw_tuple is not None and _in_range(fw_tuple, affected_before):
+            continue
+        if grammar is not None:
+            verdict = version_before(grammar, firmware, affected_before)
+            if verdict is True:
+                matches.append(entry)
+                saw_high = True
+            elif verdict is None:
+                not_compared += 1
+        elif fw_tuple is None:
+            not_compared += 1
+        elif _in_range(fw_tuple, affected_before):
             matches.append(entry)
             saw_high = True
-        # else: unparseable/None firmware against a version-ranged entry, or
-        # firmware outside the range -> that entry does not match (D-07).
+        # else: firmware outside the range -> that entry does not match.
 
     confidence = "high" if saw_high else ("medium" if saw_medium else None)
     matches.sort(key=lambda m: _SEVERITY_ORDER.get(m["severity"], len(_SEVERITY_ORDER)))
 
-    return CveMatchResult(matches=matches, confidence=confidence, attempted=True)
+    return CveMatchResult(
+        matches=matches,
+        confidence=confidence,
+        attempted=True,
+        not_compared=not_compared,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -336,12 +952,86 @@ def correlate_device(
 # ---------------------------------------------------------------------------
 
 
+def _status_rows() -> list[dict]:
+    """One row per catalog entry for ``status_report`` and ``quirk cve status``.
+
+    Phase 259 D-06: ``affected_before`` is null for a multi-branch entry and
+    ``affected_branches`` lists every branch; a single-range entry reports
+    ``[{"branch": None, "fixed": affected_before}]``.
+    """
+    rows = []
+    for (vendor, model), entries in CVE_TABLE.items():
+        for entry in entries:
+            branches = entry.get("affected_branches")
+            if branches:
+                affected_before = None
+                branch_rows = [
+                    {"branch": b.get("branch"), "fixed": b.get("fixed")}
+                    for b in branches
+                ]
+            else:
+                affected_before = entry["affected_before"]
+                branch_rows = [{"branch": None, "fixed": affected_before}]
+            rows.append(
+                {
+                    "vendor": vendor,
+                    "model": model,
+                    "cve_id": entry["cve_id"],
+                    "severity": entry["severity"],
+                    "affected_before": affected_before,
+                    "affected_branches": branch_rows,
+                    "source_url": entry["source_url"],
+                }
+            )
+    return rows
+
+
+def print_entry_table(rows: Optional[list[dict]] = None) -> None:
+    """Print the per-entry table, one line per affected branch (D-06).
+
+    Shared by ``status_report("text")`` and ``quirk cve status`` text output
+    so the two cannot drift.
+    """
+    if rows is None:
+        rows = _status_rows()
+    print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
+          f"{'Branch':<8} {'Affected Before':<22} Source URL")
+    print("-" * 133)
+    for row in rows:
+        for branch_row in row["affected_branches"]:
+            branch = branch_row["branch"] or "-"
+            print(
+                f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
+                f"{row['severity']:<10} {branch:<8} "
+                f"{_fixed_text(branch_row):<22} {row['source_url']}"
+            )
+
+
+def _fixed_text(branch_row: dict) -> str:
+    """The text table's "Affected Before" cell (259 review IN-02). ``fixed``
+    None means opposite things: on a named branch, no fixed release (every
+    release on it is affected); on the single-range row, a vendor+model-only
+    entry with no version bound. Neither prints as a bare ``None``."""
+    fixed = branch_row.get("fixed")
+    if fixed is not None:
+        return str(fixed)
+    if branch_row.get("branch") is not None:
+        return "no fix (all affected)"
+    return "vendor match"
+
+
 def status_report(
     fmt: str = "text", today: Optional[datetime.date] = None
 ) -> None:
     """Prints ``CVE_TABLE_META`` version/last_verified/verdict plus a
-    per-entry (vendor, model, cve_id, severity, affected_before, source_url)
-    table. Used by ``quirk cve status`` (D-10, wired in Plan 02).
+    per-entry (vendor, model, cve_id, severity, affected_before,
+    affected_branches, source_url) table. Used by ``quirk cve status`` (D-10,
+    wired in Plan 02).
+
+    Phase 259 D-06: every JSON row keeps ``affected_before`` (null for a
+    multi-branch entry) and adds ``affected_branches``; a single-range entry
+    reports ``[{"branch": null, "fixed": affected_before}]``. The text table
+    prints one row per branch.
 
     The verdict is judged against ``today`` (default: the real clock). Phase
     253 HWSURF-03: ``quirk cve status`` passes the date it resolved from
@@ -349,20 +1039,7 @@ def status_report(
     code come from one date.
     """
     verdict = "STALE" if is_cve_table_stale(today) else "FRESH"
-
-    rows = []
-    for (vendor, model), entries in CVE_TABLE.items():
-        for entry in entries:
-            rows.append(
-                {
-                    "vendor": vendor,
-                    "model": model,
-                    "cve_id": entry["cve_id"],
-                    "severity": entry["severity"],
-                    "affected_before": entry["affected_before"],
-                    "source_url": entry["source_url"],
-                }
-            )
+    rows = _status_rows()
 
     if fmt == "json":
         import json as _json
@@ -385,15 +1062,7 @@ def status_report(
     print(f"Last Verified: {CVE_TABLE_META['last_verified']}")
     print(f"Verdict: {verdict}")
     print()
-    print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
-          f"{'Affected Before':<18} Source URL")
-    print("-" * 120)
-    for row in rows:
-        print(
-            f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
-            f"{row['severity']:<10} {str(row['affected_before']):<18} "
-            f"{row['source_url']}"
-        )
+    print_entry_table(rows)
 
 
 __all__ = [
@@ -404,7 +1073,14 @@ __all__ = [
     "is_cve_table_stale",
     "nvd_url",
     "parse_firmware",
+    "NETWORK_OS_FAMILIES",
+    "extract_os_version",
+    "ParsedVersion",
+    "parse_version",
+    "version_before",
     "firmware_for_correlation",
+    "os_family_for_correlation",
     "correlate_device",
+    "print_entry_table",
     "status_report",
 ]

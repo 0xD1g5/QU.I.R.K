@@ -270,7 +270,10 @@ def test_readme_whats_new_v529_discloses_divergences() -> None:
     from tests.test_readme_known_defects_live import readme_known_defects_violations
 
     sec = _norm(_readme_whats_new_v529()).lower()
-    assert "cisco" in sec and "firmware cve" in sec
+    # Phase 259 (HWCVE-01) narrowed the firmware line to its remaining limit:
+    # SNMP/SSH/HTTP versions now reach correlation (the Cisco IOS case is fixed),
+    # but FortiOS and PAN-OS versions are still not read from SNMP.
+    assert "firmware cve" in sec and "fortios" in sec and "pan-os" in sec
     assert "semgrep" not in sec and "key vault" not in sec and "sensor identity" not in sec  # fixed in 5.30.0
     assert readme_known_defects_violations() == []
 

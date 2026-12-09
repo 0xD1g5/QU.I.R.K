@@ -707,12 +707,29 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
                     _cve_matches = None
                     _cve_confidence = None
                     _cve_attempted = None
+                    _cve_not_compared = None
                     if _d.vendor and _d.vendor != "Unknown":
-                        _cve_firmware = hw_cve.firmware_for_correlation(_d)
-                        _cve_result = hw_cve.correlate_device(_d.vendor, _d.model, _cve_firmware)
-                        _cve_matches = _cve_result.matches
-                        _cve_confidence = _cve_result.confidence
-                        _cve_attempted = _cve_result.attempted
+                        # 259 review WR-06: one device's correlation error
+                        # leaves that device's CVE cell not attempted; it
+                        # never skips the whole advisory section.
+                        try:
+                            _cve_firmware = hw_cve.firmware_for_correlation(_d)
+                            _cve_result = hw_cve.correlate_device(
+                                _d.vendor, _d.model, _cve_firmware,
+                                os_family=hw_cve.os_family_for_correlation(_d),
+                            )
+                            _cve_matches = _cve_result.matches
+                            _cve_confidence = _cve_result.confidence
+                            _cve_attempted = _cve_result.attempted
+                            _cve_not_compared = _cve_result.not_compared
+                        except Exception:
+                            import logging as _log
+                            _log.getLogger(__name__).warning(
+                                "CVE correlation failed for one hardware device (non-fatal)",
+                                exc_info=True,
+                            )
+                            _cve_matches = _cve_confidence = _cve_attempted = None
+                            _cve_not_compared = None
                     hardware_devices.append({
                         "vendor":             _d.vendor,
                         "model":              _d.model,
@@ -747,6 +764,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
                         "cve_matches":         _cve_matches,
                         "cve_confidence":      _cve_confidence,
                         "cve_attempted":       _cve_attempted,
+                        # 259 review WR-05: > 0 with no match -> "not compared"
+                        "cve_not_compared":    _cve_not_compared,
                         # Phase 159 HWLC-13/D-159-M: check-in re-probe marker. The column
                         # is nullable with no DDL default, so NULL must read as False —
                         # bool(getattr(...)) is mandatory, never a bare attribute read.

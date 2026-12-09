@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork A2); ledger rows DCL-OPS-A-0559, DCL-OPS-A-0570..0573 (docs/operators-guide.md "Score parity across the two pipelines")
 priority: medium
 area: quirk/dashboard/api/routes/scan.py (get_latest_scan scoring block, _derive_roadmap)
-status: pending
+status: completed
 resolves_phase: 258
 owner: "CAL-01"
 ---
@@ -45,3 +45,7 @@ The doc now lists all three causes. Fix options:
   calibration needs either a stored column or a stamp lookup (same association gap as the report-artifact routes).
 - **UNKNOWN**: whether older scans should keep their own profile or be rescored under the current one (a product
   decision). No spike needed beyond that decision.
+
+## Resolution
+
+Every scan records the profile and calibration overrides it was scored with (`scan_calibration`, written by `run_scan.main` after the scope signature). One resolver, `resolve_scan_calibration` (quirk/intelligence/calibration.py), returns stored row -> the dashboard job's profile name -> balanced, plus a recorded flag; the headline, lifts and projection use it, and a scan without a recorded calibration says "Calibration not recorded for this scan; scored as <profile>." A run-time gate (tests/test_calibration_resolver_gate_258.py) requires every score call under quirk/ to get its calibration from the resolver. Measured: a strict + overrides scan scoring 23 read 28 on the headline before. Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_scan_calibration_258.py, tests/test_calibration_scan_routes_258.py, tests/test_calibration_one_number_258.py.

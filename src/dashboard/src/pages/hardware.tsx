@@ -3,7 +3,7 @@ import { useScanData } from "@/hooks/useScanData"
 import { useHardwareDrift } from "@/hooks/useHardwareDrift"
 import { useVendorPqcTrends } from "@/hooks/useVendorPqcTrends"
 import type { HardwareFinding } from "@/types/api"
-import { CVE_NO_MATCH_TEXT, modbusLabel, bacnetLabel, bridgeLabel, snmpLabel } from "./hardware-badge-labels"
+import { cveNoMatchText, modbusLabel, bacnetLabel, bridgeLabel, snmpLabel } from "./hardware-badge-labels"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -356,7 +356,7 @@ export function HardwarePage() {
                           </CollapsibleContent>
                         </Collapsible>
                       ) : f.cve_attempted ? (
-                        <span className="text-muted-foreground text-xs">{CVE_NO_MATCH_TEXT}</span>
+                        <span className="text-muted-foreground text-xs">{cveNoMatchText(f)}</span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

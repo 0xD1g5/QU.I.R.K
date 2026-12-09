@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §21 Key Reuse)
 priority: medium
 area: quirk/intelligence/key_reuse.py, quirk/reports/writer.py
-status: pending
+status: completed
 resolves_phase: 258
 owner: "CAL-04"
 ---
@@ -26,3 +26,7 @@ When fixed, update docs/report-interpretation.md §21 (coverage line, cluster re
 
 - **Verdict: LIKELY, effort S-M.** `key_reuse.py:90-97,110-115`; scoped variant already exists (`quirk/intelligence/exposure_map.py:89` passes `scan_run_id`).
 - Operator choice: dedupe to distinct (host, port) per fingerprint (latest row), or scope the report to the run.
+
+## Resolution
+
+`compute_key_reuse_clusters(session, scan_run_id)` is scoped to the reported scan and counts distinct (host, port) per fingerprint, so a rescanned endpoint or a duplicate row no longer forms a cluster with itself; client reports carry no cross-scan key-reuse view (D-08: the shared DB holds other engagements). Known limit: an IP row and a hostname row for one server still count as two (261208-key-reuse-ip-and-hostname-rows-count-as-two-endpoints). Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_report_key_reuse_scope_258.py, tests/test_key_reuse_query.py.

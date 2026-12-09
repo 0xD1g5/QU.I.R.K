@@ -473,6 +473,22 @@ class UnknownSensorError(Exception):
     """
 
 
+def _network_os_family(value: str | None) -> str | None:
+    """``value`` when it is a ``hw_cve.NETWORK_OS_FAMILIES`` member, else
+    ``None`` (259 review WR-04 / D-02)."""
+    from quirk.scanner.hw_cve import NETWORK_OS_FAMILIES
+
+    return value if value in NETWORK_OS_FAMILIES else None
+
+
+def _bounded_str(value: object, max_len: int) -> str | None:
+    """Return ``value`` if it is a str of at most ``max_len`` characters,
+    else None (Phase 259 T-259-07: sensor envelope fields are untrusted)."""
+    if isinstance(value, str) and len(value) <= max_len:
+        return value
+    return None
+
+
 def _parse_dt(value: object) -> datetime | None:
     """Parse an ISO-8601 datetime string to tz-naive UTC.
 
@@ -677,6 +693,20 @@ def _ingest_envelope(
                     # Phase 159 HWLC-13: check-in re-probe marker; None (never
                     # backfilled) unless the sensor explicitly sent True/False.
                     is_partial_scan=d.get("is_partial_scan"),
+                    # Phase 259 HWCVE-01 (D-01/A-01): absent from a pre-259
+                    # sensor's envelope -> NULL. T-259-07: SQLite does not
+                    # enforce VARCHAR(n), so a non-string or over-length
+                    # value is stored as NULL (never truncated into a
+                    # different, possibly parseable, version).
+                    firmware_version=_bounded_str(
+                        d.get("firmware_version"), 64
+                    ),
+                    # 259 review WR-04 (D-02): only a NETWORK_OS_FAMILIES
+                    # member is stored; any other value (a forged OT key
+                    # such as "Facility Explorer") is stored as NULL.
+                    firmware_os_family=_network_os_family(
+                        _bounded_str(d.get("firmware_os_family"), 32)
+                    ),
                 ))
 
             # D-158-G: cfg=None is deliberate — the retention lookup inside

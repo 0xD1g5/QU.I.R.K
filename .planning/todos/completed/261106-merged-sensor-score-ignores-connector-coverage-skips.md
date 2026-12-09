@@ -5,8 +5,8 @@ title: Merged sensor score ignores connector coverage skips
 source: Phase 235.3 research (P-05 known limitation)
 priority: medium
 area: quirk/sensor/*, quirk/dashboard/api/routes/sensor*, quirk/intelligence/scoring*
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 258
 owner: null
 ---
 
@@ -34,3 +34,7 @@ Confirmed in code: `quirk/cli/sensor_cmd.py:598` filters the coverage-skip advis
 `scan_phase_records` are never pushed. A sensor-sourced scan therefore has no phase records on the server, so
 its Scan Coverage chips and its Data at Rest / Identity / Motion empty states fall back to the static text
 instead of the recorded skip reason. The fix should push the phase records as well as the advisory rows.
+
+## Resolution
+
+Since SCORE-15 (Phase 257) a coverage-skip ADVISORY row moves neither the score nor any subscore, so the remaining defect was disclosure (258 D-06). Sensor pushes (schema 1.2.0; 1.1.0 still accepted) carry the coverage-skip rows; merged evidence equals the local scan's; the merged view lists each skipped surface by sensor, segment and category, and names sensors whose version does not report skips; the rows never count as endpoints. Scan-phase-record push and merged coverage chips are deferred to 261208-sensor-phase-record-push-and-merged-coverage-chips. Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_sensor_skip_parity_258.py.

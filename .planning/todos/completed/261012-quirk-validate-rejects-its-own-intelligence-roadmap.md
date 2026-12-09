@@ -4,8 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-INTELSCHEMA-*, plan 224-10
 priority: medium
 area: quirk/validate.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 258
 ---
 
 # `python -m quirk.validate` reports a freshly written intelligence file as invalid
@@ -41,3 +41,7 @@ mismatch instead.
 a few lines in the validator and one regression test. Unknown: whether anything external relies on the validator
 rejecting dict roadmaps (nothing in `quirk/` or `tests/` imports `validate_run` besides `_latest_intelligence` users).
 **No spike needed.**
+
+## Resolution
+
+`quirk/validate.py` accepts the roadmap object `build_phased_roadmap()` writes (`roadmap_version`, `item_count`, `phase_counts`, `items`) and still the older list; a writer run on a fresh fixture scan validates with zero errors (D-11). Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_validate.py::test_roadmap_dict_the_writer_emits_is_accepted.
