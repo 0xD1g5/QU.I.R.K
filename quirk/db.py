@@ -194,6 +194,12 @@ _CHECKIN_HW_COLUMNS: tuple[tuple[str, str], ...] = (
     # means "not a check-in / pre-Phase-159 row" — never backfilled.
     ("is_partial_scan", "BOOLEAN"),
 )
+_FIRMWARE_HW_COLUMNS: tuple[tuple[str, str], ...] = (
+    # Phase 259 HWCVE-01 (D-01/A-01): OS family + version extracted at
+    # fingerprint time. NULL on older rows — never backfilled.
+    ("firmware_version", "VARCHAR(64)"),
+    ("firmware_os_family", "VARCHAR(32)"),
+)
 _CHECKIN_DRIFT_EVENT_COLUMNS: tuple[tuple[str, str], ...] = (
     # Phase 159 WR-03 fix: provenance-correct check-in re-probe marker on
     # hardware_drift_events, captured at insert time from the HardwareDevice
@@ -325,6 +331,7 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("integration_deliveries", _PHASE2251_DELIVERY_COLUMNS),  # Phase 225.1 D-12
     ("merge_runs",       _PHASE258_MERGE_RUN_COLUMNS),    # Phase 258 CAL-01 D-04
     ("sensor_pushes",    _PHASE258_SENSOR_PUSH_COLUMNS),  # Phase 258 CAL-03 A-04
+    ("hardware_devices", _FIRMWARE_HW_COLUMNS),  # Phase 259 HWCVE-01
 )
 
 
