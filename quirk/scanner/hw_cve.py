@@ -426,12 +426,26 @@ def extract_os_version(
         if where == "after":
             # WR-01: the version must sit in the phrase the family token
             # opens; a ROM/bootstrap version is never the firmware version.
+            # Iteration-2 IN-01: the first version the family's grammar
+            # parses wins; a rejected one ("1.2") does not hide a real later
+            # banner. If none parses, the first candidate is kept (it is
+            # never compared: fail-closed).
+            first = None
             for hit in hits:
                 m = version_re.match(capped, hit.end())
-                if m:
-                    version = _clean_version(m.group(1))
-                    if version:
-                        break
+                candidate = _clean_version(m.group(1)) if m else None
+                if not candidate:
+                    continue
+                if first is None:
+                    first = candidate
+                if (
+                    family not in _VERSION_PARSERS
+                    or parse_version(family, candidate) is not None
+                ):
+                    version = candidate
+                    break
+            if version is None:
+                version = first
         else:
             m = version_re.search(capped)
             if m:

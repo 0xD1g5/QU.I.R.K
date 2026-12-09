@@ -290,3 +290,19 @@ def test_nvd_cve_2016_6382_versions_parse_in_a_real_banner(version) -> None:
         f"Version {version}, RELEASE SOFTWARE (fc1)"
     )
     assert extract_os_version(banner) == ("IOS", version)
+
+
+def test_a_rejected_version_does_not_hide_a_later_real_banner() -> None:
+    """Iteration-2 IN-01: the first phrase-tied version the IOS grammar parses
+    wins; "1.2" (below the IOS floor) no longer stops the scan."""
+    text = (
+        "Cisco IOS Software, Version 1.2 docs, Cisco IOS Software, C2960 "
+        "Software (C2960-LANBASEK9-M), Version 12.2(55)SE7, RELEASE SOFTWARE"
+    )
+    assert extract_os_version(text) == ("IOS", "12.2(55)SE7")
+
+
+def test_only_unparseable_versions_keep_the_first_one() -> None:
+    """Fail-closed: when nothing parses, the first candidate is kept and is
+    counted not compared, never replaced by a guess."""
+    assert extract_os_version("Cisco IOS Software, Version 1.2") == ("IOS", "1.2")
