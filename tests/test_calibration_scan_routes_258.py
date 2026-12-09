@@ -47,14 +47,19 @@ NOT_RECORDED_BALANCED = "Calibration not recorded for this scan; scored as balan
 O_A = {"identity_expired_ratio": 40.0, "agility_rsa_only_penalty": 20.0}
 O_MERGE = {"agility_rsa_only_penalty": 30.0}
 
-TS_A = datetime(2026, 12, 1, 10, 0, 0)
+# 258 review WR-06: run ids are shaped like production (the run's started_utc
+# with "+00:00") and differ from every row's scanned_at (naive, later), so a
+# lookup keyed on the headline's MAX(scanned_at) response id finds no
+# scan_calibration row and fails these tests instead of passing by coincidence
+# (the 258-07 closure lesson).
+TS_A = datetime(2026, 12, 1, 10, 0, 7)
 TS_B = datetime(2026, 12, 2, 10, 0, 0)
 TS_C = datetime(2026, 11, 30, 10, 0, 0)
 TS_J = datetime(2026, 11, 29, 10, 0, 0)
-A = TS_A.isoformat()
-B = TS_B.isoformat()
-C = TS_C.isoformat()
-J = TS_J.isoformat()
+A = "2026-12-01T09:58:03.412907+00:00"
+B = "2026-12-02T09:57:41.100200+00:00"
+C = "2026-11-30T09:59:00.500000+00:00"
+J = "2026-11-29T09:59:12.000001+00:00"
 
 
 def _endpoint(scan_run_id, scanned_at: datetime, segment=None, sensor_id=None) -> CryptoEndpoint:
@@ -156,6 +161,10 @@ def _score(ev, profile, weights=None):
 
 def test_fixture_is_not_vacuous(env):
     _client, Session, _decoy = env
+    # WR-06: no run id equals its rows' scanned_at, in either rendering.
+    for run_id, ts in ((A, TS_A), (B, TS_B), (C, TS_C), (J, TS_J)):
+        assert run_id != ts.isoformat()
+        assert run_id != ts.isoformat(sep=" ")
     ev = _evidence(Session, A)
     strict_o = _score(ev, "strict", O_A)
     assert strict_o != _score(ev, "strict")
