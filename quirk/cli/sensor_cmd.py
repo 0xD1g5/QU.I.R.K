@@ -1147,9 +1147,20 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # is scored balanced and recorded as not recorded (D-03 note).
     from quirk.intelligence.calibration import load_console_calibration
 
-    cal_profile, cal_weights, cal_from_config = load_console_calibration(
-        getattr(args, "config", None),
-    )
+    explicit_config = getattr(args, "config", None)
+    cal_profile, cal_weights, cal_from_config = load_console_calibration(explicit_config)
+    if explicit_config and not cal_from_config:
+        # 258 review-2 WR-04: a --config the operator named on purpose that is
+        # missing, unreadable or not a console config (e.g. a sensor.yaml) must
+        # not write a "not recorded" MergeRun, which A-05 would make the
+        # calibration of every sensor surface. Exit before merging.
+        print(
+            f"ERROR: --config {explicit_config} could not be loaded as a console "
+            "config.yaml (missing, unreadable, or not a console config); no "
+            "merge was run.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     if not cal_from_config:
         print(
             "WARNING: no readable console config (pass --config, set "

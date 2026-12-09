@@ -286,6 +286,35 @@ def test_cli_merge_config_flag_selects_the_console_config(tmp_path, console, mon
     assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
 
 
+@pytest.mark.parametrize("kind", ["missing", "yaml_error", "sensor_yaml"])
+def test_cli_merge_explicit_config_that_fails_to_load_exits_nonzero(
+    tmp_path, console, capsys, kind,
+):
+    """258 review-2 WR-04: an explicit --config that is missing, is not YAML,
+    or is not a console config (a sensor.yaml passed by habit) exits non-zero
+    and writes no MergeRun, so a typo never replaces the console's recorded
+    calibration (A-05 makes the latest MergeRun every sensor surface's)."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+    from quirk.db import get_session
+
+    console("strict", O)  # a valid implicit config must not rescue a bad flag
+    bad = tmp_path / f"bad-{kind}.yaml"
+    if kind == "yaml_error":
+        bad.write_text("intelligence: [unclosed\n", encoding="utf-8")
+    elif kind == "sensor_yaml":
+        bad.write_text(
+            yaml.safe_dump({"sensor": {"console_url": "https://c.example"}}),
+            encoding="utf-8",
+        )
+    db_path = _seed_db(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=db_path, stale_days=30, config=str(bad)))
+    assert exc.value.code not in (0, None)
+    assert str(bad) in capsys.readouterr().err
+    with get_session(db_path) as db:
+        assert db.query(MergeRun).count() == 0
+
+
 def test_empty_union_merge_run_records_calibration(tmp_path, console):
     """D-04 / M4: the empty-union MergeRun row records the calibration too."""
     from quirk.db import get_session

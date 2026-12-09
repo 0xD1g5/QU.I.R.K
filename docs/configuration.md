@@ -1267,6 +1267,8 @@ console config explicitly. That calibration is recorded with
 the merge and scores the overall merged view and every segment; a sensor's own `intelligence`
 settings are not used. A missing or unreadable console config merges as `balanced`, records no
 calibration, and the merged view says "Calibration not recorded for this scan; scored as balanced."
+That applies to the default lookup only: a `--config` file that cannot be loaded stops `quirk sensor
+merge` with exit status 2 and no merge.
 
 ```yaml
 intelligence:
