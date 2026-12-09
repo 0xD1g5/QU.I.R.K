@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,733 lines, in reading order.
+Five guides, 8,734 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -6884,7 +6884,8 @@ days remaining before the 30-day staleness threshold, and a FRESH/STALE status. 
 it prints the catalog entries, one row per affected branch (vendor, model, CVE id, severity,
 branch, affected-before release, source URL). An entry with one version range prints one row
 with branch `-`. A Junos entry that lists several release lines prints one row per line, and
-`None` in the affected-before column means that line has no fixed release. With
+`no fix (all affected)` in the affected-before column means that line has no fixed release.
+`vendor match` there means a vendor-and-model-only entry with no version bound. With
 `--format json` it prints the source, `last_verified`, a `verdict` and the catalog entries
 (vendor, model, CVE id, severity, `affected_before`, `affected_branches`, source URL).
 `affected_branches` is a list of `{"branch", "fixed"}` objects. For an entry with several

@@ -278,7 +278,11 @@ def test_status_text_prints_one_row_per_branch(capsys):
     assert "Branch" in out
     rows_0283 = [line for line in out.splitlines() if CVE_ID in line]
     assert len(rows_0283) == len(_entry_0283()["affected_branches"])
-    assert any("19.2R2" in line and "None" in line for line in rows_0283)
+    assert any("19.2R2" in line and "no fix (all affected)" in line for line in rows_0283)
+    # 259 review IN-02: no bare "None" cell; a vendor-only entry says so.
+    assert not any(" None " in line for line in out.splitlines())
+    vendor_only = [line for line in out.splitlines() if "CVE-2017-16744" in line]
+    assert len(vendor_only) == 1 and "vendor match" in vendor_only[0]
 
 
 def test_cve_status_cli_text_lists_each_branch(capsys, monkeypatch):

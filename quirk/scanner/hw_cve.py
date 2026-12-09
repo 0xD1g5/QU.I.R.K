@@ -968,16 +968,29 @@ def print_entry_table(rows: Optional[list[dict]] = None) -> None:
     if rows is None:
         rows = _status_rows()
     print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
-          f"{'Branch':<8} {'Affected Before':<18} Source URL")
-    print("-" * 129)
+          f"{'Branch':<8} {'Affected Before':<22} Source URL")
+    print("-" * 133)
     for row in rows:
         for branch_row in row["affected_branches"]:
             branch = branch_row["branch"] or "-"
             print(
                 f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
                 f"{row['severity']:<10} {branch:<8} "
-                f"{str(branch_row['fixed']):<18} {row['source_url']}"
+                f"{_fixed_text(branch_row):<22} {row['source_url']}"
             )
+
+
+def _fixed_text(branch_row: dict) -> str:
+    """The text table's "Affected Before" cell (259 review IN-02). ``fixed``
+    None means opposite things: on a named branch, no fixed release (every
+    release on it is affected); on the single-range row, a vendor+model-only
+    entry with no version bound. Neither prints as a bare ``None``."""
+    fixed = branch_row.get("fixed")
+    if fixed is not None:
+        return str(fixed)
+    if branch_row.get("branch") is not None:
+        return "no fix (all affected)"
+    return "vendor match"
 
 
 def status_report(
