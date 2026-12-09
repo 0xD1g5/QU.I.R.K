@@ -555,21 +555,30 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
             cve_confidence = None
             cve_attempted = None
             if vendor and vendor != "Unknown":
-                cve_firmware = hw_cve.firmware_for_correlation(d)
-                cve_result = hw_cve.correlate_device(
-                    vendor, model, cve_firmware,
-                    os_family=hw_cve.os_family_for_correlation(d),
-                )
-                cve_matches = [
-                    {
-                        "cve_id": m["cve_id"],
-                        "severity": m["severity"],
-                        "source_url": m.get("source_url") or hw_cve.nvd_url(m["cve_id"]),
-                    }
-                    for m in cve_result.matches
-                ]
-                cve_confidence = cve_result.confidence
-                cve_attempted = cve_result.attempted
+                # 259 review WR-06: one device's correlation error leaves
+                # that device's CVE cell not attempted; it never drops the
+                # whole advisory (the outer except returns []).
+                try:
+                    cve_firmware = hw_cve.firmware_for_correlation(d)
+                    cve_result = hw_cve.correlate_device(
+                        vendor, model, cve_firmware,
+                        os_family=hw_cve.os_family_for_correlation(d),
+                    )
+                    cve_matches = [
+                        {
+                            "cve_id": m["cve_id"],
+                            "severity": m["severity"],
+                            "source_url": m.get("source_url") or hw_cve.nvd_url(m["cve_id"]),
+                        }
+                        for m in cve_result.matches
+                    ]
+                    cve_confidence = cve_result.confidence
+                    cve_attempted = cve_result.attempted
+                except Exception:
+                    logger.exception(
+                        "CVE correlation failed for one hardware device (advisory-only, skipped)"
+                    )
+                    cve_matches = cve_confidence = cve_attempted = None
 
             results.append(HardwareFinding(
                 host=host,

@@ -312,3 +312,30 @@ def test_unknown_os_family_never_reaches_ot_entries() -> None:
     )
     assert result.matches == []
     assert result.not_compared == 0
+
+
+def test_iosxe_dotted_and_legacy_forms_are_not_compared() -> None:
+    """259 review WR-06: the dotted (16.x+) and legacy (03.x) IOS-XE forms
+    had keys of different shapes and raised TypeError on a tie; legacy train
+    suffixes compared lexically (3.16.5E < 3.16.5S). Both are now None."""
+    from quirk.scanner.hw_cve import version_before
+
+    assert version_before("IOS-XE", "03.16.05", "03.16.05.S") is None
+    assert version_before("IOS-XE", "03.16.05.S", "03.16.05") is None
+    assert version_before("IOS-XE", "16.9.1", "03.16.05.S") is None
+    assert version_before("IOS-XE", "3.16.5E", "3.16.5S") is None
+    assert version_before("IOS-XE", "03.16.04.S", "03.16.05.S") is True
+    assert version_before("IOS-XE", "03.16.05.S", "03.16.05.S") is False
+    assert version_before("IOS-XE", "16.9.1", "16.9.2") is True
+
+
+def test_version_before_returns_none_on_incomparable_keys(monkeypatch) -> None:
+    """WR-06 defence in depth: a key-shape mismatch is "not compared"."""
+    from quirk.scanner import hw_cve
+
+    def _parse(family, raw):
+        key = (1, 2, "x") if raw == "a" else (1, 2, 3)
+        return hw_cve.ParsedVersion(numeric=(1, 2), branch=("Z",), train=None, key=key)
+
+    monkeypatch.setattr(hw_cve, "parse_version", _parse)
+    assert hw_cve.version_before("FortiOS", "a", "b") is None

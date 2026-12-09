@@ -505,10 +505,14 @@ def _parse_iosxe(raw: str) -> Optional[ParsedVersion]:
                              key=numeric)
     m = _IOSXE_LEGACY_RE.match(raw)
     if m:
+        # 259 review WR-06: the legacy 3.x form is its own branch ("XE3"),
+        # never compared with the dotted 16.x+ form, and its suffix (E, S,
+        # SG ...) names a train, so two trains are never compared either.
+        # The key is ints only.
         a, b, c, suffix = m.groups()
         numeric = (int(a), int(b), int(c))
-        return ParsedVersion(numeric=numeric, branch=("XE",), train=None,
-                             key=numeric + (suffix,))
+        return ParsedVersion(numeric=numeric, branch=("XE3",), train=suffix,
+                             key=numeric)
     # IOS-XE 3.x reports the IOSd version (15.5(3)S4) in sysDescr.
     return _parse_ios(raw, branch=("IOSd",))
 
@@ -604,13 +608,19 @@ def version_before(
         return None
     if device.branch != boundary.branch:
         return None
-    if boundary.train is not None:
-        if device.train != boundary.train:
-            return None
+    try:
+        if boundary.train is not None:
+            if device.train != boundary.train:
+                return None
+            return device.key < boundary.key
+        if boundary.branch in _IOS_GRAMMAR_BRANCHES and family in (
+            "IOS", "IOS-XE"
+        ):
+            return device.numeric[:3] < boundary.numeric[:3]
         return device.key < boundary.key
-    if boundary.branch in _IOS_GRAMMAR_BRANCHES and family in ("IOS", "IOS-XE"):
-        return device.numeric[:3] < boundary.numeric[:3]
-    return device.key < boundary.key
+    except TypeError:
+        # WR-06 defence in depth: keys of different shapes are not compared.
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -673,7 +683,10 @@ def _branch_affected(
     fixed = parse_version(family, best[1])
     if fixed is None or fixed.branch != device.branch:
         return None
-    return device.key < fixed.key
+    try:
+        return device.key < fixed.key
+    except TypeError:
+        return None  # WR-06: keys of different shapes are not compared.
 
 
 # ---------------------------------------------------------------------------
