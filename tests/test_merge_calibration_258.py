@@ -237,17 +237,37 @@ def test_auto_merge_with_missing_console_config_is_not_recorded(tmp_path, consol
     assert row.score == _report_score(_union(db_path), "balanced", None)
 
 
-def test_cli_merge_never_reads_config_yaml_from_the_shell_cwd(tmp_path, console, monkeypatch):
-    """WR-03 / D-04: `quirk sensor merge --db X` run from an unrelated directory
-    must not score the console under whatever ./config.yaml sits in the shell's
-    cwd. With no --config and no QUIRK_CONFIG_PATH it records "not recorded"."""
+def test_default_cli_merge_resolves_config_exactly_like_the_console(tmp_path, console, monkeypatch):
+    """258 review-2 WR-03: with no flags `quirk sensor merge` resolves the
+    console's DB and config the way the console server does: the DB from
+    QUIRK_DB_PATH else ./quirk-output/quirk.db, the config from
+    QUIRK_CONFIG_PATH else ./config.yaml. A single-host operator who runs the
+    merge from the console's directory records the console's calibration,
+    never "not recorded"."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+
     monkeypatch.delenv("QUIRK_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    cwd = Path(os.getcwd())
+    (cwd / "quirk-output").mkdir()
+    db_path = _seed_db(cwd / "quirk-output", name="quirk.db")
+    _write_console_config(cwd / "config.yaml", "strict", O)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=None, stale_days=30, config=None))
+    assert exc.value.code == 0
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile == "strict"
+    assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
+    assert row.score == _report_score(_union(db_path), "strict", O)
+
+
+def test_cli_merge_prefers_quirk_config_path_over_cwd_config_yaml(tmp_path, console, monkeypatch):
+    """WR-03: same precedence as the server: QUIRK_CONFIG_PATH beats ./config.yaml."""
+    console("strict", O)
     _write_console_config(Path(os.getcwd()) / "config.yaml", "lenient", None)
     db_path = _seed_db(tmp_path)
     _run_cli_merge(db_path)
-    row = _latest_merge_run(db_path)
-    assert row.calibration_profile is None
-    assert row.score == _report_score(_union(db_path), "balanced", None)
+    assert _latest_merge_run(db_path).calibration_profile == "strict"
 
 
 def test_cli_merge_config_flag_selects_the_console_config(tmp_path, console, monkeypatch):

@@ -1260,9 +1260,10 @@ as <profile>." (see `docs/report-interpretation.md` §3.6, "One scan, one calibr
 
 **The merged (multi-sensor) view uses the console's calibration.** `quirk sensor merge` and the
 automatic merge read the console's `intelligence.profile` and `calibration_overrides` when the merge
-runs. The automatic merge reads the file named by `QUIRK_CONFIG_PATH`, else `./config.yaml` in the
-dashboard server's working directory. `quirk sensor merge` reads `--config <file>`, else
-`QUIRK_CONFIG_PATH`; it never reads `./config.yaml` from the shell's working directory. That calibration is recorded with
+runs. Both resolve the console config the way the dashboard server does: the file named by
+`QUIRK_CONFIG_PATH`, else `./config.yaml` in the working directory (the same directory whose
+`./quirk-output/quirk.db` is the default database). `quirk sensor merge --config <file>` names the
+console config explicitly. That calibration is recorded with
 the merge and scores the overall merged view and every segment; a sensor's own `intelligence`
 settings are not used. A missing or unreadable console config merges as `balanced`, records no
 calibration, and the merged view says "Calibration not recorded for this scan; scored as balanced."

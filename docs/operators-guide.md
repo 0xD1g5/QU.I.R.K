@@ -2392,9 +2392,10 @@ quirk sensor merge --db /path/to/quirk.db   # merge a database other than the de
 quirk sensor merge --config /etc/quirk/config.yaml   # console config whose calibration scores the merge
 ```
 
-The merged score uses the console's `intelligence` calibration from `--config`, else
-`QUIRK_CONFIG_PATH`. The shell's `./config.yaml` is never read. With neither, the merge is scored
-as `balanced` and shows "Calibration not recorded for this scan; scored as balanced."
+The merged score uses the console's `intelligence` calibration from `--config`, else the
+console server's own config: `QUIRK_CONFIG_PATH`, else `./config.yaml` (the same working directory
+whose `./quirk-output/quirk.db` is the default database). With no readable config, the merge is
+scored as `balanced` and shows "Calibration not recorded for this scan; scored as balanced."
 
 `quirk sensor merge` has no output-directory flag: the CBOM files are written next to the
 console database. It re-runs `compute_readiness_score()` and `build_cbom()` over the
@@ -2412,8 +2413,8 @@ sensor's newest row. Local scan rows are unchanged. The merge produces:
 
 **Calibration of the merged score.** The merge scores with the console's calibration, read when
 the merge runs: `intelligence.profile` and `intelligence.calibration_overrides` from `--config`,
-else the file named by `QUIRK_CONFIG_PATH` (the automatic merge falls back to the server's
-`./config.yaml`; see `docs/configuration.md`, "The merged (multi-sensor) view uses the console's
+else the file named by `QUIRK_CONFIG_PATH`, else `./config.yaml`, as the console server and the
+automatic merge resolve it (see `docs/configuration.md`, "The merged (multi-sensor) view uses the console's
 calibration"). The calibration is recorded with the merge and used for the overall score, every
 segment gauge and every dashboard view that includes pushed sensor rows (the headline with or
 without a selected segment, even when its five-minute window also holds a local scan's rows,

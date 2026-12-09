@@ -211,14 +211,15 @@ def is_sensor_origin(endpoints: Any) -> bool:
 
 
 def load_console_calibration(
-    config_path: Optional[str] = None, *, cwd_default: bool = True,
+    config_path: Optional[str] = None,
 ) -> Tuple[str, Overrides, bool]:
     """D-04: the console's configured calibration, read at merge time.
 
-    Returns ``(profile, overrides, from_config)``. Path priority mirrors the
-    console's other config readers: explicit path, then QUIRK_CONFIG_PATH,
-    then ./config.yaml (only when ``cwd_default``; ``quirk sensor merge``
-    passes False so a shell's cwd never stands in for the console config).
+    Returns ``(profile, overrides, from_config)``. Path priority is the
+    console server's own (258 review-2 WR-03): the explicit path, else
+    ``server_config_path()`` (QUIRK_CONFIG_PATH, else ./config.yaml), so
+    ``quirk sensor merge`` run beside the console's ./quirk-output/quirk.db
+    reads the same config the console server and its auto-merge read.
 
     258 review WR-03: when the config is missing, unreadable or not a mapping
     this returns ('balanced', None, False). The caller scores balanced but
@@ -226,9 +227,9 @@ def load_console_calibration(
     "not recorded" note rather than a silent fallback claiming to be recorded.
     This never raises.
     """
-    effective = config_path or os.environ.get("QUIRK_CONFIG_PATH") or (
-        "./config.yaml" if cwd_default else ""
-    )
+    from quirk.util.server_config import server_config_path
+
+    effective = config_path or server_config_path()
     if not effective or not os.path.isfile(effective):
         logger.warning(
             "console calibration: no console config at %r; merged view scored "

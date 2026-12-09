@@ -170,8 +170,8 @@ def run_sensor(argv: list[str]) -> None:
         default=None,
         help=(
             "Console config.yaml whose intelligence.* calibration scores the "
-            "merged view (default: $QUIRK_CONFIG_PATH; the shell's ./config.yaml "
-            "is never used)"
+            "merged view (default: as the console server resolves it, "
+            "$QUIRK_CONFIG_PATH, else ./config.yaml)"
         ),
     )
     merge_p.add_argument(
@@ -1140,21 +1140,22 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # intelligence.* read at merge time and recorded on the MergeRun. No
     # --profile flag: the calibration is a console setting the dashboard can
     # change, so a CLI-only override would break dashboard parity
-    # (feedback_yaml_settings_need_dashboard_parity). 258 review WR-03: the
-    # console config is --config, then QUIRK_CONFIG_PATH (the path the console
-    # server and its auto-merge read), never ./config.yaml from the shell's
-    # cwd. With no readable config the merge is scored balanced and recorded
-    # as not recorded, so the merged view shows the D-03 note.
+    # (feedback_yaml_settings_need_dashboard_parity). 258 review-2 WR-03: the
+    # config resolves exactly as the console server resolves it (and the DB
+    # above as the server's _default_db_path does): --config, else
+    # QUIRK_CONFIG_PATH, else ./config.yaml. With no readable config the merge
+    # is scored balanced and recorded as not recorded (D-03 note).
     from quirk.intelligence.calibration import load_console_calibration
 
     cal_profile, cal_weights, cal_from_config = load_console_calibration(
-        getattr(args, "config", None), cwd_default=False,
+        getattr(args, "config", None),
     )
     if not cal_from_config:
         print(
-            "WARNING: no readable console config (pass --config or set "
-            "QUIRK_CONFIG_PATH); the merged view is scored as balanced and its "
-            "calibration is recorded as not recorded.",
+            "WARNING: no readable console config (pass --config, set "
+            "QUIRK_CONFIG_PATH, or run beside the console's ./config.yaml); the "
+            "merged view is scored as balanced and its calibration is recorded "
+            "as not recorded.",
             file=sys.stderr,
         )
     with get_session(db_path) as db:
