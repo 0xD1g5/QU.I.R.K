@@ -2185,6 +2185,8 @@ Each sensor is a standard `pip install "quirk-scanner[all]"` deployment. Sensors
 communicate with the console over HTTPS (use an `https://` console URL) and authenticate each
 push with their own per-sensor token (§8.1.1). Each push also carries an HMAC-SHA256
 value made with a key the sensor generates locally at enrollment.
+It also carries a second value, computed from the payload and the sensor's per-sensor token; the
+console checks it.
 
 ### 8.1 Provision the console
 
@@ -2329,6 +2331,11 @@ It also prints an "Enrollment
 token" of its own; that value is generated locally, stored nowhere and is not the push
 credential, so ignore it and use the token that `quirk console enroll` printed. Running
 `enroll` again with the same `--sensor-id` leaves an existing `sensor.yaml` untouched.
+
+If an existing `sensor.yaml` has the same field written twice, `enroll` refuses it with
+`QRK-CONFIG-005`, exits `1` and leaves the file as it is; remove the repeated entry by hand and
+run `enroll` again. A `sensor.yaml` that is malformed in any other way (for example, invalid
+YAML) is replaced by a fresh enrollment, as before.
 
 Enrollment writes `sensor.yaml` to the default platform config directory:
 - **Linux:** `~/.config/quirk/sensor.yaml` (`$XDG_CONFIG_HOME/quirk/sensor.yaml` when that variable is set)
@@ -2534,6 +2541,9 @@ it has already imported (a second import of the same file exits with status 1 an
 nothing), and ingests the findings. The sensor must already be enrolled on the console
 (`quirk console enroll --sensor-id <uuid>`, §8.2) or the import fails. Move the `.qpush` file
 over a channel you trust. Run `quirk sensor merge` afterwards to produce the unified CBOM.
+
+A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
+add `console_api_token` to its `sensor.yaml` so the console can check its files.
 
 ---
 
@@ -4759,7 +4769,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk schedule disable` | Disable a scheduled scan | `name`, `--config` | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
 | `quirk schedule remove` | Remove a scheduled scan | `name`, `--config` | Schedules page delete: `DELETE /api/schedules/{schedule_id}` |
 | `quirk scheduler` | Run the scheduled-scan dispatcher (action `run`) | `run` | CLI only |
-| `quirk scheduler run` | Start the scheduler dispatch loop | `--config`, `--scan-config`, `--once` | CLI only |
+| `quirk scheduler run` | Start the scheduler dispatch loop; a failing schedule is recorded as a failed run with a reason and the loop continues | `--config`, `--scan-config`, `--once` | CLI only |
 | `quirk qramm` | QRAMM model utilities (action `status`); `quirk qramm --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
 | `quirk qramm status` | Print the QRAMM model version, last_verified date, days remaining and freshness status | none (`--help`) | CLI only |
 | `quirk cve` | Firmware CVE catalog utilities (action `status`); `quirk cve --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
@@ -4821,6 +4831,22 @@ Every top-level command has a recorded dashboard surface or a written reason it 
 **Never run `quirk compliance cmvp refresh`.** It rewrites the CMVP attestation cache from NIST, and an earlier version of it silently emptied algorithm lists it could not parse (RVW-022, fixed in commit `a7cf302`); re-verify the cache by hand against its source URL instead, and use `quirk compliance cmvp status` for the read-only check.
 
 **Scheduling needs the dispatcher.** There is no `quirk schedule run`; the long-running dispatch loop is `quirk scheduler run`. The dashboard stores, toggles and deletes schedules but never dispatches them, so a stored schedule fires only while `quirk scheduler run` is running.
+
+**When a scheduled run fails (Phase 260).** One schedule's failure does not stop `quirk scheduler run`. The daemon records a failed run with a reason, logs an ERROR line naming the schedule, and goes on to the other due schedules; only `SystemExit` or Ctrl-C stops it. A schedule whose dispatch failed this way is tried again at its next scheduled time, not on every 60-second check. The reason is stored as `<label>: <detail>`, where the detail is the error text after the same credential scrubbing as other stored errors (`safe_str`, so a message that holds a credential is cut down to the error class name), and the whole reason is cut at 500 characters. If the `--scan-config` file cannot be loaded when the daemon starts (for example, a file that holds only a `scan:` block), the daemon logs a WARNING and starts anyway, and each due schedule then records a failed run until the file is fixed. A file with a field written twice still refuses to start (`QRK-CONFIG-005`, exit `1`).
+
+| Label | When it is recorded |
+|-------|---------------------|
+| `scan-config-unreadable` | The `--scan-config` file could not be loaded when the schedule was due. |
+| `db-path-ambiguous` | The run's database could not be chosen because more than one candidate database exists (see the database note below). |
+| `dispatch-error` | Any other error while the run was being started. |
+| `no-target` | The schedule has no target and the daemon has no `--scan-config`. |
+| `config-005` | The scan config has a field written twice (`QRK-CONFIG-005`) at the time the schedule was due. |
+| `server-config-unreadable` | The server config could not be read for a run started without `--scan-config`. |
+| `launch-failed` | The scan process could not be started. |
+| `scan-exit-<rc>` | The scan ran and exited with status `<rc>`. |
+| `interrupted` | At scheduler start-up, a run was still pending or running more than 2 hours after it was dispatched (the scheduler stopped before the run finished). |
+
+The `no-target`, `config-005` and `server-config-unreadable` cases still record one failed run on every 60-second check while the condition lasts, not one per scheduled time (ledger row `261209-scheduler-early-failure-paths-record-a-row-every-tick`). The Schedules page shows the reason when you hover over or focus a schedule's `failed` status badge, and `GET /api/schedules` returns it as `last_run_failure_reason` (null unless the latest run failed). `quirk schedule list` shows only the time of the last attempt, not its status or reason.
 
 **Which database `quirk db migrate` migrates.** `--db` wins; otherwise `output.db_path` from `--config`; otherwise the same resolution the dashboard uses: `QUIRK_DB_PATH`, then `./quirk-output/quirk.db`, or a single legacy `./quirk.db` / `./output/quirk.db`. More than one of those files is an error (exit 2) until you set `QUIRK_DB_PATH` or pass `--db`. A path that does not exist is refused with exit 2 (`error: no database at <path>; a database is created by the first scan or by starting quirk serve`); `quirk init` does not create one. A `--config` that cannot be loaded exits 2 with the load error (`error: could not load --config <path>: ...`) instead of falling back to a default database. `--dry-run` works on a database created by an older release and lists the columns a real run would add, and a real run reports the columns it actually added.
 

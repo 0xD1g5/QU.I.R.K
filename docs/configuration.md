@@ -1059,6 +1059,18 @@ in case the file changes later). Both print:
 Exit code: `2`. This is by design — storing scheduled-scan credentials would require persisting
 a secret somewhere, which violates the ephemeral-only invariant.
 
+### Scheduler failure reasons (Phase 260)
+
+A `--scan-config` that cannot be loaded when `quirk scheduler run` starts (for example, a file
+with only a `scan:` block) no longer stops the daemon: it logs a WARNING and starts, and each due
+schedule records a failed run with the reason `scan-config-unreadable: <detail>` until the file is
+fixed. A file with a field written twice still refuses to start (`QRK-CONFIG-005`). One schedule's
+failure does not stop the others; a schedule that failed this way is tried again at its next
+scheduled time. Every failed scheduled run stores a reason of the form `<label>: <detail>`
+(scrubbed with `safe_str`, at most 500 characters), shown on the Schedules page's `failed` badge
+and returned by `GET /api/schedules` as `last_run_failure_reason`. The labels are listed in the
+[Operator's Guide §21](operators-guide.md) under "When a scheduled run fails".
+
 ### Example: authenticated JWT scan
 
 ```bash
@@ -1922,6 +1934,10 @@ quirk token show --config config.yaml
 | `allow_internal_console` | bool | `false` | Written by `--allow-internal-console`; lets the console URL resolve to a private/RFC1918 address. |
 | `allow_insecure_console` | bool | `false` | Written by `--allow-insecure-console`; accepts an `http://` console URL for a non-loopback host. `quirk sensor push` reads it, so an enrollment made with the flag keeps working. An `https://` URL, or an `http://` URL on a loopback host, does not need it. |
 
+If an existing `sensor.yaml` has the same field written twice, `quirk sensor enroll` refuses it
+with `QRK-CONFIG-005`, exits `1` and does not re-enroll; a `sensor.yaml` that is malformed in any
+other way is replaced by a fresh enrollment.
+
 ## Dashboard Authentication (Phase 102, AUTH-01..03)
 
 The QUIRK dashboard (served by `quirk serve`) optionally enforces token-based authentication on its `/api/*` routes, with two exceptions: `GET /api/health` and `GET /api/config` are always open (the login page needs them before a token exists). `POST /api/sensor/push` is separate: it always requires a per-sensor token and does not accept the dashboard token. Authentication is **off by default** — an empty or absent `security.api_token` means the dashboard is accessible without credentials (suitable for local development only). `quirk serve` refuses to bind a network-reachable host without a token unless you pass `--insecure`.
@@ -2294,7 +2310,7 @@ are documented in [Admin Guide §3.5](admin-guide.md#35-hardening-environment-va
 | Control | Description |
 |---------|-------------|
 | **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). There is no `allow_internal` option for notification channels, so an SMTP relay or webhook on a private address is refused. |
-| **Secret scrubbing** | Any exception raised during delivery is passed through `safe_str()` before being written to the `integration_deliveries` audit log. When the message matches a credential pattern (Slack `xox*` tokens, `hooks.slack.com` webhook URLs, `smtp://user:pass@` strings, `Authorization` headers and similar), the whole message is replaced by the exception class name (ISEC-02). Other text is kept as is. |
+| **Secret scrubbing** | Any exception raised during delivery is passed through `safe_str()` before being written to the `integration_deliveries` audit log. When the message matches a credential pattern (Slack `xox*` tokens, `hooks.slack.com` webhook URLs, `smtp://user:pass@` strings, `Authorization` headers, AWS access IDs (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) and similar), the whole message is replaced by the exception class name (ISEC-02). Other text is kept as is. |
 | **Failure isolation** | A delivery failure on one channel never blocks other channels or corrupts the scan record. The scheduler `_dispatch_schedule` wraps the entire notification call in `try/except` (NOTIFY-07). |
 | **Optional Slack dep** | `slack_sdk` is an optional dependency. Missing `slack_sdk` logs a WARNING instead of raising `ImportError`. Install with `pip install quirk-scanner[notify]` (ISEC-04). |
 | **Outbound whitelist** | The drift-alert webhook payload contains only aggregate fields (scores, counts, session timestamps). Hardware lifecycle alerts (email and webhook) do name the affected host, port and event; Slack messages may name hosts; SIEM events carry host and port (`dhost`, `dpt`); Jira and ServiceNow tickets carry `host:port` (ISEC-03). |
