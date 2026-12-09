@@ -375,8 +375,15 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
                     file=sys.stderr,
                 )
                 sys.exit(0)
+        except DuplicateKeyError as exc:
+            # SECG-02 / D-05: a repeated key must not rotate hmac_key. The
+            # error text names the key path and line numbers, never a value.
+            print(f"ERROR: {format_error('CONFIG-005')} ({exc})", file=sys.stderr)
+            sys.exit(1)
         except Exception:
-            pass  # Malformed sensor.yaml — fall through to fresh enroll
+            # STAB-01: any other malformed sensor.yaml falls through to a fresh
+            # enroll. Only a duplicate key refuses (handled above).
+            pass
 
     # One-time enrollment token (T-108-05: raw token printed once, never stored)
     raw_token = mint_token()

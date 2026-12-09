@@ -340,6 +340,83 @@ def test_enroll_same_id_refuses_to_silently_drop_changed_settings(tmp_path, monk
     assert sensor_yaml.read_text() == before
 
 
+def _secg02_enroll_args(sensor_yaml, sid):
+    class Args:
+        console_url = "https://console.example"
+        segment = "dmz"
+        engagement = None
+        config = str(sensor_yaml)
+        api_token = "tok"
+        sensor_id = sid
+        allow_internal_console = False
+        allow_insecure_console = False
+
+    return Args()
+
+
+def test_enroll_refuses_duplicate_key_sensor_yaml(tmp_path, monkeypatch, capsys):
+    """SECG-02 / D-05: a sensor.yaml that repeats a key used to be swallowed by
+    the pre-check's ``except Exception`` and enroll fell through to a fresh
+    enroll, silently rotating hmac_key. It must refuse with QRK-CONFIG-005,
+    exit 1, leave the file byte-identical, and never print either value."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    sid = str(uuid.uuid4())
+    first_hmac = "aa" * 32
+    second_hmac = "bb" * 32
+    sensor_yaml.write_text(
+        "console_url: https://console.example\n"
+        f"sensor_id: {sid}\n"
+        "segment: dmz\n"
+        f"hmac_key: {first_hmac}\n"
+        "console_api_token: tok\n"
+        f"hmac_key: {second_hmac}\n"
+    )
+    before_bytes = sensor_yaml.read_bytes()
+    before_mtime = sensor_yaml.stat().st_mtime_ns
+
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(_secg02_enroll_args(sensor_yaml, sid))
+    assert exc_info.value.code == 1
+
+    captured = capsys.readouterr()
+    assert "QRK-CONFIG-005" in captured.err
+    assert "hmac_key" in captured.err
+    for value in (first_hmac, second_hmac):
+        assert value not in captured.out + captured.err
+    assert sensor_yaml.read_bytes() == before_bytes
+    assert sensor_yaml.stat().st_mtime_ns == before_mtime
+
+
+def test_enroll_malformed_sensor_yaml_still_reenrolls(tmp_path, monkeypatch, capsys):
+    """D-05 / STAB-01: only a repeated key refuses. Any other malformed
+    sensor.yaml (here: invalid YAML syntax) still falls through to a fresh
+    enroll that writes a new, parseable sensor.yaml."""
+    sensor_yaml = tmp_path / "sensor.yaml"
+    sid = str(uuid.uuid4())
+    sensor_yaml.write_text("console_url: [unclosed\nsensor_id: {broken\n")
+
+    mock_result = MagicMock()
+    mock_result.ok = True
+    import quirk.cli.sensor_cmd as sensor_cmd_mod
+    monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+    from quirk.cli.sensor_cmd import _cmd_enroll
+
+    with pytest.raises(SystemExit) as exc_info:
+        _cmd_enroll(_secg02_enroll_args(sensor_yaml, sid))
+    assert exc_info.value.code == 0
+
+    data = yaml.safe_load(sensor_yaml.read_text())
+    assert data["sensor_id"] == sid
+    assert len(data["hmac_key"]) == 64
+    assert "QRK-CONFIG-005" not in capsys.readouterr().err
+
+
 def test_enroll_ssrf_guard_exits_nonzero(monkeypatch, capsys):
     """SENSOR-01: enroll exits non-zero with a stderr message when URL is blocked."""
     mock_result = MagicMock()
