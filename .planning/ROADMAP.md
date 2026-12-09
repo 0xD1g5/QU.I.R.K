@@ -295,7 +295,23 @@ Plans:
   4. `safe_str` replaces an `AKIA…`/`ASIA…` access key id in a log line and in an error message.
   5. The UAT citation gate's child run selects every cited slow node (0 deselected), and every `999.136` member todo carries a screening verdict.
   6. A scheduler daemon with one partial-config schedule and one schedule whose DB-path resolution exits records both as failed runs with a reason and still dispatches a healthy third schedule on the next tick.
-**Plans**: TBD
+**Plans**: 14 plans
+
+Plans:
+- [ ] 260-01-PLAN.md — SECG-01 shared recursive route walker (both FastAPI versions, include-time dependencies)
+- [ ] 260-02-PLAN.md — SECG-01 three API-auth gates on the walker; AUTH-02 xfail out, GET /api/config exemption
+- [ ] 260-03-PLAN.md — SECG-05 UAT citation gate runs every cited slow node (-m "", slow chunks, CI-EXEMPT)
+- [ ] 260-04-PLAN.md — SECG-02 sensor enroll refuses a repeated key (QRK-CONFIG-005); broad-except AST gate
+- [ ] 260-05-PLAN.md — SECG-04 safe_str redacts AWS access key ids
+- [ ] 260-06-PLAN.md — SECG-06 999.136 member screening verdicts plus a run-time gate
+- [ ] 260-07-PLAN.md — SECG-03 999.124 private bookkeeping and spike
+- [ ] 260-08-PLAN.md — SECG-03 999.124 regression test and fix
+- [ ] 260-09-PLAN.md — SECG-07 scheduled_runs.failure_reason and a raising DB-path resolver
+- [ ] 260-10-PLAN.md — SECG-07 per-schedule isolation in the scheduler daemon
+- [ ] 260-11-PLAN.md — SECG-07 failure reason on the schedules API and dashboard badge
+- [ ] 260-12-PLAN.md — Docs, CHANGELOG, master guide, vault sync
+- [ ] 260-13-PLAN.md — UAT Series 260 and derived UAT artifacts
+- [ ] 260-14-PLAN.md — Ledger leftovers, full suite, PR, CI, close manifest
 
 ### Phase 261: Release 5.32.0
 **Goal**: v5.32 ships. Every catalog with a cadence of 90 days or less is re-verified against its source, the CBOM guidance watch is re-checked, stale UAT results and the release-process doc are fixed, the 252 authNoPriv badge has a decision, and 5.32.0 is published with release notes that list what is still carried.
