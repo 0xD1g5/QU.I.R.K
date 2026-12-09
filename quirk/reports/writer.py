@@ -161,17 +161,21 @@ def _load_closure_burndown(db_path, scan_run_id) -> dict:
         return {}
 
 
-def _load_key_reuse(db_path) -> dict:
-    """Phase 191 Plan 04 (SPKI-02, D-02/D-03): one non-fatal read of
-    `compute_key_reuse_clusters()`'s cross-scan cluster aggregate, unmodified.
+def _load_key_reuse(db_path, scan_run_id) -> dict:
+    """Phase 191 Plan 04 (SPKI-02) / Phase 258 D-07, D-08: one non-fatal read
+    of `compute_key_reuse_clusters()` for the reported scan only.
 
-    Returns `{}` immediately when `db_path` is falsy, and `{}` on any read
-    failure (broad except-log-return-{} guard, mirroring
-    `_load_closure_burndown`'s idiom). Unlike `_load_closure_burndown`, this
-    takes no `scan_run_id` — D-03 makes key reuse a global, cross-scan query
-    rather than a scan-scoped one.
+    Scoped to `scan_run_id` (258 D-07), as the exposure map already is. A
+    client report never carries a cross-scan key-reuse view (258 D-08): the
+    shared `quirk.db` holds other engagements, and a cross-scan list could
+    print another client's hosts in this client's report. So this returns
+    `{}` when `scan_run_id` (or `db_path`) is falsy, never the unscoped
+    aggregate. 191 D-03's cross-scan rationale no longer applies to reports.
+
+    Returns `{}` on any read failure (broad except-log-return-{} guard,
+    mirroring `_load_closure_burndown`'s idiom).
     """
-    if not db_path:
+    if not db_path or not scan_run_id:
         return {}
 
     try:
@@ -179,7 +183,7 @@ def _load_key_reuse(db_path) -> dict:
         from quirk.intelligence.key_reuse import compute_key_reuse_clusters as _compute_key_reuse_clusters
 
         with _get_session(db_path) as _key_reuse_sess:
-            return _compute_key_reuse_clusters(_key_reuse_sess)
+            return _compute_key_reuse_clusters(_key_reuse_sess, scan_run_id=scan_run_id)
     except Exception:
         import logging as _log
         _log.getLogger(__name__).warning(
@@ -481,8 +485,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     vendor_pqc_trends = _load_vendor_pqc_trends(getattr(cfg.output, "db_path", None))
     # Phase 191 Plan 04 (SPKI-02): key reuse has no score dependency either —
     # loaded here alongside vendor_pqc_trends, single DB read feeding both
-    # the CLI markdown (below) and exec_content (further down).
-    _key_reuse = _load_key_reuse(getattr(cfg.output, "db_path", None))
+    # the CLI markdown (below) and exec_content (further down). Phase 258
+    # D-07/D-08: scoped to this scan's run, never the cross-scan aggregate.
+    _key_reuse = _load_key_reuse(getattr(cfg.output, "db_path", None), _scan_run_id)
     # Phase 192 Plan 07 (OBS-02): one load feeding both the CLI markdown
     # (below) and exec_content (further down) — no second loader call.
     # Review WR-02: run_scan.py threads the SAME resolved db_path it flushed

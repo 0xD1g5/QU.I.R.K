@@ -22,13 +22,12 @@ collapses to `A -> A` once node ids are `f"{host}:{port}"`.
 
 Scoped to one run the same data is 3 clusters and 19 edges across 12 nodes.
 
-IMPORTANT — the cross-scan default is DELIBERATE for the report surface.
-`quirk/reports/writer.py::_load_key_reuse` documents D-03: "key reuse [is] a
-global, cross-scan query rather than a scan-scoped one". So
-`compute_key_reuse_clusters(session)` with no `scan_run_id` MUST keep its
-existing behaviour; scoping is opt-in, and it is the exposure map that opts in.
-`test_default_is_still_cross_scan_for_the_report_surface` pins that so this fix
-cannot silently change what reports show.
+The cross-scan default of `compute_key_reuse_clusters(session)` (no
+`scan_run_id`) is kept for non-report callers. Reports no longer use it: Phase
+258 D-07/D-08 scoped `quirk/reports/writer.py::_load_key_reuse` to the
+reported scan (see `tests/test_report_key_reuse_scope_258.py`).
+`test_default_is_still_cross_scan_for_the_report_surface` pins only the
+function's unscoped behaviour.
 """
 from __future__ import annotations
 
@@ -121,8 +120,8 @@ def test_scoping_excludes_endpoints_absent_from_the_named_run():
 def test_default_is_still_cross_scan_for_the_report_surface():
     """D-03: no scan_run_id means the cross-scan aggregate, unchanged.
 
-    `quirk/reports/writer.py::_load_key_reuse` depends on this. Scoping is
-    opt-in precisely so this fix cannot alter what reports render.
+    Since Phase 258 D-07/D-08 the report writer always passes a scan_run_id,
+    so this pins the function's unscoped behaviour only, not what reports show.
     """
     engine, session = _make_session()
     try:
