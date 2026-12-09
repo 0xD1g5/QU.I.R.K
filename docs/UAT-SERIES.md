@@ -37063,7 +37063,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Result:** - [x] PASS (2026-12-03 19 passed -- covered by `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[1]` and `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[3]` and `tests/test_scan_error_count_once.py::test_same_rows_without_advisory_count_n[1]` and `tests/test_scan_error_count_once.py::test_db_limitation_pinned_up_to_2n[1]` and `tests/test_scan_error_count_once.py::test_unmatched_rows_guard_advisory_still_weighs_n` and `tests/test_scan_error_count_once.py::test_silent_pair_alone_counts_once` and `tests/test_scan_error_count_once.py::test_silent_pair_plus_speculative_api_error_row_counts_two` and `tests/test_scan_error_count_once.py::test_partial_mix_counts_two_not_three` and `tests/test_scan_error_count_once.py::test_config_refusals_excluded_from_matching_and_denominator` and `tests/test_scan_error_count_once.py::test_broker_helper_all_silent_forwards_unreached_once` and `tests/test_scan_error_count_once.py::test_broker_helper_ran_path_does_not_add_unreached` and `tests/test_scan_error_count_once.py::test_predicate_is_one_object` and `tests/test_stab04_phantom_rows.py::test_read_scan_endpoints_pushes_coverage_skip_advisories` and `tests/test_confidence_probe_error_rate.py::test_advisory_set_is_one_object`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-03  **Tester:** Automated (Phase 247)
-**Notes:** Plan 247-04. Count-once matching for db, k8s, cloud, Azure Key Vault and Vault is a recorded follow-up (ledger 261203-count-once-matching-non-broker-connectors); the up-to-2N text for those connectors stays. Phase 258 D-06: push now carries coverage-skip advisories; see Series 258. The cited STAB-04 node was renamed from `test_read_scan_endpoints_drops_only_advisory_sentinels` and its assertion inverted (258-10).
+**Notes:** Plan 247-04. Count-once matching for db, k8s, cloud, Azure Key Vault and Vault is a recorded follow-up (ledger 261203-count-once-matching-non-broker-connectors); the up-to-2N text for those connectors stays. Phase 258 D-06: push now carries coverage-skip advisories; see Series 258. The cited STAB-04 node was renamed (it asserted the old drop) and its assertion inverted (258-10).
 
 ### UAT-247-05: A configuration refusal is a named, advisory-only skip and never an outage
 
@@ -37146,7 +37146,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Result:** - [x] PASS (2026-12-04 4 passed -- covered by `tests/test_sensor_push_error_fields.py::test_fleet_counts_error_only_row_as_error` and `tests/test_sensor_push_error_fields.py::test_old_sensor_without_new_keys_still_ingests` and `tests/test_sensor_push_error_fields.py::test_forged_console_assigned_keys_ignored` and `tests/test_sensor_push_error_fields.py::test_envelope_schema_version_is_1_2_0`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-04  **Tester:** Automated (Phase 248)
-**Notes:** Plan 248-01. Phase 258 A-04 renamed the cited `test_envelope_schema_version_is_1_1_0` node to `test_envelope_schema_version_is_1_2_0` when the envelope moved to 1.2.0 (258-10).
+**Notes:** Plan 248-01. Phase 258 A-04 renamed the cited schema-version node to `test_envelope_schema_version_is_1_2_0` when the envelope moved to 1.2.0 (258-10).
 
 ### UAT-248-03: Every endpoint column is pushed or console-assigned (run-time column gate)
 
