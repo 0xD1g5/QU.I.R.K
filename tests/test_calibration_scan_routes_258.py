@@ -57,7 +57,7 @@ C = TS_C.isoformat()
 J = TS_J.isoformat()
 
 
-def _endpoint(scan_run_id: str, scanned_at: datetime, segment=None) -> CryptoEndpoint:
+def _endpoint(scan_run_id, scanned_at: datetime, segment=None, sensor_id=None) -> CryptoEndpoint:
     """An expired RSA-only certificate: moves identity_ and agility_ weights,
     both multiplied by the calibration profile."""
     return CryptoEndpoint(
@@ -78,6 +78,7 @@ def _endpoint(scan_run_id: str, scanned_at: datetime, segment=None) -> CryptoEnd
         scan_run_id=scan_run_id,
         scanned_at=scanned_at,
         segment=segment,
+        sensor_id=sensor_id,
     )
 
 
@@ -234,12 +235,7 @@ def test_lift_context_for_scan_uses_the_scans_calibration(env):
     assert got != compute_item_lifts(ev, items, profile="lenient")
 
 
-def test_segment_headline_uses_the_latest_merge_run_calibration(env):
-    client, Session, _decoy = env
-    seg_id = datetime(2026, 12, 3, 10, 0, 0).isoformat()
-    db = Session()
-    db.add(_endpoint(seg_id, datetime(2026, 12, 3, 10, 0, 0), segment="s1"))
-    record_scan_calibration(db, seg_id, "strict", O_A)
+def _seed_merge_runs(db):
     db.add(MergeRun(
         scan_id="2026-12-03T11:00:00", merged_at=datetime(2026, 12, 3, 11, 0, 0),
         endpoint_count=1, sensor_count=1, calibration_profile="lenient",
@@ -250,15 +246,97 @@ def test_segment_headline_uses_the_latest_merge_run_calibration(env):
         endpoint_count=1, sensor_count=1, calibration_profile="strict",
         calibration_overrides_json=None,
     ))
+
+
+TS_S = datetime(2026, 12, 3, 10, 0, 0, 250000)
+S_KEY = TS_S.replace(microsecond=0).isoformat(sep=" ")
+
+
+def _sensor_evidence(Session) -> dict:
+    db = Session()
+    try:
+        eps = db.query(CryptoEndpoint).filter(CryptoEndpoint.sensor_id.isnot(None)).all()
+        findings = derive_dashboard_finding_items(eps)
+        return build_evidence_summary(eps, [f.model_dump() for f in findings])
+    finally:
+        db.close()
+
+
+@pytest.fixture()
+def sensor_env(env):
+    """Pushed sensor rows (scan_run_id NULL by design, sensor_id set) are the
+    newest session; two MergeRuns, the latest recorded lenient + O_MERGE."""
+    client, Session, decoy = env
+    db = Session()
+    db.add(_endpoint(None, TS_S, segment="s1", sensor_id="sensor-1"))
+    _seed_merge_runs(db)
     db.commit()
     db.close()
-    resp = client.get("/api/scan/latest", params={"scan_id": seg_id, "segment": "s1"})
+    return client, Session, decoy
+
+
+def _assert_merge_calibration(score_like, expected):
+    assert score_like["score"] == expected
+    assert score_like["calibration_profile"] == "lenient"
+    assert score_like["calibration_recorded"] is True
+    assert score_like["calibration_note"] is None
+
+
+def test_segment_headline_uses_the_latest_merge_run_calibration(sensor_env):
+    client, Session, _decoy = sensor_env
+    resp = client.get("/api/scan/latest", params={"scan_id": S_KEY, "segment": "s1"})
+    assert resp.status_code == 200, resp.text
+    _assert_merge_calibration(
+        resp.json()["score"], _score(_sensor_evidence(Session), "lenient", O_MERGE),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 258 review WR-04 / A-05: merged sensor rows get the latest MergeRun's recorded
+# calibration on every surface, with or without ?segment=; rows from one
+# local scan keep that scan's own calibration even under ?segment=.
+# ---------------------------------------------------------------------------
+
+
+def test_unsegmented_sensor_headline_uses_the_merge_run_calibration(sensor_env):
+    client, Session, _decoy = sensor_env
+    expected = _score(_sensor_evidence(Session), "lenient", O_MERGE)
+    # Non-vacuity: the merge calibration moves this score off balanced.
+    assert expected != _score(_sensor_evidence(Session), "balanced")
+    latest = client.get("/api/scan/latest").json()["score"]
+    by_id = client.get("/api/scan/latest", params={"scan_id": S_KEY}).json()["score"]
+    seg = client.get("/api/scan/latest", params={"scan_id": S_KEY, "segment": "s1"}).json()["score"]
+    for got in (latest, by_id, seg):
+        _assert_merge_calibration(got, expected)
+
+
+def test_sensor_session_has_one_number_on_history_trends_and_compare(sensor_env):
+    client, Session, _decoy = sensor_env
+    expected = _score(_sensor_evidence(Session), "lenient", O_MERGE)
+    rows = {r["scan_id"]: r for r in client.get("/api/scans").json()}
+    _assert_merge_calibration(rows[S_KEY], expected)
+    compare = client.get("/api/compare", params={"a": S_KEY, "b": A}).json()["scan_a"]
+    _assert_merge_calibration(compare, expected)
+    points = client.get("/api/trends/timeline").json()["sessions"]
+    sensor_points = [p for p in points if p["session_ts"].startswith("2026-12-03")]
+    assert len(sensor_points) == 1, points
+    _assert_merge_calibration(sensor_points[0], expected)
+
+
+def test_local_scan_under_segment_keeps_its_own_calibration(sensor_env):
+    client, Session, _decoy = sensor_env
+    local_id = "2026-12-04T09:00:00.000001+00:00"
+    db = Session()
+    db.add(_endpoint(local_id, datetime(2026, 12, 4, 9, 0, 5), segment="s1"))
+    record_scan_calibration(db, local_id, "strict", O_A)
+    db.commit()
+    db.close()
+    resp = client.get("/api/scan/latest", params={"scan_id": local_id, "segment": "s1"})
     assert resp.status_code == 200, resp.text
     score = resp.json()["score"]
-    assert score["score"] == _score(_evidence(Session, seg_id), "lenient", O_MERGE)
-    assert score["calibration_profile"] == "lenient"
+    assert score["score"] == _score(_evidence(Session, local_id), "strict", O_A)
+    assert score["calibration_profile"] == "strict"
     assert score["calibration_recorded"] is True
-    assert score["calibration_note"] is None
 
 
 # ---------------------------------------------------------------------------

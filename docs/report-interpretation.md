@@ -299,8 +299,10 @@ say *"Calibration not recorded for this scan; scored as <profile>."*
 
 The merged (multi-sensor) view is scored as one estate with one calibration: the console's
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
-is recorded with the merge and used for the overall score, every per-segment gauge and the
-headline when a segment is selected. A merge recorded before this release is scored balanced and
+is recorded with the merge and used for the overall score, every per-segment gauge and every
+dashboard view of pushed sensor rows: the headline with or without a selected segment, their
+scan-history row, Trends and Compare. Rows from one local scan keep that scan's own calibration,
+even when a segment is selected. A merge recorded before this release is scored balanced and
 carries the same not-recorded sentence. Sensors' own profiles are not used, because one score
 over a union scored under several profiles would mean nothing. There is no merged-view
 notification.

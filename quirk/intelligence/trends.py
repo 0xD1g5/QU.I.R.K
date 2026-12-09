@@ -34,6 +34,8 @@ from quirk.models import CryptoEndpoint
 from quirk.intelligence.calibration import (
     DEFAULT_PROFILE,
     calibration_note,
+    is_sensor_origin,
+    resolve_merge_calibration,
     resolve_scan_calibration,
 )
 from quirk.intelligence.evidence import build_evidence_summary
@@ -417,8 +419,12 @@ def _session_calibration(
     Exactly one distinct scan_run_id across the session's endpoints resolves
     through resolve_scan_calibration on that id. Zero ids (legacy timestamp
     sessions) or several ids score balanced, unrecorded: a session is never
-    given another scan's calibration.
+    given another scan's calibration. A-05 (258 review WR-04): a session of
+    pushed sensor rows is merged data and uses the latest MergeRun's recorded
+    calibration, as the headline, History and Compare do.
     """
+    if is_sensor_origin(endpoints):
+        return resolve_merge_calibration(db)
     run_ids = {getattr(ep, "scan_run_id", None) for ep in endpoints}
     if len(run_ids) == 1:
         (run_id,) = run_ids

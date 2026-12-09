@@ -13,9 +13,10 @@ then balanced. It never reads an intelligence JSON file and never borrows
 another scan's row. When the answer is not from a stored row, the surface
 shows ``calibration_note(profile, recorded=False)``.
 
-D-04 / A-03: the merged view is scored under the console's configured
+D-04 / A-03 / A-05: the merged view is scored under the console's configured
 calibration at merge time, recorded on ``MergeRun`` and read back by
-``resolve_merge_calibration``.
+``resolve_merge_calibration``. Every dashboard surface that scores merged
+sensor rows (``is_sensor_origin``) uses it, with or without ``?segment=``.
 
 This module imports only the stdlib, sqlalchemy and quirk.models /
 quirk.config / quirk.util, never the web framework or the dashboard package, so the CLI,
@@ -147,6 +148,22 @@ def resolve_merge_calibration(session, merge_run: Optional[MergeRun] = None) -> 
     if not ok:
         return merge_run.calibration_profile, None, False
     return merge_run.calibration_profile, overrides, True
+
+
+def is_sensor_origin(endpoints: Any) -> bool:
+    """A-05: True when every row is a pushed sensor row (merged sensor data).
+
+    Sensor rows carry ``sensor_id`` and no ``scan_run_id`` (the console assigns
+    none, ``sensor_wire.CONSOLE_ASSIGNED``). The dashboard scores such rows with
+    the latest MergeRun's recorded calibration (resolve_merge_calibration),
+    with or without ``?segment=``. Rows from one local scan, and mixed or empty
+    sets, resolve per scan (resolve_scan_calibration, D-02).
+    """
+    rows = list(endpoints or ())
+    return bool(rows) and all(
+        getattr(ep, "sensor_id", None) and not getattr(ep, "scan_run_id", None)
+        for ep in rows
+    )
 
 
 def load_console_calibration(

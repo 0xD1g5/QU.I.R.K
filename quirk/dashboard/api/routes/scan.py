@@ -73,6 +73,7 @@ from quirk.intelligence.closure_disclosure import (
 )
 from quirk.intelligence.calibration import (
     calibration_note,
+    is_sensor_origin,
     resolve_merge_calibration,
     resolve_scan_calibration,
 )
@@ -1240,8 +1241,14 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # another scan's. `calibration` above stays the
         # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
         # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
+        # A-05 (258 review WR-04): a session of pushed sensor rows is merged
+        # data and scores under the latest MergeRun's recorded calibration,
+        # the same as its headline, Compare and Trends.
         try:
-            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
+            if is_sensor_origin(eps):
+                cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+            else:
+                cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
         except Exception as exc:
             logger.debug("calibration resolution failed (non-fatal): %s", safe_str(exc))
             cal_profile, cal_weights, cal_recorded = "balanced", None, False
@@ -1534,10 +1541,12 @@ def get_latest_scan(
     # disk, which belongs to whichever scan ran last. `_coverage_run_id` is
     # the real scan_run_id (`response_scan_id` below is MAX(scanned_at) in
     # the no-scan_id branch, which is not the key calibration rows use).
-    # Sensor rows carry no scan_run_id, so a `?segment=` view uses the latest
-    # MergeRun's recorded calibration (D-04).
+    # A-03 / A-05 (258 review WR-04): pushed sensor rows carry no scan_run_id,
+    # so a view of them uses the latest MergeRun's recorded calibration (D-04)
+    # with or without `?segment=`. Rows of one local scan keep that scan's own
+    # calibration even under `?segment=`: a query parameter never changes it.
     try:
-        if segment is not None:
+        if is_sensor_origin(endpoints):
             cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
         else:
             cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(
@@ -1833,8 +1842,16 @@ def compare_scans(
     # Phase 258 D-02 (CAL-02): each side is scored under ITS OWN scan's
     # calibration from the resolver, so a side's number here equals that
     # scan's headline and history number. Never one side's profile for both.
-    cal_a = resolve_scan_calibration(db, a)
-    cal_b = resolve_scan_calibration(db, b)
+    # A-05 (258 review WR-04): a side made of pushed sensor rows uses the
+    # latest MergeRun's recorded calibration, as its headline does.
+    if is_sensor_origin(eps_a):
+        cal_a = resolve_merge_calibration(db)
+    else:
+        cal_a = resolve_scan_calibration(db, a)
+    if is_sensor_origin(eps_b):
+        cal_b = resolve_merge_calibration(db)
+    else:
+        cal_b = resolve_scan_calibration(db, b)
     sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
     sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
     # Phase 188 SCORE-06 / 188-04 Task 1 (RQ-3): sd_a["score"]/subscores may be
