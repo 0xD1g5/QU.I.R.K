@@ -79,6 +79,8 @@ export function formatCveStalenessCaveat(
   )
 }
 
+// 259 review IN-04: an own-property check, so a prototype key ("toString")
+// never returns a function (NaN in the sort); mirrors Python's .get(tier, 99).
 export function tierRank(tier: string | null | undefined): number {
-  return tier != null && tier in TIER_ORDER ? TIER_ORDER[tier] : 99
+  return tier != null && Object.hasOwn(TIER_ORDER, tier) ? TIER_ORDER[tier] : 99
 }

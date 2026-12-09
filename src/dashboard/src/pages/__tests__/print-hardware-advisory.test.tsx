@@ -18,6 +18,7 @@ import {
   NOT_IN_SCORE_TEXT,
   OTICS_ABORT_CAVEAT,
   PARTIAL_SCAN_BANNER,
+  tierRank,
 } from "@/pages/hardware-advisory-strings"
 import { CVE_NO_MATCH_TEXT, CVE_NOT_COMPARED_TEXT } from "@/pages/hardware-badge-labels"
 
@@ -207,5 +208,15 @@ describe("PrintPage Hardware PQC Advisory (HWCVE-04)", () => {
     }))
     const { container } = await renderFixture({ hardware_findings: quiet, cve_snapshot_stale: false })
     expect(bodyParagraphs(container)).toEqual([HARDWARE_ADVISORY_CAPTION])
+  })
+
+  it("ranks an unknown or prototype-named tier last, never NaN (259 review IN-04)", () => {
+    expect(tierRank("Tier 1")).toBe(0)
+    expect(tierRank("Tier N/A")).toBe(3)
+    expect(tierRank("Tier 9")).toBe(99)
+    expect(tierRank(null)).toBe(99)
+    for (const key of ["toString", "constructor", "hasOwnProperty", "__proto__", "valueOf"]) {
+      expect(tierRank(key)).toBe(99)
+    }
   })
 })
