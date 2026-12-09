@@ -457,6 +457,39 @@ def parse_version(family: str, raw: Optional[str]) -> Optional[ParsedVersion]:
     return parser(raw)
 
 
+def version_before(
+    family: str, device_raw: Optional[str], boundary_raw: Optional[str]
+) -> Optional[bool]:
+    """Train-aware "device < boundary" compare (D-04).
+
+    Returns True (affected), False (not affected) or None (not compared:
+    either side unparseable for ``family``, different branches, or the
+    boundary names a train the device is not on).
+
+    - A boundary that names a train (``15.2(4)M10``, any Junos release type)
+      only compares against a device on the same train; then the full key
+      is compared as ints, never lexically.
+    - A train-less IOS-grammar boundary (``15.7``, ``15.6(3)``) compares
+      ``(maj, min, maint)`` only, missing parts as 0, so ``15.6(3)M`` is NOT
+      before ``15.6(3)`` (tests/test_hw_cve_correlation.py 254-02 bounds).
+    - Other train-less grammars (FortiOS, PAN-OS, IOS-XE dotted) compare the
+      full key.
+    """
+    device = parse_version(family, device_raw)
+    boundary = parse_version(family, boundary_raw)
+    if device is None or boundary is None:
+        return None
+    if device.branch != boundary.branch:
+        return None
+    if boundary.train is not None:
+        if device.train != boundary.train:
+            return None
+        return device.key < boundary.key
+    if boundary.branch in _IOS_GRAMMAR_BRANCHES and family in ("IOS", "IOS-XE"):
+        return device.numeric[:3] < boundary.numeric[:3]
+    return device.key < boundary.key
+
+
 # ---------------------------------------------------------------------------
 # Correlation join (D-01..D-04, D-08)
 # ---------------------------------------------------------------------------
@@ -472,6 +505,9 @@ class CveMatchResult:
     matches: list = field(default_factory=list)
     confidence: Optional[str] = None  # "high" | "medium" | None
     attempted: bool = False
+    # Phase 259 D-04: version-ranged entries that could not be compared
+    # (unparseable or absent device version, or a different branch/train).
+    not_compared: int = 0
 
 
 def firmware_for_correlation(device) -> Optional[str]:
@@ -503,7 +539,10 @@ def firmware_for_correlation(device) -> Optional[str]:
 
 
 def correlate_device(
-    vendor: Optional[str], model: Optional[str], firmware: Optional[str]
+    vendor: Optional[str],
+    model: Optional[str],
+    firmware: Optional[str],
+    os_family: Optional[str] = None,
 ) -> CveMatchResult:
     """Joins a fingerprinted device against the curated ``CVE_TABLE``.
 
@@ -514,44 +553,89 @@ def correlate_device(
     themselves; calling this with an unidentified/absent vendor+model simply
     yields an empty (attempted, no-match) result here.
 
-    Logic (D-02/D-07/D-08):
-    - If ``(vendor, model)`` is absent from ``CVE_TABLE``: attempted=True,
-      matches=[], confidence=None.
+    Candidate entries (Phase 259 D-02 / A-01): ``CVE_TABLE[(vendor, model)]``
+    plus, when ``os_family`` is set, ``CVE_TABLE[(vendor, os_family)]``,
+    de-duplicated by ``cve_id``. Network-OS entries are reached by the OS
+    family the extractor read from device text, never by ``device.model``;
+    OT entries (Modbus/BACnet) keep their ``(vendor, model)`` keys.
+
+    Version grammar: ``os_family`` when given, else ``model`` when it is a
+    ``NETWORK_OS_FAMILIES`` name, else the legacy OT ``parse_firmware`` +
+    ``_in_range`` numeric compare (unchanged).
+
+    Logic (D-02/D-07/D-08, Phase 259 D-04):
+    - No candidate entries: attempted=True, matches=[], confidence=None.
     - For each candidate CVE entry:
-      - ``affected_before is None`` -> vendor+model-only match (append,
+      - ``affected_before is None`` -> vendor+key-only match (append,
         contributes "medium" confidence, D-08).
-      - ``affected_before`` is set -> parse ``firmware``; if it parses AND
-        falls strictly inside the affected range, append (contributes
-        "high" confidence). If ``firmware`` is None/unparseable, that entry
-        does not match (CVE-03: never fuzzy-match).
+      - ``affected_before`` is set -> network-OS grammar: ``version_before``
+        True appends ("high"), False does not match, None does not match and
+        increments ``not_compared`` (fail-closed: an unparseable or
+        cross-family/cross-train version never matches). Legacy grammar:
+        parse ``firmware``; in range appends ("high"); unparseable or None
+        firmware does not match and increments ``not_compared``.
     - Overall confidence: "high" if any high-confidence match, else "medium"
-      if any vendor+model-only match, else None.
+      if any vendor+key-only match, else None.
     - Matches sorted by severity, most severe first (D-04).
     """
-    entries = CVE_TABLE.get((vendor, model))
+    entries: list = []
+    seen: set = set()
+    keys = [(vendor, model)]
+    if os_family:
+        keys.append((vendor, os_family))
+    for key in keys:
+        for entry in CVE_TABLE.get(key) or ():
+            if entry["cve_id"] in seen:
+                continue
+            seen.add(entry["cve_id"])
+            entries.append(entry)
     if not entries:
         return CveMatchResult(matches=[], confidence=None, attempted=True)
 
-    fw_tuple = parse_firmware(firmware) if firmware else None
+    if os_family:
+        grammar: Optional[str] = os_family
+    elif model in NETWORK_OS_FAMILIES:
+        grammar = model
+    else:
+        grammar = None
+
+    fw_tuple = (
+        parse_firmware(firmware) if (grammar is None and firmware) else None
+    )
 
     matches: list = []
     saw_high = False
     saw_medium = False
+    not_compared = 0
     for entry in entries:
         affected_before = entry["affected_before"]
         if affected_before is None:
             matches.append(entry)
             saw_medium = True
-        elif fw_tuple is not None and _in_range(fw_tuple, affected_before):
+            continue
+        if grammar is not None:
+            verdict = version_before(grammar, firmware, affected_before)
+            if verdict is True:
+                matches.append(entry)
+                saw_high = True
+            elif verdict is None:
+                not_compared += 1
+        elif fw_tuple is None:
+            not_compared += 1
+        elif _in_range(fw_tuple, affected_before):
             matches.append(entry)
             saw_high = True
-        # else: unparseable/None firmware against a version-ranged entry, or
-        # firmware outside the range -> that entry does not match (D-07).
+        # else: firmware outside the range -> that entry does not match.
 
     confidence = "high" if saw_high else ("medium" if saw_medium else None)
     matches.sort(key=lambda m: _SEVERITY_ORDER.get(m["severity"], len(_SEVERITY_ORDER)))
 
-    return CveMatchResult(matches=matches, confidence=confidence, attempted=True)
+    return CveMatchResult(
+        matches=matches,
+        confidence=confidence,
+        attempted=True,
+        not_compared=not_compared,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -631,6 +715,7 @@ __all__ = [
     "extract_os_version",
     "ParsedVersion",
     "parse_version",
+    "version_before",
     "firmware_for_correlation",
     "correlate_device",
     "status_report",
