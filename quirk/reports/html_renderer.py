@@ -303,6 +303,12 @@ _CVE_BADGE_COLOR = "hsl(38 92% 50%)"  # amber — distinct from --accent blue (r
 # "no CVE correlation attempted" wording was false for this state).
 _CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
+# 259 review WR-05: the lookup reached version-ranged entries but could not
+# compare the device's version with any of them (absent or unparseable
+# version, another branch or train). Not the same as "no match": nothing was
+# compared, so the device is not shown as checked and clean.
+_CVE_NOT_COMPARED_TEXT = "version not compared with curated catalog"
+
 _CVE_STALENESS_CAVEAT = (
     "CVE snapshot last verified {last_verified} — may be outdated (re-verified"
     " every {threshold} days)."
@@ -332,7 +338,9 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
     (a) cve_attempted falsy -> "" (D-03 silent skip, vendor unidentified —
         callers render an em-dash cell in that case, matching other columns).
     (b) cve_attempted True and matches empty -> the no-match text
-        (_CVE_NO_MATCH_TEXT, CVE-03 / Phase 253 D-01).
+        (_CVE_NO_MATCH_TEXT, CVE-03 / Phase 253 D-01), or, when the version
+        could not be compared with any entry (cve_not_compared > 0), the
+        not-compared text (_CVE_NOT_COMPARED_TEXT, 259 review WR-05).
     (c) matches present -> neutral badge + per-CVE clickable NVD links.
     """
     if not d.get("cve_attempted"):
@@ -340,7 +348,11 @@ def _cve_cell_html(d: Dict[str, Any]) -> str:
 
     matches = d.get("cve_matches") or []
     if not matches:
-        return f'<span style="color:#888;font-size:11px">{_html.escape(_CVE_NO_MATCH_TEXT)}</span>'
+        text = (
+            _CVE_NOT_COMPARED_TEXT if (d.get("cve_not_compared") or 0) > 0
+            else _CVE_NO_MATCH_TEXT
+        )
+        return f'<span style="color:#888;font-size:11px">{_html.escape(text)}</span>'
 
     confidence = _html.escape(str(d.get("cve_confidence") or ""))
     badge = (

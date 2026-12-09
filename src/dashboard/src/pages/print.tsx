@@ -22,8 +22,8 @@ import {
 import quirkLogoUrl from "@/assets/brand/quirk-logo.svg"
 import { CalibrationNote } from "@/components/CalibrationNote"
 import {
-  CVE_NO_MATCH_TEXT,
   bacnetLabel,
+  cveNoMatchText,
   bridgeLabel,
   modbusLabel,
   snmpLabel,
@@ -292,11 +292,12 @@ function isAborted(state: string | null | undefined): boolean {
 }
 
 function PrintHardwareCveCell({ f }: { f: HardwareFinding }) {
-  // Three distinguishable states, as the CLI's _cve_cell_html: not attempted (em dash),
-  // attempted with no match, matched (count badge plus one NVD link per CVE).
+  // Distinguishable states, as the CLI's _cve_cell_html: not attempted (em dash),
+  // attempted with no match or with the version not compared (259 review WR-05),
+  // matched (count badge plus one NVD link per CVE).
   if (!f.cve_attempted) return <>—</>
   const matches = f.cve_matches ?? []
-  if (!matches.length) return <span className="meta">{CVE_NO_MATCH_TEXT}</span>
+  if (!matches.length) return <span className="meta">{cveNoMatchText(f)}</span>
   return (
     <>
       <span className="badge hw-cve">

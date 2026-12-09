@@ -339,3 +339,12 @@ def test_docx_cve_attempted_no_match_text(tmp_path):
     table_text, _body = _docx_texts(tmp_path, [_HW_CVE_NO_MATCH])
     assert "no CVE match in curated catalog" in table_text
     assert "no CVE correlation attempted" not in table_text
+
+
+def test_docx_cve_not_compared_text(tmp_path):
+    """259 review WR-05: a version that could not be compared reads the
+    not-compared text in DOCX too, never the no-match text."""
+    device = dict(_HW_CVE_NO_MATCH, cve_not_compared=1)
+    table_text, _body = _docx_texts(tmp_path, [device])
+    assert "version not compared with curated catalog" in table_text
+    assert "no CVE match in curated catalog" not in table_text

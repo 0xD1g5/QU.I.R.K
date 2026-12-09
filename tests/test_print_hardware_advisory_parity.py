@@ -155,7 +155,7 @@ def _parse(html: str) -> _AdvisoryParser:
 _SAME_NAME_KEYS = (
     "host", "port", "vendor", "model", "pqc_status", "confidence", "remediation_tier",
     "eol_date", "snmp_version", "bridge_status", "modbus_probe_state", "bacnet_probe_state",
-    "cve_matches", "cve_confidence", "cve_attempted", "is_partial_scan",
+    "cve_matches", "cve_confidence", "cve_attempted", "cve_not_compared", "is_partial_scan",
 )
 
 
@@ -303,3 +303,18 @@ def test_caption_hoist_renders_the_caption_verbatim():
     assert html_renderer._HARDWARE_ADVISORY_CAPTION in html
     paragraphs = [text for _cls, text in _parse(html).paragraphs]
     assert paragraphs == [html_renderer._HARDWARE_ADVISORY_CAPTION]
+
+
+def test_fixture_covers_the_not_compared_cve_state(rendered):
+    """259 review WR-05: a device whose version could not be compared renders
+    the not-compared text on the CLI, never the no-match text; the vitest leg
+    asserts the same row on /print."""
+    fixture = _load_fixture()
+    not_compared = [
+        w for w in fixture["devices"]
+        if w["cve_attempted"] and not w["cve_matches"] and (w["cve_not_compared"] or 0) > 0
+    ]
+    assert not_compared, "fixture lost its not-compared device"
+    cells = [row[-1] for row in rendered.rows]
+    assert html_renderer._CVE_NOT_COMPARED_TEXT in cells
+    assert html_renderer._CVE_NO_MATCH_TEXT in cells

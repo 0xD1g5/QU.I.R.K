@@ -390,6 +390,10 @@ class HardwareFinding(BaseModel):
     cve_matches: Optional[list[dict]] = None
     cve_confidence: Optional[str] = None
     cve_attempted: Optional[bool] = None
+    # 259 review WR-05: version-ranged entries the device's version could not
+    # be compared with (CveMatchResult.not_compared); > 0 with no match renders
+    # "version not compared with curated catalog", never "no CVE match".
+    cve_not_compared: Optional[int] = None
     # Phase 253 D-06 / A-07: True when this device row came from a
     # --check-in partial re-probe; NULL/absent device rows read as False
     # (mirrors HardwareDriftEventItem.is_partial_scan). Badge, not filter —

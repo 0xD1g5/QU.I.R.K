@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest"
-import { CVE_NO_MATCH_TEXT, probeStateLabel, snmpLabel } from "../hardware-badge-labels"
+import {
+  CVE_NO_MATCH_TEXT,
+  CVE_NOT_COMPARED_TEXT,
+  cveNoMatchText,
+  probeStateLabel,
+  snmpLabel,
+} from "../hardware-badge-labels"
 import type { HardwareFinding } from "@/types/api"
 
 const f = (v: string | null) => ({ snmp_version: v }) as HardwareFinding
@@ -50,5 +56,19 @@ describe("probeStateLabel", () => {
 describe("CVE_NO_MATCH_TEXT", () => {
   it("exports the curated-catalog no-match text", () => {
     expect(CVE_NO_MATCH_TEXT).toBe("no CVE match in curated catalog")
+  })
+})
+
+// 259 review WR-05 — a version that could not be compared is not "no match".
+describe("cveNoMatchText", () => {
+  const nc = (n: number | null | undefined) => ({ cve_not_compared: n }) as HardwareFinding
+  it("returns the not-compared text when any entry was not compared", () => {
+    expect(CVE_NOT_COMPARED_TEXT).toBe("version not compared with curated catalog")
+    expect(cveNoMatchText(nc(2))).toBe(CVE_NOT_COMPARED_TEXT)
+  })
+  it("returns the no-match text when every entry was compared", () => {
+    expect(cveNoMatchText(nc(0))).toBe(CVE_NO_MATCH_TEXT)
+    expect(cveNoMatchText(nc(null))).toBe(CVE_NO_MATCH_TEXT)
+    expect(cveNoMatchText(nc(undefined))).toBe(CVE_NO_MATCH_TEXT)
   })
 })

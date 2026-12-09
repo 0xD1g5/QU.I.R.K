@@ -88,6 +88,26 @@ def test_attempted_no_match_renders_no_correlation_caveat() -> None:
     assert "no CVE correlation attempted" not in html
 
 
+def test_attempted_not_compared_renders_the_not_compared_text() -> None:
+    """259 review WR-05: the lookup reached version-ranged entries but could
+    not compare the device's version (cve_not_compared > 0, no match). The
+    cell must not read "no CVE match", which says the device was checked."""
+    from quirk.reports.html_renderer import render_hardware_section
+
+    html = render_hardware_section([
+        _base_device(cve_matches=[], cve_confidence=None, cve_attempted=True,
+                     cve_not_compared=2),
+    ])
+    assert "version not compared with curated catalog" in html
+    assert "no CVE match in curated catalog" not in html
+
+    html = render_hardware_section([
+        _base_device(cve_matches=[], cve_confidence=None, cve_attempted=True,
+                     cve_not_compared=0),
+    ])
+    assert "no CVE match in curated catalog" in html
+
+
 # ---------------- D-03: vendor Unknown -> no CVE cell/caveat at all ----------------
 
 def test_unknown_vendor_renders_no_cve_cell() -> None:

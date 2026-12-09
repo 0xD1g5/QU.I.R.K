@@ -40,6 +40,17 @@ export function probeStateLabel(rawState: string | null | undefined, identifiedL
 // tests/test_hardware_state_label_parity.py.
 export const CVE_NO_MATCH_TEXT = "no CVE match in curated catalog"
 
+// 259 review WR-05 — the CVE cell's text when the lookup ran but the device's
+// version could not be compared with any version-ranged entry (cve_not_compared
+// > 0, no match). Verbatim copy of quirk/reports/html_renderer.py
+// _CVE_NOT_COMPARED_TEXT, pinned by tests/test_hardware_state_label_parity.py.
+export const CVE_NOT_COMPARED_TEXT = "version not compared with curated catalog"
+
+// The text for an attempted lookup with no match: not compared, or no match.
+export function cveNoMatchText(f: HardwareFinding): string {
+  return (f.cve_not_compared ?? 0) > 0 ? CVE_NOT_COMPARED_TEXT : CVE_NO_MATCH_TEXT
+}
+
 export function modbusLabel(f: HardwareFinding): string {
   return probeStateLabel(f.modbus_probe_state, "Modbus")
 }

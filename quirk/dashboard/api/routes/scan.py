@@ -554,6 +554,7 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
             cve_matches = None
             cve_confidence = None
             cve_attempted = None
+            cve_not_compared = None
             if vendor and vendor != "Unknown":
                 # 259 review WR-06: one device's correlation error leaves
                 # that device's CVE cell not attempted; it never drops the
@@ -574,11 +575,13 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
                     ]
                     cve_confidence = cve_result.confidence
                     cve_attempted = cve_result.attempted
+                    cve_not_compared = cve_result.not_compared
                 except Exception:
                     logger.exception(
                         "CVE correlation failed for one hardware device (advisory-only, skipped)"
                     )
                     cve_matches = cve_confidence = cve_attempted = None
+                    cve_not_compared = None
 
             results.append(HardwareFinding(
                 host=host,
@@ -610,6 +613,7 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
                 cve_matches=cve_matches,
                 cve_confidence=cve_confidence,
                 cve_attempted=cve_attempted,
+                cve_not_compared=cve_not_compared,  # 259 review WR-05
                 # Phase 253 D-06: check-in marker; NULL reads False.
                 is_partial_scan=bool(getattr(d, "is_partial_scan", False)),
             ))

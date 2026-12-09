@@ -19,7 +19,7 @@ import {
   OTICS_ABORT_CAVEAT,
   PARTIAL_SCAN_BANNER,
 } from "@/pages/hardware-advisory-strings"
-import { CVE_NO_MATCH_TEXT } from "@/pages/hardware-badge-labels"
+import { CVE_NO_MATCH_TEXT, CVE_NOT_COMPARED_TEXT } from "@/pages/hardware-badge-labels"
 
 type Wire = Record<string, unknown>
 type Fixture = {
@@ -131,8 +131,8 @@ describe("PrintPage Hardware PQC Advisory (HWCVE-04)", () => {
     expect(headings[at + 1]).toBe("QRAMM Governance Assessment")
     const headers = Array.from(section!.querySelectorAll("thead th")).map((th) => th.textContent)
     expect(headers).toEqual([...HARDWARE_ADVISORY_COLUMNS])
-    // The fixture's devices arrive Tier 3, Tier 1, Tier N/A, Tier 2.
-    expect(bodyRows(container).map((r) => r[0])).toEqual(["Tier 1", "Tier 2", "Tier 3", "Tier N/A"])
+    // The fixture's devices arrive Tier 3, Tier 1, Tier N/A, Tier 2, Tier 3.
+    expect(bodyRows(container).map((r) => r[0])).toEqual(["Tier 1", "Tier 2", "Tier 3", "Tier 3", "Tier N/A"])
   })
 
   it("renders the fixture rows with the same visible cell texts as the CLI report", async () => {
@@ -147,7 +147,7 @@ describe("PrintPage Hardware PQC Advisory (HWCVE-04)", () => {
     expect(container.querySelector(SECTION)!.innerHTML).not.toContain("<script")
   })
 
-  it("shows matched, no-match and not-attempted CVE cells distinctly", async () => {
+  it("shows matched, no-match, not-compared and not-attempted CVE cells distinctly", async () => {
     const { container } = await renderFixture()
     const cveCells = Array.from(container.querySelectorAll(`${SECTION} tbody tr`)).map(
       (tr) => tr.querySelectorAll("td")[12],
@@ -164,8 +164,11 @@ describe("PrintPage Hardware PQC Advisory (HWCVE-04)", () => {
     // Tier 3 Fortinet: attempted, nothing matched.
     expect(cveCells[2].textContent).toBe(CVE_NO_MATCH_TEXT)
     expect(cveCells[2].querySelector("a")).toBeNull()
+    // Tier 3 Juniper: attempted, version not compared (259 review WR-05) — never "no match".
+    expect(cveCells[3].textContent).toBe(CVE_NOT_COMPARED_TEXT)
+    expect(cveCells[3].textContent).not.toBe(CVE_NO_MATCH_TEXT)
     // Tier N/A unknown vendor: cve_attempted null — not attempted, em dash.
-    expect(cveCells[3].textContent).toBe("—")
+    expect(cveCells[4].textContent).toBe("—")
   })
 
   it("shows the CVE staleness caveat only when cve_snapshot_stale is true", async () => {

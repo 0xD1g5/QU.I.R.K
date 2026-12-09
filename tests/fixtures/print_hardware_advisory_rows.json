@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 259 D-10: hand-written cross-surface fixture (not generated). 'devices' are in the API HardwareFinding wire shape /api/scan/latest returns. 'expected_rows' are the visible cell texts per row, in CLI tier order, for both quirk/reports/html_renderer.render_hardware_section (tests/test_print_hardware_advisory_parity.py) and the /print Hardware PQC Advisory (src/dashboard/src/pages/__tests__/print-hardware-advisory.test.tsx). Edit both sides by hand together.",
+  "_comment": "Phase 259 D-10: hand-written cross-surface fixture (not generated). 'devices' are in the API HardwareFinding wire shape /api/scan/latest returns. 'expected_rows' are the visible cell texts per row, in CLI tier order, for both quirk/reports/html_renderer.render_hardware_section (tests/test_print_hardware_advisory_parity.py) and the /print Hardware PQC Advisory (src/dashboard/src/pages/__tests__/print-hardware-advisory.test.tsx). Edit both sides by hand together. The Juniper row is the 259 review WR-05 'version not compared' state (cve_not_compared > 0, no match).",
   "cve_snapshot_stale": true,
   "cve_last_verified": "2026-12-06",
   "devices": [
@@ -31,7 +31,8 @@
       "cve_matches": [],
       "cve_confidence": "low",
       "cve_attempted": true,
-      "is_partial_scan": true
+      "is_partial_scan": true,
+      "cve_not_compared": 0
     },
     {
       "host": "10.20.0.1",
@@ -59,12 +60,21 @@
       "bacnet_firmware": null,
       "bacnet_probe_state": "no_response",
       "cve_matches": [
-        {"cve_id": "CVE-2016-6382", "severity": "HIGH", "source_url": "https://nvd.nist.gov/vuln/detail/CVE-2016-6382"},
-        {"cve_id": "CVE-2017-12240", "severity": "CRITICAL", "source_url": "https://nvd.nist.gov/vuln/detail/CVE-2017-12240"}
+        {
+          "cve_id": "CVE-2016-6382",
+          "severity": "HIGH",
+          "source_url": "https://nvd.nist.gov/vuln/detail/CVE-2016-6382"
+        },
+        {
+          "cve_id": "CVE-2017-12240",
+          "severity": "CRITICAL",
+          "source_url": "https://nvd.nist.gov/vuln/detail/CVE-2017-12240"
+        }
       ],
       "cve_confidence": "high",
       "cve_attempted": true,
-      "is_partial_scan": false
+      "is_partial_scan": false,
+      "cve_not_compared": 0
     },
     {
       "host": "10.20.0.9",
@@ -94,7 +104,8 @@
       "cve_matches": null,
       "cve_confidence": null,
       "cve_attempted": null,
-      "is_partial_scan": false
+      "is_partial_scan": false,
+      "cve_not_compared": null
     },
     {
       "host": "10.20.0.2",
@@ -124,13 +135,46 @@
       "cve_matches": null,
       "cve_confidence": null,
       "cve_attempted": false,
-      "is_partial_scan": false
+      "is_partial_scan": false,
+      "cve_not_compared": null
+    },
+    {
+      "host": "10.20.0.4",
+      "port": 22,
+      "severity": "LOW",
+      "title": "Juniper SRX300 - Hardware PQC Advisory",
+      "description": "PQC status: partial. Confidence: medium. Method: SNMP.",
+      "remediation": "Monitor; re-evaluate 2033+",
+      "quantum_risk": "quantum-vulnerable",
+      "vendor": "Juniper",
+      "model": "SRX300",
+      "pqc_status": "partial",
+      "remediation_tier": "Tier 3",
+      "confidence": "medium",
+      "fingerprint_method": "snmp",
+      "eol_date": null,
+      "snmp_version": "v2c",
+      "bridge_status": null,
+      "modbus_vendor": null,
+      "modbus_model": null,
+      "modbus_firmware": null,
+      "modbus_probe_state": null,
+      "bacnet_vendor": null,
+      "bacnet_model": null,
+      "bacnet_firmware": null,
+      "bacnet_probe_state": null,
+      "cve_matches": [],
+      "cve_confidence": null,
+      "cve_attempted": true,
+      "is_partial_scan": false,
+      "cve_not_compared": 1
     }
   ],
   "expected_rows": [
     ["Tier 1", "Cisco", "ISR4331", "10.20.0.1:22", "unsupported", "high", "2025-11-30", "Replace by 2030", "v2c", "Probe aborted", "No response", "SNMP-confirmed", "2 CVEs (high)CVE-2016-6382, CVE-2017-12240"],
     ["Tier 2", "Palo Alto Networks", "PA-220", "10.20.0.2:22", "unsupported", "high", "2027-08-31", "Firmware upgrade 2030–2033", "No SNMP", "—", "—", "—", "—"],
     ["Tier 3", "Fortinet", "FortiGate-60F", "10.20.0.3:443", "partial", "medium", "—", "Monitor; re-evaluate 2033+", "—", "—", "—", "—", "no CVE match in curated catalog"],
+    ["Tier 3", "Juniper", "SRX300", "10.20.0.4:22", "partial", "medium", "—", "Monitor; re-evaluate 2033+", "v2c", "—", "—", "—", "version not compared with curated catalog"],
     ["Tier N/A", "Unknown", "Unknown", "10.20.0.9:502", "unknown", "low", "—", "EOL before PQC migration window", "v3 failed → v2c", "Modbus", "No match", "Partial (assumed)", "—"]
   ]
 }

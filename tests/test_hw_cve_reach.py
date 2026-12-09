@@ -47,6 +47,7 @@ NEW_HOST = "10.9.0.2"   # post-259 row: stored columns
 NXOS_HOST = "10.9.0.3"  # Cisco NX-OS: must not reach IOS entries
 UNK_HOST = "10.9.0.4"   # vendor "Unknown": skipped at the call site
 ASA_HOST = "10.9.0.5"   # Cisco ASA, no family: must not reach IOS entries
+NOCMP_HOST = "10.9.0.6"  # IOS family, version not read: "not compared"
 
 NXOS_SYSDESCR = (
     "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(8), "
@@ -94,6 +95,7 @@ def _rows() -> list[dict]:
             firmware_version="9.16(3)",
             firmware_os_family=None,
         ),
+        _base(NOCMP_HOST, firmware_os_family="IOS"),
     ]
 
 
@@ -219,6 +221,19 @@ def test_api_nxos_and_asa_rows_get_no_cve(reach_db, host) -> None:
     assert f.cve_confidence is None
 
 
+def test_api_not_compared_row_carries_the_count(reach_db) -> None:
+    """259 review WR-05: an IOS row whose version was not read reaches the
+    two version-ranged IOS entries without comparing either; the API says so
+    (cve_not_compared), so /print does not render "no CVE match"."""
+    by_host = _api_by_host(reach_db)
+    f = by_host[NOCMP_HOST]
+    assert f.cve_attempted is True
+    assert f.cve_matches == []
+    assert f.cve_not_compared == 2
+    assert by_host[NEW_HOST].cve_not_compared == 0
+    assert by_host[UNK_HOST].cve_not_compared is None
+
+
 def test_api_unknown_vendor_skipped(reach_db) -> None:
     f = _api_by_host(reach_db)[UNK_HOST]
     assert f.cve_matches is None
@@ -269,6 +284,9 @@ def test_writer_old_and_new_rows_reach_ios_cves(tmp_path, reach_db, monkeypatch)
         assert by_host[host]["cve_attempted"] is True, host
         assert by_host[host]["cve_matches"] == [], host
     assert by_host[UNK_HOST]["cve_matches"] is None
+    # 259 review WR-05: the CLI report's dict carries the not-compared count.
+    assert by_host[NOCMP_HOST]["cve_not_compared"] == 2
+    assert by_host[NEW_HOST]["cve_not_compared"] == 0
 
 
 # ---------------------------------------------------------------------------
