@@ -66,6 +66,11 @@ from quirk.models import (
     ScanJob,
 )
 from quirk.models_util import latest_successful_hardware_devices
+from quirk.intelligence.calibration import (
+    calibration_note,
+    resolve_merge_calibration,
+    resolve_scan_calibration,
+)
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score
 from quirk.intelligence.scoring import compute_readiness_score
@@ -795,6 +800,7 @@ def _derive_roadmap(
     scan_run_id: Optional[str] = None,
     *,
     profile: Optional[str] = None,
+    weights: Optional[dict] = None,
 ) -> RoadmapData:
     """Build migration roadmap graph from build_phased_roadmap().
 
@@ -808,11 +814,10 @@ def _derive_roadmap(
     lookup key — it has no stable identity across responses.
 
     Phase 201 LIFT-05: `profile` is keyword-only with a `None` default so
-    every existing positional/2-arg call site keeps working unchanged. When
-    supplied, it is threaded into `compute_item_lifts` with NO `weights` —
-    mirroring the endpoint's own `compute_readiness_score(evidence,
-    profile=stored_profile)` call for its current score (RESEARCH Pitfall 4;
-    the CLI/dashboard calibration asymmetry is not normalized here).
+    every existing positional/2-arg call site keeps working unchanged.
+    Phase 258 D-02: `weights` (the scan's calibration overrides) is keyword-
+    only too, and both come from `resolve_scan_calibration` in the caller, so
+    the lifts are scored under exactly the calibration the headline uses.
     """
     try:
         from quirk.intelligence.roadmap import build_phased_roadmap
@@ -850,7 +855,9 @@ def _derive_roadmap(
     # roadmap or raise past this function — it is advisory-only.
     lifts_by_slug: dict = {}
     try:
-        lifts_by_slug = compute_item_lifts(evidence, items_list, profile=profile)
+        lifts_by_slug = compute_item_lifts(
+            evidence, items_list, profile=profile, weights=weights,
+        )
     except Exception:
         logger.exception("_derive_roadmap: score lift computation failed (advisory-only, skipping)")
         lifts_by_slug = {}
@@ -927,9 +934,9 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
     Phase 202 Plan 05 (STORY-02): this is the SAME pipeline `get_latest_scan`
     runs to feed `_derive_roadmap`'s `compute_item_lifts` call — endpoints ->
     `_derive_findings` + identity findings -> `build_evidence_summary` ->
-    `stored_profile` resolution -> `compute_readiness_score` -> raw items via
+    calibration resolution -> `compute_readiness_score` -> raw items via
     `build_phased_roadmap` -> `compute_item_lifts(evidence, items,
-    profile=stored_profile)`. It is extracted here (rather than threading a
+    profile=..., weights=...)`. It is extracted here (rather than threading a
     return value out of `_derive_roadmap`) because `_derive_roadmap`'s
     2-argument call sites are a pinned pre-existing contract exercised by
     `tests/test_dashboard_closure_burndown.py` and
@@ -940,10 +947,10 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
     same-scan, same-slug test (202-05 Task 3) that compares two live API
     responses.
 
-    `weights` is deliberately NOT passed to `compute_item_lifts` — mirrors
-    `_derive_roadmap`'s own call, which passes `profile=` only. Passing
-    `weights` here would reopen the CLI/dashboard calibration asymmetry
-    Phase 201 deliberately left unnormalised (RESEARCH Pitfall 4).
+    Phase 258 D-02: the profile AND the overrides come from
+    `resolve_scan_calibration(db, scan_run_id)`, the same resolver the
+    headline uses. This closes the Phase 201 asymmetry (profile only, read
+    from the newest intelligence file on disk rather than from this scan).
 
     Advisory-only, same posture as `_derive_roadmap`'s own lift computation
     (:1219-1228 above): any exception anywhere in this pipeline is
@@ -970,24 +977,19 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
         except Exception:
             evidence = {}
 
-        stored_profile = None
-        try:
-            from quirk.validate import _latest_intelligence
-            _output_dir = _resolve_output_dir()
-            _intel_path = _latest_intelligence(_output_dir)
-            if _intel_path:
-                _intel_data = json.loads(_intel_path.read_text(encoding="utf-8"))
-                stored_profile = _intel_data.get("calibration", {}).get("profile")
-        except Exception:
-            pass  # fall back to balanced default via profile=None
-
-        score_raw = compute_readiness_score(evidence, profile=stored_profile)
+        # Phase 258 D-02: this scan's own calibration, never the newest file.
+        cal_profile, cal_weights, _recorded = resolve_scan_calibration(db, scan_run_id)
+        score_raw = compute_readiness_score(
+            evidence, profile=cal_profile, weights=cal_weights,
+        )
 
         from quirk.intelligence.roadmap import build_phased_roadmap
         roadmap = build_phased_roadmap(evidence, score_raw)
         items_list = roadmap.get("items", []) if isinstance(roadmap, dict) else []
 
-        return compute_item_lifts(evidence, items_list, profile=stored_profile)
+        return compute_item_lifts(
+            evidence, items_list, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         logger.exception("lift_context_for_scan: lift computation failed (advisory-only, skipping)")
         return {}
@@ -1477,24 +1479,32 @@ def get_latest_scan(
     except Exception:
         evidence = {}
 
-    # Read scan-time profile from intelligence JSON (SCORE-04)
-    stored_profile = None
+    # Phase 258 D-02 / D-03 / A-03: the calibration comes only from the
+    # resolver: the scan's own stored row -> its ScanJob.calibration ->
+    # balanced (with the visible note). Never the newest intelligence file on
+    # disk, which belongs to whichever scan ran last. `_coverage_run_id` is
+    # the real scan_run_id (`response_scan_id` below is MAX(scanned_at) in
+    # the no-scan_id branch, which is not the key calibration rows use).
+    # Sensor rows carry no scan_run_id, so a `?segment=` view uses the latest
+    # MergeRun's recorded calibration (D-04).
     try:
-        from quirk.validate import _latest_intelligence
-        import json as _json
-        # Phase 75 / WR-15 / D-16: validated path-traversal-safe resolution
-        _output_dir = _resolve_output_dir()
-        _intel_path = _latest_intelligence(_output_dir)
-        if _intel_path:
-            _intel_data = _json.loads(_intel_path.read_text(encoding="utf-8"))
-            stored_profile = _intel_data.get("calibration", {}).get("profile")
+        if segment is not None:
+            cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+        else:
+            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(
+                db, _coverage_run_id,
+            )
     except Exception:
-        pass  # fall back to balanced default via profile=None
+        logger.exception("scan_latest: calibration resolution failed; scoring as balanced")
+        cal_profile, cal_weights, cal_recorded = "balanced", None, False
+    cal_note = calibration_note(cal_profile, cal_recorded)
 
     # Compute score and confidence
     try:
         from quirk.intelligence.scoring import compute_readiness_score
-        score_raw = compute_readiness_score(evidence, profile=stored_profile)
+        score_raw = compute_readiness_score(
+            evidence, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         score_raw = {"score": 0, "rating": "POOR", "subscores": {}, "drivers": []}
 
@@ -1545,6 +1555,9 @@ def get_latest_scan(
         coverage_disclosure=score_raw.get("coverage_disclosure"),
         scoring_version=score_raw.get("scoring_version"),
         scoring_version_note=score_raw.get("scoring_version_note"),
+        calibration_profile=cal_profile,
+        calibration_recorded=cal_recorded,
+        calibration_note=cal_note,
     )
 
     confidence = ConfidenceData(
@@ -1599,7 +1612,10 @@ def get_latest_scan(
     # same value here (rather than the unrelated `_checkpoint_scan_run_id`
     # derived below for partial_failures) keeps this join on the convention
     # `quirk/intelligence/closure.py` writes against.
-    roadmap = _derive_roadmap(evidence, score_raw, db=db, scan_run_id=response_scan_id, profile=stored_profile)
+    roadmap = _derive_roadmap(
+        evidence, score_raw, db=db, scan_run_id=response_scan_id,
+        profile=cal_profile, weights=cal_weights,
+    )
 
     # Phase 201 LIFT-05: projected_score is an independent aggregate
     # simulation, never a sum of the per-node score_lift values above
@@ -1615,7 +1631,9 @@ def get_latest_scan(
     try:
         from quirk.intelligence.roadmap import build_phased_roadmap
         _projection_items = build_phased_roadmap(evidence, score_raw).get("items", [])
-        projected_score = compute_projected_score(evidence, _projection_items, profile=stored_profile)
+        projected_score = compute_projected_score(
+            evidence, _projection_items, profile=cal_profile, weights=cal_weights,
+        )
     except Exception:
         logger.exception("scan_latest: score projection failed (advisory-only, skipping)")
         projected_score = None
