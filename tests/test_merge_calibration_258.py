@@ -613,3 +613,107 @@ def test_merge_scan_omitting_the_recorded_flag_records_nothing_and_scores_balanc
     expected = _report_score(_union(db_path), "balanced", None)
     assert expected != _report_score(_union(db_path), "strict", O)
     assert result["score"] == row.score == expected
+
+
+# ------------------------------------------- 258 review-3 WR-02: DB/config pairing
+
+
+def _lenient_cwd_config():
+    """A scanning project's ./config.yaml in the cwd, unrelated to the console."""
+    return _write_console_config(Path(os.getcwd()) / "config.yaml", "lenient", None)
+
+
+@pytest.mark.parametrize("db_from", ["flag", "env"])
+def test_cli_merge_never_pairs_a_named_db_with_the_cwd_config_yaml(
+    tmp_path, console, monkeypatch, capsys, db_from,
+):
+    """258 review-3 WR-02: the console server reads its DB and ./config.yaml
+    from one working directory. When `quirk sensor merge` is given the DB by
+    --db or QUIRK_DB_PATH and no --config / QUIRK_CONFIG_PATH, the cwd's
+    config.yaml belongs to whatever project the analyst is in, not to that
+    console: the merge records "not recorded", scores balanced and warns how to
+    pass --config. It never records the cwd file's lenient."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+    from quirk.intelligence.calibration import resolve_merge_calibration
+
+    monkeypatch.delenv("QUIRK_CONFIG_PATH", raising=False)
+    _lenient_cwd_config()
+    console_dir = tmp_path / "var-lib-quirk"
+    console_dir.mkdir()
+    db_path = _seed_db(console_dir)
+    if db_from == "env":
+        monkeypatch.setenv("QUIRK_DB_PATH", db_path)
+        ns = argparse.Namespace(db=None, stale_days=30, config=None)
+    else:
+        monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+        ns = argparse.Namespace(db=db_path, stale_days=30, config=None)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(ns)
+    assert exc.value.code == 0
+    err = capsys.readouterr().err
+    assert "--config" in err and "QUIRK_CONFIG_PATH" in err
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile is None
+    assert row.calibration_overrides_json is None
+    assert row.score == _report_score(_union(db_path), "balanced", None)
+    assert row.score != _report_score(_union(db_path), "lenient", None)
+    assert resolve_merge_calibration(None, row) == ("balanced", None, False)
+
+
+def test_cli_merge_pairs_an_explicit_db_that_is_the_cwd_default(tmp_path, console, monkeypatch):
+    """WR-02: pairing is by which database it is, not by how it was named:
+    `--db ./quirk-output/quirk.db` in the console's directory is the database
+    the console server there uses with ./config.yaml, so that config records."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+
+    monkeypatch.delenv("QUIRK_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("QUIRK_DB_PATH", raising=False)
+    cwd = Path(os.getcwd())
+    (cwd / "quirk-output").mkdir()
+    db_path = _seed_db(cwd / "quirk-output", name="quirk.db")
+    _write_console_config(cwd / "config.yaml", "strict", O)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db="./quirk-output/quirk.db", stale_days=30, config=None))
+    assert exc.value.code == 0
+    assert _latest_merge_run(db_path).calibration_profile == "strict"
+
+
+def test_named_db_with_quirk_config_path_still_records(tmp_path, console, monkeypatch):
+    """WR-02: QUIRK_CONFIG_PATH names the console config on purpose, so a DB
+    from QUIRK_DB_PATH with it set records that config (the console.env form)."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+
+    console("strict", O)
+    _lenient_cwd_config()
+    db_path = _seed_db(tmp_path)
+    monkeypatch.setenv("QUIRK_DB_PATH", db_path)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=None, stale_days=30, config=None))
+    assert exc.value.code == 0
+    assert _latest_merge_run(db_path).calibration_profile == "strict"
+
+
+def test_pre_phase_documented_merge_form_does_not_borrow_the_cwd_config(tmp_path):
+    """WR-02 real-process probe: `QUIRK_DB_PATH=<console db> quirk sensor merge`
+    run from a project directory holding a lenient config.yaml exits 0, warns
+    on stderr, and records "not recorded", not lenient."""
+    import subprocess
+    import sys
+
+    console_dir = tmp_path / "console"
+    console_dir.mkdir()
+    db_path = _seed_db(console_dir)
+    project = tmp_path / "project"
+    project.mkdir()
+    _write_console_config(project / "config.yaml", "lenient", None)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("QUIRK_CONFIG_PATH", "QUIRK_DB_PATH")}
+    env["QUIRK_DB_PATH"] = db_path
+    run_scan = Path(__file__).resolve().parents[1] / "run_scan.py"
+    proc = subprocess.run(
+        [sys.executable, str(run_scan), "sensor", "merge"],
+        cwd=project, env=env, capture_output=True, text=True, timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "--config" in proc.stderr
+    assert _latest_merge_run(db_path).calibration_profile is None

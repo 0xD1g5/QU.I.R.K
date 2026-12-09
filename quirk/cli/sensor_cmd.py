@@ -171,7 +171,8 @@ def run_sensor(argv: list[str]) -> None:
         help=(
             "Console config.yaml whose intelligence.* calibration scores the "
             "merged view (default: as the console server resolves it, "
-            "$QUIRK_CONFIG_PATH, else ./config.yaml)"
+            "$QUIRK_CONFIG_PATH, else ./config.yaml when the database is "
+            "this directory's default)"
         ),
     )
     merge_p.add_argument(
@@ -1147,8 +1148,12 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # is scored balanced and recorded as not recorded (D-03 note).
     from quirk.intelligence.calibration import load_console_calibration
 
+    from quirk.intelligence.calibration import db_pairs_with_cwd_config
+
     explicit_config = getattr(args, "config", None)
-    cal_profile, cal_weights, cal_from_config = load_console_calibration(explicit_config)
+    cal_profile, cal_weights, cal_from_config = load_console_calibration(
+        explicit_config, db_path=db_path,
+    )
     if explicit_config and not cal_from_config:
         # 258 review-2 WR-04: a --config the operator named on purpose that is
         # missing, unreadable or not a console config (e.g. a sensor.yaml) must
@@ -1161,7 +1166,22 @@ def _cmd_merge(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         sys.exit(2)
-    if not cal_from_config:
+    if not cal_from_config and not (
+        explicit_config or os.environ.get("QUIRK_CONFIG_PATH")
+        or db_pairs_with_cwd_config(db_path)
+    ):
+        # 258 review-3 WR-02: the console server reads its DB and ./config.yaml
+        # from one directory; a DB named by --db / QUIRK_DB_PATH is not paired
+        # with this directory's config.yaml.
+        print(
+            f"WARNING: the database {db_path} was named by --db or "
+            "QUIRK_DB_PATH, so ./config.yaml in this directory is not taken as "
+            "its console config. Pass --config <console config.yaml> or set "
+            "QUIRK_CONFIG_PATH. The merged view is scored as balanced and its "
+            "calibration is recorded as not recorded.",
+            file=sys.stderr,
+        )
+    elif not cal_from_config:
         print(
             "WARNING: no readable console config (pass --config, set "
             "QUIRK_CONFIG_PATH, or run beside the console's ./config.yaml); the "

@@ -217,8 +217,25 @@ def is_sensor_origin(endpoints: Any) -> bool:
 SENSOR_YAML_KEYS = frozenset({"sensor_id", "hmac_key", "console_api_token", "console_url"})
 
 
+def db_pairs_with_cwd_config(db_path: Optional[str]) -> bool:
+    """258 review-3 WR-02: True when ``db_path`` is a database the console
+    server would open from this working directory with no QUIRK_DB_PATH
+    (``deps.CWD_DB_CANDIDATES``). Only then is ./config.yaml here that
+    console's config: the server reads its DB and ./config.yaml from one
+    directory, while ``quirk sensor merge --db X`` / ``QUIRK_DB_PATH=X`` can
+    be run from any project directory. ``None`` means the caller resolved no
+    DB, so the server's own fallback applies unchanged."""
+    if db_path is None:
+        return True
+    from quirk.dashboard.api.deps import CWD_DB_CANDIDATES
+
+    target = os.path.realpath(db_path)
+    return any(os.path.realpath(c) == target for c in CWD_DB_CANDIDATES)
+
+
 def load_console_calibration(
     config_path: Optional[str] = None,
+    db_path: Optional[str] = None,
 ) -> Tuple[str, Overrides, bool]:
     """D-04: the console's configured calibration, read at merge time.
 
@@ -227,6 +244,9 @@ def load_console_calibration(
     ``server_config_path()`` (QUIRK_CONFIG_PATH, else ./config.yaml), so
     ``quirk sensor merge`` run beside the console's ./quirk-output/quirk.db
     reads the same config the console server and its auto-merge read.
+    258 review-3 WR-02: given the merge's ``db_path``, the ./config.yaml
+    fallback applies only when that DB is this directory's default
+    (db_pairs_with_cwd_config); otherwise it is not recorded.
 
     258 review WR-03: when the config is missing, unreadable or not a mapping
     this returns ('balanced', None, False). The caller scores balanced but
@@ -239,6 +259,20 @@ def load_console_calibration(
     """
     from quirk.util.server_config import server_config_path
 
+    if (
+        not config_path
+        and not os.environ.get("QUIRK_CONFIG_PATH")
+        and not db_pairs_with_cwd_config(db_path)
+    ):
+        # 258 review-3 WR-02: a DB named by --db / QUIRK_DB_PATH is never
+        # paired with this directory's ./config.yaml.
+        logger.warning(
+            "console calibration: database %r is not this directory's default "
+            "database, so ./config.yaml is not read as its console config; "
+            "merged view scored as balanced and recorded as not recorded",
+            db_path,
+        )
+        return DEFAULT_PROFILE, None, False
     effective = config_path or server_config_path()
     if not effective or not os.path.isfile(effective):
         logger.warning(

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,641 lines, in reading order.
+Five guides, 8,647 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2015,7 +2015,10 @@ as <profile>." (see `docs/report-interpretation.md` §3.6, "One scan, one calibr
 automatic merge read the console's `intelligence.profile` and `calibration_overrides` when the merge
 runs. Both resolve the console config the way the dashboard server does: the file named by
 `QUIRK_CONFIG_PATH`, else `./config.yaml` in the working directory (the same directory whose
-`./quirk-output/quirk.db` is the default database). `quirk sensor merge --config <file>` names the
+`./quirk-output/quirk.db` is the default database). `quirk sensor merge` uses that `./config.yaml`
+only when its database is also this directory's default; given another database by `--db` or
+`QUIRK_DB_PATH` and no `--config` or `QUIRK_CONFIG_PATH`, it warns and records no calibration.
+`quirk sensor merge --config <file>` names the
 console config explicitly. Only the file's `intelligence:` block is read, so a console config.yaml
 that holds just `intelligence:`, `security:` and `console:` is enough; a `sensor.yaml` (it carries
 `sensor_id`, `hmac_key`, `console_api_token` or `console_url`) is not a console config. That calibration is recorded with
@@ -6023,13 +6026,16 @@ quirk sensor merge
 
 # Optional flags:
 quirk sensor merge --stale-days 7       # ignore sensors silent > 7 days (default 30)
-quirk sensor merge --db /path/to/quirk.db   # merge a database other than the default
+quirk sensor merge --db /path/to/quirk.db --config /path/to/config.yaml   # another console's database and its config
 quirk sensor merge --config /etc/quirk/config.yaml   # console config whose calibration scores the merge
 ```
 
 The merged score uses the console's `intelligence` calibration from `--config`, else the
 console server's own config: `QUIRK_CONFIG_PATH`, else `./config.yaml` (the same working directory
-whose `./quirk-output/quirk.db` is the default database). With no readable config, the merge is
+whose `./quirk-output/quirk.db` is the default database). `./config.yaml` is used only when the
+database is also this directory's default: with `--db` or `QUIRK_DB_PATH` naming another database
+and neither `--config` nor `QUIRK_CONFIG_PATH`, the merge prints a warning naming `--config` and
+records the calibration as not recorded. With no readable config, the merge is
 scored as `balanced` and shows "Calibration not recorded for this scan; scored as balanced."
 Only the config's `intelligence:` block is read: a console config.yaml with just `intelligence:`,
 `security:` and `console:` is enough. A `--config` file that is missing, unreadable or not a
@@ -6453,7 +6459,7 @@ enabling `all-sensors-in` with auto-merge disabled can always run:
 ```bash
 quirk sensor merge
 # Or with custom options:
-quirk sensor merge --stale-days 7 --db /var/quirk/quirk.db
+quirk sensor merge --stale-days 7 --db /var/quirk/quirk.db --config /etc/quirk/config.yaml
 ```
 
 ---
