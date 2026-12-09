@@ -255,36 +255,75 @@ def _subnet_24(ip: str) -> str:
     return ip
 
 
-def fill_firmware_from_text(row, text: Optional[str]) -> bool:
+# 259 review WR-02: the documented firmware precedence, sysDescr > HTTP body >
+# SSH banner. The rank of the source that filled a row's reading is kept in
+# memory on the row (``_FIRMWARE_RANK_ATTR``; it is not a column).
+FIRMWARE_SOURCE_RANK = {"banner": 1, "http": 2, "sysdescr": 3}
+_FIRMWARE_RANK_ATTR = "_quirk_firmware_source_rank"
+
+
+def fill_firmware_from_text(
+    row, text: Optional[str], *, source: str = "sysdescr"
+) -> bool:
     """Fills ``firmware_os_family`` / ``firmware_version`` from device text
     (Phase 259 D-01 / A-01). Returns True when it set anything.
 
     Reads ``(family, version)`` with ``hw_cve.extract_os_version`` (bounded
     stdlib extractor; values come only from its version charset, T-259-09).
+    ``source`` is ``"sysdescr"``, ``"http"`` or ``"banner"``; the precedence
+    is sysDescr > HTTP > SSH banner (``FIRMWARE_SOURCE_RANK``).
 
-    - The family is set only when the row has none.
-    - The version is set only when the row has none AND the text's family
-      equals the row's family after the family step (stored before, or set by
-      this same call). A version read from one OS is therefore never stored
-      under another OS's family (a PAN-OS sysDescr followed by a FortiGate
-      HTTP body leaves the version empty).
+    - A reading from a HIGHER-ranked source than the one that filled the row
+      replaces the stored reading as a (family, version) pair (WR-02): a
+      different family brings its own version (or none); the same family
+      keeps the stored version only when the new text carries none, since
+      that version was read from text naming the same family (A-01).
+    - A reading from a same-or-lower-ranked source only fills empty fields:
+      the family when the row has none, and the version when the row has none
+      AND the text's family equals the row's family after the family step. A
+      version read from one OS is therefore never stored under another OS's
+      family (a PAN-OS sysDescr followed by a FortiGate HTTP body leaves the
+      version empty).
+    - A row whose reading was not filled in this process (a persisted row,
+      a sensor row) has no recorded source and is only ever filled, never
+      replaced.
 
-    Fill-if-empty makes the first source to call this win, so callers set the
-    precedence by call order. Callers wrap this in ``except AttributeError``
-    for unmigrated ORM rows, like every other optional-column write here.
+    Callers wrap this in ``except AttributeError`` for unmigrated ORM rows,
+    like every other optional-column write here.
     """
     from quirk.scanner.hw_cve import extract_os_version
 
     family, version = extract_os_version(text)
     if not family:
         return False
+    rank = FIRMWARE_SOURCE_RANK[source]
+    stored_family = getattr(row, "firmware_os_family", None) or None
+    stored_version = getattr(row, "firmware_version", None) or None
+    if stored_family or stored_version:
+        stored_rank = getattr(row, _FIRMWARE_RANK_ATTR, None)
+        if stored_rank is None:
+            stored_rank = max(FIRMWARE_SOURCE_RANK.values())
+    else:
+        stored_rank = 0
+
+    if rank > stored_rank:
+        if family != stored_family:
+            new_pair = (family, version)
+        else:
+            new_pair = (family, version or stored_version)
+        setattr(row, _FIRMWARE_RANK_ATTR, rank)
+        if new_pair == (stored_family, stored_version):
+            return False
+        row.firmware_os_family, row.firmware_version = new_pair
+        return True
+
     changed = False
-    if not getattr(row, "firmware_os_family", None):
+    if not stored_family:
         row.firmware_os_family = family
         changed = True
     if (
         version
-        and not getattr(row, "firmware_version", None)
+        and not stored_version
         and row.firmware_os_family == family
     ):
         row.firmware_version = version
@@ -700,12 +739,17 @@ def fingerprint_one(
                 pass
 
         # ── Phase 259 D-01 / A-01: firmware version + OS family ─────────
-        # Fill-if-empty, so call order is the precedence: SNMP sysDescr
-        # (Step 3) > HTTP body (Step 2) > SSH banner (Step 1). Vendor, model,
+        # Precedence SNMP sysDescr (Step 3) > HTTP body (Step 2) > SSH banner
+        # (Step 1), by source rank (WR-02): the sweep's later sysDescr
+        # replaces an HTTP/banner reading stored here. Vendor, model,
         # pqc_status and confidence are not touched here.
         try:
-            for _fw_text in (_snmp_raw, *_http_bodies, banner):
-                fill_firmware_from_text(device, _fw_text)
+            for _fw_text, _fw_source in (
+                (_snmp_raw, "sysdescr"),
+                *((_b, "http") for _b in _http_bodies),
+                (banner, "banner"),
+            ):
+                fill_firmware_from_text(device, _fw_text, source=_fw_source)
         except AttributeError:
             # ORM columns not yet migrated — skip assignment
             pass

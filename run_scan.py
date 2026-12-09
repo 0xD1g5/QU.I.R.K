@@ -1588,11 +1588,15 @@ def run_snmp_sweep_and_persist(
                 ):
                     _row.model = _res.get("model")
                 # Phase 259 D-07 / D-01: the catalog PQC status fingerprinting
-                # gives (only an unknown status, only the row's own vendor)
-                # and the sysDescr firmware reading, both fill-if-empty.
+                # gives (only an unknown status, only the row's own vendor),
+                # fill-if-empty, and the sysDescr firmware reading, which
+                # replaces an HTTP/banner reading this run stored (WR-02:
+                # sysDescr > HTTP > SSH banner).
                 try:
                     apply_matrix_pqc_status(_row, _res.get("snmp_sysdescr") or "")
-                    fill_firmware_from_text(_row, _res.get("snmp_sysdescr"))
+                    fill_firmware_from_text(
+                        _row, _res.get("snmp_sysdescr"), source="sysdescr"
+                    )
                 except AttributeError:
                     # ORM columns not yet migrated — skip assignment
                     pass
@@ -1778,7 +1782,9 @@ def run_snmp_sweep_and_persist(
                 # reading as fingerprint Step 3, before the tier is derived.
                 try:
                     apply_matrix_pqc_status(_snmp_dev, _res.get("snmp_sysdescr") or "")
-                    fill_firmware_from_text(_snmp_dev, _res.get("snmp_sysdescr"))
+                    fill_firmware_from_text(
+                        _snmp_dev, _res.get("snmp_sysdescr"), source="sysdescr"
+                    )
                 except AttributeError:
                     # ORM columns not yet migrated — skip assignment
                     pass

@@ -510,19 +510,85 @@ def test_http_body_fills_fortios_when_it_is_the_only_source(monkeypatch) -> None
     assert device.firmware_version == "v7.2.5,build1517"
 
 
-def test_sysdescr_version_wins_over_http_body(monkeypatch) -> None:
-    """Precedence sysDescr > HTTP: an unmatched HTTP response carrying an IOS
-    version and a sysDescr carrying another -> the sysDescr version."""
+_CISCO_HTTP_BODY = (
+    "Server: cisco-IOS <html>Cisco IOS Software, C800 Software "
+    "(C800-UNIVERSALK9-M), Version 15.1(1)SY, RELEASE SOFTWARE</html>"
+)
+
+
+def test_http_identified_device_reading_is_replaced_by_a_later_sysdescr(
+    monkeypatch,
+) -> None:
+    """WR-02 (the real case): a *matched* HTTP body identifies the vendor, so
+    Step 3 SNMP is skipped and the HTTP body fills the reading. The bulk
+    sweep's sysDescr for the same row arrives later and, being the higher
+    precedence source (sysDescr > HTTP > SSH banner), replaces the pair."""
+    import quirk.scanner.hardware_scanner as hw_mod
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
     http = {
-        "entry": None,
-        "body": "Cisco IOS Software, Version 15.1(1)SY",
+        "entry": hw_mod._match_matrix(_CISCO_HTTP_BODY),
+        "body": _CISCO_HTTP_BODY,
         "responded": True,
     }
+    assert http["entry"] is not None
     device = _run_fingerprint(
         monkeypatch, banner="SSH-2.0-OpenSSH_9.6", http=http, sysdescr=_LAB_SYSDESCR
     )
-    assert device.firmware_os_family == "IOS"
-    assert device.firmware_version == "15.2(4)M3"
+    assert device.vendor == "Cisco"
+    assert device.snmp_version is None  # Step 3 skipped: the sweep will probe it
+    assert (device.firmware_os_family, device.firmware_version) == ("IOS", "15.1(1)SY")
+
+    assert fill_firmware_from_text(device, _LAB_SYSDESCR, source="sysdescr") is True
+    assert (device.firmware_os_family, device.firmware_version) == ("IOS", "15.2(4)M3")
+
+
+def test_lower_precedence_reading_never_replaces_a_higher_one() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    fill_firmware_from_text(row, _LAB_SYSDESCR, source="sysdescr")
+    assert fill_firmware_from_text(row, _CISCO_HTTP_BODY, source="http") is False
+    assert fill_firmware_from_text(row, _CISCO_HTTP_BODY, source="banner") is False
+    assert (row.firmware_os_family, row.firmware_version) == ("IOS", "15.2(4)M3")
+
+    row = _blank_row()
+    fill_firmware_from_text(row, _CISCO_HTTP_BODY, source="http")
+    assert fill_firmware_from_text(row, _LAB_SYSDESCR, source="banner") is False
+    assert row.firmware_version == "15.1(1)SY"
+
+
+def test_higher_precedence_reading_replaces_family_and_version_as_a_pair() -> None:
+    """WR-02 / A-01: a higher-precedence reading of a different family brings
+    its own version (or none); a lower source's version never survives under
+    the new family."""
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    fill_firmware_from_text(row, _FORTI_BODY, source="http")
+    assert (row.firmware_os_family, row.firmware_version) == ("FortiOS", "v7.2.5,build1517")
+    assert fill_firmware_from_text(row, _PANOS_SYSDESCR, source="sysdescr") is True
+    assert (row.firmware_os_family, row.firmware_version) == ("PAN-OS", None)
+
+
+def test_same_family_sysdescr_without_version_keeps_the_http_version() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    fill_firmware_from_text(row, "PAN-OS 10.2.3-h1", source="http")
+    fill_firmware_from_text(row, _PANOS_SYSDESCR, source="sysdescr")
+    assert (row.firmware_os_family, row.firmware_version) == ("PAN-OS", "10.2.3-h1")
+
+
+def test_persisted_reading_without_a_recorded_source_is_never_replaced() -> None:
+    """A reading this process did not fill (a persisted or sensor row) has no
+    recorded source and is only filled, never replaced."""
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    row.firmware_os_family = "PAN-OS"
+    assert fill_firmware_from_text(row, _LAB_SYSDESCR, source="sysdescr") is False
+    assert (row.firmware_os_family, row.firmware_version) == ("PAN-OS", None)
 
 
 def test_panos_sysdescr_then_fortigate_body_stores_no_version(monkeypatch) -> None:

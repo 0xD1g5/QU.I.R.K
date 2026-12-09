@@ -401,6 +401,38 @@ def test_panos_row_gets_no_version_from_cisco_sysdescr(db_path, snmp_stubs):
     assert (row.vendor, row.pqc_status) == ("Palo Alto", "unsupported")
 
 
+def test_http_identified_row_gets_the_sweep_sysdescr_reading(db_path, snmp_stubs,
+                                                              monkeypatch):
+    """259 review WR-02, end to end: fingerprint_one identifies the vendor from
+    a matched HTTP body, so Step 3 SNMP is skipped and the HTTP body fills
+    the firmware reading. The bulk sweep then probes the host (A-07 keeps rows
+    with snmp_version None) and its sysDescr, the higher-precedence source,
+    replaces the HTTP pair."""
+    import quirk.scanner.hardware_scanner as hw_mod
+    from quirk.models import CryptoEndpoint
+
+    body = ("<html>Cisco IOS Software, C800 Software (C800-UNIVERSALK9-M), "
+            "Version 15.1(1)SY, RELEASE SOFTWARE</html>")
+    answers = [{"entry": hw_mod._match_matrix(body), "body": body, "responded": True}]
+    monkeypatch.setattr(hw_mod, "_probe_http_mgmt",
+                        lambda host, port, timeout: answers.pop(0) if answers else None)
+    ep = CryptoEndpoint.__new__(CryptoEndpoint)
+    ep.__dict__.update(host="10.0.3.9", port=22, protocol="SSH",
+                       service_detail="SSH-2.0-OpenSSH_9.6", ssh_audit_json=None)
+    dev = hw_mod.fingerprint_one(ep, timeout=1, cfg=_cfg())
+    assert dev.vendor == "Cisco" and dev.snmp_version is None
+    assert (dev.firmware_os_family, dev.firmware_version) == ("IOS", "15.1(1)SY")
+    with get_session(db_path) as s:
+        s.add(dev)
+        s.commit()
+
+    snmp_stubs.answers = {"10.0.3.9": LAB_DESCR}
+    _sweep(db_path, ["10.0.3.9"], hw_batch=[dev])
+    row = _rows(db_path, "10.0.3.9")[0]
+    assert row.snmp_sysdescr == LAB_DESCR
+    assert (row.firmware_os_family, row.firmware_version) == ("IOS", "15.2(4)M3")
+
+
 # --------------------------------------------------------------- D-08 tiers
 
 def test_new_row_tier_2_without_eol(db_path, snmp_stubs, monkeypatch):
