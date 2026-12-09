@@ -1153,9 +1153,6 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
     # key -> (count, earliest scanned_at). The scan's start is the representative
     # timestamp; using max() would report a scan as happening at its last stage.
     groups: dict[str, tuple[int, datetime]] = {}
-    # Phase 258 D-02: keys that ARE a stored scan_run_id (not a legacy
-    # second-truncated timestamp), so calibration resolves by the real id.
-    keyed_ids: set[str] = set()
     for row_ts, row_run_id in raw_rows:
         if row_ts is None:
             continue
@@ -1175,8 +1172,6 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # (CLAUDE.md TOOL-04 precedent — a hand-derived list is not a
         # safeguard).
         key = row_run_id or row_ts.replace(microsecond=0).isoformat(sep=" ")
-        if row_run_id:
-            keyed_ids.add(row_run_id)
         prev = groups.get(key)
         if prev is None:
             groups[key] = (1, row_ts)
@@ -1236,17 +1231,17 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # calibration comes only from the resolver for this session's own
         # scan_run_id: its stored scan_calibration row (profile + overrides),
         # then its ScanJob.calibration (name only), then balanced, with the
-        # visible note whenever it is not the stored row. A legacy session (no
-        # scan_run_id) resolves through its prefix-matched job's scan_run_id,
-        # or falls straight to balanced + note. `calibration` above stays the
+        # visible note whenever it is not the stored row. 258 review WR-01: the
+        # key is this row's scan_id, the same value the headline (?scan_id=),
+        # Compare and Trends resolve on. A legacy session (no scan_run_id) is
+        # keyed by its second-truncated timestamp, which matches no stored row
+        # and no job, so it scores balanced + note on every surface. It is
+        # never resolved through the prefix-matched job above, which can be
+        # another scan's. `calibration` above stays the
         # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
         # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
-        if ts_str in keyed_ids:
-            cal_key: Optional[str] = ts_str
-        else:
-            cal_key = job.scan_run_id if job is not None else None
         try:
-            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, cal_key)
+            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
         except Exception as exc:
             logger.debug("calibration resolution failed (non-fatal): %s", safe_str(exc))
             cal_profile, cal_weights, cal_recorded = "balanced", None, False

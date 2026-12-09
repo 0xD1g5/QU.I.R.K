@@ -332,3 +332,39 @@ def test_compare_side_without_a_record_carries_the_note(env):
     assert sb["score"] == _score(_evidence(Session, C), "balanced")
     assert sb["calibration_recorded"] is False
     assert sb["calibration_note"] == NOT_RECORDED_BALANCED
+
+
+# ---------------------------------------------------------------------------
+# 258 review WR-01: a legacy (NULL scan_run_id) history row resolves on the
+# same key its headline, Compare and Trends use, never through a prefix-matched
+# job, and never under another scan's stored row.
+# ---------------------------------------------------------------------------
+
+
+def test_legacy_history_row_never_borrows_a_prefix_matched_scans_calibration(env):
+    client, Session, _decoy = env
+    ts_legacy = datetime(2026, 11, 28, 10, 0, 0, 500000)
+    # Another scan whose run id shares the legacy row's second: a prefix LIKE
+    # on "2026-11-28T10:00:00" matches its job, and it has a stored strict row.
+    other_run = "2026-11-28T10:00:00.123456+00:00"
+    db = Session()
+    db.add(_endpoint(None, ts_legacy))
+    db.add(ScanJob(
+        job_id=str(uuid.uuid4()), status="completed", target="other.example.com",
+        profile="deep", calibration="strict", scan_run_id=other_run,
+    ))
+    record_scan_calibration(db, other_run, "strict", O_A)
+    db.commit()
+    db.close()
+
+    rows = {r["scan_id"]: r for r in client.get("/api/scans").json()}
+    legacy_key = ts_legacy.replace(microsecond=0).isoformat(sep=" ")
+    row = rows[legacy_key]
+    headline = client.get("/api/scan/latest", params={"scan_id": legacy_key}).json()["score"]
+    compare = client.get("/api/compare", params={"a": A, "b": legacy_key}).json()["scan_b"]
+
+    assert row["calibration_recorded"] is False
+    assert row["calibration_profile"] == "balanced"
+    assert row["calibration_note"] == NOT_RECORDED_BALANCED
+    assert row["score"] == headline["score"] == compare["score"]
+    assert row["calibration_note"] == headline["calibration_note"] == compare["calibration_note"]
