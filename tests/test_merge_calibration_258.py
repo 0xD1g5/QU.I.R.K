@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 import yaml
@@ -200,14 +201,69 @@ def test_auto_merge_scores_and_records_console_calibration(tmp_path, console):
         assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
 
 
-def test_merge_without_console_config_is_balanced(tmp_path, console):
-    """No console config file anywhere -> balanced, NULL overrides, recorded."""
+def test_merge_without_console_config_is_balanced_and_not_recorded(tmp_path, console):
+    """258 review WR-03: no console config file -> scored balanced, but the
+    MergeRun records NO calibration, so the merged view discloses the D-03
+    "not recorded" note instead of claiming balanced was configured."""
+    from quirk.intelligence.calibration import resolve_merge_calibration
+
     db_path = _seed_db(tmp_path)
     _run_cli_merge(db_path)
     row = _latest_merge_run(db_path)
-    assert row.calibration_profile == "balanced"
+    assert row.calibration_profile is None
     assert row.calibration_overrides_json is None
     assert row.score == _report_score(_union(db_path), "balanced", None)
+    assert resolve_merge_calibration(None, row) == ("balanced", None, False)
+
+
+def test_merge_with_unreadable_console_config_is_not_recorded(tmp_path, console, monkeypatch):
+    """WR-03: a console config that fails to load is never recorded as balanced."""
+    bad = tmp_path / "bad-console.yaml"
+    bad.write_text("scan: [unclosed\n", encoding="utf-8")
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(bad))
+    db_path = _seed_db(tmp_path)
+    _run_cli_merge(db_path)
+    assert _latest_merge_run(db_path).calibration_profile is None
+
+
+def test_auto_merge_with_missing_console_config_is_not_recorded(tmp_path, console):
+    """WR-03: the auto-merge path discloses a missing config the same way."""
+    from quirk.dashboard.api.routes.sensor import run_auto_merge
+
+    db_path = _seed_db(tmp_path)
+    run_auto_merge(db_path, str(tmp_path / "absent.yaml"))
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile is None
+    assert row.score == _report_score(_union(db_path), "balanced", None)
+
+
+def test_cli_merge_never_reads_config_yaml_from_the_shell_cwd(tmp_path, console, monkeypatch):
+    """WR-03 / D-04: `quirk sensor merge --db X` run from an unrelated directory
+    must not score the console under whatever ./config.yaml sits in the shell's
+    cwd. With no --config and no QUIRK_CONFIG_PATH it records "not recorded"."""
+    monkeypatch.delenv("QUIRK_CONFIG_PATH", raising=False)
+    _write_console_config(Path(os.getcwd()) / "config.yaml", "lenient", None)
+    db_path = _seed_db(tmp_path)
+    _run_cli_merge(db_path)
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile is None
+    assert row.score == _report_score(_union(db_path), "balanced", None)
+
+
+def test_cli_merge_config_flag_selects_the_console_config(tmp_path, console, monkeypatch):
+    """WR-03: `quirk sensor merge --config <console config.yaml>` is the explicit
+    path, ahead of QUIRK_CONFIG_PATH, exactly like the console's own readers."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+
+    console("lenient", None)  # QUIRK_CONFIG_PATH points at a lenient config
+    explicit = _write_console_config(tmp_path / "explicit.yaml", "strict", O)
+    db_path = _seed_db(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=db_path, stale_days=30, config=explicit))
+    assert exc.value.code == 0
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile == "strict"
+    assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
 
 
 def test_empty_union_merge_run_records_calibration(tmp_path, console):

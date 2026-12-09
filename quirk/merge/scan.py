@@ -219,6 +219,7 @@ def merge_scan(
     weights: Optional[Dict[str, float]] = None,
     output_dir: Optional[str] = None,
     findings_deriver: Optional[FindingsDeriver] = None,
+    calibration_recorded: bool = True,
 ) -> Dict[str, Any]:
     """Run the cross-sensor merge pipeline and return a result dict.
 
@@ -244,6 +245,11 @@ def merge_scan(
             compute_readiness_score. profile and weights are recorded on the
             MergeRun row (calibration_profile / calibration_overrides_json) so
             /api/merge/latest rescoring uses the same calibration (D-04).
+        calibration_recorded: 258 review WR-03. False when ``profile`` /
+            ``weights`` are a fallback (no readable console config, see
+            load_console_calibration's ``from_config``): the merge is scored
+            with them but the MergeRun records NULL calibration columns, so
+            resolve_merge_calibration reports it as not recorded (D-03).
         output_dir: Directory for CBOM artifact output.  When None, CBOM artifacts
             are not written and cbom_json_path / cbom_xml_path will be None in the
             result dict.
@@ -266,6 +272,10 @@ def merge_scan(
     cal_overrides_json = (
         json.dumps(dict(weights), sort_keys=True) if weights else None
     )
+    # 258 review WR-03: a fallback calibration is scored but never recorded as
+    # if the console had configured it.
+    rec_profile = cal_profile if calibration_recorded else None
+    rec_overrides_json = cal_overrides_json if calibration_recorded else None
 
     # 1. Assemble union (READ ONLY — never mutate scanned_at)
     union = _assemble_union(db)
@@ -290,8 +300,8 @@ def merge_scan(
             sensor_count=len(sensors),
             score=None,
             coverage_warning_json=json.dumps(coverage_warning),
-            calibration_profile=cal_profile,
-            calibration_overrides_json=cal_overrides_json,
+            calibration_profile=rec_profile,
+            calibration_overrides_json=rec_overrides_json,
         )
         db.add(merge_row)
         db.flush()
@@ -395,8 +405,8 @@ def merge_scan(
         sensor_count=len(sensors),
         score=int(score_result["score"]) if score_result.get("score") is not None else None,
         coverage_warning_json=cw_json,
-        calibration_profile=cal_profile,
-        calibration_overrides_json=cal_overrides_json,
+        calibration_profile=rec_profile,
+        calibration_overrides_json=rec_overrides_json,
     )
     db.add(merge_row)
     db.flush()

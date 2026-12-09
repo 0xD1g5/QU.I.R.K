@@ -2386,7 +2386,12 @@ quirk sensor merge
 # Optional flags:
 quirk sensor merge --stale-days 7       # ignore sensors silent > 7 days (default 30)
 quirk sensor merge --db /path/to/quirk.db   # merge a database other than the default
+quirk sensor merge --config /etc/quirk/config.yaml   # console config whose calibration scores the merge
 ```
+
+The merged score uses the console's `intelligence` calibration from `--config`, else
+`QUIRK_CONFIG_PATH`. The shell's `./config.yaml` is never read. With neither, the merge is scored
+as `balanced` and shows "Calibration not recorded for this scan; scored as balanced."
 
 `quirk sensor merge` has no output-directory flag: the CBOM files are written next to the
 console database. It re-runs `compute_readiness_score()` and `build_cbom()` over the
@@ -4675,7 +4680,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk sensor enroll` | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console | `console_url` (`https://`, or `http://` for loopback), `--segment`, `--sensor-id`, `--api-token`, `--allow-internal-console`, `--allow-insecure-console` | CLI only |
 | `quirk sensor push` | Run a local scan and push the results to the console | `--config`, `--scan-config` | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |
 | `quirk sensor export-results` | Export results to a .qpush file for air-gap transfer | `--config`, `--scan-config`, `--output` | CLI only |
-| `quirk sensor merge` | Merge sensor data into a unified CBOM and score (see section 8) | `--db`, `--stale-days` | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
+| `quirk sensor merge` | Merge sensor data into a unified CBOM and score (see section 8) | `--db`, `--stale-days`, `--config` | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
 | `quirk console` | Console-side management for distributed sensors | `import-results`, `enroll`, `revoke-sensor` | Sensors page lists enrolled sensors (read-only); every action is CLI |
 | `quirk console import-results` | Import a .qpush air-gap file into the console | `file`, `--config` | CLI only |
 | `quirk console enroll` | Provision a new sensor: write the sensor and token rows and mint a bearer token | `--segment`, `--sensor-id`, `--engagement`, `--config` | CLI only |

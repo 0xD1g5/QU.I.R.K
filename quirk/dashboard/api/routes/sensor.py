@@ -254,9 +254,13 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
             # intelligence.* calibration, read at merge time from the same
             # config file the trigger evaluated (WR-01). Same calibration as
             # `quirk sensor merge`; no per-sensor profiles.
-            cal_profile, cal_weights = load_console_calibration(config_path)
+            # 258 review WR-03: a missing or unreadable config is scored
+            # balanced but recorded as not recorded (D-03 note), never as a
+            # configured balanced.
+            cal_profile, cal_weights, cal_from_config = load_console_calibration(config_path)
             result = merge_scan(
                 db, profile=cal_profile, weights=cal_weights, output_dir=output_dir,
+                calibration_recorded=cal_from_config,
             )
             # get_session commit-on-exit persists MergeRun (merge_scan used flush)
 

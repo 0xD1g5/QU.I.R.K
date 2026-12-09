@@ -203,14 +203,18 @@ def test_console_calibration_reads_quirk_config_path(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
-    assert load_console_calibration() == ("lenient", {"w": 4})
-    assert load_console_calibration(str(path)) == ("lenient", {"w": 4})
+    assert load_console_calibration() == ("lenient", {"w": 4}, True)
+    assert load_console_calibration(str(path)) == ("lenient", {"w": 4}, True)
 
 
 def test_console_calibration_unreadable_is_balanced(tmp_path, monkeypatch):
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(tmp_path / "missing.yaml"))
     monkeypatch.chdir(tmp_path)
-    assert load_console_calibration() == ("balanced", None)
+    # 258 review WR-03: a fallback is reported as not from the config.
+    assert load_console_calibration() == ("balanced", None, False)
     bad = tmp_path / "bad.yaml"
     bad.write_text("scan: [unclosed\n", encoding="utf-8")
-    assert load_console_calibration(str(bad)) == ("balanced", None)
+    assert load_console_calibration(str(bad)) == ("balanced", None, False)
+    listy = tmp_path / "list.yaml"
+    listy.write_text("- a\n- b\n", encoding="utf-8")
+    assert load_console_calibration(str(listy)) == ("balanced", None, False)

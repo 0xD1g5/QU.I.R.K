@@ -149,16 +149,31 @@ def resolve_merge_calibration(session, merge_run: Optional[MergeRun] = None) -> 
     return merge_run.calibration_profile, overrides, True
 
 
-def load_console_calibration(config_path: Optional[str] = None) -> Tuple[str, Overrides]:
+def load_console_calibration(
+    config_path: Optional[str] = None, *, cwd_default: bool = True,
+) -> Tuple[str, Overrides, bool]:
     """D-04: the console's configured calibration, read at merge time.
 
-    Path priority mirrors the console's other config readers: explicit path,
-    then QUIRK_CONFIG_PATH, then ./config.yaml. Any unreadable or invalid
-    config returns ('balanced', None); this never raises.
+    Returns ``(profile, overrides, from_config)``. Path priority mirrors the
+    console's other config readers: explicit path, then QUIRK_CONFIG_PATH,
+    then ./config.yaml (only when ``cwd_default``; ``quirk sensor merge``
+    passes False so a shell's cwd never stands in for the console config).
+
+    258 review WR-03: when the config is missing, unreadable or not a mapping
+    this returns ('balanced', None, False). The caller scores balanced but
+    records NO calibration on the MergeRun, so the merged view shows the D-03
+    "not recorded" note rather than a silent fallback claiming to be recorded.
+    This never raises.
     """
-    effective = config_path or os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
+    effective = config_path or os.environ.get("QUIRK_CONFIG_PATH") or (
+        "./config.yaml" if cwd_default else ""
+    )
     if not effective or not os.path.isfile(effective):
-        return DEFAULT_PROFILE, None
+        logger.warning(
+            "console calibration: no console config at %r; merged view scored "
+            "as balanced and recorded as not recorded", effective,
+        )
+        return DEFAULT_PROFILE, None, False
     try:
         from quirk.config import config_from_dict
         from quirk.util.yaml_strict import safe_load_strict
@@ -166,8 +181,16 @@ def load_console_calibration(config_path: Optional[str] = None) -> Tuple[str, Ov
         with open(effective, encoding="utf-8") as fh:
             raw = safe_load_strict(fh) or {}
         if not isinstance(raw, dict):
-            return DEFAULT_PROFILE, None
-        return calibration_from_cfg(config_from_dict(raw))
+            logger.warning(
+                "console calibration: %s is not a mapping; using balanced, "
+                "not recorded", effective,
+            )
+            return DEFAULT_PROFILE, None, False
+        profile, overrides = calibration_from_cfg(config_from_dict(raw))
+        return profile, overrides, True
     except Exception:  # noqa: BLE001 - a bad console config must not break a merge
-        logger.warning("console calibration unreadable at %s; using balanced", effective)
-        return DEFAULT_PROFILE, None
+        logger.warning(
+            "console calibration unreadable at %s; using balanced, not recorded",
+            effective,
+        )
+        return DEFAULT_PROFILE, None, False
