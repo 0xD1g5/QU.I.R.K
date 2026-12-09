@@ -121,6 +121,19 @@ def test_malformed_overrides_json_falls_back_without_raising():
     assert resolve_scan_calibration(s, "scan-L") == ("strict", None, False)
 
 
+def test_corrupt_stored_profile_is_not_recorded_and_drops_its_overrides():
+    """258 review IN-04: a stored row whose profile is not a valid profile is a
+    corrupt record. It is treated as not recorded: balanced, NO overrides (the
+    note says only "scored as balanced", so the score must be exactly that)."""
+    s = _session()
+    _row(s, "scan-Q", "extreme", json.dumps({"identity_expired_ratio": 40.0}))
+    profile, overrides, recorded = resolve_scan_calibration(s, "scan-Q")
+    assert (profile, overrides, recorded) == ("balanced", None, False)
+    assert calibration_note(profile, recorded) == (
+        "Calibration not recorded for this scan; scored as balanced."
+    )
+
+
 def test_note_template_constant():
     assert CALIBRATION_NOT_RECORDED_NOTE == (
         "Calibration not recorded for this scan; scored as {profile}."

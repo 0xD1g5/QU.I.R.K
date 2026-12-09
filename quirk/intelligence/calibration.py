@@ -106,22 +106,30 @@ def resolve_scan_calibration(session, scan_run_id: Optional[str]) -> Tuple[str, 
     """D-02 / D-03: (profile, overrides, recorded) for exactly this scan.
 
     A malformed stored ``overrides_json`` returns (row.profile, None, False)
-    so the surface discloses it rather than failing (T-258-01).
+    so the surface discloses it rather than failing (T-258-01). A stored
+    profile that is not a valid profile marks the whole row corrupt (258
+    review IN-04): (balanced, None, False), so the score is exactly what the
+    D-03 note says ("scored as balanced") and no stored overrides apply.
     """
     if not scan_run_id:
         return DEFAULT_PROFILE, None, False
 
     row = session.get(ScanCalibration, scan_run_id)
     if row is not None:
-        profile = row.profile if row.profile in VALID_PROFILES else DEFAULT_PROFILE
+        if row.profile not in VALID_PROFILES:
+            logger.warning(
+                "scan_calibration row for %s has invalid profile %r; "
+                "treating it as not recorded", scan_run_id, row.profile,
+            )
+            return DEFAULT_PROFILE, None, False
         overrides, ok = _parse_overrides(row.overrides_json)
         if not ok:
             logger.warning(
                 "scan_calibration row for %s has malformed overrides_json; "
                 "scoring without overrides", scan_run_id,
             )
-            return profile, None, False
-        return profile, overrides, profile == row.profile
+            return row.profile, None, False
+        return row.profile, overrides, True
 
     job = (
         session.query(ScanJob)
