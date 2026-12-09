@@ -268,7 +268,20 @@ Plans:
   3. A device identified only by the bulk SNMP sweep carries the `HARDWARE_MATRIX` PQC status that fingerprinting would give it.
   4. The dashboard Export PDF of a scan with hardware findings contains a Hardware PQC Advisory section that agrees with the CLI report's.
   5. The hwcompat `expected_results` oracle lists the new CVE rows, and the `hw_cve` staleness gate stays green after the catalog changes (each new entry re-verified against its source).
-**Plans**: TBD
+**Plans**: 10 plans
+
+Plans:
+
+- [ ] 259-01-PLAN.md — HWCVE-01 OS-family/version extractor and train-aware comparator
+- [ ] 259-02-PLAN.md — HWCVE-02 multi-branch entries, CVE-2021-0283 re-verified, per-entry last_verified, cve status
+- [ ] 259-03-PLAN.md — HWCVE-01 firmware_version and firmware_os_family columns, migration, sensor carry
+- [ ] 259-04-PLAN.md — HWCVE-01 correlation wiring with sysDescr fallback; fingerprint fill
+- [ ] 259-05-PLAN.md — HWCVE-03 one matrix_pqc helper for fingerprint and SNMP sweep; parity test
+- [ ] 259-06-PLAN.md — HWCVE-04 Export PDF Hardware PQC Advisory; staleness fields; parity tests
+- [ ] 259-07-PLAN.md — live hwcompat lab scan, oracle and ledger rows
+- [ ] 259-08-PLAN.md — docs, doc-claim ledger, master guide, vault sync
+- [ ] 259-09-PLAN.md — UAT Series 259 and HUMAN-UAT
+- [ ] 259-10-PLAN.md — full suite, PR, CI state, validation and close manifest
 **UI hint**: yes
 
 ### Phase 260: Security and Gate Integrity
