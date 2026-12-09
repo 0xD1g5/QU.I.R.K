@@ -63,9 +63,14 @@ from quirk.models import (
     HardwareDriftEvent,
     RemediationItem,
     RemediationItemFingerprint,
+    ScanClosureState,
     ScanJob,
 )
 from quirk.models_util import latest_successful_hardware_devices
+from quirk.intelligence.closure_disclosure import (
+    CLOSURE_NOT_RECORDED,
+    closure_refusal_from_reason_key,
+)
 from quirk.intelligence.calibration import (
     calibration_note,
     resolve_merge_calibration,
@@ -1007,6 +1012,19 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
     — so an explicit row-existence check here is what prevents a
     zero-filled table being rendered as if it were a measured clean result.
     Zero rows yields `unavailable_reason` and an empty bucket list instead.
+
+    Phase 258 CAL-05 D-10: with fingerprints present, the scan's persisted
+    `scan_closure_state` row decides the payload, never a burndown table
+    beside a refusal:
+    - a scan-level refusal key -> no buckets, `unavailable_reason` is the
+      `closure_disclosure` sentence the reports print, `refusal_reason_key`
+      is the key;
+    - no row -> no buckets, "Closure state was not recorded for this scan.";
+    - a NULL reason_key (closure ran comparably) -> the buckets below;
+    - any other key -> treated as not computed, never a table.
+    Comparability is deliberately NOT recomputed at read time: closure.py's
+    prior-scan selection picks the newest OTHER scan, which is the wrong
+    baseline for an older scan viewed later.
     """
     try:
         if not scan_run_id:
@@ -1021,6 +1039,22 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
             .count()
         )
         if fingerprint_count == 0:
+            return ClosureBurndown(
+                buckets=[],
+                unavailable_reason="Closure state was not computed for this scan.",
+            )
+
+        state_row = db.get(ScanClosureState, scan_run_id)
+        if state_row is None:
+            return ClosureBurndown(buckets=[], unavailable_reason=CLOSURE_NOT_RECORDED)
+        if state_row.reason_key is not None:
+            refusal = closure_refusal_from_reason_key(state_row.reason_key)
+            if refusal:
+                return ClosureBurndown(
+                    buckets=[],
+                    unavailable_reason=refusal["statement"],
+                    refusal_reason_key=refusal["reason_key"],
+                )
             return ClosureBurndown(
                 buckets=[],
                 unavailable_reason="Closure state was not computed for this scan.",
