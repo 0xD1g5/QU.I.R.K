@@ -134,6 +134,23 @@ def test_corrupt_stored_profile_is_not_recorded_and_drops_its_overrides():
     )
 
 
+def test_corrupt_stored_profile_falls_through_to_the_scan_job_step():
+    """258 review-2 IN-02: D-03's order is stored row -> ScanJob.calibration
+    (exact scan_run_id) -> balanced. A corrupt stored row is not a record, so
+    the resolver continues to the job step rather than jumping to balanced."""
+    s = _session()
+    _row(s, "scan-Q2", "extreme", json.dumps({"identity_expired_ratio": 40.0}))
+    _job(s, "scan-Q2", "strict")
+    # A prefix-sharing job for another run is never matched.
+    _job(s, "scan-Q2-other", "lenient")
+    s.commit()
+    profile, overrides, recorded = resolve_scan_calibration(s, "scan-Q2")
+    assert (profile, overrides, recorded) == ("strict", None, False)
+    assert calibration_note(profile, recorded) == (
+        "Calibration not recorded for this scan; scored as strict."
+    )
+
+
 def test_note_template_constant():
     assert CALIBRATION_NOT_RECORDED_NOTE == (
         "Calibration not recorded for this scan; scored as {profile}."
