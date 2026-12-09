@@ -146,3 +146,33 @@ def test_missing_snapshot_key_has_no_scan_level_statement(tmp_path):
     assert reason_key == "refused_missing_snapshot"
     assert closure_refusal_from_reason_key(reason_key) == {}
     assert closure_refusal_from_counters(counters) == {}
+
+
+@pytest.mark.parametrize("expected_key", sorted(_CASES))
+def test_refusal_survives_a_failed_state_write(tmp_path, monkeypatch, caplog, expected_key):
+    """258 review WR-02: the scan_closure_state write is disclosure bookkeeping.
+
+    If it fails (e.g. ``database is locked`` while the dashboard holds a write),
+    the returned counters must still carry the refusal, so the CLI report prints
+    the refusal sentence and never falls through to a burndown table (D-09).
+    The failure is logged and no row is left behind ("not recorded")."""
+    import sqlite3
+
+    db_path = _CASES[expected_key](tmp_path)
+
+    def _locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(closure_mod, "record_closure_state", _locked)
+    with caplog.at_level("ERROR", logger=closure_mod.logger.name):
+        counters = compute_closure(db_path, CURRENT_SCAN_ID)
+
+    assert counters[expected_key] == 1
+    assert counters != closure_mod._zero_counters()
+    if expected_key in _SCAN_LEVEL_REFUSAL_KEYS:
+        assert closure_refusal_from_counters(counters), "the report must print the refusal"
+    assert any(
+        "could not persist" in r.getMessage() and expected_key in r.getMessage()
+        for r in caplog.records
+    ), [r.getMessage() for r in caplog.records]
+    assert _state(db_path) == (False, None)

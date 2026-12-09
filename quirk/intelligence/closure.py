@@ -1003,9 +1003,24 @@ def _record_refusal(session: Any, scan_run_id: str, reason_key: str) -> None:
     dashboard (closure_refusal_from_reason_key) and the report
     (closure_refusal_from_counters) build the same sentence. The early return
     leaves the with-block without the success commit, so commit here.
+
+    258 review WR-02: this write is disclosure bookkeeping only. A failure here
+    (e.g. ``database is locked``) is logged and rolled back, and never reaches
+    compute_closure's broad except: the caller's refusal counters stay intact,
+    so the report still prints the refusal, never a burndown table (D-09).
     """
-    record_closure_state(session, scan_run_id, reason_key)
-    session.commit()
+    try:
+        record_closure_state(session, scan_run_id, reason_key)
+        session.commit()
+    except Exception:  # noqa: BLE001 - disclosure bookkeeping only
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001 - nothing more to undo
+            pass
+        logger.exception(
+            "closure: could not persist refusal %s for scan_run_id=%s",
+            reason_key, scan_run_id,
+        )
 
 
 def closure_counts(session: Any, *, scan_run_id: str) -> Dict[str, int]:
