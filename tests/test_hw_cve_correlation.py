@@ -174,3 +174,112 @@ def test_firmware_for_correlation_never_raises_on_missing_attrs() -> None:
     from quirk.scanner.hw_cve import firmware_for_correlation
 
     assert firmware_for_correlation(SimpleNamespace()) is None
+
+
+# ---------------- Phase 259 (HWCVE-01, D-02 / D-04 / A-01): os_family key ----------------
+
+
+def _ids(result) -> set:
+    return {m["cve_id"] for m in result.matches}
+
+
+def test_os_family_key_reaches_ios_entries_for_lab_version() -> None:
+    """D-02: a network device is keyed on vendor + extracted OS family, never
+    on device.model. The lab's IOS 15.2(4)M3 matches both Cisco IOS CVEs."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", None, "15.2(4)M3", os_family="IOS")
+    assert _ids(result) == {"CVE-2017-12240", "CVE-2016-6382"}
+    assert result.confidence == "high"
+    assert result.not_compared == 0
+
+
+def test_no_os_family_and_no_model_matches_nothing() -> None:
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", None, "15.2(4)M3")
+    assert result.attempted is True
+    assert result.matches == []
+
+
+def test_model_key_path_still_infers_ios_grammar() -> None:
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", "IOS", "15.2(4)M3")
+    assert _ids(result) == {"CVE-2017-12240", "CVE-2016-6382"}
+
+
+def test_nxos_family_never_reaches_ios_entries() -> None:
+    """A-01: an NX-OS / ASA-style 9.16(3) must not compare against IOS
+    bounds (9.16 < 15.7 would falsely flag it)."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", None, "9.16(3)", os_family="NX-OS")
+    assert result.matches == []
+
+
+def test_non_ios_family_fails_closed_on_ios_model_entries() -> None:
+    """Fail-closed: even reached through the (vendor, model) key, entries are
+    compared with the os_family grammar; NX-OS has none, so nothing matches
+    and every ranged entry is counted as not compared."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", "IOS", "9.16(3)", os_family="NX-OS")
+    assert result.matches == []
+    assert result.not_compared == 2
+
+
+def test_version_before_train_qualified_boundary() -> None:
+    from quirk.scanner.hw_cve import version_before
+
+    assert version_before("IOS", "15.2(4)M3", "15.2(4)M10") is True
+    assert version_before("IOS", "15.2(4)M10", "15.2(4)M10") is False
+    # Different train from the boundary's: not compared.
+    assert version_before("IOS", "15.2(4)E3", "15.2(4)M10") is None
+
+
+def test_version_before_train_less_boundary_compares_maj_min_maint() -> None:
+    from quirk.scanner.hw_cve import version_before
+
+    assert version_before("IOS", "15.6(3)M", "15.6(3)") is False
+    assert version_before("IOS", "15.2(4)M3", "15.6(3)") is True
+    assert version_before("IOS", "15.6(2)T", "15.6(3)") is True
+
+
+def test_version_before_other_families() -> None:
+    from quirk.scanner.hw_cve import version_before
+
+    assert version_before("Junos", "12.3R12", "12.3R12-S19") is True
+    assert version_before("Junos", "12.3R12-S19", "12.3R12-S19") is False
+    assert version_before("Junos", "15.1X49-D200", "15.1R7-S10") is None
+    assert version_before("PAN-OS", "10.2.3-h1", "10.2.4") is True
+    assert version_before("PAN-OS", "10.2.3-h1", "10.2.3") is False
+    assert version_before("FortiOS", "v7.2.5,build1517", "7.2.6") is True
+    assert version_before("IOS", "garbage", "15.7") is None
+    assert version_before("IOS", "15.2(4)M3", "garbage") is None
+
+
+def test_unparseable_network_version_counted_not_compared() -> None:
+    """D-04: an unparseable device version never matches and is counted."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", None, "not-a-version", os_family="IOS")
+    assert result.matches == []
+    assert result.not_compared == 2
+
+
+def test_ot_correlation_unchanged_with_family_param() -> None:
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Schneider Electric", "M221", "1.6.1.0")
+    assert "CVE-2018-7789" in _ids(result)
+    assert result.confidence == "high"
+
+
+def test_model_equal_to_os_family_does_not_double_list() -> None:
+    from quirk.scanner.hw_cve import correlate_device
+
+    result = correlate_device("Cisco", "IOS", "15.2(4)M3", os_family="IOS")
+    ids = [m["cve_id"] for m in result.matches]
+    assert sorted(ids) == sorted(set(ids))
+    assert len(ids) == 2
