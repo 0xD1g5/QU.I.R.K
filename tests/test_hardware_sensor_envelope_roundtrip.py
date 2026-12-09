@@ -65,6 +65,9 @@ def _make_hardware_device() -> HardwareDevice:
         ssh_host_key_fingerprint="SHA256:abcdef1234567890abcdef1234567890abcdef1234",
         match_confidence="high",
         probe_status="success",
+        is_partial_scan=False,
+        firmware_version="15.2(4)M3",
+        firmware_os_family="IOS",
     )
 
 
@@ -96,6 +99,9 @@ def test_hardware_device_round_trips_through_push_envelope():
     assert device["ssh_host_key_fingerprint"] == (
         "SHA256:abcdef1234567890abcdef1234567890abcdef1234"
     )
+    # Phase 259 HWCVE-01 (D-01/A-01): extracted OS family + version.
+    assert device["firmware_version"] == "15.2(4)M3"
+    assert device["firmware_os_family"] == "IOS"
 
 
 # ---------------------------------------------------------------------------
