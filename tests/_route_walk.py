@@ -67,3 +67,34 @@ def walk_api_routes(
 def normalise_path(path: str) -> str:
     """Strip Starlette path converters: ``{fmt:path}`` -> ``{fmt}`` (OpenAPI form)."""
     return _CONVERTER.sub(r"{\1}", path)
+
+
+_OPENAPI_METHODS = frozenset(
+    {"get", "post", "put", "patch", "delete", "head", "options"}
+)
+
+
+def openapi_api_pairs(app) -> set[tuple[str, str]]:
+    """``(METHOD, normalised_path)`` for every ``/api/`` operation in OpenAPI.
+
+    D-02: an API-auth gate proves it saw the real route table by checking that
+    this set is contained in the set it walked.
+    """
+    pairs = set()
+    for path, ops in app.openapi()["paths"].items():
+        if not path.startswith("/api/"):
+            continue
+        for method in ops:
+            if method in _OPENAPI_METHODS:
+                pairs.add((method.upper(), normalise_path(path)))
+    return pairs
+
+
+def walked_api_pairs(app) -> set[tuple[str, str]]:
+    """``(METHOD, normalised_path)`` for every ``/api/`` route the walker finds."""
+    pairs = set()
+    for route, path, _deps in walk_api_routes(app.routes):
+        if path.startswith("/api/"):
+            for method in route.methods or ():
+                pairs.add((method, normalise_path(path)))
+    return pairs

@@ -267,6 +267,42 @@ def test_get_includes_last_run_status(dashboard_client):
 # Test 11: test_no_unprotected_mutating_routes (route introspection)
 # --------------------------------------------------------------------------
 
+_MUTATING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
+
+
+def schedules_gated_routes(app) -> list[tuple[str, str, frozenset]]:
+    """``(method, full_path, deps)`` for every mutating /api/schedules route.
+
+    Phase 260 SECG-01 (D-01, A-01): walks with the shared recursive walker so
+    routes under FastAPI 0.166's ``_IncludedRouter`` wrappers are seen, and
+    ``deps`` carries include-time dependencies from ``include_context``.
+    """
+    from tests._route_walk import walk_api_routes
+
+    out = []
+    for route, path, deps in walk_api_routes(app.routes):
+        if not path.startswith("/api/schedules"):
+            continue
+        for method in sorted((route.methods or set()) & _MUTATING_METHODS):
+            out.append((method, path, deps))
+    return out
+
+
+def schedules_violations(app) -> list[str]:
+    """Every mutating /api/schedules route without require_auth."""
+    from quirk.dashboard.api.middleware.auth import require_auth
+
+    return [
+        f"{method} {path} — missing require_auth"
+        for method, path, deps in schedules_gated_routes(app)
+        if require_auth not in deps
+    ]
+
+
+def _unauthenticated_endpoint():
+    return {"ok": True}
+
+
 def test_no_unprotected_mutating_routes(monkeypatch):
     """D-06 gate: all POST/PATCH/DELETE /api/schedules routes have require_auth in dependencies.
 
@@ -274,33 +310,49 @@ def test_no_unprotected_mutating_routes(monkeypatch):
     test_api_auth.py but focuses on the new schedules routes. After Plan 03 lands,
     the original test will automatically pick up /api/schedules/* routes too.
     """
+    from tests._route_walk import openapi_api_pairs, walked_api_pairs
+
     monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
-    from fastapi.routing import APIRoute
+    app = create_app()
+    assert schedules_gated_routes(app), (
+        "gate walked zero mutating /api/schedules routes: it would pass vacuously"
+    )
+    missing = openapi_api_pairs(app) - walked_api_pairs(app)
+    assert not missing, f"routes in OpenAPI but not walked: {sorted(missing)}"
+    violations = schedules_violations(app)
+    assert violations == [], (
+        "Schedules mutating routes missing require_auth:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_schedules_reports_unauthenticated_route_on_included_router(monkeypatch):
+    from fastapi import APIRouter
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    app = create_app()
+    router = APIRouter()
+    router.add_api_route("/schedules/zz", _unauthenticated_endpoint, methods=["POST"])
+    app.include_router(router, prefix="/api")
+    assert schedules_violations(app) == [
+        "POST /api/schedules/zz — missing require_auth"
+    ]
+
+
+def test_schedules_accepts_include_time_auth_dependency(monkeypatch):
+    """A-01: auth passed at include time counts (include_context on 0.166)."""
+    from fastapi import APIRouter, Depends
     from quirk.dashboard.api.middleware.auth import require_auth
 
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
     app = create_app()
-    mutating_methods = {"POST", "PUT", "DELETE", "PATCH"}
-    schedules_violations: list[str] = []
-
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        if not route.path.startswith("/api/schedules"):
-            continue
-        route_methods = route.methods or set()
-        if not (route_methods & mutating_methods):
-            continue
-
-        dep_callables = {dep.dependency for dep in route.dependencies}
-        if require_auth not in dep_callables:
-            schedules_violations.append(
-                f"{sorted(route_methods & mutating_methods)} {route.path} — missing require_auth"
-            )
-
-    assert schedules_violations == [], (
-        "Schedules mutating routes missing require_auth:\n"
-        + "\n".join(schedules_violations)
-    )
+    router = APIRouter()
+    router.add_api_route("/schedules/zz", _unauthenticated_endpoint, methods=["POST"])
+    app.include_router(router, prefix="/api", dependencies=[Depends(require_auth)])
+    assert ("POST", "/api/schedules/zz") in {
+        (m, p) for m, p, _d in schedules_gated_routes(app)
+    }
+    assert schedules_violations(app) == []
 
 
 # --------------------------------------------------------------------------

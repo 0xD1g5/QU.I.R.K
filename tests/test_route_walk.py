@@ -7,6 +7,8 @@ tests exercise the nested branch even where the local pin never builds one.
 """
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi import Depends
@@ -119,3 +121,115 @@ def test_flat_apiroute_is_yielded():
     )
     found = list(walk_api_routes([route]))
     assert found == [(route, "/api/flat", frozenset({require_auth}))]
+
+
+# --------------------------------------------------------------------------
+# Single-walker guard (D-01): no test re-grows a flat APIRoute loop
+# --------------------------------------------------------------------------
+
+_TESTS_DIR = Path(__file__).resolve().parent
+_WALKER_FILE = "_route_walk.py"
+
+
+def _is_routes_iter(node) -> bool:
+    """``<anything>.routes`` as a loop or comprehension iterable."""
+    return isinstance(node, ast.Attribute) and node.attr == "routes"
+
+
+def _has_apiroute_isinstance(nodes) -> bool:
+    for top in nodes:
+        for node in ast.walk(top):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "isinstance"
+                and len(node.args) == 2
+            ):
+                continue
+            for name in ast.walk(node.args[1]):
+                if isinstance(name, ast.Name) and name.id == "APIRoute":
+                    return True
+                if isinstance(name, ast.Attribute) and name.attr == "APIRoute":
+                    return True
+    return False
+
+
+class _FlatLoopFinder(ast.NodeVisitor):
+    def __init__(self):
+        self.stack: list[str] = []
+        self.found: set[str] = set()
+
+    def _scoped(self, node):
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    visit_FunctionDef = _scoped
+    visit_AsyncFunctionDef = _scoped
+    visit_ClassDef = _scoped
+
+    def _qualname(self) -> str:
+        return ".".join(self.stack) or "<module>"
+
+    def visit_For(self, node):
+        if _is_routes_iter(node.iter) and _has_apiroute_isinstance(node.body):
+            self.found.add(self._qualname())
+        self.generic_visit(node)
+
+    visit_AsyncFor = visit_For
+
+    def _comprehension(self, node):
+        for gen in node.generators:
+            if _is_routes_iter(gen.iter):
+                parts = list(gen.ifs)
+                parts.append(getattr(node, "elt", None) or node.key)
+                if _has_apiroute_isinstance(parts):
+                    self.found.add(self._qualname())
+        self.generic_visit(node)
+
+    visit_ListComp = _comprehension
+    visit_SetComp = _comprehension
+    visit_GeneratorExp = _comprehension
+    visit_DictComp = _comprehension
+
+
+def flat_route_loops(source: str) -> set[str]:
+    """Function qualnames in ``source`` that iterate ``.routes`` with an APIRoute isinstance."""
+    finder = _FlatLoopFinder()
+    finder.visit(ast.parse(source))
+    return finder.found
+
+
+def test_single_walker_guard():
+    """Only tests/_route_walk.py may pair ``.routes`` iteration with isinstance(APIRoute).
+
+    Findings are keyed by (file, function qualname), never line numbers. The
+    file set is read from disk at run time.
+    """
+    offenders = []
+    for path in sorted(_TESTS_DIR.glob("*.py")):
+        if path.name == _WALKER_FILE:
+            continue
+        for qualname in sorted(flat_route_loops(path.read_text(encoding="utf-8"))):
+            offenders.append((path.name, qualname))
+    assert offenders == [], (
+        "flat route loops found; use tests._route_walk.walk_api_routes "
+        f"(a flat loop sees zero routes under FastAPI >= 0.141): {offenders}"
+    )
+
+
+def test_single_walker_guard_can_fail():
+    snippet = (
+        "from fastapi.routing import APIRoute\n"
+        "def collect(app):\n"
+        "    for r in app.routes:\n"
+        "        if isinstance(r, APIRoute):\n"
+        "            yield r\n"
+        "class Holder:\n"
+        "    def paths(self, app):\n"
+        "        return [r.path for r in app.routes if isinstance(r, APIRoute)]\n"
+        "def fine(app):\n"
+        "    for r in app.routes:\n"
+        "        print(r)\n"
+    )
+    assert flat_route_loops(snippet) == {"collect", "Holder.paths"}

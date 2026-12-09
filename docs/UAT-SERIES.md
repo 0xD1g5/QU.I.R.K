@@ -13434,7 +13434,7 @@ Cross-surface parity confirms D-10 single content pipeline.
 - `python -m pytest tests/test_route_coverage.py -q` exits 0 (>= 1 test)
 - `grep -c "X-API-Key" quirk/dashboard/api/middleware/auth.py` >= 1
 
-**Result:** - [x] PASS (2026-08-28 tests/test_dashboard_auth_apikey.py exit 0, 5 passed; tests/test_route_coverage.py 1 xfailed -- pre-existing documented TRIAGE-149 finding, GET /api/config deliberately unauthenticated, exemption list stale -- not this case's target; grep X-API-Key=4)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-09 tests/test_dashboard_auth_apikey.py exit 0, 5 passed; tests/test_route_coverage.py exit 0, 6 passed, 0 xfailed -- Phase 260 SECG-01 removed the AUTH-02 xfail, GET /api/config is now a named GET-only exemption; grep X-API-Key=4)  - [ ] FAIL  - [ ] SKIP
 **Date:**   **Tester:**
 **Notes:**
 

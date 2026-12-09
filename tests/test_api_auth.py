@@ -347,10 +347,50 @@ def test_health_exempt_from_rate_limit(monkeypatch):
 # Route-introspection regression gate (D-06)
 # --------------------------------------------------------------------------
 
+_MUTATING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
+
+
+def mutating_gated_routes(app) -> list[tuple[str, str, frozenset]]:
+    """``(method, full_path, deps)`` for every mutating route, health excepted.
+
+    Phase 260 SECG-01 (D-01, A-01): walks with the shared recursive walker so
+    routes under FastAPI 0.166's ``_IncludedRouter`` wrappers are seen, and
+    ``deps`` carries include-time dependencies from ``include_context``.
+    """
+    from tests._route_walk import walk_api_routes
+
+    out = []
+    for route, path, deps in walk_api_routes(app.routes):
+        # Skip the health endpoint — it is explicitly exempt (D-05)
+        if path in {"/api/health", "/api/health/"}:
+            continue
+        for method in sorted((route.methods or set()) & _MUTATING_METHODS):
+            out.append((method, path, deps))
+    return out
+
+
+def mutating_route_violations(app) -> list[str]:
+    """Every mutating route with neither require_auth nor require_sensor_auth."""
+    from quirk.dashboard.api.middleware.auth import require_auth
+    from quirk.dashboard.api.middleware.sensor_auth import require_sensor_auth
+
+    # Accepted auth dependencies: operator auth OR per-sensor auth (D-01/D-02 split)
+    auth_deps = {require_auth, require_sensor_auth}
+    return [
+        f"{method} {path} — missing require_auth"
+        for method, path, deps in mutating_gated_routes(app)
+        if not deps & auth_deps
+    ]
+
+
+def _unauthenticated_endpoint():
+    return {"ok": True}
+
+
 def test_all_mutating_routes_have_auth_dependency(monkeypatch):
     """D-06 gate: every POST/PUT/DELETE/PATCH (except /api/health) must have an auth dependency.
 
-    This test enumerates app.routes and asserts that either require_auth (operator auth)
+    This test enumerates the app's routes and asserts that either require_auth (operator auth)
     or require_sensor_auth (per-sensor auth, Phase 113) is present in the dependency
     chain of every mutating route. It fails CI automatically if any future developer
     adds a mutating route without wiring auth.
@@ -360,38 +400,48 @@ def test_all_mutating_routes_have_auth_dependency(monkeypatch):
       Operator tokens do not authenticate sensor pushes; sensor tokens do not authorize
       operator routes. Both are valid auth dependencies for the D-06 gate.
     """
+    from tests._route_walk import openapi_api_pairs, walked_api_pairs
+
     monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
-    from fastapi.routing import APIRoute
-    from quirk.dashboard.api.middleware.auth import require_auth
-    from quirk.dashboard.api.middleware.sensor_auth import require_sensor_auth
-
     app = create_app()
-    mutating_methods = {"POST", "PUT", "DELETE", "PATCH"}
-    violations: list[str] = []
-    # Accepted auth dependencies: operator auth OR per-sensor auth (D-01/D-02 split)
-    auth_deps = {require_auth, require_sensor_auth}
-
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        route_methods = route.methods or set()
-        if not (route_methods & mutating_methods):
-            continue
-        # Skip the health endpoint — it is explicitly exempt (D-05)
-        if route.path in {"/api/health", "/api/health/"}:
-            continue
-
-        # Collect dependency callables from the route's dependency list
-        dep_callables = {dep.dependency for dep in route.dependencies}
-        if not (dep_callables & auth_deps):
-            violations.append(
-                f"{sorted(route_methods & mutating_methods)} {route.path} — missing require_auth"
-            )
-
+    gated = [r for r in mutating_gated_routes(app) if r[1].startswith("/api/")]
+    assert gated, "gate walked zero mutating /api/ routes: it would pass vacuously"
+    missing = openapi_api_pairs(app) - walked_api_pairs(app)
+    assert not missing, f"routes in OpenAPI but not walked: {sorted(missing)}"
+    violations = mutating_route_violations(app)
     assert violations == [], (
         "The following mutating routes are missing require_auth (D-06 violation):\n"
         + "\n".join(violations)
     )
+
+
+def test_api_auth_reports_unauthenticated_route_on_included_router(monkeypatch):
+    from fastapi import APIRouter
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    app = create_app()
+    router = APIRouter()
+    router.add_api_route("/zz-unauth", _unauthenticated_endpoint, methods=["POST"])
+    app.include_router(router, prefix="/api")
+    assert mutating_route_violations(app) == [
+        "POST /api/zz-unauth — missing require_auth"
+    ]
+
+
+def test_api_auth_accepts_include_time_auth_dependency(monkeypatch):
+    """A-01: auth passed at include time counts (include_context on 0.166)."""
+    from fastapi import APIRouter, Depends
+    from quirk.dashboard.api.middleware.auth import require_auth
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    app = create_app()
+    router = APIRouter()
+    router.add_api_route("/zz-included", _unauthenticated_endpoint, methods=["POST"])
+    app.include_router(router, prefix="/api", dependencies=[Depends(require_auth)])
+    assert ("POST", "/api/zz-included") in {
+        (m, p) for m, p, _d in mutating_gated_routes(app)
+    }
+    assert mutating_route_violations(app) == []
 
 
 # --------------------------------------------------------------------------
