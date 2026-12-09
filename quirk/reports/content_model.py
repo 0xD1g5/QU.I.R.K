@@ -622,8 +622,14 @@ def dump_score_strings_json() -> str:
     """
     import json  # stdlib-only module contract (see quirk/severity_bands.py note)
 
+    # Phase 258 D-12: the MEDIUM-ceiling reason template, defined once in the
+    # stdlib-only quirk.score_strings (shared with the scorer, which composes
+    # the live reason from it).
+    from quirk.score_strings import MEDIUM_CEILING_REASON_TEMPLATE
+
     payload = {
         "not_computed_statement": NOT_COMPUTED_STATEMENT,
+        "medium_ceiling_reason_template": MEDIUM_CEILING_REASON_TEMPLATE,
         "generated_by": "quirk.reports.content_model.dump_score_strings_json",
     }
     return json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

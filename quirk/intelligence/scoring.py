@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from quirk.score_strings import MEDIUM_CEILING, MEDIUM_CEILING_REASON_TEMPLATE
 from quirk.severity_bands import (
     BAND_THRESHOLDS,
     band_for_score,
@@ -48,8 +49,18 @@ from quirk.severity_bands import (
 # whenever undetermined certificates exist, independent of PQC (D-29); and
 # Kerberos rows carrying a scan error are not identity evidence (D-30).
 # Decision record: .planning/decisions/234-p2b-fix-and-ladder-remeasurement.md
-SCORING_VERSION = "4.0"
-SCORING_VERSION_NOTE = "scoring v4 — not comparable with v3 or earlier scores"
+#
+# Phase 258 (D-13) bumped this 4.0 -> 4.1. 4.0 shipped in v5.28.0, and three
+# rule changes since then move scores:
+#   - 257 SCORE-24: a newly assessed domain enters at a neutral value instead
+#     of moving the headline by its full subscore;
+#   - 257 SCORE-15: what counts as a scan error (coverage skips no longer do);
+#   - 258 D-12: an open MEDIUM finding clamps the score to 95 (still
+#     EXCELLENT), so a 100 with an open MEDIUM is no longer possible.
+# It is 4.1 and not 5.0 because the curve, the weights and the existing
+# ceilings are unchanged; only these three rules moved.
+SCORING_VERSION = "4.1"
+SCORING_VERSION_NOTE = "scoring v4.1 — not comparable with v4.0 or earlier scores"
 
 # Phase 188 SCORE-06 / plan 188-03: the once-composed not-computed statement
 # lives in quirk.reports.content_model, NOT here — html_renderer.py,
@@ -976,6 +987,23 @@ def compute_readiness_score(
             consequence_capped_from = total_score
             total_score = int(round(_ceiling * total_score / 100))
 
+        # Phase 258 D-12 / A-01 — an open MEDIUM finding limits the score to 95.
+        # This one is a CLAMP, unlike the compressing ceilings above, and the
+        # difference is the decision itself: D-12 says such an estate "cannot
+        # score above 95 (still EXCELLENT)". Compressing [0, 100] onto [0, 95]
+        # would move every hybrid-KEX estate carrying the near-universal RSA-key
+        # MEDIUM and drop a computed 85-89 from EXCELLENT to GOOD. A clamp at the
+        # top of the range loses lift only within 95-100 (measured in D-14), and
+        # the compression comment's argument against clamping does not bite
+        # there: no remediation that matters reads as "+0" below 95. Applied
+        # after the compressing ceilings and BEFORE `_rating()`, so the number
+        # and the label agree (the 999.115 C ordering rule above).
+        medium_clamped_from: Optional[int] = None
+        _medium_count = max(0, _as_int(sev.get("MEDIUM", 0)))
+        if _medium_count >= 1 and total_score > MEDIUM_CEILING:
+            medium_clamped_from = total_score
+            total_score = MEDIUM_CEILING
+
         numeric_band = _rating(total_score)
 
         # Phase 184.4 D-01/D-02/D-06/D-09, as amended by 999.115. The band cap
@@ -1008,6 +1036,18 @@ def compute_readiness_score(
             rating_cap_reason = (
                 f"{_ceiling_reason} — score limited to {total_score} "
                 f"(computed {consequence_capped_from})"
+            )
+        elif medium_clamped_from is not None:
+            # Shown only when the clamp actually lowered the number (A-01). A
+            # compressing ceiling always lands at or below 84, so when one
+            # applied the clamp is a no-op and its reason above stands.
+            _medium_reason = MEDIUM_CEILING_REASON_TEMPLATE.format(
+                count=_medium_count,
+                plural="s" if _medium_count > 1 else "",
+                ceiling=MEDIUM_CEILING,
+            )
+            rating_cap_reason = (
+                f"{_medium_reason} (computed {medium_clamped_from})"
             )
 
     coverage_disclosure = f"{domains_assessed} of {domains_total} domains assessed"
