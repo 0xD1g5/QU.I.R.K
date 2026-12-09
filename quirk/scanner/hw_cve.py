@@ -794,14 +794,16 @@ def correlate_device(
     yields an empty (attempted, no-match) result here.
 
     Candidate entries (Phase 259 D-02 / A-01): ``CVE_TABLE[(vendor, model)]``
-    plus, when ``os_family`` is set, ``CVE_TABLE[(vendor, os_family)]``,
-    de-duplicated by ``cve_id``. Network-OS entries are reached by the OS
-    family the extractor read from device text, never by ``device.model``;
-    OT entries (Modbus/BACnet) keep their ``(vendor, model)`` keys.
+    unless ``model`` names a ``NETWORK_OS_FAMILIES`` member, plus, when
+    ``os_family`` is set, ``CVE_TABLE[(vendor, os_family)]``, de-duplicated
+    by ``cve_id``. Network-OS entries are reached by the OS family the
+    extractor read from device text, never by ``device.model`` (WR-03): with
+    no family, no network-OS entry matches, whatever the model says. OT
+    entries (Modbus/BACnet) keep their ``(vendor, model)`` keys.
 
-    Version grammar: ``os_family`` when given, else ``model`` when it is a
-    ``NETWORK_OS_FAMILIES`` name, else the legacy OT ``parse_firmware`` +
-    ``_in_range`` numeric compare (unchanged).
+    Version grammar per entry: ``os_family``'s grammar for an entry reached
+    by the family key; the legacy OT ``parse_firmware`` + ``_in_range``
+    numeric compare (unchanged) for an entry reached by the model key.
 
     Logic (D-02/D-07/D-08, Phase 259 D-04):
     - No candidate entries: attempted=True, matches=[], confidence=None.
@@ -823,36 +825,35 @@ def correlate_device(
       if any vendor+key-only match, else None.
     - Matches sorted by severity, most severe first (D-04).
     """
-    entries: list = []
+    # WR-03 (A-01 / D-02): network-OS entries are reached only through the
+    # OS family read from device text, never through device.model; a model
+    # that names a network-OS family ("IOS") reaches nothing, and with no
+    # family no network-OS entry can match. The grammar comes from the key
+    # that reached the entry: the family's grammar for the family key, the
+    # legacy OT parse_firmware compare for the (vendor, model) key.
+    entries: list = []  # (entry, grammar or None)
     seen: set = set()
-    keys = [(vendor, model)]
+    keyed: list = []
+    if model not in NETWORK_OS_FAMILIES:
+        keyed.append(((vendor, model), None))
     if os_family:
-        keys.append((vendor, os_family))
-    for key in keys:
+        keyed.append(((vendor, os_family), os_family))
+    for key, key_grammar in keyed:
         for entry in CVE_TABLE.get(key) or ():
             if entry["cve_id"] in seen:
                 continue
             seen.add(entry["cve_id"])
-            entries.append(entry)
+            entries.append((entry, key_grammar))
     if not entries:
         return CveMatchResult(matches=[], confidence=None, attempted=True)
 
-    if os_family:
-        grammar: Optional[str] = os_family
-    elif model in NETWORK_OS_FAMILIES:
-        grammar = model
-    else:
-        grammar = None
-
-    fw_tuple = (
-        parse_firmware(firmware) if (grammar is None and firmware) else None
-    )
+    fw_tuple = parse_firmware(firmware) if firmware else None
 
     matches: list = []
     saw_high = False
     saw_medium = False
     not_compared = 0
-    for entry in entries:
+    for entry, grammar in entries:
         branches = entry.get("affected_branches")
         if branches:
             device = (

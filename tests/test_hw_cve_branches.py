@@ -161,9 +161,12 @@ def test_no_firmware_never_matches():
     assert result.not_compared == 1
 
 
-def test_model_key_junos_uses_branches_too():
+def test_model_key_alone_never_reaches_junos_entries():
+    """259 review WR-03 / A-01: network-OS entries are reached through the
+    OS family only; a model named "Junos" with no family matches nothing."""
     result = correlate_device("Juniper", "Junos", "19.2R2-S1")
-    assert _ids(result) == [CVE_ID]
+    assert result.matches == []
+    assert _ids(_junos("19.2R2-S1")) == [CVE_ID]
 
 
 def test_most_specific_branch_wins():

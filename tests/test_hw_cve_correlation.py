@@ -99,7 +99,7 @@ def test_multi_match_sorted_most_severe_first() -> None:
     # Cisco IOS has two seeded entries: CVE-2017-12240 (CRITICAL,
     # affected_before="15.7") and CVE-2016-6382 (HIGH, affected_before
     # "15.6(3)") — firmware "15.0" should match both.
-    result = correlate_device("Cisco", "IOS", "15.0")
+    result = correlate_device("Cisco", None, "15.0", os_family="IOS")
     assert len(result.matches) >= 2
 
     severities = [m["severity"] for m in result.matches]
@@ -120,7 +120,10 @@ def test_cisco_ios_boundaries_cover_nvd_listed_15_6_releases() -> None:
     from quirk.scanner.hw_cve import correlate_device
 
     def ids(fw: str) -> set:
-        return {m["cve_id"] for m in correlate_device("Cisco", "IOS", fw).matches}
+        return {
+            m["cve_id"]
+            for m in correlate_device("Cisco", None, fw, os_family="IOS").matches
+        }
 
     for fw in ("15.6(1)S", "15.6(1)T0a", "15.6(2)T"):
         assert ids(fw) == {"CVE-2017-12240", "CVE-2016-6382"}, fw
@@ -202,11 +205,19 @@ def test_no_os_family_and_no_model_matches_nothing() -> None:
     assert result.matches == []
 
 
-def test_model_key_path_still_infers_ios_grammar() -> None:
+def test_model_named_ios_without_a_family_matches_no_ios_entry() -> None:
+    """259 review WR-03 / A-01: a row with no OS family matches no network-OS
+    entry, and the grammar is never inferred from ``device.model``. An
+    ASA-style ``9.16(3)`` with model "IOS" (reachable through console ingest)
+    used to compare under IOS bounds (9.16 < 15.7) and match both IOS CVEs
+    at "high"; so did a real IOS version with no family."""
     from quirk.scanner.hw_cve import correlate_device
 
-    result = correlate_device("Cisco", "IOS", "15.2(4)M3")
-    assert _ids(result) == {"CVE-2017-12240", "CVE-2016-6382"}
+    for firmware in ("9.16(3)", "15.2(4)M3", None):
+        result = correlate_device("Cisco", "IOS", firmware)
+        assert result.matches == [], firmware
+        assert result.confidence is None
+        assert result.not_compared == 0  # the entries were never reached
 
 
 def test_nxos_family_never_reaches_ios_entries() -> None:
@@ -219,14 +230,14 @@ def test_nxos_family_never_reaches_ios_entries() -> None:
 
 
 def test_non_ios_family_fails_closed_on_ios_model_entries() -> None:
-    """Fail-closed: even reached through the (vendor, model) key, entries are
-    compared with the os_family grammar; NX-OS has none, so nothing matches
-    and every ranged entry is counted as not compared."""
+    """WR-03: a model named "IOS" no longer reaches the ("Cisco", "IOS")
+    entries at all; only the os_family key does, and NX-OS has no entries,
+    so nothing matches and nothing is compared."""
     from quirk.scanner.hw_cve import correlate_device
 
     result = correlate_device("Cisco", "IOS", "9.16(3)", os_family="NX-OS")
     assert result.matches == []
-    assert result.not_compared == 2
+    assert result.not_compared == 0
 
 
 def test_version_before_train_qualified_boundary() -> None:
