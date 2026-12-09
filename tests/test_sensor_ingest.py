@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient
 from quirk.dashboard.api.app import create_app
 from quirk.dashboard.api.deps import get_db
 from quirk.models import Base, IntegrationDelivery, Sensor, SensorPush, CryptoEndpoint, SensorToken
+from tests._route_walk import walk_api_routes
 from tests.conftest import make_isolated_memory_engine
 
 # ---------------------------------------------------------------------------
@@ -194,21 +195,9 @@ def _all_route_paths(app) -> list[str]:
     ``include_context.prefix``. A flat ``isinstance(r, APIRoute)`` walk over
     ``app.routes`` therefore misses every /api/* route -- not a production
     registration regression, just a stale route-introspection technique.
+    The walk itself now lives in tests/_route_walk.py (Phase 260 D-01).
     """
-    from fastapi.routing import APIRoute
-
-    paths: list[str] = []
-
-    def _walk(routes, prefix: str = "") -> None:
-        for route in routes:
-            if type(route).__name__ == "_IncludedRouter":
-                sub_prefix = getattr(route.include_context, "prefix", "") or ""
-                _walk(route.original_router.routes, prefix + sub_prefix)
-            elif isinstance(route, APIRoute):
-                paths.append(prefix + route.path)
-
-    _walk(app.routes)
-    return paths
+    return [path for _route, path, _deps in walk_api_routes(app.routes)]
 
 
 def test_push_endpoint_exists(monkeypatch):
