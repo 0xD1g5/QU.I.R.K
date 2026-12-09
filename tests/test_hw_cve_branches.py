@@ -276,3 +276,25 @@ def test_status_text_prints_one_row_per_branch(capsys):
     rows_0283 = [line for line in out.splitlines() if CVE_ID in line]
     assert len(rows_0283) == len(_entry_0283()["affected_branches"])
     assert any("19.2R2" in line and "None" in line for line in rows_0283)
+
+
+def test_cve_status_cli_text_lists_each_branch(capsys, monkeypatch):
+    """D-06 at the CLI: ``quirk cve status`` (text) keeps its staleness
+    summary and exit code and also prints one row per CVE-2021-0283 branch.
+    259-02 found the CLI text path printed only the summary."""
+    from quirk.cli import cve_cmd
+
+    monkeypatch.setenv(
+        "QUIRK_CI_STALENESS_OVERRIDE_DATE", CVE_TABLE_META["last_verified"]
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        cve_cmd.run_cve_status("text")
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "CVE Source" in out and "FRESH" in out
+    assert "Branch" in out
+    rows_0283 = [line for line in out.splitlines() if CVE_ID in line]
+    branches = _entry_0283()["affected_branches"]
+    assert len(rows_0283) == len(branches)
+    for row, branch in zip(rows_0283, branches):
+        assert row.split()[3:5] == ["HIGH", branch["branch"]]

@@ -801,26 +801,13 @@ def correlate_device(
 # ---------------------------------------------------------------------------
 
 
-def status_report(
-    fmt: str = "text", today: Optional[datetime.date] = None
-) -> None:
-    """Prints ``CVE_TABLE_META`` version/last_verified/verdict plus a
-    per-entry (vendor, model, cve_id, severity, affected_before,
-    affected_branches, source_url) table. Used by ``quirk cve status`` (D-10,
-    wired in Plan 02).
+def _status_rows() -> list[dict]:
+    """One row per catalog entry for ``status_report`` and ``quirk cve status``.
 
-    Phase 259 D-06: every JSON row keeps ``affected_before`` (null for a
-    multi-branch entry) and adds ``affected_branches``; a single-range entry
-    reports ``[{"branch": null, "fixed": affected_before}]``. The text table
-    prints one row per branch.
-
-    The verdict is judged against ``today`` (default: the real clock). Phase
-    253 HWSURF-03: ``quirk cve status`` passes the date it resolved from
-    ``QUIRK_CI_STALENESS_OVERRIDE_DATE`` so the printed verdict and the exit
-    code come from one date.
+    Phase 259 D-06: ``affected_before`` is null for a multi-branch entry and
+    ``affected_branches`` lists every branch; a single-range entry reports
+    ``[{"branch": None, "fixed": affected_before}]``.
     """
-    verdict = "STALE" if is_cve_table_stale(today) else "FRESH"
-
     rows = []
     for (vendor, model), entries in CVE_TABLE.items():
         for entry in entries:
@@ -845,6 +832,50 @@ def status_report(
                     "source_url": entry["source_url"],
                 }
             )
+    return rows
+
+
+def print_entry_table(rows: Optional[list[dict]] = None) -> None:
+    """Print the per-entry table, one line per affected branch (D-06).
+
+    Shared by ``status_report("text")`` and ``quirk cve status`` text output
+    so the two cannot drift.
+    """
+    if rows is None:
+        rows = _status_rows()
+    print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
+          f"{'Branch':<8} {'Affected Before':<18} Source URL")
+    print("-" * 129)
+    for row in rows:
+        for branch_row in row["affected_branches"]:
+            branch = branch_row["branch"] or "-"
+            print(
+                f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
+                f"{row['severity']:<10} {branch:<8} "
+                f"{str(branch_row['fixed']):<18} {row['source_url']}"
+            )
+
+
+def status_report(
+    fmt: str = "text", today: Optional[datetime.date] = None
+) -> None:
+    """Prints ``CVE_TABLE_META`` version/last_verified/verdict plus a
+    per-entry (vendor, model, cve_id, severity, affected_before,
+    affected_branches, source_url) table. Used by ``quirk cve status`` (D-10,
+    wired in Plan 02).
+
+    Phase 259 D-06: every JSON row keeps ``affected_before`` (null for a
+    multi-branch entry) and adds ``affected_branches``; a single-range entry
+    reports ``[{"branch": null, "fixed": affected_before}]``. The text table
+    prints one row per branch.
+
+    The verdict is judged against ``today`` (default: the real clock). Phase
+    253 HWSURF-03: ``quirk cve status`` passes the date it resolved from
+    ``QUIRK_CI_STALENESS_OVERRIDE_DATE`` so the printed verdict and the exit
+    code come from one date.
+    """
+    verdict = "STALE" if is_cve_table_stale(today) else "FRESH"
+    rows = _status_rows()
 
     if fmt == "json":
         import json as _json
@@ -867,17 +898,7 @@ def status_report(
     print(f"Last Verified: {CVE_TABLE_META['last_verified']}")
     print(f"Verdict: {verdict}")
     print()
-    print(f"{'Vendor':<20} {'Model':<22} {'CVE ID':<18} {'Severity':<10} "
-          f"{'Branch':<8} {'Affected Before':<18} Source URL")
-    print("-" * 129)
-    for row in rows:
-        for branch_row in row["affected_branches"]:
-            branch = branch_row["branch"] or "-"
-            print(
-                f"{row['vendor']:<20} {row['model']:<22} {row['cve_id']:<18} "
-                f"{row['severity']:<10} {branch:<8} "
-                f"{str(branch_row['fixed']):<18} {row['source_url']}"
-            )
+    print_entry_table(rows)
 
 
 __all__ = [
@@ -895,5 +916,6 @@ __all__ = [
     "version_before",
     "firmware_for_correlation",
     "correlate_device",
+    "print_entry_table",
     "status_report",
 ]
