@@ -173,6 +173,17 @@ def test_cve_status_format_space_json_emits_json(tmp_path):
     )
     payload = json.loads(result.stdout)
     assert "last_verified" in payload
+    # Phase 259 D-06: every row keeps affected_before and adds
+    # affected_branches.
+    assert payload["entries"]
+    for row in payload["entries"]:
+        assert "affected_before" in row
+        assert isinstance(row.get("affected_branches"), list)
+    row_0283 = next(
+        r for r in payload["entries"] if r["cve_id"] == "CVE-2021-0283"
+    )
+    assert row_0283["affected_before"] is None
+    assert len(row_0283["affected_branches"]) > 20
 
 
 def test_cve_status_passes_format_to_handler(monkeypatch):

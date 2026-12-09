@@ -166,3 +166,29 @@ def test_status_report_json_uses_given_today(capsys) -> None:
     assert json.loads(capsys.readouterr().out)["verdict"] == "STALE"
     status_report("json", today=fresh_day)
     assert json.loads(capsys.readouterr().out)["verdict"] == "FRESH"
+
+
+# ---------------- Phase 259 D-11: per-entry dates, table date = min() ----------------
+
+
+def test_cve_table_meta_last_verified_is_min_of_entries() -> None:
+    """``CVE_TABLE_META["last_verified"]`` is COMPUTED as the oldest per-entry
+    attestation (mirrors tests/test_hardware_staleness.py's min() rule) and
+    stays a literal in hw_cve.py. One entry's re-verification can never make
+    the gate read greener than the weakest unverified entry."""
+    from quirk.scanner.hw_cve import CVE_TABLE, CVE_TABLE_META
+
+    entry_dates = {
+        entry["cve_id"]: datetime.date.fromisoformat(entry["last_verified"])
+        for entries in CVE_TABLE.values()
+        for entry in entries
+    }
+    expected = min(entry_dates.values())
+    observed = datetime.date.fromisoformat(CVE_TABLE_META["last_verified"])
+    weakest = sorted(k for k, d in entry_dates.items() if d == expected)
+    assert observed == expected, (
+        f"CVE_TABLE_META['last_verified'] is {observed.isoformat()} but the "
+        f"oldest per-entry attestation is {expected.isoformat()} (held by: "
+        f"{', '.join(weakest)}). The table date is min() of the entries' own "
+        f"last_verified and is never bumped independently (Phase 259 D-11)."
+    )
