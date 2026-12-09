@@ -273,3 +273,41 @@ def test_no_cli_module_hard_codes_quirk_db():
                 continue
             offenders.append(f"{path.name}:{no}: {line.strip()}")
     assert not offenders, "hard-coded quirk.db in quirk/cli:\n" + "\n".join(offenders)
+
+
+# ---------------------------------------------------------------------------
+# Phase 260 SECG-07 (D-17): the scheduler daemon resolves its DB per dispatch
+# with a variant that raises the resolver's ValueError rather than exiting, so
+# one bad dispatch cannot kill the daemon. The CLI resolver keeps exit 2.
+# ---------------------------------------------------------------------------
+
+
+def _seed_canonical_and_root(root: Path) -> None:
+    _seed(root / "quirk.db")
+    _seed_canonical(root)
+
+
+def test_resolver_or_raise_raises_value_error_on_two_dbs(cwd, capsys):
+    from quirk.cli._db_path import resolve_cli_db_path_or_raise
+
+    _seed_canonical_and_root(cwd)
+    with pytest.raises(ValueError, match="Multiple QU.I.R.K. DBs"):
+        resolve_cli_db_path_or_raise()
+    assert capsys.readouterr().err == ""
+
+
+def test_resolver_or_raise_returns_explicit_path(cwd):
+    from quirk.cli._db_path import resolve_cli_db_path_or_raise
+
+    _seed_canonical_and_root(cwd)
+    assert resolve_cli_db_path_or_raise("/x/y.db") == "/x/y.db"
+
+
+def test_cli_resolver_still_exits_2_on_two_dbs(cwd, capsys):
+    from quirk.cli._db_path import resolve_cli_db_path
+
+    _seed_canonical_and_root(cwd)
+    with pytest.raises(SystemExit) as exc_info:
+        resolve_cli_db_path()
+    assert exc_info.value.code == 2
+    assert "Multiple QU.I.R.K. DBs" in capsys.readouterr().err
