@@ -73,6 +73,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -521,17 +522,20 @@ SUMMARY_COUNT_PATTERNS = {
     "failed": re.compile(r"(\d+) failed"),
     "errors": re.compile(r"(\d+) error"),
     "skipped": re.compile(r"(\d+) skipped"),
+    # SECG-05 / D-11 (Phase 260): a deselected cited node never ran, so it is a
+    # counted outcome that both legs of the gate assert is zero. It used to be
+    # accounting-only, which let the child run inherit addopts' ``-m 'not slow'``
+    # and quietly skip every cited slow node while the chunk still looked complete.
+    "deselected": re.compile(r"(\d+) deselected"),
 }
 
 
 # 244-REVIEW CR-01: outcomes that account for a node without being one of the
-# gate's four counted outcomes. A cited node that pytest deselects (the child
-# run inherits addopts' ``-m 'not slow'``), xfails or xpasses was still handled
+# gate's counted outcomes. A cited node that xfails or xpasses was still handled
 # by the run; only a node that no outcome accounts for means the child died.
 ACCOUNTING_ONLY_PATTERNS = {
     "xfailed": re.compile(r"(\d+) xfailed"),
     "xpassed": re.compile(r"(\d+) xpassed"),
-    "deselected": re.compile(r"(\d+) deselected"),
 }
 
 
@@ -591,11 +595,36 @@ def _run_pytest_nodes(node_ids, *, timeout: int = 180) -> tuple[int, str]:
     if not node_ids:
         return 0, ""
     abs_node_ids = [_absolutize_node_id(n) for n in node_ids]
+    # SECG-05 / D-11: ``-m ""`` overrides pyproject's ``addopts = -m 'not slow'``,
+    # which otherwise deselects a cited slow node even when it is named explicitly.
     proc = run_fork_safe(
-        [sys.executable, "-m", "pytest", "-q", "-rA", *abs_node_ids],
+        [sys.executable, "-m", "pytest", "-q", "-rA", "-m", "", *abs_node_ids],
         timeout=timeout,
     )
     return proc.returncode, proc.stdout + "\n" + proc.stderr
+
+
+def _slow_marked_node_ids(node_ids) -> set[str]:
+    """The subset of ``node_ids`` carrying the ``slow`` marker, read from source
+    at run time: one child ``pytest --collect-only -q -m slow`` over the files
+    the ids live in (A-02). Never a hand-maintained list."""
+    node_ids = set(node_ids)
+    if not node_ids:
+        return set()
+    files = sorted({_absolutize_node_id(n).partition("::")[0] for n in node_ids})
+    proc = run_fork_safe(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "slow", *files],
+        timeout=180,
+    )
+    # rc 5 = nothing selected, i.e. no slow node in these files.
+    if proc.returncode not in (0, 5):
+        pytest.fail(
+            f"pytest --collect-only -m slow failed (rc={proc.returncode}) -- refusing to "
+            f"treat every cited node as fast.\nSTDOUT (tail):\n{proc.stdout[-3000:]}\n"
+            f"STDERR (tail):\n{proc.stderr[-3000:]}"
+        )
+    collected = {_absolutize_node_id(line.strip()) for line in proc.stdout.splitlines() if "::" in line}
+    return {n for n in node_ids if _absolutize_node_id(n) in collected}
 
 
 # 261201-uat-citation-batch-near-fixed-timeout (Phase 244): the citation gate
@@ -607,41 +636,115 @@ def _run_pytest_nodes(node_ids, *, timeout: int = 180) -> tuple[int, str]:
 CITATION_CHUNK_SIZE = 500
 CITATION_CHUNK_TIMEOUT = 180
 
+# SECG-05 / A-02 (Phase 260): with ``-m ""`` the cited slow-marked nodes run, and
+# three of them (tests/test_connector_target_shape.py) alone cost 167 s in CI --
+# they would push one 500-node chunk past the 180 s guard. Slow nodes therefore
+# run in their own per-file chunks under this guard, sized from CI's junit:
+# Python CI run 48404578560 (main a75f727f), largest per-file total of slow cited
+# nodes = tests/test_connector_target_shape.py, 72.7 + 57.6 + 35.2 = 165.6 s;
+# guard = max(300, ceil(3 x 165.6)) = 497 s. Evidence:
+# .planning/phases/260-security-and-gate-integrity/260-evidence/slow-cited-timings.txt.
+# Re-measure if a slow cited file grows past a third of this.
+SLOW_CITATION_CHUNK_TIMEOUT = 497
+
+# SECG-05 / D-12 (Phase 260): the gate's own two execution legs never go into the
+# child run -- the substitute leg would recurse into itself, and the vitest leg
+# already runs as its own test. Pinned to exactly these two ids by
+# test_self_executing_legs_are_exactly_the_two_self_legs.
+SELF_EXECUTING_LEGS = frozenset(
+    {
+        "tests/test_uat_disposition_integrity.py::test_substitute_nodes_pass",
+        "tests/test_uat_disposition_integrity.py::test_vitest_substitute_nodes_pass",
+    }
+)
+
+
+def _plan_citation_chunks(
+    node_ids,
+    slow_ids=frozenset(),
+    *,
+    chunk_size: int = CITATION_CHUNK_SIZE,
+    timeout: int = CITATION_CHUNK_TIMEOUT,
+    slow_timeout: int = SLOW_CITATION_CHUNK_TIMEOUT,
+) -> list[tuple[str, list[str], int]]:
+    """Plan ``(kind, chunk, guard)`` triples: every node in ``slow_ids`` goes in a
+    per-file ``slow`` chunk under ``slow_timeout``; the rest go in sorted ``fast``
+    chunks of at most ``chunk_size`` under ``timeout``."""
+    nodes = sorted(set(node_ids))
+    slow = [n for n in nodes if n in slow_ids]
+    fast = [n for n in nodes if n not in slow_ids]
+    plan: list[tuple[str, list[str], int]] = [
+        ("fast", fast[start : start + chunk_size], timeout) for start in range(0, len(fast), chunk_size)
+    ]
+    by_file: dict[str, list[str]] = {}
+    for node in slow:
+        by_file.setdefault(node.partition("::")[0], []).append(node)
+    plan += [("slow", chunk, slow_timeout) for _file, chunk in sorted(by_file.items())]
+    return plan
+
 
 def _run_pytest_node_chunks(
-    node_ids, *, chunk_size: int = CITATION_CHUNK_SIZE, timeout: int = CITATION_CHUNK_TIMEOUT
+    node_ids,
+    *,
+    chunk_size: int = CITATION_CHUNK_SIZE,
+    timeout: int = CITATION_CHUNK_TIMEOUT,
+    slow_ids=frozenset(),
+    slow_timeout: int = SLOW_CITATION_CHUNK_TIMEOUT,
 ) -> dict:
     """Run node IDs in sorted chunks of at most ``chunk_size``, one subprocess
     per chunk, each bounded by ``timeout``. Sorting keeps a file's nodes
-    together, so a chunk boundary rarely re-imports a module.
+    together, so a chunk boundary rarely re-imports a module. Nodes in
+    ``slow_ids`` run in per-file chunks bounded by ``slow_timeout`` instead
+    (see _plan_citation_chunks).
 
-    Returns ``{"chunks": n, "totals": {passed, failed, errors, skipped},
-    "output": combined, "timed_out": [chunk node lists], "incomplete":
+    Returns ``{"chunks": n, "totals": {passed, failed, errors, skipped,
+    deselected}, "output": combined, "timed_out": [chunk node lists],
+    "timed_out_guards": [guard per timed-out chunk], "incomplete":
     [(chunk index, returncode, accounted, chunk node list)]}``. A chunk that
     hits its hang guard is recorded in ``timed_out`` by its node IDs rather
     than raising, so the caller can name exactly which citations hung while
     the other chunks still run and count.
+
+    Each chunk prints one census line to stdout (SECG-05 W4), so the gate's own
+    output shows which guard applied and that nothing was deselected:
+    ``[citation-chunk] kind=<fast|slow> guard=<s> nodes=<n> passed=<n>
+    skipped=<n> deselected=<n> wall=<s>``.
 
     244-REVIEW CR-01: a chunk is ``incomplete`` when its returncode is not 0
     or 1, or when its summary does not account for every node it was sent.
     A subprocess that dies without a summary (os._exit, SIGSEGV, OOM-kill,
     INTERNALERROR) adds nothing to ``totals``, so without this check the
     chunks that passed would hide it."""
-    nodes = sorted(node_ids)
     totals = {key: 0 for key in SUMMARY_COUNT_PATTERNS}
     outputs: list[str] = []
     timed_out: list[list[str]] = []
+    timed_out_guards: list[int] = []
     incomplete: list[tuple[int, int, int, list[str]]] = []
     chunks = 0
-    for index, start in enumerate(range(0, len(nodes), chunk_size)):
-        chunk = nodes[start : start + chunk_size]
+    plan = _plan_citation_chunks(
+        node_ids, slow_ids, chunk_size=chunk_size, timeout=timeout, slow_timeout=slow_timeout
+    )
+    for index, (kind, chunk, guard) in enumerate(plan):
         chunks += 1
+        started = time.monotonic()
         try:
-            rc, output = _run_pytest_nodes(chunk, timeout=timeout)
+            rc, output = _run_pytest_nodes(chunk, timeout=guard)
         except subprocess.TimeoutExpired:
             timed_out.append(chunk)
+            timed_out_guards.append(guard)
+            print(
+                f"[citation-chunk] kind={kind} guard={guard} nodes={len(chunk)} passed=0 "
+                f"skipped=0 deselected=0 wall={time.monotonic() - started:.1f} TIMED-OUT",
+                flush=True,
+            )
             continue
         counts = parse_pytest_summary(output)
+        print(
+            f"[citation-chunk] kind={kind} guard={guard} nodes={len(chunk)} passed={counts['passed']} "
+            f"skipped={counts['skipped']} deselected={counts['deselected']} "
+            f"wall={time.monotonic() - started:.1f}",
+            flush=True,
+        )
         accounted = sum(counts.values()) + sum(
             int(m.group(1)) for pat in ACCOUNTING_ONLY_PATTERNS.values() if (m := pat.search(_summary_line(output)))
         )
@@ -655,6 +758,7 @@ def _run_pytest_node_chunks(
         "totals": totals,
         "output": "\n".join(outputs),
         "timed_out": timed_out,
+        "timed_out_guards": timed_out_guards,
         "incomplete": incomplete,
     }
 
@@ -669,12 +773,15 @@ def _incomplete_message(incomplete: list[tuple[int, int, int, list[str]]]) -> st
     )
 
 
-def _timed_out_message(timed_out: list[list[str]], timeout: int = CITATION_CHUNK_TIMEOUT) -> str:
+def _timed_out_message(timed_out: list[list[str]], guards: list[int] | None = None) -> str:
+    """Name each hung chunk and the guard that applied to it (fast or slow)."""
+    if guards is None:
+        guards = [CITATION_CHUNK_TIMEOUT] * len(timed_out)
     return "\n".join(
-        f"chunk of {len(chunk)} node(s) exceeded its {timeout} s hang guard: "
+        f"chunk of {len(chunk)} node(s) exceeded its {guard} s hang guard: "
         + ", ".join(chunk[:5])
         + (" ..." if len(chunk) > 5 else "")
-        for chunk in timed_out
+        for chunk, guard in zip(timed_out, guards)
     )
 
 
@@ -1617,13 +1724,16 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
                 )
         return out
 
-    enforced = expand(enforced_refs)
-    exempt = expand(exempt_refs) - enforced
+    # D-12: the gate's own two execution legs never go into the child run.
+    enforced = expand(enforced_refs) - SELF_EXECUTING_LEGS
+    exempt = expand(exempt_refs) - enforced - SELF_EXECUTING_LEGS
     assert enforced or exempt, f"no nodes expanded from refs {sorted(enforced_refs | exempt_refs)}"
+    # A-02: slow-marked nodes, read from source, run in their own guarded chunks.
+    slow = _slow_marked_node_ids(enforced | exempt)
 
     if enforced:
-        result = _run_pytest_node_chunks(enforced)
-        assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        result = _run_pytest_node_chunks(enforced, slow_ids=slow)
+        assert not result["timed_out"], _timed_out_message(result["timed_out"], result["timed_out_guards"])
         assert not result["incomplete"], _incomplete_message(result["incomplete"])
         output = result["output"]
         summary = result["totals"]
@@ -1632,6 +1742,7 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
 
         assert summary["failed"] == 0, f"substitute node(s) failed:\n{tail}"
         assert summary["errors"] == 0, f"substitute node(s) errored:\n{tail}"
+        assert summary["deselected"] == 0, f"cited substitute node(s) were deselected and never ran:\n{tail}"
         assert summary["skipped"] == 0, (
             "substitute node(s) skipped -- a skip is NOT proof of coverage; pick "
             "a different substitute, record 'DEFERRED — no substitute coverage', "
@@ -1646,14 +1757,15 @@ def test_substitute_nodes_pass(uat_series_lines, collected_node_ids):
         # Declared CI-exempt: a skip is permitted and expected HERE, and only
         # here. Failures and errors are not, so a declaration cannot hide a
         # broken substitute -- it only records that CI does not prove this one.
-        result = _run_pytest_node_chunks(exempt)
-        assert not result["timed_out"], _timed_out_message(result["timed_out"])
+        result = _run_pytest_node_chunks(exempt, slow_ids=slow)
+        assert not result["timed_out"], _timed_out_message(result["timed_out"], result["timed_out_guards"])
         assert not result["incomplete"], _incomplete_message(result["incomplete"])
         output = result["output"]
         summary = result["totals"]
         tail = output[-4000:]
         assert summary["failed"] == 0, f"CI-exempt substitute node(s) FAILED:\n{tail}"
         assert summary["errors"] == 0, f"CI-exempt substitute node(s) ERRORED:\n{tail}"
+        assert summary["deselected"] == 0, f"CI-exempt substitute node(s) were deselected and never ran:\n{tail}"
         assert summary["passed"] + summary["skipped"] >= 1, (
             f"CI-exempt substitute run collected nothing:\n{tail}"
         )
@@ -1730,6 +1842,104 @@ def test_substitute_gate_uses_the_chunked_runner():
     assert src.count("_run_pytest_node_chunks(") == 2
     assert "_run_pytest_nodes(enforced)" not in src
     assert "_run_pytest_nodes(exempt)" not in src
+
+
+def test_child_run_selects_slow_cited_nodes(tmp_path):
+    """SECG-05 / D-11: the citation child run must select a cited node even when
+    the active ``addopts`` deselects ``slow``. The scratch ``pytest.ini`` makes
+    ``-m "not slow"`` actually apply to the scratch file (260-RESEARCH Pitfall 5:
+    a bare tmp_path file has no rootdir config, so it would pass either way)."""
+    (tmp_path / "pytest.ini").write_text(
+        '[pytest]\naddopts = -m "not slow"\nmarkers =\n    slow: slow\n'
+    )
+    scratch = tmp_path / "test_slow_scratch.py"
+    scratch.write_text("import pytest\n\n\n@pytest.mark.slow\ndef test_s():\n    assert True\n")
+    result = _run_pytest_node_chunks([f"{scratch}::test_s"], timeout=60)
+    assert result["totals"]["deselected"] == 0, result["output"][-2000:]
+    assert result["totals"]["passed"] == 1, result["output"][-2000:]
+    assert result["incomplete"] == [], _incomplete_message(result["incomplete"])
+
+
+def test_deselected_is_a_counted_failure():
+    """SECG-05 / D-11: a deselected cited node is a counted outcome that both
+    legs of the gate assert is zero, not an accounting-only outcome that lets
+    the chunk look complete while the node never ran."""
+    import inspect
+
+    assert "deselected" not in ACCOUNTING_ONLY_PATTERNS
+    assert set(ACCOUNTING_ONLY_PATTERNS) == {"xfailed", "xpassed"}
+    summary = parse_pytest_summary("1 passed, 1 deselected in 0.01s")
+    assert summary["deselected"] == 1
+    assert summary["passed"] == 1
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count('summary["deselected"] == 0') == 2
+
+
+def test_self_executing_legs_are_exactly_the_two_self_legs(collected_node_ids):
+    """SECG-05 / D-12: the gate's own two execution legs are pinned out of the
+    child run (the substitute leg would recurse; the vitest leg runs itself).
+    The pin is exactly those two ids, and both must still be collected, so a
+    rename or an added id turns this red instead of silently widening it."""
+    import inspect
+
+    assert SELF_EXECUTING_LEGS == frozenset(
+        {
+            "tests/test_uat_disposition_integrity.py::test_substitute_nodes_pass",
+            "tests/test_uat_disposition_integrity.py::test_vitest_substitute_nodes_pass",
+        }
+    )
+    assert SELF_EXECUTING_LEGS <= collected_node_ids, sorted(SELF_EXECUTING_LEGS - collected_node_ids)
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert src.count("- SELF_EXECUTING_LEGS") == 2
+
+
+def test_slow_cited_nodes_run_in_their_own_chunks():
+    """SECG-05 / A-02: slow-marked cited nodes run in per-file chunks under
+    SLOW_CITATION_CHUNK_TIMEOUT; every other node stays in chunks of at most
+    CITATION_CHUNK_SIZE under the 180 s hang guard. Every node is planned
+    exactly once."""
+    fast = [f"tests/test_fast_{f}.py::test_{i}" for f in "ab" for i in range(600)]
+    slow = [
+        "tests/test_fast_a.py::test_slow_one",
+        "tests/test_slow_x.py::test_slow_two",
+        "tests/test_slow_x.py::test_slow_three",
+        "tests/test_slow_y.py::test_slow_four[p]",
+    ]
+    plan = _plan_citation_chunks(fast + slow, set(slow))
+    planned = [node for _kind, chunk, _guard in plan for node in chunk]
+    assert sorted(planned) == sorted(fast + slow)
+    slow_chunks = [(chunk, guard) for kind, chunk, guard in plan if kind == "slow"]
+    fast_chunks = [(chunk, guard) for kind, chunk, guard in plan if kind == "fast"]
+    assert len(slow_chunks) + len(fast_chunks) == len(plan)
+    assert sorted(n for chunk, _ in slow_chunks for n in chunk) == sorted(slow)
+    for chunk, guard in slow_chunks:
+        assert guard == SLOW_CITATION_CHUNK_TIMEOUT
+        assert len({n.split("::")[0] for n in chunk}) == 1, chunk
+    assert len(slow_chunks) == 3
+    for chunk, guard in fast_chunks:
+        assert guard == CITATION_CHUNK_TIMEOUT
+        assert len(chunk) <= CITATION_CHUNK_SIZE
+        assert not set(chunk) & set(slow)
+    assert SLOW_CITATION_CHUNK_TIMEOUT >= 300
+
+
+def test_slow_cited_nodes_are_found_from_source():
+    """A-02: the slow set is read from the markers at run time (a child
+    ``--collect-only -m slow``), never a hand list."""
+    import inspect
+
+    slow_node = "tests/test_connector_target_shape.py::test_syft_registry_model_matches_real_syft"
+    fast_node = "tests/test_uat_series_format.py::test_negative_control_canonical_line_passes"
+    assert _slow_marked_node_ids({slow_node, fast_node}) == {slow_node}
+    src = inspect.getsource(test_substitute_nodes_pass)
+    assert "_slow_marked_node_ids(" in src
+    assert src.count("slow_ids=slow") == 2
+
+
+def test_fast_chunk_guard_is_still_180():
+    """A-02: the fast-chunk hang guard is not loosened to make room for slow nodes."""
+    assert CITATION_CHUNK_TIMEOUT == 180
+    assert CITATION_CHUNK_SIZE == 500
 
 
 def test_non_vacuity_demonstration_existence_vs_execution(tmp_path):

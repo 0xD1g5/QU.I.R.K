@@ -2218,7 +2218,7 @@ All of these services show status `Up` or `running`:
   - `unsigned-zone` in service details (unsigned.chaos.local)
 - No test failures
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_dnssec_scanner.py::test_chaos_lab_integration SKIP: Set QUIRK_INTEGRATION_TESTS=1 -- chaos lab not up, D-01)
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_dnssec_scanner.py::test_chaos_lab_integration SKIP: Set QUIRK_INTEGRATION_TESTS=1 -- chaos lab not up, D-01 -- CI-EXEMPT: needs the live chaos-lab dnssec profile; skips in Linux Full Suite, which runs no chaos lab)
 **Date:** __________  **Tester:** __________  
 **Notes:** 2026-12-06 (Phase 255): the zone name "safe.chaos.local" describes DNSSEC signing hygiene, not quantum safety. Since Phase 255 the CBOM classifier rates `ECDSAP256SHA256` (algorithm 13) and `ECDSAP384SHA384` (algorithm 14) at NIST level 0, quantum-vulnerable, like every other DNSSEC public-key algorithm (UAT-255-01). The criterion above only checks that the name is recorded, which is unchanged, so the Result line is unchanged.
 
@@ -2259,7 +2259,7 @@ All of these services show status `Up` or `running`:
   - `cert_pubkey_size=1024` present in results (RSA-1024 weak cert detected)
 - No test failures
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_saml_scanner.py::test_chaos_lab_integration SKIP: Set QUIRK_INTEGRATION_TESTS=1 -- chaos lab not up, D-01)
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_saml_scanner.py::test_chaos_lab_integration SKIP: Set QUIRK_INTEGRATION_TESTS=1 -- chaos lab not up, D-01 -- CI-EXEMPT: needs the live chaos-lab saml profile; skips in Linux Full Suite, which runs no chaos lab)
 **Date:** __________  **Tester:** __________  
 **Notes:**
 
@@ -2302,7 +2302,7 @@ All of these services show status `Up` or `running`:
   - `kerberos_scan_json` is valid JSON with `realm`, `etypes`, `ldap_status` keys
 - No test failures
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_kerberos_scanner.py::test_samba_dc_integration SKIP: Set QUIRK_KERBEROS_INTEGRATION=1 -- chaos lab not up, D-01)
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_kerberos_scanner.py::test_samba_dc_integration SKIP: Set QUIRK_KERBEROS_INTEGRATION=1 -- chaos lab not up, D-01 -- CI-EXEMPT: needs the live chaos-lab kerberos profile, a Samba DC; skips in Linux Full Suite, which runs no chaos lab)
 **Date:** __________  **Tester:** __________  
 **Notes:**
 
@@ -7326,7 +7326,7 @@ is left as written: it is accurate on an operator machine, and this note records
 - Test PASSES with `QUIRK_VAULT_INTEGRATION=1` and vault profile running.
 - Test skips cleanly (not fails) when `QUIRK_VAULT_INTEGRATION` is unset.
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_vault_connector.py::test_vault_live_uat_30_01_five_findings -m slow SKIP: Set QUIRK_VAULT_INTEGRATION=1 -- chaos lab not up, D-01)
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_vault_connector.py::test_vault_live_uat_30_01_five_findings -m slow SKIP: Set QUIRK_VAULT_INTEGRATION=1 -- chaos lab not up, D-01 -- CI-EXEMPT: needs the live chaos-lab vault profile; skips in Linux Full Suite, which runs no chaos lab)
 **Date:** __________  **Tester:** __________
 **Status:** Pending (requires chaos lab)
 **Notes:**
