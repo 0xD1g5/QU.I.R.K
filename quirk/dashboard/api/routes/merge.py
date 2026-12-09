@@ -23,6 +23,7 @@ from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings
 from quirk.dashboard.api.schemas import MergeLatestData, MergeLatestResponse
+from quirk.intelligence.calibration import calibration_note, resolve_merge_calibration
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.merge.scan import _assemble_union
@@ -79,6 +80,15 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
     endpoints: List[CryptoEndpoint] = _assemble_union(db)
 
     # ------------------------------------------------------------------
+    # Phase 258 D-04 / D-02: ONE calibration for the whole merged view —
+    # the one recorded on this MergeRun at merge time — used for the overall
+    # score and every per-segment score. Never per-sensor profiles, never the
+    # console config as it is now. NULL columns (pre-258 run) or malformed
+    # overrides -> fallback + the D-03 note (resolver contract, T-258-19).
+    # ------------------------------------------------------------------
+    cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db, latest_run)
+
+    # ------------------------------------------------------------------
     # Per-segment recompute: group by ep.segment, NOT ep.sensor_id — Trap T5
     # One Option-A score per distinct non-null segment.
     # ------------------------------------------------------------------
@@ -92,7 +102,9 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
         try:
             # Phase 228 D-08/D-10: findings derived over this segment's subset.
             evidence = build_evidence_summary(eps, derive_dashboard_scoring_findings(eps))
-            result = compute_readiness_score(evidence)
+            result = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
             per_segment_scores[seg] = result.get("score")
         except Exception as exc:
             logger.warning(
@@ -118,7 +130,9 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
             overall_evidence = build_evidence_summary(
                 endpoints, derive_dashboard_scoring_findings(endpoints)
             )
-            overall_result = compute_readiness_score(overall_evidence)
+            overall_result = compute_readiness_score(
+                overall_evidence, profile=cal_profile, weights=cal_weights,
+            )
             live_score = overall_result.get("score")
         except Exception as exc:
             logger.warning(
@@ -137,6 +151,9 @@ def get_merge_latest(db: Session = Depends(get_db)) -> dict:
         sensor_count=latest_run.sensor_count or 0,
         coverage_warning=coverage_warning,
         per_segment_scores=per_segment_scores,
+        calibration_profile=cal_profile,
+        calibration_recorded=cal_recorded,
+        calibration_note=calibration_note(cal_profile, cal_recorded),
     )
     # 199 review WR-01: mode="json" so merged_at is serialized through the
     # UTCDateTime PlainSerializer (when_used="json") and carries its +00:00

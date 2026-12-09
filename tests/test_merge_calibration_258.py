@@ -237,3 +237,137 @@ def test_merge_scan_records_profile_without_overrides(tmp_path, console):
     assert row.calibration_profile == "lenient"
     assert row.calibration_overrides_json is None
     assert row.score == _report_score(_union(db_path), "lenient", None)
+
+
+# ---------------------------------------------------------------- Task 2: /api/merge/latest
+
+
+def _client(db_path):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def override_get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = override_get_db
+    return TestClient(app, headers={"X-Quirk-Request": "1"})
+
+
+def _dashboard_score(rows, profile, weights):
+    from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings
+
+    ev = build_evidence_summary(rows, derive_dashboard_scoring_findings(rows))
+    return compute_readiness_score(ev, profile=profile, weights=weights)["score"]
+
+
+def _expected_view(db_path, profile, weights):
+    union = _union(db_path)
+    segs = {}
+    for ep in union:
+        segs.setdefault(ep.segment, []).append(ep)
+    return (
+        _dashboard_score(union, profile, weights),
+        {seg: _dashboard_score(rows, profile, weights) for seg, rows in segs.items()},
+    )
+
+
+def _add_merge_run(db_path, *, merged_at, profile, overrides_json):
+    from quirk.db import get_session
+
+    with get_session(db_path) as db:
+        db.add(MergeRun(
+            scan_id=merged_at.isoformat(sep=" "), merged_at=merged_at,
+            endpoint_count=4, sensor_count=2, score=1,
+            calibration_profile=profile, calibration_overrides_json=overrides_json,
+        ))
+
+
+def test_merge_latest_scores_overall_and_segments_with_recorded_calibration(tmp_path, console):
+    """D-04 / M3: overall and every per-segment score use the latest MergeRun's
+    recorded strict + O, not balanced, not an older run's, not the config now."""
+    config_path = console("strict", O)
+    db_path = _seed_db(tmp_path)
+    _run_cli_merge(db_path)
+    latest = _latest_merge_run(db_path)
+    # An OLDER run recorded lenient, inserted AFTER the latest one, so its row id
+    # is higher: a lookup by id instead of merged_at would pick it.
+    _add_merge_run(db_path, merged_at=latest.merged_at - timedelta(days=1),
+                   profile="lenient", overrides_json=None)
+
+    overall, per_seg = _expected_view(db_path, "strict", O)
+    bal_overall, bal_seg = _expected_view(db_path, "balanced", None)
+    len_overall, len_seg = _expected_view(db_path, "lenient", None)
+    # Non-vacuity: every leg differs under the three calibrations, and the two
+    # segments differ from each other.
+    assert set(per_seg) == {"dmz", "corp"}
+    assert per_seg["dmz"] != per_seg["corp"]
+    for seg in per_seg:
+        assert per_seg[seg] not in (bal_seg[seg], len_seg[seg])
+    assert overall not in (bal_overall, len_overall)
+
+    client = _client(db_path)
+    body = client.get("/api/merge/latest").json()["merge"]
+    assert body["scan_id"] == latest.scan_id
+    assert body["score"] == overall
+    assert body["per_segment_scores"] == per_seg
+    assert body["calibration_profile"] == "strict"
+    assert body["calibration_recorded"] is True
+    assert body["calibration_note"] is None
+
+    # A later change of the console config does not rescore the existing merge.
+    _write_console_config(tmp_path / "console-config.yaml", "lenient", None)
+    assert os.environ["QUIRK_CONFIG_PATH"] == config_path
+    again = client.get("/api/merge/latest").json()["merge"]
+    assert again == body
+
+
+def test_merge_latest_pre_258_run_scores_balanced_with_note(tmp_path, console):
+    """D-03 style: a MergeRun with NULL calibration columns scores balanced and says so."""
+    console("strict", O)  # the console config must NOT be borrowed for an old run
+    db_path = _seed_db(tmp_path)
+    _add_merge_run(db_path, merged_at=datetime(2026, 5, 26), profile=None,
+                   overrides_json=None)
+
+    overall, per_seg = _expected_view(db_path, "balanced", None)
+    strict_overall, _ = _expected_view(db_path, "strict", O)
+    assert overall != strict_overall
+
+    body = _client(db_path).get("/api/merge/latest").json()["merge"]
+    assert body["score"] == overall
+    assert body["per_segment_scores"] == per_seg
+    assert body["calibration_profile"] == "balanced"
+    assert body["calibration_recorded"] is False
+    assert body["calibration_note"] == (
+        "Calibration not recorded for this scan; scored as balanced."
+    )
+
+
+def test_merge_latest_malformed_overrides_never_500(tmp_path, console):
+    """T-258-19: junk calibration_overrides_json -> profile without overrides + note."""
+    db_path = _seed_db(tmp_path)
+    _add_merge_run(db_path, merged_at=datetime(2026, 5, 26), profile="strict",
+                   overrides_json="{not json")
+
+    resp = _client(db_path).get("/api/merge/latest")
+    assert resp.status_code == 200
+    body = resp.json()["merge"]
+    overall, per_seg = _expected_view(db_path, "strict", None)
+    assert body["score"] == overall
+    assert body["per_segment_scores"] == per_seg
+    assert body["calibration_profile"] == "strict"
+    assert body["calibration_recorded"] is False
+    assert body["calibration_note"] == (
+        "Calibration not recorded for this scan; scored as strict."
+    )
