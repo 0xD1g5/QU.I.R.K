@@ -101,6 +101,12 @@ def env(monkeypatch, tmp_path):
         job_id=str(uuid.uuid4()), status="completed", target="job.example.com",
         profile="deep", calibration="lenient", scan_run_id=J,
     ))
+    # Scan A also has a job whose calibration differs from its stored row:
+    # the row must win (D-03 order), which is what M2 breaks.
+    db.add(ScanJob(
+        job_id=str(uuid.uuid4()), status="completed", target="a.example.com",
+        profile="deep", calibration="balanced", scan_run_id=A,
+    ))
     db.commit()
     db.close()
 
@@ -253,3 +259,76 @@ def test_segment_headline_uses_the_latest_merge_run_calibration(env):
     assert score["calibration_profile"] == "lenient"
     assert score["calibration_recorded"] is True
     assert score["calibration_note"] is None
+
+
+# ---------------------------------------------------------------------------
+# Task 2: history list and Compare
+# ---------------------------------------------------------------------------
+
+
+def test_history_scores_each_session_with_its_own_calibration(env):
+    client, Session, _decoy = env
+    resp = client.get("/api/scans")
+    assert resp.status_code == 200, resp.text
+    rows = {r["scan_id"]: r for r in resp.json()}
+
+    a = rows[A]
+    assert a["score"] == _score(_evidence(Session, A), "strict", O_A)
+    assert a["calibration_profile"] == "strict"
+    assert a["calibration_recorded"] is True
+    assert a["calibration_note"] is None
+
+    b = rows[B]
+    assert b["score"] == _score(_evidence(Session, B), "balanced")
+    assert b["calibration_recorded"] is True
+
+    c = rows[C]
+    assert c["score"] == _score(_evidence(Session, C), "balanced")
+    assert c["calibration_profile"] == "balanced"
+    assert c["calibration_recorded"] is False
+    assert c["calibration_note"] == NOT_RECORDED_BALANCED
+
+    j = rows[J]
+    assert j["score"] == _score(_evidence(Session, J), "lenient")
+    assert j["calibration_profile"] == "lenient"
+    assert j["calibration_recorded"] is False
+    assert j["calibration_note"] == "Calibration not recorded for this scan; scored as lenient."
+
+
+def test_history_score_matches_headline_for_the_same_scan(env):
+    client, _Session, _decoy = env
+    rows = {r["scan_id"]: r for r in client.get("/api/scans").json()}
+    for sid in (A, B, C, J):
+        headline = client.get("/api/scan/latest", params={"scan_id": sid}).json()["score"]
+        assert rows[sid]["score"] == headline["score"], sid
+        assert rows[sid]["calibration_note"] == headline["calibration_note"], sid
+
+
+def test_compare_scores_each_side_with_its_own_calibration(env):
+    client, Session, _decoy = env
+    resp = client.get("/api/compare", params={"a": A, "b": B})
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    head_a = client.get("/api/scan/latest", params={"scan_id": A}).json()["score"]
+    head_b = client.get("/api/scan/latest", params={"scan_id": B}).json()["score"]
+    # Non-vacuity: the two sides' calibrations give different numbers here.
+    assert head_a["score"] != head_b["score"]
+
+    sa, sb = data["scan_a"], data["scan_b"]
+    assert sa["score"] == head_a["score"]
+    assert sb["score"] == head_b["score"]
+    assert (sa["calibration_profile"], sa["calibration_recorded"], sa["calibration_note"]) == (
+        "strict", True, None,
+    )
+    assert (sb["calibration_profile"], sb["calibration_recorded"], sb["calibration_note"]) == (
+        "balanced", True, None,
+    )
+
+
+def test_compare_side_without_a_record_carries_the_note(env):
+    client, Session, _decoy = env
+    data = client.get("/api/compare", params={"a": A, "b": C}).json()
+    sb = data["scan_b"]
+    assert sb["score"] == _score(_evidence(Session, C), "balanced")
+    assert sb["calibration_recorded"] is False
+    assert sb["calibration_note"] == NOT_RECORDED_BALANCED

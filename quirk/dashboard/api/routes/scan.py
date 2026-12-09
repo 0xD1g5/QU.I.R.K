@@ -1119,6 +1119,9 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
     # key -> (count, earliest scanned_at). The scan's start is the representative
     # timestamp; using max() would report a scan as happening at its last stage.
     groups: dict[str, tuple[int, datetime]] = {}
+    # Phase 258 D-02: keys that ARE a stored scan_run_id (not a legacy
+    # second-truncated timestamp), so calibration resolves by the real id.
+    keyed_ids: set[str] = set()
     for row_ts, row_run_id in raw_rows:
         if row_ts is None:
             continue
@@ -1138,6 +1141,8 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # (CLAUDE.md TOOL-04 precedent — a hand-derived list is not a
         # safeguard).
         key = row_run_id or row_ts.replace(microsecond=0).isoformat(sep=" ")
+        if row_run_id:
+            keyed_ids.add(row_run_id)
         prev = groups.get(key)
         if prev is None:
             groups[key] = (1, row_ts)
@@ -1166,9 +1171,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # prefix LIKE, which used ts.isoformat()[:19] (T-separator) because
         # scan_run_id is stored via datetime.isoformat() while the legacy ts_str
         # uses a space separator (Pitfall 2).
-        # DASH-06: resolved BEFORE the score computation below so `calibration` is
-        # in scope for the compute_readiness_score() call — matches the correct
-        # sibling call shape at :1476.
+        # DASH-06: resolved BEFORE the score computation below.
         job = (
             db.query(ScanJob)
             .filter(ScanJob.scan_run_id == ts_str)
@@ -1195,12 +1198,24 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             profile = None
             calibration = None
 
-        # Per-session score (D-02). DASH-06: score under the session's OWN stored
-        # calibration (strict|balanced|lenient) rather than the compute_readiness_score()
-        # default. NOTE: pass `calibration`, not `profile` — ScanJob.profile is the scan
-        # DEPTH vocabulary (quick|standard|deep) and would silently no-op back to
-        # "balanced" inside compute_readiness_score(). `calibration` is None for
-        # ScanJob-less (CLI-launched) sessions, which is the intended balanced fallback.
+        # Per-session score (D-02). Phase 258 D-02 / D-03 (CAL-02): the score's
+        # calibration comes only from the resolver for this session's own
+        # scan_run_id: its stored scan_calibration row (profile + overrides),
+        # then its ScanJob.calibration (name only), then balanced, with the
+        # visible note whenever it is not the stored row. A legacy session (no
+        # scan_run_id) resolves through its prefix-matched job's scan_run_id,
+        # or falls straight to balanced + note. `calibration` above stays the
+        # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
+        # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
+        if ts_str in keyed_ids:
+            cal_key: Optional[str] = ts_str
+        else:
+            cal_key = job.scan_run_id if job is not None else None
+        try:
+            cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, cal_key)
+        except Exception as exc:
+            logger.debug("calibration resolution failed (non-fatal): %s", safe_str(exc))
+            cal_profile, cal_weights, cal_recorded = "balanced", None, False
         # 188 review CR-04: None (not 0) is the honest default — a session with
         # no endpoints, or one whose score was not computed, must never surface
         # a fabricated 0/100 in the scan-history list. ScanSession.score is
@@ -1215,7 +1230,9 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             evidence = build_evidence_summary(
                 eps, [f.model_dump() for f in session_findings]
             )
-            score_dict = compute_readiness_score(evidence, profile=calibration)
+            score_dict = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
             # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
             # UNCHANGED — None means "not computed" and must survive to the
             # scan-history surface (ScanSession.score is Optional[float] as
@@ -1242,6 +1259,9 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 score=score,
                 profile=profile,
                 calibration=calibration,
+                calibration_profile=cal_profile,
+                calibration_recorded=cal_recorded,
+                calibration_note=calibration_note(cal_profile, cal_recorded),
                 target=target,
                 job_id=job_id,
                 finding_counts=FindingCounts(
@@ -1778,8 +1798,13 @@ def compare_scans(
     fb = derive_dashboard_scoring_findings(eps_b)
     evidence_a = build_evidence_summary(eps_a, fa)
     evidence_b = build_evidence_summary(eps_b, fb)
-    sd_a = compute_readiness_score(evidence_a)
-    sd_b = compute_readiness_score(evidence_b)
+    # Phase 258 D-02 (CAL-02): each side is scored under ITS OWN scan's
+    # calibration from the resolver, so a side's number here equals that
+    # scan's headline and history number. Never one side's profile for both.
+    cal_a = resolve_scan_calibration(db, a)
+    cal_b = resolve_scan_calibration(db, b)
+    sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
+    sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
     # Phase 188 SCORE-06 / 188-04 Task 1 (RQ-3): sd_a["score"]/subscores may be
     # None (zero domains assessed / a specific category unassessed). Both
     # CompareScanSummary.score and SubscoreDelta's fields are now
@@ -1900,6 +1925,9 @@ def compare_scans(
             ),
             rating=sd_a.get("rating", ""),
             rating_cap_reason=sd_a.get("rating_cap_reason"),
+            calibration_profile=cal_a[0],
+            calibration_recorded=cal_a[2],
+            calibration_note=calibration_note(cal_a[0], cal_a[2]),
         ),
         scan_b=CompareScanSummary(
             scan_id=b, scanned_at=ts_b, score=score_b, subscores=SubScores(
@@ -1912,6 +1940,9 @@ def compare_scans(
             ),
             rating=sd_b.get("rating", ""),
             rating_cap_reason=sd_b.get("rating_cap_reason"),
+            calibration_profile=cal_b[0],
+            calibration_recorded=cal_b[2],
+            calibration_note=calibration_note(cal_b[0], cal_b[2]),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,
         subscore_deltas=subscore_deltas,
