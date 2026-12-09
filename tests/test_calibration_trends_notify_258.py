@@ -1,0 +1,227 @@
+"""Phase 258 CAL-02 (D-02, D-03, D-05): Trends, the Trends timeline and the
+scheduled-scan notification score each session with that session's own
+recorded calibration.
+
+Before 258 `compute_trend_report` and the `/api/trends/timeline` loop called
+`compute_readiness_score(evidence)` with no calibration at all, so a scan run
+under strict + overrides showed one score on the headline and another on
+Trends and in the Slack/email/webhook drift alert.
+
+Session rule (D-02): a session whose endpoints carry exactly one distinct
+scan_run_id uses `resolve_scan_calibration(db, that id)`; zero or several
+distinct ids (legacy timestamp sessions) score balanced with the D-03 note.
+
+Key discipline (258-07 lesson): every keyed scan here has a scan_run_id that is
+NOT its scanned_at. Calibration is looked up by the endpoints' scan_run_id; a
+lookup keyed on the session timestamp would find no row and would fail these
+tests instead of passing by coincidence.
+
+Mutations (D-15), each must turn at least one test here red:
+- M1: compute_trend_report ignores the resolver (scores balanced)
+- M2: the timeline scores every session balanced
+- M3: the previous session borrows the current session's calibration
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import uuid
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings
+from quirk.intelligence.calibration import record_scan_calibration
+from quirk.intelligence.evidence import build_evidence_summary
+from quirk.intelligence.scoring import compute_readiness_score
+from quirk.intelligence.trends import compute_trend_report, list_session_timestamps
+from quirk.models import Base, CryptoEndpoint
+
+NOT_RECORDED_BALANCED = "Calibration not recorded for this scan; scored as balanced."
+
+# strict + O differs from strict alone and from balanced (asserted below).
+O_C = {"identity_expired_ratio": 40.0, "agility_rsa_only_penalty": 20.0}
+
+# scan_run_id is the run's started_utc; scanned_at is when the row was written.
+# They differ on purpose (258-07 lesson).
+RUN_P = "2026-11-20T08:00:01.120000+00:00"
+SCANNED_P = datetime(2026, 11, 20, 8, 6, 44, 310000)
+RUN_C = "2026-12-01T09:58:03.412907+00:00"
+SCANNED_C = datetime(2026, 12, 1, 10, 4, 17, 250000)
+# Legacy session: no scan_run_id at all (pre-column rows).
+SCANNED_L = datetime(2026, 11, 10, 7, 0, 0, 500000)
+
+
+def _endpoint(scan_run_id, scanned_at, host="dashboard.example.com") -> CryptoEndpoint:
+    """An expired RSA-only certificate: moves identity_ and agility_ weights,
+    both multiplied by the calibration profile."""
+    return CryptoEndpoint(
+        host=host,
+        port=443,
+        protocol="TLS",
+        severity="INFO",
+        scan_error=None,
+        tls_blocker_reason=None,
+        service_detail="",
+        cert_pubkey_alg="RSA",
+        cert_not_after=datetime(2026, 1, 1),
+        cert_subject=f"CN={host}",
+        cert_issuer="CN=Some CA",
+        tls_version="TLSv1.3",
+        cipher_suite="TLS_AES_256_GCM_SHA384",
+        tls_supported_versions="TLSv1.3",
+        scan_run_id=scan_run_id,
+        scanned_at=scanned_at,
+    )
+
+
+@pytest.fixture()
+def Session():
+    engine = create_engine(
+        f"sqlite:///file:cal258t_{uuid.uuid4().hex}?mode=memory&cache=shared&uri=true",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = factory()
+    db.add(_endpoint(None, SCANNED_L))
+    db.add(_endpoint(RUN_P, SCANNED_P))
+    db.add(_endpoint(RUN_C, SCANNED_C))
+    # Previous session P is recorded balanced; current C is strict + O.
+    record_scan_calibration(db, RUN_P, "balanced", None)
+    record_scan_calibration(db, RUN_C, "strict", O_C)
+    db.commit()
+    db.close()
+    yield factory
+    engine.dispose()
+
+
+def _evidence(Session, *, run_id=None, scanned_at=None) -> dict:
+    db = Session()
+    try:
+        q = db.query(CryptoEndpoint)
+        if run_id is not None:
+            q = q.filter(CryptoEndpoint.scan_run_id == run_id)
+        else:
+            q = q.filter(CryptoEndpoint.scanned_at == scanned_at)
+        eps = q.all()
+        return build_evidence_summary(eps, derive_dashboard_scoring_findings(eps))
+    finally:
+        db.close()
+
+
+def _score(ev, profile, weights=None):
+    return compute_readiness_score(ev, profile=profile, weights=weights)["score"]
+
+
+def _report(Session):
+    db = Session()
+    try:
+        sessions = list_session_timestamps(db, limit=10, complete_only=True)
+        return compute_trend_report(
+            sessions[0], sessions[1], db,
+            findings_deriver=derive_dashboard_scoring_findings,
+        )
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Task 1: compute_trend_report and the scheduled notification
+# ---------------------------------------------------------------------------
+
+
+def test_fixture_is_not_vacuous(Session):
+    ev = _evidence(Session, run_id=RUN_C)
+    strict_o = _score(ev, "strict", O_C)
+    assert strict_o != _score(ev, "strict")
+    assert strict_o != _score(ev, "balanced")
+    # The keys really differ, so a session-timestamp lookup cannot hit the row.
+    db = Session()
+    try:
+        sessions = list_session_timestamps(db, limit=10, complete_only=True)
+    finally:
+        db.close()
+    assert sessions[:2] == [SCANNED_C, SCANNED_P]
+    assert SCANNED_C.isoformat() != RUN_C and SCANNED_P.isoformat() != RUN_P
+
+
+def test_trend_report_scores_each_session_with_its_own_calibration(Session):
+    report = _report(Session)
+    ev_c = _evidence(Session, run_id=RUN_C)
+    ev_p = _evidence(Session, run_id=RUN_P)
+    assert report.current_score == _score(ev_c, "strict", O_C)
+    assert report.previous_score == _score(ev_p, "balanced")
+    # M3 guard: P scored under C's calibration would be a different number.
+    assert report.previous_score != _score(ev_p, "strict", O_C)
+    assert report.calibration_note is None
+
+
+def test_legacy_session_scores_balanced_with_the_note(Session):
+    db = Session()
+    try:
+        report = compute_trend_report(
+            SCANNED_L, None, db, findings_deriver=derive_dashboard_scoring_findings,
+        )
+    finally:
+        db.close()
+    ev_l = _evidence(Session, scanned_at=SCANNED_L)
+    assert report.current_score == _score(ev_l, "balanced")
+    assert report.calibration_note == NOT_RECORDED_BALANCED
+
+
+def test_session_calibration_rule(Session):
+    from quirk.intelligence.trends import _session_calibration
+
+    db = Session()
+    try:
+        c_eps = db.query(CryptoEndpoint).filter(CryptoEndpoint.scan_run_id == RUN_C).all()
+        p_eps = db.query(CryptoEndpoint).filter(CryptoEndpoint.scan_run_id == RUN_P).all()
+        l_eps = db.query(CryptoEndpoint).filter(CryptoEndpoint.scan_run_id.is_(None)).all()
+        assert _session_calibration(db, c_eps) == ("strict", O_C, True)
+        assert _session_calibration(db, p_eps) == ("balanced", None, True)
+        # Two distinct run ids in one session: never pick one of them.
+        assert _session_calibration(db, c_eps + p_eps) == ("balanced", None, False)
+        assert _session_calibration(db, l_eps) == ("balanced", None, False)
+        assert _session_calibration(db, []) == ("balanced", None, False)
+    finally:
+        db.close()
+
+
+def test_scheduled_notification_evaluates_the_calibrated_score(Session, monkeypatch):
+    from quirk.notify import dispatcher
+    from quirk.notify.config import NotifyCfg
+
+    monkeypatch.setattr(dispatcher, "load_admin_notifications_config", lambda db: NotifyCfg())
+    seen = []
+
+    def _capture(report, threshold=5):
+        seen.append(report)
+        return False  # stop before any channel or delivery row
+
+    monkeypatch.setattr(dispatcher, "should_notify", _capture)
+    db = Session()
+    try:
+        dispatcher.dispatch_notifications(
+            SimpleNamespace(status="completed", scan_id=None), None, db,
+        )
+    finally:
+        db.close()
+    assert len(seen) == 1
+    ev_c = _evidence(Session, run_id=RUN_C)
+    ev_p = _evidence(Session, run_id=RUN_P)
+    assert seen[0].current_score == _score(ev_c, "strict", O_C)
+    assert seen[0].previous_score == _score(ev_p, "balanced")
+
+
+def test_dispatcher_import_stays_free_of_fastapi_and_pydantic():
+    code = (
+        "import sys; import quirk.notify.dispatcher; "
+        "bad = [m for m in ('fastapi', 'pydantic') if m in sys.modules]; "
+        "print(','.join(bad))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == ""

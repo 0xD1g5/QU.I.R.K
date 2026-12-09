@@ -288,7 +288,7 @@ def _make_ordered_fractional_side_effect(first_score, second_score):
     """
     counter = itertools.count()
 
-    def _side_effect(evidence):
+    def _side_effect(evidence, profile=None, weights=None):
         idx = next(counter)
         value = first_score if idx == 0 else second_score
         return {**_FRACTIONAL, "score": value}
@@ -332,7 +332,7 @@ def test_trend_report_null_scores_stay_null_contract_lock(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.intelligence.trends.compute_readiness_score",
-        lambda evidence: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()

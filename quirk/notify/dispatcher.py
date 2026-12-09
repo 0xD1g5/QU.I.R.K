@@ -2,7 +2,11 @@
 
 This module is the integration seam that:
   1. Discovers the two most recent scan sessions from the DB.
-  2. Computes a TrendReport via compute_trend_report().
+  2. Computes a TrendReport via compute_trend_report(), which scores each
+     session with that scan's recorded calibration through
+     quirk.intelligence.calibration.resolve_scan_calibration (Phase 258 D-02),
+     so the alert's score equals the headline. No merged-view notification
+     path exists and none is added (258 D-05).
   3. Evaluates the conservative trigger (should_notify).
   4. Builds a DriftSummary ONCE and fans out to all enabled channels.
   5. Writes one IntegrationDelivery audit row per channel attempt.
