@@ -364,7 +364,7 @@ def test_fractional_score_round_trips_scan_session(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.scan.compute_readiness_score",
-        lambda evidence, profile=None: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -396,7 +396,7 @@ def test_scan_session_absent_score_stays_null(monkeypatch):
     """
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.scan.compute_readiness_score",
-        lambda evidence, profile=None: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
