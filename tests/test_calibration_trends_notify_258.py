@@ -438,10 +438,13 @@ def test_real_drop_across_a_calibration_change_still_alerts(caplog):
         threshold = 3
         assert report.score_delta >= -threshold
         assert report.like_for_like_score_delta < -threshold
-        with caplog.at_level("INFO", logger="quirk.notify.dispatcher"):
+        # 258 review-3 IN-03: logged at WARNING, so a server at the default
+        # WARNING level records the change the docs say it records.
+        with caplog.at_level("WARNING", logger="quirk.notify.dispatcher"):
             assert should_notify(report, threshold=threshold) is True
         assert any(
-            "different calibrations" in r.getMessage() for r in caplog.records
+            "different calibrations" in r.getMessage() and r.levelname == "WARNING"
+            for r in caplog.records
         ), caplog.text
     finally:
         engine.dispose()

@@ -195,7 +195,8 @@ def should_notify(report: TrendReport, threshold: int = 5) -> bool:
         like = getattr(report, "like_for_like_score_delta", None)
         if like is not None:
             delta = like
-        logger.info(
+        # 258 review-3 IN-03: WARNING, so the default log level records it.
+        logger.warning(
             "notify: the two sessions were scored under different calibrations "
             "(%s); score trigger tests the like-for-like delta %s (per-scan delta %s)",
             getattr(report, "calibration_change_note", None), like, report.score_delta,
