@@ -317,7 +317,12 @@ def to_integration_payload(report: TrendReport) -> dict:
             else None
         ),
         "calibration_changed": bool(getattr(report, "calibration_changed", False)),
-        "like_for_like_score_delta": getattr(report, "like_for_like_score_delta", None),
+        # 258 review-3 IN-02: the same rule as DriftSummary (Slack/email): the
+        # re-scored delta only across a calibration change, else None.
+        "like_for_like_score_delta": (
+            getattr(report, "like_for_like_score_delta", None)
+            if getattr(report, "calibration_changed", False) else None
+        ),
         # EXCLUDED: new_findings_sample[].host/port/protocol — infra topology (ISEC-03)
         # EXCLUDED: resolved_findings_sample — same topology-disclosure concern
     }

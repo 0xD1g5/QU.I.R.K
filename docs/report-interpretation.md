@@ -304,7 +304,8 @@ For its score trigger the scheduled-scan alert re-scores the previous scan under
 scan's calibration and tests that like-for-like delta, so a calibration change alone does not
 alert and a real drop still does. The Slack and email alerts then add *"Like-for-like delta (both
 scans under the current calibration): <delta>"*, and the webhook payload carries
-`calibration_changed` and `like_for_like_score_delta`.
+`calibration_changed` and `like_for_like_score_delta`. Every channel sets the like-for-like delta
+only across a calibration change; otherwise the webhook sends `null` for it.
 
 The merged (multi-sensor) view is scored as one estate with one calibration: the console's
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which

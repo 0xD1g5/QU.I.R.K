@@ -482,6 +482,22 @@ def test_webhook_payload_flags_a_calibration_change():
     assert plain["calibration_changed"] is False
 
 
+def test_like_for_like_delta_is_emitted_under_one_rule_on_every_channel():
+    """258 review-3 IN-02: Slack/email (DriftSummary) and the webhook carry
+    like_for_like_score_delta under one rule: only across a calibration
+    change. Without a change TrendReport sets it equal to score_delta, and the
+    webhook used to copy it, so a consumer could not tell a re-scored delta
+    from a plain one."""
+    from quirk.notify.payload import build_drift_summary, to_integration_payload
+
+    unchanged = _regression_report(like_for_like_score_delta=-20)
+    changed = _regression_report(calibration_changed=True, like_for_like_score_delta=-7)
+    assert to_integration_payload(unchanged)["like_for_like_score_delta"] is None
+    assert build_drift_summary(unchanged, scan_id="x").like_for_like_score_delta is None
+    assert to_integration_payload(changed)["like_for_like_score_delta"] == -7
+    assert build_drift_summary(changed, scan_id="x").like_for_like_score_delta == -7
+
+
 def test_notification_text_discloses_the_calibration_change():
     from quirk.notify.channels.slack import _format_slack_text
     from quirk.notify.payload import build_drift_summary
