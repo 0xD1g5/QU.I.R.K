@@ -196,7 +196,7 @@ def test_parsed_version_is_frozen() -> None:
         ("NX-OS", "5.2(1)N1(1)"),
         ("IOS", None),
         ("IOS", ""),
-        ("IOS", "1" * 5000),
+        pytest.param("IOS", "1" * 5000, id="IOS-5000-digit-string"),
     ],
 )
 def test_parse_version_unparseable_returns_none(family, raw) -> None:

@@ -235,6 +235,229 @@ def _in_range(fw_tuple: tuple, affected_before: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-01, D-01 / A-06): OS-family + version extractor
+# ---------------------------------------------------------------------------
+#
+# Our own stdlib extractor, not sysdescrparser (D-01): that library returns
+# None/'UNKNOWN' for the lab IOS string and for PAN-OS sysDescr text.
+#
+# T-259-01 (ReDoS): device text is attacker-controlled. Input is capped at
+# _TEXT_CAP characters before any regex runs, every repetition carries an
+# explicit {m,n} bound, and no pattern nests quantifiers.
+
+NETWORK_OS_FAMILIES = frozenset(
+    {"IOS", "IOS-XE", "IOS-XR", "NX-OS", "Junos", "Junos-Evolved",
+     "FortiOS", "PAN-OS"}
+)
+
+_TEXT_CAP = 4096
+
+_CISCO_VERSION_RE = re.compile(r"Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})")
+_JUNOS_VERSION_RE = re.compile(
+    r"\bJUNOS\s{1,8}([0-9][0-9A-Za-z.\-]{0,40})", re.IGNORECASE
+)
+_FORTIOS_VERSION_RE = re.compile(
+    r"\b(v\d{1,2}\.\d{1,2}(?:\.\d{1,3})?,build\d{1,5})"
+)
+_PANOS_VERSION_RE = re.compile(
+    r"PAN-OS\s{1,8}(?:version\s{1,8})?(\d{1,2}\.\d{1,2}\.\d{1,3}(?:-h\d{1,3})?)"
+)
+
+# Ordered, first detector wins. NX-OS and IOS-XR precede IOS because their
+# version strings look like IOS. The IOS-XE detector has NO leading \b
+# (A-06 / Pitfall 1): "CAT9K_IOSXE" puts a word char ("_") before "IOSXE".
+_OS_RULES = (
+    ("NX-OS", re.compile(r"\bNX-OS\b"), _CISCO_VERSION_RE),
+    ("IOS-XR", re.compile(r"\bIOS[ -]XR\b"), _CISCO_VERSION_RE),
+    ("IOS-XE", re.compile(r"IOS[ -]?XE"), _CISCO_VERSION_RE),
+    (
+        "IOS",
+        re.compile(
+            r"Cisco IOS Software|Internetwork Operating System Software"
+            r"|\bIOS \(tm\)"
+        ),
+        _CISCO_VERSION_RE,
+    ),
+    ("Junos", re.compile(r"\bJUNOS\b", re.IGNORECASE), _JUNOS_VERSION_RE),
+    ("FortiOS", re.compile(r"FortiOS|FortiGate"), _FORTIOS_VERSION_RE),
+    ("PAN-OS", re.compile(r"PAN-OS|Palo Alto Networks"), _PANOS_VERSION_RE),
+)
+
+
+def extract_os_version(
+    text: Optional[str],
+) -> tuple[Optional[str], Optional[str]]:
+    """Reads ``(os_family, version)`` from sysDescr / HTTP / SSH banner text.
+
+    Returns ``(family, None)`` when the family is detected but no version is
+    present (e.g. PAN-OS sysDescr, the "SSH partial" case), and
+    ``(None, None)`` when no family rule fires. Families are the members of
+    ``NETWORK_OS_FAMILIES``. A Junos version ending in ``-EVO`` is reported as
+    family ``Junos-Evolved`` (a different product, Pitfall 4).
+    """
+    if not text:
+        return None, None
+    capped = text[:_TEXT_CAP]
+    for family, detector, version_re in _OS_RULES:
+        if not detector.search(capped):
+            continue
+        version = None
+        m = version_re.search(capped)
+        if m:
+            version = m.group(1).rstrip(",.-") or None
+        if family == "Junos" and version and version.upper().endswith("-EVO"):
+            family = "Junos-Evolved"
+        return family, version
+    return None, None
+
+
+# ---------------------------------------------------------------------------
+# Phase 259 (HWCVE-01, D-04): per-family version grammars
+# ---------------------------------------------------------------------------
+
+_VERSION_CAP = 64
+
+_IOS_RE = re.compile(
+    r"^(\d{1,2})\.(\d{1,2})"
+    r"(?:\((\d{1,3})([a-z])?\)([A-Z]{1,4})?(\d{1,3})?([a-z])?(\d{1,2})?)?$"
+)
+_IOSXE_DOTTED_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})([a-z])?$")
+_IOSXE_LEGACY_RE = re.compile(r"^0?(\d)\.(\d{1,2})\.(\d{1,2})\.?([A-Z]{1,2})$")
+_JUNOS_RE = re.compile(
+    r"^(\d{1,2})\.(\d{1,2})"
+    r"(?:([RFA])(\d{1,3})?(?:-S(\d{1,3}))?|X(\d{1,3})-D(\d{1,4}))"
+    r"(?:\.(\d{1,4}))?$"
+)
+_FORTIOS_RE = re.compile(
+    r"^v?(\d{1,2})\.(\d{1,2})(?:\.(\d{1,3}))?(?:,build(\d{1,5}))?"
+    r"(?:,[0-9A-Za-z .()]{0,40})?$"
+)
+_PANOS_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,3})(?:-h(\d{1,3}))?$")
+
+
+@dataclass(frozen=True)
+class ParsedVersion:
+    """A family-parsed network-OS version (D-04).
+
+    - ``numeric``: the numeric release components (IOS: maj, min, maint,
+      maint-letter ordinal).
+    - ``branch``: the comparability class; two versions on different branches
+      are never compared (Junos ``(maj, min, "R")`` vs ``(maj, min, "X49")``).
+    - ``train``: the IOS train letters (``"M"``) or the Junos release type;
+      ``None`` when the string names none.
+    - ``key``: the full ordering key, valid only between equal branches.
+    """
+
+    numeric: tuple
+    branch: tuple
+    train: Optional[str]
+    key: tuple
+
+
+def _letter_ord(letter: Optional[str]) -> int:
+    return (ord(letter) - ord("a") + 1) if letter else 0
+
+
+def _parse_ios(raw: str, branch: tuple = ()) -> Optional[ParsedVersion]:
+    m = _IOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, maint, mletter, train, rebuild, sletter, sdigits = m.groups()
+    numeric = (int(maj), int(mnr), int(maint or 0), _letter_ord(mletter))
+    key = numeric + (
+        train or "",
+        int(rebuild or 0),
+        _letter_ord(sletter),
+        int(sdigits or 0),
+    )
+    return ParsedVersion(numeric=numeric, branch=branch, train=train, key=key)
+
+
+def _parse_iosxe(raw: str) -> Optional[ParsedVersion]:
+    m = _IOSXE_DOTTED_RE.match(raw)
+    if m:
+        a, b, c, letter = m.groups()
+        numeric = (int(a), int(b), int(c), _letter_ord(letter))
+        return ParsedVersion(numeric=numeric, branch=("XE",), train=None,
+                             key=numeric)
+    m = _IOSXE_LEGACY_RE.match(raw)
+    if m:
+        a, b, c, suffix = m.groups()
+        numeric = (int(a), int(b), int(c))
+        return ParsedVersion(numeric=numeric, branch=("XE",), train=None,
+                             key=numeric + (suffix,))
+    # IOS-XE 3.x reports the IOSd version (15.5(3)S4) in sysDescr.
+    return _parse_ios(raw, branch=("IOSd",))
+
+
+def _parse_junos(raw: str) -> Optional[ParsedVersion]:
+    m = _JUNOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, rtype, rnum, svc, xnum, dnum, _spin = m.groups()
+    maj, mnr = int(maj), int(mnr)
+    if xnum is not None:
+        train = f"X{int(xnum)}"
+        numeric = (maj, mnr, int(dnum))
+    else:
+        train = rtype
+        numeric = (maj, mnr, int(rnum or 0), int(svc or 0))
+    # The spin (".N") is dropped: it does not order releases.
+    return ParsedVersion(numeric=numeric, branch=(maj, mnr, train),
+                         train=train, key=numeric)
+
+
+def _parse_fortios(raw: str) -> Optional[ParsedVersion]:
+    m = _FORTIOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, patch, _build = m.groups()
+    # The build number is informational only; it does not order releases.
+    numeric = (int(maj), int(mnr), int(patch or 0))
+    return ParsedVersion(numeric=numeric, branch=(), train=None, key=numeric)
+
+
+def _parse_panos(raw: str) -> Optional[ParsedVersion]:
+    m = _PANOS_RE.match(raw)
+    if not m:
+        return None
+    maj, mnr, patch, hotfix = m.groups()
+    numeric = (int(maj), int(mnr), int(patch), int(hotfix or 0))
+    return ParsedVersion(numeric=numeric, branch=(), train=None, key=numeric)
+
+
+_VERSION_PARSERS = {
+    "IOS": _parse_ios,
+    "IOS-XE": _parse_iosxe,
+    "Junos": _parse_junos,
+    "FortiOS": _parse_fortios,
+    "PAN-OS": _parse_panos,
+}
+
+# Families whose train-less boundaries compare (maj, min, maint) only, so
+# "15.6(3)M" is NOT before "15.6(3)" (locks 254-02's bounds).
+_IOS_GRAMMAR_BRANCHES = {(), ("IOSd",)}
+
+
+def parse_version(family: str, raw: Optional[str]) -> Optional[ParsedVersion]:
+    """Parses ``raw`` with ``family``'s grammar (D-04), or returns ``None``.
+
+    Fail-closed: an unknown family (NX-OS, IOS-XR, Junos-Evolved have no
+    grammar), an over-long string, or any string the anchored grammar does not
+    accept returns ``None`` and is never compared.
+    """
+    if not raw:
+        return None
+    raw = raw.strip()
+    if not raw or len(raw) > _VERSION_CAP:
+        return None
+    parser = _VERSION_PARSERS.get(family)
+    if parser is None:
+        return None
+    return parser(raw)
+
+
+# ---------------------------------------------------------------------------
 # Correlation join (D-01..D-04, D-08)
 # ---------------------------------------------------------------------------
 
@@ -404,6 +627,10 @@ __all__ = [
     "is_cve_table_stale",
     "nvd_url",
     "parse_firmware",
+    "NETWORK_OS_FAMILIES",
+    "extract_os_version",
+    "ParsedVersion",
+    "parse_version",
     "firmware_for_correlation",
     "correlate_device",
     "status_report",
