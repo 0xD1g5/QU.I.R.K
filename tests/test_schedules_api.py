@@ -264,6 +264,83 @@ def test_get_includes_last_run_status(dashboard_client):
 
 
 # --------------------------------------------------------------------------
+# Phase 260-11 / SECG-07 / D-15: last_run_failure_reason on the schedules API
+# --------------------------------------------------------------------------
+
+def _seed_runs(dashboard_client, schedule_id, runs):
+    """Seed ScheduledRun rows: each entry is (minutes_offset, status, reason)."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy.orm import sessionmaker
+
+    TestingSession = sessionmaker(bind=dashboard_client.quirk_engine)
+    db = TestingSession()
+    base = datetime.now(timezone.utc).replace(tzinfo=None)
+    for offset, status, reason in runs:
+        at = base + timedelta(minutes=offset)
+        db.add(ScheduledRun(
+            schedule_id=schedule_id,
+            dispatched_at=at,
+            completed_at=at,
+            status=status,
+            scan_output_path=None,
+            scan_id=None,
+            failure_reason=reason,
+        ))
+    db.commit()
+    db.close()
+
+
+def _find_schedule(dashboard_client, schedule_id):
+    resp = dashboard_client.get("/api/schedules")
+    assert resp.status_code == 200, resp.text
+    return next(s for s in resp.json()["schedules"] if s["id"] == schedule_id)
+
+
+def test_list_schedules_exposes_last_run_failure_reason(dashboard_client):
+    """The latest run failed with a reason: GET carries that reason (and PATCH does too)."""
+    create_resp = dashboard_client.post(
+        "/api/schedules", json={**_VALID_PAYLOAD, "name": "failure-reason-test"}
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    schedule_id = create_resp.json()["id"]
+    assert create_resp.json()["last_run_failure_reason"] is None
+
+    reason = "config_unreadable: scan config could not be read"
+    _seed_runs(dashboard_client, schedule_id, [
+        (-10, "completed", None),
+        (0, "failed", reason),
+    ])
+
+    found = _find_schedule(dashboard_client, schedule_id)
+    assert found["last_run_status"] == "failed"
+    assert found["last_run_failure_reason"] == reason
+
+    patch_resp = dashboard_client.patch(
+        f"/api/schedules/{schedule_id}", json={"enabled": False}
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["last_run_failure_reason"] == reason
+
+
+def test_failure_reason_null_when_latest_run_completed(dashboard_client):
+    """An older failed run's reason must not leak onto a later completed run."""
+    create_resp = dashboard_client.post(
+        "/api/schedules", json={**_VALID_PAYLOAD, "name": "failure-reason-cleared"}
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    schedule_id = create_resp.json()["id"]
+
+    _seed_runs(dashboard_client, schedule_id, [
+        (-10, "failed", "dispatch_error: boom"),
+        (0, "completed", None),
+    ])
+
+    found = _find_schedule(dashboard_client, schedule_id)
+    assert found["last_run_status"] == "completed"
+    assert found["last_run_failure_reason"] is None
+
+
+# --------------------------------------------------------------------------
 # Test 11: test_no_unprotected_mutating_routes (route introspection)
 # --------------------------------------------------------------------------
 

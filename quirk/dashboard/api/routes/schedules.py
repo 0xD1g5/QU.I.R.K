@@ -1,7 +1,8 @@
 """Schedules CRUD router — Phase 63 Plan 03 / SCHED-03.
 
 Four endpoint families:
-  GET    /api/schedules                list all schedules with next_run_at + last_run_status (200)
+  GET    /api/schedules                list all schedules with next_run_at + last_run_status
+                                        + last_run_failure_reason (200)
   POST   /api/schedules                create a schedule (201/400/409)
   PATCH  /api/schedules/{schedule_id}  toggle enabled flag (200/404)
   DELETE /api/schedules/{schedule_id}  delete schedule + runs (204/404)
@@ -69,6 +70,9 @@ class ScheduleResponse(BaseModel):
     last_run_at: Optional[str]      # ISO-8601 string
     next_run_at: Optional[str]      # ISO-8601 string, computed via croniter
     last_run_status: Optional[str]  # most recent ScheduledRun.status, or None
+    # Phase 260-11 / SECG-07 / D-15: the latest run's failure_reason, only when
+    # that run failed. Already safe_str-scrubbed and capped at write time (260-10).
+    last_run_failure_reason: Optional[str] = None
     created_at: str
     advisories: List[str] = []
 
@@ -99,14 +103,29 @@ def _compute_next_run(s: ScheduledScan) -> Optional[datetime]:
         return None  # invalid cron — should not happen post-validation
 
 
-def _last_run_status(db: Session, schedule_id: int) -> Optional[str]:
-    row = (
+def _latest_run(db: Session, schedule_id: int) -> Optional[ScheduledRun]:
+    """The most recent ScheduledRun for a schedule (by dispatched_at), or None."""
+    return (
         db.query(ScheduledRun)
         .filter(ScheduledRun.schedule_id == schedule_id)
         .order_by(ScheduledRun.dispatched_at.desc())
         .first()
     )
-    return row.status if row else None
+
+
+def _last_run_fields(
+    db: Session, schedule_id: int
+) -> tuple[Optional[str], Optional[str]]:
+    """(last_run_status, last_run_failure_reason) from the one latest-run row.
+
+    The reason is reported only when that latest run is ``failed``; an older
+    failure's reason never leaks onto a later run (SECG-07 / D-15).
+    """
+    row = _latest_run(db, schedule_id)
+    if row is None:
+        return None, None
+    reason = row.failure_reason if row.status == "failed" else None
+    return row.status, (reason or None)
 
 
 def _get_or_404(db: Session, schedule_id: int) -> ScheduledScan:
@@ -119,6 +138,7 @@ def _get_or_404(db: Session, schedule_id: int) -> ScheduledScan:
 def _to_response(
     db: Session, s: ScheduledScan, *, advisories: Optional[List[str]] = None
 ) -> ScheduleResponse:
+    last_status, last_reason = _last_run_fields(db, s.id)
     return ScheduleResponse(
         id=s.id,
         name=s.name,
@@ -129,7 +149,8 @@ def _to_response(
         enabled=bool(s.enabled),
         last_run_at=_iso(s.last_run_at),
         next_run_at=_iso(_compute_next_run(s)),
-        last_run_status=_last_run_status(db, s.id),
+        last_run_status=last_status,
+        last_run_failure_reason=last_reason,
         created_at=_iso(s.created_at) or "",
         advisories=advisories or [],
     )
