@@ -1,0 +1,173 @@
+"""Phase 258 CAL-01 / CAL-02: the one source of a scan's scoring calibration.
+
+D-01: each scan records the calibration profile and applied
+``intelligence.calibration_overrides`` it was scored under in
+``scan_calibration`` (written by ``record_scan_calibration``).
+
+D-02: ``resolve_scan_calibration`` is the only way a surface (headline,
+history, Trends, Compare, notifications) learns a scan's calibration.
+
+D-03: resolution order is the scan's own stored row, then
+``ScanJob.calibration`` for the same scan_run_id (name only, no overrides),
+then balanced. It never reads an intelligence JSON file and never borrows
+another scan's row. When the answer is not from a stored row, the surface
+shows ``calibration_note(profile, recorded=False)``.
+
+D-04 / A-03: the merged view is scored under the console's configured
+calibration at merge time, recorded on ``MergeRun`` and read back by
+``resolve_merge_calibration``.
+
+This module imports only the stdlib, sqlalchemy and quirk.models /
+quirk.config / quirk.util, never the web framework or the dashboard package, so the CLI,
+scheduler and report writer can use it without the [dashboard] extra.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional, Tuple
+
+from quirk.models import MergeRun, ScanCalibration, ScanJob
+
+logger = logging.getLogger(__name__)
+
+VALID_PROFILES: tuple[str, ...] = ("strict", "balanced", "lenient")
+DEFAULT_PROFILE = "balanced"
+
+# D-03: shown wherever a scan's calibration did not come from its stored row.
+CALIBRATION_NOT_RECORDED_NOTE = "Calibration not recorded for this scan; scored as {profile}."
+
+Overrides = Optional[Dict[str, Any]]
+
+
+def calibration_note(profile: str, recorded: bool) -> Optional[str]:
+    """D-03: the disclosure sentence, or None when the calibration was recorded."""
+    if recorded:
+        return None
+    return CALIBRATION_NOT_RECORDED_NOTE.format(profile=profile)
+
+
+def _normalise_overrides(overrides: Any) -> Overrides:
+    if not overrides or not isinstance(overrides, dict):
+        return None
+    return dict(overrides)
+
+
+def _parse_overrides(raw: Optional[str]) -> Tuple[Overrides, bool]:
+    """Return (overrides, ok). NULL is a valid "no overrides"; junk is not ok."""
+    if raw is None:
+        return None, True
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None, False
+    if not isinstance(value, dict):
+        return None, False
+    return (value or None), True
+
+
+def resolve_scan_calibration(session, scan_run_id: Optional[str]) -> Tuple[str, Overrides, bool]:
+    """D-02 / D-03: (profile, overrides, recorded) for exactly this scan.
+
+    A malformed stored ``overrides_json`` returns (row.profile, None, False)
+    so the surface discloses it rather than failing (T-258-01).
+    """
+    if not scan_run_id:
+        return DEFAULT_PROFILE, None, False
+
+    row = session.get(ScanCalibration, scan_run_id)
+    if row is not None:
+        profile = row.profile if row.profile in VALID_PROFILES else DEFAULT_PROFILE
+        overrides, ok = _parse_overrides(row.overrides_json)
+        if not ok:
+            logger.warning(
+                "scan_calibration row for %s has malformed overrides_json; "
+                "scoring without overrides", scan_run_id,
+            )
+            return profile, None, False
+        return profile, overrides, profile == row.profile
+
+    job = (
+        session.query(ScanJob)
+        .filter(ScanJob.scan_run_id == scan_run_id)
+        .order_by(ScanJob.completed_at.desc())
+        .first()
+    )
+    if job is not None and job.calibration in VALID_PROFILES:
+        return job.calibration, None, False
+    return DEFAULT_PROFILE, None, False
+
+
+def record_scan_calibration(
+    session, scan_run_id: str, profile: str, overrides: Overrides,
+) -> ScanCalibration:
+    """D-01: upsert this scan's calibration row. The caller commits."""
+    norm = _normalise_overrides(overrides)
+    overrides_json = json.dumps(norm, sort_keys=True) if norm else None
+    now = datetime.now(timezone.utc)
+    row = session.get(ScanCalibration, scan_run_id)
+    if row is None:
+        row = ScanCalibration(scan_run_id=scan_run_id)
+        session.add(row)
+    row.profile = profile
+    row.overrides_json = overrides_json
+    row.recorded_at = now
+    return row
+
+
+def calibration_from_cfg(cfg: Any) -> Tuple[str, Overrides]:
+    """The one normalisation of a loaded config's calibration (D-01).
+
+    Used by run_scan's recorder and the report writer so both score and record
+    the same (profile, overrides).
+    """
+    intel = getattr(cfg, "intelligence", None)
+    if intel is None:
+        return DEFAULT_PROFILE, None
+    profile = str(getattr(intel, "profile", DEFAULT_PROFILE) or DEFAULT_PROFILE).strip().lower()
+    if profile not in VALID_PROFILES:
+        profile = DEFAULT_PROFILE
+    return profile, _normalise_overrides(getattr(intel, "calibration_overrides", None))
+
+
+def resolve_merge_calibration(session, merge_run: Optional[MergeRun] = None) -> Tuple[str, Overrides, bool]:
+    """D-04 / A-03: the calibration a merged view was scored under.
+
+    Uses ``merge_run`` when given, else the latest MergeRun by merged_at.
+    NULL columns (pre-258 runs) or no run at all -> ('balanced', None, False).
+    """
+    if merge_run is None:
+        merge_run = session.query(MergeRun).order_by(MergeRun.merged_at.desc()).first()
+    if merge_run is None or merge_run.calibration_profile not in VALID_PROFILES:
+        return DEFAULT_PROFILE, None, False
+    overrides, ok = _parse_overrides(merge_run.calibration_overrides_json)
+    if not ok:
+        return merge_run.calibration_profile, None, False
+    return merge_run.calibration_profile, overrides, True
+
+
+def load_console_calibration(config_path: Optional[str] = None) -> Tuple[str, Overrides]:
+    """D-04: the console's configured calibration, read at merge time.
+
+    Path priority mirrors the console's other config readers: explicit path,
+    then QUIRK_CONFIG_PATH, then ./config.yaml. Any unreadable or invalid
+    config returns ('balanced', None); this never raises.
+    """
+    effective = config_path or os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
+    if not effective or not os.path.isfile(effective):
+        return DEFAULT_PROFILE, None
+    try:
+        from quirk.config import config_from_dict
+        from quirk.util.yaml_strict import safe_load_strict
+
+        with open(effective, encoding="utf-8") as fh:
+            raw = safe_load_strict(fh) or {}
+        if not isinstance(raw, dict):
+            return DEFAULT_PROFILE, None
+        return calibration_from_cfg(config_from_dict(raw))
+    except Exception:  # noqa: BLE001 - a bad console config must not break a merge
+        logger.warning("console calibration unreadable at %s; using balanced", effective)
+        return DEFAULT_PROFILE, None
