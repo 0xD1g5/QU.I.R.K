@@ -276,8 +276,14 @@ def test_trends_timeline_schema():
     }
     _EXPECTED_FC_KEYS = {"high", "medium", "low"}
 
+    # Phase 258 CAL-01 D-02: each point also carries the calibration it was
+    # scored under (calibration_profile / _recorded / _note).
+    _EXPECTED_ITEM_KEYS = {
+        "session_ts", "score", "subscores", "finding_counts",
+        "calibration_profile", "calibration_recorded", "calibration_note",
+    }
     for item in data["sessions"]:
-        assert {"session_ts", "score", "subscores", "finding_counts"} == set(item.keys()), (
+        assert _EXPECTED_ITEM_KEYS == set(item.keys()), (
             f"Unexpected keys in session item: {set(item.keys())}"
         )
         assert set(item["subscores"].keys()) == _EXPECTED_SUBSCORE_KEYS, (

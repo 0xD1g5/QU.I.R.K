@@ -134,6 +134,14 @@ class ScoreData(BaseModel):
     coverage_disclosure: Optional[str] = None
     scoring_version: Optional[str] = None
     scoring_version_note: Optional[str] = None
+    # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+    # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
+    # False means not from the scan's stored row; `calibration_note` then carries
+    # "Calibration not recorded for this scan; scored as <profile>." None on
+    # responses built before the resolver is wired (additive, defaulted).
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
 
 
 class ConfidenceData(BaseModel):
@@ -626,6 +634,10 @@ class ClosureBurndown(BaseModel):
     """
     buckets: List[BurndownBucket] = []
     unavailable_reason: Optional[str] = None
+    # Phase 258 CAL-05 D-10: the persisted scan-level closure refusal key
+    # (scan_closure_state.reason_key). Set means the Roadmap renders the
+    # refusal sentence instead of a burndown table. None = not refused.
+    refusal_reason_key: Optional[str] = None
 
 
 # ---- Scan Summary ----
@@ -743,6 +755,14 @@ class ScanSession(BaseModel):
     # Phase 237 D-09: 'complete' | 'running' | 'incomplete', from
     # quirk/intelligence/scan_completion.py.
     status: str = "complete"
+    # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+    # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
+    # False means not from the scan's stored row; `calibration_note` then carries
+    # "Calibration not recorded for this scan; scored as <profile>." None on
+    # responses built before the resolver is wired (additive, defaulted).
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
 
 
 # Trend Analysis (Phase 31)
@@ -803,6 +823,14 @@ class TrendReportResponse(BaseModel):
     severity_transitions: List[SeverityTransitionResponse] = Field(default_factory=list)
     new_total: int = 0
     resolved_total: int = 0
+    # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+    # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
+    # False means not from the scan's stored row; `calibration_note` then carries
+    # "Calibration not recorded for this scan; scored as <profile>." None on
+    # responses built before the resolver is wired (additive, defaulted).
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
 
 
 # ---- Timeline (Phase 64 TREND-01) ----
@@ -838,6 +866,14 @@ class CompareScanSummary(BaseModel):
     # any test that only checks the numeric score_delta.
     rating: str = ""
     rating_cap_reason: Optional[str] = None
+    # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+    # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
+    # False means not from the scan's stored row; `calibration_note` then carries
+    # "Calibration not recorded for this scan; scored as <profile>." None on
+    # responses built before the resolver is wired (additive, defaulted).
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
 
 
 class SubscoreDelta(BaseModel):
@@ -895,6 +931,14 @@ class TrendSessionPoint(BaseModel):
     score: Optional[float] = None
     subscores: SubScores
     finding_counts: FindingCounts
+    # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+    # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
+    # False means not from the scan's stored row; `calibration_note` then carries
+    # "Calibration not recorded for this scan; scored as <profile>." None on
+    # responses built before the resolver is wired (additive, defaulted).
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
 
 
 class TrendTimelineResponse(BaseModel):
@@ -1635,6 +1679,18 @@ class SensorRegistryResponse(BaseModel):
     sensors: List[SensorRegistryItem]
 
 
+class MergeCoverageSkip(BaseModel):
+    """Phase 258 CAL-03 D-06: one coverage-skip ADVISORY row pushed by a sensor.
+
+    A skip moves neither score nor subscores (SCORE-15); it is disclosed on the
+    merged view so a merged score is not read as full coverage.
+    """
+    sensor_id: Optional[str] = None  # Phase 258 D-06: pushing sensor
+    segment: Optional[str] = None    # Phase 258 D-06: sensor segment label
+    host: Optional[str] = None       # Phase 258 D-06: skipped target
+    category: str                    # Phase 258 D-06: scan_error_category of the skip
+
+
 class MergeLatestData(BaseModel):
     """Payload inside MergeLatestResponse when a merge_run row exists."""
     scan_id: Optional[str] = None
@@ -1649,6 +1705,16 @@ class MergeLatestData(BaseModel):
     # — a per-segment score can be fractional, or None on scoring failure
     # (honest absence, never a fabricated 0).
     per_segment_scores: Dict[str, Optional[float]] = {}
+    # Phase 258 CAL-01 D-04 / A-03: the console calibration this merged view
+    # was scored under, recorded on MergeRun. Same semantics as ScoreData.
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    calibration_note: Optional[str] = None
+    # Phase 258 CAL-03 D-06 / A-04: pushed coverage-skip rows, and the sensors
+    # whose push predates skip reporting (schema_version NULL / < 1.2.0), so an
+    # older sensor reads "not reported", never "no skips".
+    coverage_skips: List[MergeCoverageSkip] = Field(default_factory=list)
+    sensors_without_skip_reporting: List[str] = Field(default_factory=list)
 
 
 class MergeLatestResponse(BaseModel):

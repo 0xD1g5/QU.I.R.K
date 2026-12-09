@@ -24,6 +24,15 @@ from quirk.intelligence.confidence import compute_confidence
 from quirk.intelligence.roadmap import build_phased_roadmap, _TIMEFRAME_BY_PHASE
 from quirk.intelligence.remediation import slug_for_title  # Phase 201 Plan 05 (LIFT-01)
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score  # Phase 201 Plan 05
+# Phase 258 CAL-05 D-10 / A-04: the Phase 181 refusal keys, axis phrases and
+# sentence builder live in quirk/intelligence/closure_disclosure.py so the
+# dashboard Roadmap prints the same sentence. Re-exported here under the names
+# the writer and tests/test_burndown_writer_load.py already use.
+from quirk.intelligence.closure_disclosure import (
+    _REFUSAL_AXIS,
+    _SCAN_LEVEL_REFUSAL_KEYS,
+    closure_refusal_from_counters as _closure_refusal_from_counters,
+)
 from quirk.cbom import build_cbom, write_cbom_files
 from quirk.cbom.bridge import _detect_crypto_bridges, _confirm_upstream_mitigation  # Phase 129 HWCOMPAT-03 / Phase 140 BRIDGE-01
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
@@ -121,74 +130,6 @@ def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
             "vendor PQC trend section skipped (non-fatal)", exc_info=True
         )
         return []
-
-
-# Phase 181 SURF-01: these five closure_counters keys are set to 1 for the
-# WHOLE scan when comparability fails (no prior scan, missing/version-gapped
-# signature, missing target-set digest, or scope mismatch) — see
-# quirk/intelligence/closure.py::COMPARABILITY_REASONS / compute_closure.
-# `refused_probe` and `refused_absent_endpoint` are deliberately NOT included
-# here: those are per-item increments that already resolve to `not_observed`
-# (published as IN_TRIAGE), not scan-level refusals.
-_SCAN_LEVEL_REFUSAL_KEYS: tuple = (
-    "refused_no_prior",
-    "refused_missing_signature",
-    "refused_signature_version_gap",
-    "refused_missing_target_set_digest",
-    "refused_scope_mismatch",
-)
-
-# Phase 181 Plan 05 (SURF-02): one axis phrase per _SCAN_LEVEL_REFUSAL_KEYS
-# entry, naming the dimension that differed. Adding a sixth scan-level
-# refusal reason to quirk/intelligence/closure.py::_COUNTER_KEYS requires a
-# phrase here — Plan 181-02's parametrized
-# test_refusal_names_the_differing_axis will fail loudly if one is missing,
-# rather than the report silently rendering an empty axis.
-_REFUSAL_AXIS: Dict[str, str] = {
-    "refused_no_prior": "no comparable prior scan exists",
-    "refused_missing_signature": (
-        "a scope signature is missing on one side of the comparison"
-    ),
-    "refused_signature_version_gap": (
-        "the scope signature version differs between the two scans"
-    ),
-    "refused_missing_target_set_digest": "the target-set digest is absent",
-    "refused_scope_mismatch": "scan scope differs from the prior scan",
-}
-
-
-def _closure_refusal_from_counters(closure_counters: Optional[Dict[str, Any]]) -> dict:
-    """Phase 181 Plan 05 (SURF-02): build the closure-refusal disclosure from the
-    pipeline's already-computed `closure_counters` — NEVER from a second
-    comparability evaluation. writer.py must never call `scans_are_comparable`
-    or `compute_closure`; a second derivation could diverge from the one the
-    pipeline already computed, which is the defect class this milestone has
-    corrected repeatedly.
-
-    Returns `{}` when `closure_counters` is falsy, or when none of the five
-    `_SCAN_LEVEL_REFUSAL_KEYS` counters are non-zero (per-item refusals such
-    as `refused_probe` already resolve to `not_observed` and are not a
-    scan-level refusal). Otherwise resolves the FIRST non-zero scan-level key
-    in `_SCAN_LEVEL_REFUSAL_KEYS` order and returns
-    `{"refused": True, "reason_key": <key>, "axis": <phrase>, "statement": <sentence>}`
-    where the sentence is built here, in exactly one place, so it cannot
-    drift between the three renderers that will print it verbatim (Plan
-    181-06).
-    """
-    if not closure_counters:
-        return {}
-
-    for key in _SCAN_LEVEL_REFUSAL_KEYS:
-        if closure_counters.get(key):
-            axis = _REFUSAL_AXIS[key]
-            return {
-                "refused": True,
-                "reason_key": key,
-                "axis": axis,
-                "statement": f"Closure not computed: {axis}.",
-            }
-
-    return {}
 
 
 def _load_closure_burndown(db_path, scan_run_id) -> dict:
