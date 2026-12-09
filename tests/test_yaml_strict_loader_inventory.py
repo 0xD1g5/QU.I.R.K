@@ -40,11 +40,13 @@ LOAD_CONFIG_CALLERS = {
     ),
     ("quirk/cli/scheduler_cmd.py", "_dispatch_schedule"): (
         "coded-exit",
-        "startup preflight exit plus failed-run marking",
+        "startup preflight exit plus failed-run marking; any other load failure "
+        "is recorded as a failed run by the per-schedule boundary (260 D-17)",
     ),
     ("quirk/cli/scheduler_cmd.py", "run_scheduler"): (
         "coded-exit",
-        "CONFIG-005 preflight before the SCHED-AUTH-001 gate",
+        "CONFIG-005 preflight before the SCHED-AUTH-001 gate; any other load "
+        "failure logs a startup warning (260 D-16)",
     ),
     ("quirk/cli/report_cmd.py", "_run_save"): (
         "coded-exit",

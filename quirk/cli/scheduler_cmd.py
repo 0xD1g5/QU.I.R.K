@@ -18,10 +18,11 @@ import yaml
 from croniter import croniter
 from sqlalchemy.orm import Session
 
-from quirk.cli._db_path import resolve_cli_db_path
+from quirk.cli._db_path import resolve_cli_db_path, resolve_cli_db_path_or_raise
 from quirk.config import load_config
 from quirk.db import get_session, init_db
 from quirk.models import ScheduledScan, ScheduledRun
+from quirk.util.safe_exc import safe_str
 from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.otics_cadence import (
     otics_enabled_in_config,
@@ -53,6 +54,34 @@ def _handle_signal(signum, frame) -> None:
 def _utcnow_naive() -> datetime:
     """Return the current UTC time as a timezone-naive datetime (Pitfall 1)."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+#: Phase 260 SECG-07 (D-15/D-17): a stored failure reason is a fixed key plus
+#: safe_str text, capped so an exception message cannot grow the row unbounded.
+_FAILURE_REASON_MAX = 500
+
+
+def _failure_reason(key: str, exc: Optional[BaseException] = None,
+                    detail: Optional[str] = None) -> str:
+    """Return ``"<key>: <text>"`` for ``ScheduledRun.failure_reason``.
+
+    Keys: scan-config-unreadable, db-path-ambiguous, no-target, config-005,
+    server-config-unreadable, launch-failed, scan-exit-<rc>, interrupted,
+    dispatch-error.  Exception text always goes through ``safe_str`` (never raw
+    ``str(exc)``), because the reason is shown to dashboard users.
+    """
+    text = safe_str(exc) if exc is not None else detail
+    reason = f"{key}: {text}" if text else key
+    return reason[:_FAILURE_REASON_MAX]
+
+
+class ScheduleDispatchError(Exception):
+    """A dispatch failure that carries its failure-reason key (Phase 260 D-17)."""
+
+    def __init__(self, key: str, exc: BaseException):
+        super().__init__(f"{key}: {type(exc).__name__}")
+        self.key = key
+        self.exc = exc
 
 
 def _resolve_db_path(config_arg: Optional[str]) -> str:
@@ -110,6 +139,9 @@ def _recover_stale_runs(db: Session) -> int:
     for run in stale:
         run.status = "failed"
         run.scan_output_path = "INTERRUPTED"
+        run.failure_reason = _failure_reason(
+            "interrupted", detail="the scheduler stopped before the run finished"
+        )
         run.completed_at = _utcnow_naive()
     db.commit()
     return len(stale)
@@ -371,6 +403,9 @@ def _dispatch_schedule(
     # we only bail here when both the explicit config and the target column are absent.
     if scan_config_path is None and not (schedule.target or "").strip():
         run.status = "failed"
+        run.failure_reason = _failure_reason(
+            "no-target", detail="the schedule has no target and the daemon has no --scan-config"
+        )
         run.completed_at = _utcnow_naive()
         db.commit()
         import logging as _logging
@@ -393,14 +428,17 @@ def _dispatch_schedule(
             cfg = load_config(scan_config_path)
         except (ValueError, DuplicateKeyError) as exc:
             if "CONFIG-005" not in str(exc) and not isinstance(exc, DuplicateKeyError):
-                raise
+                raise ScheduleDispatchError("scan-config-unreadable", exc) from exc
             run.status = "failed"
+            run.failure_reason = _failure_reason("config-005", exc)
             run.completed_at = _utcnow_naive()
             db.commit()
             logging.getLogger(__name__).error(
                 "Schedule %r scan config refused: %s", schedule.name, exc
             )
             return run
+        except Exception as exc:  # noqa: BLE001 - e.g. KeyError on a partial config
+            raise ScheduleDispatchError("scan-config-unreadable", exc) from exc
         output_base = Path(cfg.output.directory)
     else:
         output_base = Path(os.environ.get("QUIRK_OUTPUT_DIR", "output"))
@@ -412,17 +450,23 @@ def _dispatch_schedule(
     # The generated file is passed as --config to run_scan so target + output
     # directory are both conveyed without widening run_scan.py's arg surface
     # with --target or --output (STAB-03 invariant).
+    # 260 D-17: the raising resolver, so an ambiguous DB layout fails this run
+    # instead of exiting the daemon (startup _resolve_db_path still exits 2).
     try:
         _scan_db = (
             config_path
             if config_path and config_path != ":memory:"
-            else resolve_cli_db_path(None)
+            else resolve_cli_db_path_or_raise(None)
         )
+    except ValueError as exc:
+        raise ScheduleDispatchError("db-path-ambiguous", exc) from exc
+    try:
         generated_config = _materialize_scan_config(
             schedule, scan_config_path, output_dir, db_path=_scan_db, db=db
         )
     except ServerConfigUnreadable as _exc:
         run.status = "failed"
+        run.failure_reason = _failure_reason("server-config-unreadable", _exc)
         run.completed_at = _utcnow_naive()
         db.commit()
         logging.getLogger(__name__).error(
@@ -440,8 +484,11 @@ def _dispatch_schedule(
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         _stdout, _stderr = proc.communicate()
         run.status = "completed" if proc.returncode == 0 else "failed"
+        if proc.returncode != 0:
+            run.failure_reason = _failure_reason(f"scan-exit-{proc.returncode}")
     except Exception as _exc:
         run.status = "failed"
+        run.failure_reason = _failure_reason("launch-failed", _exc)
         import logging as _logging
         from quirk.util.safe_exc import safe_str as _safe_str
         _logging.getLogger(__name__).error(
@@ -519,14 +566,57 @@ def _check_and_dispatch_due(
             )
             continue
         if next_run <= now:
-            _dispatch_schedule(s, db, config_path, scan_config_path=scan_config_path)
+            # 260 D-17 (SECG-07): one bad schedule must not stop the daemon.
+            # Exception only: SystemExit / KeyboardInterrupt still stop it.
+            sid, sname = s.id, s.name
+            try:
+                _dispatch_schedule(s, db, config_path, scan_config_path=scan_config_path)
+            except Exception as exc:  # noqa: BLE001
+                _record_dispatch_failure(db, sid, sname, now, exc)
             dispatched += 1
     return dispatched
+
+
+def _record_dispatch_failure(
+    db: Session, sid: int, sname: str, now: datetime, exc: Exception
+) -> None:
+    """Record a failed run for a dispatch that raised (260 D-17, A-04)."""
+    db.rollback()  # discards the flushed pending row and any half-written state
+    if isinstance(exc, ScheduleDispatchError):
+        reason = _failure_reason(exc.key, exc.exc)
+    else:
+        reason = _failure_reason("dispatch-error", exc)
+    db.add(ScheduledRun(
+        schedule_id=sid,
+        dispatched_at=now,
+        completed_at=_utcnow_naive(),
+        status="failed",
+        failure_reason=reason,
+    ))
+    # A-04: advance the schedule so it fails once per scheduled occurrence,
+    # not once per 60 s tick.
+    schedule = db.get(ScheduledScan, sid)
+    if schedule is not None:
+        schedule.last_run_at = now
+    db.commit()
+    logging.getLogger(__name__).error(
+        "Schedule %r dispatch failed, recorded as a failed run: %s", sname, reason
+    )
 
 
 # ---------------------------------------------------------------------------
 # Public entrypoint
 # ---------------------------------------------------------------------------
+
+
+def _warn_scan_config_unloadable(exc: BaseException) -> None:
+    """260 D-16: a partial --scan-config warns at startup; the daemon still starts
+    and each due schedule records the failure as a failed run."""
+    logging.getLogger(__name__).warning(
+        "--scan-config could not be loaded (%s); each due schedule will "
+        "record a failed run until it is fixed",
+        safe_str(exc),
+    )
 
 
 def run_scheduler(argv: list[str]) -> None:
@@ -579,8 +669,9 @@ def run_scheduler(argv: list[str]) -> None:
             if "CONFIG-005" in str(exc):
                 print(str(exc), file=sys.stderr)
                 sys.exit(1)
-        except Exception:  # noqa: BLE001 - unparseable files fail closed below
-            pass
+            _warn_scan_config_unloadable(exc)
+        except Exception as exc:  # noqa: BLE001 - unparseable files fail closed below
+            _warn_scan_config_unloadable(exc)
         try:
             _authenticated = _config_has_authenticated_mode(scan_config_path)
         except DuplicateKeyError as exc:
