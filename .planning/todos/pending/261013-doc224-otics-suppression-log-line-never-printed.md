@@ -7,6 +7,9 @@ area: quirk/cli/scheduler_cmd.py (_materialize_scan_config suppression log), run
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Operator visibility gap for a safety control; no untrusted actor.
 ---
 
 # The OT/ICS suppression log line is never shown to an operator running `quirk scheduler run`

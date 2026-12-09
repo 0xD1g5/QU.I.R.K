@@ -7,6 +7,9 @@ area: quirk/engine/findings_evaluator.py:1330-1344 (derive_report_findings), qui
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Score-parity correctness gap between surfaces; no untrusted actor.
 ---
 
 # Merge and notify score derivation ignores the operator's `scan.tls_designated_ports`

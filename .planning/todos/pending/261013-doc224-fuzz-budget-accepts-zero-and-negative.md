@@ -7,6 +7,9 @@ area: run_scan.py (_fuzz_budget_exceeds_ceiling), quirk/scanner/rest_fuzzer.py (
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Operator-only input validation gap with no untrusted actor.
 ---
 
 # `--fuzz-budget 0` or a negative value is accepted and fuzzes nothing

@@ -7,6 +7,9 @@ area: quirk/scanner/rest_fuzzer.py
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Coverage gap (the authenticated surface goes untested) with no untrusted actor; the fix handles operator credentials and must keep them redacted and in scope.
 ---
 
 # The REST fuzzer never attaches the operator's `--auth-*` credential to its probes

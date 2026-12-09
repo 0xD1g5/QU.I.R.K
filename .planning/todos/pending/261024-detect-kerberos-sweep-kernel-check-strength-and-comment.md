@@ -7,6 +7,9 @@ area: tests/test_kerberos_probe_principal_config.py (_kernel_peer, the generated
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Test-strength and comment items only; no scanner behaviour change.
 ---
 
 # Kerberos target sweep: make the kernel check prove it ran, and correct one comment

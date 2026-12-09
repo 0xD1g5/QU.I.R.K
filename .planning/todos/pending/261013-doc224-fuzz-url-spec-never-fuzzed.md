@@ -7,6 +7,9 @@ area: run_scan.py (fuzz phase), quirk/scanner/openapi_scanner.py
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Correctness gap with no untrusted actor (the fuzz phase does nothing for a URL spec); the fix must keep any URL fetch behind the scope gate.
 ---
 
 # `--fuzz` never fuzzes a URL OpenAPI spec

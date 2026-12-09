@@ -7,6 +7,9 @@ area: quirk/scanner/kerberos_scanner.py (_derive_realm), quirk/config.py (kerber
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Detection correctness gap for IP-literal targets; no untrusted actor.
 ---
 
 # A Kerberos target given as an IP literal is used as the realm, so the KDC answers principal-unknown
