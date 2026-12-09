@@ -221,6 +221,43 @@ def _subnet_24(ip: str) -> str:
     return ip
 
 
+def fill_firmware_from_text(row, text: Optional[str]) -> bool:
+    """Fills ``firmware_os_family`` / ``firmware_version`` from device text
+    (Phase 259 D-01 / A-01). Returns True when it set anything.
+
+    Reads ``(family, version)`` with ``hw_cve.extract_os_version`` (bounded
+    stdlib extractor; values come only from its version charset, T-259-09).
+
+    - The family is set only when the row has none.
+    - The version is set only when the row has none AND the text's family
+      equals the row's family after the family step (stored before, or set by
+      this same call). A version read from one OS is therefore never stored
+      under another OS's family (a PAN-OS sysDescr followed by a FortiGate
+      HTTP body leaves the version empty).
+
+    Fill-if-empty makes the first source to call this win, so callers set the
+    precedence by call order. Callers wrap this in ``except AttributeError``
+    for unmigrated ORM rows, like every other optional-column write here.
+    """
+    from quirk.scanner.hw_cve import extract_os_version
+
+    family, version = extract_os_version(text)
+    if not family:
+        return False
+    changed = False
+    if not getattr(row, "firmware_os_family", None):
+        row.firmware_os_family = family
+        changed = True
+    if (
+        version
+        and not getattr(row, "firmware_version", None)
+        and row.firmware_os_family == family
+    ):
+        row.firmware_version = version
+        changed = True
+    return changed
+
+
 def _snmp_enabled(cfg) -> bool:
     """Phase 252 D-01: True only when ``cfg.connectors.enable_snmp`` is truthy.
 
@@ -504,12 +541,16 @@ def fingerprint_one(
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05) — these are bare fieldbus
         # devices with no SSH/IT-management endpoint at all.
+        # Phase 259 D-01: response bodies kept, in probe order, for the
+        # firmware fill below (sysDescr > HTTP > SSH banner).
+        _http_bodies: list = []
         if device.vendor == "Unknown" and not ot_only and not skip_http_mgmt:
             host = getattr(ep, "host", "")
             for port in _HTTP_MGMT_PORTS:
                 result = _probe_http_mgmt(host, port, timeout)
                 if result:
                     observed = True
+                    _http_bodies.append(result.get("body"))
                     if result.get("entry"):
                         _apply_entry(
                             device,
@@ -526,6 +567,7 @@ def fingerprint_one(
         # Phase 141 Plan 11: skipped entirely for ot_only supplemental
         # endpoints (minimal-footprint, D-04/D-05).
         # WR-04: with pysnmp missing nothing is sent, so nothing is recorded.
+        _snmp_raw = None
         if device.vendor == "Unknown" and not ot_only and _snmp_can_send(cfg):
             from quirk.scanner.snmp_scanner import (
                 resolve_snmp_community,
@@ -592,6 +634,7 @@ def fingerprint_one(
                 )
 
             _raw = _snmp_result.get("snmp_sysdescr") if _snmp_result else None
+            _snmp_raw = _raw
             if snmp_answered(_snmp_result):
                 observed = True  # sysName/sysObjectID alone is still an answer
             if _raw:
@@ -621,6 +664,17 @@ def fingerprint_one(
             except AttributeError:
                 # ORM columns not yet migrated — skip assignment
                 pass
+
+        # ── Phase 259 D-01 / A-01: firmware version + OS family ─────────
+        # Fill-if-empty, so call order is the precedence: SNMP sysDescr
+        # (Step 3) > HTTP body (Step 2) > SSH banner (Step 1). Vendor, model,
+        # pqc_status and confidence are not touched here.
+        try:
+            for _fw_text in (_snmp_raw, *_http_bodies, banner):
+                fill_firmware_from_text(device, _fw_text)
+        except AttributeError:
+            # ORM columns not yet migrated — skip assignment
+            pass
 
         # ── Step 4: Modbus/TCP probe (Phase 141 OTICS-01 / D-01/D-04) ────
         # NOT gated on device.vendor == "Unknown" — the trigger is the
