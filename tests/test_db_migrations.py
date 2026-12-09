@@ -809,3 +809,90 @@ def test_phase259_firmware_migration_idempotent(tmp_path: Path) -> None:
         if r.table == "hardware_devices" and r.column in _FIRMWARE_COLS
     }
     assert status == {col: "already-present" for col in _FIRMWARE_COLS}
+
+
+# ---------------------------------------------------------------------------
+# Phase 260 SECG-07 (D-15): scheduled_runs.failure_reason. Nullable, additive,
+# never backfilled; the scheduler daemon records why a dispatch failed.
+# ---------------------------------------------------------------------------
+
+_LEGACY_SCHEDULED_RUNS_DDL = (
+    "CREATE TABLE scheduled_runs ("
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "schedule_id INTEGER NOT NULL, "
+    "dispatched_at DATETIME NOT NULL, "
+    "completed_at DATETIME, "
+    "status VARCHAR(16) NOT NULL, "
+    "scan_output_path TEXT, "
+    "scan_id VARCHAR(64))"
+)
+
+
+def _seed_pre260_scheduled_runs(db_path: Path) -> None:
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(_LEGACY_SCHEDULED_RUNS_DDL)
+        conn.execute(
+            "INSERT INTO scheduled_runs (schedule_id, dispatched_at, status) "
+            "VALUES (1, '2026-12-01 00:00:00', 'failed')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_phase260_scheduled_run_failure_reason_registered() -> None:
+    from quirk.db import _PHASE260_SCHEDULED_RUN_COLUMNS
+
+    assert _PHASE260_SCHEDULED_RUN_COLUMNS == (("failure_reason", "TEXT"),)
+    assert ("scheduled_runs", _PHASE260_SCHEDULED_RUN_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase260_failure_reason_model_column_nullable() -> None:
+    from quirk.models import ScheduledRun
+
+    assert ScheduledRun.__table__.c.failure_reason.nullable is True
+
+
+def test_phase260_failure_reason_migration_idempotent(tmp_path: Path) -> None:
+    """A legacy scheduled_runs table without failure_reason gains it through
+    init_db, and through ``quirk db migrate`` (dry-run lists it, apply adds it,
+    a second run reports already-present). Existing rows read NULL."""
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    # Leg 1: init_db upgrades a legacy DB.
+    init_path = tmp_path / "p260_legacy_init.db"
+    _seed_pre260_scheduled_runs(init_path)
+    engine = init_db(str(init_path))
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("scheduled_runs")}
+    assert "failure_reason" in cols
+    conn = sqlite3.connect(str(init_path))
+    try:
+        row = conn.execute(
+            "SELECT schedule_id, status, failure_reason FROM scheduled_runs"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == (1, "failed", None)
+
+    # Leg 2: run_additive_migration (quirk db migrate) on a legacy DB.
+    mig_path = tmp_path / "p260_legacy_migrate.db"
+    _seed_pre260_scheduled_runs(mig_path)
+    engine = get_engine(str(mig_path))
+    key = ("scheduled_runs", "failure_reason")
+
+    dry = run_additive_migration(engine, dry_run=True)
+    assert {(r.table, r.column): r.status for r in dry}.get(key) == "added"
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("scheduled_runs")}
+    assert "failure_reason" not in cols  # dry-run wrote nothing
+
+    run_additive_migration(engine, dry_run=False)
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("scheduled_runs")}
+    assert "failure_reason" in cols
+
+    again = run_additive_migration(engine, dry_run=False)
+    assert {(r.table, r.column): r.status for r in again}.get(key) == "already-present"

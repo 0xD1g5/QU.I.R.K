@@ -231,6 +231,9 @@ class ScheduledRun(Base):
     status = Column(String(16), nullable=False)       # pending/running/completed/failed
     scan_output_path = Column(Text, nullable=True)
     scan_id = Column(String(64), nullable=True)       # null until scan completes
+    # Phase 260 SECG-07 (D-15): why a dispatch failed (NULL = not failed, or a
+    # row written before Phase 260). Added to legacy DBs by _ADDITIVE_MIGRATIONS.
+    failure_reason = Column(Text, nullable=True)
 
 
 class ScanJob(Base):

@@ -236,6 +236,10 @@ _PHASE258_SENSOR_PUSH_COLUMNS: tuple[tuple[str, str], ...] = (
 _PHASE260_SENSOR_COLUMNS: tuple[tuple[str, str], ...] = (
     ("v2_push_at", "DATETIME"),
 )
+# Phase 260 SECG-07 (D-15): why a scheduled dispatch failed; nullable, no backfill.
+_PHASE260_SCHEDULED_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("failure_reason", "TEXT"),
+)
 # Phase 225.1 D-12: source address + sensor id on sensor-push audit rows.
 _PHASE2251_DELIVERY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("client_ip", "VARCHAR(64)"),
@@ -337,6 +341,7 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("sensor_pushes",    _PHASE258_SENSOR_PUSH_COLUMNS),  # Phase 258 CAL-03 A-04
     ("hardware_devices", _FIRMWARE_HW_COLUMNS),  # Phase 259 HWCVE-01
     ("sensors",          _PHASE260_SENSOR_COLUMNS),  # Phase 260 SECG-03
+    ("scheduled_runs",   _PHASE260_SCHEDULED_RUN_COLUMNS),  # Phase 260 SECG-07
 )
 
 
