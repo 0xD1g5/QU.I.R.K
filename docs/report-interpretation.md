@@ -614,7 +614,7 @@ Operators can verify compliance map freshness before a client engagement by runn
 
 ## 9. QRAMM Governance Assessment Section
 
-The dashboard's Export PDF (the `/print` page) includes a QRAMM (Quantum Readiness & Maturity Model) Governance Assessment section that begins on a new page after the Migration Roadmap. The HTML, PDF and DOCX reports written by the scanner (§26) do not include this section. This section is intended to be read alongside the technical findings — it gives executives and CISOs the governance context for the scanner-derived crypto inventory.
+The dashboard's Export PDF (the `/print` page) includes a QRAMM (Quantum Readiness & Maturity Model) Governance Assessment section that begins on a new page after the Migration Roadmap and, when the scan has hardware findings, after the Hardware PQC Advisory section (§10). The HTML, PDF and DOCX reports written by the scanner (§26) do not include this section. This section is intended to be read alongside the technical findings — it gives executives and CISOs the governance context for the scanner-derived crypto inventory.
 
 ### What the section contains
 
@@ -665,6 +665,10 @@ QUIRK fingerprints network and IoT devices — switches, routers, and similar eq
 **The PDF prints the hardware section expanded.** The PDF report is a print of the HTML report. In the HTML report the Hardware PQC Advisory section is a collapsed `<details>` block that you click to open.
 The PDF prints that section expanded: the device table, its SNMP, Modbus, BACnet, Bridge Status and CVEs columns, and the caveat paragraphs described in §10.4–§10.7 all appear in the PDF.
 The HTML report file itself stays collapsed.
+
+**The dashboard Export PDF carries the Hardware PQC Advisory too (Phase 259).** The Export PDF (the `/print` page, §26) now has a Hardware PQC Advisory section. It starts on a new page after the Migration Roadmap and before the QRAMM section (§9). It is built from the `hardware_findings` list in `/api/scan/latest`, and it matches the CLI report's section: the same heading, the "not included in readiness score" label, the advisory caption, the same 13 columns (Tier, Vendor, Model, Host:Port, PQC Status, Confidence, EOL Date, Planning Window, SNMP, Modbus, BACnet, Bridge Status, CVEs), the same tier order, and the same conditional notes: the bridge caveat when a device is `upstream_mitigated`, the OT probe-abort caveat, the CVE note when a CVE lookup ran, and the partial re-probe banner for a check-in scan. When the firmware CVE catalog is past its 30-day window, the section shows the same staleness caveat with the catalog's `last_verified` date (`/api/scan/latest` now carries `cve_snapshot_stale` and `cve_last_verified` for this). A scan with no hardware findings has no Hardware PQC Advisory section in the Export PDF, as in the CLI report. A test pins the shared wording and columns to the CLI report's.
+
+**Devices found only by the SNMP sweep (Phase 259).** A device that only the bulk SNMP sweep found, with no SSH endpoint, now gets the same catalog PQC status and confidence that fingerprinting gives the same `sysDescr`; before Phase 259 it stayed `unknown`. On the first scans after upgrading, such a device can record one `tier_crossing` event in Recent Lifecycle Changes (§10.10), for example a Palo Alto firewall moving from Tier 2 to Tier 1, and a vendor can record one `pqc_status_change` in Vendor PQC Status Trends (§10.13), for example `unknown` → `partial`. Both are one-time churn from the new rating, not a change on the device; the vendor trend event could also fire before Phase 259, when sweep and fingerprint ratings disagreed. No `cve_delta` event fires for an SNMP device because of the upgrade. See `docs/operators-guide.md` §9.7 and §9.10.
 
 ### 10.1 The DEVICE / FIRMWARE Component Hierarchy
 
@@ -846,7 +850,7 @@ the quantum-readiness score.
 ### 10.7 Firmware CVE Advisory (Phase 142)
 
 As of Phase 142, every fingerprinted hardware device whose vendor was identified (§10.1–§10.6) is additionally checked
-against QUIRK's curated, NVD-cited firmware CVE catalog. This surfaces in two places:
+against QUIRK's curated, NVD-cited firmware CVE catalog. This surfaces in the HTML/DOCX report and the PDF printed from it, the dashboard `/hardware` tab, and (since Phase 259) the dashboard Export PDF's Hardware PQC Advisory section, which shows the same CVEs cell as the CLI report (§10):
 
 **HTML/DOCX report.** A CVEs column in the Hardware Inventory table lists the matched CVE
 IDs for each device (a "N CVEs (confidence)" badge with clickable NVD detail links in HTML —
@@ -859,6 +863,8 @@ CVE list may be outdated without blocking report generation.
 **Dashboard `/hardware` tab.** A single-colour "N CVEs" badge (amber, the same hue for every
 match count and severity, so it is not a severity signal) appears in a new CVEs column. Clicking/expanding the badge (a `Collapsible`) reveals each
 matched CVE as a link to its NVD detail page plus the overall confidence label.
+
+**Where the firmware version comes from (Phase 259).** A device's version is read from its SNMP `sysDescr`, from HTTP management page text, or from its SSH banner, and also from the Modbus or BACnet probe for OT devices. Reach is partial: Cisco IOS and Juniper Junos versions are read from `sysDescr`; FortiOS and PAN-OS versions are not read from SNMP (their `sysDescr` carries none and the vendor version OIDs are not queried); an SSH banner almost never carries the OS release, for any of these vendors. A device whose version is not read, or whose version cannot be parsed, matches no version-ranged catalog entry, so its CVEs cell reads "no CVE match in curated catalog". That is not evidence the firmware is unaffected. `docs/operators-guide.md` §9.5 has the per-vendor, per-surface table.
 
 **Confidence vocabulary:**
 
@@ -2742,6 +2748,8 @@ dashboard-print button makes the labelling gap visible rather than hiding it, an
 this deferral easy to rediscover and close in a future phase, not something a future reader has to
 puzzle out from scratch. If you want the full report, use one of the five new download buttons, not
 Export PDF.
+
+Since Phase 259 the Export PDF does carry the Hardware PQC Advisory section (§10), with the same columns and caveats as the full report, so a reader no longer loses the hardware advisory by choosing Export PDF.
 
 ### If these two downloads' numbers differ, which one do you trust? (Phase 210 XSURF-01..04, Phase 211 legacy-TLS/plaintext-HTTP fix)
 
