@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,647 lines, in reading order.
+Five guides, 8,733 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -3584,10 +3584,20 @@ not a release gate: `release.yml` runs no tests.
 **Bump procedure** (the same as for every other date-gated catalog; never bump `last_verified`
 without actually re-verifying the entries against their source):
 
-1. Re-verify each `CVE_TABLE` entry against its NVD source (`source_url` on the entry).
-2. Bump `last_verified` in `CVE_TABLE_META` to today's ISO date.
-3. Commit with message `chore: re-verify CVE catalog (YYYY-MM-DD)`.
-4. Confirm `quirk cve status` prints `FRESH` and `pytest tests/test_cve_staleness.py -q`
+Each catalog entry carries its own `last_verified` date (Phase 259). The table-level date in
+`CVE_TABLE_META` is the oldest of the entry dates, and `quirk cve status` and the staleness gate
+read that table-level date.
+
+1. Re-verify a `CVE_TABLE` entry against its source (`source_url` on the entry, an NVD page,
+   plus any vendor advisory the entry cites).
+2. Set that entry's own `last_verified` (the `last_verified=` argument of its `_cve(...)` call
+   in `quirk/scanner/hw_cve.py`) to today's ISO date. Leave the dates of entries you did not
+   re-verify unchanged.
+3. Set `CVE_TABLE_META["last_verified"]` to the oldest entry date, and never bump it on its
+   own: re-verifying one entry does not move it while an older entry remains.
+   `tests/test_cve_staleness.py` fails when the table date is not the oldest entry date.
+4. Commit with message `chore: re-verify CVE catalog (YYYY-MM-DD)`.
+5. Confirm `quirk cve status` prints `FRESH` and `pytest tests/test_cve_staleness.py -q`
    passes.
 
 Operators can check current freshness at any time with `quirk cve status` (§9.5 of
@@ -6855,7 +6865,7 @@ model above — see `docs/chaos-lab.md` and
 
 #### 9.5 Firmware CVE Correlation (Phase 142)
 
-QUIRK correlates each fingerprinted device's `(vendor, model, firmware)` triple against a
+QUIRK correlates each fingerprinted device's vendor, model, firmware version and OS family against a
 small, curated, NVD-cited local CVE catalog (`quirk/scanner/hw_cve.py::CVE_TABLE`) — never a
 live NVD API call, so correlation works fully offline and cannot be used to fingerprint the
 scanning host to an external service. This is the fourth advisory-only hardware signal after
@@ -6870,9 +6880,17 @@ quirk cve status --format json
 ```
 
 The text form prints one row: the source (`NVD`), the snapshot's `last_verified` date, the
-days remaining before the 30-day staleness threshold, and a FRESH/STALE status. With
+days remaining before the 30-day staleness threshold, and a FRESH/STALE status. Below that
+it prints the catalog entries, one row per affected branch (vendor, model, CVE id, severity,
+branch, affected-before release, source URL). An entry with one version range prints one row
+with branch `-`. A Junos entry that lists several release lines prints one row per line, and
+`None` in the affected-before column means that line has no fixed release. With
 `--format json` it prints the source, `last_verified`, a `verdict` and the catalog entries
-(vendor, model, CVE id, severity, `affected_before`, source URL). Exit code `0` when fresh,
+(vendor, model, CVE id, severity, `affected_before`, `affected_branches`, source URL).
+`affected_branches` is a list of `{"branch", "fixed"}` objects. For an entry with several
+branches, `affected_before` is `null`: read `affected_branches` instead. The table-level
+`last_verified` is the oldest of the entries' own dates (see `docs/configuration.md`).
+Exit code `0` when fresh,
 `1` when stale — the same 0/1 convention used by `quirk qramm status` (§7) so CI and
 pre-engagement scripts can gate on it. All four catalog status commands (`quirk qramm status`,
 `quirk cve status`, `quirk compliance cmvp status` and `quirk compliance status`) honour
@@ -6886,17 +6904,62 @@ the real date or the override) it prints a `WARNING:` line, above the table in t
 stderr with `--format json`, so stdout stays valid JSON.
 
 **The CVE advisory scanner signal.** During report/dashboard generation, QUIRK calls
-`correlate_device(vendor, model, firmware)` for every device with a known (non-"Unknown")
-vendor. Firmware comes from whatever protocol already fingerprinted the device (Modbus/BACnet
-firmware strings only; devices fingerprinted by SNMP, SSH or HTTP carry no firmware string, so
-only catalog entries without a version boundary can match them). Two confidence levels:
+`correlate_device(vendor, model, firmware, os_family)` for every device with a known
+(non-"Unknown") vendor. The firmware version and OS family come from one rule
+(`hw_cve.firmware_for_correlation` and `hw_cve.os_family_for_correlation`), first match wins:
+
+1. The firmware string the Modbus or BACnet probe read (OT devices).
+2. The stored `firmware_version` and `firmware_os_family` columns. Fingerprinting and the
+   bulk SNMP sweep fill them from device text through QUIRK's own extractor: SNMP `sysDescr`
+   first, then HTTP management page text, then the SSH banner. The first source that names an
+   OS family sets it. A version is stored only when it comes from text naming that same family.
+3. For hardware rows written before these columns existed, the version and family read back
+   from the stored SNMP `sysDescr` at report time.
+
+Network-OS catalog entries (Cisco IOS, Juniper Junos) are keyed by vendor and OS family, and a
+device reaches them through the family read from its own text, not through its model name. A
+device with no OS family after these steps matches no network-OS entry; QUIRK never guesses the
+family from the shape of a version string (an ASA or NX-OS version looks like an IOS one).
+Versions are compared with a per-family grammar (IOS trains such as `15.2(4)M3`, IOS-XE,
+Junos `R`/`S`/`X…-D` releases, FortiOS builds, PAN-OS `-hN` hotfixes). An IOS train is honoured
+only when the catalog boundary names one; a boundary without a train compares numerically. A
+version that cannot be parsed, or that sits on a different release line from the catalog
+boundary, is not compared and never matches. Two confidence levels:
 
 - **high confidence** — the device's parsed firmware version falls inside a CVE entry's
-  documented affected range (an NVD "prior to X" boundary, exclusive `<`).
+  documented affected range (an NVD "prior to X" boundary, exclusive `<`). For an entry that
+  lists several release lines (for example CVE-2021-0283 on Junos), the device's own line is
+  checked against that line's fixed release; the most specific line wins, and a line with no
+  fixed release is affected throughout.
 - **medium confidence** — only a vendor+model match exists (the curated entry has no
   version boundary); QUIRK does not guess whether the specific firmware is actually
   affected. An entry that does have a version boundary never matches a device whose
-  firmware string is missing or cannot be parsed.
+  firmware string is missing or cannot be parsed, and an entry with several release lines
+  never falls back to a medium match when none of its lines matches.
+
+**Where the version is read, per vendor and surface.** This is what the code reads; cells
+marked "not read in practice" are surfaces where the extractor would accept a version but the
+device does not normally show one without logging in.
+
+| OS family | SNMP `sysDescr` | HTTP management page | SSH banner |
+|-----------|-----------------|----------------------|------------|
+| Cisco IOS | Version read (for example `Version 15.2(4)M3`) | Not read in practice | Partial: the banner (for example `SSH-2.0-Cisco-1.25`) gives the SSH implementation version, not the IOS release |
+| Cisco IOS-XE | Version read; the family comes from `IOS-XE` / `IOSXE` text (including `CAT9K_IOSXE`) | Not read in practice | Partial, same banner |
+| Juniper Junos | Version read (for example `JUNOS 12.3R12-S19.1`) | Not read in practice | Partial: the banner carries no Junos release |
+| Fortinet FortiOS | Not read: `sysDescr` is empty by default, and the FortiOS version OID is not queried | Read only when the page text carries the release (`v7.2.5,build1517`) | Partial: the banner carries no FortiOS release |
+| Palo Alto PAN-OS | Not read: `sysDescr` (`Palo Alto Networks PA-xxxx series firewall`) names the family but carries no version, and the PAN-OS version OID is not queried | Not read in practice | Partial: the banner carries no PAN-OS release |
+
+SSH reach is partial for all four vendors: an SSH banner almost never carries the OS release.
+The catalog's network-OS entries cover Cisco IOS and Juniper Junos today. An IOS-XE, FortiOS
+or PAN-OS version is stored when it is read, but no catalog entry is keyed by those families
+yet, so it matches nothing. Querying the FortiOS and PAN-OS version OIDs is a tracked follow-up
+(ledger row `261209-snmp-vendor-version-oids-fortios-panos`).
+
+**Upgrading from a build before Phase 259.** Older hardware rows have no stored version, so the
+report reads it back from the stored `sysDescr`, and the next scan stores the same reading. No
+`cve_delta` event (§9.7) fires for an SNMP device just because of the upgrade. Devices whose
+version is now read may show CVE matches that earlier reports did not show; that is the new
+reach, not a catalog change.
 
 **Firmware CVE matches are advisory-only — never a severity finding, and never a score or
 remediation-tier input.** This is a hard architectural boundary (CVE-01/CVE-04): the CVE
@@ -7051,6 +7114,19 @@ network hiccup that produces one anomalous reading therefore does **not** genera
 event — only a value that holds across the majority of the recent window does. (CVE-delta events
 are the one exception: they are computed as a direct two-row diff, not N-of-M gated, since a CVE
 catalog update should surface immediately rather than wait for confirmation.)
+
+**Devices found only by the SNMP sweep (Phase 259).** The bulk SNMP sweep builds its own
+hardware rows for hosts that no SSH endpoint covers. Before Phase 259 those rows kept
+`pqc_status` `unknown`. They now get the same catalog PQC status and confidence that
+fingerprinting gives the same `sysDescr`, through one shared rule
+(`hardware_scanner.apply_matrix_pqc_status`). The sweep sets only those two fields, only when
+the row's status is still unknown, and only from an entry for the row's own vendor; it never
+replaces a vendor or model a banner or HTTP probe already set. Expect one round of drift churn
+after upgrading: a sweep-only device whose tier changes because of this (for example a Palo Alto
+firewall moving from `unknown` / Tier 2 to `unsupported` / Tier 1) records one `tier_crossing`
+event, on the second scan after the upgrade (the 2-of-3 window above), and none after that. A
+device whose tier does not change (a sweep-only Cisco IOS row goes from `unknown` to `partial`
+and stays Tier 2) records none. This churn reflects the new rating, not a change on the device.
 
 Drift events accumulate in the `hardware_drift_events` table and are **deduplicated per
 `(host, port, event_type)`** — a stable value that holds across many consecutive scans is
@@ -7223,6 +7299,16 @@ repeatedly-rescanned host cannot, by itself, trigger a vendor-level event, but i
 signal reflects a recent sample rather than an exhaustive fleet-wide census — a vendor with many
 active devices is judged on its 3 most-recently-seen ones. It also means a vendor's first-ever
 observed device never produces an event — there is nothing to compare it against yet.
+
+**One-time vendor trend event after upgrading to Phase 259.** Before Phase 259, a device found
+only by the SNMP sweep kept `pqc_status` `unknown` while a fingerprinted device of the same
+vendor got the catalog status, so a vendor's recent sample could hold both. That disagreement
+could already fire a `pqc_status_change` event (for example `unknown` → `partial` for Cisco, or
+`unknown` → `unsupported` for Palo Alto) when an older `unknown` sweep row sat in the sample next
+to newer rated rows. Phase 259 rates sweep rows with the same rule (§9.7), so the fleet
+converges: expect at most one such event per vendor after the upgrade, while stale `unknown`
+rows are still in the sample, and none after that. A staggered rescan of the hardware lab gave
+exactly one `unknown` → `partial` event for Cisco, and the same event fired on a pre-259 build.
 
 **Querying it.** `GET /api/hardware/vendor-trends` returns the bounded, newest-first list:
 

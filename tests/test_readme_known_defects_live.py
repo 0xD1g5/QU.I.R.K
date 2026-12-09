@@ -10,7 +10,8 @@ The rule (``readme_known_defects_violations``):
   DEFERRED (the ledger closes rows as DONE, never CLOSED), README must name it;
 * while CAL-01 / CAL-02 are unchecked in REQUIREMENTS.md, README must name the
   dashboard's handling of calibration overrides and the scan's stored profile;
-* README must carry none of the phrases for cases Phase 256 fixed;
+* README must carry none of the phrases for cases Phase 256 (or a later
+  phase, e.g. 259's firmware CVE reach) fixed;
 * README must make no unqualified parity claim.
 
 The 5.29.0 CHANGELOG section stays a frozen snapshot
@@ -49,6 +50,8 @@ _FIXED_CASE_PHRASES = (
     "mtls-required",
     "below-high findings",
     "non-rsa certificate keys",
+    # Phase 259 (HWCVE-01): SNMP/HTTP/SSH text now reaches CVE correlation.
+    "carries no firmware version into cve correlation",
 )
 
 
