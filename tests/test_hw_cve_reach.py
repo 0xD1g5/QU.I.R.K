@@ -19,6 +19,13 @@ Two row styles must both reach the catalog:
 Mutation proofs (D-13): (e) removing the ``os_family`` key lookup in
 ``correlate_device`` turns the new-row tests red; (k) removing the
 ``snmp_sysdescr`` fallback turns the old-row tests red.
+
+259 review WR-07: the NX-OS and ASA negatives must be able to fail. Both rows
+carry ``model="IOS"`` (any string reaches the console ingest's ``model``), so
+the ``("Cisco", "IOS")`` entries ARE one lookup away from them: an NX-OS row
+with a stored family and an ASA row with a stored version and no family (the
+A-01 hazard, ``9.16(3) < 15.7``). Re-adding the model-keyed lookup in
+``correlate_device`` (WR-03) turns every ``*_nxos_*`` / ``*_asa_*`` test red.
 """
 from __future__ import annotations
 
@@ -39,6 +46,13 @@ OLD_HOST = "10.9.0.1"   # pre-259 row: snmp_sysdescr only
 NEW_HOST = "10.9.0.2"   # post-259 row: stored columns
 NXOS_HOST = "10.9.0.3"  # Cisco NX-OS: must not reach IOS entries
 UNK_HOST = "10.9.0.4"   # vendor "Unknown": skipped at the call site
+ASA_HOST = "10.9.0.5"   # Cisco ASA, no family: must not reach IOS entries
+
+NXOS_SYSDESCR = (
+    "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(8), "
+    "RELEASE SOFTWARE (fc1)"
+)
+ASA_SYSDESCR = "Cisco Adaptive Security Appliance Version 9.16(3)"
 
 
 def _base(host: str, **kw) -> dict:
@@ -67,10 +81,19 @@ def _rows() -> list[dict]:
         ),
         _base(
             NXOS_HOST,
-            firmware_version="9.16(3)",
+            model="IOS",
+            snmp_sysdescr=NXOS_SYSDESCR,
+            firmware_version="9.3(8)",
             firmware_os_family="NX-OS",
         ),
         _base(UNK_HOST, vendor="Unknown", snmp_sysdescr=LAB_SYSDESCR),
+        _base(
+            ASA_HOST,
+            model="IOS",
+            snmp_sysdescr=ASA_SYSDESCR,
+            firmware_version="9.16(3)",
+            firmware_os_family=None,
+        ),
     ]
 
 
@@ -180,10 +203,20 @@ def test_api_new_row_reaches_ios_cves(reach_db) -> None:
     assert f.cve_confidence == "high"
 
 
-def test_api_nxos_row_gets_no_ios_cve(reach_db) -> None:
-    f = _api_by_host(reach_db)[NXOS_HOST]
+def test_asa_sysdescr_reads_no_family() -> None:
+    """A-01: ASA text names no network-OS family the extractor knows, so a
+    row carrying it has no family and no version from it."""
+    assert hw_cve.extract_os_version(ASA_SYSDESCR) == (None, None)
+    row = SimpleNamespace(snmp_sysdescr=ASA_SYSDESCR, firmware_version="9.16(3)")
+    assert hw_cve.os_family_for_correlation(row) is None
+
+
+@pytest.mark.parametrize("host", [NXOS_HOST, ASA_HOST], ids=["nxos", "asa"])
+def test_api_nxos_and_asa_rows_get_no_cve(reach_db, host) -> None:
+    f = _api_by_host(reach_db)[host]
     assert f.cve_attempted is True
-    assert not ({m["cve_id"] for m in f.cve_matches} & IOS_CVES)
+    assert f.cve_matches == []
+    assert f.cve_confidence is None
 
 
 def test_api_unknown_vendor_skipped(reach_db) -> None:
@@ -232,9 +265,9 @@ def test_writer_old_and_new_rows_reach_ios_cves(tmp_path, reach_db, monkeypatch)
         d = by_host[host]
         assert {m["cve_id"] for m in d["cve_matches"]} == IOS_CVES, host
         assert d["cve_confidence"] == "high", host
-    assert not (
-        {m["cve_id"] for m in by_host[NXOS_HOST]["cve_matches"]} & IOS_CVES
-    )
+    for host in (NXOS_HOST, ASA_HOST):
+        assert by_host[host]["cve_attempted"] is True, host
+        assert by_host[host]["cve_matches"] == [], host
     assert by_host[UNK_HOST]["cve_matches"] is None
 
 
@@ -277,7 +310,8 @@ def test_drift_no_delta_between_pre_and_post_259_rows(reach_db) -> None:
     assert cve_delta(new, new) == set()
 
 
-def test_drift_nxos_row_gets_no_ios_cve(reach_db) -> None:
+@pytest.mark.parametrize("host", [NXOS_HOST, ASA_HOST], ids=["nxos", "asa"])
+def test_drift_nxos_and_asa_rows_get_no_cve(reach_db, host) -> None:
     from quirk.scanner.hardware_drift import _cve_ids_for_row
 
-    assert not (_cve_ids_for_row(_rows_by_host(reach_db)[NXOS_HOST]) & IOS_CVES)
+    assert _cve_ids_for_row(_rows_by_host(reach_db)[host]) == set()

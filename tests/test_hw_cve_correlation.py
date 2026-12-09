@@ -221,11 +221,19 @@ def test_model_named_ios_without_a_family_matches_no_ios_entry() -> None:
 
 
 def test_nxos_family_never_reaches_ios_entries() -> None:
-    """A-01: an NX-OS / ASA-style 9.16(3) must not compare against IOS
-    bounds (9.16 < 15.7 would falsely flag it)."""
-    from quirk.scanner.hw_cve import correlate_device
+    """A-01: an NX-OS 9.3(8) must not compare against IOS bounds (9.3 < 15.7
+    would falsely flag it). 259 review WR-07: the reading comes from a real
+    NX-OS sysDescr and the row's model is "IOS", so the ("Cisco", "IOS")
+    entries are one lookup away; re-adding the model-keyed lookup (WR-03)
+    turns this red."""
+    from quirk.scanner.hw_cve import correlate_device, extract_os_version
 
-    result = correlate_device("Cisco", None, "9.16(3)", os_family="NX-OS")
+    family, version = extract_os_version(
+        "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(8), "
+        "RELEASE SOFTWARE (fc1)"
+    )
+    assert (family, version) == ("NX-OS", "9.3(8)")
+    result = correlate_device("Cisco", "IOS", version, os_family=family)
     assert result.matches == []
 
 
