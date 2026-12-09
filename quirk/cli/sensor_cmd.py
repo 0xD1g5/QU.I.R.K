@@ -506,7 +506,10 @@ def _build_envelope(
     return {
         "payload_id": str(uuid.uuid4()),
         "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "schema_version": "1.1.0",
+        # Phase 258 A-04: 1.2.0 = findings include coverage-skip ADVISORY rows
+        # (D-06). The console stores this so a 1.1.0 sensor reads "skips not
+        # reported" on the merged view rather than "no skips".
+        "schema_version": "1.2.0",
         "sensor_version": sensor_cfg["sensor_version"],
         "sensor_id": sensor_cfg["sensor_id"],
         "segment": sensor_cfg["segment"],
@@ -682,43 +685,26 @@ def _scan_db_or_exit(output_dir: Path, verb: str) -> str:
 
 
 def _read_scan_endpoints(db_path: str) -> list:
-    """Open the scan SQLite DB produced by the local scan and return non-advisory CryptoEndpoint rows.
+    """Open the scan SQLite DB produced by the local scan and return every CryptoEndpoint row.
 
-    STAB-04: filters out advisory sentinel rows with scan_error_category in COVERAGE_SKIP_ADVISORY_CATEGORIES
-    (missing_extra, missing_binary and the 235.3 coverage-skip categories).
-    These rows are written by run_scan._emit_missing_extra_advisory when an optional
-    scanner extra (e.g. [motion]) is absent, or _emit_missing_binary_advisory when
-    semgrep/syft is absent (235.1 D-06).  They carry host=<scanner_name>, port=0,
-    scanned_at=None and must NOT enter the push envelope or export payload.
-    Advisory rows remain in the local DB so trends.py can track missing-extra incidents.
-
-    Phase 247 D-21: only ADVISORY sentinel rows are dropped. Per-target rows that
-    carry a coverage category (invalid_input from source/container/kerberos,
-    scanner_error from the broker, degraded REST_FUZZ/OPENAPI missing_extra rows)
-    are real endpoint evidence and are pushed.
-
-    NULL guard: SQLite's != operator does NOT match NULL (SQL three-valued logic).
-    The explicit IS NULL or-clause is MANDATORY to include normal finding rows whose
-    scan_error_category is not set (Pitfall 3 / T-115-04).
+    Phase 258 D-06 / A-04: coverage-skip ADVISORY sentinel rows (protocol
+    ADVISORY, scan_error_category in COVERAGE_SKIP_ADVISORY_CATEGORIES:
+    missing_extra, missing_binary and the 235.3 coverage-skip categories) are
+    pushed too. STAB-04 used to drop them here, which made a sensor's skipped
+    surface read as clean on the merged view. Since SCORE-15 these rows move
+    neither the score nor any subscore, so pushing them changes disclosure
+    only: the console lists them as coverage skips and merge_scan keeps them
+    out of the merged endpoint_count. The envelope that carries them is
+    schema_version 1.2.0.
     """
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from quirk.models import CryptoEndpoint
-    from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
 
     engine = create_engine(f"sqlite:///{db_path}")
     with Session(engine) as session:
-        return (
-            session.query(CryptoEndpoint)
-            .filter(
-                (CryptoEndpoint.protocol != "ADVISORY")
-                | CryptoEndpoint.protocol.is_(None)
-                | (CryptoEndpoint.scan_error_category.notin_(tuple(sorted(COVERAGE_SKIP_ADVISORY_CATEGORIES))))
-                | CryptoEndpoint.scan_error_category.is_(None)
-            )
-            .all()
-        )
+        return session.query(CryptoEndpoint).all()
 
 
 def _read_scan_hardware_devices(db_path: str) -> list:

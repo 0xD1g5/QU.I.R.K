@@ -37052,7 +37052,7 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Title:** A broker failure counts once; the database limitation stays pinned
 **Maps to:** SCORE-13, D-23, plan 247-04, ledger 261203-broker-api-error-counted-twice-in-confidence
 
-**What to test:** Every explicit broker target ending in an sslyze API error counts N (not 2N) in the probe-error rate and in Trends; the same rows without the advisory count N; silent explicit pairs count once; a database outage with `postgresql://h:p` rows still reads up to 2N (D-23); a mismatched-row guard keeps the advisory weighing N; config refusals are excluded from matching; sensor push drops only ADVISORY sentinel rows; the advisory-only predicate is one object.
+**What to test:** Every explicit broker target ending in an sslyze API error counts N (not 2N) in the probe-error rate and in Trends; the same rows without the advisory count N; silent explicit pairs count once; a database outage with `postgresql://h:p` rows still reads up to 2N (D-23); a mismatched-row guard keeps the advisory weighing N; config refusals are excluded from matching; sensor push now carries the coverage-skip ADVISORY rows too (Phase 258 D-06, envelope 1.2.0; before 258 it dropped only ADVISORY sentinel rows); the advisory-only predicate is one object.
 
 **Steps:**
 ```
@@ -37061,9 +37061,9 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 
 **Pass Criteria:** The run reports 19 passed.
 
-**Result:** - [x] PASS (2026-12-03 19 passed -- covered by `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[1]` and `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[3]` and `tests/test_scan_error_count_once.py::test_same_rows_without_advisory_count_n[1]` and `tests/test_scan_error_count_once.py::test_db_limitation_pinned_up_to_2n[1]` and `tests/test_scan_error_count_once.py::test_unmatched_rows_guard_advisory_still_weighs_n` and `tests/test_scan_error_count_once.py::test_silent_pair_alone_counts_once` and `tests/test_scan_error_count_once.py::test_silent_pair_plus_speculative_api_error_row_counts_two` and `tests/test_scan_error_count_once.py::test_partial_mix_counts_two_not_three` and `tests/test_scan_error_count_once.py::test_config_refusals_excluded_from_matching_and_denominator` and `tests/test_scan_error_count_once.py::test_broker_helper_all_silent_forwards_unreached_once` and `tests/test_scan_error_count_once.py::test_broker_helper_ran_path_does_not_add_unreached` and `tests/test_scan_error_count_once.py::test_predicate_is_one_object` and `tests/test_stab04_phantom_rows.py::test_read_scan_endpoints_drops_only_advisory_sentinels` and `tests/test_confidence_probe_error_rate.py::test_advisory_set_is_one_object`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-03 19 passed -- covered by `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[1]` and `tests/test_scan_error_count_once.py::test_every_broker_target_api_error_counts_n[3]` and `tests/test_scan_error_count_once.py::test_same_rows_without_advisory_count_n[1]` and `tests/test_scan_error_count_once.py::test_db_limitation_pinned_up_to_2n[1]` and `tests/test_scan_error_count_once.py::test_unmatched_rows_guard_advisory_still_weighs_n` and `tests/test_scan_error_count_once.py::test_silent_pair_alone_counts_once` and `tests/test_scan_error_count_once.py::test_silent_pair_plus_speculative_api_error_row_counts_two` and `tests/test_scan_error_count_once.py::test_partial_mix_counts_two_not_three` and `tests/test_scan_error_count_once.py::test_config_refusals_excluded_from_matching_and_denominator` and `tests/test_scan_error_count_once.py::test_broker_helper_all_silent_forwards_unreached_once` and `tests/test_scan_error_count_once.py::test_broker_helper_ran_path_does_not_add_unreached` and `tests/test_scan_error_count_once.py::test_predicate_is_one_object` and `tests/test_stab04_phantom_rows.py::test_read_scan_endpoints_pushes_coverage_skip_advisories` and `tests/test_confidence_probe_error_rate.py::test_advisory_set_is_one_object`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-03  **Tester:** Automated (Phase 247)
-**Notes:** Plan 247-04. Count-once matching for db, k8s, cloud, Azure Key Vault and Vault is a recorded follow-up (ledger 261203-count-once-matching-non-broker-connectors); the up-to-2N text for those connectors stays.
+**Notes:** Plan 247-04. Count-once matching for db, k8s, cloud, Azure Key Vault and Vault is a recorded follow-up (ledger 261203-count-once-matching-non-broker-connectors); the up-to-2N text for those connectors stays. Phase 258 D-06: push now carries coverage-skip advisories; see Series 258. The cited STAB-04 node was renamed from `test_read_scan_endpoints_drops_only_advisory_sentinels` and its assertion inverted (258-10).
 
 ### UAT-247-05: A configuration refusal is a named, advisory-only skip and never an outage
 
@@ -37135,18 +37135,18 @@ docker compose -f docker-compose.yml --profile database stop postgres-ssl-off my
 **Title:** An error-only pushed row counts as an error; a 5.30.0-shaped push still ingests
 **Maps to:** SENSOR-07, plan 248-01
 
-**What to test:** An error-only row pushed by a sensor counts as a scan error on the fleet scan; a push in the 5.30.0 shape (no new keys) still ingests; forged console-assigned keys are ignored; the envelope schema_version is 1.1.0.
+**What to test:** An error-only row pushed by a sensor counts as a scan error on the fleet scan; a push in the 5.30.0 shape (no new keys) still ingests; forged console-assigned keys are ignored; the envelope schema_version is 1.2.0 (it was 1.1.0 until Phase 258 A-04 bumped it for the pushed coverage-skip rows).
 
 **Steps:**
 ```
-`.venv/bin/python -m pytest -q -m "" tests/test_sensor_push_error_fields.py::test_fleet_counts_error_only_row_as_error tests/test_sensor_push_error_fields.py::test_old_sensor_without_new_keys_still_ingests tests/test_sensor_push_error_fields.py::test_forged_console_assigned_keys_ignored tests/test_sensor_push_error_fields.py::test_envelope_schema_version_is_1_1_0`
+`.venv/bin/python -m pytest -q -m "" tests/test_sensor_push_error_fields.py::test_fleet_counts_error_only_row_as_error tests/test_sensor_push_error_fields.py::test_old_sensor_without_new_keys_still_ingests tests/test_sensor_push_error_fields.py::test_forged_console_assigned_keys_ignored tests/test_sensor_push_error_fields.py::test_envelope_schema_version_is_1_2_0`
 ```
 
 **Pass Criteria:** The run reports 4 passed.
 
-**Result:** - [x] PASS (2026-12-04 4 passed -- covered by `tests/test_sensor_push_error_fields.py::test_fleet_counts_error_only_row_as_error` and `tests/test_sensor_push_error_fields.py::test_old_sensor_without_new_keys_still_ingests` and `tests/test_sensor_push_error_fields.py::test_forged_console_assigned_keys_ignored` and `tests/test_sensor_push_error_fields.py::test_envelope_schema_version_is_1_1_0`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-04 4 passed -- covered by `tests/test_sensor_push_error_fields.py::test_fleet_counts_error_only_row_as_error` and `tests/test_sensor_push_error_fields.py::test_old_sensor_without_new_keys_still_ingests` and `tests/test_sensor_push_error_fields.py::test_forged_console_assigned_keys_ignored` and `tests/test_sensor_push_error_fields.py::test_envelope_schema_version_is_1_2_0`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-04  **Tester:** Automated (Phase 248)
-**Notes:** Plan 248-01.
+**Notes:** Plan 248-01. Phase 258 A-04 renamed the cited `test_envelope_schema_version_is_1_1_0` node to `test_envelope_schema_version_is_1_2_0` when the envelope moved to 1.2.0 (258-10).
 
 ### UAT-248-03: Every endpoint column is pushed or console-assigned (run-time column gate)
 

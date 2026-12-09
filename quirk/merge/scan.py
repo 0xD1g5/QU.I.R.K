@@ -381,10 +381,17 @@ def merge_scan(
     scan_id = now.isoformat(sep=" ")
     cw_json = json.dumps(coverage_warning) if coverage_warning is not None else None
 
+    # Phase 258 A-04: ADVISORY sentinel rows (port 0, coverage skips pushed
+    # by 1.2.0 sensors) are disclosure rows, not endpoints, so they never
+    # count toward the merged endpoint_count.
+    endpoint_count = sum(
+        1 for ep in union if (getattr(ep, "protocol", None) or "") != "ADVISORY"
+    )
+
     merge_row = MergeRun(
         scan_id=scan_id,
         merged_at=now,
-        endpoint_count=len(union),
+        endpoint_count=endpoint_count,
         sensor_count=len(sensors),
         score=int(score_result["score"]) if score_result.get("score") is not None else None,
         coverage_warning_json=cw_json,
@@ -401,7 +408,7 @@ def merge_scan(
         "subscores": score_result.get("subscores", {}),
         "drivers": score_result.get("drivers", []),
         "coverage_warning": coverage_warning,
-        "endpoint_count": len(union),
+        "endpoint_count": endpoint_count,
         "sensor_count": len(sensors),
         "cbom_json_path": cbom_json_path,
         "cbom_xml_path": cbom_xml_path,

@@ -559,10 +559,15 @@ def _ingest_envelope(
         # sensor was never enrolled and must surface as UnknownSensorError, not a
         # misleading "payload_id already imported".
         try:
+            # Phase 258 A-04: record the envelope version so the merged view can
+            # tell "this sensor reports skips" (>= 1.2.0) from "not reported".
+            # Informational only, never gates acceptance (T-258-21/22).
+            _schema = envelope.get("schema_version")
             db.add(SensorPush(
                 payload_id=payload_id,
                 sensor_id=sensor_id,
                 received_at=now,
+                schema_version=_schema[:16] if isinstance(_schema, str) else None,
             ))
             db.flush()
         except IntegrityError as exc:
