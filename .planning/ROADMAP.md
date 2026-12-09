@@ -124,7 +124,7 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 - [x] **Phase 255: Classification and CBOM Correctness** - DNSSEC ECDSA, P-256 SAML, ML-DSA certificates, the SSH advisory, legacy-TLS tiers, the DES narrative and CMVP 4885 are classified right, the CBOM has no phantom components, and README/report-interpretation/vault hub catch up (completed 2026-12-07, PR #126 6c6aeec9)
 - [x] **Phase 256: Report and Dashboard Agreement** - Kerberos, DNSSEC, S/MIME and AD CS weaknesses are findings in the CLI report, both surfaces show one finding population with one severity, and the divergence gate keys on titles (completed 2026-12-08, PR #127 06b606c3)
 - [x] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow (completed 2026-12-08, PR #128 c426341a)
-- [ ] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag
+- [x] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag (completed 2026-12-09, PR #129 81c9d177)
 - [ ] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory
 - [ ] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened
 - [ ] **Phase 261: Release 5.32.0** - Every catalog with a cadence of 90 days or less is re-verified, the CBOM guidance watch is re-checked, stale UAT results and release docs are fixed, and 5.32.0 is published with the carried HUMAN-UAT listed
@@ -235,7 +235,27 @@ Plans:
   3. The CLI technical report renders the burndown, and when closure is refused both it and the dashboard Roadmap show the refusal instead of a burndown table.
   4. `quirk.validate` passes on every intelligence file a fresh scan writes, including the roadmap dict.
   5. A recorded measurement re-runs the score ladder and the pinned-score fixtures over 255–258, names every score that moved and why, records the `SCORING_VERSION` decision, and the CHANGELOG `[Unreleased]` section notes each movement.
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+
+- [x] 258-01-PLAN.md — CAL-01/02/05 scan_calibration and scan_closure_state tables; one resolver; closure disclosure builder
+- [x] 258-02-PLAN.md — D-12/D-13 an open MEDIUM limits the score to 95; scoring 4.1; pins moved
+- [x] 258-03-PLAN.md — CAL-04 key reuse counts each endpoint once (A-02 limit ledgered)
+- [x] 258-04-PLAN.md — SCORE-23 measurement harness and baselines
+- [x] 258-05-PLAN.md — CAL-01/CAL-05 record calibration at scan time; persist closure outcome
+- [x] 258-06-PLAN.md — CAL-04/05/06 CLI technical report burndown/refusal; report key reuse per scan; validate accepts roadmap dict
+- [x] 258-07-PLAN.md — CAL-01/02/05 headline, history, Compare and Roadmap use the scan's calibration and stored closure
+- [x] 258-08-PLAN.md — CAL-02 Trends, timeline and notifications score with each scan's calibration
+- [x] 258-09-PLAN.md — CAL-02 merged score uses and records the console calibration (D-04)
+- [x] 258-10-PLAN.md — CAL-03 sensor push 1.2.0 carries coverage-skip rows; merged view lists them
+- [x] 258-11-PLAN.md — dashboard calibration note, Roadmap refusal, merged skip list (bundle rebuilt)
+- [x] 258-12-PLAN.md — D-02 resolver gate and one-number test
+- [x] 258-13-PLAN.md — SCORE-23 score movement measurement, CHANGELOG, oqs-nginx oracle
+- [x] 258-14-PLAN.md — docs, master guide, README known defects (clause removed at close), vault sync
+- [x] 258-15-PLAN.md — UAT Series 258
+- [x] 258-16-PLAN.md — full suite, PR, branch CI, VALIDATION, close manifest
+
 **UI hint**: yes
 
 ### Phase 259: Firmware CVE Reach

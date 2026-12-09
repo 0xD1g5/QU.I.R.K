@@ -157,24 +157,24 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### One calibration profile (CAL, SCORE)
 
-- [ ] **CAL-01**: The dashboard headline score applies the scan's `calibration_overrides` and the profile
+- [x] **CAL-01**: The dashboard headline score applies the scan's `calibration_overrides` and the profile
   stored with that scan, not the newest run's profile. Source:
   `261013-doc224-dashboard-score-ignores-calibration-overrides-and-scan-profile`.
-- [ ] **CAL-02**: Trends, Compare, merged per-segment and overall scores, and notifications compute every
+- [x] **CAL-02**: Trends, Compare, merged per-segment and overall scores, and notifications compute every
   score with the scan's stored profile and overrides, so one scan has one number on every surface. Sources:
   `BACK-60`, `261102-calibration-profile-ignored-on-trend-compare-merge-notify`.
-- [ ] **CAL-03**: A merged sensor score honours each sensor's connector coverage skips. Source:
+- [x] **CAL-03**: A merged sensor score honours each sensor's connector coverage skips. Source:
   `261106-merged-sensor-score-ignores-connector-coverage-skips`.
-- [ ] **CAL-04**: The report's Key Reuse section counts endpoints within the reported scan, so a rescanned
+- [x] **CAL-04**: The report's Key Reuse section counts endpoints within the reported scan, so a rescanned
   endpoint never forms a reuse cluster; any cross-scan view is a separately labelled section, per the
   decision recorded in 258-CONTEXT.md. Source: `261013-doc224-report-key-reuse-counts-endpoints-once-per-scan`.
-- [ ] **CAL-05**: The CLI technical report renders the burndown and the closure refusal, and the dashboard
+- [x] **CAL-05**: The CLI technical report renders the burndown and the closure refusal, and the dashboard
   Roadmap shows the closure refusal instead of a burndown table when closure is refused. Sources:
   `261013-doc224-cli-technical-report-never-renders-burndown`,
   `261013-doc224-dashboard-burndown-hides-closure-refusal`.
-- [ ] **CAL-06**: `quirk.validate` accepts every intelligence file QU.I.R.K. writes, including the roadmap
+- [x] **CAL-06**: `quirk.validate` accepts every intelligence file QU.I.R.K. writes, including the roadmap
   dict. Source: `261012-quirk-validate-rejects-its-own-intelligence-roadmap`.
-- [ ] **SCORE-23**: Before Phase 261 starts, one recorded measurement re-runs the score ladder and the
+- [x] **SCORE-23**: Before Phase 261 starts, one recorded measurement re-runs the score ladder and the
   pinned-score fixtures over the 255–258 changes, names every score that moved and why, and records a
   `SCORING_VERSION` decision (bumped, or unchanged with a written reason); the CHANGELOG `[Unreleased]`
   notes each movement. Source: the 212 §8 rule (re-scoring inside a tag freezes an unmeasured number).
@@ -319,13 +319,13 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SCORE-25 | Phase 257 | Complete |
 | SCORE-26 | Phase 257 | Complete |
 | SCORE-27 | Phase 257 | Complete |
-| CAL-01 | Phase 258 | Pending |
-| CAL-02 | Phase 258 | Pending |
-| CAL-03 | Phase 258 | Pending |
-| CAL-04 | Phase 258 | Pending |
-| CAL-05 | Phase 258 | Pending |
-| CAL-06 | Phase 258 | Pending |
-| SCORE-23 | Phase 258 | Pending |
+| CAL-01 | Phase 258 | Complete |
+| CAL-02 | Phase 258 | Complete |
+| CAL-03 | Phase 258 | Complete |
+| CAL-04 | Phase 258 | Complete |
+| CAL-05 | Phase 258 | Complete |
+| CAL-06 | Phase 258 | Complete |
+| SCORE-23 | Phase 258 | Complete |
 | HWCVE-01 | Phase 259 | Pending |
 | HWCVE-02 | Phase 259 | Pending |
 | HWCVE-03 | Phase 259 | Pending |

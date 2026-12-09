@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS; ledger row DCL-OPS-B-0436 (docs/operators-guide.md "burndown block is empty / says not computed" troubleshooting)
 priority: medium
 area: quirk/dashboard/api/routes/scan.py (_derive_closure_burndown), src/dashboard/src/pages/roadmap.tsx (Remediation Burndown block)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 258
 owner: "999.133"
 ---
 
@@ -50,3 +50,7 @@ dashboard presents "not checked" as a populated table, which is the misreading C
   recent OTHER scan, not the scan before this one, so it gives the wrong answer for an older scan viewed later.
 - **UNKNOWN**: whether historical scans (no persisted refusal) should show "not computed" or the table. Decide before
   building. No spike needed beyond that decision.
+
+## Resolution
+
+`compute_closure` persists the scan-level outcome per scan_run_id (`scan_closure_state`, D-10/A-04); `/api/scan/latest` keys it on the real scan_run_id; the Roadmap page shows the refusal sentence and never a burndown table beside it; a scan stored before this release with fingerprints reads "Closure state was not recorded for this scan." A failed refusal-state write keeps the refusal (review WR-02). Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_closure_state_persist_258.py, tests/test_dashboard_closure_burndown.py, tests/test_closure_disclosure_258.py.

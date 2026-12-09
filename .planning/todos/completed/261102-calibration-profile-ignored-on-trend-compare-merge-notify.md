@@ -4,7 +4,7 @@ created: 2026-11-02
 source: v5.28 milestone audit (.planning/milestones/v5.28-MILESTONE-AUDIT.md), gsd-integration-checker seam 1 WARNING (XSURF-07, SCORE-09); confirmed in source by the audit
 priority: medium
 area: quirk/dashboard/api/routes/trends.py, quirk/dashboard/api/routes/scan.py (compare), quirk/dashboard/api/routes/merge.py, quirk/intelligence/trends.py, quirk/cli/sensor_cmd.py
-status: pending
+status: completed
 resolves_phase: 258
 owner: "CAL-02"
 ---
@@ -44,3 +44,7 @@ Phase 228's parity tests run under the default profile, which is why they are gr
 - Pass it on every `compute_readiness_score` call that scores a stored session.
 - Add a parity test that runs the cross-surface comparison under `strict` as well as `balanced`.
 - Decide what a merge should use when its sensors were scanned with different profiles.
+
+## Resolution
+
+History, both Compare sides, Trends and its timeline, and the scheduled notification score each scan through the resolver with its own calibration. A merge (CLI and automatic) scores overall and every segment with the console's configured `intelligence.*` and records it on MergeRun; `quirk sensor merge` resolves the console config as the server does (`--config`, else QUIRK_CONFIG_PATH, else ./config.yaml only beside this directory's default database). Dashboard views of pushed sensor rows use the latest MergeRun's calibration (A-03/A-05; retroactive re-scoring of old sensor sessions is an open operator question, 261208-a05-old-sensor-sessions-rescored-with-newest-merge-run). Trends names both calibrations and the alert compares like with like across a calibration change. One scan reads 23 on ten surfaces (was 28, 30 and 31). No merged-view notification path exists and none was added (D-05). Merged via PR #129 (merge commit 81c9d177 on main, 2026-12-09; main CI green: Python CI 48314447242, Dashboard Quality 48314447213). Evidence: tests/test_calibration_trends_notify_258.py, tests/test_merge_calibration_258.py, tests/test_calibration_one_number_258.py.

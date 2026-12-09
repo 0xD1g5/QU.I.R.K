@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from quirk.dashboard.api.finding_title_bridge import (
     POPULATION_DIVERGENCES,
     SEVERITY_DIVERGENCES,
@@ -124,6 +126,26 @@ def test_divergence_lists_are_empty() -> None:
 _GOOD = ("Known defect: merged and notification scores ignore a customized list of "
          "TLS-designated ports, and the dashboard does not apply a scan's calibration "
          "profile and overrides.")
+_GOOD_CAL_DONE = ("Known defect: merged and notification scores ignore a customized "
+                  "list of TLS-designated ports.")
+
+
+@pytest.fixture(autouse=True)
+def _pin_calibration_open(request, monkeypatch) -> None:
+    # The synthetic self-tests below pin CAL-01/CAL-02 open so they stay
+    # falsifiable after the live requirements close (Phase 258 close); the live
+    # test reads REQUIREMENTS.md unpinned.
+    if request.node.name.startswith("test_rule_") and "cal_done" not in request.node.name:
+        import tests.test_readme_known_defects_live as me
+        monkeypatch.setattr(me, "_requirement_open", lambda req_id: True)
+
+
+def test_rule_cal_done_rejects_the_calibration_case(monkeypatch) -> None:
+    import tests.test_readme_known_defects_live as me
+    monkeypatch.setattr(me, "_requirement_open", lambda req_id: False)
+    assert me.readme_known_defects_violations(_GOOD_CAL_DONE) == []
+    assert any("still names the calibration case" in x
+               for x in me.readme_known_defects_violations(_GOOD))
 
 
 def test_rule_accepts_a_correct_readme() -> None:
