@@ -1135,8 +1135,6 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     from quirk.db import get_session, init_db
 
     db_path = args.db or _default_db_path()
-    init_db(db_path)
-    output_dir = os.path.dirname(os.path.abspath(db_path))
     # Phase 258 D-04: the merged view is scored under the console's configured
     # intelligence.* read at merge time and recorded on the MergeRun. No
     # --profile flag: the calibration is a console setting the dashboard can
@@ -1146,9 +1144,10 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # above as the server's _default_db_path does): --config, else
     # QUIRK_CONFIG_PATH, else ./config.yaml. With no readable config the merge
     # is scored balanced and recorded as not recorded (D-03 note).
-    from quirk.intelligence.calibration import load_console_calibration
-
-    from quirk.intelligence.calibration import db_pairs_with_cwd_config
+    from quirk.intelligence.calibration import (
+        db_pairs_with_cwd_config,
+        load_console_calibration,
+    )
 
     explicit_config = getattr(args, "config", None)
     cal_profile, cal_weights, cal_from_config = load_console_calibration(
@@ -1189,6 +1188,10 @@ def _cmd_merge(args: argparse.Namespace) -> None:
             "as not recorded.",
             file=sys.stderr,
         )
+    # 258 review-3 IN-01: the database is created or migrated only after a bad
+    # --config has been refused, so "no merge was run" leaves no DB behind.
+    init_db(db_path)
+    output_dir = os.path.dirname(os.path.abspath(db_path))
     with get_session(db_path) as db:
         result = merge_scan(
             db,

@@ -717,3 +717,21 @@ def test_pre_phase_documented_merge_form_does_not_borrow_the_cwd_config(tmp_path
     assert proc.returncode == 0, proc.stderr
     assert "--config" in proc.stderr
     assert _latest_merge_run(db_path).calibration_profile is None
+
+
+@pytest.mark.parametrize("kind", ["missing", "sensor_yaml"])
+def test_bad_explicit_config_creates_no_database(tmp_path, console, kind):
+    """258 review-3 IN-01: a bad --config is refused before init_db, so "no
+    merge was run" leaves no new (or migrated) database on disk."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+
+    bad = tmp_path / f"bad-{kind}.yaml"
+    if kind == "sensor_yaml":
+        bad.write_text(_SENSOR_SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    db_path = tmp_path / "never" / "probe.db"
+    db_path.parent.mkdir()
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=str(db_path), stale_days=30, config=str(bad)))
+    assert exc.value.code == 2
+    assert not db_path.exists()
+    assert list(db_path.parent.iterdir()) == []
