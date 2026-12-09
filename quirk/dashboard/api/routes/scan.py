@@ -1660,14 +1660,17 @@ def get_latest_scan(
     # useScanData.ts:31 — must stay byte-unchanged, never stamped.
     response_scan_id = latest_ts.isoformat() if hasattr(latest_ts, "isoformat") else str(latest_ts)
 
-    # Phase 181 SURF-03: closure/burndown data is scan-scoped via
-    # CryptoEndpoint.scan_run_id, which for any scan written since RVW-003
-    # IS response_scan_id (see _fetch_session_endpoints_by_id). Reusing that
-    # same value here (rather than the unrelated `_checkpoint_scan_run_id`
-    # derived below for partial_failures) keeps this join on the convention
-    # `quirk/intelligence/closure.py` writes against.
+    # Phase 181 SURF-03: closure/burndown data is scan-scoped. run_scan writes
+    # RemediationItem, RemediationItemFingerprint and ScanClosureState keyed by
+    # the run's scan_run_id (started_utc), the same key as
+    # CryptoEndpoint.scan_run_id. `_coverage_run_id` is that key in both
+    # branches. `response_scan_id` is NOT: with no scan_id it is
+    # MAX(scanned_at), a different instant, so joining on it read every real
+    # scan as "not recorded" (258-07 post-plan fix). Legacy rows with a NULL
+    # scan_run_id have no closure rows at all, so None is the honest key.
+    _closure_scan_run_id: Optional[str] = _coverage_run_id
     roadmap = _derive_roadmap(
-        evidence, score_raw, db=db, scan_run_id=response_scan_id,
+        evidence, score_raw, db=db, scan_run_id=_closure_scan_run_id,
         profile=cal_profile, weights=cal_weights,
     )
 
@@ -1756,7 +1759,7 @@ def get_latest_scan(
         hardware_findings=_derive_hardware_findings(db, latest_ts),  # Phase 128 HWCOMPAT-07
         hardware_devices=hardware_devices,                     # Phase 134 CBOM-02
         partial_failures=partial_failures,                     # Phase 67 RESUME-02
-        burndown=_derive_closure_burndown(db, response_scan_id),  # Phase 181 SURF-03
+        burndown=_derive_closure_burndown(db, _closure_scan_run_id),  # Phase 181 SURF-03
         excluded_cert_count=excluded_cert_count,                # Phase 194 DASH-09/D-13
         coverage=_coverage_for(_coverage_run_id),  # Phase 235.3 D-09
         projected_score=projected_score,                        # Phase 201 LIFT-05

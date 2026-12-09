@@ -564,3 +564,85 @@ def test_scan_latest_route_carries_the_stored_refusal():
     finally:
         client.close()
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 258-07 post-plan fix: the route keys closure on the real scan_run_id
+# ---------------------------------------------------------------------------
+#
+# run_scan writes RemediationItem, RemediationItemFingerprint and
+# ScanClosureState under the run's scan_run_id (started_utc, tz-aware ISO).
+# /api/scan/latest with no scan_id anchors on MAX(scanned_at), a different
+# instant. Every route fixture above sets scan_run_id = scanned_at.isoformat(),
+# which made the two keys equal and hid the route joining on the wrong one.
+# These fixtures keep them apart the way a real scan does.
+
+_REAL_RUN_ID = "2026-09-02T09:58:03.412907+00:00"
+_REAL_SCANNED_AT = datetime.datetime(2026, 9, 2, 10, 4, 17, 250000)
+
+
+def _seed_realistic_scan(TestingSession, reason_key) -> None:
+    assert _REAL_RUN_ID != _REAL_SCANNED_AT.isoformat()
+    db = TestingSession()
+    try:
+        db.add(CryptoEndpoint(
+            host="10.0.0.1", port=443, protocol="TLS",
+            scanned_at=_REAL_SCANNED_AT, scan_run_id=_REAL_RUN_ID,
+        ))
+        db.add(RemediationItem(
+            slug="plaintext-http-exposure", scan_run_id=_REAL_RUN_ID,
+            title="Remove plaintext HTTP exposure", phase="NOW", state="closed",
+        ))
+        _seed_fingerprint(db, _REAL_RUN_ID)
+        _closure_ran(db, _REAL_RUN_ID, reason_key)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_scan_latest_without_scan_id_shows_stored_refusal_for_real_run_id():
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, "refused_no_prior")
+        data = client.get("/api/scan/latest").json()
+        assert data["meta"]["scan_id"] == _REAL_SCANNED_AT.isoformat()
+        burndown = data["burndown"]
+        assert burndown["buckets"] == []
+        assert burndown["refusal_reason_key"] == "refused_no_prior"
+        assert burndown["unavailable_reason"] == (
+            "Closure not computed: no comparable prior scan exists."
+        )
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_scan_latest_without_scan_id_shows_burndown_for_null_reason_row():
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, None)
+        burndown = client.get("/api/scan/latest").json()["burndown"]
+        assert burndown["unavailable_reason"] is None
+        assert burndown["refusal_reason_key"] is None
+        assert {b["bucket"] for b in burndown["buckets"]} >= {"unmapped"}
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_scan_latest_without_scan_id_roadmap_node_carries_real_run_state(monkeypatch):
+    monkeypatch.setattr(
+        "quirk.intelligence.roadmap.build_phased_roadmap",
+        lambda evidence, scoring: _fake_roadmap_items(
+            [("Remove plaintext HTTP exposure", "NOW")]
+        ),
+    )
+    client, TestingSession, engine = _client_and_session()
+    try:
+        _seed_realistic_scan(TestingSession, None)
+        nodes = client.get("/api/scan/latest").json()["roadmap"]["nodes"]
+        node = next(n for n in nodes if n["slug"] == "plaintext-http-exposure")
+        assert node["closure_state"] == "closed"
+    finally:
+        client.close()
+        engine.dispose()
