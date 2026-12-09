@@ -207,3 +207,172 @@ def test_non_tls_endpoints_excluded_from_total_and_clusters():
     finally:
         session.close()
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Phase 258 D-07 / A-02: key reuse counts distinct (host, port) endpoints,
+# scoped to one scan run when a scan_run_id is given.
+# ---------------------------------------------------------------------------
+
+_S0 = "2026-12-01T00:00:00"
+_S1 = "2026-12-08T00:00:00"
+
+
+def test_same_endpoint_recorded_twice_forms_no_cluster():
+    """258 D-07: one host:port recorded twice in one scan with the same key is
+    one endpoint, not a cluster of two; total and fingerprinted count it once."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert result["clusters"] == []
+        assert result["total"] == 1
+        assert result["fingerprinted"] == 1
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_same_endpoint_in_earlier_scan_forms_no_cluster_when_scoped():
+    """258 D-07: the same host:port scanned in an earlier run never pairs with
+    itself in this run's key reuse when scan_run_id is given."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S0),
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert result["clusters"] == []
+        assert result["total"] == 1
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_two_distinct_hosts_sharing_a_key_still_cluster():
+    """258 D-07: the real case still works — two hosts, one key, one cluster of 2."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+                _endpoint("b.example.com", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert len(result["clusters"]) == 1
+        cluster = result["clusters"][0]
+        assert cluster["member_count"] == 2
+        assert cluster["members"] == [
+            {"host": "a.example.com", "port": 443},
+            {"host": "b.example.com", "port": 443},
+        ]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_duplicate_row_does_not_inflate_member_count():
+    """258 D-07: a:443 recorded twice plus b:443 is a cluster of 2, not 3, and
+    each endpoint is listed once."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+                _endpoint("b.example.com", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert len(result["clusters"]) == 1
+        cluster = result["clusters"][0]
+        assert cluster["member_count"] == 2
+        assert cluster["members"] == [
+            {"host": "a.example.com", "port": 443},
+            {"host": "b.example.com", "port": 443},
+        ]
+        assert result["total"] == 2
+        assert result["fingerprinted"] == 2
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_cluster_members_are_scoped_to_the_scan_run():
+    """258 D-07 / D-08: with scan_run_id given, an earlier scan's endpoint that
+    shares the key is not listed as a member (the members query is scoped too)."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("c.example.com", 443, fp, scan_run_id=_S0),
+                _endpoint("a.example.com", 443, fp, scan_run_id=_S1),
+                _endpoint("b.example.com", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert len(result["clusters"]) == 1
+        cluster = result["clusters"][0]
+        assert cluster["member_count"] == 2
+        assert cluster["members"] == [
+            {"host": "a.example.com", "port": 443},
+            {"host": "b.example.com", "port": 443},
+        ]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_ip_and_hostname_rows_still_cluster_known_limit():
+    """258 A-02 known limit: CryptoEndpoint has no resolved-IP column, so an IP
+    row and a hostname row for what may be one server are two distinct
+    (host, port) pairs and still form a cluster of 2. Ledger row
+    261208-key-reuse-ip-and-hostname-rows-count-as-two-endpoints tracks it.
+    If this test goes red because the limit was fixed, update the ledger row."""
+    engine, session = _make_session()
+    try:
+        fp = "f" * 64
+        session.add_all(
+            [
+                _endpoint("10.0.0.5", 443, fp, scan_run_id=_S1),
+                _endpoint("app.example", 443, fp, scan_run_id=_S1),
+            ]
+        )
+        session.commit()
+
+        result = compute_key_reuse_clusters(session, scan_run_id=_S1)
+
+        assert len(result["clusters"]) == 1
+        assert result["clusters"][0]["member_count"] == 2
+    finally:
+        session.close()
+        engine.dispose()
