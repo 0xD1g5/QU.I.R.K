@@ -77,42 +77,76 @@ def _match_matrix(text: str) -> Optional[dict]:
     return None
 
 
+def _matrix_token(entry: dict, text: str) -> Optional[str]:
+    """Return the text *entry*'s model_pattern matched in *text*, or None."""
+    pattern = entry.get("model_pattern", "")
+    try:
+        m = re.search(pattern, text or "", re.IGNORECASE) if pattern else None
+    except re.error:
+        m = None
+    return m.group(0) if m else None
+
+
+def matrix_pqc(entry: dict, text: str) -> tuple[str, str]:
+    """Return ``(pqc_status, confidence)`` for a matched HARDWARE_MATRIX entry.
+
+    Phase 259 D-07: the one rule for the catalog PQC status, used by
+    fingerprinting (``_apply_entry``) and the bulk SNMP sweep
+    (``apply_matrix_pqc_status``). Pure: reads *entry* and *text* only.
+
+    Confidence per D-05:
+    - ``high``   — the matched text contains a digit, or is multi-token /
+      hyphenated / underscored (e.g. "Cisco-1.25", "iLO5", "BIG-IP",
+      "Palo Alto")
+    - ``medium`` — a bare vendor token matched, or nothing matched
+    """
+    token = _matrix_token(entry, text)
+    if token is None:
+        confidence = "medium"
+    elif re.search(r"\d", token):
+        confidence = "high"
+    elif len(token.split()) > 1 or "-" in token or "_" in token:
+        confidence = "high"
+    else:
+        confidence = "medium"
+    return entry.get("pqc_status", "unknown"), confidence
+
+
 def _apply_entry(device: HardwareDevice, entry: dict, method: str, body: str = "") -> None:
     """Populate device fields from a matched HARDWARE_MATRIX entry.
 
-    Confidence per D-05:
-    - ``high``   — explicit model token captured (regex match beyond bare vendor)
-    - ``medium`` — vendor pattern matched, no distinct model token in text
+    ``pqc_status`` and ``confidence`` come from ``matrix_pqc`` (D-07); this
+    function adds vendor, fingerprint_method and the model capture.
     Caller is responsible for setting ``fingerprint_method``.
     """
     device.vendor = entry.get("vendor", "Unknown")
-    device.pqc_status = entry.get("pqc_status", "unknown")
+    combined = body if body else (device.raw_banner or "")
+    device.pqc_status, device.confidence = matrix_pqc(entry, combined)
     device.fingerprint_method = method
 
-    # Confidence: high if a version/model token follows the vendor keyword (D-05)
-    # We use a secondary check: does the matched text contain digit sequences or
-    # additional model tokens beyond the bare vendor name?
-    pattern = entry.get("model_pattern", "")
-    combined = body if body else (device.raw_banner or "")
-    try:
-        m = re.search(pattern, combined, re.IGNORECASE) if pattern else None
-    except re.error:
-        m = None
-
-    if m:
-        full_match = m.group(0)
-        # High confidence when the match string itself contains digits or a
-        # model-differentiating token (e.g. "Cisco-1.25", "iLO5", "BIG-IP")
-        if re.search(r"\d", full_match):
-            device.confidence = "high"
-        elif len(full_match.split()) > 1 or "-" in full_match or "_" in full_match:
-            device.confidence = "high"
-        else:
-            device.confidence = "medium"
+    token = _matrix_token(entry, combined)
+    if token is not None:
         # Capture model from matched group when a version token is present
-        device.model = full_match if full_match != device.vendor else None
-    else:
-        device.confidence = "medium"
+        device.model = token if token != device.vendor else None
+
+
+def apply_matrix_pqc_status(row, text: Optional[str]) -> bool:
+    """Set only ``pqc_status`` and ``confidence`` on *row* from HARDWARE_MATRIX.
+
+    Phase 259 D-07, for the bulk SNMP sweep: the same rule as fingerprinting
+    (``matrix_pqc``), but narrow. It acts only when the row's pqc_status is
+    None / '' / 'unknown' and the row's vendor equals the matched entry's
+    vendor, and never touches vendor, model or fingerprint_method, so a
+    banner/HTTP identity is never overridden (Phase 252 D-06, T-259-11).
+    Returns True when it set the status.
+    """
+    if getattr(row, "pqc_status", None) not in (None, "", "unknown"):
+        return False
+    entry = _match_matrix(text or "")
+    if entry is None or getattr(row, "vendor", None) != entry.get("vendor"):
+        return False
+    row.pqc_status, row.confidence = matrix_pqc(entry, text or "")
+    return True
 
 
 def apply_eol_date(device: HardwareDevice) -> None:

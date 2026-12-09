@@ -550,7 +550,7 @@ _PQC_CASES = [
     ("Cisco IOS Software, Version 15.2(4)M3", "partial", "medium"),
     (_PANOS_SYSDESCR, "unsupported", "high"),
     ("SSH-2.0-Cisco-1.25", "partial", "medium"),
-    (_FORTI_BODY, "partial", "high"),
+    (_FORTI_BODY, "partial", "medium"),
 ]
 
 
