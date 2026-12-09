@@ -172,7 +172,8 @@ def _cve_ids_for_row(row) -> set:
     if not vendor or vendor == "Unknown":
         return set()
     result = hw_cve.correlate_device(
-        vendor, getattr(row, "model", None), hw_cve.firmware_for_correlation(row)
+        vendor, getattr(row, "model", None), hw_cve.firmware_for_correlation(row),
+        os_family=hw_cve.os_family_for_correlation(row),
     )
     return {m["cve_id"] for m in result.matches}
 

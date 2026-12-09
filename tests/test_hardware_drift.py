@@ -190,7 +190,7 @@ def test_tier_direction() -> None:
 def test_cve_delta_returns_new_ids(monkeypatch) -> None:
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         if firmware == "old":
             return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
         return hw_cve.CveMatchResult(
@@ -206,7 +206,7 @@ def test_cve_delta_returns_new_ids(monkeypatch) -> None:
 def test_cve_delta_empty_when_same_set(monkeypatch) -> None:
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
 
     monkeypatch.setattr(hw_cve, "correlate_device", fake_correlate)
@@ -232,7 +232,7 @@ def test_cve_delta_uses_firmware_for_correlation(monkeypatch) -> None:
 
     calls = []
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         calls.append(firmware)
         return hw_cve.CveMatchResult(matches=[], confidence=None, attempted=True)
 
@@ -343,7 +343,7 @@ def test_compute_drift_candidates_cve_delta_ungated_two_row(monkeypatch) -> None
     diff), unlike tier/bridge/eol which require n=2 confirmations."""
     from quirk.scanner import hw_cve
 
-    def fake_correlate(vendor, model, firmware):
+    def fake_correlate(vendor, model, firmware, os_family=None):
         if firmware == "old":
             return hw_cve.CveMatchResult(matches=[{"cve_id": "CVE-A"}], confidence="high", attempted=True)
         return hw_cve.CveMatchResult(
@@ -494,7 +494,7 @@ def test_reconcile_device_history_dedup_is_per_event_type(monkeypatch) -> None:
         # Stage 2: two more rows with a recognized vendor/model/firmware
         # producing a CVE delta between the newest two; tier stays "Tier 1"
         # across the new 3-row window (no new tier_crossing).
-        def fake_correlate(vendor, model, firmware):
+        def fake_correlate(vendor, model, firmware, os_family=None):
             from quirk.scanner import hw_cve
 
             if firmware == "new":

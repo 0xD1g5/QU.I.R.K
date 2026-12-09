@@ -709,7 +709,10 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
                     _cve_attempted = None
                     if _d.vendor and _d.vendor != "Unknown":
                         _cve_firmware = hw_cve.firmware_for_correlation(_d)
-                        _cve_result = hw_cve.correlate_device(_d.vendor, _d.model, _cve_firmware)
+                        _cve_result = hw_cve.correlate_device(
+                            _d.vendor, _d.model, _cve_firmware,
+                            os_family=hw_cve.os_family_for_correlation(_d),
+                        )
                         _cve_matches = _cve_result.matches
                         _cve_confidence = _cve_result.confidence
                         _cve_attempted = _cve_result.attempted

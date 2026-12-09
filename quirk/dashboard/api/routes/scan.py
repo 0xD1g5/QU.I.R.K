@@ -556,7 +556,10 @@ def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[Hardware
             cve_attempted = None
             if vendor and vendor != "Unknown":
                 cve_firmware = hw_cve.firmware_for_correlation(d)
-                cve_result = hw_cve.correlate_device(vendor, model, cve_firmware)
+                cve_result = hw_cve.correlate_device(
+                    vendor, model, cve_firmware,
+                    os_family=hw_cve.os_family_for_correlation(d),
+                )
                 cve_matches = [
                     {
                         "cve_id": m["cve_id"],

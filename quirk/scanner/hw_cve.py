@@ -647,32 +647,86 @@ class CveMatchResult:
     not_compared: int = 0
 
 
-def firmware_for_correlation(device) -> Optional[str]:
-    """Single home of the firmware-column-selection rule for CVE correlation
-    (Phase 155 D-155-03, RESEARCH.md Open Question 1).
+def _firmware_reading(device) -> tuple[Optional[str], Optional[str], str]:
+    """The one firmware-reading rule for CVE correlation (Phase 259 D-01).
 
-    ``HardwareDevice`` has no unified ``firmware`` column — only
-    ``modbus_firmware`` and ``bacnet_firmware`` (OT/ICS-specific fields from
-    Phase 141). Returns ``device.modbus_firmware`` when set, else
-    ``device.bacnet_firmware`` when set, else ``None`` (e.g. SSH/HTTP/SNMP-
-    fingerprinted devices carry neither). Uses ``getattr`` with a default so
-    it never raises on an object lacking either attribute.
+    Returns ``(version, os_family, source)`` where ``source`` is one of
+    ``"modbus"``, ``"bacnet"``, ``"stored"``, ``"sysdescr"`` or ``""``.
+    ``firmware_for_correlation`` and ``os_family_for_correlation`` are thin
+    views over this function so the version and the family can never come
+    from two different rules (Phase 154 WR-02).
+
+    Chain (first non-empty wins), using ``getattr`` defaults so it never
+    raises on an object lacking a column (pre-259 ORM rows, test doubles):
+
+    1. ``modbus_firmware`` -> family None (OT entries keep model keys).
+    2. ``bacnet_firmware`` -> family None.
+    3. ``firmware_version`` (filled at fingerprint time) with the stored
+       ``firmware_os_family``.
+    4. The read-time fallback for rows written before Phase 259:
+       ``extract_os_version(snmp_sysdescr)``. When a family is stored but no
+       version, the sysDescr version is used only if the sysDescr's family is
+       that same family (A-01: a version from one OS is never compared under
+       another OS's grammar); otherwise the version is None and the stored
+       family stands.
+
+    A stored version with no stored family keeps family None, so it reaches
+    no network-OS entry (A-01: the family is never inferred from the
+    version's shape).
+    """
+    modbus = getattr(device, "modbus_firmware", None)
+    if modbus:
+        return modbus, None, "modbus"
+    bacnet = getattr(device, "bacnet_firmware", None)
+    if bacnet:
+        return bacnet, None, "bacnet"
+    stored_version = getattr(device, "firmware_version", None) or None
+    stored_family = getattr(device, "firmware_os_family", None) or None
+    if stored_version:
+        return stored_version, stored_family, "stored"
+    family, version = extract_os_version(getattr(device, "snmp_sysdescr", None))
+    if stored_family:
+        if family == stored_family and version:
+            return version, stored_family, "sysdescr"
+        return None, stored_family, "stored"
+    if family:
+        return version, family, "sysdescr"
+    return None, None, ""
+
+
+def firmware_for_correlation(device) -> Optional[str]:
+    """Single home of the firmware-version selection rule for CVE correlation
+    (Phase 155 D-155-03; widened by Phase 259 D-01).
+
+    Returns the version of ``_firmware_reading(device)``: ``modbus_firmware``,
+    else ``bacnet_firmware``, else the stored ``firmware_version``, else the
+    version parsed from the stored ``snmp_sysdescr`` (the read-time fallback
+    for rows written before Phase 259), else ``None``. Never raises on an
+    object lacking any of these attributes.
 
     Vendor-``"Unknown"`` gating remains the CALLER's responsibility — it is
     NOT performed here, matching this module's existing house rule for
     ``correlate_device()`` (D-03/Pitfall 4).
 
-    This consolidates what was previously two duplicated copies of the same
-    ``modbus_firmware or bacnet_firmware or None`` expression
-    (``quirk/dashboard/api/routes/scan.py`` and ``quirk/reports/writer.py``);
-    ``quirk/scanner/hardware_drift.py::cve_delta()`` would have been a third
-    copy, so the rule is consolidated here per the Phase 154 WR-02 lesson.
+    The three callers (``quirk/dashboard/api/routes/scan.py``,
+    ``quirk/reports/writer.py`` and
+    ``quirk/scanner/hardware_drift.py::cve_delta()``) all go through this
+    function and ``os_family_for_correlation()``, per the Phase 154 WR-02
+    lesson.
     """
-    return (
-        getattr(device, "modbus_firmware", None)
-        or getattr(device, "bacnet_firmware", None)
-        or None
-    )
+    return _firmware_reading(device)[0]
+
+
+def os_family_for_correlation(device) -> Optional[str]:
+    """The OS family paired with ``firmware_for_correlation(device)``
+    (Phase 259 D-01 / D-02 / A-01).
+
+    ``None`` when the version came from Modbus/BACnet (OT entries keep their
+    ``(vendor, model)`` keys); else the stored ``firmware_os_family``; else
+    the family read from ``snmp_sysdescr``; ``None`` when nothing parses, in
+    which case no network-OS catalog entry can match.
+    """
+    return _firmware_reading(device)[1]
 
 
 def correlate_device(
@@ -915,6 +969,7 @@ __all__ = [
     "parse_version",
     "version_before",
     "firmware_for_correlation",
+    "os_family_for_correlation",
     "correlate_device",
     "print_entry_table",
     "status_report",
