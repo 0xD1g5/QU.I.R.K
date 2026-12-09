@@ -1141,8 +1141,22 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     db_path = args.db or _default_db_path()
     init_db(db_path)
     output_dir = os.path.dirname(os.path.abspath(db_path))
+    # Phase 258 D-04: the merged view is scored under the console's configured
+    # intelligence.* (QUIRK_CONFIG_PATH, then ./config.yaml) read at merge time
+    # and recorded on the MergeRun. No --profile flag: the calibration is a
+    # console setting the dashboard can change, so a CLI-only override would
+    # break dashboard parity (feedback_yaml_settings_need_dashboard_parity).
+    from quirk.intelligence.calibration import load_console_calibration
+
+    cal_profile, cal_weights = load_console_calibration()
     with get_session(db_path) as db:
-        result = merge_scan(db, stale_days=args.stale_days, output_dir=output_dir)
+        result = merge_scan(
+            db,
+            stale_days=args.stale_days,
+            profile=cal_profile,
+            weights=cal_weights,
+            output_dir=output_dir,
+        )
 
     print(f"Merged scan_id: {result['scan_id']}")
     print(f"Score: {result['score']} ({result['rating']})")
