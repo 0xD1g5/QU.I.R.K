@@ -604,3 +604,24 @@ def test_unknown_firmware_os_family_stores_null(
     row = _ingest_one(tmp_path, monkeypatch, device)
     assert row.firmware_os_family is None
     assert row.firmware_version == "9.0.1"
+
+
+def test_ingested_familyless_version_is_never_paired_with_a_read_family(
+    tmp_path, monkeypatch
+) -> None:
+    """259 review iteration 2, IN-04 (A-01): WR-04 ingest nulls an invalid
+    family and keeps the version, creating a row with a version and no
+    family. A later sysDescr reading must not pair its family with that
+    foreign version; it leaves the row alone (it has no recorded source, so
+    it is never replaced either)."""
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    device = _device_dict(
+        host="10.0.0.45", firmware_version="15.0(1)",
+        firmware_os_family="Facility Explorer",
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    assert (row.firmware_os_family, row.firmware_version) == (None, "15.0(1)")
+    sysdescr = "Cisco IOS Software, Version 15.9(3)M2, RELEASE SOFTWARE (fc1)"
+    assert fill_firmware_from_text(row, sysdescr, source="sysdescr") is False
+    assert (row.firmware_os_family, row.firmware_version) == (None, "15.0(1)")

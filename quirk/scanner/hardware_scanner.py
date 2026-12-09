@@ -287,6 +287,9 @@ def fill_firmware_from_text(
     - A row whose reading was not filled in this process (a persisted row,
       a sensor row) has no recorded source and is only ever filled, never
       replaced.
+    - A stored version with no family is never given a family from other
+      text (A-01): the row is left alone unless a higher-ranked reading
+      replaces the pair.
 
     Callers wrap this in ``except AttributeError`` for unmigrated ORM rows,
     like every other optional-column write here.
@@ -317,6 +320,12 @@ def fill_firmware_from_text(
         row.firmware_os_family, row.firmware_version = new_pair
         return True
 
+    if stored_version and not stored_family:
+        # Iteration-2 IN-04 (A-01): a stored version with no family (e.g. a
+        # sensor row whose invalid family console ingest nulled, WR-04) is
+        # never paired with a family read from other text; only a
+        # higher-ranked reading replaces it, as a pair (above).
+        return False
     changed = False
     if not stored_family:
         row.firmware_os_family = family

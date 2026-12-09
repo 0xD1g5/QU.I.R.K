@@ -710,3 +710,21 @@ def test_apply_matrix_pqc_status_ignores_unmatched_text() -> None:
         row = _snmp_row("Cisco")
         assert apply_matrix_pqc_status(row, text) is False
         assert row.pqc_status == "unknown"
+
+
+def test_familyless_version_is_replaced_only_as_a_pair() -> None:
+    """259 review iteration 2, IN-04 (A-01): a version with no family is
+    never paired with a family from other text. A higher-ranked reading
+    replaces the pair; a same-or-lower one leaves the row alone."""
+    from quirk.scanner.hardware_scanner import (
+        _FIRMWARE_RANK_ATTR,
+        fill_firmware_from_text,
+    )
+
+    row = _blank_row()
+    row.firmware_version = "15.0(1)"
+    setattr(row, _FIRMWARE_RANK_ATTR, 1)  # read from a banner this scan
+    assert fill_firmware_from_text(row, _CISCO_HTTP_BODY, source="banner") is False
+    assert (row.firmware_os_family, row.firmware_version) == (None, "15.0(1)")
+    assert fill_firmware_from_text(row, _LAB_SYSDESCR, source="sysdescr") is True
+    assert (row.firmware_os_family, row.firmware_version) == ("IOS", "15.2(4)M3")
