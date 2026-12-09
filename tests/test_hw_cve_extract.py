@@ -135,3 +135,63 @@ def test_extract_adversarial_100kb_is_bounded() -> None:
     extract_os_version(text)
     elapsed = time.perf_counter() - start
     assert elapsed < 0.05, f"extract_os_version took {elapsed * 1000:.1f} ms"
+
+
+# ------------ 259 review WR-01: the version belongs to the family's phrase ------------
+
+
+def test_http_body_free_floating_version_is_not_the_ios_version() -> None:
+    """WR-01: an HTTP body naming "Cisco IOS Software" plus an unrelated
+    ``Version 1.12`` (a jQuery banner) used to read as IOS 1.12 and match
+    both IOS CVEs at "high". The version must come from the family's own
+    phrase, so the body yields the family and no version."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    body = "<html>Cisco IOS Software docs. jquery Version 1.12</html>"
+    assert extract_os_version(body) == ("IOS", None)
+    family, version = extract_os_version(body)
+    result = correlate_device("Cisco", None, version, os_family=family)
+    assert result.matches == []
+
+
+def test_version_after_an_unrelated_comma_is_not_taken() -> None:
+    body = "Cisco IOS Software docs, jquery Version 1.12"
+    assert extract_os_version(body) == ("IOS", None)
+
+
+def test_rom_bootstrap_version_is_not_the_firmware_version() -> None:
+    """WR-01: ``12.2(44r)SE3`` is a ROMMON/bootstrap image, not firmware."""
+    text = "Cisco IOS Software, ROM: Bootstrap program, Version 12.2(44r)SE3"
+    assert extract_os_version(text) == ("IOS", None)
+
+
+def test_rom_line_after_the_ios_line_does_not_replace_it() -> None:
+    text = (
+        "Cisco IOS Software, C3750E Software (C3750E-UNIVERSALK9-M), "
+        "Version 15.2(4)E10, RELEASE SOFTWARE (fc2)\n"
+        "ROM: Bootstrap program is C3750E boot loader, Version 12.2(44r)SE3"
+    )
+    assert extract_os_version(text) == ("IOS", "15.2(4)E10")
+
+
+def test_iosxe_everest_phrase_reads_its_own_version() -> None:
+    text = (
+        "Cisco IOS Software [Everest], ISR Software "
+        "(X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 16.6.4, RELEASE SOFTWARE"
+    )
+    _family, version = extract_os_version(text)
+    assert version == "16.6.4"
+
+
+def test_ios_major_below_ten_is_not_an_ios_version() -> None:
+    """WR-01: no IOS release has a major below 10, so ``1.12`` and an
+    ASA-style ``9.16(3)`` never parse as IOS (counted not compared)."""
+    from quirk.scanner.hw_cve import correlate_device, parse_version
+
+    assert parse_version("IOS", "1.12") is None
+    assert parse_version("IOS", "9.16(3)") is None
+    assert parse_version("IOS", "12.2(44r)SE3") is None
+    assert parse_version("IOS", "12.4(25e)") is not None
+    result = correlate_device("Cisco", None, "1.12", os_family="IOS")
+    assert result.matches == []
+    assert result.not_compared == 2

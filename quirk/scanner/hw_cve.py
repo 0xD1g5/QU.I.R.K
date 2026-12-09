@@ -326,7 +326,19 @@ NETWORK_OS_FAMILIES = frozenset(
 
 _TEXT_CAP = 4096
 
-_CISCO_VERSION_RE = re.compile(r"Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})")
+# WR-01 (259 review): a Cisco version is read only from the family's own
+# phrase ("Cisco IOS Software, <platform> Software (<image>), Version X"):
+# matched from the end of the family token, across at most 160 characters
+# that hold no sentence end, tag or line break, then ", Version X". A
+# free-floating "Version 1.12" elsewhere in an HTTP body is never taken.
+_CISCO_VERSION_RE = re.compile(
+    r"[^<>\n.]{0,160}?,\s{0,4}Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})"
+)
+# A ROM / bootstrap image ("12.2(44r)SE3"): the "r" maintenance letter marks
+# ROMMON, which is not the running firmware.
+_ROM_VERSION_RE = re.compile(r"\(\d{1,3}r\)")
+# Detector hits examined per family (bounds the work on adversarial text).
+_MAX_FAMILY_HITS = 16
 _JUNOS_VERSION_RE = re.compile(
     r"\bJUNOS\s{1,8}([0-9][0-9A-Za-z.\-]{0,40})", re.IGNORECASE
 )
@@ -340,10 +352,14 @@ _PANOS_VERSION_RE = re.compile(
 # Ordered, first detector wins. NX-OS and IOS-XR precede IOS because their
 # version strings look like IOS. The IOS-XE detector has NO leading \b
 # (A-06 / Pitfall 1): "CAT9K_IOSXE" puts a word char ("_") before "IOSXE".
+# The third element says where the version is read: "after" = only in the
+# family's own phrase, starting where the detector hit ends (Cisco, WR-01);
+# "anywhere" = the version pattern itself carries the family token or a
+# family-specific shape ("JUNOS 12.3R12", "PAN-OS 10.2.3", "v7.2.5,build").
 _OS_RULES = (
-    ("NX-OS", re.compile(r"\bNX-OS\b"), _CISCO_VERSION_RE),
-    ("IOS-XR", re.compile(r"\bIOS[ -]XR\b"), _CISCO_VERSION_RE),
-    ("IOS-XE", re.compile(r"IOS[ -]?XE"), _CISCO_VERSION_RE),
+    ("NX-OS", re.compile(r"\bNX-OS\b"), _CISCO_VERSION_RE, "after"),
+    ("IOS-XR", re.compile(r"\bIOS[ -]XR\b"), _CISCO_VERSION_RE, "after"),
+    ("IOS-XE", re.compile(r"IOS[ -]?XE"), _CISCO_VERSION_RE, "after"),
     (
         "IOS",
         re.compile(
@@ -351,11 +367,22 @@ _OS_RULES = (
             r"|\bIOS \(tm\)"
         ),
         _CISCO_VERSION_RE,
+        "after",
     ),
-    ("Junos", re.compile(r"\bJUNOS\b", re.IGNORECASE), _JUNOS_VERSION_RE),
-    ("FortiOS", re.compile(r"FortiOS|FortiGate"), _FORTIOS_VERSION_RE),
-    ("PAN-OS", re.compile(r"PAN-OS|Palo Alto Networks"), _PANOS_VERSION_RE),
+    ("Junos", re.compile(r"\bJUNOS\b", re.IGNORECASE), _JUNOS_VERSION_RE,
+     "anywhere"),
+    ("FortiOS", re.compile(r"FortiOS|FortiGate"), _FORTIOS_VERSION_RE,
+     "anywhere"),
+    ("PAN-OS", re.compile(r"PAN-OS|Palo Alto Networks"), _PANOS_VERSION_RE,
+     "anywhere"),
 )
+
+
+def _clean_version(raw: str) -> Optional[str]:
+    version = raw.rstrip(",.-") or None
+    if version and _ROM_VERSION_RE.search(version):
+        return None
+    return version
 
 
 def extract_os_version(
@@ -372,13 +399,28 @@ def extract_os_version(
     if not text:
         return None, None
     capped = text[:_TEXT_CAP]
-    for family, detector, version_re in _OS_RULES:
-        if not detector.search(capped):
+    for family, detector, version_re, where in _OS_RULES:
+        hits = []
+        for hit in detector.finditer(capped):
+            hits.append(hit)
+            if len(hits) >= _MAX_FAMILY_HITS:
+                break
+        if not hits:
             continue
         version = None
-        m = version_re.search(capped)
-        if m:
-            version = m.group(1).rstrip(",.-") or None
+        if where == "after":
+            # WR-01: the version must sit in the phrase the family token
+            # opens; a ROM/bootstrap version is never the firmware version.
+            for hit in hits:
+                m = version_re.match(capped, hit.end())
+                if m:
+                    version = _clean_version(m.group(1))
+                    if version:
+                        break
+        else:
+            m = version_re.search(capped)
+            if m:
+                version = _clean_version(m.group(1))
         if family == "Junos" and version and version.upper().endswith("-EVO"):
             family = "Junos-Evolved"
         return family, version
@@ -432,11 +474,18 @@ def _letter_ord(letter: Optional[str]) -> int:
     return (ord(letter) - ord("a") + 1) if letter else 0
 
 
+# WR-01: no IOS release has a major below 10 ("1.12", an ASA "9.16(3)").
+_IOS_MIN_MAJOR = 10
+
+
 def _parse_ios(raw: str, branch: tuple = ()) -> Optional[ParsedVersion]:
     m = _IOS_RE.match(raw)
     if not m:
         return None
     maj, mnr, maint, mletter, train, rebuild, sletter, sdigits = m.groups()
+    # WR-01: below the IOS floor, or a ROM/bootstrap image ("12.2(44r)").
+    if int(maj) < _IOS_MIN_MAJOR or mletter == "r":
+        return None
     numeric = (int(maj), int(mnr), int(maint or 0), _letter_ord(mletter))
     key = numeric + (
         train or "",
