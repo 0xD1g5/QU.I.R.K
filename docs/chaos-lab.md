@@ -917,6 +917,14 @@ config entry names for `auth_key_env`/`priv_key_env`.
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v2c path:** `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=medium`, `pqc_status=partial`, `snmp_version="v2c"` — the vendor comes from the sysDescr text (`"Cisco IOS Software"`); the sysObjectID is stored in `snmp_sysobjectid` but is not used for the vendor match
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 auth+priv path (Phase 139):** same vendor/model match, plus `snmp_version="v3 auth+priv"`, `snmp_auth_protocol="SHA"`, `snmp_priv_protocol="AES"` when a valid `quirkv3user` credential is configured; a scan with wrong v3 credentials against this container yields `snmp_version="v3-failed-fell-back"` (D-03) rather than silently reporting v2c
 
+**Firmware CVE rows (Phase 259):** the scanner reads the IOS release from the hwcompat-snmp sysDescr and
+stores `firmware_os_family=IOS` and `firmware_version=15.2(4)M3` on the row. That row correlates with two
+firmware CVEs at CVE confidence `high`: CVE-2017-12240 (CRITICAL) and CVE-2016-6382 (HIGH). They appear
+in the CLI report's Hardware PQC Advisory, in `/api/scan/latest` (which the dashboard Export PDF renders), and as the
+CBOM property `quirk:hw-cve-ids`. The SNMP reading is attached to the host's SSH row (port 20221 with the
+config in the oracle), not to a 20223 row. The oracle notes that the CVE-2016-6382 match comes from a
+train-less catalog bound. See `expected_results_hwcompat.md` for the full row and CBOM values.
+
 > **Note (2026-09-13):** the Cisco `pqc_status=partial` value above is the result of the 2026-09-13
 > `HARDWARE_MATRIX` re-verification against vendor sources, which changed it from `unsupported`; the HPE `partial` value predates that re-verification, which re-sourced the HPE entry but left its status unchanged. `pqc_status` is copied verbatim from the
 > **vendor-scoped** catalog entry by `_apply_entry()` — it is not reasoned per model — so the simulated

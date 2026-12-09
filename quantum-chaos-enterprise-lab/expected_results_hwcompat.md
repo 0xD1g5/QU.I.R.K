@@ -24,7 +24,7 @@ PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 |---------|-----------|----------------|----------|---------|
 | hwcompat-ssh | 20221 | 2222 | SSH | OpenSSH banner — unrecognized pattern → vendor=Unknown |
 | hwcompat-http | 20222 | 80 | HTTP | HPE-iLO5 management headers → vendor=HPE, model=iLO5 |
-| hwcompat-snmp | 20223 | 161/udp | SNMP | Cisco IOS sysDescr → vendor=Cisco, fingerprint_method=snmp |
+| hwcompat-snmp | 20223 and 161 | 161/udp | SNMP | Cisco IOS sysDescr → vendor=Cisco, fingerprint_method=snmp (the scanner reaches it on 161) |
 
 ---
 
@@ -59,6 +59,11 @@ Result: `vendor="Unknown"`, `confidence="unknown"`, `fingerprint_method="ssh_ban
 
 Per D-06, `vendor=Unknown` rows are **never suppressed** — operators see this device in the
 advisory report so they can track unidentified endpoints in their environment.
+
+**Updated 2026-12-09 (Phase 259).** The table above holds for a scan without `--enable-snmp`. With
+`--enable-snmp` and `hwcompat-snmp` running, this same 20221 row receives the SNMP reading and reads
+`vendor=Cisco`, `fingerprint_method=snmp` (see the hwcompat-snmp section); the live Phase 259 scan
+produced no separate Unknown row for 20221.
 
 This service exercises the **unknown-banner code path** (unrecognized SSH banner → fallback Unknown).
 A future phase can substitute a custom-built container with a spoofed Cisco banner string
@@ -113,20 +118,51 @@ This service exercises the **known-vendor positive code path** (HTTP management 
 
 ---
 
-### hwcompat-snmp — Port 20223/UDP (SNMP, Cisco positive-vendor path)
+### hwcompat-snmp — UDP 161, published as 20223 and 161 (SNMP, Cisco positive-vendor path)
 
-**Expected result:**
+**Expected result (scan config below, `ports_tls: [443, 20221]`):**
 
 | Field | Expected Value |
 |-------|---------------|
 | host | 127.0.0.1 |
-| port | 20223 |
+| port | 20221 (the SSH endpoint's port; see "Which row carries the SNMP reading" below) |
 | vendor | Cisco |
-| model | (per HARDWARE_MATRIX Cisco IOS entry, or null if not mapped) |
+| model | null (the report shows `Unknown`) |
 | fingerprint_method | snmp |
-| confidence | high |
+| confidence | medium |
 | pqc_status | partial |
-| eol_date | (per HARDWARE_MATRIX Cisco IOS 15.x entry) |
+| remediation_tier | Tier 2 |
+| eol_date | null |
+| snmp_version | v2c |
+| firmware_os_family | IOS |
+| firmware_version | 15.2(4)M3 |
+
+**Updated 2026-12-09 (Phase 259).** Corrected from a live scan of this profile (evidence:
+`.planning/phases/259-firmware-cve-reach/259-evidence/live-lab/`, untracked). Three values here were wrong
+before: the row is not on port 20223, `confidence` is `medium` (not `high`), and `eol_date` is null (no
+model is read, and the EOL catalog is keyed by vendor and model, so this row gets no date). The
+`remediation_tier`, `snmp_version` and two `firmware_*` rows are new.
+
+**Which row carries the SNMP reading.** The scanner probes UDP 161 on each host that produced an endpoint
+and never probes 20223 (see the scan command below). The answer is recorded on the hardware row built
+from the host's SSH endpoint, here `hwcompat-ssh` on 20221: that row's vendor becomes Cisco with
+`fingerprint_method=snmp`, and its `raw_banner` stays the OpenSSH banner. If the host has no SSH endpoint
+(for example `ports_tls: [443]` only), the SNMP sweep creates its own row on port `161` with the same
+vendor, confidence, PQC status and firmware values (observed live in Phase 259's staggered rescan,
+same evidence directory, `drift.txt`).
+
+**Firmware CVE correlation (Phase 259, HWCVE-01).** The scanner reads the IOS release from sysDescr and
+stores `firmware_os_family=IOS`, `firmware_version=15.2(4)M3`. Correlation matches two catalog entries
+(`quirk/scanner/hw_cve.py`), at CVE confidence `high`, on the CLI report's Hardware PQC Advisory and in
+`/api/scan/latest` `hardware_findings` (the data the dashboard Export PDF renders):
+
+| CVE | Severity | Catalog bound | Why it matches 15.2(4)M3 |
+|-----|----------|---------------|--------------------------|
+| CVE-2017-12240 | CRITICAL | `affected_before: 15.7` | Clean NVD range: Cisco IOS 12.2 through 15.6 |
+| CVE-2016-6382 | HIGH | `affected_before: 15.6(3)` | Matched by the catalog's train-less 15.6(3) bound, an over-approximation (D-04); NVD's CPE list names no 15.2 M-train release |
+
+The report's CVE cell reads `2 CVEs (high)` with links to both NVD entries. A rescan stores the same
+reading, so it raises no `cve_delta` drift event.
 
 **sysDescr OID (1.3.6.1.2.1.1.1.0):** `"Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)"`
 **sysName OID (1.3.6.1.2.1.1.5.0):** `"cisco-sim-hwcompat"`
@@ -138,7 +174,8 @@ The Net-SNMP container (alpine:3.19 + net-snmp) serves the standard SNMP MIB-II 
 the `HARDWARE_MATRIX` Cisco pattern (substring `"Cisco IOS Software"` or vendor OID prefix `1.3.6.1.4.1.9`).
 
 The scanner (run with `--enable-snmp`; community string from `connectors.snmp_community`, default `public`) retrieves sysDescr via GET
-on OID `1.3.6.1.2.1.1.1.0` → `vendor="Cisco"`, `fingerprint_method="snmp"`, `confidence="high"`.
+on OID `1.3.6.1.2.1.1.1.0` → `vendor="Cisco"`, `fingerprint_method="snmp"`, `confidence="medium"`
+(the matched catalog token is the bare word `Cisco`, which rates `medium`).
 
 `pqc_status="partial"` — propagated verbatim from the vendor-scoped `HARDWARE_MATRIX` Cisco entry.
 
@@ -187,13 +224,17 @@ values, same posture as the `public` community string).
 | Field | Expected Value |
 |-------|---------------|
 | host | 127.0.0.1 |
-| port | 20223 |
+| port | 20221 (the SSH endpoint's row, as for v2c) |
 | vendor | Cisco |
 | fingerprint_method | snmp |
 | snmp_version | `v3 auth+priv` |
 | snmp_auth_protocol | `SHA` |
 | snmp_priv_protocol | `AES` |
-| confidence | high |
+| confidence | medium |
+
+**Updated 2026-12-09 (Phase 259).** `port` and `confidence` corrected to match the v2c live run: the
+confidence comes from the sysDescr text, not from the SNMP version, and the row attachment is the same.
+The v3 path itself was not re-run in Phase 259; the firmware and CVE values are the same as for v2c.
 
 Scan command: the same config as above plus a `connectors.snmp_v3_credentials` entry for
 `127.0.0.1` pointing at env vars holding `quirklabauthpass1`/`quirklabprivpass1` (field names
@@ -295,11 +336,19 @@ FIRMWARE name: `hw:127.0.0.1:20222`
 
 ### Example (hwcompat-snmp Cisco IOS)
 
-DEVICE bom_ref: `hw/device/127.0.0.1:20223`
-DEVICE name: `Cisco <model>` (or model from HARDWARE_MATRIX Cisco entry)
-FIRMWARE bom_ref: `hw/firmware/127.0.0.1:20223`
-FIRMWARE name: `hw:127.0.0.1:20223`
+DEVICE bom_ref: `hw/device/127.0.0.1:20221`
+DEVICE name: `Cisco Unknown`
+FIRMWARE bom_ref: `hw/firmware/127.0.0.1:20221`
+FIRMWARE name: `hw:127.0.0.1:20221`
 FIRMWARE property `quirk:hw-snmp-oid`: `1.3.6.1.4.1.9.1.1` (Cisco Enterprise OID)
+FIRMWARE property `quirk:hw-snmp-version`: `v2c`
+FIRMWARE property `quirk:hw-cve-ids`: `CVE-2017-12240,CVE-2016-6382`
+FIRMWARE property `quirk:hw-cve-confidence`: `high`
+
+**Updated 2026-12-09 (Phase 259).** Copied from the live CBOM (`cbom-hardware.json` in the Phase 259
+live-lab evidence). The bom_refs carry 20221, the port of the row the SNMP reading is attached to (see
+the hwcompat-snmp section), not 20223, and the name is `Cisco Unknown` because no model is read. With
+no SSH endpoint on the host, the sweep row's refs end in `:161` instead.
 
 ### Example (hwcompat-ssh Unknown vendor)
 
@@ -318,7 +367,8 @@ They appear in the advisory section of the QUIRK report only.
 The hwcompat lab profile validates all three code paths in `hardware_scanner.py`:
 1. **Unknown path** (hwcompat-ssh): unrecognized banner → `vendor=Unknown`, never suppressed
 2. **Known-vendor path via HTTP** (hwcompat-http): HTTP header match → `vendor=HPE`, `model=iLO5`
-3. **Known-vendor path via SNMP** (hwcompat-snmp): sysDescr OID match → `vendor=Cisco`, `fingerprint_method=snmp`
+3. **Known-vendor path via SNMP** (hwcompat-snmp): sysDescr OID match → `vendor=Cisco`, `fingerprint_method=snmp`, with the
+   IOS release read for firmware CVE correlation (Phase 259)
 
 ---
 
