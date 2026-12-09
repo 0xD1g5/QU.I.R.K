@@ -539,3 +539,108 @@ def test_cisco_ssh_banner_fills_no_firmware(monkeypatch) -> None:
     assert device.vendor == "Cisco"
     assert device.firmware_os_family is None
     assert device.firmware_version is None
+
+
+# ------------ Phase 259 D-07: one catalog PQC rule for both paths ------------
+
+_PQC_CASES = [
+    # (text, expected pqc_status, expected confidence) -- the values
+    # _apply_entry has always produced for these strings.
+    (_LAB_SYSDESCR, "partial", "medium"),
+    ("Cisco IOS Software, Version 15.2(4)M3", "partial", "medium"),
+    (_PANOS_SYSDESCR, "unsupported", "high"),
+    ("SSH-2.0-Cisco-1.25", "partial", "medium"),
+    (_FORTI_BODY, "partial", "high"),
+]
+
+
+def _snmp_row(vendor, pqc_status="unknown", confidence="medium"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        vendor=vendor, model="kept-model", pqc_status=pqc_status,
+        confidence=confidence, fingerprint_method="snmp",
+    )
+
+
+def test_matrix_pqc_values() -> None:
+    from quirk.scanner.hardware_scanner import _match_matrix, matrix_pqc
+
+    for text, status, confidence in _PQC_CASES:
+        assert matrix_pqc(_match_matrix(text), text) == (status, confidence), text
+
+
+def test_matrix_pqc_equals_apply_entry() -> None:
+    from quirk.models import HardwareDevice
+    from quirk.scanner.hardware_scanner import _apply_entry, _match_matrix, matrix_pqc
+
+    for text, _status, _confidence in _PQC_CASES:
+        entry = _match_matrix(text)
+        dev = HardwareDevice(host="h", port=1, vendor="Unknown")
+        _apply_entry(dev, entry, method="snmp", body=text)
+        assert (dev.pqc_status, dev.confidence) == matrix_pqc(entry, text), text
+
+
+def test_matrix_pqc_has_one_home() -> None:
+    """D-07: _apply_entry and apply_matrix_pqc_status both call matrix_pqc,
+    and neither computes the confidence itself."""
+    import ast
+    import inspect
+
+    import quirk.scanner.hardware_scanner as hw_mod
+
+    tree = ast.parse(inspect.getsource(hw_mod))
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ("_apply_entry", "apply_matrix_pqc_status"):
+        called = {
+            c.func.id for c in ast.walk(funcs[name])
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+        }
+        assert "matrix_pqc" in called, name
+        src = ast.unparse(funcs[name])
+        assert "'high'" not in src and '"high"' not in src, name
+
+
+def test_apply_matrix_pqc_status_fills_unknown_snmp_row() -> None:
+    from quirk.scanner.hardware_scanner import apply_matrix_pqc_status
+
+    row = _snmp_row("Palo Alto")
+    assert apply_matrix_pqc_status(row, _PANOS_SYSDESCR) is True
+    assert (row.pqc_status, row.confidence) == ("unsupported", "high")
+    assert (row.vendor, row.model, row.fingerprint_method) == (
+        "Palo Alto", "kept-model", "snmp",
+    )
+
+
+def test_apply_matrix_pqc_status_fills_none_and_empty() -> None:
+    from quirk.scanner.hardware_scanner import apply_matrix_pqc_status
+
+    for start in (None, ""):
+        row = _snmp_row("Cisco", pqc_status=start)
+        assert apply_matrix_pqc_status(row, _LAB_SYSDESCR) is True
+        assert (row.pqc_status, row.confidence) == ("partial", "medium")
+
+
+def test_apply_matrix_pqc_status_never_overrides_a_set_status() -> None:
+    from quirk.scanner.hardware_scanner import apply_matrix_pqc_status
+
+    row = _snmp_row("Cisco", pqc_status="unsupported", confidence="high")
+    assert apply_matrix_pqc_status(row, _LAB_SYSDESCR) is False
+    assert (row.pqc_status, row.confidence) == ("unsupported", "high")
+
+
+def test_apply_matrix_pqc_status_needs_the_rows_own_vendor() -> None:
+    from quirk.scanner.hardware_scanner import apply_matrix_pqc_status
+
+    row = _snmp_row("Juniper")
+    assert apply_matrix_pqc_status(row, _LAB_SYSDESCR) is False
+    assert (row.vendor, row.pqc_status, row.confidence) == ("Juniper", "unknown", "medium")
+
+
+def test_apply_matrix_pqc_status_ignores_unmatched_text() -> None:
+    from quirk.scanner.hardware_scanner import apply_matrix_pqc_status
+
+    for text in (None, "", "Linux router 5.15"):
+        row = _snmp_row("Cisco")
+        assert apply_matrix_pqc_status(row, text) is False
+        assert row.pqc_status == "unknown"
