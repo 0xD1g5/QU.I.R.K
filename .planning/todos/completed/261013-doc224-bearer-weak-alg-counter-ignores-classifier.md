@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §3 Agility table)
 priority: medium
 area: quirk/intelligence/evidence.py (bearer_token_weak_alg_count)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -30,3 +30,7 @@ Left pending, owner unchanged. Plan 230-04 corrected the `evidence.py` comment a
 this NOT trivially closable: `bearer_token_weak_alg_count` still counts any non-"none" declared alg without consulting
 the classifier, so an ML-DSA bearer is still counted as weak. Fixing it moves the Agility score and is a scoring-model
 change, not a DETECT-05 follow-through.
+
+## Resolution
+
+`is_weak_bearer_alg` (quirk/util/weak_crypto.py) asks `classify_algorithm`: level 0 or unclassified is weak, level >= 1 (ML-DSA, SLH-DSA) is not, empty/`none` is not counted. ML-DSA-65 bearer estate 76 -> 75 between releases (77 alone, equal to no weak token). HS* stay weak by the classifier's policy (261206-classifier-symmetric-hash-level-inconsistencies). Merged via PR #128. Evidence: tests/test_bearer_weak_alg_257.py. Closed 2026-12-08 (merge commit c426341a).

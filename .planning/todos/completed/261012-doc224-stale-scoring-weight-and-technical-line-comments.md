@@ -4,8 +4,8 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-REPORTINT-0014 and DCL-REPORTINT-0153 (docs/report-interpretation.md sections 3.4 and 17)
 priority: low
 area: quirk/intelligence/scoring.py, tests/test_score_weights_invariant.py, quirk/intelligence/evidence.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.131"
 ---
 
@@ -27,3 +27,7 @@ Found while checking `docs/report-interpretation.md` figures against the code. C
 
 **CONFIRMED** (each figure re-derived by running the code or reading the cited line). Effort **S**. Unknowns: none.
 **Spike**: not needed. Note `tests/test_score_weights_invariant.py` must keep passing; no weight value changes.
+
+## Resolution
+
+scoring.py no longer states a weight sum (it points at tests/test_score_weights_invariant.py, live sum 293.0) and evidence.py names the technical-report CLOSED filter instead of a line number. tests/test_scoring_comment_figures_257.py fails on a weight-sum literal or a `.py:N` citation in either file and has a negative control. Merged via PR #128. Closed 2026-12-08 (merge commit c426341a).

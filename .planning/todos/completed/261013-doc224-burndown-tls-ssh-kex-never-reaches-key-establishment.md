@@ -4,8 +4,8 @@ created: 2026-10-13
 source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §16 burndown buckets)
 priority: medium
 area: quirk/intelligence/burndown.py
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 257
 owner: "999.133"
 ---
 
@@ -23,3 +23,7 @@ When fixed, update docs/report-interpretation.md §16 "Known gap: TLS and SSH fi
 - **Verdict: LIKELY, effort M.** `burndown.py:120-124`; `pqc_deadlines.py:220-227`; `ssh_scanner.py:59`.
 - Fix: decompose TLS suites with the CBOM's existing `_decompose_cipher_suite` (`quirk/cbom/builder.py:246`, `_KEX_MAP` `:200`) and read SSH kex from `ssh_audit_json`.
 - Unknown: whether existing closure fingerprints need re-bucketing.
+
+## Resolution
+
+`_kex_candidates` (quirk/intelligence/burndown.py) adds the TLS 1.2 suite key exchange (`_decompose_cipher_suite`), the implied X25519 of a completed non-hybrid TLS 1.3 handshake and the ssh-audit offered SSH kex; level-0 names land in key_establishment. Each host:port is bucketed from its real rows, never from the PQC probe row. Score unchanged. Merged via PR #128. Evidence: tests/test_burndown_key_establishment_257.py. Limits ledgered as 261208-burndown-* rows; the CLI technical-report burndown is CAL-05 (Phase 258). Closed 2026-12-08 (merge commit c426341a).

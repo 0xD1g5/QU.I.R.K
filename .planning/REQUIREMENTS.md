@@ -118,40 +118,40 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Score inputs (SCORE)
 
-- [ ] **SCORE-15**: The evidence `scan_error_count` excludes liveness-skip, closed-port and advisory rows,
+- [x] **SCORE-15**: The evidence `scan_error_count` excludes liveness-skip, closed-port and advisory rows,
   and a liveness pre-pass row is never an INFO finding. Sources:
   `261013-doc224-liveness-skip-rows-lower-score-and-become-findings` (canonical),
   `261027-scan-error-count-includes-closed-and-advisory-rows` (DUPLICATE).
-- [ ] **SCORE-16**: The bearer weak-algorithm counter asks the classifier, so a quantum-safe ML-DSA token
+- [x] **SCORE-16**: The bearer weak-algorithm counter asks the classifier, so a quantum-safe ML-DSA token
   is not counted weak. Source: `261013-doc224-bearer-weak-alg-counter-ignores-classifier`.
-- [ ] **SCORE-17**: The legacy-TLS roadmap trigger and score lift key on the legacy-TLS evidence, not on
+- [x] **SCORE-17**: The legacy-TLS roadmap trigger and score lift key on the legacy-TLS evidence, not on
   the count of LOW findings. Source: `261012-doc224-legacy-tls-roadmap-and-lift-still-use-low-severity-proxy`.
-- [ ] **SCORE-18**: The EO 14412 burndown counts TLS and SSH key-exchange findings under key establishment.
+- [x] **SCORE-18**: The EO 14412 burndown counts TLS and SSH key-exchange findings under key establishment.
   Source: `261013-doc224-burndown-tls-ssh-kex-never-reaches-key-establishment`.
-- [ ] **SCORE-19**: The old-OpenSSL PQC advisory either stops counting as a hybrid detection or keeps
+- [x] **SCORE-19**: The old-OpenSSL PQC advisory either stops counting as a hybrid detection or keeps
   counting under PQC-02 D-05 with the reason recorded in 257-CONTEXT.md and stated in
   `docs/report-interpretation.md`. Source: `261012-doc224-pqc-probe-old-openssl-advisory-counted-as-hybrid`.
-- [ ] **SCORE-20**: The PQC probe's extra TLS row is never counted as a failed handshake or as a key-reuse
+- [x] **SCORE-20**: The PQC probe's extra TLS row is never counted as a failed handshake or as a key-reuse
   member. Source: `261013-doc224-pqc-probe-tls-row-counted-as-failed-handshake`.
-- [ ] **SCORE-21**: QRAMM stale detection compares answer values, so changing an answer without changing
+- [x] **SCORE-21**: QRAMM stale detection compares answer values, so changing an answer without changing
   the number answered marks the score stale. Source: `261027-qramm-stale-detection-compares-counts-not-values`.
-- [ ] **SCORE-22**: The `999.131` and `999.139` umbrellas close, or narrow to named members outside v5.32
+- [x] **SCORE-22**: The `999.131` and `999.139` umbrellas close, or narrow to named members outside v5.32
   with the reason recorded, and the scoring code comments stop quoting stale weight sums and line numbers.
   Sources: `999.131`, `999.139`, `261012-doc224-stale-scoring-weight-and-technical-line-comments`.
-- [ ] **SCORE-24**: A domain assessed for the first time enters the headline score at the mean of the domains
+- [x] **SCORE-24**: A domain assessed for the first time enters the headline score at the mean of the domains
   already assessed, not at 25/25, so a clean first row no longer raises the score while the domain's weaknesses
   still lower it (behaviour when no domain is yet assessed is decided in 257-CONTEXT.md). The pin
   `test_newly_assessed_domain_step_is_deliberate_coverage_credit` changes to assert the new property, and the
   ladder movement is part of SCORE-23's measurement. Source:
   `261027-score-newly-assessed-domain-step-is-coverage-credit` (operator decision 2026-12-06: neutral entry).
-- [ ] **SCORE-25**: A DNSSEC zone whose DNSKEY query is answered with SERVFAIL, REFUSED or any rcode other than
+- [x] **SCORE-25**: A DNSSEC zone whose DNSKEY query is answered with SERVFAIL, REFUSED or any rcode other than
   NOERROR, or is not answered, is never recorded as an unsigned zone or reported as "DNSSEC: NONE"; it is recorded
   as an unanswered target. Source: `261208-dnssec-servfail-reported-as-unsigned-zone-high` (added 2026-12-08 from
   the Phase 256 HUMAN-UAT, 257-CONTEXT D-34..D-39).
-- [ ] **SCORE-26**: A port is recorded as a plaintext Kafka listener only when it answers a Kafka ApiVersions request
+- [x] **SCORE-26**: A port is recorded as a plaintext Kafka listener only when it answers a Kafka ApiVersions request
   with a well-formed reply, so a Redis, AMQP or TLS port never gets "Plaintext Kafka listener detected". Source:
   `261208-kafka-plaintext-probe-claims-any-open-port` (added 2026-12-08, 257-CONTEXT D-34..D-39).
-- [ ] **SCORE-27**: A port is recorded as a plaintext AMQP listener only when it answers the AMQP protocol header
+- [x] **SCORE-27**: A port is recorded as a plaintext AMQP listener only when it answers the AMQP protocol header
   with a well-formed AMQP reply, so a TLS, Redis or Kafka port never gets "Plaintext AMQP listener detected". Source:
   `261208-amqp-plaintext-probe-accepts-any-reply` (found live in 257-06, 2026-12-08; 257-CONTEXT A-03).
 
@@ -307,18 +307,18 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | AGREE-05 | Phase 256 | Complete |
 | AGREE-06 | Phase 256 | Complete |
 | AGREE-07 | Phase 256 | Complete |
-| SCORE-15 | Phase 257 | Pending |
-| SCORE-16 | Phase 257 | Pending |
-| SCORE-17 | Phase 257 | Pending |
-| SCORE-18 | Phase 257 | Pending |
-| SCORE-19 | Phase 257 | Pending |
-| SCORE-20 | Phase 257 | Pending |
-| SCORE-21 | Phase 257 | Pending |
-| SCORE-22 | Phase 257 | Pending |
-| SCORE-24 | Phase 257 | Pending |
-| SCORE-25 | Phase 257 | Pending |
-| SCORE-26 | Phase 257 | Pending |
-| SCORE-27 | Phase 257 | Pending |
+| SCORE-15 | Phase 257 | Complete |
+| SCORE-16 | Phase 257 | Complete |
+| SCORE-17 | Phase 257 | Complete |
+| SCORE-18 | Phase 257 | Complete |
+| SCORE-19 | Phase 257 | Complete |
+| SCORE-20 | Phase 257 | Complete |
+| SCORE-21 | Phase 257 | Complete |
+| SCORE-22 | Phase 257 | Complete |
+| SCORE-24 | Phase 257 | Complete |
+| SCORE-25 | Phase 257 | Complete |
+| SCORE-26 | Phase 257 | Complete |
+| SCORE-27 | Phase 257 | Complete |
 | CAL-01 | Phase 258 | Pending |
 | CAL-02 | Phase 258 | Pending |
 | CAL-03 | Phase 258 | Pending |
