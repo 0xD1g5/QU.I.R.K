@@ -748,3 +748,64 @@ def test_phase258_pre258_db_migrate_dry_run_then_apply_idempotent(tmp_path: Path
     again = run_additive_migration(engine, dry_run=False)
     again_status = {(r.table, r.column): r.status for r in again if (r.table, r.column) in wanted}
     assert again_status == {k: "already-present" for k in wanted}
+
+
+# ---------------------------------------------------------------------------
+# Phase 259 HWCVE-01 (D-01 / A-01): firmware_version + firmware_os_family on
+# hardware_devices. Nullable, additive, never backfilled.
+# ---------------------------------------------------------------------------
+
+_FIRMWARE_COLS = ("firmware_version", "firmware_os_family")
+
+
+def test_phase259_firmware_columns_registered() -> None:
+    from quirk.db import _FIRMWARE_HW_COLUMNS
+
+    assert _FIRMWARE_HW_COLUMNS == (
+        ("firmware_version", "VARCHAR(64)"),
+        ("firmware_os_family", "VARCHAR(32)"),
+    )
+    assert ("hardware_devices", _FIRMWARE_HW_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase259_firmware_model_columns_nullable_and_bounded() -> None:
+    from quirk.models import HardwareDevice
+
+    cols = HardwareDevice.__table__.c
+    assert cols.firmware_version.nullable is True
+    assert cols.firmware_version.type.length == 64
+    assert cols.firmware_os_family.nullable is True
+    assert cols.firmware_os_family.type.length == 32
+
+
+def test_phase259_firmware_migration_idempotent(tmp_path: Path) -> None:
+    """A legacy hardware_devices table without the two columns gains both via
+    the additive-migration entry point; a second run reports already-present."""
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "firmware.db"
+    init_db(str(db_path))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for col in _FIRMWARE_COLS:
+            conn.execute(f"ALTER TABLE hardware_devices DROP COLUMN {col}")
+        conn.commit()
+    finally:
+        conn.close()
+
+    engine = get_engine(str(db_path))
+    columns = {c["name"] for c in sa_inspect(engine).get_columns("hardware_devices")}
+    assert not columns & set(_FIRMWARE_COLS)
+
+    run_additive_migration(engine, dry_run=False)
+    columns = {c["name"] for c in sa_inspect(engine).get_columns("hardware_devices")}
+    assert set(_FIRMWARE_COLS) <= columns
+
+    results = run_additive_migration(engine, dry_run=False)
+    status = {
+        r.column: r.status for r in results
+        if r.table == "hardware_devices" and r.column in _FIRMWARE_COLS
+    }
+    assert status == {col: "already-present" for col in _FIRMWARE_COLS}
