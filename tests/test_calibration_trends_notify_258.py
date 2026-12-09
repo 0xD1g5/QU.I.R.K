@@ -23,7 +23,6 @@ Mutations (D-15), each must turn at least one test here red:
 """
 from __future__ import annotations
 
-import subprocess
 import sys
 import uuid
 from datetime import datetime
@@ -33,6 +32,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from tests.cli_helpers import run_fork_safe
 from quirk.dashboard.api.finding_derivation import derive_dashboard_scoring_findings
 from quirk.intelligence.calibration import record_scan_calibration
 from quirk.intelligence.evidence import build_evidence_summary
@@ -223,7 +223,7 @@ def test_dispatcher_import_stays_free_of_fastapi_and_pydantic():
         "bad = [m for m in ('fastapi', 'pydantic') if m in sys.modules]; "
         "print(','.join(bad))"
     )
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    out = run_fork_safe([sys.executable, "-c", code], check=True)
     assert out.stdout.strip() == ""
 
 

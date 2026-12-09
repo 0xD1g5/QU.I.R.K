@@ -25,9 +25,19 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.cli_helpers import run_fork_safe
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.models import CryptoEndpoint, MergeRun, Sensor
+
+# The child changes into argv[1] itself, then runs argv[2] as __main__: a cwd= kwarg
+# defeats posix_spawn on macOS (tests/test_cli_helper_usage.py), but these tests need
+# the merge to run from a given directory (the ./config.yaml pairing rule).
+_CHDIR_AND_RUN = (
+    "import os, runpy, sys; os.chdir(sys.argv[1]); sys.argv = sys.argv[2:]; "
+    "sys.path.insert(0, os.path.dirname(sys.argv[0])); "
+    "runpy.run_path(sys.argv[0], run_name='__main__')"
+)
 
 # O: the operator's calibration_overrides. Both keys move this union's score.
 O = {"agility_rsa_only_penalty": 20.0, "modern_tls_legacy_versions_ratio": 30.0}
@@ -412,7 +422,6 @@ def test_documented_cloud_console_merge_form_runs_on_a_minimal_config(tmp_path):
     `QUIRK_DB_PATH=<db> quirk sensor merge --config <config.yaml>` run as a
     real process from an unrelated directory against a minimal console
     config.yaml records that config's calibration."""
-    import subprocess
     import sys
 
     db_path = _seed_db(tmp_path)
@@ -424,9 +433,10 @@ def test_documented_cloud_console_merge_form_runs_on_a_minimal_config(tmp_path):
            if k not in ("QUIRK_CONFIG_PATH", "QUIRK_DB_PATH")}
     env["QUIRK_DB_PATH"] = db_path
     run_scan = Path(__file__).resolve().parents[1] / "run_scan.py"
-    proc = subprocess.run(
-        [sys.executable, str(run_scan), "sensor", "merge", "--config", str(cfg)],
-        cwd=elsewhere, env=env, capture_output=True, text=True, timeout=300,
+    proc = run_fork_safe(
+        [sys.executable, "-c", _CHDIR_AND_RUN, str(elsewhere), str(run_scan),
+         "sensor", "merge", "--config", str(cfg)],
+        env=env, timeout=300,
     )
     assert proc.returncode == 0, proc.stderr
     row = _latest_merge_run(db_path)
@@ -697,7 +707,6 @@ def test_pre_phase_documented_merge_form_does_not_borrow_the_cwd_config(tmp_path
     """WR-02 real-process probe: `QUIRK_DB_PATH=<console db> quirk sensor merge`
     run from a project directory holding a lenient config.yaml exits 0, warns
     on stderr, and records "not recorded", not lenient."""
-    import subprocess
     import sys
 
     console_dir = tmp_path / "console"
@@ -710,9 +719,9 @@ def test_pre_phase_documented_merge_form_does_not_borrow_the_cwd_config(tmp_path
            if k not in ("QUIRK_CONFIG_PATH", "QUIRK_DB_PATH")}
     env["QUIRK_DB_PATH"] = db_path
     run_scan = Path(__file__).resolve().parents[1] / "run_scan.py"
-    proc = subprocess.run(
-        [sys.executable, str(run_scan), "sensor", "merge"],
-        cwd=project, env=env, capture_output=True, text=True, timeout=300,
+    proc = run_fork_safe(
+        [sys.executable, "-c", _CHDIR_AND_RUN, str(project), str(run_scan), "sensor", "merge"],
+        env=env, timeout=300,
     )
     assert proc.returncode == 0, proc.stderr
     assert "--config" in proc.stderr
