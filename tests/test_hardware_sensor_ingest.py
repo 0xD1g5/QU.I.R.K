@@ -561,3 +561,27 @@ def test_console_ingest_populates_every_hardware_device_column(
     row = _ingest_one(tmp_path, monkeypatch, device)
     missing = sorted(c.name for c in columns if getattr(row, c.name) is None)
     assert missing == [], f"console ingest drops: {missing}"
+
+
+@pytest.mark.parametrize(
+    "version, family",
+    [("1" * 65, "IOS"), ("15.2(4)M3", "X" * 33), (15.2, ["IOS"])],
+    ids=["version-too-long", "family-too-long", "non-string"],
+)
+def test_untrusted_firmware_values_store_null(
+    tmp_path, monkeypatch, version, family
+) -> None:
+    """T-259-07: SQLite does not enforce VARCHAR(n); an over-length or
+    non-string value is stored as NULL, never truncated."""
+    device = _device_dict(
+        host="10.0.0.43", firmware_version=version, firmware_os_family=family
+    )
+    row = _ingest_one(tmp_path, monkeypatch, device)
+    if isinstance(version, str) and len(version) <= 64:
+        assert row.firmware_version == version
+    else:
+        assert row.firmware_version is None
+    if isinstance(family, str) and len(family) <= 32:
+        assert row.firmware_os_family == family
+    else:
+        assert row.firmware_os_family is None
