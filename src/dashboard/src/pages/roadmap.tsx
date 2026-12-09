@@ -494,7 +494,18 @@ export function RoadmapPage() {
         <p className="text-xs text-muted-foreground">
           Advisory — remediation closure state and burndown do not affect the readiness score.
         </p>
-        {!burndown || burndown.unavailable_reason ? (
+        {/* Phase 258 D-10: a stored scan-level refusal is styled as a refusal
+            (role="status"), distinct from the muted "not computed / not
+            recorded" text, and neither ever sits beside a table. */}
+        {burndown?.refusal_reason_key ? (
+          <p
+            role="status"
+            data-closure-refusal=""
+            className="text-sm font-medium text-foreground border-l-2 border-[hsl(var(--status-warning))] pl-2"
+          >
+            {burndown.unavailable_reason ?? "Closure state was not computed for this scan."}
+          </p>
+        ) : !burndown || burndown.unavailable_reason ? (
           <p className="text-sm text-muted-foreground">
             {burndown?.unavailable_reason ?? "Closure state was not computed for this scan."}
           </p>
