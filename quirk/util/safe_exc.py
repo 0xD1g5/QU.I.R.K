@@ -10,11 +10,21 @@ Decision enforcement:
 
 Public surface:
   safe_str(exc: BaseException) -> str
+  AWS_ACCESS_KEY_ID_RE (Phase 260 SECG-04)
 """
 from __future__ import annotations
 
 import re
 from typing import Final
+
+# Phase 260 SECG-04 (D-10): AWS access key id -- AKIA (long-term) / ASIA (STS
+# temporary) + 16 upper-case alphanumerics, 20 chars total. Case-sensitive on
+# purpose, so a lower-case hex digest cannot match. Other IAM unique-id
+# prefixes (AIDA, AROA, ...) are principal ids, not access keys, and are
+# deliberately not matched.
+AWS_ACCESS_KEY_ID_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+)
 
 # Patterns indicating credential-bearing content. Order is irrelevant —
 # any match triggers class-name-only return.
@@ -37,6 +47,10 @@ _SENSITIVE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     # Standalone tokens (API keys, AWS secret keys, base64 strings) remain redacted
     # because they start at a true word boundary not preceded by ':' or '/'.
     re.compile(r"(?<![:/])\b[A-Za-z0-9][A-Za-z0-9+/]{39,}={0,2}\b"),
+    # Phase 260 SECG-04 (D-09, D-10): a standalone 20-char AWS access key id is
+    # not caught by the 40+ run above when quoted alone; any match collapses
+    # the message to the class name.
+    AWS_ACCESS_KEY_ID_RE,
     # API-key header name + value shapes (D-08)
     re.compile(r"X-Api-Key\s*:\s*\S+", re.IGNORECASE),
     re.compile(r"X-Auth-Token\s*:\s*\S+", re.IGNORECASE),

@@ -424,6 +424,9 @@ CORPUS: tuple[tuple[str, type[BaseException]], ...] = (
     ("ADC missing: /home/runner/.config/gcloud/application_default_credentials.json", FileNotFoundError),
     ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signaturepart", PermissionError),
     ("aws_secret=AKIAIOSFODNN7EXAMPLE0123456789abcdefghijkl rejected", RuntimeError),
+    # Phase 260 SECG-04: a standalone 20-char key id, no trailing 40+ run, so only
+    # the AWS access key id pattern can scrub it.
+    ("InvalidClientTokenId: key AKIAIOSFODNN7EXAMPLE is not valid", PermissionError),
 )
 
 FORBIDDEN_SUBSTRINGS: tuple[str, ...] = (
