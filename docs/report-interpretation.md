@@ -297,6 +297,12 @@ that ran it, or balanced when there is none, never with another scan's calibrati
 Executive page, the scan-history row, the Trends panel, each side of Compare and the Export PDF
 say *"Calibration not recorded for this scan; scored as <profile>."*
 
+When the Trends score delta compares two scans scored under different calibrations, the Score
+Delta panel and the scheduled-scan Slack and email alerts say *"Scored under different
+calibrations (<previous> -> <current>); the score delta is not a like-for-like posture change."*
+A score drop of that kind does not on its own trigger the scheduled-scan alert (the calibration
+change alone can cause it); a new HIGH finding or a new scan error still does.
+
 The merged (multi-sensor) view is scored as one estate with one calibration: the console's
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
 is recorded with the merge and used for the overall score, every per-segment gauge and every

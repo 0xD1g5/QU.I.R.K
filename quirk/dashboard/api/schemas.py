@@ -831,6 +831,14 @@ class TrendReportResponse(BaseModel):
     calibration_profile: Optional[str] = None
     calibration_recorded: Optional[bool] = None
     calibration_note: Optional[str] = None
+    # 258 review WR-05: the previous session's calibration, and when the two
+    # differ, `calibration_change_note` ("Scored under different calibrations
+    # (<previous> -> <current>); the score delta is not a like-for-like posture
+    # change."), which the Trends page renders verbatim beside the delta.
+    previous_calibration_profile: Optional[str] = None
+    previous_calibration_recorded: Optional[bool] = None
+    calibration_changed: bool = False
+    calibration_change_note: Optional[str] = None
 
 
 # ---- Timeline (Phase 64 TREND-01) ----

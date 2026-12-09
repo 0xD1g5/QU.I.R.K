@@ -56,6 +56,9 @@ class DriftSummary:
     dashboard_url: Optional[str]
     # Phase 237 D-16: integer only (ISEC-03); last so positional callers still work.
     scan_errors_new_count: int = 0
+    # 258 review WR-05: set when the delta compares two scans scored under
+    # different calibrations; the Slack and email text print it verbatim.
+    calibration_change_note: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +154,7 @@ def build_drift_summary(
         scan_id=scan_id,
         dashboard_url=dashboard_url,
         scan_errors_new_count=report.scan_errors_new_count,
+        calibration_change_note=getattr(report, "calibration_change_note", None),
     )
 
 

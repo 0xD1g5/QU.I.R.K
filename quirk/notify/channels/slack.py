@@ -110,6 +110,11 @@ def _format_slack_text(summary) -> str:
             f"Scan errors: {scan_errors} new (a connector or target stopped answering)"
         )
 
+    # 258 review WR-05: a delta across two calibrations says so.
+    change_note = getattr(summary, "calibration_change_note", None)
+    if change_note:
+        lines.append(change_note)
+
     if summary.dashboard_url:
         lines.append(f"Dashboard: {summary.dashboard_url}")
 

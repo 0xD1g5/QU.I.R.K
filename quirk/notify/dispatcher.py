@@ -113,6 +113,10 @@ def _channel_send_email(cfg, summary) -> None:
             f"Scan errors: {scan_errors} new "
             f"(a connector or target stopped answering)\n"
         )
+    # 258 review WR-05: a delta across two calibrations says so.
+    change_note = getattr(summary, "calibration_change_note", None)
+    if change_note:
+        body += f"{change_note}\n"
     if summary.dashboard_url:
         body += f"\nDashboard: {summary.dashboard_url}\n"
     send_email(cfg, subject=subject, body=body)
@@ -170,10 +174,19 @@ def should_notify(report: TrendReport, threshold: int = 5) -> bool:
     the first condition.
 
     MEDIUM-only changes (new_high==0, score_delta within floor) return False.
+
+    258 review WR-05: when the two sessions were scored under different
+    calibrations (``report.calibration_changed``), the score-delta trigger
+    does not fire: the drop may be the calibration change alone. The other
+    triggers still fire, and the alert text then carries the change note.
     """
     if report.new_high > 0:
         return True
-    if report.score_delta is not None and report.score_delta < -threshold:
+    if (
+        report.score_delta is not None
+        and report.score_delta < -threshold
+        and not getattr(report, "calibration_changed", False)
+    ):
         return True
     if report.scan_errors_new_count > 0 and report.previous_session_ts is not None:
         return True

@@ -528,6 +528,12 @@ export interface TrendReport {
   calibration_profile?: string | null
   calibration_recorded?: boolean | null
   calibration_note?: string | null
+  // 258 review WR-05: the previous session's calibration, and when the two
+  // differ the API's calibration_change_note, rendered verbatim beside the delta.
+  previous_calibration_profile?: string | null
+  previous_calibration_recorded?: boolean | null
+  calibration_changed?: boolean
+  calibration_change_note?: string | null
 }
 
 // Mirrors SeverityTransitionResponse — an endpoint whose severity changed

@@ -51,6 +51,38 @@ def calibration_note(profile: str, recorded: bool) -> Optional[str]:
     return CALIBRATION_NOT_RECORDED_NOTE.format(profile=profile)
 
 
+# 258 review WR-05: shown wherever a score delta compares two scans scored
+# under different calibrations (Trends, the scheduled-scan notification).
+CALIBRATION_CHANGED_NOTE = (
+    "Scored under different calibrations ({previous} -> {current}); "
+    "the score delta is not a like-for-like posture change."
+)
+
+
+def _calibration_label(profile: str, overrides: Overrides) -> str:
+    return f"{profile} + overrides" if overrides else profile
+
+
+def calibration_change_note(
+    previous_profile: str, previous_overrides: Overrides,
+    current_profile: str, current_overrides: Overrides,
+) -> Optional[str]:
+    """WR-05: the disclosure for a delta across two calibrations, else None.
+
+    The comparison is on the calibration actually applied (profile and
+    overrides), not on whether each side was recorded.
+    """
+    prev_ov = _normalise_overrides(previous_overrides)
+    cur_ov = _normalise_overrides(current_overrides)
+    if (previous_profile, prev_ov) == (current_profile, cur_ov):
+        return None
+    prev_label = _calibration_label(previous_profile, prev_ov)
+    cur_label = _calibration_label(current_profile, cur_ov)
+    if prev_label == cur_label:
+        cur_label = f"{current_profile} + different overrides"
+    return CALIBRATION_CHANGED_NOTE.format(previous=prev_label, current=cur_label)
+
+
 def _normalise_overrides(overrides: Any) -> Overrides:
     if not overrides or not isinstance(overrides, dict):
         return None

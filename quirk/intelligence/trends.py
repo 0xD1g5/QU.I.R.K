@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from quirk.models import CryptoEndpoint
 from quirk.intelligence.calibration import (
     DEFAULT_PROFILE,
+    calibration_change_note,
     calibration_note,
     is_sensor_origin,
     resolve_merge_calibration,
@@ -185,6 +186,14 @@ class TrendReport:
     resolved_total: int = 0
     # Phase 258 D-02 / D-03: the current session's "not recorded" note, or None.
     calibration_note: Optional[str] = None
+    # 258 review WR-05: the calibration each session was scored under, and,
+    # when they differ, the disclosure that the delta crosses calibrations.
+    calibration_profile: Optional[str] = None
+    calibration_recorded: Optional[bool] = None
+    previous_calibration_profile: Optional[str] = None
+    previous_calibration_recorded: Optional[bool] = None
+    calibration_changed: bool = False
+    calibration_change_note: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -542,6 +551,10 @@ def compute_trend_report(
         if current_eps else None
     )
     cur_note = calibration_note(cur_profile, cur_recorded) if current_eps else None
+    cur_cal = (
+        {"calibration_profile": cur_profile, "calibration_recorded": cur_recorded}
+        if current_eps else {}
+    )
 
     # D-06: single-session early return — no previous data to compare
     if previous_ts is None:
@@ -562,11 +575,12 @@ def compute_trend_report(
             new_total=0,
             resolved_total=0,
             calibration_note=cur_note,
+            **cur_cal,
         )
 
     previous_eps = _fetch_session_endpoints(db, previous_ts)
     prev_f = list(derive(previous_eps)) if previous_eps else []
-    prev_profile, prev_weights, _prev_recorded = _session_calibration(db, previous_eps)
+    prev_profile, prev_weights, prev_recorded = _session_calibration(db, previous_eps)
     previous_score = (
         _score_from_findings(previous_eps, prev_f, profile=prev_profile, weights=prev_weights)
         if previous_eps else None
@@ -575,6 +589,20 @@ def compute_trend_report(
         current_score - previous_score
         if current_score is not None and previous_score is not None
         else None
+    )
+    # 258 review WR-05: D-02 scores each session under its own calibration, so
+    # a delta between two calibrations is disclosed (and the scheduled
+    # notification's score trigger ignores it, see dispatcher.should_notify).
+    change_note = (
+        calibration_change_note(prev_profile, prev_weights, cur_profile, cur_weights)
+        if score_delta is not None else None
+    )
+    prev_cal = (
+        {
+            "previous_calibration_profile": prev_profile,
+            "previous_calibration_recorded": prev_recorded,
+        }
+        if previous_eps else {}
     )
 
     # D-03: a (host, port) that errored in the current session is excluded from
@@ -645,4 +673,8 @@ def compute_trend_report(
         new_total=len(new_keys),
         resolved_total=len(resolved_keys),
         calibration_note=cur_note,
+        calibration_changed=change_note is not None,
+        calibration_change_note=change_note,
+        **cur_cal,
+        **prev_cal,
     )

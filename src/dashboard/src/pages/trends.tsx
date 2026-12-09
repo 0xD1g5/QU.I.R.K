@@ -224,6 +224,12 @@ export function TrendsPage() {
             recorded={data.calibration_recorded}
             note={data.calibration_note}
           />
+          {/* 258 review WR-05: the delta crosses two calibrations; API text, verbatim. */}
+          {data.calibration_change_note ? (
+            <span className="text-xs text-muted-foreground" data-calibration-change-note="">
+              {data.calibration_change_note}
+            </span>
+          ) : null}
         </CardContent>
       </Card>
 

@@ -135,6 +135,12 @@ def _to_response(report) -> TrendReportResponse:
         new_total=report.new_total,
         resolved_total=report.resolved_total,
         calibration_note=report.calibration_note,
+        calibration_profile=report.calibration_profile,
+        calibration_recorded=report.calibration_recorded,
+        previous_calibration_profile=report.previous_calibration_profile,
+        previous_calibration_recorded=report.previous_calibration_recorded,
+        calibration_changed=report.calibration_changed,
+        calibration_change_note=report.calibration_change_note,
     )
 
 

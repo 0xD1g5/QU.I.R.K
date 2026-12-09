@@ -292,3 +292,107 @@ def test_api_trends_carries_the_note_for_an_unrecorded_current_scan(Session, cli
     data = client.get("/api/trends").json()
     assert data["current_score"] == _score(_evidence(Session, run_id=RUN_C), "balanced")
     assert data["calibration_note"] == NOT_RECORDED_BALANCED
+
+
+# ---------------------------------------------------------------------------
+# 258 review WR-05: Trends names the calibration of both sessions, and a delta
+# or a scheduled notification across two calibrations says so.
+# ---------------------------------------------------------------------------
+
+CHANGE_NOTE = (
+    "Scored under different calibrations (balanced -> strict + overrides); "
+    "the score delta is not a like-for-like posture change."
+)
+
+
+def test_trend_report_names_both_calibrations_and_the_change(Session):
+    report = _report(Session)
+    assert report.calibration_profile == "strict"
+    assert report.calibration_recorded is True
+    assert report.previous_calibration_profile == "balanced"
+    assert report.calibration_changed is True
+    assert report.calibration_change_note == CHANGE_NOTE
+
+
+def test_same_calibration_on_both_sessions_is_not_flagged(Session):
+    db = Session()
+    try:
+        record_scan_calibration(db, RUN_P, "strict", O_C)
+        db.commit()
+    finally:
+        db.close()
+    report = _report(Session)
+    assert report.previous_calibration_profile == "strict"
+    assert report.calibration_changed is False
+    assert report.calibration_change_note is None
+
+
+def test_single_session_report_carries_the_recorded_calibration(Session):
+    db = Session()
+    try:
+        report = compute_trend_report(
+            SCANNED_C, None, db, findings_deriver=derive_dashboard_scoring_findings,
+        )
+    finally:
+        db.close()
+    assert (report.calibration_profile, report.calibration_recorded) == ("strict", True)
+    assert report.calibration_changed is False
+
+
+def test_api_trends_carries_profile_recorded_and_the_change_note(Session, client):
+    data = client.get("/api/trends").json()
+    assert data["calibration_profile"] == "strict"
+    assert data["calibration_recorded"] is True
+    assert data["previous_calibration_profile"] == "balanced"
+    assert data["calibration_changed"] is True
+    assert data["calibration_change_note"] == CHANGE_NOTE
+
+
+def _regression_report(**kw):
+    from quirk.intelligence.trends import TrendReport
+
+    base = dict(
+        current_session_ts=SCANNED_C, previous_session_ts=SCANNED_P,
+        current_score=60, previous_score=80, score_delta=-20,
+        new_high=0, new_medium=0, new_low=0,
+        resolved_high=0, resolved_medium=0, resolved_low=0,
+        scan_errors_new_count=0, scan_errors_resolved_count=0,
+    )
+    base.update(kw)
+    return TrendReport(**base)
+
+
+def test_calibration_only_regression_does_not_fire_the_score_trigger():
+    from quirk.notify.dispatcher import should_notify
+
+    assert should_notify(_regression_report(), threshold=5) is True
+    changed = _regression_report(calibration_changed=True, calibration_change_note=CHANGE_NOTE)
+    assert should_notify(changed, threshold=5) is False
+    # A new HIGH finding still fires; only the score-delta trigger is suppressed.
+    assert should_notify(
+        _regression_report(calibration_changed=True, new_high=1), threshold=5,
+    ) is True
+
+
+def test_notification_text_discloses_the_calibration_change():
+    from quirk.notify.channels.slack import _format_slack_text
+    from quirk.notify.payload import build_drift_summary
+
+    report = _regression_report(
+        new_high=1, calibration_changed=True, calibration_change_note=CHANGE_NOTE,
+    )
+    summary = build_drift_summary(report, scan_id="x")
+    assert summary.calibration_change_note == CHANGE_NOTE
+    assert CHANGE_NOTE in _format_slack_text(summary)
+
+    sent = {}
+    import quirk.notify.channels.email as email_mod
+    from quirk.notify import dispatcher
+
+    orig = email_mod.send_email
+    email_mod.send_email = lambda cfg, subject, body: sent.update(body=body)
+    try:
+        dispatcher._channel_send_email(None, summary)
+    finally:
+        email_mod.send_email = orig
+    assert CHANGE_NOTE in sent["body"]

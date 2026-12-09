@@ -195,4 +195,37 @@ describe("Calibration note on score surfaces (258 D-03)", () => {
     render(<PrintPage />)
     expect(screen.getByText(NOTE)).toBeInTheDocument()
   })
+
+  it("trends panel names the recorded calibration and shows the API's calibration-change note (258 WR-05)", async () => {
+    const CHANGE = "API CHANGE NOTE 258: scored under different calibrations."
+    trendsReturn = {
+      data: {
+        current_session_ts: "2026-12-02T10:00:00Z", previous_session_ts: "2026-12-01T10:00:00Z",
+        current_score: 60, previous_score: 80, score_delta: -20,
+        new_high: 0, new_medium: 0, new_low: 0, resolved_high: 0, resolved_medium: 0, resolved_low: 0,
+        scan_errors_new_count: 0, scan_errors_resolved_count: 0,
+        new_findings_sample: [], resolved_findings_sample: [], severity_transitions: [],
+        new_total: 0, resolved_total: 0,
+        calibration_profile: "strict", calibration_recorded: true, calibration_note: null,
+        previous_calibration_profile: "balanced", previous_calibration_recorded: true,
+        calibration_changed: true, calibration_change_note: CHANGE,
+      },
+      loading: false,
+      error: null,
+    }
+    const { TrendsPage } = await import("@/pages/trends")
+    const view = render(<TrendsPage />)
+    expect(screen.getByText("Calibration: strict")).toBeInTheDocument()
+    expect(screen.getByText(CHANGE)).toBeInTheDocument()
+    cleanup()
+
+    // Same calibration on both sides: no change note renders.
+    trendsReturn = {
+      ...trendsReturn,
+      data: { ...(trendsReturn.data as object), calibration_changed: false, calibration_change_note: null },
+    }
+    const again = render(<TrendsPage />)
+    expect(again.container.querySelector("[data-calibration-change-note]")).toBeNull()
+    expect(view).toBeTruthy()
+  })
 })
