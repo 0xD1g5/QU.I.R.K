@@ -5374,6 +5374,41 @@ def main():
             )
             logger.info("scope_signature: digest=%s", _scope_digest)
 
+    # Phase 258 CAL-01 D-01 / A-04: record the calibration this scan is scored
+    # under (profile + applied calibration_overrides, after --score-profile),
+    # from calibration_from_cfg(cfg), the same normalisation the report writer
+    # scores with. This is the one write point for CLI, dashboard job,
+    # scheduled and sensor-local scans: all four execute run_scan.main(). It
+    # sits next to the scope signature because both are per-scan facts written
+    # at scan completion into cfg.output.db_path, before closure and reporting.
+    # Advisory bookkeeping: a failure logs and leaves no row, which every read
+    # surface discloses as "calibration not recorded" (D-03); it never fails
+    # the scan.
+    with _phase_timer(run_stats, "calibration_record") as _calibration_timer:
+        if not scan_run_id or not cfg.output.db_path:
+            _calibration_timer.mark_skipped()
+        else:
+            try:
+                from quirk.intelligence.calibration import (
+                    calibration_from_cfg,
+                    record_scan_calibration,
+                )
+                _cal_profile, _cal_overrides = calibration_from_cfg(cfg)
+                with get_session(cfg.output.db_path) as _cal_session:
+                    record_scan_calibration(
+                        _cal_session, scan_run_id, _cal_profile, _cal_overrides
+                    )
+                    _cal_session.commit()
+                logger.info(
+                    "calibration_record: profile=%s overrides=%s",
+                    _cal_profile, "yes" if _cal_overrides else "none",
+                )
+            except Exception:  # noqa: BLE001 — must never fail a scan
+                logger.exception(
+                    "calibration_record: failed to record calibration for scan_run_id=%s",
+                    scan_run_id,
+                )
+
     # Phase 180 Plan 06 (CLOSE-01): compute two-sided closure for this scan
     # against its selected prior scan. Placed AFTER scope_signature because
     # closure READS the row that block just wrote (the scope signature is
