@@ -326,13 +326,26 @@ NETWORK_OS_FAMILIES = frozenset(
 
 _TEXT_CAP = 4096
 
-# WR-01 (259 review): a Cisco version is read only from the family's own
-# phrase ("Cisco IOS Software, <platform> Software (<image>), Version X"):
-# matched from the end of the family token, across at most 160 characters
-# that hold no sentence end, tag or line break, then ", Version X". A
-# free-floating "Version 1.12" elsewhere in an HTTP body is never taken.
+# WR-01 (259 review, iterations 1 and 2): a Cisco version is read only from
+# the software banner's own shape, matched from the end of the family token.
+# One of three things may sit between the family token and ", Version X":
+#   - nothing, or " Software": "Cisco IOS Software, Version 15.2(4)M3" (the
+#     lab sysDescr), "Cisco IOS XE Software, Version 17.03.04a";
+#   - the rest of the image name the token sits in: "(CAT9K_IOSXE), Version",
+#     "(X86_64_LINUX_IOSD-UNIVERSALK9-M), Version";
+#   - "<platform> Software (<IMAGE>)", the image a hyphenated token:
+#     "C2960 Software (C2960-LANBASEK9-M), Version",
+#     "IOS (tm) C2600 Software (C2600-I-M), Version".
+# Page prose never matches: "Cisco IOS Software Configuration Guide,
+# Version 15.0" and "Cisco IOS Software docs. jquery Version 1.12" give no
+# version. Every repetition is bounded (T-259-01).
 _CISCO_VERSION_RE = re.compile(
-    r"[^<>\n.]{0,160}?,\s{0,4}Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})"
+    r"(?:"
+    r"(?:\s{1,4}Software)?"
+    r"|[A-Za-z0-9_-]{0,40}\)"
+    r"|[^<>\n.]{0,160}?\bSoftware\s{1,4}"
+    r"\([A-Za-z0-9_]{1,40}(?:-[A-Za-z0-9_]{1,40}){1,6}\)"
+    r"),\s{0,4}Version\s{1,8}([0-9][0-9A-Za-z.()]{0,40})"
 )
 # A ROM / bootstrap image ("12.2(44r)SE3"): the "r" maintenance letter marks
 # ROMMON, which is not the running firmware.

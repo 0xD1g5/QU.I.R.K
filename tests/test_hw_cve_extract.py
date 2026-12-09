@@ -219,3 +219,74 @@ def test_linux_iosd_image_is_iosxe(text, expected) -> None:
     no "IOS-XE" token; the family is IOS-XE, never classic IOS, so future
     IOS-XE entries reach these rows."""
     assert extract_os_version(text) == expected
+
+
+
+# ------------ 259 review iteration 2, WR-01: only the software banner shape ------------
+
+# CVE-2016-6382's 107 vulnerable cpe:2.3:o:cisco:ios versions, read from the NVD
+# API (services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2016-6382) on
+# 2026-12-09, unescaped and with the train letters upper-cased as IOS prints them.
+NVD_CVE_2016_6382_IOS_VERSIONS = [
+    "15.2(1)SY", "15.2(1)SY0a", "15.2(1)SY1", "15.2(1)SY1a", "15.2(2)E", "15.2(2)E1",
+    "15.2(2)E2", "15.2(2)E4", "15.2(2)EA1", "15.2(2)EA2", "15.2(2)EA3", "15.2(2)EB",
+    "15.2(2)EB1", "15.2(2)EB2", "15.2(2)SY", "15.2(2)SY1", "15.2(2a)E1", "15.2(3)E",
+    "15.2(3)E1", "15.2(3)E2", "15.2(3)E3", "15.2(3)EA", "15.2(3a)E", "15.2(3m)E2",
+    "15.2(4)E", "15.2(4)E1", "15.2(4)EA", "15.2(4)EA1", "15.2(4)EA3", "15.2(4m)E1",
+    "15.3(1)SY", "15.3(3)S", "15.3(3)S1", "15.3(3)S1a", "15.3(3)S2", "15.3(3)S3",
+    "15.3(3)S4", "15.3(3)S5", "15.3(3)S6", "15.3(3)S7", "15.4(1)CG", "15.4(1)CG1",
+    "15.4(1)S", "15.4(1)S1", "15.4(1)S2", "15.4(1)S3", "15.4(1)S4", "15.4(1)T",
+    "15.4(1)T1", "15.4(1)T2", "15.4(1)T3", "15.4(1)T4", "15.4(2)CG", "15.4(2)S",
+    "15.4(2)S1", "15.4(2)S2", "15.4(2)S3", "15.4(2)S4", "15.4(2)T", "15.4(2)T1",
+    "15.4(2)T2", "15.4(2)T3", "15.4(2)T4", "15.4(3)M", "15.4(3)M1", "15.4(3)M2",
+    "15.4(3)M3", "15.4(3)M4", "15.4(3)M5", "15.4(3)S", "15.4(3)S1", "15.4(3)S2",
+    "15.4(3)S3", "15.4(3)S4", "15.4(3)S5", "15.5(1)S", "15.5(1)S1", "15.5(1)S2",
+    "15.5(1)S3", "15.5(1)T", "15.5(1)T1", "15.5(1)T2", "15.5(1)T3", "15.5(1)T4",
+    "15.5(2)S", "15.5(2)S1", "15.5(2)S2", "15.5(2)T", "15.5(2)T1", "15.5(2)T2",
+    "15.5(2)T3", "15.5(3)M", "15.5(3)M0a", "15.5(3)M1", "15.5(3)M2", "15.5(3)S",
+    "15.5(3)S0a", "15.5(3)S1", "15.5(3)S1a", "15.5(3)S2", "15.5(3)SN", "15.6(1)S",
+    "15.6(1)S1", "15.6(1)T", "15.6(1)T0a", "15.6(1)T1", "15.6(2)T",
+]
+
+
+def test_doc_title_prose_gives_no_ios_version() -> None:
+    """WR-01 (iteration 2): page prose naming the product and then a version
+    is not a software banner. It used to give ('IOS', '15.0') and two "high"
+    IOS matches from the HTTP leg."""
+    from quirk.scanner.hw_cve import correlate_device
+
+    text = "<p>Cisco IOS Software Configuration Guide, Version 15.0 (PDF)</p>"
+    assert extract_os_version(text) == ("IOS", None)
+    result = correlate_device("Cisco", None, None, os_family="IOS")
+    assert result.matches == []
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)", "15.2(4)M3"),
+        ("Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version "
+         "15.0(2)SE11, RELEASE SOFTWARE (fc3)", "15.0(2)SE11"),
+        ("Cisco IOS Software, s72033_rp Software (s72033_rp-ADVIPSERVICESK9_WAN-M), "
+         "Version 12.2(33)SXI4, RELEASE SOFTWARE (fc3)", "12.2(33)SXI4"),
+        ("Cisco IOS XE Software, Version 17.03.04a", "17.03.04a"),
+    ],
+    ids=["lab-adjacent", "c2960-image", "c6500-image", "iosxe-adjacent"],
+)
+def test_software_banner_shapes_read_their_version(text, expected) -> None:
+    assert extract_os_version(text)[1] == expected
+
+
+@pytest.mark.parametrize("version", NVD_CVE_2016_6382_IOS_VERSIONS)
+def test_nvd_cve_2016_6382_versions_parse_in_a_real_banner(version) -> None:
+    """Every IOS release NVD lists for CVE-2016-6382 parses under the IOS
+    grammar and is read back from a real sysDescr banner wrapping it."""
+    from quirk.scanner.hw_cve import parse_version
+
+    assert len(NVD_CVE_2016_6382_IOS_VERSIONS) == 107
+    assert parse_version("IOS", version) is not None
+    banner = (
+        "Cisco IOS Software, C3750E Software (C3750E-UNIVERSALK9-M), "
+        f"Version {version}, RELEASE SOFTWARE (fc1)"
+    )
+    assert extract_os_version(banner) == ("IOS", version)
