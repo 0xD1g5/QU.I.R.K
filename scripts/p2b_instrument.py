@@ -541,6 +541,8 @@ def read_score(evidence: Dict[str, Any]) -> Dict[str, Any]:
     computed = int(match.group(1)) if match else int(result["score"])
     if reason.startswith("no post-quantum"):
         source = "pqc_readiness"
+    elif " open MEDIUM finding" in reason:
+        source = "medium_clamp"  # Phase 258 D-12
     elif match:
         source = "consequence"
     else:
@@ -609,10 +611,15 @@ def _score_point(evidence: Dict[str, Any]) -> Dict[str, Any]:
         ceiling_value = None
     else:
         ceiling_value = spec["ceiling"]
-    squeeze_ok = (
-        code["emitted"] == code["computed"] if ceiling_value is None
-        else code["emitted"] == int(round(ceiling_value * code["computed"] / 100))
-    )
+    if ceiling_value is None:
+        squeeze_ok = code["emitted"] == code["computed"]
+    elif code["ceiling_source"] == "medium_clamp":
+        # Phase 258 D-12: a clamp, not a squeeze.
+        squeeze_ok = code["emitted"] == min(ceiling_value, code["computed"])
+    else:
+        squeeze_ok = (
+            code["emitted"] == int(round(ceiling_value * code["computed"] / 100))
+        )
     agrees = (
         spec["emitted"] == code["emitted"]
         and spec["computed"] == code["computed"]

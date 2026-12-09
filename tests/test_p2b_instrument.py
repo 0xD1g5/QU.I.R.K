@@ -200,6 +200,8 @@ def _code_reading(evidence: Dict[str, Any]) -> Dict[str, Any]:
     computed = int(match.group(1)) if match else int(result["score"])
     if reason.startswith("no post-quantum"):
         source = "pqc_readiness"
+    elif " open MEDIUM finding" in reason:
+        source = "medium_clamp"  # Phase 258 D-12
     elif match:
         source = "consequence"
     else:
@@ -269,10 +271,12 @@ HEALTHY_SCORED_MOVES = {
     # D-28: an mTLS-enforcing certless row moves E and the mTLS signal only.
     "mtls": {"assessable_endpoint_count", "mtls_present_count"},
 }
-# UNSCORED moves (scoring never reads them): population counters, a ratio
+# UNSCORED moves (no subscore reads them): population counters, a ratio
 # whose scored input is the count, and the MEDIUM "quantum-vulnerable key"
-# finding a certificate-bearing row derives (scoring reads CRITICAL/HIGH
-# only, and LOW only when legacy_tls_count is absent).
+# finding a certificate-bearing row derives (the ceilings read CRITICAL/HIGH,
+# LOW is read only when legacy_tls_count is absent). Phase 258 D-12: the
+# headline now also reads MEDIUM >= 1 as a clamp to 95; it never moves a
+# subscore, and the sweep records it as ceiling_source "medium_clamp".
 _UNSCORED_POPULATION = {
     "assessed_crypto_count", "protocol_counts.TLS", "totals.endpoints",
     "dar_db_plaintext_ratio",
@@ -901,6 +905,14 @@ def test_ceiling_identification_consistent(sweep_d10):
             )
             assert point["emitted"] == point["computed"], (
                 f"{cell}: no ceiling won but emitted {point['emitted']} != "
+                f"computed {point['computed']}"
+            )
+        elif point["ceiling_source"] == "medium_clamp":
+            # Phase 258 D-12 / A-01: the MEDIUM ceiling clamps, it does not
+            # squeeze, and it is disclosed only when it lowered the number.
+            assert point["ceiling_value"] == 95, cell
+            assert point["computed"] > 95 and point["emitted"] == 95, (
+                f"{cell}: medium_clamp won but emitted {point['emitted']} / "
                 f"computed {point['computed']}"
             )
         else:

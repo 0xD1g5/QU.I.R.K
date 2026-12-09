@@ -181,7 +181,14 @@ def test_severity_floor_caps_band_and_score():
         f"Fixture precondition failed: expected EXCELLENT with zero CRITICAL, "
         f"got {uncapped['rating']!r} (score {uncapped['score']})."
     )
-    assert uncapped["rating_cap_reason"] is None
+    # 258 D-12: open MEDIUM clamps to 95. The MEDIUM=1000 isolation pin now
+    # meets the MEDIUM clamp, so the "uncapped" side reads 95 (computed 100,
+    # still EXCELLENT) and discloses that clamp. The CRITICAL ceiling under
+    # test is unaffected: it compresses to <= 34, below the clamp.
+    assert uncapped["score"] == 95
+    assert uncapped["rating_cap_reason"] == (
+        "1000 open MEDIUM findings — score limited to 95 (computed 100)"
+    )
 
     capped_evidence = {
         "totals": {"endpoints": 10, "findings": 1000},

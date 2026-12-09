@@ -359,7 +359,11 @@ def test_probe_row_does_not_dilute_tls_enumeration_coverage(surface):
     assert not _roadmap_titles(roadmap)
     # Measured at 30d5e9e0 with the probe row present: 100 (the coverage
     # terms are a boolean gate in the scorer, so the score does not move).
-    assert score["score"] == 100
+    # 258 D-12: open MEDIUM clamps to 95. The real row's RSA key derives one
+    # MEDIUM, so the emitted score is 100 -> 95; the computed score, which is
+    # what this test is about (the probe row does not dilute it), stays 100.
+    assert score["computed_score"] == 100
+    assert score["score"] == 95
 
 
 @pytest.mark.parametrize("surface", sorted(DERIVERS))
