@@ -169,3 +169,153 @@ def test_load_config_gate_can_fail():
         "def g(p):\n    return load_config(p)\n"
     )
     assert collect_load_config_sites(snippet, "y.py") == {("y.py", "g")}
+
+
+# ---------------------------------------------------------------------------
+# Phase 260 D-06 (SECG-02): broad ``except`` around ``safe_load_strict``.
+#
+# ``DuplicateKeyError`` subclasses ``yaml.YAMLError``, so a ``try`` around
+# ``safe_load_strict`` whose first handler able to catch it is broad
+# (``Exception``, ``BaseException``, bare, ``yaml.YAMLError``) swallows a
+# repeated key. ``quirk sensor enroll`` did exactly that and silently rotated
+# the sensor's hmac_key. Every such site must name ``DuplicateKeyError`` in
+# that first handler or be listed here, keyed by (file, qualname), with the
+# reason swallowing is harmless there.
+# ---------------------------------------------------------------------------
+
+BROAD_EXCEPT_NAMES = {"Exception", "BaseException", "YAMLError"}
+
+BROAD_EXCEPT_ALLOWED = {
+    ("quirk/util/server_config.py", "_read_once"): (
+        "returns the parse failure as a reason string to its caller"
+    ),
+    ("quirk/intelligence/calibration.py", "load_console_calibration"): (
+        "logs a warning and falls back to the default calibration"
+    ),
+    ("quirk/cli/doctor_cmd.py", "_load_connectors"): (
+        "returns {}; doctor's _check_config reports the parse error on its own row"
+    ),
+    # The two sites below were found by this scan on its first run (260-04);
+    # 260-RESEARCH's table listed only ``except Exception`` sites. Both catch
+    # ``yaml.YAMLError`` and REFUSE (no fallback, nothing written), so a
+    # repeated key is rejected, just under a generic message.
+    ("quirk/dashboard/api/openapi_spec_input.py", "decode_spec_upload"): (
+        "raises SpecInputError: the upload is refused as not valid JSON or YAML"
+    ),
+    ("quirk/dashboard/api/routes/jobs.py", "get_job_config"): (
+        "raises a DASHBOARD-008 404 for the machine-written job config.yaml"
+    ),
+}
+assert len(BROAD_EXCEPT_ALLOWED) == 5
+
+
+def _handler_names(handler: ast.ExceptHandler):
+    """Return the handler's caught type names, or None for a bare except."""
+    if handler.type is None:
+        return None
+    elts = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    names = set()
+    for e in elts:
+        if isinstance(e, ast.Name):
+            names.add(e.id)
+        elif isinstance(e, ast.Attribute):
+            names.add(e.attr)
+    return names
+
+
+def _calls_safe_load_strict(stmts) -> bool:
+    for stmt in stmts:
+        for n in ast.walk(stmt):
+            if isinstance(n, ast.Call):
+                f = n.func
+                name = f.id if isinstance(f, ast.Name) else getattr(f, "attr", None)
+                if name == "safe_load_strict":
+                    return True
+    return False
+
+
+def _swallows_duplicate_key(node: ast.Try) -> bool:
+    for handler in node.handlers:
+        names = _handler_names(handler)
+        if names is None:
+            return True
+        if "DuplicateKeyError" in names:
+            return False
+        if names & BROAD_EXCEPT_NAMES:
+            return True
+    return False
+
+
+def collect_broad_except_sites(source: str, rel: str) -> set:
+    tree = ast.parse(source)
+    out = set()
+    try_types = tuple(
+        t for t in (ast.Try, getattr(ast, "TryStar", None)) if t is not None
+    )
+
+    def rec(node, stack):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rec(child, stack + [child.name])
+                continue
+            if (
+                isinstance(child, try_types)
+                and _calls_safe_load_strict(child.body)
+                and _swallows_duplicate_key(child)
+            ):
+                out.add((rel, ".".join(stack) or "<module>"))
+            rec(child, stack)
+
+    rec(tree, [])
+    return out
+
+
+def test_no_unlisted_broad_except_around_safe_load_strict():
+    sites = _scan(collect_broad_except_sites, False)
+    bad = sorted(s for s in sites if s not in BROAD_EXCEPT_ALLOWED)
+    assert not bad, (
+        "broad except around safe_load_strict swallows DuplicateKeyError; put "
+        f"`except DuplicateKeyError` first or list the site with a reason: {bad}"
+    )
+
+
+def test_broad_except_allowlist_not_stale():
+    sites = _scan(collect_broad_except_sites, False)
+    for key, reason in BROAD_EXCEPT_ALLOWED.items():
+        assert reason
+        assert key in sites, f"stale broad-except allowance {key}"
+
+
+def test_broad_except_gate_can_fail():
+    head = "import yaml\nfrom quirk.util.yaml_strict import safe_load_strict\n"
+    broad = head + (
+        "def f(x):\n    try:\n        return safe_load_strict(x)\n"
+        "    except Exception:\n        pass\n"
+    )
+    assert collect_broad_except_sites(broad, "x.py") == {("x.py", "f")}
+
+    bare = head + (
+        "def g(x):\n    try:\n        return safe_load_strict(x)\n"
+        "    except:\n        pass\n"
+    )
+    assert collect_broad_except_sites(bare, "x.py") == {("x.py", "g")}
+
+    yaml_error_first = head + (
+        "def h(x):\n    try:\n        return safe_load_strict(x)\n"
+        "    except yaml.YAMLError:\n        pass\n"
+        "    except DuplicateKeyError:\n        raise\n"
+    )
+    assert collect_broad_except_sites(yaml_error_first, "x.py") == {("x.py", "h")}
+
+    duplicate_first = head + (
+        "def k(x):\n    try:\n        return safe_load_strict(x)\n"
+        "    except DuplicateKeyError:\n        raise\n"
+        "    except Exception:\n        pass\n"
+    )
+    assert collect_broad_except_sites(duplicate_first, "x.py") == set()
+
+    narrow = head + (
+        "def m(x):\n    try:\n        return safe_load_strict(x)\n"
+        "    except OSError:\n        pass\n"
+    )
+    assert collect_broad_except_sites(narrow, "x.py") == set()
