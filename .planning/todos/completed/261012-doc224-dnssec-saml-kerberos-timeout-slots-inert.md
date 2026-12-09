@@ -7,6 +7,9 @@ area: run_scan.py (DNSSEC, SAML, Kerberos phases), quirk/config.py (TimeoutsCfg)
 status: pending
 resolves_phase: 249
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Inert config setting with no untrusted actor; fixed.
 ---
 
 # scan.timeouts.dnssec_seconds / saml_seconds / kerberos_seconds are never read

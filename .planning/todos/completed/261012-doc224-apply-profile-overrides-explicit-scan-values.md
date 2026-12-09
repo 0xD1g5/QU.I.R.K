@@ -7,6 +7,9 @@ area: quirk/engine/profiles.py (apply_profile, _set_if_default)
 status: pending
 resolves_phase: 249
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Config precedence correctness defect with no untrusted actor; fixed.
 ---
 
 # apply_profile replaces an explicit scan value that equals the profile's baseline default

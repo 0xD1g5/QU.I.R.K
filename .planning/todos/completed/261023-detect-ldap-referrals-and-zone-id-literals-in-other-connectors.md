@@ -7,6 +7,9 @@ area: quirk/scanner/adcs_scanner.py, quirk/scanner/smime_scanner.py, quirk/scann
 status: pending
 resolves_phase: 239
 owner: "999.136"
+security_screening: sensitive
+screened: 2026-12-09
+screening_reason: Trust-control defect, P1 when found; fixed and disclosed, no further priority action.
 ---
 
 # Other connectors follow LDAP referrals to unchecked hosts, and the trust gate takes a non-ASCII zone id as an IP literal

@@ -7,6 +7,9 @@ area: run_scan.py (checkpoint writes)
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Operator workflow gap with no untrusted actor; fixed.
 ---
 
 # A CLI scan without `--db-path` writes no resume checkpoints, silently

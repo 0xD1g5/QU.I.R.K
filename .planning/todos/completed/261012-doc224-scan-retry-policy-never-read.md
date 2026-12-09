@@ -7,6 +7,9 @@ area: quirk/config.py (RetryCfg), every scanner
 status: pending
 resolves_phase: 249
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Inert config setting with no untrusted actor; retired.
 ---
 
 # scan.retry (retry_count, backoff_base_seconds, backoff_max_seconds) is not read by any scanner
