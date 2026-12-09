@@ -801,15 +801,14 @@ note on both, not a HIGH "Unencrypted HTTP service".
 This agreement is regression-gated for a scan scored with the default calibration, not a guarantee
 the two pipelines can never diverge. If an operator observes the **headline score, a subscore, the
 CRITICAL count, or the certificate count** differing between a downloaded report and the
-dashboard's live view for the same scan, check first for the known causes of a score difference:
+dashboard's live view for the same scan, check first for the known cause of a score difference:
 the scan config sets a customized list of TLS-designated ports, which a merged or
-notification score ignores; the config sets
-`intelligence.calibration_overrides`, which the report applies and the dashboard does not; or the
-scan is an older one, because the dashboard's Executive view scores every scan, including an older
-one opened by scan id, with the profile recorded in the newest intelligence file in the output
-directory. Other dashboard pages score differently: Scan History uses each dashboard job's own
-calibration (`balanced` for a CLI-launched scan), and Compare and Trends score with the default
-`balanced` profile. Any other divergence is a defect to file.
+notification score ignores. The calibration is no longer a cause. A scan records its profile and
+`intelligence.calibration_overrides` when it runs, and the report, the Executive view (including
+an older scan opened by scan id), Scan History, both sides of Compare, Trends and the scheduled-scan
+notification all score it with those recorded values. A scan stored before this was recorded is
+scored with its dashboard job's profile, or `balanced`, and says "Calibration not recorded for
+this scan; scored as <profile>." Any other divergence is a defect to file.
 
 ### 3.1.8 History, Trends and Compare counts, running scans, and drift notifications (Phase 237, COUNT-01..07)
 
@@ -854,6 +853,8 @@ subject names the new scan errors. Notify also now fires on new TLS HIGH finding
 did before 5.29 because the old delta ignored them. Notify skips a failed or interrupted scheduled run (D-22) so the
 previous pair is not re-alerted, and never alerts on scan errors when there is no previous scan (D-23). Known limit: a scheduled
 run that completes while a newer dashboard scan is running has its alert skipped and not re-sent.
+The alert scores each of the two scans it compares with that scan's own recorded calibration, so
+its score is the number Trends shows. There is no notification for the merged (multi-sensor) view.
 
 ### 3.1.9 Identity page JWT/JWKS card, JWKS and certificate findings, and unexpected-response (Phase 238, IDENT-05..07, DETECT-06/07)
 
@@ -1142,6 +1143,20 @@ intentionally weak TLS, SSH, JWT, container, broker, and email targets via Docke
 Compose profiles, with an oracle of expected findings per profile.
 
 > See also: [`docs/chaos-lab.md`](chaos-lab.md).
+
+To check that a scan wrote a complete set of outputs, run the output validator against its output
+directory:
+
+```bash
+python -m quirk.validate --output-dir quirk-output
+```
+
+It takes the newest `intelligence-*.json` in that directory, checks that the other files from the
+same run exist (findings JSON, executive, technical, scorecard and roadmap markdown, run stats, and
+the CBOM in JSON and XML) and checks the intelligence file's required keys. It prints
+`Validation PASSED` and exits 0, or lists the errors and exits 2. A fresh scan's output passes: the
+validator accepts the roadmap object every scan writes, and still the older roadmap list, so it no
+longer reports `intelligence.roadmap must be a list` for a healthy scan.
 
 ---
 
@@ -2339,7 +2354,7 @@ quirk sensor push --scan-config /etc/quirk/sensor-scan.yaml
 (`--scan-config` defaults to `config.yaml` in the current directory),
 serialises the findings into a zstd-compressed JSON envelope carrying an HMAC value made with the sensor's HMAC
 key (the same payload `quirk sensor export-results` writes to a `.qpush` file, §8.6), and
-delivers it to the console over HTTPS. Only ADVISORY sentinel rows stay local; per-target rows with a coverage category (`invalid_input`, `scanner_error`, and the REST_FUZZ and OpenAPI degraded `missing_extra` rows) are pushed. The console responds HTTP 200 on success. If the
+delivers it to the console over HTTPS. Every scan row is pushed, including the coverage-skip ADVISORY rows that record a connector or scanner that was skipped or could not reach its targets, and the per-target rows with a coverage category (`invalid_input`, `scanner_error`, and the REST_FUZZ and OpenAPI degraded `missing_extra` rows). The envelope is push schema 1.2.0. The console still accepts 1.1.0 pushes from older sensors; those never carried the skip rows, so the merged view says that sensor's version does not report skipped surfaces (§8.4). The console responds HTTP 200 on success. If the
 sensor was enrolled with `--allow-internal-console`, the local scan is also started with
 `--allow-internal-targets`, so private-address targets in the segment can be scanned.
 
@@ -2386,6 +2401,24 @@ sensor's newest row. Local scan rows are unchanged. The merge produces:
 - A `coverage_warning` if any enrolled sensor is overdue, meaning it has not pushed within
   twice its expected cadence (`expected_cadence_minutes`, default 1440). Sensors silent
   for longer than `--stale-days` are treated as decommissioned and left out of the warning.
+
+**Calibration of the merged score.** The merge scores with the console's calibration, read when
+the merge runs: `intelligence.profile` and `intelligence.calibration_overrides` from the file named
+by `QUIRK_CONFIG_PATH`, else `./config.yaml` (see `docs/configuration.md`, "The merged
+(multi-sensor) view uses the console's calibration"). The calibration is recorded with the merge
+and used for the overall score and every segment gauge on the Executive page, including the
+headline when a segment is selected, so editing the console config later does not change a
+merge already recorded. A merge recorded before this release is scored `balanced` and the page
+says "Calibration not recorded for this scan; scored as balanced." There is no merged-view
+notification; the scheduled-scan notification covers single scans only.
+
+**Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
+are kept in the merge but never count as endpoints and do not change the score. The Executive
+page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
+segment. A sensor whose latest push used an older schema is listed as "Sensor version does not
+report skipped surfaces", so an older sensor never reads as having skipped nothing. Upgrade
+sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
+not shown yet.
 
 **Import air-gapped results in order.** When you carry results to the console as `.qpush` files,
 import them oldest first. The most recently imported file becomes that sensor's latest push, even
@@ -4496,9 +4529,12 @@ Key reuse — TLS endpoints sharing an identical SPKI fingerprint — is derived
 time by a `GROUP BY cert_spki_fingerprint HAVING COUNT(*) >= 2` query
 (`quirk/intelligence/key_reuse.py::compute_key_reuse_clusters`); there is no stored cluster table
 or denormalized "is shared" column to keep in sync. The resulting "Key Reuse" section renders in
-the CLI technical markdown, the HTML report, and the DOCX report; the dashboard's Exposure Map
-page also draws key-reuse clusters (scoped to the displayed scan, where the reports aggregate
-across every scan in the database). It is advisory-only and never affects the readiness score; see
+the CLI technical markdown, the HTML report, and the DOCX report, and covers the reported scan
+only: other engagements' scans in the same database never appear in it. The dashboard's Exposure
+Map page also draws key-reuse clusters, scoped to the displayed scan the same way; no report or
+dashboard page lists key reuse across scans. Each endpoint (`host:port`) counts once, so an
+endpoint recorded twice, or rescanned, never forms a cluster with itself; a server recorded once
+by IP address and once by hostname still counts as two. It is advisory-only and never affects the readiness score; see
 `docs/report-interpretation.md` §21 for the client-facing explanation of how to read it.
 
 ## 19. Finding Storyline Drawer (Phase 202, first released in 5.25.0 — STORY-01/STORY-02)

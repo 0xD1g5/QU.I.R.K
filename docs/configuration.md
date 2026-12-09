@@ -1250,6 +1250,21 @@ intelligence:
     agility_rsa_only_penalty: 4.0  # Override strict's amplified RSA penalty
 ```
 
+**Calibration is recorded per scan.** When a scan runs, it records the profile it was scored with
+(`intelligence.profile`, or `--score-profile` when given on the command line) and the
+`calibration_overrides` it applied. Every report and dashboard surface then scores that scan with
+its own recorded values, so changing `profile` or `calibration_overrides` affects new scans only,
+never a scan already stored. A scan stored before this was recorded is scored with its dashboard
+job's profile, or `balanced`, and the dashboard says "Calibration not recorded for this scan; scored
+as <profile>." (see `docs/report-interpretation.md` §3.6, "One scan, one calibration").
+
+**The merged (multi-sensor) view uses the console's calibration.** `quirk sensor merge` and the
+automatic merge read the console's `intelligence.profile` and `calibration_overrides` when the merge
+runs, from the file named by `QUIRK_CONFIG_PATH`, else `./config.yaml` in the working directory (for
+the automatic merge, the dashboard server's environment and working directory). That calibration is recorded with
+the merge and scores the overall merged view and every segment; a sensor's own `intelligence`
+settings are not used. A missing or unreadable console config merges as `balanced`.
+
 ```yaml
 intelligence:
   intelligence_version: "4.2.0"
