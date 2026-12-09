@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useScanData } from "@/hooks/useScanData"
 import { useQRAMMPrintData } from "@/hooks/useQRAMMPrintData"
-import type { FindingItem, CertItem, CbomComponent, RoadmapNode } from "@/types/api"
+import type { FindingItem, CertItem, CbomComponent, RoadmapNode, HardwareFinding } from "@/types/api"
 import type { QRAMMScoreResponse, QRAMMComplianceMapRow } from "@/types/api"
 import { extractCN } from "@/lib/cert-parse"
 import { formatScanDateTime, formatDateOnly } from "@/lib/datetime"
@@ -21,6 +21,26 @@ import {
 } from "@/lib/qramm-assessment"
 import quirkLogoUrl from "@/assets/brand/quirk-logo.svg"
 import { CalibrationNote } from "@/components/CalibrationNote"
+import {
+  CVE_NO_MATCH_TEXT,
+  bacnetLabel,
+  bridgeLabel,
+  modbusLabel,
+  snmpLabel,
+} from "@/pages/hardware-badge-labels"
+import {
+  ABORTED_PROBE_STATES,
+  BRIDGE_CAVEAT,
+  CVE_SECTION_NOTE,
+  HARDWARE_ADVISORY_CAPTION,
+  HARDWARE_ADVISORY_COLUMNS,
+  HARDWARE_ADVISORY_HEADING,
+  NOT_IN_SCORE_TEXT,
+  OTICS_ABORT_CAVEAT,
+  PARTIAL_SCAN_BANNER,
+  formatCveStalenessCaveat,
+  tierRank,
+} from "@/pages/hardware-advisory-strings"
 
 const FRAMEWORK_DISPLAY: Record<string, string> = {
   NIST_PQC: "NIST PQC Standards",
@@ -83,6 +103,15 @@ const PRINT_CSS = [
   ".qramm-radar{margin:16px 0}",
   ".qramm-footnote{font-size:12px;color:var(--print-muted);margin-top:8px;border-top:1px solid var(--print-border);padding-top:8px}",
   ".qramm-detail-section{margin-top:16px}",
+  // Phase 259 D-08: Hardware PQC Advisory badges. Print tokens only (identical in
+  // :root and .light), dark text on the light chips so every badge stays readable.
+  ".hw-tier-1{background:var(--print-critical);color:var(--print-fg-inverse)}",
+  ".hw-tier-2{background:var(--print-high);color:var(--print-fg-on-light)}",
+  ".hw-tier-3{background:var(--print-low);color:var(--print-fg-on-light)}",
+  ".hw-tier-na{background:var(--print-neutral);color:var(--print-fg-inverse)}",
+  ".hw-cve,.hw-bridge-partial{background:var(--print-medium);color:var(--print-fg-on-light)}",
+  ".hw-bridge-upstream{background:var(--print-low);color:var(--print-fg-on-light)}",
+  ".hw-advisory table{font-size:11px}",
 ].join("")
 
 function PrintFindings({ findings }: { findings: FindingItem[] }) {
@@ -243,6 +272,124 @@ export function PrintRoadmap({
           </ul>
         </div>
       ))}
+    </div>
+  )
+}
+
+// Phase 259 D-08 / HWCVE-04: the Hardware PQC Advisory, mirroring the CLI report's
+// quirk/reports/html_renderer.py render_hardware_section (canonical, 256 D-01). Strings
+// come from hardware-advisory-strings.ts (parity-tested against the Python originals);
+// label helpers from hardware-badge-labels.ts. React text nodes only.
+const TIER_BADGE_CLASS: Record<string, string> = {
+  "Tier 1": "hw-tier-1",
+  "Tier 2": "hw-tier-2",
+  "Tier 3": "hw-tier-3",
+  "Tier N/A": "hw-tier-na",
+}
+
+function isAborted(state: string | null | undefined): boolean {
+  return state != null && ABORTED_PROBE_STATES.includes(state)
+}
+
+function PrintHardwareCveCell({ f }: { f: HardwareFinding }) {
+  // Three distinguishable states, as the CLI's _cve_cell_html: not attempted (em dash),
+  // attempted with no match, matched (count badge plus one NVD link per CVE).
+  if (!f.cve_attempted) return <>—</>
+  const matches = f.cve_matches ?? []
+  if (!matches.length) return <span className="meta">{CVE_NO_MATCH_TEXT}</span>
+  return (
+    <>
+      <span className="badge hw-cve">
+        {matches.length} CVEs ({f.cve_confidence ?? ""})
+      </span>
+      <br />
+      <span>
+        {matches.map((m, i) => (
+          <span key={m.cve_id}>
+            {i > 0 && ", "}
+            <a href={m.source_url} target="_blank" rel="noopener noreferrer">{m.cve_id}</a>
+          </span>
+        ))}
+      </span>
+    </>
+  )
+}
+
+export function PrintHardwareAdvisory({
+  findings,
+  cveSnapshotStale,
+  cveLastVerified,
+}: {
+  findings: HardwareFinding[]
+  cveSnapshotStale: boolean
+  cveLastVerified: string | null
+}) {
+  // The CLI returns "" for no devices: no heading, no empty table.
+  if (!findings.length) return null
+  // Array.prototype.sort is stable, matching Python's sorted() for equal tiers.
+  const rows = [...findings].sort((a, b) => tierRank(a.remediation_tier) - tierRank(b.remediation_tier))
+  const anyUpstream = findings.some((f) => f.bridge_status === "upstream_mitigated")
+  const anyAborted = findings.some((f) => isAborted(f.modbus_probe_state) || isAborted(f.bacnet_probe_state))
+  const anyCveAttempted = findings.some((f) => f.cve_attempted)
+  const anyPartial = findings.some((f) => f.is_partial_scan)
+  return (
+    <div className="print-section hw-advisory" data-testid="print-hardware-advisory">
+      <h2>{HARDWARE_ADVISORY_HEADING}</h2>
+      <p className="meta">{NOT_IN_SCORE_TEXT}</p>
+      {/* Phase 159 D-159-N: the banner sits outside the advisory body, as in the CLI. */}
+      {anyPartial && <p className="meta partial-scan-banner">{PARTIAL_SCAN_BANNER}</p>}
+      <div data-testid="print-hardware-advisory-body">
+        <p className="meta">
+          {HARDWARE_ADVISORY_CAPTION}
+          {anyUpstream && ` ${BRIDGE_CAVEAT}`}
+        </p>
+        {anyAborted && <p className="meta">{OTICS_ABORT_CAVEAT}</p>}
+        {anyCveAttempted && <p className="meta">{CVE_SECTION_NOTE}</p>}
+        {cveSnapshotStale && (
+          <p className="meta">{formatCveStalenessCaveat(cveLastVerified ?? "unknown")}</p>
+        )}
+        <table>
+          <thead>
+            <tr>
+              {HARDWARE_ADVISORY_COLUMNS.map((c) => <th key={c}>{c}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((f, i) => {
+              const tier = f.remediation_tier || "Tier N/A"
+              const bridge = bridgeLabel(f)
+              return (
+                <tr key={`${f.host}:${f.port}:${i}`}>
+                  <td><span className={`badge ${TIER_BADGE_CLASS[tier] ?? "hw-tier-na"}`}>{tier}</span></td>
+                  <td>{f.vendor}</td>
+                  <td>{f.model || "Unknown"}</td>
+                  <td style={{ fontFamily: "monospace", fontSize: 11 }}>{f.host}:{f.port}</td>
+                  <td>{f.pqc_status}</td>
+                  <td>{f.confidence}</td>
+                  {/* Date-only ISO string, printed as the CLI prints it. */}
+                  <td>{f.eol_date || "—"}</td>
+                  <td>{f.remediation ?? ""}</td>
+                  <td>{snmpLabel(f)}</td>
+                  <td>{modbusLabel(f)}</td>
+                  <td>{bacnetLabel(f)}</td>
+                  <td>
+                    {bridge ? (
+                      <span
+                        className={`badge ${f.bridge_status === "upstream_mitigated" ? "hw-bridge-upstream" : "hw-bridge-partial"}`}
+                      >
+                        {bridge}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td><PrintHardwareCveCell f={f} /></td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -660,6 +807,14 @@ export function PrintPage() {
           <h2>Migration Roadmap</h2>
           <PrintRoadmap nodes={roadmap.nodes} projectedScore={data.projected_score ?? null} />
         </div>
+
+        {/* Section 6b (Phase 259 D-08): Hardware PQC Advisory, absent with no hardware findings.
+            Built from the same /api/scan/latest payload: no new fetch, data-ready unchanged. */}
+        <PrintHardwareAdvisory
+          findings={data.hardware_findings ?? []}
+          cveSnapshotStale={data.cve_snapshot_stale === true}
+          cveLastVerified={data.cve_last_verified ?? null}
+        />
 
         {/* Section 7: QRAMM Governance Assessment */}
         <div className="print-section">
