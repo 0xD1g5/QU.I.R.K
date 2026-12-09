@@ -195,3 +195,27 @@ def test_ios_major_below_ten_is_not_an_ios_version() -> None:
     result = correlate_device("Cisco", None, "1.12", os_family="IOS")
     assert result.matches == []
     assert result.not_compared == 2
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "Cisco IOS Software [Everest], ISR Software "
+            "(X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 16.6.4, RELEASE SOFTWARE",
+            ("IOS-XE", "16.6.4"),
+        ),
+        (
+            "Cisco IOS Software, ASR1000 Software "
+            "(X86_64_LINUX_IOSD-ADVENTERPRISEK9-M), Version 15.5(3)S4, "
+            "RELEASE SOFTWARE (fc2)",
+            ("IOS-XE", "15.5(3)S4"),
+        ),
+    ],
+    ids=["isr4k-16x", "asr1k-3x-iosd"],
+)
+def test_linux_iosd_image_is_iosxe(text, expected) -> None:
+    """259 review IN-01: ISR4K / ASR1K sysDescr carries X86_64_LINUX_IOSD and
+    no "IOS-XE" token; the family is IOS-XE, never classic IOS, so future
+    IOS-XE entries reach these rows."""
+    assert extract_os_version(text) == expected

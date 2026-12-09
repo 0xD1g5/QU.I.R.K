@@ -359,7 +359,9 @@ _PANOS_VERSION_RE = re.compile(
 _OS_RULES = (
     ("NX-OS", re.compile(r"\bNX-OS\b"), _CISCO_VERSION_RE, "after"),
     ("IOS-XR", re.compile(r"\bIOS[ -]XR\b"), _CISCO_VERSION_RE, "after"),
-    ("IOS-XE", re.compile(r"IOS[ -]?XE"), _CISCO_VERSION_RE, "after"),
+    # 259 review IN-01: ISR4K / ASR1K images carry X86_64_LINUX_IOSD, not
+    # "IOS-XE"; "LINUX_IOSD" (no leading \b, after "_") marks IOS-XE too.
+    ("IOS-XE", re.compile(r"IOS[ -]?XE|LINUX_IOSD"), _CISCO_VERSION_RE, "after"),
     (
         "IOS",
         re.compile(
