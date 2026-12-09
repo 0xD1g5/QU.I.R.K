@@ -3263,9 +3263,15 @@ stderr with `--format json`, so stdout stays valid JSON.
 
 1. The firmware string the Modbus or BACnet probe read (OT devices).
 2. The stored `firmware_version` and `firmware_os_family` columns. Fingerprinting and the
-   bulk SNMP sweep fill them from device text through QUIRK's own extractor: SNMP `sysDescr`
-   first, then HTTP management page text, then the SSH banner. The first source that names an
-   OS family sets it. A version is stored only when it comes from text naming that same family.
+   bulk SNMP sweep fill them from device text through QUIRK's own extractor, in precedence
+   order SNMP `sysDescr`, then HTTP management page text, then the SSH banner. A reading from
+   a higher-precedence source replaces one the same scan took from a lower one, family and
+   version together (a device identified from its HTTP page and later answered by the bulk
+   SNMP sweep takes the `sysDescr` reading); a lower or equal source only fills what is empty.
+   A version is stored only when it comes from text naming that same family, and a Cisco
+   version only from the family's own phrase (`Cisco IOS Software, …, Version X`), never from
+   an unrelated `Version` elsewhere on a page. A ROM/bootstrap version (`12.2(44r)SE3`) is not
+   taken as the firmware version.
 3. For hardware rows written before these columns existed, the version and family read back
    from the stored SNMP `sysDescr` at report time.
 
@@ -3297,7 +3303,7 @@ device does not normally show one without logging in.
 | OS family | SNMP `sysDescr` | HTTP management page | SSH banner |
 |-----------|-----------------|----------------------|------------|
 | Cisco IOS | Version read (for example `Version 15.2(4)M3`) | Not read in practice | Partial: the banner (for example `SSH-2.0-Cisco-1.25`) gives the SSH implementation version, not the IOS release |
-| Cisco IOS-XE | Version read; the family comes from `IOS-XE` / `IOSXE` text (including `CAT9K_IOSXE`) | Not read in practice | Partial, same banner |
+| Cisco IOS-XE | Version read; the family comes from `IOS-XE` / `IOSXE` text (including `CAT9K_IOSXE`) or an `X86_64_LINUX_IOSD` image name (ISR4K, ASR1K) | Not read in practice | Partial, same banner |
 | Juniper Junos | Version read (for example `JUNOS 12.3R12-S19.1`) | Not read in practice | Partial: the banner carries no Junos release |
 | Fortinet FortiOS | Not read: `sysDescr` is empty by default, and the FortiOS version OID is not queried | Read only when the page text carries the release (`v7.2.5,build1517`) | Partial: the banner carries no FortiOS release |
 | Palo Alto PAN-OS | Not read: `sysDescr` (`Palo Alto Networks PA-xxxx series firewall`) names the family but carries no version, and the PAN-OS version OID is not queried | Not read in practice | Partial: the banner carries no PAN-OS release |
