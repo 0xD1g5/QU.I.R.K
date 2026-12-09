@@ -24,6 +24,7 @@ from quirk.intelligence.confidence import compute_confidence
 from quirk.intelligence.roadmap import build_phased_roadmap, _TIMEFRAME_BY_PHASE
 from quirk.intelligence.remediation import slug_for_title  # Phase 201 Plan 05 (LIFT-01)
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score  # Phase 201 Plan 05
+from quirk.intelligence.calibration import calibration_from_cfg  # Phase 258 CAL-01 D-01
 # Phase 258 CAL-05 D-10 / A-04: the Phase 181 refusal keys, axis phrases and
 # sentence builder live in quirk/intelligence/closure_disclosure.py so the
 # dashboard Roadmap prints the same sentence. Re-exported here under the names
@@ -492,11 +493,28 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         cfg.output, "db_path", None
     )
     _coverage = load_scan_coverage(_coverage_db_path, _scan_run_id)
+    # Phase 181 Plan 05 (SURF-02) / Phase 258 D-09: the refusal disclosure is
+    # derived from the pipeline's already-computed closure_counters, never a
+    # second comparability evaluation. A refused scan renders its refusal,
+    # never a burndown table, so the loader only runs when closure was NOT
+    # refused (mutually exclusive payloads). 258 D-09 moved this derivation
+    # here, above build_tech_markdown, so the CLI technical report renders the
+    # burndown or the refusal sentence; before 258 it ran after the markdown
+    # was built and only HTML/DOCX/PDF showed it. exec_content reuses these
+    # same two objects further down (one derivation, Phase 181 rule).
+    _closure_refusal = _closure_refusal_from_counters(closure_counters)
+    _burndown = (
+        {}
+        if _closure_refusal
+        else _load_closure_burndown(getattr(cfg.output, "db_path", None), _scan_run_id)
+    )
     tech_md = build_tech_markdown(
         cfg,
         endpoints,
         findings,
         vendor_pqc_trends=vendor_pqc_trends,
+        burndown=_burndown,
+        closure_refusal=_closure_refusal,
         scan_completed_at=_scan_completed_at,
         key_reuse=_key_reuse,
         coverage=_coverage,
@@ -507,10 +525,13 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
 
     # 3) Intelligence outputs — single authoritative scoring path
     evidence = build_evidence_summary(endpoints, findings)
+    # Phase 258 CAL-01 D-01: score with exactly the (profile, overrides)
+    # run_scan records in scan_calibration for this scan.
+    _cal_profile, _cal_overrides = calibration_from_cfg(cfg)
     score_raw = compute_readiness_score(
         evidence,
-        profile=cfg.intelligence.profile,
-        weights=cfg.intelligence.calibration_overrides or None,
+        profile=_cal_profile,
+        weights=_cal_overrides,
     )
     conf_raw = compute_confidence(evidence)
     roadmap_raw = build_phased_roadmap(evidence, score_raw)
@@ -528,8 +549,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         _lifts_by_slug = compute_item_lifts(
             evidence,
             _roadmap_items_raw,
-            profile=cfg.intelligence.profile,
-            weights=cfg.intelligence.calibration_overrides or None,
+            profile=_cal_profile,
+            weights=_cal_overrides,
         )
     except Exception:
         import logging as _log
@@ -539,8 +560,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         projected_score = compute_projected_score(
             evidence,
             _roadmap_items_raw,
-            profile=cfg.intelligence.profile,
-            weights=cfg.intelligence.calibration_overrides or None,
+            profile=_cal_profile,
+            weights=_cal_overrides,
         )
     except Exception:
         import logging as _log
@@ -647,8 +668,8 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         "confidence": conf,
         "roadmap": roadmap_raw,
         "calibration": {
-            "profile": cfg.intelligence.profile,
-            "overrides_applied": bool(cfg.intelligence.calibration_overrides),
+            "profile": _cal_profile,
+            "overrides_applied": bool(_cal_overrides),
         },
     }
     intelligence_path = os.path.join(outdir, f"intelligence-{stamp}.json")
@@ -819,17 +840,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     # no second database read.
     exec_content.vendor_pqc_trends = vendor_pqc_trends
 
-    # Phase 181 Plan 05 (SURF-02): the refusal disclosure is derived from the
-    # pipeline's already-computed closure_counters — never a second
-    # comparability evaluation. A refused scan renders its refusal, never a
-    # burndown table, so the loader is only invoked when closure was NOT
-    # refused (mutually exclusive payloads).
-    _closure_refusal = _closure_refusal_from_counters(closure_counters)
-    _burndown = (
-        {}
-        if _closure_refusal
-        else _load_closure_burndown(getattr(cfg.output, "db_path", None), _scan_run_id)
-    )
+    # Phase 181 Plan 05 (SURF-02) / Phase 258 D-09: the same two values
+    # derived above, before build_tech_markdown, feed exec_content here, so
+    # the CLI markdown and HTML/DOCX/PDF render one derivation.
     exec_content.closure_refusal = _closure_refusal
     exec_content.burndown = _burndown
 
