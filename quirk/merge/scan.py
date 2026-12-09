@@ -219,7 +219,7 @@ def merge_scan(
     weights: Optional[Dict[str, float]] = None,
     output_dir: Optional[str] = None,
     findings_deriver: Optional[FindingsDeriver] = None,
-    calibration_recorded: bool = True,
+    calibration_recorded: bool = False,
 ) -> Dict[str, Any]:
     """Run the cross-sensor merge pipeline and return a result dict.
 
@@ -247,9 +247,12 @@ def merge_scan(
             /api/merge/latest rescoring uses the same calibration (D-04).
         calibration_recorded: 258 review WR-03. False when ``profile`` /
             ``weights`` are a fallback (no readable console config, see
-            load_console_calibration's ``from_config``): the merge is scored
-            with them but the MergeRun records NULL calibration columns, so
-            resolve_merge_calibration reports it as not recorded (D-03).
+            load_console_calibration's ``from_config``): the MergeRun records
+            NULL calibration columns, so resolve_merge_calibration reports it
+            as not recorded (D-03). 258 review-2 IN-01: it defaults to False
+            (a caller that omits it records nothing), and when False the merge
+            is scored balanced without overrides, the same calibration
+            /api/merge/latest rescores an unrecorded run with.
         output_dir: Directory for CBOM artifact output.  When None, CBOM artifacts
             are not written and cbom_json_path / cbom_xml_path will be None in the
             result dict.
@@ -272,8 +275,12 @@ def merge_scan(
     cal_overrides_json = (
         json.dumps(dict(weights), sort_keys=True) if weights else None
     )
-    # 258 review WR-03: a fallback calibration is scored but never recorded as
-    # if the console had configured it.
+    # 258 review WR-03: a fallback calibration is never recorded as if the
+    # console had configured it. review-2 IN-01: an unrecorded merge is scored
+    # balanced without overrides, so MergeRun.score equals the number
+    # /api/merge/latest computes for it (resolve_merge_calibration -> balanced).
+    if not calibration_recorded:
+        cal_profile, weights, cal_overrides_json = DEFAULT_PROFILE, None, None
     rec_profile = cal_profile if calibration_recorded else None
     rec_overrides_json = cal_overrides_json if calibration_recorded else None
 

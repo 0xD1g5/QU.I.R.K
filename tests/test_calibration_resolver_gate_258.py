@@ -27,7 +27,9 @@ Each disposition is then checked structurally, not just listed:
     the later resolver read agree.
 ``console``
     ``merge_scan`` callers: values bound from ``load_console_calibration``
-    (D-04, the console's configured calibration).
+    (D-04, the console's configured calibration), and ``calibration_recorded=``
+    bound from the same call (258 review-2 IN-01: a fallback calibration is
+    never recorded as configured).
 ``pass-through``
     ``score_lift.py``, ``trends.py`` private helpers, ``merge_scan``'s own
     scoring, ``routes/scan.py::_derive_roadmap``: each keyword value is a
@@ -40,6 +42,13 @@ Each disposition is then checked structurally, not just listed:
     dispatcher): the call passes no ``profile=`` / ``weights=`` (which would
     override the per-session resolution) and ``compute_trend_report``'s own
     body resolves through ``_session_calibration``.
+
+The recorded flag is threaded too (258 review-2 IN-01): at every ``resolver``
+site, each ``calibration_recorded=`` keyword (and ``"...calibration_recorded"``
+dict key) in the enclosing function is bound from a resolver, so a surface
+cannot claim ``recorded=True`` for a calibration the resolver did not
+confirm; and every ``calibration_recorded`` parameter or field default under
+``quirk/`` is ``False`` (fail closed), never ``True``.
 
 A second test fails on any read of a ``"calibration"`` key under
 ``quirk/dashboard/`` (the pre-258 pattern
@@ -300,9 +309,47 @@ def _resolver_names(tree: _Tree) -> Set[str]:
     return names
 
 
+RECORDED_FLAG = "calibration_recorded"
+
+
+def _recorded_threads(func: ast.AST) -> List[Tuple[int, Optional[ast.expr]]]:
+    """(lineno, value) of every recorded-flag keyword / dict key in ``func``."""
+    out: List[Tuple[int, Optional[ast.expr]]] = []
+    for node in ast.walk(func):
+        if isinstance(node, ast.Call):
+            for k in node.keywords:
+                if k.arg and k.arg.endswith(RECORDED_FLAG):
+                    out.append((k.value.lineno, k.value))
+        elif isinstance(node, ast.Dict):
+            for key, val in zip(node.keys, node.values):
+                if (
+                    isinstance(key, ast.Constant)
+                    and isinstance(key.value, str)
+                    and key.value.endswith(RECORDED_FLAG)
+                ):
+                    out.append((val.lineno, val))
+    return out
+
+
+def _check_recorded_threads(func: Optional[ast.AST], sources: Set[str]) -> List[str]:
+    if func is None:
+        return []
+    errs = []
+    for lineno, val in _recorded_threads(func):
+        root = _root_name(val) if val is not None else None
+        if root is None or not _bound_from(func, root, sources):
+            errs.append(
+                f"line {lineno}: {RECORDED_FLAG} value "
+                f"{ast.unparse(val) if val is not None else '?'} is not bound "
+                f"from {sorted(sources)}"
+            )
+    return errs
+
+
 def _check(tree: _Tree, site: Site, call: ast.Call, func, kind: str) -> List[str]:
     if kind == "resolver":
-        return _sourced_kwargs(call, func, _resolver_names(tree), kind)
+        names = _resolver_names(tree)
+        return _sourced_kwargs(call, func, names, kind) + _check_recorded_threads(func, names)
     if kind == "recorder":
         errs = _sourced_kwargs(call, func, {RECORDER_SOURCE}, kind)
         # The value the report scores with must be the value run_scan records:
@@ -321,7 +368,18 @@ def _check(tree: _Tree, site: Site, call: ast.Call, func, kind: str) -> List[str
             )
         return errs
     if kind == "console":
-        return _sourced_kwargs(call, func, {CONSOLE_SOURCE}, kind)
+        errs = _sourced_kwargs(call, func, {CONSOLE_SOURCE}, kind)
+        flag = _kw(call, RECORDED_FLAG)
+        if flag is None:
+            errs.append(f"missing {RECORDED_FLAG}= (the default records nothing)")
+        else:
+            root = _root_name(flag)
+            if root is None or not _bound_from(func, root, {CONSOLE_SOURCE}):
+                errs.append(
+                    f"{RECORDED_FLAG}={ast.unparse(flag)} is not bound from "
+                    f"{CONSOLE_SOURCE}"
+                )
+        return errs
     if kind == "pass-through":
         if func is None:
             return ["module-level call cannot be pass-through"]
@@ -399,6 +457,62 @@ def _violations(
 def test_every_score_call_is_dispositioned_and_routed() -> None:
     errs = _violations()
     assert not errs, "D-02 gate:\n  " + "\n  ".join(errs)
+
+
+def _recorded_defaults(sources: Optional[Dict[str, str]] = None) -> List[str]:
+    """Every ``calibration_recorded`` default under quirk/ that is not False."""
+    bad = []
+    for rel, src in (sources if sources is not None else _load_sources()).items():
+        if not rel.startswith("quirk/"):
+            continue
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                a = node.args
+                pos = [*a.posonlyargs, *a.args]
+                pairs = list(zip(pos[len(pos) - len(a.defaults):], a.defaults))
+                pairs += [(p, d) for p, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None]
+                for p, d in pairs:
+                    if p.arg == RECORDED_FLAG and not (
+                        isinstance(d, ast.Constant) and d.value is False
+                    ):
+                        bad.append(f"{rel}:{d.lineno} def {node.name}({p.arg}={ast.unparse(d)})")
+            elif isinstance(node, ast.ClassDef):
+                for stmt in node.body:
+                    if (
+                        isinstance(stmt, ast.AnnAssign)
+                        and isinstance(stmt.target, ast.Name)
+                        and stmt.target.id == RECORDED_FLAG
+                        and stmt.value is not None
+                        and not (isinstance(stmt.value, ast.Constant) and stmt.value.value is False)
+                    ):
+                        bad.append(
+                            f"{rel}:{stmt.lineno} {node.name}.{RECORDED_FLAG} = "
+                            f"{ast.unparse(stmt.value)}"
+                        )
+    return bad
+
+
+def test_recorded_flag_defaults_fail_closed() -> None:
+    """258 review-2 IN-01: a caller or response that omits the flag reads as
+    not recorded, never as recorded."""
+    bad = _recorded_defaults()
+    assert not bad, "calibration_recorded defaults that are not False:\n" + "\n".join(bad)
+
+
+def test_recorded_flag_checks_are_not_vacuous() -> None:
+    tree = _Tree(_load_sources())
+    threaded = sum(
+        len(_recorded_threads(func))
+        for site, _call, func in tree.sites()
+        if func is not None and DISPOSITIONS.get(site) == "resolver"
+    )
+    assert threaded >= 5, threaded
+    defaults = 0
+    for rel, src in _load_sources().items():
+        if rel.startswith("quirk/"):
+            defaults += src.count(f"{RECORDED_FLAG}: bool = False")
+            defaults += src.count(f"{RECORDED_FLAG}: Optional[bool] = False")
+    assert defaults >= 3, defaults
 
 
 def test_dashboard_never_reads_calibration_from_intelligence_json() -> None:
@@ -531,3 +645,32 @@ def test_mutation_trend_report_override_is_red() -> None:
     )
     errs = _violations(sources)
     assert any("dispatch_notifications" in e and "overriding" in e for e in errs), errs
+
+
+def test_mutation_recorded_true_literal_at_resolver_site_is_red() -> None:
+    sources = _mutated(
+        "quirk/dashboard/api/routes/trends.py",
+        "calibration_recorded=cal_recorded,",
+        "calibration_recorded=True,",
+    )
+    errs = _violations(sources)
+    assert any("get_trends_timeline" in e and RECORDED_FLAG in e for e in errs), errs
+
+
+def test_mutation_console_merge_without_recorded_flag_is_red() -> None:
+    sources = _mutated(
+        "quirk/dashboard/api/routes/sensor.py",
+        "                calibration_recorded=cal_from_config,\n",
+        "",
+    )
+    errs = _violations(sources)
+    assert any("run_auto_merge" in e and "missing calibration_recorded=" in e for e in errs), errs
+
+
+def test_mutation_recorded_default_true_is_red() -> None:
+    sources = _mutated(
+        "quirk/merge/scan.py",
+        "calibration_recorded: bool = False,",
+        "calibration_recorded: bool = True,",
+    )
+    assert any("merge_scan" in b for b in _recorded_defaults(sources))

@@ -111,13 +111,14 @@ def test_258_api_fields_are_additive_and_default():
     subs = {k: 0 for k in sub_fields}
 
     score = sc.ScoreData(score=70, rating="GOOD", subscores=subs, drivers=[])
+    # 258 review-2 IN-01: the recorded flag defaults to False (fail closed).
     assert (score.calibration_profile, score.calibration_recorded, score.calibration_note) == (
-        None, None, None,
+        None, False, None,
     )
     sess = sc.ScanSession(scan_id="s", scanned_at="2026-12-01T00:00:00Z", total_endpoints=1)
     assert sess.calibration_profile is None and sess.calibration_note is None
     cmp_ = sc.CompareScanSummary(scan_id="s", scanned_at="2026-12-01T00:00:00Z")
-    assert cmp_.calibration_recorded is None
+    assert cmp_.calibration_recorded is False
     point = sc.TrendSessionPoint(
         session_ts="2026-12-01T00:00:00Z", subscores=subs, finding_counts=sc.FindingCounts(),
     )
@@ -129,7 +130,7 @@ def test_258_api_fields_are_additive_and_default():
 
     merge = sc.MergeLatestData(scan_id="m", score=80.0)
     assert merge.calibration_profile is None
-    assert merge.calibration_recorded is None
+    assert merge.calibration_recorded is False
     assert merge.calibration_note is None
     assert merge.coverage_skips == []
     assert merge.sensors_without_skip_reporting == []

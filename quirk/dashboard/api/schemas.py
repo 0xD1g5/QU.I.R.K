@@ -137,10 +137,11 @@ class ScoreData(BaseModel):
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
-    # "Calibration not recorded for this scan; scored as <profile>." None on
-    # responses built before the resolver is wired (additive, defaulted).
+    # "Calibration not recorded for this scan; scored as <profile>." The flag
+    # defaults to False (258 review-2 IN-01: an unset flag never reads as
+    # recorded); the profile and note default to None (additive).
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
 
 
@@ -758,10 +759,11 @@ class ScanSession(BaseModel):
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
-    # "Calibration not recorded for this scan; scored as <profile>." None on
-    # responses built before the resolver is wired (additive, defaulted).
+    # "Calibration not recorded for this scan; scored as <profile>." The flag
+    # defaults to False (258 review-2 IN-01: an unset flag never reads as
+    # recorded); the profile and note default to None (additive).
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
 
 
@@ -826,10 +828,11 @@ class TrendReportResponse(BaseModel):
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
-    # "Calibration not recorded for this scan; scored as <profile>." None on
-    # responses built before the resolver is wired (additive, defaulted).
+    # "Calibration not recorded for this scan; scored as <profile>." The flag
+    # defaults to False (258 review-2 IN-01: an unset flag never reads as
+    # recorded); the profile and note default to None (additive).
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
     # 258 review WR-05: the previous session's calibration, and when the two
     # differ, `calibration_change_note` ("Scored under different calibrations
@@ -877,10 +880,11 @@ class CompareScanSummary(BaseModel):
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
-    # "Calibration not recorded for this scan; scored as <profile>." None on
-    # responses built before the resolver is wired (additive, defaulted).
+    # "Calibration not recorded for this scan; scored as <profile>." The flag
+    # defaults to False (258 review-2 IN-01: an unset flag never reads as
+    # recorded); the profile and note default to None (additive).
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
 
 
@@ -942,10 +946,11 @@ class TrendSessionPoint(BaseModel):
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
-    # "Calibration not recorded for this scan; scored as <profile>." None on
-    # responses built before the resolver is wired (additive, defaulted).
+    # "Calibration not recorded for this scan; scored as <profile>." The flag
+    # defaults to False (258 review-2 IN-01: an unset flag never reads as
+    # recorded); the profile and note default to None (additive).
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
 
 
@@ -1716,7 +1721,7 @@ class MergeLatestData(BaseModel):
     # Phase 258 CAL-01 D-04 / A-03: the console calibration this merged view
     # was scored under, recorded on MergeRun. Same semantics as ScoreData.
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
     # Phase 258 CAL-03 D-06 / A-04: pushed coverage-skip rows, and the sensors
     # whose push predates skip reporting (schema_version NULL / < 1.2.0), so an

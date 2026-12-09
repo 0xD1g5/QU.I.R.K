@@ -189,7 +189,7 @@ class TrendReport:
     # 258 review WR-05: the calibration each session was scored under, and,
     # when they differ, the disclosure that the delta crosses calibrations.
     calibration_profile: Optional[str] = None
-    calibration_recorded: Optional[bool] = None
+    calibration_recorded: Optional[bool] = False  # review-2 IN-01: fail closed
     previous_calibration_profile: Optional[str] = None
     previous_calibration_recorded: Optional[bool] = None
     calibration_changed: bool = False

@@ -322,7 +322,7 @@ def test_empty_union_merge_run_records_calibration(tmp_path, console):
 
     db_path = _seed_db(tmp_path, endpoints=[], sensors=[])
     with get_session(db_path) as db:
-        result = merge_scan(db, profile="strict", weights=O)
+        result = merge_scan(db, profile="strict", weights=O, calibration_recorded=True)
     assert result["score"] is None
     row = _latest_merge_run(db_path)
     assert row.endpoint_count == 0
@@ -337,7 +337,9 @@ def test_merge_scan_records_profile_without_overrides(tmp_path, console):
 
     db_path = _seed_db(tmp_path)
     with get_session(db_path) as db:
-        merge_scan(db, stale_days=30, profile="lenient", weights=None)
+        merge_scan(
+            db, stale_days=30, profile="lenient", weights=None, calibration_recorded=True,
+        )
     row = _latest_merge_run(db_path)
     assert row.calibration_profile == "lenient"
     assert row.calibration_overrides_json is None
@@ -476,3 +478,19 @@ def test_merge_latest_malformed_overrides_never_500(tmp_path, console):
     assert body["calibration_note"] == (
         "Calibration not recorded for this scan; scored as strict."
     )
+
+
+def test_merge_scan_omitting_the_recorded_flag_records_nothing_and_scores_balanced(tmp_path, console):
+    """258 review-2 IN-01: calibration_recorded defaults to False, and an
+    unrecorded merge scores balanced, the number /api/merge/latest gives it."""
+    from quirk.db import get_session
+    from quirk.merge.scan import merge_scan
+
+    db_path = _seed_db(tmp_path)
+    with get_session(db_path) as db:
+        result = merge_scan(db, profile="strict", weights=O)
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile is None and row.calibration_overrides_json is None
+    expected = _report_score(_union(db_path), "balanced", None)
+    assert expected != _report_score(_union(db_path), "strict", O)
+    assert result["score"] == row.score == expected
