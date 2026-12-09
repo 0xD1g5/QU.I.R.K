@@ -225,3 +225,70 @@ def test_dispatcher_import_stays_free_of_fastapi_and_pydantic():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == ""
+
+
+# ---------------------------------------------------------------------------
+# Task 2: /api/trends and /api/trends/timeline
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def client(Session):
+    from fastapi.testclient import TestClient
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+
+    def _override_get_db():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override_get_db
+    c = TestClient(app, headers={"X-Quirk-Request": "1"})
+    yield c
+    c.close()
+
+
+def test_api_trends_returns_the_calibrated_current_score(Session, client):
+    resp = client.get("/api/trends")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["current_score"] == _score(_evidence(Session, run_id=RUN_C), "strict", O_C)
+    assert data["previous_score"] == _score(_evidence(Session, run_id=RUN_P), "balanced")
+    assert data["calibration_note"] is None
+
+
+def test_timeline_points_carry_each_sessions_calibration(Session, client):
+    resp = client.get("/api/trends/timeline")
+    assert resp.status_code == 200, resp.text
+    points = resp.json()["sessions"]
+    assert len(points) == 3
+    cur, prev, legacy = points  # newest first
+    assert cur["score"] == _score(_evidence(Session, run_id=RUN_C), "strict", O_C)
+    assert cur["calibration_profile"] == "strict"
+    assert cur["calibration_recorded"] is True
+    assert cur["calibration_note"] is None
+    assert prev["score"] == _score(_evidence(Session, run_id=RUN_P), "balanced")
+    assert prev["calibration_recorded"] is True
+    assert legacy["score"] == _score(_evidence(Session, scanned_at=SCANNED_L), "balanced")
+    assert legacy["calibration_profile"] == "balanced"
+    assert legacy["calibration_recorded"] is False
+    assert legacy["calibration_note"] == NOT_RECORDED_BALANCED
+
+
+def test_api_trends_carries_the_note_for_an_unrecorded_current_scan(Session, client):
+    from quirk.models import ScanCalibration
+
+    db = Session()
+    try:
+        db.query(ScanCalibration).filter(ScanCalibration.scan_run_id == RUN_C).delete()
+        db.commit()
+    finally:
+        db.close()
+    data = client.get("/api/trends").json()
+    assert data["current_score"] == _score(_evidence(Session, run_id=RUN_C), "balanced")
+    assert data["calibration_note"] == NOT_RECORDED_BALANCED

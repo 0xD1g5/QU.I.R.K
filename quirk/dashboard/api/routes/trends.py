@@ -7,6 +7,11 @@ grouping and endpoint fetches (D-13).
 Sessions are grouped by scan_run_id via the shared
 quirk.intelligence.trends.list_session_timestamps (legacy NULL-run rows fall
 back to millisecond buckets, CR-05).
+
+Phase 258 CAL-02 (D-02 / D-03): both routes score each session with that
+session's recorded calibration through trends._session_calibration (the
+resolver keyed on the session's scan_run_id), and disclose the D-03 note when
+it was not recorded.
 """
 from __future__ import annotations
 
@@ -29,10 +34,12 @@ from quirk.dashboard.api.schemas import (
     TrendTimelineResponse,
 )
 from quirk.intelligence.evidence import build_evidence_summary
+from quirk.intelligence.calibration import calibration_note
 from quirk.intelligence.scoring import compute_readiness_score
 from quirk.intelligence.trends import (
     _count_findings_by_bucket,
     _fetch_session_endpoints,
+    _session_calibration,
     compute_trend_report,
     list_session_timestamps,
 )
@@ -127,6 +134,7 @@ def _to_response(report) -> TrendReportResponse:
         ],
         new_total=report.new_total,
         resolved_total=report.resolved_total,
+        calibration_note=report.calibration_note,
     )
 
 
@@ -154,7 +162,11 @@ def get_trends_timeline(
         # Phase 228 D-08/D-12: derive dashboard findings; no try/except on purpose.
         findings = derive_dashboard_scoring_findings(eps)
         evidence = build_evidence_summary(eps, findings)
-        score_dict = compute_readiness_score(evidence)
+        # Phase 258 D-02: this session's own calibration, never the newest one's.
+        cal_profile, cal_weights, cal_recorded = _session_calibration(db, eps)
+        score_dict = compute_readiness_score(
+            evidence, profile=cal_profile, weights=cal_weights,
+        )
         sub = score_dict["subscores"]
         # Phase 237 D-13: per-finding buckets of the same derived list the
         # score above was computed from, never the raw endpoint severity.
@@ -173,6 +185,9 @@ def get_trends_timeline(
                     medium=counts.get("medium", 0),
                     low=counts.get("low", 0),
                 ),
+                calibration_profile=cal_profile,
+                calibration_recorded=cal_recorded,
+                calibration_note=calibration_note(cal_profile, cal_recorded),
             )
         )
     return TrendTimelineResponse(sessions=points)

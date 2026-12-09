@@ -236,7 +236,7 @@ def test_fractional_score_round_trips_timeline(monkeypatch):
     """Injected 71.4 must survive on a timeline point; pre-fix truncates to 71."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.trends.compute_readiness_score",
-        lambda evidence: dict(_FRACTIONAL),
+        lambda evidence, profile=None, weights=None: dict(_FRACTIONAL),
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
@@ -257,7 +257,7 @@ def test_timeline_absent_score_stays_null_not_zero(monkeypatch):
     """Injected `None` must stay `None` on a timeline point; pre-fix fabricates `0`."""
     monkeypatch.setattr(
         "quirk.dashboard.api.routes.trends.compute_readiness_score",
-        lambda evidence: {**_FRACTIONAL, "score": None},
+        lambda evidence, profile=None, weights=None: {**_FRACTIONAL, "score": None},
     )
     client, TestingSession = _make_isolated_client()
     db = TestingSession()
