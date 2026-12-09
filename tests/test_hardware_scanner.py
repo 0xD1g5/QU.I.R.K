@@ -370,3 +370,172 @@ def test_assign_tier_returns_na_for_pre_2030_catalog_eol_date(monkeypatch) -> No
 
     assert device.eol_date == _dt_mod.date(2028, 6, 1)
     assert assign_tier(device) == "Tier N/A"
+
+
+# ------------ Phase 259 (HWCVE-01, D-01 / A-01): firmware fill at fingerprint time ------------
+
+_LAB_SYSDESCR = "Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)"
+_PANOS_SYSDESCR = "Palo Alto Networks PA-220 series firewall"
+_FORTI_BODY = "FortiGate v7.2.5,build1517"
+
+
+def _blank_row():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(firmware_version=None, firmware_os_family=None)
+
+
+def test_fill_firmware_sets_family_and_version() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    assert fill_firmware_from_text(row, _LAB_SYSDESCR) is True
+    assert row.firmware_os_family == "IOS"
+    assert row.firmware_version == "15.2(4)M3"
+
+
+def test_fill_firmware_family_only_when_text_has_no_version() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    assert fill_firmware_from_text(row, _PANOS_SYSDESCR) is True
+    assert row.firmware_os_family == "PAN-OS"
+    assert row.firmware_version is None
+
+
+def test_fill_firmware_never_stores_a_foreign_family_version() -> None:
+    """Plan-checker fix 7 / A-01: a PAN-OS sysDescr (family, no version)
+    followed by a FortiGate HTTP body carrying a version must not store the
+    FortiOS version under the PAN-OS family."""
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    fill_firmware_from_text(row, _PANOS_SYSDESCR)
+    assert fill_firmware_from_text(row, _FORTI_BODY) is False
+    assert row.firmware_os_family == "PAN-OS"
+    assert row.firmware_version is None
+
+
+def test_fill_firmware_first_source_wins_within_a_family() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    fill_firmware_from_text(row, _LAB_SYSDESCR)
+    assert fill_firmware_from_text(row, "Cisco IOS Software, Version 15.1(1)SY") is False
+    assert row.firmware_version == "15.2(4)M3"
+
+
+def test_fill_firmware_version_joins_a_matching_stored_family() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    row = _blank_row()
+    row.firmware_os_family = "IOS"
+    assert fill_firmware_from_text(row, _LAB_SYSDESCR) is True
+    assert row.firmware_version == "15.2(4)M3"
+
+
+def test_fill_firmware_ignores_empty_and_familyless_text() -> None:
+    from quirk.scanner.hardware_scanner import fill_firmware_from_text
+
+    for text in (None, "", "SSH-2.0-Cisco-1.25", "SSH-2.0-OpenSSH_9.6"):
+        row = _blank_row()
+        assert fill_firmware_from_text(row, text) is False, text
+        assert row.firmware_os_family is None
+        assert row.firmware_version is None
+
+
+def _snmp_cfg():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        connectors=SimpleNamespace(
+            enable_snmp=True,
+            snmp_community="public",
+            _user_set_fields=frozenset(),
+            snmp_v3_credentials={},
+            enable_modbus=False,
+            enable_bacnet=False,
+        )
+    )
+
+
+def _run_fingerprint(monkeypatch, *, banner, http=None, sysdescr=None):
+    """fingerprint_one with HTTP and SNMP stubbed; ``http`` is the
+    _probe_http_mgmt return for the first port (later ports: None)."""
+    import quirk.scanner.hardware_scanner as hw_mod
+    from quirk.scanner import snmp_scanner
+
+    monkeypatch.setattr(snmp_scanner, "_PYSNMP_AVAILABLE", True)
+    answers = [http]
+
+    def _http(host, port, timeout):
+        return answers.pop(0) if answers else None
+
+    monkeypatch.setattr(hw_mod, "_probe_http_mgmt", _http)
+    monkeypatch.setattr(
+        "quirk.scanner.snmp_scanner.probe_snmp_target",
+        lambda *a, **kw: {
+            "snmp_sysdescr": sysdescr, "snmp_sysname": None, "snmp_sysobjectid": None,
+        },
+    )
+    ep = _make_ep("10.0.9.1", 22, banner)
+    return hw_mod.fingerprint_one(ep, timeout=1, cfg=_snmp_cfg())
+
+
+def test_step3_lab_sysdescr_fills_ios_version(monkeypatch) -> None:
+    device = _run_fingerprint(
+        monkeypatch, banner="SSH-2.0-OpenSSH_9.6", sysdescr=_LAB_SYSDESCR
+    )
+    assert device.firmware_os_family == "IOS"
+    assert device.firmware_version == "15.2(4)M3"
+    # Existing hwcompat Step 3 identity is unchanged.
+    assert device.vendor == "Cisco"
+    assert device.model is None
+    assert device.pqc_status == "partial"
+    assert device.confidence == "medium"
+    assert device.fingerprint_method == "snmp"
+
+
+def test_http_body_fills_fortios_when_it_is_the_only_source(monkeypatch) -> None:
+    import quirk.scanner.hardware_scanner as hw_mod
+
+    http = {
+        "entry": hw_mod._match_matrix(_FORTI_BODY),
+        "body": _FORTI_BODY,
+        "responded": True,
+    }
+    device = _run_fingerprint(monkeypatch, banner="SSH-2.0-OpenSSH_9.6", http=http)
+    assert device.vendor == "Fortinet"
+    assert device.firmware_os_family == "FortiOS"
+    assert device.firmware_version == "v7.2.5,build1517"
+
+
+def test_sysdescr_version_wins_over_http_body(monkeypatch) -> None:
+    """Precedence sysDescr > HTTP: an unmatched HTTP response carrying an IOS
+    version and a sysDescr carrying another -> the sysDescr version."""
+    http = {
+        "entry": None,
+        "body": "Cisco IOS Software, Version 15.1(1)SY",
+        "responded": True,
+    }
+    device = _run_fingerprint(
+        monkeypatch, banner="SSH-2.0-OpenSSH_9.6", http=http, sysdescr=_LAB_SYSDESCR
+    )
+    assert device.firmware_os_family == "IOS"
+    assert device.firmware_version == "15.2(4)M3"
+
+
+def test_panos_sysdescr_then_fortigate_body_stores_no_version(monkeypatch) -> None:
+    http = {"entry": None, "body": _FORTI_BODY, "responded": True}
+    device = _run_fingerprint(
+        monkeypatch, banner="SSH-2.0-OpenSSH_9.6", http=http, sysdescr=_PANOS_SYSDESCR
+    )
+    assert device.firmware_os_family == "PAN-OS"
+    assert device.firmware_version is None
+
+
+def test_cisco_ssh_banner_fills_no_firmware(monkeypatch) -> None:
+    device = _run_fingerprint(monkeypatch, banner="SSH-2.0-Cisco-1.25")
+    assert device.vendor == "Cisco"
+    assert device.firmware_os_family is None
+    assert device.firmware_version is None
