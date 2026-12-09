@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table"
 import type { CompareFinding, CompareEndpoint } from "@/types/api"
 import { LifecycleEventList } from "@/components/LifecycleEventList"
+import { CalibrationNote } from "@/components/CalibrationNote"
 
 const SEVERITY_STYLES: Record<string, string> = {
   CRITICAL: "bg-[hsl(var(--status-critical))] text-white",
@@ -121,11 +122,22 @@ export function ComparePage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Scan A</p>
             <p className="text-sm">{formatDateTimeShort(data.scan_a.scanned_at)}</p>
             <p className="text-2xl font-semibold font-data">{data.scan_a.score ?? "—"}</p>
+            {/* Phase 258 D-03: each side's own calibration, from the API. */}
+            <CalibrationNote
+              profile={data.scan_a.calibration_profile}
+              recorded={data.scan_a.calibration_recorded}
+              note={data.scan_a.calibration_note}
+            />
           </div>
           <div className="text-right">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Scan B</p>
             <p className="text-sm">{formatDateTimeShort(data.scan_b.scanned_at)}</p>
             <p className="text-2xl font-semibold font-data">{data.scan_b.score ?? "—"}</p>
+            <CalibrationNote
+              profile={data.scan_b.calibration_profile}
+              recorded={data.scan_b.calibration_recorded}
+              note={data.scan_b.calibration_note}
+            />
           </div>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             {/* 199 review WR-02: null delta = one or both sides unassessed — honest absence, not 0 */}

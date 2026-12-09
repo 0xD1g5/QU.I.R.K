@@ -29,6 +29,7 @@ import {
 import { useMergeLatest } from "@/hooks/useMergeLatest"
 import { RegressionAlertChip } from "@/components/RegressionAlertChip"
 import { ExecutiveVerdict } from "@/components/ExecutiveVerdict"
+import { CalibrationNote } from "@/components/CalibrationNote"
 import { coerceErrorDetail } from "./executive-utils"
 import type { PartialFailureEntry } from "@/types/api"
 import { useVertical } from "@/context/vertical-context"
@@ -676,6 +677,14 @@ export function ExecutivePage() {
                   Scoring version: {score.scoring_version}
                 </span>
               )}
+              {/* Phase 258 D-03: the calibration this score was computed under —
+                  the API's note verbatim when not recorded, else the profile. */}
+              <CalibrationNote
+                profile={score.calibration_profile}
+                recorded={score.calibration_recorded}
+                note={score.calibration_note}
+                className="mt-1 text-center max-w-[180px]"
+              />
             </div>
             <SubscoreSlot score={score.subscores.hygiene} label="Hygiene" maxValue={25} />
             <SubscoreSlot score={score.subscores.modern_tls} label="Modern TLS" maxValue={25} />

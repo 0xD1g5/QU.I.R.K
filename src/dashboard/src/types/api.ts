@@ -32,6 +32,13 @@ export interface ScoreData {
   coverage_disclosure?: string
   scoring_version?: string
   scoring_version_note?: string
+  // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
 }
 
 export interface ConfidenceData {
@@ -170,6 +177,9 @@ export interface BurndownBucket {
 export interface ClosureBurndown {
   buckets: BurndownBucket[]
   unavailable_reason?: string | null
+  // Phase 258 CAL-05 D-10: the persisted scan-level closure refusal key. Set
+  // means unavailable_reason is the refusal sentence and no table renders.
+  refusal_reason_key?: string | null
 }
 
 export interface ScanMeta {
@@ -321,6 +331,13 @@ export interface ScanSession {
   status?: "complete" | "running" | "incomplete"
   // Phase 250 D-09: the owning job id; absent for CLI-run scans (no config to clone).
   job_id?: string | null
+  // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
 }
 
 export interface CompareScanSummary {
@@ -333,6 +350,13 @@ export interface CompareScanSummary {
   // SCORE-04 / D-07 (184.4): per-side rating + optional cap reason.
   rating: string
   rating_cap_reason?: string | null
+  // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
 }
 
 // Phase 188 SCORE-06 / 199 review WR-02: null means the delta could not be
@@ -497,6 +521,13 @@ export interface TrendReport {
   severity_transitions: SeverityTransition[]
   new_total: number
   resolved_total: number
+  // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
 }
 
 // Mirrors SeverityTransitionResponse — an endpoint whose severity changed
@@ -523,6 +554,13 @@ export interface TrendSessionPoint {
   score: number | null
   subscores: SubScores     // reuses existing SubScores interface
   finding_counts: TrendFindingCounts
+  // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
 }
 
 export interface TrendTimeline {
@@ -768,6 +806,14 @@ export interface SensorRegistryResponse {
   sensors: SensorRegistryItem[]
 }
 
+// Phase 258 CAL-03 D-06: one coverage-skip ADVISORY row pushed by a sensor.
+export interface MergeCoverageSkip {
+  sensor_id?: string | null
+  segment?: string | null
+  host?: string | null
+  category: string
+}
+
 export interface MergeLatestData {
   scan_id?: string | null
   merged_at?: string | null   // ISO datetime string
@@ -778,6 +824,17 @@ export interface MergeLatestData {
   // Phase 199 TRIAGE-10: an unassessed segment carries null, never a
   // fabricated 0 — mirrors MergeLatestData.score above.
   per_segment_scores: Record<string, number | null>
+  // Phase 258 CAL-01 D-04 / A-03 (merged view): the calibration this score was computed
+  // under. calibration_recorded false means it did not come from the scan's
+  // stored row; calibration_note then carries the API's sentence, rendered
+  // verbatim (no page computes or hard-codes it). Optional for older servers.
+  calibration_profile?: string | null
+  calibration_recorded?: boolean | null
+  calibration_note?: string | null
+  // Phase 258 CAL-03 D-06 / A-04: pushed coverage-skip rows, and the sensors
+  // whose latest push predates skip reporting ("not reported", never "no skips").
+  coverage_skips?: MergeCoverageSkip[]
+  sensors_without_skip_reporting?: string[]
 }
 
 export interface MergeLatestResponse {

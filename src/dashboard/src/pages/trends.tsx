@@ -4,6 +4,7 @@ import { useTimelineData } from "@/hooks/useTimelineData"
 import type { SampleFinding } from "@/types/api"
 import { Badge } from "@/components/ui/badge"
 import { PageSpinner } from "@/components/PageSpinner"
+import { CalibrationNote } from "@/components/CalibrationNote"
 import {
   Card, CardContent, CardHeader, CardTitle,
 } from "@/components/ui/card"
@@ -217,6 +218,12 @@ export function TrendsPage() {
             {data.previous_score ?? "—"} → {data.current_score ?? "—"}
           </span>
           <ScoreDeltaBadge delta={data.score_delta} />
+          {/* Phase 258 D-03: the current session's calibration, from the API. */}
+          <CalibrationNote
+            profile={data.calibration_profile}
+            recorded={data.calibration_recorded}
+            note={data.calibration_note}
+          />
         </CardContent>
       </Card>
 
