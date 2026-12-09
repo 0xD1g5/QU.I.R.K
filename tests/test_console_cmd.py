@@ -302,7 +302,7 @@ def test_import_results_calls_ingest_with_skip_replay(tmp_path, monkeypatch):
 
     ingest_calls = []
 
-    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None):
+    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None, **_kw):
         ingest_calls.append({
             "envelope": envelope,
             "config_path": config_path,
@@ -342,7 +342,7 @@ def test_import_results_single_ingest_entry(tmp_path, monkeypatch):
 
     ingest_calls = []
 
-    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None):
+    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None, **_kw):
         ingest_calls.append(True)
 
     import quirk.cli.console_cmd as console_cmd_mod
@@ -437,7 +437,7 @@ def test_import_results_framed_happy_path(tmp_path, monkeypatch):
 
     ingest_calls = []
 
-    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None):
+    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None, **_kw):
         ingest_calls.append({"qpush_sig": qpush_sig, "envelope": envelope})
 
     import quirk.cli.console_cmd as m
@@ -617,7 +617,7 @@ def test_import_results_framing_body_contains_newline_byte(tmp_path, monkeypatch
 
     ingest_calls = []
 
-    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None):
+    def fake_ingest(envelope, config_path, skip_replay_window=False, qpush_sig=None, **_kw):
         ingest_calls.append({"envelope": envelope, "qpush_sig": qpush_sig})
 
     import quirk.cli.console_cmd as m

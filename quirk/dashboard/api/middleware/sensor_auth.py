@@ -149,3 +149,6 @@ def require_sensor_auth(
 
     # 5. Valid active token — attach token-resolved sensor_id to request state (D-04)
     request.state.sensor_id = token_row.sensor_id
+    # Phase 260 SECG-03: the route checks the per-sensor push value against
+    # this token's stored hash.
+    request.state.token_hash = token_row.token_hash

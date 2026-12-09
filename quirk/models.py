@@ -385,6 +385,9 @@ class Sensor(Base):
     last_push_at             = Column(DateTime,    nullable=True)            # None until first push
     expected_cadence_minutes = Column(Integer,     nullable=False)           # heartbeat interval
     sensor_version           = Column(String(255), nullable=True)            # sensor software version
+    # Phase 260 SECG-03: first accepted push carrying the per-sensor push value
+    # (quirk.tokens.push_tag); once set, pushes without it are refused.
+    v2_push_at               = Column(DateTime,    nullable=True)
 
 
 class SensorToken(Base):

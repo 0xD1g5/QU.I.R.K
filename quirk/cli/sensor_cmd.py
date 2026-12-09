@@ -53,7 +53,7 @@ from quirk.sensor_wire import (
     WIRE_DECOMPRESS_LIMIT_BYTES,
     encode_endpoint,
 )
-from quirk.tokens import mint_token
+from quirk.tokens import PUSH_TAG_FIELD, PUSH_TAG_HEADER, mint_token, push_tag, token_hash
 from quirk.util.hosts import is_loopback_host
 from quirk.util.no_redirect import _NoRedirectHandler          # STAB-02 prerequisite
 from quirk.util.url_allowlist import validate_external_url
@@ -960,11 +960,15 @@ def _cmd_push(args: argparse.Namespace) -> None:
         _preflight_size_check(len(raw_envelope), len(body))
 
         def _make_headers(b: bytes) -> dict:
-            return {
+            headers = {
                 "Content-Type": "application/octet-stream",
                 "X-Sensor-Signature": _sign(b, bytes.fromhex(hmac_key_hex)),
                 "Authorization": f"Bearer {api_token}",
             }
+            # Phase 260 SECG-03: per-sensor push value from the enrollment token.
+            if api_token:
+                headers[PUSH_TAG_HEADER] = push_tag(token_hash(api_token), b)
+            return headers
 
         headers = _make_headers(body)
 
@@ -1111,6 +1115,19 @@ def _cmd_export_results(args: argparse.Namespace) -> None:
         # for the air-gap transport path.
         signature = _sign(body, hmac_key_bytes)
         header_line = json.dumps({"hmac-sha256": signature}, ensure_ascii=True).encode("ascii") + b"\n"
+        # Phase 260 SECG-03: add the per-sensor push value from the enrollment token.
+        export_token = str(sensor_cfg.get("console_api_token") or "")
+        if export_token:
+            header_fields = json.loads(header_line)
+            header_fields[PUSH_TAG_FIELD] = push_tag(token_hash(export_token), body)
+            header_line = json.dumps(header_fields, ensure_ascii=True).encode("ascii") + b"\n"
+        else:
+            print(
+                "WARNING: sensor.yaml has no console_api_token; the console accepts "
+                "this file only until the sensor has sent a current-version push. "
+                "Add the enrollment token as console_api_token.",
+                file=sys.stderr,
+            )
         qpush_content = header_line + body
 
         # Write to output file: {sensor_id}-{payload_id}.qpush

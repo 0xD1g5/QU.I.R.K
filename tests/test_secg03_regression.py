@@ -1,0 +1,393 @@
+"""SECG-03 regression cases for ledger item 999.124 (sensor result ingest)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+import zstandard
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from quirk.cli.sensor_cmd import _sign
+from quirk.dashboard.api.app import create_app
+from quirk.dashboard.api.deps import get_db
+from tests.conftest import make_isolated_memory_engine
+
+# Wire names for the current-version push value (HTTP header, file header field).
+_TAG_HEADER = "X-Sensor-Push-V2"
+_TAG_FIELD = "qpush-v2"
+_TAG_PREFIX = "qpush-v2="
+_TAG_LABEL = b"quirk-qpush-v2"
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _mac(secret: bytes, msg: bytes) -> bytes:
+    """SHA-256 MAC written out with hashlib alone, independent of quirk code."""
+    block = 64
+    if len(secret) > block:
+        secret = hashlib.sha256(secret).digest()
+    secret = secret.ljust(block, b"\0")
+    inner = hashlib.sha256(bytes(b ^ 0x36 for b in secret) + msg).digest()
+    return hashlib.sha256(bytes(b ^ 0x5C for b in secret) + inner).digest()
+
+
+def _tag(raw_token: str, body: bytes) -> str:
+    """The current-version push value a sensor holding raw_token sends."""
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    derived = _mac(bytes.fromhex(token_hash), _TAG_LABEL)
+    return _TAG_PREFIX + _mac(derived, body).hex()
+
+
+def _body(sensor_id: str) -> bytes:
+    envelope = {
+        "payload_id": str(uuid.uuid4()),
+        "pushed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "schema_version": "1.0.0",
+        "sensor_version": "5.4.0",
+        "sensor_id": sensor_id,
+        "segment": "seg-a",
+        "findings": [],
+    }
+    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+    return zstandard.ZstdCompressor(level=3).compress(raw)
+
+
+def _seed(session_factory, sensor_id: str, revoked: bool = False) -> str:
+    """Enroll sensor_id with one token; return the raw token."""
+    from quirk.models import Sensor, SensorToken
+
+    raw_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    db = session_factory()
+    try:
+        db.add(Sensor(
+            sensor_id=sensor_id,
+            segment="seg-a",
+            engagement=None,
+            enrolled_at=now,
+            last_push_at=None,
+            expected_cadence_minutes=1440,
+            sensor_version="5.4.0",
+        ))
+        db.add(SensorToken(
+            sensor_id=sensor_id,
+            token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+            created_at=now,
+            revoked_at=now if revoked else None,
+        ))
+        db.commit()
+    finally:
+        db.close()
+    return raw_token
+
+
+def _push_rows(session_factory, sensor_id: str) -> int:
+    from quirk.models import SensorPush
+
+    db = session_factory()
+    try:
+        return db.query(SensorPush).filter(SensorPush.sensor_id == sensor_id).count()
+    finally:
+        db.close()
+
+
+# --- HTTP transport ---------------------------------------------------------
+
+
+def _http(monkeypatch):
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    engine = make_isolated_memory_engine()
+    factory = sessionmaker(engine, autoflush=False, autocommit=False)
+
+    def override_get_db():
+        db = factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = override_get_db
+    return TestClient(app, raise_server_exceptions=False), factory
+
+
+def _post(client, raw_token: str, body: bytes, tag: str | None):
+    headers = {
+        "Content-Type": "application/octet-stream",
+        "Authorization": f"Bearer {raw_token}",
+    }
+    if tag is not None:
+        headers[_TAG_HEADER] = tag
+    return client.post("/api/sensor/push", content=body, headers=headers)
+
+
+# --- File transport ---------------------------------------------------------
+
+
+def _file_factory():
+    from quirk.dashboard.api.deps import _default_db_path
+    from quirk.db import init_db
+
+    return sessionmaker(init_db(_default_db_path()))
+
+
+def _write(tmp_path: Path, body: bytes, header: dict | None) -> Path:
+    path = tmp_path / f"{uuid.uuid4()}.qpush"
+    if header is None:
+        path.write_bytes(body)
+    else:
+        line = json.dumps(header, ensure_ascii=True).encode("ascii") + b"\n"
+        path.write_bytes(line + body)
+    return path
+
+
+def _header(body: bytes, tag: str | None) -> dict:
+    """File header as a sensor writes it: the legacy field, plus tag if given."""
+    legacy = _sign(body, secrets.token_bytes(32))
+    header = {legacy.split("=", 1)[0]: legacy}
+    if tag is not None:
+        header[_TAG_FIELD] = tag
+    return header
+
+
+def _import(path: Path) -> int:
+    from quirk.cli.console_cmd import _cmd_import_results
+
+    class Args:
+        file = str(path)
+        config = "config.yaml"
+
+    try:
+        _cmd_import_results(Args())
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
+
+
+def _sid() -> str:
+    return str(uuid.uuid4())
+
+
+# ---------------------------------------------------------------------------
+# Cases
+# ---------------------------------------------------------------------------
+
+
+def test_secg03_case_1(monkeypatch):
+    """SECG-03 case 1: HTTP ingest, refusal path."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    body = _body(sid)
+    other = _body(sid)
+
+    resp = _post(client, raw_token, body, _tag(raw_token, other))
+
+    assert resp.status_code == 401, resp.text
+    assert _push_rows(factory, sid) == 0
+
+
+def test_secg03_case_2(tmp_path):
+    """SECG-03 case 2: file import, refusal path."""
+    factory = _file_factory()
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    body = _body(sid)
+    header = _header(body, _tag(raw_token, body))
+    altered = _body(sid)
+
+    rc = _import(_write(tmp_path, altered, header))
+
+    assert rc == 1
+    assert _push_rows(factory, sid) == 0
+
+
+def test_secg03_case_3(tmp_path):
+    """SECG-03 case 3: file import, refusal path for another sensor's input."""
+    factory = _file_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    other_token = _seed(factory, _sid())
+    body = _body(sid)
+
+    rc = _import(_write(tmp_path, body, _header(body, _tag(other_token, body))))
+
+    assert rc == 1
+    assert _push_rows(factory, sid) == 0
+
+
+def test_secg03_case_4(monkeypatch, tmp_path):
+    """SECG-03 case 4: both transports, refusal path after a sensor upgrade."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    first = _body(sid)
+    assert _post(client, raw_token, first, _tag(raw_token, first)).status_code == 200
+    resp = _post(client, raw_token, _body(sid), None)
+    assert resp.status_code == 401, resp.text
+    assert _push_rows(factory, sid) == 1
+
+    file_factory = _file_factory()
+    fsid = _sid()
+    ftoken = _seed(file_factory, fsid)
+    fbody = _body(fsid)
+    assert _import(_write(tmp_path, fbody, _header(fbody, _tag(ftoken, fbody)))) == 0
+    assert _import(_write(tmp_path, _body(fsid), None)) == 1
+    later = _body(fsid)
+    assert _import(_write(tmp_path, later, _header(later, None))) == 1
+    assert _push_rows(file_factory, fsid) == 1
+
+
+def test_secg03_case_5(tmp_path):
+    """SECG-03 case 5: file import, refusal path for a revoked sensor."""
+    factory = _file_factory()
+    sid = _sid()
+    raw_token = _seed(factory, sid, revoked=True)
+    body = _body(sid)
+
+    rc = _import(_write(tmp_path, body, _header(body, _tag(raw_token, body))))
+
+    assert rc == 1
+    assert _push_rows(factory, sid) == 0
+
+
+def test_secg03_case_6(monkeypatch, tmp_path):
+    """SECG-03 case 6: positive control, both transports accept current-version input."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    body = _body(sid)
+    resp = _post(client, raw_token, body, _tag(raw_token, body))
+    assert resp.status_code == 200, resp.text
+    assert _push_rows(factory, sid) == 1
+
+    file_factory = _file_factory()
+    fsid = _sid()
+    ftoken = _seed(file_factory, fsid)
+    fbody = _body(fsid)
+    assert _import(_write(tmp_path, fbody, _header(fbody, _tag(ftoken, fbody)))) == 0
+    assert _push_rows(file_factory, fsid) == 1
+
+
+def test_secg03_case_7(monkeypatch, tmp_path):
+    """SECG-03 case 7: control, both transports accept input from a not-yet-upgraded sensor."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    resp = _post(client, raw_token, _body(sid), None)
+    assert resp.status_code == 200, resp.text
+    assert _push_rows(factory, sid) == 1
+
+    file_factory = _file_factory()
+    fsid = _sid()
+    _seed(file_factory, fsid)
+    assert _import(_write(tmp_path, _body(fsid), None)) == 0
+    framed = _body(fsid)
+    assert _import(_write(tmp_path, framed, _header(framed, None))) == 0
+    assert _push_rows(file_factory, fsid) == 2
+
+
+def _sensor_yaml(tmp_path: Path, sensor_id: str, raw_token: str) -> Path:
+    import yaml
+
+    path = tmp_path / f"sensor-{sensor_id}.yaml"
+    path.write_text(yaml.safe_dump({
+        "console_url": "https://127.0.0.1:8512",
+        "allow_internal_console": True,
+        "sensor_id": sensor_id,
+        "segment": "seg-a",
+        "engagement": None,
+        "sensor_version": "5.4.0",
+        "hmac_key": secrets.token_bytes(32).hex(),
+        "console_api_token": raw_token,
+    }))
+    return path
+
+
+def _stub_local_scan(monkeypatch, tmp_path: Path) -> None:
+    import quirk.cli.sensor_cmd as sensor_cmd
+
+    monkeypatch.setattr(sensor_cmd, "_run_local_scan", lambda *a, **kw: 0)
+    monkeypatch.setattr(sensor_cmd, "_scan_db_or_exit", lambda *a, **kw: "unused.db")
+    monkeypatch.setattr(sensor_cmd, "_read_scan_endpoints", lambda *a, **kw: [])
+    monkeypatch.setattr(sensor_cmd, "_read_scan_hardware_devices", lambda *a, **kw: [])
+    monkeypatch.setattr(sensor_cmd, "_flush_spool", lambda *a, **kw: None)
+    monkeypatch.setattr(sensor_cmd, "_spool_payload", lambda *a, **kw: None)
+    scratch = tmp_path / "scan-out"
+    scratch.mkdir()
+    monkeypatch.setattr("tempfile.mkdtemp", lambda *a, **kw: str(scratch))
+
+
+def test_secg03_case_8(monkeypatch, tmp_path):
+    """SECG-03 case 8: both transports, sensor-built input counts as current-version input."""
+    import httpx
+
+    from quirk.cli.sensor_cmd import _cmd_export_results, _cmd_push
+
+    _stub_local_scan(monkeypatch, tmp_path)
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+
+    class _Forward:
+        def __init__(self, **kwargs):
+            pass
+
+        def post(self, url, headers, content):
+            return client.post("/api/sensor/push", content=content, headers=headers)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(httpx, "Client", _Forward)
+
+    class PushArgs:
+        config = str(_sensor_yaml(tmp_path, sid, raw_token))
+        scan_config = "config.yaml"
+
+    with pytest.raises(SystemExit) as exc:
+        _cmd_push(PushArgs())
+    assert exc.value.code == 0
+    assert _push_rows(factory, sid) == 1
+    resp = _post(client, raw_token, _body(sid), None)
+    assert resp.status_code == 401, resp.text
+
+    file_factory = _file_factory()
+    fsid = _sid()
+    ftoken = _seed(file_factory, fsid)
+    out = tmp_path / "export"
+
+    class ExportArgs:
+        config = str(_sensor_yaml(tmp_path, fsid, ftoken))
+        scan_config = "config.yaml"
+        output = str(out)
+
+    try:
+        _cmd_export_results(ExportArgs())
+    except SystemExit as exc_export:
+        assert exc_export.code in (0, None)
+    exported = list(out.glob("*.qpush"))
+    assert len(exported) == 1
+    assert _import(exported[0]) == 0
+    assert _import(_write(tmp_path, _body(fsid), None)) == 1
+    assert _push_rows(file_factory, fsid) == 1
+
+
+@pytest.fixture(autouse=True)
+def _quiet_auto_merge(monkeypatch, tmp_path):
+    """Point the push route's config lookup at an empty file in tmp_path."""
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("{}\n")
+    monkeypatch.setenv("QUIRK_CONFIG_PATH", str(cfg))
