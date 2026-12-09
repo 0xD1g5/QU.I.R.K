@@ -1263,7 +1263,9 @@ automatic merge read the console's `intelligence.profile` and `calibration_overr
 runs. Both resolve the console config the way the dashboard server does: the file named by
 `QUIRK_CONFIG_PATH`, else `./config.yaml` in the working directory (the same directory whose
 `./quirk-output/quirk.db` is the default database). `quirk sensor merge --config <file>` names the
-console config explicitly. That calibration is recorded with
+console config explicitly. Only the file's `intelligence:` block is read, so a console config.yaml
+that holds just `intelligence:`, `security:` and `console:` is enough; a `sensor.yaml` (it carries
+`sensor_id`, `hmac_key`, `console_api_token` or `console_url`) is not a console config. That calibration is recorded with
 the merge and scores the overall merged view and every segment; a sensor's own `intelligence`
 settings are not used. A missing or unreadable console config merges as `balanced`, records no
 calibration, and the merged view says "Calibration not recorded for this scan; scored as balanced."

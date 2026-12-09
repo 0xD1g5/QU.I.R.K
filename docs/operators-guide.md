@@ -2396,8 +2396,10 @@ The merged score uses the console's `intelligence` calibration from `--config`, 
 console server's own config: `QUIRK_CONFIG_PATH`, else `./config.yaml` (the same working directory
 whose `./quirk-output/quirk.db` is the default database). With no readable config, the merge is
 scored as `balanced` and shows "Calibration not recorded for this scan; scored as balanced."
-A `--config` file that is missing, unreadable or not a console config (for example a
-`sensor.yaml`) stops the command with exit status 2 before anything is merged.
+Only the config's `intelligence:` block is read: a console config.yaml with just `intelligence:`,
+`security:` and `console:` is enough. A `--config` file that is missing, unreadable or not a
+console config (a `sensor.yaml`, recognised by its `sensor_id`, `hmac_key`, `console_api_token`
+or `console_url` keys) stops the command with exit status 2 before anything is merged.
 
 `quirk sensor merge` has no output-directory flag: the CBOM files are written next to the
 console database. It re-runs `compute_readiness_score()` and `build_cbom()` over the

@@ -29,6 +29,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Dict, Optional, Tuple
 
 from quirk.models import MergeRun, ScanCalibration, ScanJob
@@ -211,6 +212,11 @@ def is_sensor_origin(endpoints: Any) -> bool:
     )
 
 
+# Top-level keys `quirk sensor enroll` writes to every sensor.yaml and no
+# console config.yaml has (258 review-3 WR-01).
+SENSOR_YAML_KEYS = frozenset({"sensor_id", "hmac_key", "console_api_token", "console_url"})
+
+
 def load_console_calibration(
     config_path: Optional[str] = None,
 ) -> Tuple[str, Overrides, bool]:
@@ -226,7 +232,10 @@ def load_console_calibration(
     this returns ('balanced', None, False). The caller scores balanced but
     records NO calibration on the MergeRun, so the merged view shows the D-03
     "not recorded" note rather than a silent fallback claiming to be recorded.
-    This never raises.
+    258 review-3 WR-01: only the ``intelligence:`` block is read (a push-only
+    console's config.yaml needs no scanner blocks); a file holding a
+    sensor.yaml's enrolment keys (SENSOR_YAML_KEYS) is not a console config
+    and is not recorded either. This never raises.
     """
     from quirk.util.server_config import server_config_path
 
@@ -238,7 +247,7 @@ def load_console_calibration(
         )
         return DEFAULT_PROFILE, None, False
     try:
-        from quirk.config import config_from_dict
+        from quirk.config import intelligence_from_dict
         from quirk.util.yaml_strict import safe_load_strict
 
         with open(effective, encoding="utf-8") as fh:
@@ -249,7 +258,31 @@ def load_console_calibration(
                 "not recorded", effective,
             )
             return DEFAULT_PROFILE, None, False
-        profile, overrides = calibration_from_cfg(config_from_dict(raw))
+        # 258 review-3 WR-01: only intelligence.* is read. A push-only
+        # console's config.yaml need not hold the scanner's assessment:/scan:
+        # blocks, so building a full AppConfig wrongly rejected it. A
+        # sensor.yaml is told apart by the enrolment keys it always carries
+        # and a console config never does.
+        sensor_keys = sorted(SENSOR_YAML_KEYS.intersection(raw))
+        if sensor_keys:
+            logger.warning(
+                "console calibration: %s is a sensor.yaml (has %s), not a "
+                "console config; using balanced, not recorded",
+                effective, ", ".join(sensor_keys),
+            )
+            return DEFAULT_PROFILE, None, False
+        intel_raw = raw.get("intelligence") or {}
+        if not isinstance(intel_raw, dict):
+            logger.warning(
+                "console calibration: %s intelligence: is not a mapping; "
+                "using balanced, not recorded", effective,
+            )
+            return DEFAULT_PROFILE, None, False
+        # The scanner's own parser and normaliser (config_from_dict ->
+        # calibration_from_cfg), so the merge and a local scan read the same
+        # keys the same way.
+        intel = intelligence_from_dict(intel_raw)
+        profile, overrides = calibration_from_cfg(SimpleNamespace(intelligence=intel))
         return profile, overrides, True
     except Exception:  # noqa: BLE001 - a bad console config must not break a merge
         logger.warning(

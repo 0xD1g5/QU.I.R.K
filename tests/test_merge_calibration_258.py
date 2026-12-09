@@ -302,17 +302,136 @@ def test_cli_merge_explicit_config_that_fails_to_load_exits_nonzero(
     if kind == "yaml_error":
         bad.write_text("intelligence: [unclosed\n", encoding="utf-8")
     elif kind == "sensor_yaml":
-        bad.write_text(
-            yaml.safe_dump({"sensor": {"console_url": "https://c.example"}}),
-            encoding="utf-8",
-        )
+        # 258 review-3 WR-01: the real shipped sensor.yaml, not an invented
+        # shape that only failed because it lacked an assessment: block.
+        bad.write_text(_SENSOR_SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
     db_path = _seed_db(tmp_path)
     with pytest.raises(SystemExit) as exc:
         _cmd_merge(argparse.Namespace(db=db_path, stale_days=30, config=str(bad)))
-    assert exc.value.code not in (0, None)
+    assert exc.value.code == 2
     assert str(bad) in capsys.readouterr().err
     with get_session(db_path) as db:
         assert db.query(MergeRun).count() == 0
+
+
+_SENSOR_SAMPLE = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "sensor.sample.yaml"
+
+# What a push-only console needs in its config.yaml: no assessment:, scan:,
+# targets: or output: block (258 review-3 WR-01).
+_MINIMAL_CONSOLE = {
+    "intelligence": {"profile": "strict", "calibration_overrides": O},
+    "security": {"api_token": ""},
+    "console": {"auto_merge": {"enabled": True, "trigger_condition": "all-sensors-in"}},
+}
+
+
+def _enrolled_sensor_yaml(path):
+    """A sensor.yaml written by `quirk sensor enroll`'s own writer and keys."""
+    from quirk.cli.sensor_cmd import _write_sensor_config
+
+    _write_sensor_config(str(path), {
+        "console_url": "https://console.example",
+        "sensor_id": "00000000-0000-0000-0000-000000000001",
+        "segment": "dmz",
+        "engagement": None,
+        "sensor_version": "5.32.0",
+        "hmac_key": "ab" * 32,
+        "console_api_token": "tok",
+        "allow_internal_console": False,
+        "allow_insecure_console": False,
+    })
+    return str(path)
+
+
+def test_minimal_console_config_records_its_calibration_on_both_merge_paths(tmp_path, console):
+    """258 review-3 WR-01: a real console config.yaml holding only
+    intelligence/security/console.auto_merge (a push-only console needs no
+    assessment: block) is the console's calibration. The CLI with --config and
+    the auto-merge both record strict + O, never "not recorded"."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+    from quirk.dashboard.api.routes.sensor import run_auto_merge
+    from quirk.intelligence.calibration import load_console_calibration
+
+    console("lenient", None)  # QUIRK_CONFIG_PATH elsewhere: --config must win
+    cfg = tmp_path / "console-min.yaml"
+    cfg.write_text(yaml.safe_dump(_MINIMAL_CONSOLE), encoding="utf-8")
+    assert load_console_calibration(str(cfg)) == ("strict", O, True)
+
+    cli_dir, auto_dir = tmp_path / "cli", tmp_path / "auto"
+    cli_dir.mkdir()
+    auto_dir.mkdir()
+    cli_db, auto_db = _seed_db(cli_dir), _seed_db(auto_dir)
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=cli_db, stale_days=30, config=str(cfg)))
+    assert exc.value.code == 0
+    run_auto_merge(auto_db, str(cfg))
+
+    expected = _report_score(_union(cli_db), "strict", O)
+    assert expected != _report_score(_union(cli_db), "balanced", None)
+    for row in (_latest_merge_run(cli_db), _latest_merge_run(auto_db)):
+        assert row.calibration_profile == "strict"
+        assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
+        assert row.score == expected
+
+
+def test_explicit_config_tells_a_sensor_yaml_from_a_minimal_console_config(
+    tmp_path, console, capsys,
+):
+    """258 review-3 WR-01: the "not a console config" refusal is decided on
+    content a sensor.yaml has and a console config never has (the enrolment
+    credentials), not on scanner-config completeness. Same DB, same flags:
+    the minimal console config merges (exit 0, strict recorded); the shipped
+    sensor.yaml sample and an enrolment-written sensor.yaml exit 2 and add no
+    MergeRun."""
+    from quirk.cli.sensor_cmd import _cmd_merge
+    from quirk.db import get_session
+
+    db_path = _seed_db(tmp_path)
+    good = tmp_path / "console-min.yaml"
+    good.write_text(yaml.safe_dump(_MINIMAL_CONSOLE), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        _cmd_merge(argparse.Namespace(db=db_path, stale_days=30, config=str(good)))
+    assert exc.value.code == 0
+    assert _latest_merge_run(db_path).calibration_profile == "strict"
+
+    sample = tmp_path / "sensor.yaml"
+    sample.write_text(_SENSOR_SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    enrolled = _enrolled_sensor_yaml(tmp_path / "enrolled-sensor.yaml")
+    for bad in (str(sample), enrolled):
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as exc:
+            _cmd_merge(argparse.Namespace(db=db_path, stale_days=30, config=bad))
+        assert exc.value.code == 2, bad
+        assert bad in capsys.readouterr().err
+        with get_session(db_path) as db:
+            assert db.query(MergeRun).count() == 1, bad
+
+
+def test_documented_cloud_console_merge_form_runs_on_a_minimal_config(tmp_path):
+    """258 review-3 WR-01, real-file probe of docs/deployment-cloud-console.md:
+    `QUIRK_DB_PATH=<db> quirk sensor merge --config <config.yaml>` run as a
+    real process from an unrelated directory against a minimal console
+    config.yaml records that config's calibration."""
+    import subprocess
+    import sys
+
+    db_path = _seed_db(tmp_path)
+    cfg = tmp_path / "etc-quirk-config.yaml"
+    cfg.write_text(yaml.safe_dump(_MINIMAL_CONSOLE), encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("QUIRK_CONFIG_PATH", "QUIRK_DB_PATH")}
+    env["QUIRK_DB_PATH"] = db_path
+    run_scan = Path(__file__).resolve().parents[1] / "run_scan.py"
+    proc = subprocess.run(
+        [sys.executable, str(run_scan), "sensor", "merge", "--config", str(cfg)],
+        cwd=elsewhere, env=env, capture_output=True, text=True, timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr
+    row = _latest_merge_run(db_path)
+    assert row.calibration_profile == "strict"
+    assert row.calibration_overrides_json == json.dumps(O, sort_keys=True)
 
 
 def test_empty_union_merge_run_records_calibration(tmp_path, console):
