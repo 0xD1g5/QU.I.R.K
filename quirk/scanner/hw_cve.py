@@ -32,7 +32,7 @@ STALENESS_THRESHOLD_DAYS: int = 30
 # dates in CVE_TABLE (kept a literal; tests/test_cve_staleness.py enforces
 # the min()). Re-verifying one entry never moves it on its own.
 CVE_TABLE_META = {
-    "last_verified": "2026-12-06",
+    "last_verified": "2026-12-10",
     "source": "NVD",
     "source_url": "https://nvd.nist.gov",
 }
@@ -150,6 +150,16 @@ def _cve(
 # the table-level last_verified (min() of the entries) stays 2026-12-06.
 # Evidence: .planning/phases/259-firmware-cve-reach/259-evidence/catalogs/
 # hw_cve.md.
+# Re-verified 2026-12-10 (261-09): 6 entries against the NVD API (cveId
+# lookups, all 6 IDs); none REJECTED; severity, published, CPE vendor:product
+# and version bounds match for all 6. CVE-2021-0283 also against the CNA
+# record (byte-identical to the 259-02 read, dateUpdated 2024-09-17) and
+# JSA11200, read in a real browser this time (Last Updated 2021-10-27): its
+# 22 affected branches and fixed releases match _CVE_2021_0283_BRANCHES row
+# by row, and the NVD CPE sweep still matches 333 of 341 (8 bare-branch). No
+# corrections. All 6 entries and the table-level date are now 2026-12-10.
+# Evidence: .planning/phases/261-release-5-32-0/261-evidence/catalogs/
+# hw_cve.md.
 _CVE_2021_0283_BRANCHES = [
     {"branch": "12.3", "fixed": "12.3R12-S19"},
     {"branch": "15.1", "fixed": "15.1R7-S10"},
@@ -192,14 +202,14 @@ CVE_TABLE: dict = {
             "Improper exception handling allows unauthorized remote reboot of "
             "Modicon M221 via crafted programming-protocol frames.",
             affected_before="1.6.2.0", published="2018-08-29",
-            last_verified="2026-12-06",
+            last_verified="2026-12-10",
         ),
         _cve(
             "CVE-2018-7821", "HIGH",
             "Cycle-time impact when flooding the M221 Ethernet interface while "
             "the EtherNet/IP adapter is activated (affects SoMachine Basic too).",
             affected_before="1.10.0.0", published="2019-05-22",
-            last_verified="2026-12-06",
+            last_verified="2026-12-10",
         ),
     ],
     ("Cisco", "IOS"): [
@@ -208,14 +218,14 @@ CVE_TABLE: dict = {
             "Buffer overflow in the DHCP relay subsystem allows unauthenticated "
             "remote code execution via crafted DHCPv4 packets (Cisco IOS 12.2-15.6).",
             affected_before="15.7", published="2017-09-29",
-            last_verified="2026-12-06",
+            last_verified="2026-12-10",
         ),
         _cve(
             "CVE-2016-6382", "HIGH",
             "Malformed IPv6 PIM register packet causes unauthenticated remote "
             "device restart / DoS (Cisco IOS 15.2-15.6).",
             affected_before="15.6(3)", published="2016-10-05",
-            last_verified="2026-12-06",
+            last_verified="2026-12-10",
         ),
     ],
     ("Juniper", "Junos"): [
@@ -225,7 +235,7 @@ CVE_TABLE: dict = {
             "crafted packet sequences targeting the device directly (multi-branch).",
             affected_branches=_CVE_2021_0283_BRANCHES,
             published="2021-07-15",
-            last_verified="2026-12-09",
+            last_verified="2026-12-10",
         ),
     ],
     # RESEARCH.md Open Question 1: no NVD/CISA advisory names "FX16"
@@ -241,7 +251,7 @@ CVE_TABLE: dict = {
             "Path-traversal flaw in Tridium Niagara (used by Facility Explorer) "
             "exploitable by an authenticated admin on Windows installations.",
             affected_before=None, published="2018-08-20",
-            last_verified="2026-12-06",
+            last_verified="2026-12-10",
         ),
     ],
 }
