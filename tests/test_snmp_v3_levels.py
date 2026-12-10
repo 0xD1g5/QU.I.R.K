@@ -189,3 +189,13 @@ def test_v3_answered_get_still_reports_auth_no_priv(monkeypatch):
     assert result["snmp_version_used"] == "v3"
     assert result["snmp_security_level"] == "authNoPriv"
     assert result["snmp_v3_failure_kind"] is None
+
+
+def test_v3_protocol_mismatch_survives_later_refusals(monkeypatch):
+    # Phase 261 WR-02: a later errorStatus must not overwrite the more
+    # specific D-02 protocol-mismatch state recorded on an earlier OID.
+    mismatch = ("unsupportedSecurityLevel", _ErrStatus("noError", 0), 0, [])
+    refused = (None, _ErrStatus("authorizationError", 16), 0, [("oid", None)])
+    result = _run_v3_probe(monkeypatch, [mismatch, refused, refused])
+    assert result["snmp_version_used"] is None
+    assert result["snmp_v3_failure_kind"] == "protocol-mismatch"

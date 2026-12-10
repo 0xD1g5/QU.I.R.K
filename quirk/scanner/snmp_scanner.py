@@ -257,6 +257,18 @@ def _classify_v3_failure(error_indication: object) -> str:
         return "protocol-mismatch"
     return "auth-failed"
 
+
+def _merge_v3_failure(previous: Optional[str], new: str) -> str:
+    """Keep a more specific failure kind over the generic ``auth-failed``.
+
+    Phase 261 WR-02: ``failure_kind`` is gathered across three OIDs. A
+    ``protocol-mismatch`` (D-02's distinct crypto-hygiene state) seen on an
+    earlier OID must survive a later generic refusal.
+    """
+    if previous is not None and previous != "auth-failed":
+        return previous
+    return new
+
 # ---------------------------------------------------------------------------
 # sysdescrparser dispatch table (classes that expose .parse() returning self
 # on match or False on miss).
@@ -460,7 +472,9 @@ async def _async_probe_v3(
                     ObjectTypeV3(ObjectIdentityV3(oid_str)),
                 )
                 if err_indication:
-                    failure_kind = _classify_v3_failure(err_indication)
+                    failure_kind = _merge_v3_failure(
+                        failure_kind, _classify_v3_failure(err_indication)
+                    )
                     _LOG.debug(
                         "SNMPv3 OID %s probe %s failed: %s", oid_str, host, safe_str(err_indication)
                     )
@@ -470,10 +484,13 @@ async def _async_probe_v3(
                     # authorizationError for a priv-required user asked
                     # without priv) arrives as a PDU errorStatus with no
                     # errorIndication. It is a failure, not a v3 session.
-                    failure_kind = _classify_v3_failure(
-                        err_status.prettyPrint()
-                        if hasattr(err_status, "prettyPrint")
-                        else err_status
+                    failure_kind = _merge_v3_failure(
+                        failure_kind,
+                        _classify_v3_failure(
+                            err_status.prettyPrint()
+                            if hasattr(err_status, "prettyPrint")
+                            else err_status
+                        ),
                     )
                     _LOG.debug(
                         "SNMPv3 OID %s probe %s refused: %s",
@@ -486,7 +503,7 @@ async def _async_probe_v3(
                     if str_val and str_val not in ("", "noSuchObject", "noSuchInstance"):
                         result[key] = str_val
             except Exception as exc:
-                failure_kind = _classify_v3_failure(exc)
+                failure_kind = _merge_v3_failure(failure_kind, _classify_v3_failure(exc))
                 _LOG.debug("SNMPv3 OID %s probe %s failed: %s", oid_str, host, safe_str(exc))
 
         if failure_kind is not None and not any(
