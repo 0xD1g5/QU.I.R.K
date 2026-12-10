@@ -264,6 +264,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   replaced by the exception class name wherever `safe_str` is used (log lines, stored scan errors, notification
   delivery records and scheduled-run failure reasons), as other credential-shaped messages already were.
 - Sensor result ingest is hardened for pushed and imported results. Upgrade the console and sensors in either order; no re-enrollment is needed (999.124).
+- The URL allowlist's check for the console's own address now covers more of the addresses the console answers on.
 
 ## [5.31.0] - 2026-12-06
 

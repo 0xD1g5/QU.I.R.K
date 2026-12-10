@@ -12,6 +12,8 @@ Covers:
   - ValidationResult type assertions
   - Phase 123 SSRF-04: console endpoint blocked even with allow_internal=True
 """
+import ipaddress
+
 import pytest
 
 from quirk.util.url_allowlist import (
@@ -181,3 +183,53 @@ def test_console_check_noop_when_not_serving(monkeypatch):
     # console env vars → console check is a no-op; allow_internal suppresses loopback.
     r = validate_external_url("http://127.0.0.1:8512/", allow_internal=True)
     assert r.ok is True
+
+
+# ---------------------------------------------------------------------------
+# Console-address check: further cases (Phase 260)
+# ---------------------------------------------------------------------------
+
+
+def _console(monkeypatch, host, port="8512", local=()):
+    import quirk.util.url_allowlist as ua
+
+    monkeypatch.setenv("QUIRK_SERVE_HOST", host)
+    monkeypatch.setenv("QUIRK_SERVE_PORT", port)
+    monkeypatch.setattr(
+        ua, "_local_interface_addresses",
+        lambda: {ipaddress.ip_address(a) for a in local},
+        raising=False,
+    )
+
+
+@pytest.mark.parametrize("host, url", [
+    ("0.0.0.0", "http://127.0.0.1:8512/api/scan"),
+    ("0.0.0.0", "http://127.0.0.5:8512/"),
+    ("::", "http://[::1]:8512/"),
+    ("::", "http://127.0.0.1:8512/"),
+])
+def test_console_address_check_case_1(monkeypatch, host, url):
+    _console(monkeypatch, host)
+    r = validate_external_url(url, allow_internal=True)
+    assert (r.ok, r.reason) == (False, RC_CONSOLE_ENDPOINT)
+
+
+def test_console_address_check_case_2(monkeypatch):
+    _console(monkeypatch, "0.0.0.0", local=("10.1.2.3",))
+    r = validate_external_url("http://10.1.2.3:8512/", allow_internal=True)
+    assert (r.ok, r.reason) == (False, RC_CONSOLE_ENDPOINT)
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:9090/",   # another port on the same host
+    "http://10.9.9.9:8512/",    # same port, not an address of this host
+])
+def test_console_address_check_case_3(monkeypatch, url):
+    _console(monkeypatch, "0.0.0.0", local=("10.1.2.3",))
+    assert validate_external_url(url, allow_internal=True).ok is True
+
+
+def test_console_address_check_case_4(monkeypatch):
+    """A console on one specific address still refuses only that address."""
+    _console(monkeypatch, "127.0.0.1")
+    assert validate_external_url("http://127.0.0.5:8512/", allow_internal=True).ok is True
