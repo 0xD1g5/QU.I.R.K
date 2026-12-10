@@ -322,7 +322,24 @@ Plans:
   2. The CISA/NIST CBOM minimum-elements status is recorded; if the guidance has been published, every gap against QU.I.R.K.'s CBOM output has a ledger row.
   3. The six stale UAT-SERIES results are re-run or re-dispositioned, `docs/release-process.md` has no towncrier step, and the 252 Part 3 authNoPriv badge has a recorded decision (a lab agent with `lab.sh`, README and oracle updated, or formal acceptance of the automated coverage).
   4. `v5.32.0` is on PyPI and GitHub Releases, UAT-1-02 passes on the published wheel, and the release notes name every score and CBOM output change with SCORE-23's measurement and list UAT-251-17, UAT-251-18, the 252 authNoPriv badge and the cloud-init VM boot as carried.
-**Plans**: TBD
+**Plans**: 15 plans
+
+Plans:
+- [ ] 261-01-PLAN.md — Precondition, advisory record, catalog trip dates, pqc_deadlines and QRAMM re-verify
+- [ ] 261-02-PLAN.md — CMVP re-verify by hand
+- [ ] 261-03-PLAN.md — snmp_meta re-verify
+- [ ] 261-04-PLAN.md — hardware_meta re-verify
+- [ ] 261-05-PLAN.md — CBOM minimum-elements watch
+- [ ] 261-06-PLAN.md — authNoPriv lab user and live badge check
+- [ ] 261-07-PLAN.md — Six stale UAT results; UAT-251-17/18 to PASS
+- [ ] 261-08-PLAN.md — Towncrier removal
+- [ ] 261-09-PLAN.md — hw_cve re-verify, close to the tag
+- [ ] 261-10-PLAN.md — Release prep: dry-run, CHANGELOG 5.32.0, release notes, version bump
+- [ ] 261-11-PLAN.md — UAT Series 261, leftover ledger rows, vault sync
+- [ ] 261-12-PLAN.md — Full suite, PR, CI, operator merge
+- [ ] 261-13-PLAN.md — Main gate, A-02 fallback, post-merge dry-run, GO/NO-GO
+- [ ] 261-14-PLAN.md — Operator tag; publish verification and UAT-1-02 on the published wheel
+- [ ] 261-15-PLAN.md — Close manifest and final VALIDATION
 
 ## Previous Milestone: v5.31 Settings Truth — SHIPPED 2026-12-04 → 2026-12-06 (tags `v5.30.1`, `v5.31.0`)
 
