@@ -61,8 +61,11 @@ from quirk.cbom.classifier import classify_algorithm, _ALGORITHM_TABLE
 # 90-day cadence, matching QRAMM/CMVP — see module docstring.
 STALENESS_THRESHOLD_DAYS: int = 90
 
+# 2026-12-09: re-verified against FR Doc 2026-12909 (Federal Register API record
+# and full text; the document page served a CAPTCHA) (261-01): all four
+# deadlines unchanged, no CNSA reference in the text, no corrections.
 PQC_DEADLINE_TABLE_META = {
-    "last_verified": "2026-11-19",
+    "last_verified": "2026-12-09",
     "source": (
         "Federal Register Vol. 91 No. 121 (2026-06-25), FR Doc 2026-12909, "
         "Executive Order 14412"
