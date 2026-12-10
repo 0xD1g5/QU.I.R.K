@@ -402,6 +402,18 @@ def test_secg03_case_9():
         _ingest_envelope(envelope, config_path="", db=object())
 
 
+def test_secg03_case_11():
+    """An explicit None is refused too; tests use the named opt-out."""
+    from quirk.cli.console_cmd import _ingest_envelope
+
+    envelope = {"payload_id": str(uuid.uuid4()), "sensor_id": "s", "segment": "a", "findings": []}
+    with pytest.raises(TypeError, match="push_body"):
+        _ingest_envelope(envelope, config_path="", db=object(), push_body=None)
+
+
+_HELPER_FILE = "quirk/cli/console_cmd.py"
+
+
 def test_secg03_case_10():
     """Every production caller of the shared ingest helper passes push_body,
     and none passes a literal None. Call sites are found from source at run
@@ -430,3 +442,30 @@ def test_secg03_case_10():
                 f"{where} passes push_body=None"
             )
     assert len(sites) >= 2, sites  # the HTTP route and the file import
+
+    # Indirect forms the call scan cannot follow: an import alias, or any
+    # reference to the helper that is not a direct call. The test opt-out
+    # may only be named where it is defined.
+    other = []
+    for path in sorted(root.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        rel = f"{path.relative_to(root.parent)}"
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+        called = {
+            id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.alias) and node.name == "_ingest_envelope" and node.asname:
+                other.append(f"{rel}: import alias {node.asname}")
+            elif isinstance(node, (ast.Name, ast.Attribute)):
+                name = node.id if isinstance(node, ast.Name) else node.attr
+                if name == "_ingest_envelope" and id(node) not in called:
+                    if not (rel == _HELPER_FILE and isinstance(node, ast.Name)
+                            and isinstance(node.ctx, ast.Store)):
+                        other.append(f"{rel}:{node.lineno} non-call reference")
+                if name == "SKIP_PUSH_CHECK_FOR_TESTS" and rel != _HELPER_FILE:
+                    other.append(f"{rel}:{node.lineno} uses the test opt-out")
+            elif isinstance(node, ast.Constant) and node.value == "_ingest_envelope":
+                other.append(f"{rel}:{node.lineno} names the helper as a string")
+    assert other == [], other

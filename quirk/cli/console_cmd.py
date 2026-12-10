@@ -570,6 +570,11 @@ def _parse_dt(value: object) -> datetime | None:
 #: argument out is refused rather than ingested unchecked.
 _PUSH_BODY_UNSET = object()
 
+#: The one way to ingest without the push check: tests that exercise unrelated
+#: ingest behaviour pass this. ``None`` is refused like an omitted argument,
+#: and a source scan test keeps this name out of every other module in quirk/.
+SKIP_PUSH_CHECK_FOR_TESTS = object()
+
 
 def _ingest_envelope(
     envelope: dict,
@@ -610,11 +615,13 @@ def _ingest_envelope(
         value (None when absent) and, for HTTPS, the stored hash of the bearer
         token the push presented. Checked by ``_check_push_tag`` before anything is written;
         a refusal raises PushRefusedError (air-gap: ERROR line, exit 1).
-        Required: leaving it out raises TypeError. Only tests pass None, which
-        skips the check.
+        Required: leaving it out, or passing None, raises TypeError. Tests that
+        do not exercise the check pass ``SKIP_PUSH_CHECK_FOR_TESTS``.
     """
-    if push_body is _PUSH_BODY_UNSET:
-        raise TypeError("_ingest_envelope requires push_body (tests may pass None)")
+    if push_body is _PUSH_BODY_UNSET or push_body is None:
+        raise TypeError(
+            "_ingest_envelope requires push_body (tests: SKIP_PUSH_CHECK_FOR_TESTS)"
+        )
     from sqlalchemy.exc import IntegrityError
     from sqlalchemy.orm import sessionmaker
 
@@ -647,7 +654,7 @@ def _ingest_envelope(
             raise ValueError("invalid payload_id")
 
         tag_ok = False
-        if push_body is not None:
+        if push_body is not SKIP_PUSH_CHECK_FOR_TESTS:
             tag_ok = _check_push_tag(db, sensor_id, push_body, push_tag, token_hashes)
 
         # --- Dedup: insert SensorPush row; flush to trigger UNIQUE constraint ---

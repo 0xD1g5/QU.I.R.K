@@ -10,6 +10,7 @@ backslash and a non-ASCII character (D-12). Type-guard tests (D-13) pin that
 wrong-typed finding values decode to None and never raise at ingest.
 """
 from __future__ import annotations
+from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
 import json
 import uuid
@@ -144,7 +145,7 @@ def test_every_column_round_trips_for_each_protocol(
     ep = CryptoEndpoint(**sent)
     findings = json.loads(json.dumps([_endpoint_to_dict(ep)]))
     _ingest_envelope(
-        _make_envelope(sensor_id, findings), config_path="", skip_replay_window=True, push_body=None
+        _make_envelope(sensor_id, findings), config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS
     )
 
     row = _query_endpoint(db_path, sent["host"])
@@ -190,7 +191,7 @@ def _ingest_with(tmp_path, monkeypatch, name: str, **overrides):
     finding = json.loads(json.dumps(_endpoint_to_dict(ep)))
     finding.update(overrides)
     _ingest_envelope(
-        _make_envelope(sensor_id, [finding]), config_path="", skip_replay_window=True, push_body=None
+        _make_envelope(sensor_id, [finding]), config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS
     )
     row = _query_endpoint(db_path, "guard.example")
     # The rest of the row still stores.

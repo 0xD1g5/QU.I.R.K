@@ -18,6 +18,7 @@ value back off an actual, persisted ``CryptoEndpoint`` DB row, not off the
 envelope or dict in memory.
 """
 from __future__ import annotations
+from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
 import json
 import uuid
@@ -116,7 +117,7 @@ def test_sensor_push_round_trip_preserves_spki_fingerprint(
     wire_finding = json.loads(json.dumps(finding))
 
     env = _make_envelope(sensor_id, findings=[wire_finding])
-    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
 
     row = _query_endpoint(db_path, "spki-a.example", 443)
     assert row.cert_spki_fingerprint == SENTINEL_FINGERPRINT
@@ -151,7 +152,7 @@ def test_sensor_push_omitting_key_ingests_with_null_no_exception(
 
     env = _make_envelope(sensor_id, findings=[wire_finding])
     # Must not raise (KeyError or otherwise).
-    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
 
     row = _query_endpoint(db_path, "spki-b.example", 443)
     assert row.cert_spki_fingerprint is None
