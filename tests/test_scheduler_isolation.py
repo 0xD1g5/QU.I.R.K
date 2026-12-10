@@ -647,6 +647,99 @@ def test_unrecordable_failure_does_not_rerun_while_the_retry_still_fails(
 
 
 # ---------------------------------------------------------------------------
+# R3-IN-02 / R3-IN-01: what a waiting failure record holds, and how many
+# ---------------------------------------------------------------------------
+
+
+class _Output:
+    """Stand-in for captured scan output, so a test can see whether it is freed."""
+
+
+def test_waiting_failure_record_does_not_retain_the_scan_output(
+    cwd, clock, monkeypatch, locked_commits,
+):
+    import gc
+    import weakref
+
+    db_path = _file_db(cwd)
+    _add(db_path, "locked")
+    refs = []
+
+    class _LockingPopen(FakePopen):
+        def communicate(self):
+            out = _Output()
+            refs.append(weakref.ref(out))
+            locked_commits["left"] = 3
+            return out, b""
+
+    monkeypatch.setattr(sc.subprocess, "Popen", lambda cmd, **k: _LockingPopen(0))
+
+    _tick(db_path, db_path)
+    assert sc._PENDING_FAILURE_RECORDS, "expected a waiting record"
+    gc.collect()
+    assert refs[0]() is None, "the waiting record still holds the scan's frames"
+    for records in sc._PENDING_FAILURE_RECORDS.values():
+        for record in records:
+            assert not any(isinstance(v, BaseException) for v in vars(record).values())
+
+
+def test_a_second_waiting_failure_does_not_replace_the_first(
+    cwd, clock, monkeypatch, locked_commits,
+):
+    """Every-minute schedule: the database stays unwritable across two cron
+    times, so two dispatches fail and neither can be recorded. Both runs are
+    finished once the database accepts writes."""
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "minutely", cron="* * * * *", last_run_at=None)
+
+    class _LockingPopen(FakePopen):
+        def communicate(self):
+            locked_commits["left"] = 3
+            return b"", b""
+
+    monkeypatch.setattr(sc.subprocess, "Popen", lambda cmd, **k: _LockingPopen(0))
+
+    _tick(db_path, db_path)                     # dispatch 1: unrecorded
+    clock.now = T0 + timedelta(minutes=2)
+    locked_commits["left"] = 1                  # the retry of record 1 fails
+    _tick(db_path, db_path)                     # dispatch 2: unrecorded too
+    assert [r.status for r in _runs(db_path, sid)] == ["running", "running"]
+
+    clock.now = T0 + timedelta(minutes=2, seconds=30)
+    _tick(db_path, db_path)                     # database writable again
+    assert [r.status for r in _runs(db_path, sid)] == ["completed", "completed"]
+    assert sc._PENDING_FAILURE_RECORDS == {}
+
+
+def test_daemon_loop_recovers_stale_runs_at_every_check(cwd, clock, popen, monkeypatch):
+    """A stale running row that appears after start-up is marked interrupted
+    by the loop itself, without a restart."""
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "stale")
+    seen = []
+
+    def tick(db, config_path, scan_config_path=None):
+        seen.append(1)
+        if len(seen) == 1:
+            db.add(ScheduledRun(schedule_id=sid, dispatched_at=T0 - timedelta(hours=3),
+                                status="running"))
+            db.commit()
+            return 0
+        sc._stop_flag = True
+        return 0
+
+    monkeypatch.setattr(sc, "_stop_flag", False)
+    monkeypatch.setattr(sc, "_check_and_dispatch_due", tick)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc.signal, "signal", lambda *a: None)
+
+    sc.run_scheduler(["run", "--config", db_path])
+
+    runs = _runs(db_path, sid)
+    assert [(r.status, r.scan_output_path) for r in runs] == [("failed", "INTERRUPTED")]
+
+
+# ---------------------------------------------------------------------------
 # SC6 (2): real-shape legs
 # ---------------------------------------------------------------------------
 

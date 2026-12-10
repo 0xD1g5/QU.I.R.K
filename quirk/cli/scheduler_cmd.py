@@ -41,10 +41,13 @@ from quirk.otics_cadence import (
 _stop_flag = False
 
 #: 260 R2-WR-01: dispatch failures whose recording also failed (for example a
-#: locked database), keyed by schedule id -> (sid, name, dispatch time, exc).
-#: Each check retries the write first, and the schedule is not dispatched
-#: again before its next scheduled time after that dispatch.
+#: locked database), keyed by schedule id -> list of ``_PendingFailure`` in
+#: dispatch order (R3-IN-01: a new failure never replaces an older one; at most
+#: ``_PENDING_FAILURE_CAP`` per schedule). Each check retries the writes first,
+#: and the schedule is not dispatched again before its next scheduled time
+#: after its latest waiting dispatch.
 _PENDING_FAILURE_RECORDS: dict = {}
+_PENDING_FAILURE_CAP = 16
 
 
 def _handle_signal(signum, frame) -> None:
@@ -612,9 +615,9 @@ def _check_and_dispatch_due(
             )
             continue
         pending = _PENDING_FAILURE_RECORDS.get(s.id)
-        if pending is not None:
+        if pending:
             # R2-WR-01: its last dispatch is not recorded yet; A-04 still holds.
-            next_run = croniter(s.cron_expr, pending[2]).get_next(datetime)
+            next_run = croniter(s.cron_expr, pending[-1].now).get_next(datetime)
         if next_run <= now:
             # 260 D-17 (SECG-07): one bad schedule must not stop the daemon.
             # Exception only: SystemExit / KeyboardInterrupt still stop it.
@@ -627,6 +630,25 @@ def _check_and_dispatch_due(
     return dispatched
 
 
+class _PendingFailure:
+    """What ``_write_dispatch_failure`` needs, and nothing else (R3-IN-02).
+
+    No exception object is kept, so the dispatch frames (and the captured scan
+    output they hold) are freed while the record waits to be written.
+    """
+
+    def __init__(self, sid: int, sname: str, now: datetime, exc: BaseException):
+        self.sid, self.sname, self.now = sid, sname, now
+        if isinstance(exc, ScheduleDispatchError):
+            self.reason = _failure_reason(exc.key, exc.exc)
+        else:
+            self.reason = _failure_reason("dispatch-error", exc)
+        self.run_id = getattr(exc, "run_id", None)
+        self.scan_status = getattr(exc, "scan_status", None)
+        self.scan_reason = getattr(exc, "scan_reason", None)
+        self.output_path = getattr(exc, "output_path", None)
+
+
 def _record_dispatch_failure(
     db: Session, sid: int, sname: str, now: datetime, exc: Exception
 ) -> None:
@@ -636,13 +658,23 @@ def _record_dispatch_failure(
     the dispatch fail), log it and return so the daemon keeps running.
     Exception only: SystemExit / KeyboardInterrupt still stop the daemon.
     """
+    record = None
     try:
-        _write_dispatch_failure(db, sid, sname, now, exc)
+        record = _PendingFailure(sid, sname, now, exc)
+        _write_dispatch_failure(db, record)
     except Exception as rec_exc:  # noqa: BLE001
         _safe_rollback(db)
         # R2-WR-01: keep it in memory; the next check retries the write and
         # the schedule waits for its next scheduled time meanwhile.
-        _PENDING_FAILURE_RECORDS[sid] = (sid, sname, now, exc)
+        if record is not None:
+            waiting = _PENDING_FAILURE_RECORDS.setdefault(sid, [])
+            waiting.append(record)
+            if len(waiting) > _PENDING_FAILURE_CAP:
+                dropped = waiting.pop(0)
+                logging.getLogger(__name__).error(
+                    "Schedule %r: too many failures waiting to be recorded; dropped "
+                    "the oldest (dispatched %s): %s", sname, dropped.now, dropped.reason,
+                )
         logging.getLogger(__name__).error(
             "Schedule %r failed and the failure could not be recorded yet "
             "(retried at the next check): %s",
@@ -667,27 +699,27 @@ def _safe_rollback(db: Session) -> None:
 
 def _retry_pending_failure_records(db: Session) -> None:
     """R2-WR-01: write any dispatch failure an earlier check could not record."""
-    for sid, record in list(_PENDING_FAILURE_RECORDS.items()):
-        try:
-            _write_dispatch_failure(db, *record)
-        except Exception as exc:  # noqa: BLE001
-            _safe_rollback(db)
-            logging.getLogger(__name__).error(
-                "Schedule %r failure still could not be recorded: %s",
-                record[1], safe_str(exc),
-            )
-        else:
+    for sid, waiting in list(_PENDING_FAILURE_RECORDS.items()):
+        while waiting:
+            record = waiting[0]
+            try:
+                _write_dispatch_failure(db, record)
+            except Exception as exc:  # noqa: BLE001
+                _safe_rollback(db)
+                logging.getLogger(__name__).error(
+                    "Schedule %r failure still could not be recorded: %s",
+                    record.sname, safe_str(exc),
+                )
+                break
+            waiting.pop(0)
+        if not waiting:
             _PENDING_FAILURE_RECORDS.pop(sid, None)
 
 
-def _write_dispatch_failure(
-    db: Session, sid: int, sname: str, now: datetime, exc: Exception
-) -> None:
+def _write_dispatch_failure(db: Session, record: _PendingFailure) -> None:
     db.rollback()  # discards the flushed pending row and any half-written state
-    if isinstance(exc, ScheduleDispatchError):
-        reason = _failure_reason(exc.key, exc.exc)
-    else:
-        reason = _failure_reason("dispatch-error", exc)
+    sid, sname, now, reason = record.sid, record.sname, record.now, record.reason
+    exc = record  # carries run_id / scan_status / scan_reason / output_path
     schedule = db.get(ScheduledScan, sid)
     if schedule is None:
         # The schedule (and its runs) was deleted while it was dispatching.
@@ -841,6 +873,16 @@ def run_scheduler(argv: list[str]) -> None:
         # and the next tick runs. Exception only, never BaseException.
         try:
             with get_session(db_path) as db:
+                # R3-IN-01: stale-run recovery at every check, not only at
+                # start-up, so a run left "running" is finished without a restart.
+                try:
+                    _recover_stale_runs(db)
+                except Exception as rec_exc:  # noqa: BLE001
+                    _safe_rollback(db)
+                    logging.getLogger(__name__).error(
+                        "Stale-run recovery failed; retrying at the next check: %s",
+                        safe_str(rec_exc),
+                    )
                 _check_and_dispatch_due(db, db_path, scan_config_path=scan_config_path)
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).error(
