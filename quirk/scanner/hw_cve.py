@@ -147,7 +147,8 @@ def _cve(
 # that serves no advisory text without a browser, and the executor had none.
 # Severity HIGH and published 2021-07-15 unchanged. The other five entries
 # were NOT re-verified in 259-02 and keep last_verified 2026-12-06, so
-# the table-level last_verified (min() of the entries) stays 2026-12-06.
+# the table-level last_verified (min() of the entries) stayed 2026-12-06
+# (superseded by the 261-09 re-verification below).
 # Evidence: .planning/phases/259-firmware-cve-reach/259-evidence/catalogs/
 # hw_cve.md.
 # Re-verified 2026-12-10 (261-09): 6 entries against the NVD API (cveId
