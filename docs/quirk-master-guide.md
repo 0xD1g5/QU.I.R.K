@@ -8501,7 +8501,7 @@ Every top-level command has a recorded dashboard surface or a written reason it 
 | Label | When it is recorded |
 |-------|---------------------|
 | `scan-config-unreadable` | The `--scan-config` file could not be loaded when the schedule was due. |
-| `db-path-ambiguous` | The run's database could not be chosen because more than one candidate database exists (see the database note below). |
+| `db-path-ambiguous` | Only with `--config :memory:`: the run's database could not be chosen because more than one candidate database exists (see the database note below). Any other daemon resolves its database once at start-up (several candidates exit `2` there), so it never records this label. |
 | `dispatch-error` | Any other error while the run was being started or its result saved. A scan that exited `0` stays `completed` even if saving its result fails afterwards. |
 | `no-target` | The schedule has no target and the daemon has no `--scan-config`. |
 | `config-005` | The scan config has a field written twice (`QRK-CONFIG-005`) at the time the schedule was due. |
