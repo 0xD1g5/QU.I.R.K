@@ -277,9 +277,11 @@ database per engagement (see Known defects).
   column in reports changes for those modules. Before, ECDSA was wrongly listed for certificates 5034 and 5036, KAS
   for 5263, and KBKDF for 5263, 5270, 5238 and 4718; SHA-3, CVL, KTS, KDA, EdDSA, KAS, KBKDF and TripleDES are now
   listed where CSRC publishes them.
-- An SNMPv3 agent that refuses every requested value, for example a user that requires privacy asked without it, is
-  no longer reported as a working v3 session. The probe now counts the refusal as a failed v3 attempt and falls back
-  as configured, so the Hardware page no longer shows a `v3 <level>` label for that host.
+- An SNMPv3 agent that refuses every requested value, for example a user that requires privacy asked without it, or
+  a user whose view hides the system values, is no longer reported as a working v3 session. The probe now counts the
+  refusal as a failed v3 attempt and falls back as configured, so the Hardware page no longer shows a `v3 <level>`
+  label for that host. A host that answers some of the values is still shown as a v3 session, and a security-level
+  mismatch is no longer relabelled as a plain v3 failure when later values are refused.
 
 ### Security
 
