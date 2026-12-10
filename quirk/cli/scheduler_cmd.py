@@ -496,6 +496,9 @@ def _dispatch_schedule(
         run.status = "completed" if proc.returncode == 0 else "failed"
         if proc.returncode != 0:
             run.failure_reason = _failure_reason(f"scan-exit-{proc.returncode}")
+        else:
+            # 260 IN-02: clear any reason another process wrote meanwhile.
+            run.failure_reason = None
     except Exception as _exc:
         run.status = "failed"
         run.failure_reason = _failure_reason("launch-failed", _exc)

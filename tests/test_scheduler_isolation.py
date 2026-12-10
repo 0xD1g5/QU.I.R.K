@@ -360,6 +360,29 @@ def test_schedule_deleted_mid_dispatch_adds_no_row(cwd, clock, monkeypatch):
     assert _runs(db_path) == []
 
 
+def test_completed_run_clears_a_reason_written_by_another_process(cwd, clock, monkeypatch):
+    """IN-02: another daemon's stale-run recovery can mark the row failed while
+    this scan runs; when the scan then exits 0 the row reads completed with no
+    reason."""
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "long-scan")
+
+    class _RecoveredPopen(FakePopen):
+        def communicate(self):
+            with get_session(db_path) as other:
+                row = other.query(ScheduledRun).filter(ScheduledRun.schedule_id == sid).one()
+                row.status = "failed"
+                row.failure_reason = "interrupted: the scheduler stopped"
+            return b"", b""
+
+    monkeypatch.setattr(sc.subprocess, "Popen", lambda cmd, **k: _RecoveredPopen(0))
+
+    _tick(db_path, db_path)
+
+    runs = _runs(db_path, sid)
+    assert [(r.status, r.failure_reason) for r in runs] == [("completed", None)]
+
+
 # ---------------------------------------------------------------------------
 # SC6 (2): real-shape legs
 # ---------------------------------------------------------------------------
