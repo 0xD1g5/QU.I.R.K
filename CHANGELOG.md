@@ -249,7 +249,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 - One failing schedule no longer stops `quirk scheduler run`. The daemon records that schedule's run as failed with a
   reason, logs an ERROR, carries on with the other schedules and tries the failed one again at its next scheduled
-  time. A `--scan-config` that cannot be loaded at start-up now logs a WARNING, and each due schedule records a failed
+  time. A database error while recording that failure, or during a whole check, is logged and the next check still
+  runs. A `--scan-config` that cannot be loaded at start-up now logs a WARNING, and each due schedule records a failed
   run until the file is fixed. Three earlier failure cases (no target and no `--scan-config`, a scan config with a
   field written twice, an unreadable server config) still record a failed run on every 60-second check while the
   condition lasts.

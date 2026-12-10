@@ -604,7 +604,28 @@ def _check_and_dispatch_due(
 def _record_dispatch_failure(
     db: Session, sid: int, sname: str, now: datetime, exc: Exception
 ) -> None:
-    """Record a failed run for a dispatch that raised (260 D-17, A-04)."""
+    """Record a failed run for a dispatch that raised (260 D-17, A-04).
+
+    260 WR-02: if recording itself fails (the same locked or full DB that made
+    the dispatch fail), log it and return so the daemon keeps running.
+    Exception only: SystemExit / KeyboardInterrupt still stop the daemon.
+    """
+    try:
+        _write_dispatch_failure(db, sid, sname, now, exc)
+    except Exception as rec_exc:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        logging.getLogger(__name__).error(
+            "Schedule %r failed and the failure could not be recorded: %s",
+            sname, safe_str(rec_exc),
+        )
+
+
+def _write_dispatch_failure(
+    db: Session, sid: int, sname: str, now: datetime, exc: Exception
+) -> None:
     db.rollback()  # discards the flushed pending row and any half-written state
     if isinstance(exc, ScheduleDispatchError):
         reason = _failure_reason(exc.key, exc.exc)
@@ -748,8 +769,15 @@ def run_scheduler(argv: list[str]) -> None:
     # Long-running loop (D-05): sleep in 1-second increments for SIGINT responsiveness
     global _stop_flag
     while not _stop_flag:
-        with get_session(db_path) as db:
-            _check_and_dispatch_due(db, db_path, scan_config_path=scan_config_path)
+        # 260 WR-02: a DB error in one tick (e.g. a locked database) is logged
+        # and the next tick runs. Exception only, never BaseException.
+        try:
+            with get_session(db_path) as db:
+                _check_and_dispatch_due(db, db_path, scan_config_path=scan_config_path)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).error(
+                "Scheduler tick failed; retrying at the next check: %s", safe_str(exc)
+            )
         # 60 × 1-second sleep — allows _stop_flag to be checked each second
         for _ in range(60):
             if _stop_flag:

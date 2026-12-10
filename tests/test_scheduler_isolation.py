@@ -384,6 +384,96 @@ def test_completed_run_clears_a_reason_written_by_another_process(cwd, clock, mo
 
 
 # ---------------------------------------------------------------------------
+# WR-02: a DB error while recording the failure does not stop the daemon
+# ---------------------------------------------------------------------------
+
+
+def test_recording_failure_does_not_stop_the_tick(cwd, clock, popen, monkeypatch, caplog):
+    db_path = _file_db(cwd)
+    a = _add(db_path, "sched-a")
+    b = _add(db_path, "sched-b")
+    calls = []
+
+    def boom_dispatch(schedule, db, config_path, scan_config_path=None):
+        calls.append(schedule.name)
+        raise RuntimeError("database is locked")
+
+    def boom_reason(*args, **kwargs):  # first step of recording the failure
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(sc, "_dispatch_schedule", boom_dispatch)
+    monkeypatch.setattr(sc, "_failure_reason", boom_reason)
+    caplog.set_level(logging.ERROR, logger="quirk.cli.scheduler_cmd")
+
+    _tick(db_path, db_path)  # must not raise
+
+    assert calls == ["sched-a", "sched-b"]
+    assert any("could not be recorded" in r.getMessage() for r in caplog.records)
+    assert _runs(db_path, a) == [] and _runs(db_path, b) == []
+
+
+def test_recording_guard_does_not_swallow_keyboardinterrupt(cwd, clock, popen, monkeypatch):
+    db_path = _file_db(cwd)
+    _add(db_path, "sched-a")
+
+    def boom_dispatch(schedule, db, config_path, scan_config_path=None):
+        raise RuntimeError("database is locked")
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(sc, "_dispatch_schedule", boom_dispatch)
+    monkeypatch.setattr(sc, "_failure_reason", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _tick(db_path, db_path)
+
+
+def test_daemon_loop_survives_a_failing_tick(cwd, clock, popen, monkeypatch, caplog):
+    db_path = _file_db(cwd)
+    ticks = []
+
+    def flaky_tick(db, config_path, scan_config_path=None):
+        ticks.append(1)
+        if len(ticks) == 1:
+            raise RuntimeError("database is locked")
+        sc._stop_flag = True
+        return 0
+
+    monkeypatch.setattr(sc, "_stop_flag", False)
+    monkeypatch.setattr(sc, "_check_and_dispatch_due", flaky_tick)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc.signal, "signal", lambda *a: None)
+    caplog.set_level(logging.ERROR, logger="quirk.cli.scheduler_cmd")
+
+    sc.run_scheduler(["run", "--config", db_path])
+
+    assert ticks == [1, 1]
+    assert any("Scheduler tick failed" in r.getMessage() for r in caplog.records)
+
+
+def test_daemon_loop_still_stops_on_systemexit(cwd, clock, popen, monkeypatch):
+    db_path = _file_db(cwd)
+
+    calls = []
+
+    def stop_tick(db, config_path, scan_config_path=None):
+        calls.append(1)
+        if len(calls) > 1:  # a swallowed SystemExit must not loop forever here
+            sc._stop_flag = True
+            return 0
+        raise SystemExit(0)
+
+    monkeypatch.setattr(sc, "_stop_flag", False)
+    monkeypatch.setattr(sc, "_check_and_dispatch_due", stop_tick)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sc.signal, "signal", lambda *a: None)
+
+    with pytest.raises(SystemExit):
+        sc.run_scheduler(["run", "--config", db_path])
+
+
+# ---------------------------------------------------------------------------
 # SC6 (2): real-shape legs
 # ---------------------------------------------------------------------------
 
