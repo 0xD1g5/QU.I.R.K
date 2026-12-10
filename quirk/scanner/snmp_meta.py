@@ -15,14 +15,14 @@ import datetime
 STALENESS_THRESHOLD_DAYS: int = 90
 
 SNMP_VENDOR_MATRIX = {
-    "last_verified": "2026-11-19",
+    "last_verified": "2026-12-09",
     "source_url": "https://www.iana.org/assignments/enterprise-numbers/enterprise-numbers",
     "entries": [
         {
             "vendor": "Cisco",
             "model_pattern": r"Cisco|IOS Software|IOS XR|NX-OS",
             "pqc_status": "partial",
-            "last_verified": "2026-11-21",
+            "last_verified": "2026-12-10",
             "source_url": (
                 "https://www.cisco.com/c/en/us/td/docs/routers/ios-xe/"
                 "security-vpn/security-vpn/m-pqc-ikev2.html"
@@ -51,7 +51,7 @@ SNMP_VENDOR_MATRIX = {
             "vendor": "Juniper",
             "model_pattern": r"JUNOS|Juniper Networks|Juniper.*SRX|Juniper.*EX|Juniper.*QFX",
             "pqc_status": "partial",
-            "last_verified": "2026-11-19",
+            "last_verified": "2026-12-09",
             "source_url": (
                 "https://networkingdocs.hpe.com/documentation/us/en/software/junos/"
                 "release-notes/25.4/junos-evo-release-notes-25.4r1/topics/"
@@ -80,7 +80,7 @@ SNMP_VENDOR_MATRIX = {
             "vendor": "Fortinet",
             "model_pattern": r"FortiGate|FortiOS|Fortinet",
             "pqc_status": "partial",
-            "last_verified": "2026-11-19",
+            "last_verified": "2026-12-09",
             "source_url": (
                 "https://docs.fortinet.com/document/fortigate/8.0.0/"
                 "administration-guide/527690/post-quantum-preshared-key-support"
@@ -107,7 +107,7 @@ SNMP_VENDOR_MATRIX = {
             "vendor": "Linux",
             "model_pattern": r"Linux.*\d+\.\d+|GNU/Linux",
             "pqc_status": "partial",
-            "last_verified": "2026-11-19",
+            "last_verified": "2026-12-09",
             "source_url": "https://github.com/open-quantum-safe/oqs-provider",
             "notes": (
                 "Linux hosts with OpenSSL 3.x + OQS provider can support PQC "
@@ -122,7 +122,7 @@ SNMP_VENDOR_MATRIX = {
             "vendor": "Palo Alto",
             "model_pattern": r"PAN-OS|Palo Alto",
             "pqc_status": "unsupported",
-            "last_verified": "2026-11-19",
+            "last_verified": "2026-12-09",
             "source_url": (
                 "https://docs.paloaltonetworks.com/network-security/decryption/"
                 "administration/post-quantum-cryptography-decryption/"
