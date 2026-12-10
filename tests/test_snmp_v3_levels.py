@@ -219,3 +219,22 @@ def test_v3_all_no_such_strings_is_a_failure_not_a_session(monkeypatch):
     result = _run_v3_probe(monkeypatch, [no_such] * 3)
     assert result["snmp_version_used"] is None
     assert result["snmp_v3_failure_kind"] == "auth-failed"
+
+
+@pytest.mark.parametrize(
+    "miss",
+    [
+        (None, _ErrStatus("noSuchName", 2), 1, [("oid", None)]),
+        (None, _ErrStatus("noError", 0), 0, [("oid", "noSuchObject")]),
+    ],
+    ids=["error-status", "no-such-object"],
+)
+def test_v3_partial_answer_is_still_a_session(monkeypatch, miss):
+    # Phase 261 WR-04: one answered OID is a real v3 session even when the
+    # other OIDs are refused or missing. No failure kind, no v2c fallback.
+    ok = (None, _ErrStatus("noError", 0), 0, [("oid", "Cisco IOS Software")])
+    result = _run_v3_probe(monkeypatch, [ok, miss, miss])
+    assert result["snmp_version_used"] == "v3"
+    assert result["snmp_security_level"] == "authNoPriv"
+    assert result["snmp_v3_failure_kind"] is None
+    assert result["snmp_sysdescr"] == "Cisco IOS Software"
