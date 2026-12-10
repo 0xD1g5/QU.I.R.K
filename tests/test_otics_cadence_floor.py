@@ -401,9 +401,8 @@ def test_write_time_cli_schedule_add_at_floor_no_advisory(tmp_path, capsys):
 import pathlib
 import re
 
-from fastapi.routing import APIRoute
-
 from quirk.dashboard.api.app import create_app
+from tests._route_walk import walk_api_routes
 
 EXPECTED_SCHEDULE_WRITE_ROUTES = {("POST", "/api/schedules")}
 EXPECTED_SCHEDULE_SUBCOMMANDS = {"add", "list", "enable", "disable", "remove"}
@@ -424,21 +423,13 @@ def _all_route_method_paths(app) -> set:
     Phase 150 D-17: on fastapi>=0.141/starlette>=1.6, `application.routes` no
     longer flattens included sub-router routes into plain APIRoute entries at
     include time -- a flat `isinstance(r, APIRoute)` walk over `app.routes`
-    misses every /api/* route. See tests/test_sensor_ingest.py::_all_route_paths
-    for the same pattern (Phase 150 origin).
+    misses every /api/* route. The walk lives in tests/_route_walk.py
+    (Phase 260 D-01), shared with every other route-introspecting test.
     """
     pairs: set = set()
-
-    def _walk(routes, prefix: str = "") -> None:
-        for route in routes:
-            if type(route).__name__ == "_IncludedRouter":
-                sub_prefix = getattr(route.include_context, "prefix", "") or ""
-                _walk(route.original_router.routes, prefix + sub_prefix)
-            elif isinstance(route, APIRoute):
-                for method in (route.methods or set()):
-                    pairs.add((method, prefix + route.path))
-
-    _walk(app.routes)
+    for route, path, _deps in walk_api_routes(app.routes):
+        for method in (route.methods or set()):
+            pairs.add((method, path))
     return pairs
 
 

@@ -65,6 +65,18 @@ def _isolate_quirk_db(tmp_path, monkeypatch):
     monkeypatch.setenv("QUIRK_DB_PATH", str(tmp_path / "quirk_test.db"))
 
 
+@pytest.fixture(autouse=True)
+def _restore_serve_env(monkeypatch):
+    """260 review R2-WR-02: ``quirk.dashboard.server.serve()`` writes its bind
+    address into os.environ. Every test starts without the three names, and
+    because each is registered with monkeypatch first (setenv records the
+    outer value, even "unset"), whatever a test writes is undone at teardown.
+    """
+    for name in ("QUIRK_SERVE_HOST", "QUIRK_SERVE_PORT", "QUIRK_DASHBOARD_PORT"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
 # ---------------------------------------------------------------------------
 # SHA1 signing compatibility shim (Rule 1 auto-fix)
 #

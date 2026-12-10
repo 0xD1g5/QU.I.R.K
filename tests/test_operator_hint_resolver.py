@@ -267,21 +267,17 @@ def _template(path: str) -> str:
 def collect_routes(routes, prefix: str = "") -> set[tuple[str, str]]:
     """Walk APIRoutes, descending into include_router() wrappers.
 
-    Same technique as tests/test_sensor_ingest.py::_all_route_paths: on
-    fastapi>=0.141 ``app.routes`` holds ``_IncludedRouter`` wrappers whose
+    Delegates to the shared walker in tests/_route_walk.py (Phase 260 D-01):
+    on fastapi>=0.141 ``app.routes`` holds ``_IncludedRouter`` wrappers whose
     APIRoutes live under ``original_router.routes`` with the prefix on
     ``include_context.prefix``; older fastapi flattens them.
     """
-    from fastapi.routing import APIRoute
+    from tests._route_walk import walk_api_routes
 
     out: set[tuple[str, str]] = set()
-    for route in routes:
-        if type(route).__name__ == "_IncludedRouter":
-            sub = getattr(route.include_context, "prefix", "") or ""
-            out |= collect_routes(route.original_router.routes, prefix + sub)
-        elif isinstance(route, APIRoute):
-            for method in route.methods or ():
-                out.add((method, _template(prefix + route.path)))
+    for route, path, _deps in walk_api_routes(routes, prefix):
+        for method in route.methods or ():
+            out.add((method, _template(path)))
     return out
 
 

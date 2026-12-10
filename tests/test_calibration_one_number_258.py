@@ -37,6 +37,7 @@ What each assertion maps to:
   ``endpoint_count``, and scoring without it gives the same number.
 """
 from __future__ import annotations
+from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
 import argparse
 import json
@@ -304,7 +305,7 @@ def merged(world):
         _read_scan_endpoints(sensor_db),
     )
     _ingest_envelope(json.loads(json.dumps(envelope)), config_path="",
-                     skip_replay_window=True)
+                     skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     with pytest.raises(SystemExit) as exc:
         _cmd_merge(argparse.Namespace(db=console_db, stale_days=30))
     assert exc.value.code == 0

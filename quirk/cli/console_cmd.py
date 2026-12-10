@@ -42,6 +42,8 @@ from datetime import datetime, timezone
 
 import zstandard
 
+from quirk.tokens import PUSH_TAG_FIELD
+
 logger = logging.getLogger(__name__)
 
 # 20 MB decompression cap — 2× the 10 MB HTTPS body limit (D-09, CR-01).
@@ -347,6 +349,10 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
     The header is read, its field shape is checked, and the value is carried
     as ``qpush_sig`` metadata.
 
+    Phase 260 SECG-03: the header may also carry the per-sensor push value
+    (``quirk.tokens.PUSH_TAG_FIELD``), checked against the sensor's active
+    token rows before ingest (see ``_check_push_tag``).
+
     Air-gap carve-out (D-15): skip_replay_window=True — the ±15-min clock window
     check is omitted because file transit time is unbounded for sneakernet paths.
     payload_id dedup is preserved — Phase 109 will enforce uniqueness.
@@ -366,6 +372,7 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
     # New format: {"hmac-sha256": "hmac-sha256=<hex>"}\n<compressed-body>
     # Legacy format (no header): raw compressed bytes (first byte is not '{').
     qpush_sig: str | None = None
+    push_tag: object = None
     if raw_file.startswith(b"{"):
         newline_pos = raw_file.find(b"\n")
         if newline_pos == -1:
@@ -385,6 +392,7 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
         qpush_sig = header["hmac-sha256"]
+        push_tag = header.get(PUSH_TAG_FIELD)
         if not isinstance(qpush_sig, str) or not qpush_sig.startswith("hmac-sha256="):
             print(
                 "ERROR: .qpush 'hmac-sha256' field has invalid format (expected 'hmac-sha256=<hex>')",
@@ -444,7 +452,14 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
     # skip_replay_window=True: air-gap carve-out per D-15
     # qpush_sig is the embedded HMAC-SHA256 value from the WR-03 framing header,
     # carried through as metadata.
-    _ingest_envelope(envelope, config_path, skip_replay_window=True, qpush_sig=qpush_sig)
+    _ingest_envelope(
+        envelope,
+        config_path,
+        skip_replay_window=True,
+        qpush_sig=qpush_sig,
+        push_body=data,
+        push_tag=push_tag,
+    )
 
     # Success summary (SENSOR-04 operator confirmation of what was ingested).
     finding_count = len(envelope.get("findings", []) or [])
@@ -462,6 +477,52 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
 
 class DuplicatePayloadError(Exception):
     """Raised when a payload_id already exists in sensor_pushes (dedup gate)."""
+
+
+class PushRefusedError(Exception):
+    """Raised when a push/import fails the per-sensor push value check."""
+
+
+def _check_push_tag(
+    db,
+    sensor_id: str,
+    body: bytes,
+    tag: object,
+    token_hashes: list[str] | None,
+) -> bool:
+    """Phase 260 SECG-03: check the per-sensor push value for one push/import.
+
+    ``token_hashes`` holds the stored hash of the bearer token an HTTPS push
+    presented; None (air-gap import) uses every active token row of
+    ``sensor_id`` and refuses a sensor whose token rows are all revoked.
+
+    Returns True when ``tag`` is a matching push value, False for a push
+    without one from a sensor that has not yet sent one (accepted, WARNING).
+    Raises PushRefusedError otherwise.
+    """
+    from quirk.models import Sensor, SensorToken
+    from quirk.tokens import push_tag_matches
+
+    if token_hashes is None:
+        rows = db.query(SensorToken).filter(SensorToken.sensor_id == sensor_id).all()
+        active = [r for r in rows if r.revoked_at is None]
+        if rows and not active:
+            raise PushRefusedError("revoked")
+        token_hashes = [r.token_hash for r in active]
+
+    if tag is not None:
+        if any(push_tag_matches(h, body, tag) for h in token_hashes):
+            return True
+        raise PushRefusedError("no match")
+
+    sensor_row = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
+    if sensor_row is not None and sensor_row.v2_push_at is not None:
+        raise PushRefusedError("current version required")
+    logger.warning(
+        "Sensor push accepted without the per-sensor push value; "
+        "upgrade the sensor and set console_api_token in its sensor.yaml"
+    )
+    return False
 
 
 class UnknownSensorError(Exception):
@@ -505,12 +566,25 @@ def _parse_dt(value: object) -> datetime | None:
         return None
 
 
+#: Default for ``_ingest_envelope(push_body=...)``: a caller that leaves the
+#: argument out is refused rather than ingested unchecked.
+_PUSH_BODY_UNSET = object()
+
+#: The one way to ingest without the push check: tests that exercise unrelated
+#: ingest behaviour pass this. ``None`` is refused like an omitted argument,
+#: and a source scan test keeps this name out of every other module in quirk/.
+SKIP_PUSH_CHECK_FOR_TESTS = object()
+
+
 def _ingest_envelope(
     envelope: dict,
     config_path: str,
     skip_replay_window: bool = False,
     qpush_sig: str | None = None,
     db=None,  # Session | None — injected by HTTPS route; created internally for CLI
+    push_body: object = _PUSH_BODY_UNSET,
+    push_tag: object = None,
+    token_hashes: list[str] | None = None,
 ) -> None:
     """Shared ingest path for HTTPS push and air-gap import.
 
@@ -536,7 +610,18 @@ def _ingest_envelope(
     db:
         An injected SQLAlchemy Session (HTTPS path) or None (CLI path, which opens
         and closes its own session).  When injected the caller owns commit/rollback.
+    push_body, push_tag, token_hashes:
+        Phase 260 SECG-03: the compressed body as received, its per-sensor push
+        value (None when absent) and, for HTTPS, the stored hash of the bearer
+        token the push presented. Checked by ``_check_push_tag`` before anything is written;
+        a refusal raises PushRefusedError (air-gap: ERROR line, exit 1).
+        Required: leaving it out, or passing None, raises TypeError. Tests that
+        do not exercise the check pass ``SKIP_PUSH_CHECK_FOR_TESTS``.
     """
+    if push_body is _PUSH_BODY_UNSET or push_body is None:
+        raise TypeError(
+            "_ingest_envelope requires push_body (tests: SKIP_PUSH_CHECK_FOR_TESTS)"
+        )
     from sqlalchemy.exc import IntegrityError
     from sqlalchemy.orm import sessionmaker
 
@@ -567,6 +652,10 @@ def _ingest_envelope(
             # WR-02: both callers validate first; this keeps the ingest
             # contract itself from ever storing an unmatchable push key.
             raise ValueError("invalid payload_id")
+
+        tag_ok = False
+        if push_body is not SKIP_PUSH_CHECK_FOR_TESTS:
+            tag_ok = _check_push_tag(db, sensor_id, push_body, push_tag, token_hashes)
 
         # --- Dedup: insert SensorPush row; flush to trigger UNIQUE constraint ---
         # SQLite enforces PRAGMA foreign_keys=ON (quirk/db.py), so an unenrolled
@@ -604,6 +693,8 @@ def _ingest_envelope(
             _sv = envelope.get("sensor_version")
             if isinstance(_sv, str) and _sv:
                 sensor_row.sensor_version = _sv
+            if tag_ok and sensor_row.v2_push_at is None:
+                sensor_row.v2_push_at = now
 
         # --- Persist CryptoEndpoint rows (envelope sensor_id/segment are authoritative) ---
         for finding in findings:
@@ -739,6 +830,15 @@ def _ingest_envelope(
             # Injected session: flush so rows are visible; caller owns final commit
             db.flush()
 
+    except PushRefusedError:
+        if _own_session:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            print("ERROR: .qpush file refused for this sensor", file=sys.stderr)
+            sys.exit(1)
+        raise
     except DuplicatePayloadError:
         # Re-raise after rollback already done above (or by outer caller)
         if _own_session:

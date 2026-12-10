@@ -67,12 +67,37 @@ const STATUS_STYLES: Record<string, string> = {
   failed: "bg-[var(--ds-critical)] text-white",
 }
 
-function StatusBadge({ status }: { status: Schedule["last_run_status"] }) {
+function StatusBadge({
+  status,
+  reason,
+}: {
+  status: Schedule["last_run_status"]
+  reason: Schedule["last_run_failure_reason"]
+}) {
   if (!status) {
     return (
       <Badge className="bg-[hsl(var(--muted))] text-muted-foreground text-xs">
         Never run
       </Badge>
+    )
+  }
+  // Phase 260-11 SECG-07 / D-15: a failed run with a recorded reason gets a
+  // keyboard-focusable tooltip trigger. The reason is a React text node only,
+  // never HTML (T-260-28).
+  if (status === "failed" && reason) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Last run failed: ${reason}`}
+            className="w-fit cursor-default rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Badge className={`${STATUS_STYLES.failed} text-xs`}>{status}</Badge>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm break-words">{reason}</TooltipContent>
+      </Tooltip>
     )
   }
   return (
@@ -231,7 +256,10 @@ export function SchedulesPage() {
                       ) : (
                         <span className="text-muted-foreground text-sm">—</span>
                       )}
-                      <StatusBadge status={schedule.last_run_status} />
+                      <StatusBadge
+                        status={schedule.last_run_status}
+                        reason={schedule.last_run_failure_reason}
+                      />
                     </div>
                   </TableCell>
                   <TableCell className="py-3">

@@ -307,6 +307,15 @@ scans under the current calibration): <delta>"*, and the webhook payload carries
 `calibration_changed` and `like_for_like_score_delta`. Every channel sets the like-for-like delta
 only across a calibration change; otherwise the webhook sends `null` for it.
 
+**Why a scheduled scan failed (Schedules page, Phase 260).** On the Schedules page, a schedule
+whose latest run failed shows a `failed` status badge. When the scheduler recorded a reason, the
+badge shows it in a tooltip on hover and when the badge has focus (Tab to it; screen readers announce *"Last run
+failed: <reason>"*). The reason reads `<label>: <detail>`, for example
+`scan-config-unreadable: <error>` or `scan-exit-2`; the label says which step failed (the
+Operator's Guide §21 lists them) and the detail is the error text after credential scrubbing,
+at most 500 characters. The reason is shown as plain text. A completed latest run shows no
+reason, even if an earlier run failed.
+
 The merged (multi-sensor) view is scored as one estate with one calibration: the console's
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
 is recorded with the merge and used for the overall score, every per-segment gauge and every

@@ -7,6 +7,9 @@ area: run_scan.py (nmap discovery port list), dashboard custom port scope
 status: pending
 resolves_phase: 249
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Port-scope overshoot on operator-chosen hosts with no untrusted actor; fixed.
 ---
 
 # "Custom scope means exactly these ports" is false when nmap discovery is on

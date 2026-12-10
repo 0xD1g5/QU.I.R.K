@@ -18,10 +18,11 @@ import yaml
 from croniter import croniter
 from sqlalchemy.orm import Session
 
-from quirk.cli._db_path import resolve_cli_db_path
+from quirk.cli._db_path import resolve_cli_db_path, resolve_cli_db_path_or_raise
 from quirk.config import load_config
 from quirk.db import get_session, init_db
 from quirk.models import ScheduledScan, ScheduledRun
+from quirk.util.safe_exc import safe_str
 from quirk.util.yaml_strict import DuplicateKeyError, safe_load_strict
 from quirk.otics_cadence import (
     otics_enabled_in_config,
@@ -39,6 +40,15 @@ from quirk.otics_cadence import (
 
 _stop_flag = False
 
+#: 260 R2-WR-01: dispatch failures whose recording also failed (for example a
+#: locked database), keyed by schedule id -> list of ``_PendingFailure`` in
+#: dispatch order (R3-IN-01: a new failure never replaces an older one; at most
+#: ``_PENDING_FAILURE_CAP`` per schedule). Each check retries the writes first,
+#: and the schedule is not dispatched again before its next scheduled time
+#: after its latest waiting dispatch.
+_PENDING_FAILURE_RECORDS: dict = {}
+_PENDING_FAILURE_CAP = 16
+
 
 def _handle_signal(signum, frame) -> None:
     global _stop_flag
@@ -53,6 +63,45 @@ def _handle_signal(signum, frame) -> None:
 def _utcnow_naive() -> datetime:
     """Return the current UTC time as a timezone-naive datetime (Pitfall 1)."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+#: Phase 260 SECG-07 (D-15/D-17): a stored failure reason is a fixed key plus
+#: safe_str text, capped so an exception message cannot grow the row unbounded.
+_FAILURE_REASON_MAX = 500
+
+
+def _failure_reason(key: str, exc: Optional[BaseException] = None,
+                    detail: Optional[str] = None) -> str:
+    """Return ``"<key>: <text>"`` for ``ScheduledRun.failure_reason``.
+
+    Keys: scan-config-unreadable, db-path-ambiguous, no-target, config-005,
+    server-config-unreadable, launch-failed, scan-exit-<rc>, interrupted,
+    dispatch-error.  Exception text always goes through ``safe_str`` (never raw
+    ``str(exc)``), because the reason is shown to dashboard users.
+    """
+    text = safe_str(exc) if exc is not None else detail
+    reason = f"{key}: {text}" if text else key
+    return reason[:_FAILURE_REASON_MAX]
+
+
+class ScheduleDispatchError(Exception):
+    """A dispatch failure that carries its failure-reason key (Phase 260 D-17)."""
+
+    def __init__(self, key: str, exc: BaseException, *,
+                 run_id: Optional[int] = None,
+                 scan_status: Optional[str] = None,
+                 scan_reason: Optional[str] = None,
+                 output_path: Optional[str] = None):
+        super().__init__(f"{key}: {type(exc).__name__}")
+        self.key = key
+        self.exc = exc
+        # 260 WR-01: set when the run row was already committed as "running",
+        # so the boundary updates that row instead of adding a second one.
+        # scan_status/scan_reason are the scan's own outcome, when it had one.
+        self.run_id = run_id
+        self.scan_status = scan_status
+        self.scan_reason = scan_reason
+        self.output_path = output_path  # R2-IN-01
 
 
 def _resolve_db_path(config_arg: Optional[str]) -> str:
@@ -110,6 +159,9 @@ def _recover_stale_runs(db: Session) -> int:
     for run in stale:
         run.status = "failed"
         run.scan_output_path = "INTERRUPTED"
+        run.failure_reason = _failure_reason(
+            "interrupted", detail="the scheduler stopped before the run finished"
+        )
         run.completed_at = _utcnow_naive()
     db.commit()
     return len(stale)
@@ -371,7 +423,12 @@ def _dispatch_schedule(
     # we only bail here when both the explicit config and the target column are absent.
     if scan_config_path is None and not (schedule.target or "").strip():
         run.status = "failed"
+        run.failure_reason = _failure_reason(
+            "no-target", detail="the schedule has no target and the daemon has no --scan-config"
+        )
         run.completed_at = _utcnow_naive()
+        # 260 WR-03 (A-04): fail once per scheduled occurrence, not every tick.
+        schedule.last_run_at = now
         db.commit()
         import logging as _logging
         _logging.getLogger(__name__).error(
@@ -393,14 +450,17 @@ def _dispatch_schedule(
             cfg = load_config(scan_config_path)
         except (ValueError, DuplicateKeyError) as exc:
             if "CONFIG-005" not in str(exc) and not isinstance(exc, DuplicateKeyError):
-                raise
+                raise ScheduleDispatchError("scan-config-unreadable", exc) from exc
             run.status = "failed"
+            run.failure_reason = _failure_reason("config-005", exc)
             run.completed_at = _utcnow_naive()
             db.commit()
             logging.getLogger(__name__).error(
                 "Schedule %r scan config refused: %s", schedule.name, exc
             )
             return run
+        except Exception as exc:  # noqa: BLE001 - e.g. KeyError on a partial config
+            raise ScheduleDispatchError("scan-config-unreadable", exc) from exc
         output_base = Path(cfg.output.directory)
     else:
         output_base = Path(os.environ.get("QUIRK_OUTPUT_DIR", "output"))
@@ -412,18 +472,26 @@ def _dispatch_schedule(
     # The generated file is passed as --config to run_scan so target + output
     # directory are both conveyed without widening run_scan.py's arg surface
     # with --target or --output (STAB-03 invariant).
+    # 260 D-17: the raising resolver, so an ambiguous DB layout fails this run
+    # instead of exiting the daemon (startup _resolve_db_path still exits 2).
     try:
         _scan_db = (
             config_path
             if config_path and config_path != ":memory:"
-            else resolve_cli_db_path(None)
+            else resolve_cli_db_path_or_raise(None)
         )
+    except ValueError as exc:
+        raise ScheduleDispatchError("db-path-ambiguous", exc) from exc
+    try:
         generated_config = _materialize_scan_config(
             schedule, scan_config_path, output_dir, db_path=_scan_db, db=db
         )
     except ServerConfigUnreadable as _exc:
         run.status = "failed"
+        run.failure_reason = _failure_reason("server-config-unreadable", _exc)
         run.completed_at = _utcnow_naive()
+        # 260 WR-03 (A-04): fail once per scheduled occurrence, not every tick.
+        schedule.last_run_at = now
         db.commit()
         logging.getLogger(__name__).error(
             "Scheduled scan %s skipped: server configuration could not be read (%s)",
@@ -435,13 +503,20 @@ def _dispatch_schedule(
 
     run.status = "running"
     db.commit()
+    running_run_id = run.id
 
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         _stdout, _stderr = proc.communicate()
         run.status = "completed" if proc.returncode == 0 else "failed"
+        if proc.returncode != 0:
+            run.failure_reason = _failure_reason(f"scan-exit-{proc.returncode}")
+        else:
+            # 260 IN-02: clear any reason another process wrote meanwhile.
+            run.failure_reason = None
     except Exception as _exc:
         run.status = "failed"
+        run.failure_reason = _failure_reason("launch-failed", _exc)
         import logging as _logging
         from quirk.util.safe_exc import safe_str as _safe_str
         _logging.getLogger(__name__).error(
@@ -449,13 +524,35 @@ def _dispatch_schedule(
             schedule.name, _safe_str(_exc),
         )
 
-    run.completed_at = _utcnow_naive()
-    # 251 review WR-05: store the resolved path. The dashboard server reads it
-    # from its own working directory, which can differ from this daemon's.
-    run.scan_output_path = str(output_dir.resolve())
-    schedule.last_run_at = now
-    db.commit()
+    # 260 WR-01: the row is already committed as "running". If writing the
+    # outcome fails, hand the boundary the row id and the scan's own outcome so
+    # it updates this row; it must not add a second row or turn a scan that
+    # exited 0 into a failure.
+    scan_status, scan_reason = run.status, run.failure_reason
+    try:
+        run.completed_at = _utcnow_naive()
+        # 251 review WR-05: store the resolved path. The dashboard server reads it
+        # from its own working directory, which can differ from this daemon's.
+        run.scan_output_path = str(output_dir.resolve())
+        schedule.last_run_at = now
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - re-raised to the D-17 boundary
+        try:
+            output_path = str(output_dir.resolve())
+        except Exception:  # noqa: BLE001 - keep the unresolved path
+            output_path = str(output_dir)
+        raise ScheduleDispatchError(
+            "dispatch-error", exc, run_id=running_run_id,
+            scan_status=scan_status, scan_reason=scan_reason,
+            output_path=output_path,
+        ) from exc
 
+    _run_after_scan_hooks(run, schedule, db)
+    return run
+
+
+def _run_after_scan_hooks(run: ScheduledRun, schedule: ScheduledScan, db: Session) -> None:
+    """Notification and SIEM hooks for a finished scan; never raise."""
     # Phase 101 NOTIFY-01: dispatch notifications for this completed run.
     # Deferred import avoids circular-import between scheduler_cmd and dispatcher.
     # Full try/except: notification failure must NEVER propagate or corrupt the
@@ -484,8 +581,6 @@ def _dispatch_schedule(
             _safe_str(exc),
         )
 
-    return run
-
 
 # ---------------------------------------------------------------------------
 # Single iteration: find and dispatch all due schedules
@@ -503,6 +598,7 @@ def _check_and_dispatch_due(
     """
     dispatched = 0
     now = _utcnow_naive()
+    _retry_pending_failure_records(db)
     # noqa: E712 — SQLAlchemy requires == True, not `is True`
     schedules = (
         db.query(ScheduledScan).filter(ScheduledScan.enabled == True).all()  # noqa: E712
@@ -518,15 +614,176 @@ def _check_and_dispatch_due(
                 s.name, s.cron_expr, _safe_str(_exc),
             )
             continue
+        pending = _PENDING_FAILURE_RECORDS.get(s.id)
+        if pending:
+            # R2-WR-01: its last dispatch is not recorded yet; A-04 still holds.
+            next_run = croniter(s.cron_expr, pending[-1].now).get_next(datetime)
         if next_run <= now:
-            _dispatch_schedule(s, db, config_path, scan_config_path=scan_config_path)
+            # 260 D-17 (SECG-07): one bad schedule must not stop the daemon.
+            # Exception only: SystemExit / KeyboardInterrupt still stop it.
+            sid, sname = s.id, s.name
+            try:
+                _dispatch_schedule(s, db, config_path, scan_config_path=scan_config_path)
+            except Exception as exc:  # noqa: BLE001
+                _record_dispatch_failure(db, sid, sname, now, exc)
             dispatched += 1
     return dispatched
+
+
+class _PendingFailure:
+    """What ``_write_dispatch_failure`` needs, and nothing else (R3-IN-02).
+
+    No exception object is kept, so the dispatch frames (and the captured scan
+    output they hold) are freed while the record waits to be written.
+    """
+
+    def __init__(self, sid: int, sname: str, now: datetime, exc: BaseException):
+        self.sid, self.sname, self.now = sid, sname, now
+        if isinstance(exc, ScheduleDispatchError):
+            self.reason = _failure_reason(exc.key, exc.exc)
+        else:
+            self.reason = _failure_reason("dispatch-error", exc)
+        self.run_id = getattr(exc, "run_id", None)
+        self.scan_status = getattr(exc, "scan_status", None)
+        self.scan_reason = getattr(exc, "scan_reason", None)
+        self.output_path = getattr(exc, "output_path", None)
+
+
+def _record_dispatch_failure(
+    db: Session, sid: int, sname: str, now: datetime, exc: Exception
+) -> None:
+    """Record a failed run for a dispatch that raised (260 D-17, A-04).
+
+    260 WR-02: if recording itself fails (the same locked or full DB that made
+    the dispatch fail), log it and return so the daemon keeps running.
+    Exception only: SystemExit / KeyboardInterrupt still stop the daemon.
+    """
+    record = None
+    try:
+        record = _PendingFailure(sid, sname, now, exc)
+        _write_dispatch_failure(db, record)
+    except Exception as rec_exc:  # noqa: BLE001
+        _safe_rollback(db)
+        # R2-WR-01: keep it in memory; the next check retries the write and
+        # the schedule waits for its next scheduled time meanwhile.
+        if record is not None:
+            waiting = _PENDING_FAILURE_RECORDS.setdefault(sid, [])
+            waiting.append(record)
+            if len(waiting) > _PENDING_FAILURE_CAP:
+                dropped = waiting.pop(0)
+                logging.getLogger(__name__).error(
+                    "Schedule %r: too many failures waiting to be recorded; dropped "
+                    "the oldest (dispatched %s): %s", sname, dropped.now, dropped.reason,
+                )
+        logging.getLogger(__name__).error(
+            "Schedule %r failed and the failure could not be recorded yet "
+            "(retried at the next check): %s",
+            sname, safe_str(rec_exc),
+        )
+        # A-04, best effort: advance the schedule on its own.
+        try:
+            schedule = db.get(ScheduledScan, sid)
+            if schedule is not None:
+                schedule.last_run_at = now
+                db.commit()
+        except Exception:  # noqa: BLE001
+            _safe_rollback(db)
+
+
+def _safe_rollback(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _retry_pending_failure_records(db: Session) -> None:
+    """R2-WR-01: write any dispatch failure an earlier check could not record."""
+    for sid, waiting in list(_PENDING_FAILURE_RECORDS.items()):
+        while waiting:
+            record = waiting[0]
+            try:
+                _write_dispatch_failure(db, record)
+            except Exception as exc:  # noqa: BLE001
+                _safe_rollback(db)
+                logging.getLogger(__name__).error(
+                    "Schedule %r failure still could not be recorded: %s",
+                    record.sname, safe_str(exc),
+                )
+                break
+            waiting.pop(0)
+        if not waiting:
+            _PENDING_FAILURE_RECORDS.pop(sid, None)
+
+
+def _write_dispatch_failure(db: Session, record: _PendingFailure) -> None:
+    db.rollback()  # discards the flushed pending row and any half-written state
+    sid, sname, now, reason = record.sid, record.sname, record.now, record.reason
+    exc = record  # carries run_id / scan_status / scan_reason / output_path
+    schedule = db.get(ScheduledScan, sid)
+    if schedule is None:
+        # The schedule (and its runs) was deleted while it was dispatching.
+        logging.getLogger(__name__).error(
+            "Schedule %r dispatch failed and the schedule no longer exists: %s",
+            sname, reason,
+        )
+        return
+    run_id = getattr(exc, "run_id", None)
+    run = db.get(ScheduledRun, run_id) if run_id is not None else None
+    if run is None:
+        db.add(ScheduledRun(
+            schedule_id=sid,
+            dispatched_at=now,
+            completed_at=_utcnow_naive(),
+            status="failed",
+            failure_reason=reason,
+        ))
+        outcome = "recorded as a failed run"
+    else:
+        # 260 WR-01: the run was committed as "running" before the failure.
+        # Finish that row. A scan that exited 0 stays completed.
+        run.completed_at = _utcnow_naive()
+        if getattr(exc, "output_path", None):
+            run.scan_output_path = exc.output_path  # R2-IN-01
+        if getattr(exc, "scan_status", None) == "completed":
+            run.status = "completed"
+            run.failure_reason = None
+            outcome = "the scan completed; its run row is marked completed"
+        else:
+            run.status = "failed"
+            run.failure_reason = getattr(exc, "scan_reason", None) or reason
+            outcome = "recorded as a failed run"
+    # A-04: advance the schedule so it fails once per scheduled occurrence,
+    # not once per 60 s tick.
+    schedule.last_run_at = now
+    db.commit()
+    if run is not None and getattr(exc, "scan_status", None) == "completed":
+        logging.getLogger(__name__).warning(
+            "Schedule %r: the scan completed, but saving its result failed first (%s); "
+            "its run row is now marked completed", sname, reason,
+        )
+    else:
+        logging.getLogger(__name__).error(
+            "Schedule %r dispatch failed, %s: %s", sname, outcome, reason
+        )
+    if run is not None and getattr(exc, "scan_status", None) is not None:
+        # R2-IN-01: the scan ran, so its notification and SIEM hooks still fire.
+        _run_after_scan_hooks(run, schedule, db)
 
 
 # ---------------------------------------------------------------------------
 # Public entrypoint
 # ---------------------------------------------------------------------------
+
+
+def _warn_scan_config_unloadable(exc: BaseException) -> None:
+    """260 D-16: a partial --scan-config warns at startup; the daemon still starts
+    and each due schedule records the failure as a failed run."""
+    logging.getLogger(__name__).warning(
+        "--scan-config could not be loaded (%s); each due schedule will "
+        "record a failed run until it is fixed",
+        safe_str(exc),
+    )
 
 
 def run_scheduler(argv: list[str]) -> None:
@@ -579,8 +836,9 @@ def run_scheduler(argv: list[str]) -> None:
             if "CONFIG-005" in str(exc):
                 print(str(exc), file=sys.stderr)
                 sys.exit(1)
-        except Exception:  # noqa: BLE001 - unparseable files fail closed below
-            pass
+            _warn_scan_config_unloadable(exc)
+        except Exception as exc:  # noqa: BLE001 - unparseable files fail closed below
+            _warn_scan_config_unloadable(exc)
         try:
             _authenticated = _config_has_authenticated_mode(scan_config_path)
         except DuplicateKeyError as exc:
@@ -611,8 +869,25 @@ def run_scheduler(argv: list[str]) -> None:
     # Long-running loop (D-05): sleep in 1-second increments for SIGINT responsiveness
     global _stop_flag
     while not _stop_flag:
-        with get_session(db_path) as db:
-            _check_and_dispatch_due(db, db_path, scan_config_path=scan_config_path)
+        # 260 WR-02: a DB error in one tick (e.g. a locked database) is logged
+        # and the next tick runs. Exception only, never BaseException.
+        try:
+            with get_session(db_path) as db:
+                # R3-IN-01: stale-run recovery at every check, not only at
+                # start-up, so a run left "running" is finished without a restart.
+                try:
+                    _recover_stale_runs(db)
+                except Exception as rec_exc:  # noqa: BLE001
+                    _safe_rollback(db)
+                    logging.getLogger(__name__).error(
+                        "Stale-run recovery failed; retrying at the next check: %s",
+                        safe_str(rec_exc),
+                    )
+                _check_and_dispatch_due(db, db_path, scan_config_path=scan_config_path)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).error(
+                "Scheduler tick failed; retrying at the next check: %s", safe_str(exc)
+            )
         # 60 × 1-second sleep — allows _stop_flag to be checked each second
         for _ in range(60):
             if _stop_flag:

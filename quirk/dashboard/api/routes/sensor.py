@@ -27,6 +27,9 @@ T-109-09  Sensor lookup before any persistence; unknown → 4xx + audit.
 T-109-10  UNIQUE constraint + rollback-first → 409 fixed string (never stringify exc).
 T-109-11  X-Sensor-Signature header read; its hmac-sha256=<hex> shape is checked and the
           value is carried as qpush_sig metadata.
+T-260-20  The per-sensor push value (quirk.tokens.PUSH_TAG_HEADER) is checked against
+          the stored hash of the push's bearer token before ingest; a mismatch, or its
+          absence once the sensor has sent one, → 401 + audit, nothing ingested.
 """
 from __future__ import annotations
 
@@ -46,13 +49,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from quirk.cli.console_cmd import DuplicatePayloadError, UnknownSensorError, _ingest_envelope
+from quirk.cli.console_cmd import (
+    DuplicatePayloadError,
+    PushRefusedError,
+    UnknownSensorError,
+    _ingest_envelope,
+)
 from quirk.cli.sensor_cmd import _UUID_RE
 from quirk.dashboard.api.deps import _default_db_path, get_db
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.sensor_auth import require_sensor_auth
 from quirk.dashboard.api.schemas import SensorRegistryItem, SensorRegistryResponse
 from quirk.models import IntegrationDelivery, MergeRun, Sensor, SensorToken
+from quirk.tokens import PUSH_TAG_HEADER
 from quirk.util.safe_exc import safe_str
 
 logger = logging.getLogger(__name__)
@@ -562,7 +571,15 @@ async def sensor_push(
             skip_replay_window=False,
             qpush_sig=qpush_sig,
             db=db,
+            push_body=body,
+            push_tag=request.headers.get(PUSH_TAG_HEADER),
+            token_hashes=[h for h in [getattr(request.state, "token_hash", None)] if h],
         )
+    except PushRefusedError:
+        # T-260-20 — fixed string; nothing ingested
+        db.rollback()
+        _audit(db, scan_id, "failed", "push_value_refused", **_origin(request))
+        raise HTTPException(status_code=401, detail="Sensor push refused")
     except DuplicatePayloadError:
         # T-109-10 — fixed string, never stringify exception (LEAK-02)
         # CR-01: call db.rollback() before _audit so the session is in a clean state

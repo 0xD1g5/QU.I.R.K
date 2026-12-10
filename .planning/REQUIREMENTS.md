@@ -181,18 +181,18 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Firmware CVE reach (HWCVE)
 
-- [ ] **HWCVE-01**: Firmware CVE correlation reads a version from SNMP `sysDescr` and from HTTP and SSH
+- [x] **HWCVE-01**: Firmware CVE correlation reads a version from SNMP `sysDescr` and from HTTP and SSH
   banners for at least Cisco IOS, FortiOS, PAN-OS and JunOS, compares it with a train-aware comparator
   (`15.2(4)M3` is not a dotted version), and the hwcompat lab's Cisco IOS 15.2(4)M3 agent gets its catalog
   CVE matches; where SSH banners carry no version, the reach is documented as partial rather than claimed.
   Source: `261206-hw-cve-version-ranges-unreachable-for-snmp-ssh-http-devices` (P2).
-- [ ] **HWCVE-02**: A `hw_cve` catalog entry can hold several affected branches, each with its own fixed
+- [x] **HWCVE-02**: A `hw_cve` catalog entry can hold several affected branches, each with its own fixed
   release, and every Junos branch of CVE-2021-0283 matches correctly. Source:
   `261206-hw-cve-single-boundary-cannot-express-multi-branch`.
-- [ ] **HWCVE-03**: The bulk SNMP sweep applies the `HARDWARE_MATRIX` PQC lookup that fingerprint Step 3
+- [x] **HWCVE-03**: The bulk SNMP sweep applies the `HARDWARE_MATRIX` PQC lookup that fingerprint Step 3
   applies, so a device the sweep identifies carries a PQC status. Source:
   `261206-snmp-sweep-skips-catalog-pqc-lookup`.
-- [ ] **HWCVE-04**: The dashboard Export PDF (`/print`) carries a Hardware PQC Advisory section that agrees
+- [x] **HWCVE-04**: The dashboard Export PDF (`/print`) carries a Hardware PQC Advisory section that agrees
   with the CLI report's. Source: `261206-dashboard-export-pdf-has-no-hardware-advisory` (v5.31 audit W-3).
 
 ### Security and gate integrity (SECG)
@@ -326,10 +326,10 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | CAL-05 | Phase 258 | Complete |
 | CAL-06 | Phase 258 | Complete |
 | SCORE-23 | Phase 258 | Complete |
-| HWCVE-01 | Phase 259 | Pending |
-| HWCVE-02 | Phase 259 | Pending |
-| HWCVE-03 | Phase 259 | Pending |
-| HWCVE-04 | Phase 259 | Pending |
+| HWCVE-01 | Phase 259 | Complete |
+| HWCVE-02 | Phase 259 | Complete |
+| HWCVE-03 | Phase 259 | Complete |
+| HWCVE-04 | Phase 259 | Complete |
 | SECG-01 | Phase 260 | Pending |
 | SECG-02 | Phase 260 | Pending |
 | SECG-03 | Phase 260 | Pending |

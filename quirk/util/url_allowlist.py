@@ -252,6 +252,26 @@ def _get_console_endpoint() -> tuple[str | None, int | None]:
         return (None, None)
 
 
+def _is_local_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True when *ip* is assigned to this host: a UDP socket can be opened on it.
+
+    No DNS and nothing is sent; the OS refuses the request for an address it
+    does not own. Any other error is treated as "not local".
+    """
+    family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+    try:
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+    except OSError:
+        return False
+    try:
+        sock.bind((str(ip), 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
 def _bits(value: int, first: int, count: int) -> int:
     return (value >> (128 - first - count)) & ((1 << count) - 1)
 
@@ -330,7 +350,18 @@ def _classify_ip(
             console_ips.add(ipaddress.ip_address(console_host))
         except ValueError:
             pass
-        if any(c in console_ips for c in candidates):
+        if any(c.is_unspecified for c in console_ips):
+            # An all-address console: every local address counts as its own.
+            hit = any(
+                c.is_loopback or c.is_unspecified or c.is_link_local
+                or c in console_ips or _is_local_address(c)
+                for c in candidates
+            )
+        else:
+            # The unspecified address reaches this host whatever the console's
+            # own address is.
+            hit = any(c in console_ips or c.is_unspecified for c in candidates)
+        if hit:
             # Mirrors the metadata block's no-log, redacted-return style.
             return ValidationResult(False, RC_CONSOLE_ENDPOINT, _redact_url_preview(url))
 

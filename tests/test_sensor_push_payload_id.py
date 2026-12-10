@@ -1,6 +1,7 @@
 """Phase 229 FIND-13 (D-12): sensor-ingested endpoints carry the payload_id of
 the push that delivered them, on both the HTTPS and import-results paths."""
 from __future__ import annotations
+from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
 import inspect
 import json
@@ -69,7 +70,7 @@ def test_ingest_stamps_every_endpoint_with_payload_id(db) -> None:
     sid = str(uuid.uuid4())
     _seed_sensor(db, sid)
     env = _make_envelope(sid, ["h0", "h1", "h2"])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     rows = _rows(db)
     assert len(rows) == 3
     assert all(r[1] == sid and r[2] == env["payload_id"] for r in rows)
@@ -80,8 +81,8 @@ def test_two_pushes_are_not_cross_tagged(db) -> None:
     _seed_sensor(db, sid)
     e1 = _make_envelope(sid, ["a0", "a1"])
     e2 = _make_envelope(sid, ["b0"])
-    _ingest_envelope(e1, config_path="", skip_replay_window=True)
-    _ingest_envelope(e2, config_path="", skip_replay_window=True)
+    _ingest_envelope(e1, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
+    _ingest_envelope(e2, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     tags = {h: p for h, _s, p in _rows(db)}
     assert tags == {
         "a0": e1["payload_id"],
@@ -94,11 +95,11 @@ def test_duplicate_payload_writes_no_extra_rows(db) -> None:
     sid = str(uuid.uuid4())
     _seed_sensor(db, sid)
     env = _make_envelope(sid, ["h0", "h1"])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     # _ingest_envelope converts the internal DuplicatePayloadError to SystemExit(1)
     # on its CLI path (the HTTPS route calls it with the exception surfaced).
     with pytest.raises(SystemExit):
-        _ingest_envelope(env, config_path="", skip_replay_window=True)
+        _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     assert len(_rows(db)) == 2
 
 
@@ -192,7 +193,7 @@ def test_ingest_rejects_blank_or_overlong_payload_id(db, bad) -> None:
     env["payload_id"] = bad
     # The own-session (CLI) path converts the ValueError to SystemExit(1).
     with pytest.raises((ValueError, SystemExit)):
-        _ingest_envelope(env, config_path="", skip_replay_window=True)
+        _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     assert _rows(db) == []
     with get_session(db) as session:
         assert session.query(SensorPush).count() == 0
@@ -244,7 +245,7 @@ def test_stamped_key_always_equals_the_sensor_push_key(db) -> None:
     sid = str(uuid.uuid4())
     _seed_sensor(db, sid)
     env = _make_envelope(sid, ["h0", "h1"])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     with get_session(db) as session:
         push_key = session.query(SensorPush.payload_id).filter_by(sensor_id=sid).scalar()
     assert {r[2] for r in _rows(db)} == {push_key}

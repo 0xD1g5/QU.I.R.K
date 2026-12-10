@@ -7,6 +7,9 @@ area: quirk/scanner/kerberos_scanner.py (_probe_ldap_anon, _invalid_target_reaso
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Robustness and input-hardening items behind the trusted-targets gate, which fails closed for these inputs; no data exposure or control bypass found.
 ---
 
 # Kerberos scanner: LDAP leg time bound, plus three input/decoder hardening items

@@ -7,6 +7,9 @@ area: run_scan.py (discovery cache save/load around the nmap batch loop)
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Scan-record completeness gap on a cached rerun; no untrusted actor.
 ---
 
 # A `--cache --resume` rerun drops the original run's liveness-skipped hosts from its record

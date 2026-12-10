@@ -7,6 +7,9 @@ area: quirk/scanner/rest_fuzzer.py
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Finding-accuracy gap raised from spec text alone; this path sends no credential and no untrusted party gains data or bypasses a control.
 ---
 
 # `http_creds` HIGH finding is raised without testing the endpoint

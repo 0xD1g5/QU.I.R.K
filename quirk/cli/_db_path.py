@@ -31,3 +31,23 @@ def resolve_cli_db_path(explicit: Optional[str] = None) -> str:
     except ValueError as exc:
         print(f"error: {safe_str(exc)}", file=sys.stderr)
         sys.exit(2)
+
+
+def resolve_cli_db_path_or_raise(explicit: Optional[str] = None) -> str:
+    """Same priority as :func:`resolve_cli_db_path`, but raise instead of exit.
+
+    The scheduler daemon (Phase 260 SECG-07, D-17) resolves the database once
+    per dispatch.  ``resolve_cli_db_path`` calls ``sys.exit(2)`` on an ambiguous
+    multi-DB working directory, which inside the daemon's loop would stop every
+    schedule over one bad dispatch.  This variant lets the resolver's
+    ``ValueError`` propagate so the daemon can record the failure on that run
+    and move on, without having to catch ``SystemExit``.
+
+    Raises:
+        ValueError: several QU.I.R.K. databases exist and QUIRK_DB_PATH is unset.
+    """
+    if explicit:
+        return explicit
+    from quirk.dashboard.api.deps import _default_db_path
+
+    return _default_db_path()

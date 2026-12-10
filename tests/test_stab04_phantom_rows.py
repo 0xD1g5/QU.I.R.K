@@ -13,6 +13,7 @@ included, T-115-04), and the console stores the envelope's schema_version so an
 older sensor reads "not reported" rather than "no skips".
 """
 from __future__ import annotations
+from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
 import pytest
 from datetime import datetime, timezone
@@ -131,7 +132,7 @@ def test_skip_rows_reach_merged_union_but_never_endpoint_count(tmp_path, monkeyp
         endpoints,
     )
     envelope = json.loads(json.dumps(envelope))
-    _ingest_envelope(envelope, config_path="", skip_replay_window=True)
+    _ingest_envelope(envelope, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
 
     with get_session(console_db) as session:
         union_hosts = sorted(u.host for u in _assemble_union(session))
@@ -295,7 +296,7 @@ def test_ingest_persists_envelope_schema_version(tmp_path, monkeypatch, version)
     }
     if version is not None:
         envelope["schema_version"] = version
-    _ingest_envelope(envelope, config_path="", skip_replay_window=True)
+    _ingest_envelope(envelope, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
 
     with get_session(db_path) as session:
         push = session.query(SensorPush).filter_by(payload_id=payload_id).one()

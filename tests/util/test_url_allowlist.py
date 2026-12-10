@@ -12,6 +12,8 @@ Covers:
   - ValidationResult type assertions
   - Phase 123 SSRF-04: console endpoint blocked even with allow_internal=True
 """
+import ipaddress
+
 import pytest
 
 from quirk.util.url_allowlist import (
@@ -181,3 +183,101 @@ def test_console_check_noop_when_not_serving(monkeypatch):
     # console env vars → console check is a no-op; allow_internal suppresses loopback.
     r = validate_external_url("http://127.0.0.1:8512/", allow_internal=True)
     assert r.ok is True
+
+
+# ---------------------------------------------------------------------------
+# Console-address check: further cases (Phase 260)
+# ---------------------------------------------------------------------------
+
+
+def _console(monkeypatch, host, port="8512"):
+    monkeypatch.setenv("QUIRK_SERVE_HOST", host)
+    monkeypatch.setenv("QUIRK_SERVE_PORT", port)
+
+
+def _this_host_addresses() -> list[str]:
+    """Non-loopback addresses of this host, found without DNS: the source
+    address the OS picks for a UDP socket aimed at a documentation-range
+    address (no packet is sent)."""
+    import socket
+
+    found = []
+    for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        try:
+            sock.connect((probe, 9))
+            addr = ipaddress.ip_address(sock.getsockname()[0].split("%")[0])
+            if not addr.is_loopback and not addr.is_unspecified:
+                found.append(str(addr))
+        except OSError:
+            pass
+        finally:
+            sock.close()
+    return found
+
+
+def _url(addr: str, port: str = "8512") -> str:
+    return f"http://[{addr}]:{port}/" if ":" in addr else f"http://{addr}:{port}/"
+
+
+@pytest.mark.parametrize("host, url", [
+    ("0.0.0.0", "http://127.0.0.1:8512/api/scan"),
+    ("0.0.0.0", "http://127.0.0.5:8512/"),
+    ("::", "http://[::1]:8512/"),
+    ("::", "http://127.0.0.1:8512/"),
+    ("::", "http://[fe80::1]:8512/"),
+])
+def test_console_address_check_case_1(monkeypatch, host, url):
+    _console(monkeypatch, host)
+    r = validate_external_url(url, allow_internal=True)
+    assert (r.ok, r.reason) == (False, RC_CONSOLE_ENDPOINT)
+
+
+def test_console_address_check_case_2(monkeypatch):
+    """Every address of this host counts, found at test time (no fixed IP)."""
+    for host in ("0.0.0.0", "::"):
+        _console(monkeypatch, host)
+        for addr in _this_host_addresses():
+            r = validate_external_url(_url(addr), allow_internal=True)
+            assert (r.ok, r.reason) == (False, RC_CONSOLE_ENDPOINT), (host, addr)
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:9090/",   # another port on the same host
+    "http://192.0.2.10:8512/",  # same port, not an address of this host
+])
+def test_console_address_check_case_3(monkeypatch, url):
+    _console(monkeypatch, "0.0.0.0")
+    assert validate_external_url(url, allow_internal=True).ok is True
+
+
+def test_console_address_check_case_4(monkeypatch):
+    """A console on one specific address still refuses only that address."""
+    _console(monkeypatch, "127.0.0.1")
+    assert validate_external_url("http://127.0.0.5:8512/", allow_internal=True).ok is True
+
+
+def test_console_address_check_case_5():
+    from quirk.util.url_allowlist import _is_local_address
+
+    assert _is_local_address(ipaddress.ip_address("127.0.0.1")) is True
+    assert _is_local_address(ipaddress.ip_address("192.0.2.10")) is False
+    for addr in _this_host_addresses():
+        assert _is_local_address(ipaddress.ip_address(addr)) is True, addr
+
+
+@pytest.mark.parametrize("host, url", [
+    ("127.0.0.1", "http://0.0.0.0:8512/"),
+    ("127.0.0.1", "http://0:8512/"),
+    ("::1", "http://[::]:8512/"),
+    ("192.0.2.10", "http://0.0.0.0:8512/"),
+])
+def test_console_address_check_case_6(monkeypatch, host, url):
+    _console(monkeypatch, host)
+    r = validate_external_url(url, allow_internal=True)
+    assert (r.ok, r.reason) == (False, RC_CONSOLE_ENDPOINT)
+
+
+def test_console_address_check_case_7(monkeypatch):
+    _console(monkeypatch, "127.0.0.1")
+    assert validate_external_url("http://0.0.0.0:9090/", allow_internal=True).ok is True

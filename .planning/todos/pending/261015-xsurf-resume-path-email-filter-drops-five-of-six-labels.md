@@ -7,6 +7,9 @@ area: run_scan.py (broker_email stage resume branch)
 status: pending
 resolves_phase: null
 owner: "999.136"
+security_screening: not-sensitive
+screened: 2026-12-09
+screening_reason: Resume-path coverage gap from stale protocol labels; no untrusted actor.
 ---
 
 # The resume path's email filter keeps one of six email protocol labels

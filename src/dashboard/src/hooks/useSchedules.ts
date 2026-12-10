@@ -14,6 +14,10 @@ export interface Schedule {
   last_run_at: string | null
   next_run_at: string | null
   last_run_status: "pending" | "running" | "completed" | "failed" | null
+  /** Phase 260-11 SECG-07 / D-15: why the latest run failed. Null unless the
+   *  latest run is `failed` and recorded a reason. Scrubbed and capped server-side;
+   *  render as text only. */
+  last_run_failure_reason: string | null
   created_at: string
 }
 

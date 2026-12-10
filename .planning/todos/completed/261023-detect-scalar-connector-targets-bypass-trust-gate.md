@@ -7,6 +7,9 @@ area: quirk/config.py (connector *_targets coercion), quirk/util/target_trust.py
 status: pending
 resolves_phase: 239
 owner: "999.136"
+security_screening: sensitive
+screened: 2026-12-09
+screening_reason: Trust-control defect, P1 when found; fixed and disclosed, no further priority action.
 ---
 
 # A scalar `*_targets` value can reach a scanner as a str while the trust gate checks the whole string
