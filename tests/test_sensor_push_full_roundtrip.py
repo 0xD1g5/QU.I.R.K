@@ -144,7 +144,7 @@ def test_every_column_round_trips_for_each_protocol(
     ep = CryptoEndpoint(**sent)
     findings = json.loads(json.dumps([_endpoint_to_dict(ep)]))
     _ingest_envelope(
-        _make_envelope(sensor_id, findings), config_path="", skip_replay_window=True
+        _make_envelope(sensor_id, findings), config_path="", skip_replay_window=True, push_body=None
     )
 
     row = _query_endpoint(db_path, sent["host"])
@@ -190,7 +190,7 @@ def _ingest_with(tmp_path, monkeypatch, name: str, **overrides):
     finding = json.loads(json.dumps(_endpoint_to_dict(ep)))
     finding.update(overrides)
     _ingest_envelope(
-        _make_envelope(sensor_id, [finding]), config_path="", skip_replay_window=True
+        _make_envelope(sensor_id, [finding]), config_path="", skip_replay_window=True, push_body=None
     )
     row = _query_endpoint(db_path, "guard.example")
     # The rest of the row still stores.

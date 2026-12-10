@@ -144,7 +144,7 @@ def world(tmp_path, monkeypatch):
                 "scanned_at": now.strftime("%Y-%m-%dT%H:%M:%S"),
             }],
         }
-        _ingest_envelope(env, config_path="", skip_replay_window=True)
+        _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     # S1: an older 1.1.0 push first, then the real 1.2.0 push of the scan.
     _ingest_envelope({
@@ -152,13 +152,13 @@ def world(tmp_path, monkeypatch):
         "pushed_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "schema_version": "1.1.0", "sensor_version": "5.30.1",
         "sensor_id": s1, "segment": "dmz-east", "findings": [],
-    }, config_path="", skip_replay_window=True)
+    }, config_path="", skip_replay_window=True, push_body=None)
     envelope = _build_envelope(
         {"sensor_id": s1, "segment": "dmz-east", "sensor_version": "5.32.0"},
         _read_scan_endpoints(sensor_db),
     )
     _ingest_envelope(json.loads(json.dumps(envelope)), config_path="",
-                     skip_replay_window=True)
+                     skip_replay_window=True, push_body=None)
 
     with get_session(console_db) as s:
         result = merge_scan(s)
@@ -221,7 +221,7 @@ def test_push_without_schema_version_reads_not_reported(world):
         "pushed_at": world["now"].strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sensor_version": "5.30.1",
         "sensor_id": world["s1"], "segment": "dmz-east", "findings": [],
-    }, config_path="", skip_replay_window=True)
+    }, config_path="", skip_replay_window=True, push_body=None)
     body = _client(world["console_db"]).get("/api/merge/latest").json()["merge"]
     assert body["sensors_without_skip_reporting"] == sorted([world["s1"], world["s2"]])
     # S1's latest push is empty now, so its skip row left the union too.

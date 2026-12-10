@@ -391,3 +391,42 @@ def _quiet_auto_merge(monkeypatch, tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text("{}\n")
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(cfg))
+
+
+def test_secg03_case_9():
+    """The shared ingest helper refuses a call that leaves out push_body."""
+    from quirk.cli.console_cmd import _ingest_envelope
+
+    envelope = {"payload_id": str(uuid.uuid4()), "sensor_id": "s", "segment": "a", "findings": []}
+    with pytest.raises(TypeError, match="push_body"):
+        _ingest_envelope(envelope, config_path="", db=object())
+
+
+def test_secg03_case_10():
+    """Every production caller of the shared ingest helper passes push_body,
+    and none passes a literal None. Call sites are found from source at run
+    time, not from a list."""
+    import ast
+
+    root = Path(__file__).resolve().parent.parent / "quirk"
+    sites = []
+    for path in sorted(root.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            if name != "_ingest_envelope":
+                continue
+            kw = {k.arg: k.value for k in node.keywords if k.arg}
+            where = f"{path.relative_to(root.parent)}:{node.lineno}"
+            sites.append(where)
+            assert "push_body" in kw, f"{where} leaves out push_body"
+            value = kw["push_body"]
+            assert not (isinstance(value, ast.Constant) and value.value is None), (
+                f"{where} passes push_body=None"
+            )
+    assert len(sites) >= 2, sites  # the HTTP route and the file import

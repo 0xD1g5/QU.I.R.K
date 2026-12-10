@@ -566,13 +566,18 @@ def _parse_dt(value: object) -> datetime | None:
         return None
 
 
+#: Default for ``_ingest_envelope(push_body=...)``: a caller that leaves the
+#: argument out is refused rather than ingested unchecked.
+_PUSH_BODY_UNSET = object()
+
+
 def _ingest_envelope(
     envelope: dict,
     config_path: str,
     skip_replay_window: bool = False,
     qpush_sig: str | None = None,
     db=None,  # Session | None — injected by HTTPS route; created internally for CLI
-    push_body: bytes | None = None,
+    push_body: object = _PUSH_BODY_UNSET,
     push_tag: object = None,
     token_hashes: list[str] | None = None,
 ) -> None:
@@ -605,7 +610,11 @@ def _ingest_envelope(
         value (None when absent) and, for HTTPS, the stored hash of the bearer
         token the push presented. Checked by ``_check_push_tag`` before anything is written;
         a refusal raises PushRefusedError (air-gap: ERROR line, exit 1).
+        Required: leaving it out raises TypeError. Only tests pass None, which
+        skips the check.
     """
+    if push_body is _PUSH_BODY_UNSET:
+        raise TypeError("_ingest_envelope requires push_body (tests may pass None)")
     from sqlalchemy.exc import IntegrityError
     from sqlalchemy.orm import sessionmaker
 

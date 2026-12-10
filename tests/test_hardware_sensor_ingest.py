@@ -160,7 +160,7 @@ def test_populated_hardware_devices_are_persisted(tmp_path, monkeypatch) -> None
     )
 
     env = _make_envelope(sensor_id, hardware_devices=[_device_dict()])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     rows = _hw_rows(db_path, host="10.0.0.10", port=22)
     assert len(rows) == 1
@@ -193,7 +193,7 @@ def test_omitted_hardware_devices_writes_nothing(tmp_path, monkeypatch) -> None:
     env = _make_envelope(sensor_id, findings=[finding])  # no hardware_devices key
     assert "hardware_devices" not in env
 
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     assert _hw_rows(db_path) == []
     assert _drift_events(db_path) == []
@@ -217,7 +217,7 @@ def test_omitted_hardware_devices_does_not_call_persist_and_reconcile(
     with patch(
         "quirk.scanner.hardware_drift.persist_and_reconcile"
     ) as mock_persist:
-        _ingest_envelope(env, config_path="", skip_replay_window=True)
+        _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     assert mock_persist.call_count == 0
 
@@ -242,7 +242,7 @@ def test_empty_hardware_devices_still_calls_persist_and_reconcile(
     with patch(
         "quirk.scanner.hardware_drift.persist_and_reconcile"
     ) as mock_persist:
-        _ingest_envelope(env, config_path="", skip_replay_window=True)
+        _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     assert mock_persist.call_count == 1
     _, call_devices, _cfg, _logger = mock_persist.call_args[0]
@@ -312,7 +312,7 @@ def test_sensor_hardware_produces_drift_events_end_to_end(
             )
         ],
     )
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     events = _drift_events(db_path, host=host, port=port)
     assert len(events) >= 1
@@ -341,7 +341,7 @@ def test_stray_identity_keys_do_not_break_ingest(tmp_path, monkeypatch) -> None:
             )
         ],
     )
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     rows = _hw_rows(db_path, host="10.0.0.30")
     assert len(rows) == 1
@@ -373,7 +373,7 @@ def test_malformed_datetime_fields_do_not_abort_ingest(
             )
         ],
     )
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     rows = _hw_rows(db_path, host="10.0.0.40")
     assert len(rows) == 1
@@ -398,7 +398,7 @@ def test_injected_session_path_persists_hardware(tmp_path) -> None:
             sensor_id, hardware_devices=[_device_dict(host="10.0.0.50")]
         )
         _ingest_envelope(
-            env, config_path="", skip_replay_window=True, db=session
+            env, config_path="", skip_replay_window=True, db=session, push_body=None
         )
         session.commit()
     finally:
@@ -449,7 +449,7 @@ def test_injected_session_hw_failure_does_not_wipe_caller_pending_rows(
             # SensorPush row (already added+flushed above by
             # _ingest_envelope itself) must remain pending/committable.
             _ingest_envelope(
-                env, config_path="", skip_replay_window=True, db=session
+                env, config_path="", skip_replay_window=True, db=session, push_body=None
             )
         # Mirrors the HTTPS route: caller commits its own session after
         # _ingest_envelope() returns for an injected session.
@@ -485,7 +485,7 @@ def _ingest_one(tmp_path, monkeypatch, device: dict) -> HardwareDevice:
         "quirk.dashboard.api.deps._default_db_path", lambda: db_path
     )
     env = _make_envelope(sensor_id, hardware_devices=[device])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
     rows = _hw_rows(db_path, host=device["host"], port=device["port"])
     assert len(rows) == 1
     return rows[0]

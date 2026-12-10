@@ -92,7 +92,7 @@ def _fleet_rows() -> list[CryptoEndpoint]:
 def _push(sensor_id: str, eps: list[CryptoEndpoint]) -> None:
     findings = json.loads(json.dumps([_endpoint_to_dict(e) for e in eps]))
     _ingest_envelope(_make_envelope(sensor_id, findings), config_path="",
-                     skip_replay_window=True)
+                     skip_replay_window=True, push_body=None)
 
 
 def test_error_fields_round_trip_to_console_db(tmp_path, monkeypatch) -> None:
@@ -148,7 +148,7 @@ def test_old_sensor_without_new_keys_still_ingests(tmp_path, monkeypatch) -> Non
     }
     env = _make_envelope(sensor_id, [legacy])
     env["schema_version"] = "1.0.0"
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     row = _query_endpoint(db_path, "old.example", 443)
     assert row.scan_error is None
@@ -164,7 +164,7 @@ def test_forged_console_assigned_keys_ignored(tmp_path, monkeypatch) -> None:
     finding = json.loads(json.dumps(_endpoint_to_dict(ep)))
     finding.update({"scan_run_id": "forged", "id": 999999, "push_payload_id": "forged"})
     env = _make_envelope(sensor_id, [finding])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     row = _query_endpoint(db_path, "forge.example", 443)
     assert row.scan_run_id is None

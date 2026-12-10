@@ -116,7 +116,7 @@ def test_sensor_push_round_trip_preserves_spki_fingerprint(
     wire_finding = json.loads(json.dumps(finding))
 
     env = _make_envelope(sensor_id, findings=[wire_finding])
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     row = _query_endpoint(db_path, "spki-a.example", 443)
     assert row.cert_spki_fingerprint == SENTINEL_FINGERPRINT
@@ -151,7 +151,7 @@ def test_sensor_push_omitting_key_ingests_with_null_no_exception(
 
     env = _make_envelope(sensor_id, findings=[wire_finding])
     # Must not raise (KeyError or otherwise).
-    _ingest_envelope(env, config_path="", skip_replay_window=True)
+    _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=None)
 
     row = _query_endpoint(db_path, "spki-b.example", 443)
     assert row.cert_spki_fingerprint is None
