@@ -391,6 +391,9 @@ def _quiet_auto_merge(monkeypatch, tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text("{}\n")
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(cfg))
+    # No console address from an earlier test in the same process.
+    monkeypatch.delenv("QUIRK_SERVE_HOST", raising=False)
+    monkeypatch.delenv("QUIRK_SERVE_PORT", raising=False)
 
 
 def test_secg03_case_9():

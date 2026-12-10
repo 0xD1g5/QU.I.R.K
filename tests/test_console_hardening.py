@@ -55,6 +55,11 @@ def _run_serve(monkeypatch, **kwargs):
     from quirk.dashboard import server
 
     monkeypatch.setenv("QUIRK_CONFIG_PATH", "/nonexistent/quirk-test-config.yaml")
+    # serve() writes these into os.environ; registering them with monkeypatch
+    # first means they are restored after the test instead of leaking into
+    # later tests (a leaked console address blocks their loopback console URL).
+    monkeypatch.setenv("QUIRK_SERVE_HOST", "")
+    monkeypatch.setenv("QUIRK_SERVE_PORT", "")
     mock = _mock_uvicorn()
     with unittest.mock.patch.dict(sys.modules, {"uvicorn": mock}):
         server.serve(no_open=True, **kwargs)
