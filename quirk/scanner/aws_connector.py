@@ -253,10 +253,10 @@ def _scan_eks_encryption(session, logger, session_start=None) -> List[CryptoEndp
                             results.append(ep)
                 except Exception as exc:
                     if logger:
-                        logger.v(f"EKS cluster scan error for {cluster_name}: {exc}")
+                        logger.v(f"EKS cluster scan error for {cluster_name}: {safe_str(exc)}")
     except Exception as exc:
         if logger:
-            logger.v(f"EKS encryption scan error: {exc}")
+            logger.v(f"EKS encryption scan error: {safe_str(exc)}")
     return results
 
 
@@ -339,11 +339,11 @@ def _scan_s3_encryption(
                     # Detection path — NOT a scan error
                     return {"service_detail": "S3/unencrypted", "severity": "HIGH"}
                 if logger:
-                    logger.v(f"S3 get_bucket_encryption error for {bucket_name}: {exc}")
+                    logger.v(f"S3 get_bucket_encryption error for {bucket_name}: {safe_str(exc)}")
                 return None
             except Exception as exc:
                 if logger:
-                    logger.v(f"S3 get_bucket_encryption error for {bucket_name}: {exc}")
+                    logger.v(f"S3 get_bucket_encryption error for {bucket_name}: {safe_str(exc)}")
                 return None
 
         def _build_endpoint(bucket):
@@ -369,7 +369,7 @@ def _scan_s3_encryption(
                 return ep
             except Exception as exc:
                 if logger:
-                    logger.v(f"S3 endpoint build error for bucket {bucket!r}: {exc}")
+                    logger.v(f"S3 endpoint build error for bucket {bucket!r}: {safe_str(exc)}")
                 return None
 
         # Phase 72 D-09 (WR-13): as_completed + per-future .result() so _build_endpoint
@@ -382,7 +382,7 @@ def _scan_s3_encryption(
                     ep = f.result()
                 except Exception as exc:
                     if logger:
-                        logger.v(f"S3 endpoint task crashed for bucket {bucket!r}: {exc}")
+                        logger.v(f"S3 endpoint task crashed for bucket {bucket!r}: {safe_str(exc)}")
                     continue
                 if ep is not None:
                     results.append(ep)

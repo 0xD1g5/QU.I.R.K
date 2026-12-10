@@ -171,3 +171,120 @@ def test_aws_connector_error_log_omits_access_key_id(capsys) -> None:
     assert results == []
     assert "ACM scan error: ClientError" in out, out
     assert key_id not in out, out
+
+
+# ---------------------------------------------------------------------------
+# 260 review WR-04: the EKS and S3 verbose log lines are scrubbed as well
+# ---------------------------------------------------------------------------
+
+_LEAKY_ID = "AKIAIOSFODNN7EXAMPLE"
+
+
+def _client_error(op: str):
+    from botocore.exceptions import ClientError
+
+    return ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": f"The security token {_LEAKY_ID} is invalid."}},
+        op,
+    )
+
+
+class _LeakyBucket(dict):
+    def get(self, *args, **kwargs):
+        raise _client_error("ListBuckets")
+
+
+class _FailedFutureExecutor:
+    """Stand-in pool whose every task finished with an exception."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def submit(self, fn, *args, **kwargs):
+        from concurrent.futures import Future
+
+        fut: Future = Future()
+        fut.set_exception(_client_error("GetBucketEncryption"))
+        return fut
+
+
+def _eks_session(*, fail_client: bool):
+    class _Paginator:
+        def paginate(self):
+            return [{"clusters": ["c1"]}]
+
+    class _Client:
+        def get_paginator(self, name):
+            return _Paginator()
+
+        def describe_cluster(self, name):
+            raise _client_error("DescribeCluster")
+
+    class _Session:
+        def client(self, name, **kwargs):
+            if fail_client:
+                raise _client_error("ListClusters")
+            return _Client()
+
+    return _Session()
+
+
+def _s3_session(*, buckets, encryption_exc=None):
+    class _Client:
+        def list_buckets(self):
+            return {"Buckets": buckets}
+
+        def get_bucket_encryption(self, Bucket):
+            raise encryption_exc
+
+    class _Session:
+        def client(self, name, **kwargs):
+            return _Client()
+
+    return _Session()
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("eks-cluster", "EKS cluster scan error for c1: ClientError"),
+    ("eks-scan", "EKS encryption scan error: ClientError"),
+    ("s3-encryption-client-error", "S3 get_bucket_encryption error for b1: ClientError"),
+    ("s3-encryption-other-error", "S3 get_bucket_encryption error for b1: RuntimeError"),
+    ("s3-endpoint-build", "S3 endpoint build error for bucket {}: ClientError"),
+    ("s3-endpoint-task", "S3 endpoint task crashed for bucket {'Name': 'b1'}: ClientError"),
+], ids=["eks-cluster", "eks-scan", "s3-encryption-client-error", "s3-encryption-other-error",
+        "s3-endpoint-build", "s3-endpoint-task"])
+def test_aws_eks_and_s3_error_logs_omit_access_id(capsys, monkeypatch, case, expected) -> None:
+    import quirk.scanner.aws_connector as aws
+    from quirk.logging_util import Logger
+
+    logger = Logger(verbose=True)
+    if case == "eks-cluster":
+        aws._scan_eks_encryption(_eks_session(fail_client=False), logger)
+    elif case == "eks-scan":
+        aws._scan_eks_encryption(_eks_session(fail_client=True), logger)
+    elif case == "s3-encryption-client-error":
+        aws._scan_s3_encryption(
+            _s3_session(buckets=[{"Name": "b1"}], encryption_exc=_client_error("GetBucketEncryption")),
+            logger,
+        )
+    elif case == "s3-encryption-other-error":
+        aws._scan_s3_encryption(
+            _s3_session(buckets=[{"Name": "b1"}],
+                        encryption_exc=RuntimeError(f"token {_LEAKY_ID} refused")),
+            logger,
+        )
+    elif case == "s3-endpoint-build":
+        aws._scan_s3_encryption(_s3_session(buckets=[_LeakyBucket()]), logger)
+    else:
+        monkeypatch.setattr(aws, "ThreadPoolExecutor", _FailedFutureExecutor)
+        aws._scan_s3_encryption(_s3_session(buckets=[{"Name": "b1"}]), logger)
+
+    out = capsys.readouterr().out
+    assert expected in out, out
+    assert _LEAKY_ID not in out, out
