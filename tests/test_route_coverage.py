@@ -29,6 +29,7 @@ from quirk.dashboard.api.app import create_app
 from tests._route_walk import (
     normalise_path,
     openapi_api_pairs,
+    unclassified_api_routes,
     walk_api_routes,
     walked_api_pairs,
 )
@@ -118,6 +119,8 @@ def test_all_data_routes_have_auth_dependency(monkeypatch):
     documented = openapi_api_pairs(app)
     missing = documented - walked_api_pairs(app)
     assert not missing, f"routes in OpenAPI but not walked: {sorted(missing)}"
+    unclassified = unclassified_api_routes(app)
+    assert unclassified == [], f"non-APIRoute routes under /api/ not gated: {unclassified}"
     found = violations(app)
     assert found == [], (
         "The following routes are missing require_auth (AUTH-02 violation):\n"
@@ -167,3 +170,27 @@ def test_route_coverage_accepts_include_time_auth_dependency(monkeypatch):
     )
     assert ("GET", "/api/zz-included") in walked_api_pairs(app)
     assert violations(app) == []
+
+
+def _ws_endpoint(websocket):
+    return None
+
+
+def test_route_coverage_gate_fails_on_unwalked_api_websocket(monkeypatch):
+    """260 WR-08: a WebSocket route under /api/ turns the gate red."""
+    import tests.test_route_coverage as mod
+
+    real = mod._app
+
+    def app_with_ws(mp):
+        app = real(mp)
+        router = APIRouter()
+        router.add_api_websocket_route("/zz-ws", _ws_endpoint)
+        app.include_router(router, prefix="/api")
+        return app
+
+    monkeypatch.setattr(mod, "_app", app_with_ws)
+    import pytest
+
+    with pytest.raises(AssertionError, match="/api/zz-ws"):
+        test_all_data_routes_have_auth_dependency(monkeypatch)

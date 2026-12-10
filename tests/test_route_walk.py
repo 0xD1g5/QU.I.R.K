@@ -11,10 +11,11 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import Depends
 from fastapi.routing import APIRoute
 
-from tests._route_walk import normalise_path, walk_api_routes
+from tests._route_walk import normalise_path, unclassified_api_routes, walk_api_routes
 
 
 def _endpoint():
@@ -233,3 +234,83 @@ def test_single_walker_guard_can_fail():
         "        print(r)\n"
     )
     assert flat_route_loops(snippet) == {"collect", "Holder.paths"}
+
+
+# ---------------------------------------------------------------------------
+# 260 WR-08: non-APIRoute routes under /api/ are surfaced, not dropped
+# ---------------------------------------------------------------------------
+
+
+def _app(monkeypatch):
+    from quirk.dashboard.api.app import create_app
+
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+    return create_app()
+
+
+def _ws(websocket):
+    return None
+
+
+def _plain(request):
+    return None
+
+
+def test_real_app_has_no_unclassified_api_routes(monkeypatch):
+    assert unclassified_api_routes(_app(monkeypatch)) == []
+
+
+def _add_included_websocket(app):
+    from fastapi import APIRouter
+
+    router = APIRouter()
+    router.add_api_websocket_route("/zz-ws", _ws)
+    app.include_router(router, prefix="/api")
+
+
+def _add_app_websocket(app):
+    app.add_api_websocket_route("/api/zz-ws", _ws)
+
+
+def _add_starlette_route(app):
+    app.add_route("/api/zz-ws", _plain)
+
+
+def _add_mount(app):
+    from starlette.applications import Starlette
+
+    app.mount("/api/zz-ws", Starlette())
+
+
+@pytest.mark.parametrize("add, type_name", [
+    (_add_included_websocket, "APIWebSocketRoute"),
+    (_add_app_websocket, "APIWebSocketRoute"),
+    (_add_starlette_route, "Route"),
+    (_add_mount, "Mount"),
+], ids=["included-websocket", "app-websocket", "starlette-route", "mount"])
+def test_unclassified_api_route_is_reported(monkeypatch, add, type_name):
+    app = _app(monkeypatch)
+    add(app)
+    assert unclassified_api_routes(app) == [f"{type_name} /api/zz-ws"]
+    # walk_api_routes still yields APIRoutes only.
+    assert "/api/zz-ws" not in {p for _r, p, _d in walk_api_routes(app.routes)}
+
+
+def test_synthetic_nested_websocket_is_reported():
+    """The nested (_IncludedRouter) branch carries the prefix to non-APIRoute leaves."""
+    from fastapi.routing import APIWebSocketRoute
+
+    leaf = APIWebSocketRoute("/ws", _ws)
+    inner = _wrapper([leaf], "/zz")
+    outer = _wrapper([inner], "/api")
+    app = SimpleNamespace(routes=[outer])
+    assert unclassified_api_routes(app) == ["APIWebSocketRoute /api/zz/ws"]
+
+
+def test_unclassified_exemption_and_non_api_paths(monkeypatch):
+    app = _app(monkeypatch)
+    app.add_api_websocket_route("/api/zz-ws", _ws)
+    app.add_api_websocket_route("/zz-not-api", _ws)
+    assert unclassified_api_routes(app) == ["APIWebSocketRoute /api/zz-ws"]
+    exempt = {("APIWebSocketRoute", "/api/zz-ws"): "synthetic"}
+    assert unclassified_api_routes(app, exempt) == []

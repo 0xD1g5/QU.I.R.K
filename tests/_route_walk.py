@@ -38,6 +38,24 @@ from fastapi.routing import APIRoute
 _CONVERTER = re.compile(r"\{([^}:]+):[^}]+\}")
 
 
+def _walk_leaves(
+    routes: Iterable, prefix: str = "", inherited: tuple = ()
+) -> Iterator[tuple[object, str, tuple]]:
+    """Yield ``(route, full_path, inherited_dependencies)`` for every leaf route
+    of any type, unwrapping ``_IncludedRouter`` wrappers on the way down."""
+    for route in routes:
+        original = getattr(route, "original_router", None)
+        ctx = getattr(route, "include_context", None)
+        if original is not None and ctx is not None:
+            yield from _walk_leaves(
+                original.routes,
+                prefix + (getattr(ctx, "prefix", "") or ""),
+                inherited + tuple(getattr(ctx, "dependencies", ()) or ()),
+            )
+        else:
+            yield route, prefix + (getattr(route, "path", "") or ""), inherited
+
+
 def walk_api_routes(
     routes: Iterable, prefix: str = "", inherited: tuple = ()
 ) -> Iterator[tuple[APIRoute, str, frozenset]]:
@@ -47,21 +65,44 @@ def walk_api_routes(
     ``dependency_callables`` is the frozenset of ``Depends(...).dependency``
     callables inherited from every enclosing include context plus the route's
     own ``dependencies`` (which include router-level ``APIRouter(dependencies=)``).
+
+    Any other route type is not yielded here; ``unclassified_api_routes``
+    reports the ones under ``/api/`` so a gate cannot miss them (260 WR-08).
     """
-    for route in routes:
-        original = getattr(route, "original_router", None)
-        ctx = getattr(route, "include_context", None)
-        if original is not None and ctx is not None:
-            yield from walk_api_routes(
-                original.routes,
-                prefix + (getattr(ctx, "prefix", "") or ""),
-                inherited + tuple(getattr(ctx, "dependencies", ()) or ()),
-            )
-        elif isinstance(route, APIRoute):
-            deps = frozenset(
-                d.dependency for d in (*inherited, *route.dependencies)
-            )
-            yield route, prefix + route.path, deps
+    for route, path, inh in _walk_leaves(routes, prefix, inherited):
+        if isinstance(route, APIRoute):
+            deps = frozenset(d.dependency for d in (*inh, *route.dependencies))
+            yield route, path, deps
+
+
+#: Non-APIRoute routes under ``/api/`` that a gate may accept, keyed on
+#: ``(route type name, full path)`` with the reason. Empty: none exist today.
+UNCLASSIFIED_API_ROUTE_EXEMPTIONS: dict[tuple[str, str], str] = {}
+
+
+def _is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def unclassified_api_routes(
+    app, exemptions: dict[tuple[str, str], str] | None = None
+) -> list[str]:
+    """Every route under ``/api/`` that is not an ``APIRoute`` (a WebSocket
+    route, a Starlette ``Route`` from ``app.add_route``, a ``Mount``, ...).
+
+    FastAPI leaves these out of OpenAPI too, so the D-02 OpenAPI check cannot
+    see them; the API-auth gates fail on any that is not in ``exemptions``.
+    Returned as sorted ``"<TypeName> <path>"`` strings.
+    """
+    allowed = UNCLASSIFIED_API_ROUTE_EXEMPTIONS if exemptions is None else exemptions
+    found = set()
+    for route, path, _inh in _walk_leaves(app.routes):
+        if isinstance(route, APIRoute) or not _is_api_path(path):
+            continue
+        name = type(route).__name__
+        if (name, path) not in allowed:
+            found.add(f"{name} {path}")
+    return sorted(found)
 
 
 def normalise_path(path: str) -> str:

@@ -387,7 +387,11 @@ def test_no_unprotected_mutating_routes(monkeypatch):
     test_api_auth.py but focuses on the new schedules routes. After Plan 03 lands,
     the original test will automatically pick up /api/schedules/* routes too.
     """
-    from tests._route_walk import openapi_api_pairs, walked_api_pairs
+    from tests._route_walk import (
+        openapi_api_pairs,
+        unclassified_api_routes,
+        walked_api_pairs,
+    )
 
     monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
     app = create_app()
@@ -396,11 +400,36 @@ def test_no_unprotected_mutating_routes(monkeypatch):
     )
     missing = openapi_api_pairs(app) - walked_api_pairs(app)
     assert not missing, f"routes in OpenAPI but not walked: {sorted(missing)}"
+    unclassified = unclassified_api_routes(app)
+    assert unclassified == [], f"non-APIRoute routes under /api/ not gated: {unclassified}"
     violations = schedules_violations(app)
     assert violations == [], (
         "Schedules mutating routes missing require_auth:\n"
         + "\n".join(violations)
     )
+
+
+def _ws_endpoint(websocket):
+    return None
+
+
+def test_schedules_gate_fails_on_unwalked_api_websocket(monkeypatch):
+    """260 WR-08: a WebSocket route under /api/ turns the gate red."""
+    import tests.test_schedules_api as mod
+    from fastapi import APIRouter
+
+    real = mod.create_app
+
+    def app_with_ws():
+        app = real()
+        router = APIRouter()
+        router.add_api_websocket_route("/schedules/zz-ws", _ws_endpoint)
+        app.include_router(router, prefix="/api")
+        return app
+
+    monkeypatch.setattr(mod, "create_app", app_with_ws)
+    with pytest.raises(AssertionError, match="/api/schedules/zz-ws"):
+        test_no_unprotected_mutating_routes(monkeypatch)
 
 
 def test_schedules_reports_unauthenticated_route_on_included_router(monkeypatch):
