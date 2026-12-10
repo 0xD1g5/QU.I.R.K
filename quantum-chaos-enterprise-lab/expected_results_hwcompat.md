@@ -260,8 +260,49 @@ SHA/AES — that state is exercised via unit tests / mocked probes per 139-02/13
 to the hwcompat-snmp rows: (1) SNMP fingerprinting needs `--enable-snmp` as well as the bulk sweep, so
 a scan without the flag sends no SNMP packet; (2) a host that does not answer SNMP and has no other
 hardware row stores no row; (3) an SNMP-only row carries a computed remediation tier from
-`assign_tier()` rather than `Tier N/A`; (4) an `authNoPriv` USM user would be labelled
-`v3 authNoPriv` (the lab's SHA+AES user remains `authPriv`).
+`assign_tier()` rather than `Tier N/A`; (4) an `authNoPriv` USM user is labelled `v3 authNoPriv`
+(the lab's SHA+AES user remains `authPriv`). Item (4) was an expectation until 2026-12-10, when Phase 261
+measured it live against the `quirkv3authonly` user below.
+
+---
+
+### hwcompat-snmp — SNMPv3 authNoPriv path (Phase 261)
+
+As of Phase 261 (D-07), `hwcompat-snmp` serves a second SNMPv3 USM user next to the unchanged
+`quirkv3user`. No service, port or profile changed, so `lab.sh` needs no edit.
+
+**USM user:** `quirkv3authonly`, auth protocol `SHA`, no privacy (`rouser quirkv3authonly auth`).
+Its lab-only passphrase `quirklabauthpass2` is hardcoded in `snmpd.conf`. It is a non-secret test
+value, with the same posture as `public` and `quirkv3user`'s passphrases.
+
+**Expected result, scan configured with the auth-only credential** (`username: quirkv3authonly`,
+`auth_protocol: SHA`, `auth_key_env` naming a variable that holds `quirklabauthpass2`, no
+`priv_key_env`). Measured live on 2026-12-10:
+
+| Field | Expected Value |
+|-------|---------------|
+| host | 127.0.0.1 |
+| port | 20221 (the SSH endpoint's row) |
+| vendor | Cisco |
+| fingerprint_method | snmp |
+| snmp_version | `v3 authNoPriv` |
+| snmp_auth_protocol | `SHA` |
+| snmp_priv_protocol | *(empty)* |
+| confidence | medium |
+| remediation_tier | Tier 2 |
+
+**Dashboard:** the Hardware tab's SNMP badge for that row reads `v3 authNoPriv` in the amber
+`--status-warning` colour, in both light and dark themes.
+
+**Expected result, `quirkv3user` requested at authNoPriv** (its auth key only, no `priv_key_env`):
+the agent refuses the request (`authorizationError`, since the user is `rouser ... priv`).
+`snmp_version = "v3-failed-fell-back"`, with no auth or priv protocol recorded. The v2c fallback
+then identifies the host (vendor Cisco, fingerprint_method snmp, confidence medium). The scanner
+never labels a refused request as a v3 session. Before the Phase 261 fix (ledger
+`261210-snmpv3-refusal-reported-as-authenticated-session`), this case was labelled
+`v3 authNoPriv` with vendor Unknown.
+
+The auth+priv user still yields `v3 auth+priv` (SHA, AES), as in the table above.
 
 ---
 
