@@ -18,8 +18,11 @@ _INTERNAL_IDS = re.compile(
 )
 # Phrases that only the 5.32.0 notes carry; none may reappear under [Unreleased].
 _ONLY_5320 = ("SCORING_VERSION", "one database per engagement", "agent refusal")
+# Phase 261 IN-04: the scoring version is matched as a whole token, not a bare
+# substring that "4.10", "14.1" or "v5.4.1" would also satisfy.
+_SCORING_41 = re.compile(r"(?<![\d.])4\.1(?!\.?\d)")
 _TERMS = (
-    "4.1", "not comparable", "cbom", "one database per engagement", "checked again against their sources", "authnopriv",
+    "not comparable", "cbom", "one database per engagement", "checked again against their sources", "authnopriv",
     "cmvp", "approved algorithms", "safe_str", "calibration",
 )
 
@@ -39,7 +42,9 @@ def _s() -> str:
 
 def _unreleased() -> str:
     text = _text()
-    i = text.index("## [Unreleased]") + len("## [Unreleased]")
+    start = text.find("## [Unreleased]")
+    assert start != -1, "CHANGELOG.md has no '## [Unreleased]' heading"
+    i = start + len("## [Unreleased]")
     nxt = re.search(r"^## \[", text[i:], re.MULTILINE)
     assert nxt, "no release heading after [Unreleased]"
     return text[i:i + nxt.start()]
@@ -77,6 +82,7 @@ def test_section_names_every_change() -> None:
     s = re.sub(r"\s+", " ", _s()).lower()
     for term in _TERMS:
         assert term in s, f"5.32.0 section must mention {term!r}"
+    assert _SCORING_41.search(s), "5.32.0 section must name scoring version 4.1"
 
 
 def test_no_internal_or_advisory_ids() -> None:
