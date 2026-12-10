@@ -251,9 +251,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   reason, logs an ERROR, carries on with the other schedules and tries the failed one again at its next scheduled
   time. A database error while recording that failure, or during a whole check, is logged and the next check still
   runs. A `--scan-config` that cannot be loaded at start-up now logs a WARNING, and each due schedule records a failed
-  run until the file is fixed. Three earlier failure cases (no target and no `--scan-config`, a scan config with a
-  field written twice, an unreadable server config) still record a failed run on every 60-second check while the
-  condition lasts.
+  run until the file is fixed. A schedule with no target and no `--scan-config`, or an unreadable server config, also
+  fails once per scheduled time. A scan config that gains a field written twice after start-up still records a failed
+  run on every 60-second check while the condition lasts.
 - `quirk sensor enroll` refuses an existing `sensor.yaml` that has the same field written twice (`QRK-CONFIG-005`,
   exit 1) and leaves the file as it is, instead of replacing it with a fresh enrollment. A `sensor.yaml` that is
   malformed in any other way is still replaced.

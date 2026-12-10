@@ -267,6 +267,33 @@ def test_failed_dispatch_records_one_row_per_cadence_window(cwd, clock, popen):
     assert popen.calls == []
 
 
+@pytest.mark.parametrize("path", ["no-target", "server-config-unreadable"])
+def test_early_failure_paths_record_one_row_per_cadence_window(cwd, clock, popen, monkeypatch, path):
+    """WR-03: A-04's advance also covers these two in-function paths (only
+    CONFIG-005 is left out by A-04)."""
+    db_path = _file_db(cwd)
+    if path == "no-target":
+        sid = _add(db_path, "no-target", target="")
+    else:
+        bad = cwd / "server.yaml"
+        bad.write_text("security: [unclosed\n", encoding="utf-8")
+        monkeypatch.setenv("QUIRK_CONFIG_PATH", str(bad))
+        sid = _add(db_path, "server-bad")
+
+    _tick(db_path, db_path)
+    clock.now = T0 + timedelta(minutes=15)  # same hourly window (next slot 11:00)
+    _tick(db_path, db_path)
+
+    runs = _runs(db_path, sid)
+    assert [r.status for r in runs] == ["failed"]
+    assert runs[0].failure_reason.startswith(path)
+
+    clock.now = T0 + timedelta(minutes=31)  # next window: fails once more
+    _tick(db_path, db_path)
+    assert len(_runs(db_path, sid)) == 2
+    assert popen.calls == []
+
+
 # ---------------------------------------------------------------------------
 # WR-01: a failure after the "running" commit finishes that same row
 # ---------------------------------------------------------------------------

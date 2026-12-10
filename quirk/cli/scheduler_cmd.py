@@ -416,6 +416,8 @@ def _dispatch_schedule(
             "no-target", detail="the schedule has no target and the daemon has no --scan-config"
         )
         run.completed_at = _utcnow_naive()
+        # 260 WR-03 (A-04): fail once per scheduled occurrence, not every tick.
+        schedule.last_run_at = now
         db.commit()
         import logging as _logging
         _logging.getLogger(__name__).error(
@@ -477,6 +479,8 @@ def _dispatch_schedule(
         run.status = "failed"
         run.failure_reason = _failure_reason("server-config-unreadable", _exc)
         run.completed_at = _utcnow_naive()
+        # 260 WR-03 (A-04): fail once per scheduled occurrence, not every tick.
+        schedule.last_run_at = now
         db.commit()
         logging.getLogger(__name__).error(
             "Scheduled scan %s skipped: server configuration could not be read (%s)",
