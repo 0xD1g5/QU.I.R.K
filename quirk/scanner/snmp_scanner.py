@@ -257,6 +257,28 @@ def _classify_v3_failure(error_indication: object) -> str:
         return "protocol-mismatch"
     return "auth-failed"
 
+
+def _merge_v3_failure(previous: Optional[str], new: str) -> str:
+    """Keep a more specific failure kind over the generic ``auth-failed``.
+
+    Phase 261 WR-02: ``failure_kind`` is gathered across three OIDs. A
+    ``protocol-mismatch`` (D-02's distinct crypto-hygiene state) seen on an
+    earlier OID must survive a later generic refusal.
+    """
+    if previous is not None and previous != "auth-failed":
+        return previous
+    return new
+
+
+_V3_NO_SUCH_NAMES = frozenset({"noSuchObject", "noSuchInstance", "NoSuchObject", "NoSuchInstance"})
+
+
+def _is_v3_no_such(val: object) -> bool:
+    """True for a varbind exception value (RFC 3416 noSuchObject/noSuchInstance)."""
+    if val is None:
+        return False
+    return type(val).__name__ in _V3_NO_SUCH_NAMES or str(val) in _V3_NO_SUCH_NAMES
+
 # ---------------------------------------------------------------------------
 # sysdescrparser dispatch table (classes that expose .parse() returning self
 # on match or False on miss).
@@ -446,6 +468,7 @@ async def _async_probe_v3(
             retries=1,
         )
         failure_kind: Optional[str] = None
+        refused = False
         for oid_str, key in (
             (_OID_SYSDESCR, "snmp_sysdescr"),
             (_OID_SYSNAME, "snmp_sysname"),
@@ -460,23 +483,55 @@ async def _async_probe_v3(
                     ObjectTypeV3(ObjectIdentityV3(oid_str)),
                 )
                 if err_indication:
-                    failure_kind = _classify_v3_failure(err_indication)
+                    failure_kind = _merge_v3_failure(
+                        failure_kind, _classify_v3_failure(err_indication)
+                    )
                     _LOG.debug(
                         "SNMPv3 OID %s probe %s failed: %s", oid_str, host, safe_str(err_indication)
                     )
                     continue
-                if not err_status and var_binds:
+                if err_status:
+                    # Phase 261 A-05: an agent refusal (e.g. VACM
+                    # authorizationError for a priv-required user asked
+                    # without priv) arrives as a PDU errorStatus with no
+                    # errorIndication. It is a failure, not a v3 session.
+                    refused = True
+                    failure_kind = _merge_v3_failure(
+                        failure_kind,
+                        _classify_v3_failure(
+                            err_status.prettyPrint()
+                            if hasattr(err_status, "prettyPrint")
+                            else err_status
+                        ),
+                    )
+                    _LOG.debug(
+                        "SNMPv3 OID %s probe %s refused: %s",
+                        oid_str, host, safe_str(failure_kind),
+                    )
+                    continue
+                if var_binds:
                     _oid, val = var_binds[0]
+                    if _is_v3_no_such(val):
+                        # Phase 261 WR-03: a VACM notInView refusal arrives
+                        # as a noSuchObject/noSuchInstance varbind with
+                        # errorStatus noError (RFC 3415).
+                        refused = True
+                        continue
                     str_val = str(val) if val is not None else None
-                    if str_val and str_val not in ("", "noSuchObject", "noSuchInstance"):
+                    if str_val:
                         result[key] = str_val
             except Exception as exc:
-                failure_kind = _classify_v3_failure(exc)
+                failure_kind = _merge_v3_failure(failure_kind, _classify_v3_failure(exc))
                 _LOG.debug("SNMPv3 OID %s probe %s failed: %s", oid_str, host, safe_str(exc))
 
-        if failure_kind is not None and not any(
+        answered = any(
             result[k] for k in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid")
-        ):
+        )
+        if not answered and failure_kind is None and refused:
+            # Phase 261 WR-03: nothing usable came back and the agent refused
+            # at least one OID. That is a failure, never a v3 session.
+            failure_kind = "auth-failed"
+        if failure_kind is not None and not answered:
             result["snmp_v3_failure_kind"] = failure_kind
             # snmp_version_used stays None (fell through) — never claim v3
             # succeeded when every OID failed.

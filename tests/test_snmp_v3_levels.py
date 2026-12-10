@@ -114,3 +114,138 @@ def test_auth_no_priv_renders_in_html_and_docx():
         assert mod._snmp_badge_label({"snmp_version": "v3 authNoPriv"}) == "v3 authNoPriv"
         assert mod._snmp_badge_label({"snmp_version": None}) == "—"
         assert mod._snmp_badge_label({"snmp_version": ""}) == "—"
+
+
+# ---------------------------------------------------------------------------
+# Phase 261 A-05: an SNMPv3 agent refusal is a failed probe, never a session.
+# A VACM refusal (a priv-required user asked without priv) comes back as a
+# PDU errorStatus with errorIndication=None on every OID. Found live by the
+# 261-06 hwcompat negative control, which was labelled `v3 authNoPriv`.
+# ---------------------------------------------------------------------------
+
+
+class _ErrStatus:
+    """Stand-in for pysnmp's errorStatus Integer (truthy, named prettyPrint)."""
+
+    def __init__(self, name, value):
+        self._name, self._value = name, value
+
+    def __bool__(self):
+        return self._value != 0
+
+    def prettyPrint(self):
+        return self._name
+
+
+def _run_v3_probe(monkeypatch, responses):
+    """Run _async_probe_v3 against scripted get_cmd_v3 responses, no network."""
+    import asyncio
+
+    from quirk.scanner import snmp_scanner as s
+
+    class _Engine:
+        def close_dispatcher(self):
+            pass
+
+    class _Target:
+        @staticmethod
+        async def create(*_a, **_k):
+            return object()
+
+    it = iter(responses)
+
+    async def _get_cmd(*_a, **_k):
+        return next(it)
+
+    monkeypatch.setattr(s, "SnmpEngine", _Engine, raising=False)
+    monkeypatch.setattr(s, "UsmUserData", lambda *a, **k: object(), raising=False)
+    monkeypatch.setattr(s, "UdpTransportTargetV3", _Target, raising=False)
+    monkeypatch.setattr(s, "ContextData", lambda *a, **k: object(), raising=False)
+    monkeypatch.setattr(s, "ObjectTypeV3", lambda *a, **k: object(), raising=False)
+    monkeypatch.setattr(s, "ObjectIdentityV3", lambda *a, **k: object(), raising=False)
+    monkeypatch.setattr(s, "get_cmd_v3", _get_cmd, raising=False)
+    monkeypatch.setattr(s, "_SNMP_V3_AUTH_PROTO_MAP", {"SHA": object()})
+    monkeypatch.setattr(s, "_SNMP_V3_PRIV_PROTO_MAP", {"AES": object()})
+    monkeypatch.setenv("QUIRK_TEST_V3_AUTH", "lab-auth-pass")
+    cred = SimpleNamespace(
+        username="quirkv3user", auth_protocol="SHA", auth_key_env="QUIRK_TEST_V3_AUTH",
+        priv_protocol="AES", priv_key_env="",
+    )
+    return asyncio.run(s._async_probe_v3("127.0.0.1", cred, 3))
+
+
+def test_v3_agent_refusal_on_every_oid_is_a_failure_not_a_session(monkeypatch):
+    refused = (None, _ErrStatus("authorizationError", 16), 0, [("oid", None)])
+    result = _run_v3_probe(monkeypatch, [refused] * 3)
+    assert result["snmp_version_used"] is None
+    assert result["snmp_security_level"] is None
+    assert result["snmp_v3_failure_kind"] == "auth-failed"
+    assert not any(result[k] for k in ("snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid"))
+
+
+def test_v3_answered_get_still_reports_auth_no_priv(monkeypatch):
+    ok = (None, _ErrStatus("noError", 0), 0, [("oid", "Cisco IOS Software")])
+    result = _run_v3_probe(monkeypatch, [ok] * 3)
+    assert result["snmp_version_used"] == "v3"
+    assert result["snmp_security_level"] == "authNoPriv"
+    assert result["snmp_v3_failure_kind"] is None
+
+
+def test_v3_protocol_mismatch_survives_later_refusals(monkeypatch):
+    # Phase 261 WR-02: a later errorStatus must not overwrite the more
+    # specific D-02 protocol-mismatch state recorded on an earlier OID.
+    mismatch = ("unsupportedSecurityLevel", _ErrStatus("noError", 0), 0, [])
+    refused = (None, _ErrStatus("authorizationError", 16), 0, [("oid", None)])
+    result = _run_v3_probe(monkeypatch, [mismatch, refused, refused])
+    assert result["snmp_version_used"] is None
+    assert result["snmp_v3_failure_kind"] == "protocol-mismatch"
+
+
+def test_v3_all_no_such_object_is_a_failure_not_a_session(monkeypatch):
+    # Phase 261 WR-03: a VACM notInView refusal comes back as noSuchObject
+    # varbinds with errorStatus noError. Nothing usable came back, so the
+    # probe fails (and the scanner falls back) instead of claiming v3.
+    # pysnmp is an opt-in extra that CI does not install (it is excluded from
+    # [all]), so use the real object when present and otherwise a stand-in of
+    # the same class name whose str() is '' like pysnmp 7's, which reaches the
+    # same class-name branch of _is_v3_no_such.
+    try:
+        from pysnmp.proto.rfc1905 import noSuchObject
+    except ImportError:
+        class NoSuchObject:
+            def __str__(self):
+                return ""
+
+        noSuchObject = NoSuchObject()
+
+    no_such = (None, _ErrStatus("noError", 0), 0, [("oid", noSuchObject)])
+    result = _run_v3_probe(monkeypatch, [no_such] * 3)
+    assert result["snmp_version_used"] is None
+    assert result["snmp_security_level"] is None
+    assert result["snmp_v3_failure_kind"] == "auth-failed"
+
+
+def test_v3_all_no_such_strings_is_a_failure_not_a_session(monkeypatch):
+    no_such = (None, _ErrStatus("noError", 0), 0, [("oid", "noSuchInstance")])
+    result = _run_v3_probe(monkeypatch, [no_such] * 3)
+    assert result["snmp_version_used"] is None
+    assert result["snmp_v3_failure_kind"] == "auth-failed"
+
+
+@pytest.mark.parametrize(
+    "miss",
+    [
+        (None, _ErrStatus("noSuchName", 2), 1, [("oid", None)]),
+        (None, _ErrStatus("noError", 0), 0, [("oid", "noSuchObject")]),
+    ],
+    ids=["error-status", "no-such-object"],
+)
+def test_v3_partial_answer_is_still_a_session(monkeypatch, miss):
+    # Phase 261 WR-04: one answered OID is a real v3 session even when the
+    # other OIDs are refused or missing. No failure kind, no v2c fallback.
+    ok = (None, _ErrStatus("noError", 0), 0, [("oid", "Cisco IOS Software")])
+    result = _run_v3_probe(monkeypatch, [ok, miss, miss])
+    assert result["snmp_version_used"] == "v3"
+    assert result["snmp_security_level"] == "authNoPriv"
+    assert result["snmp_v3_failure_kind"] is None
+    assert result["snmp_sysdescr"] == "Cisco IOS Software"

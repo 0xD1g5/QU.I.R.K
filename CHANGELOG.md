@@ -4,9 +4,19 @@ All notable changes to QU.I.R.K. (Quantum Infrastructure Readiness Kit) are docu
 Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few released sections also use
 `Misc`, `Documentation` or `Known Limitations` headings. Version numbers use [SemVer](https://semver.org/)'s MAJOR.MINOR.PATCH form.
 
-<!-- towncrier release notes start -->
-
 ## [Unreleased]
+
+## [5.32.0] - 2026-12-10
+
+Report Truth. The report, the dashboard and the CBOM now say the same thing about the same scan. Scores from this
+release use scoring version 4.1 and are not comparable with 5.31.0 or earlier ones (see Changed). Until v5.33, use one
+database per engagement (see Known defects).
+
+### Added
+
+- The chaos lab's hardware-compatibility SNMP agent now also serves an SNMPv3 user with authNoPriv security (SHA, no
+  privacy), so the dashboard's `v3 authNoPriv` label on the Hardware page can be checked against a live agent. No
+  service, port or profile was added.
 
 ### Changed
 
@@ -173,6 +183,12 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   `scan-exit-2`), with the detail scrubbed by `safe_str` and the reason cut at 500 characters. The dashboard Schedules
   page shows it in a tooltip on a failed run's badge (on hover or focus), and `GET /api/schedules` returns it as
   `last_run_failure_reason`, null unless the latest run failed. The Operator's Guide lists the labels.
+- The release process no longer uses towncrier. Each release's CHANGELOG section is written by hand and checked by a
+  test, and the `towncrier` development dependency and its `pyproject.toml` configuration are removed. Installed
+  packages are not affected.
+- `cryptography` is now capped below 51. A fresh install could resolve cryptography 51, which deprecates the DSA
+  API that dnspython calls, so every `quirk` command printed four deprecation warnings on stderr. The cap keeps the
+  50.x line that CI tests and will be lifted in a later release.
 
 ### Fixed
 
@@ -257,14 +273,35 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - `quirk sensor enroll` refuses an existing `sensor.yaml` that has the same field written twice (`QRK-CONFIG-005`,
   exit 1) and leaves the file as it is, instead of replacing it with a fresh enrollment. A `sensor.yaml` that is
   malformed in any other way is still replaced.
+- CMVP coverage for 11 FIPS 140-3 certificates now matches their NIST CSRC Approved Algorithms lists, so the CMVP
+  column in reports changes for those modules. Before, ECDSA was wrongly listed for certificates 5034 and 5036, KAS
+  for 5263, and KBKDF for 5263, 5270, 5238 and 4718; SHA-3, CVL, KTS, KDA, EdDSA, KAS, KBKDF and TripleDES are now
+  listed where CSRC publishes them.
+- An SNMPv3 agent that refuses every requested value, for example a user that requires privacy asked without it, or
+  a user whose view hides the system values, is no longer reported as a working v3 session. The probe now counts the
+  refusal as a failed v3 attempt and falls back as configured, so the Hardware page no longer shows a `v3 <level>`
+  label for that host. A host that answers some of the values is still shown as a v3 session, and a security-level
+  mismatch is no longer relabelled as a plain v3 failure when later values are refused.
 
 ### Security
 
 - Error text that contains an AWS access ID (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) is now
   replaced by the exception class name wherever `safe_str` is used (log lines, stored scan errors, notification
   delivery records and scheduled-run failure reasons), as other credential-shaped messages already were.
-- Sensor result ingest is hardened for pushed and imported results. Upgrade the console and sensors in either order; no re-enrollment is needed (999.124).
+- Sensor result ingest is hardened for pushed and imported results. Upgrade the console and sensors in either order; no re-enrollment is needed.
 - The URL allowlist's check for the console's own address now covers more of the addresses the console answers on.
+- The six catalogs with a review cadence of 90 days or less were checked again against their sources: the QRAMM model,
+  the CMVP validated-modules cache and the EO 14412 post-quantum deadline catalog on 2026-12-09, the SNMP vendor
+  catalog on 2026-12-09 and 2026-12-10, and the hardware post-quantum catalog and the hardware firmware CVE catalog on
+  2026-12-10. Only the CMVP algorithm lists changed (see Fixed); the Juniper entry's source link now points to the
+  vendor's new documentation site.
+
+### Known defects
+
+- A scan's report (HTML, PDF and DOCX) and the dashboard's Hardware tab, print view and Export PDF list every hardware
+  device recorded in the database, including devices found by other scans and other engagements, even for a scan
+  that found no hardware. Until this is fixed in v5.33, use one database per engagement (set `output.db_path` in each
+  engagement's configuration).
 
 ## [5.31.0] - 2026-12-06
 

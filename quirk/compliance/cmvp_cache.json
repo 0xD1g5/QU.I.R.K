@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "last_verified": "2026-11-15",
+  "last_verified": "2026-12-09",
   "source_url": "https://csrc.nist.gov/projects/cryptographic-module-validation-program/validated-modules/search",
   "modules": [
     {
@@ -96,8 +96,6 @@
         "DRBG",
         "ECDSA",
         "HMAC",
-        "KAS",
-        "KBKDF",
         "RSA",
         "SHS"
       ]
@@ -132,13 +130,19 @@
       "overall_level": "1",
       "algorithms": [
         "AES",
+        "CVL",
         "DRBG",
         "ECDSA",
+        "EdDSA",
         "HMAC",
         "KAS",
         "KBKDF",
+        "KDA",
+        "KTS",
         "RSA",
-        "SHS"
+        "SHA-3",
+        "SHS",
+        "TripleDES"
       ]
     },
     {
@@ -277,7 +281,7 @@
         "ECDSA",
         "HMAC",
         "KAS",
-        "KBKDF",
+        "KTS",
         "RSA",
         "SHS"
       ]
@@ -296,6 +300,7 @@
         "HMAC",
         "KAS",
         "KBKDF",
+        "KTS",
         "RSA",
         "SHS"
       ]
@@ -662,9 +667,10 @@
       "algorithms": [
         "AES",
         "DRBG",
-        "ECDSA",
         "HMAC",
+        "KAS",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -700,9 +706,9 @@
       "algorithms": [
         "AES",
         "DRBG",
-        "ECDSA",
         "HMAC",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -833,7 +839,10 @@
         "DRBG",
         "ECDSA",
         "HMAC",
+        "KAS",
+        "KBKDF",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -846,12 +855,14 @@
       "overall_level": "1",
       "algorithms": [
         "AES",
+        "CVL",
         "DRBG",
         "ECDSA",
         "HMAC",
         "KAS",
-        "KBKDF",
+        "KDA",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -968,12 +979,16 @@
       "overall_level": "1",
       "algorithms": [
         "AES",
+        "CVL",
         "DRBG",
         "ECDSA",
         "HMAC",
         "KAS",
         "KBKDF",
+        "KDA",
+        "KTS",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -1056,12 +1071,13 @@
       "overall_level": "1",
       "algorithms": [
         "AES",
+        "CVL",
         "DRBG",
         "ECDSA",
         "HMAC",
         "KAS",
-        "KBKDF",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },
@@ -1074,12 +1090,17 @@
       "overall_level": "1",
       "algorithms": [
         "AES",
+        "CVL",
         "DRBG",
         "ECDSA",
+        "EdDSA",
         "HMAC",
         "KAS",
         "KBKDF",
+        "KDA",
+        "KTS",
         "RSA",
+        "SHA-3",
         "SHS"
       ]
     },

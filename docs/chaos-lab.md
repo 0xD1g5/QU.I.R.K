@@ -897,7 +897,8 @@ quirk --config config-lab-core.yaml --enable-snmp
 The `hwcompat-snmp` service is a Net-SNMP container simulating a Cisco IOS device, built locally
 from `FROM alpine:3.19` (CHAOS-05 compliant pinned base image). It listens on UDP port 161
 (mapped to host ports 20223 and 161) with community string `public` (read-only, lab use only) **and**,
-as of Phase 139, a SNMPv3 USM user for live auth+priv scan testing.
+as of Phase 139, a SNMPv3 USM user for live auth+priv scan testing. Phase 261 adds a second,
+auth-only USM user for live authNoPriv testing.
 
 SNMP MIB-II OIDs served:
 - `sysDescr (1.3.6.1.2.1.1.1.0)`: `"Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)"`
@@ -910,12 +911,26 @@ are hardcoded in `snmpd.conf` as non-secret test values (same posture as the `pu
 community string) — set them as the values of whatever env vars your `snmp_v3_credentials`
 config entry names for `auth_key_env`/`priv_key_env`.
 
+**SNMPv3 auth-only USM user (Phase 261):** `quirkv3authonly`, auth protocol `SHA`, no privacy
+(`rouser quirkv3authonly auth`). Its lab passphrase `quirklabauthpass2` is likewise a non-secret
+test value hardcoded in `snmpd.conf`. Configure it without a `priv_key_env` to scan at authNoPriv:
+
+```yaml
+connectors:
+  snmp_v3_credentials:
+    "127.0.0.1":
+      username: "quirkv3authonly"
+      auth_protocol: "SHA"
+      auth_key_env: "QUIRK_LAB_SNMP_AUTH_KEY_2"   # export QUIRK_LAB_SNMP_AUTH_KEY_2=quirklabauthpass2
+```
+
 **Expected scanner findings:**
 
 - **hwcompat-ssh (port 20221):** `vendor=Unknown`, `fingerprint_method=ssh_banner`, `confidence=low`, `pqc_status=unknown` — the generic OpenSSH banner does not match any vendor pattern in `HARDWARE_MATRIX`; `vendor=Unknown` rows are never suppressed (D-06)
 - **hwcompat-http (port 20222):** `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`, `pqc_status=partial` — nginx serves `X-Device-Model: HPE-iLO5` and `Server: iLO/5.0` headers matching the HPE iLO5 HARDWARE_MATRIX entry. The scanner's HTTP management probe only tries ports 443, 8443, 8080 and 80, so a scan does not reach the simulator on host port 20222; these values appear when the same headers are served on one of those ports. Check the headers directly with `curl -i http://localhost:20222/`
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v2c path:** `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=medium`, `pqc_status=partial`, `snmp_version="v2c"` — the vendor comes from the sysDescr text (`"Cisco IOS Software"`); the sysObjectID is stored in `snmp_sysobjectid` but is not used for the vendor match
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 auth+priv path (Phase 139):** same vendor/model match, plus `snmp_version="v3 auth+priv"`, `snmp_auth_protocol="SHA"`, `snmp_priv_protocol="AES"` when a valid `quirkv3user` credential is configured; a scan with wrong v3 credentials against this container yields `snmp_version="v3-failed-fell-back"` (D-03) rather than silently reporting v2c
+- **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 authNoPriv path (Phase 261):** same vendor/model match, plus `snmp_version="v3 authNoPriv"`, `snmp_auth_protocol="SHA"` and no `snmp_priv_protocol` when the `quirkv3authonly` credential is configured. The dashboard Hardware tab shows an amber `v3 authNoPriv` badge. Requesting `quirkv3user` without its priv key is refused by the agent, and yields `snmp_version="v3-failed-fell-back"` with the v2c fallback still identifying Cisco; a refusal is never reported as a v3 session
 
 **Firmware CVE rows (Phase 259):** the scanner reads the IOS release from the hwcompat-snmp sysDescr and
 stores `firmware_os_family=IOS` and `firmware_version=15.2(4)M3` on the row. That row correlates with two

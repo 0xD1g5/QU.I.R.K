@@ -18,6 +18,6 @@ fragment passes locally and fails in CI).
 
 From 5.28.0 the notes have to explain score movement, known defects and upgrade steps in
 prose (see the per-release guards `tests/test_changelog_528*_section.py`), which one-line
-fragments could not carry. The `[tool.towncrier]` block in `pyproject.toml` and the
-`<!-- towncrier release notes start -->` marker in `CHANGELOG.md` are leftovers; nothing
-builds from them.
+fragments could not carry. The `[tool.towncrier]` block and the towncrier dev dependency in
+`pyproject.toml`, and the `<!-- towncrier release notes start -->` marker in `CHANGELOG.md`,
+were removed in 5.32.0; nothing built from them.

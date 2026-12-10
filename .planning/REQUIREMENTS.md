@@ -197,23 +197,23 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Security and gate integrity (SECG)
 
-- [ ] **SECG-01**: The three API-auth gates walk routes recursively, including FastAPI's included routers,
+- [x] **SECG-01**: The three API-auth gates walk routes recursively, including FastAPI's included routers,
   assert a non-zero count of `/api/` routes under the FastAPI version CI resolves, and the stale AUTH-02 xfail
   is removed. Source: `261110-api-auth-route-gates-vacuous-under-fastapi-included-router` (P1).
-- [ ] **SECG-02**: `quirk sensor enroll` refuses a `sensor.yaml` with a repeated key (QRK-CONFIG-005)
+- [x] **SECG-02**: `quirk sensor enroll` refuses a `sensor.yaml` with a repeated key (QRK-CONFIG-005)
   instead of swallowing the error and re-enrolling. Source: `261205-sensor-enroll-duplicate-key-reenrolls`.
-- [ ] **SECG-03**: `999.124` is resolved through its recommended spike, with a regression test; the public
+- [x] **SECG-03**: `999.124` is resolved through its recommended spike, with a regression test; the public
   row keeps its generic title, and any detail the screening marks sensitive lives only in the private
   ledger. Source: `999.124`.
-- [ ] **SECG-04**: `safe_str` redacts AWS access key ids (`AKIA`/`ASIA` followed by 16 characters) in log
+- [x] **SECG-04**: `safe_str` redacts AWS access key ids (`AKIA`/`ASIA` followed by 16 characters) in log
   and error text. Source: `261107-safe-str-misses-aws-access-key-ids`.
-- [ ] **SECG-05**: The UAT citation gate's child pytest runs with `-m ""`, so no cited slow node is
+- [x] **SECG-05**: The UAT citation gate's child pytest runs with `-m ""`, so no cited slow node is
   deselected. Sources: `261201-uat-citation-child-pytest-deselects-slow` (canonical),
   `261118-uat-substitute-runner-runs-slow-citations` (DUPLICATE).
-- [ ] **SECG-06**: Every `999.136` member todo carries a recorded security-screening verdict (sensitive or
+- [x] **SECG-06**: Every `999.136` member todo carries a recorded security-screening verdict (sensitive or
   not), sensitive detail is moved to the private ledger, and the v5.33 Detection Truth candidates can be
   planned without a further screening pass. Source: `261106-999-136-members-need-security-screening`.
-- [ ] **SECG-07**: One bad schedule cannot stop the scheduler daemon: a schedule whose config is partial or
+- [x] **SECG-07**: One bad schedule cannot stop the scheduler daemon: a schedule whose config is partial or
   whose DB-path resolution exits is recorded as a failed run with a reason, and the daemon keeps dispatching the
   other schedules. Sources: `261203-scheduler-resolver-exit-stops-daemon`,
   `261204-scheduler-dispatch-keyerror-on-partial-scan-config` (operator added to Phase 260 at kickoff).
@@ -251,7 +251,7 @@ see what was and was not probed.
   A new `kerberos.realm` key needs dashboard parity.
 - API and fuzzer detection: `261013-doc224-fuzz-url-spec-never-fuzzed`,
   `261023-detect-rest-fuzzer-attaches-no-auth-credential`, `261013-doc224-fuzz-budget-accepts-zero-and-negative`,
-  `261013-doc224-http-creds-finding-not-tested` (security-sensitive per SECG-06's screening).
+  `261013-doc224-http-creds-finding-not-tested` (screened not sensitive by SECG-06: a finding-accuracy gap).
 - Ops logging and closure evidence: `261013-doc224-otics-suppression-log-line-never-printed`,
   `261016-closure-evidence-shape-residue`, `999.138` (fast-mode TLS closure, an operator decision).
 - The rest of the `999.136` umbrella.
@@ -330,13 +330,13 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | HWCVE-02 | Phase 259 | Complete |
 | HWCVE-03 | Phase 259 | Complete |
 | HWCVE-04 | Phase 259 | Complete |
-| SECG-01 | Phase 260 | Pending |
-| SECG-02 | Phase 260 | Pending |
-| SECG-03 | Phase 260 | Pending |
-| SECG-04 | Phase 260 | Pending |
-| SECG-05 | Phase 260 | Pending |
-| SECG-06 | Phase 260 | Pending |
-| SECG-07 | Phase 260 | Pending |
+| SECG-01 | Phase 260 | Complete |
+| SECG-02 | Phase 260 | Complete |
+| SECG-03 | Phase 260 | Complete |
+| SECG-04 | Phase 260 | Complete |
+| SECG-05 | Phase 260 | Complete |
+| SECG-06 | Phase 260 | Complete |
+| SECG-07 | Phase 260 | Complete |
 | REL-21 | Phase 261 | Pending |
 | REL-22 | Phase 261 | Pending |
 | REL-23 | Phase 261 | Pending |

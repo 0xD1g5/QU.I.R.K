@@ -4,14 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quirk-scanner"
-version = "5.31.0"
+version = "5.32.0"
 description = "QU.I.R.K. -- Quantum Infrastructure Readiness Kit"
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 license = {text = "MIT"}
 dependencies = [
     "PyYAML>=6.0",
-    "cryptography>=44.0",
+    # `<51` (2026-12): cryptography 51 deprecates the DSA API that dnspython still
+    # calls, so every `quirk` command printed 4 CryptographyDeprecationWarning lines
+    # on stderr (fresh wheel install, 2026-12-10). sslyze 7.0.1 allows <52, so the
+    # cap is ours; it keeps the 50.x line CI has tested. Lift it once dnspython stops
+    # calling the deprecated API, or replace it with a narrow warning filter.
+    "cryptography>=44.0,<51",
     "SQLAlchemy>=2.0",
     "tqdm>=4.67",
     "cyclonedx-python-lib[json-validation]>=11.7.0,<12",
@@ -68,8 +73,9 @@ dependencies = [
     # SUPPORTED_GROUPS). The scanner now feature-detects the command via
     # quirk/scanner/sslyze_compat.py (never by parsing a version string), so both 6.x
     # and 7.x work. sslyze 7 requires Python >=3.11, so Python 3.10 installs still
-    # resolve 6.3.1. sslyze 7 caps cryptography <51 (6.x capped <47); a clean
-    # Python 3.11 install resolves cryptography 50.0.2 / pyOpenSSL 26.5.1 (pip
+    # resolve 6.3.1. sslyze 7.0.0 caps cryptography <51 and 7.0.1 allows <52 (6.x
+    # capped <47); the core `cryptography<51` cap above is the binding one. A clean
+    # Python 3.11 install resolved cryptography 50.0.2 / pyOpenSSL 26.5.1 (pip
     # dry-run 2026-12-02).
     "sslyze>=6.2.0,<8",
 ]
@@ -168,7 +174,6 @@ tickets = [
     "jira>=3.10.5",  # Phase 104 TICKET-01 — Jira issue creation; Cloud/Server auth
 ]
 dev = [
-    "towncrier>=24.7.0",
     "pyinstaller==6.20.0",  # Phase 117 WINBUILD-01: pinned build dep (resolves 116-01-D-03)
     "resvg-py==0.5.0",  # Phase 222 D-15: brand raster renderer, dev-only, NEVER in [all]
 ]
@@ -218,40 +223,3 @@ markers = [
 addopts = "-m 'not slow'"
 testpaths = ["tests"]
 pythonpath = ["."]
-
-# RELENG-04 (Phase 84-02): towncrier CHANGELOG automation.
-# Per-PR fragments live under changelog.d/<id>.<kind>.md. At release time:
-#   towncrier build --version X.Y.Z --yes
-# consumes fragments and prepends a rendered section above the
-# `<!-- towncrier release notes start -->` marker in CHANGELOG.md.
-[tool.towncrier]
-package = "quirk"
-directory = "changelog.d"
-filename = "CHANGELOG.md"
-title_format = "## [{version}] - {project_date}"
-start_string = "<!-- towncrier release notes start -->\n"
-
-[[tool.towncrier.type]]
-directory = "feature"
-name = "Added"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "bugfix"
-name = "Fixed"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "doc"
-name = "Documentation"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "removal"
-name = "Removed"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "misc"
-name = "Misc"
-showcontent = false
