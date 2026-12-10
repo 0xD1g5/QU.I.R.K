@@ -40,6 +40,12 @@ from quirk.otics_cadence import (
 
 _stop_flag = False
 
+#: 260 R2-WR-01: dispatch failures whose recording also failed (for example a
+#: locked database), keyed by schedule id -> (sid, name, dispatch time, exc).
+#: Each check retries the write first, and the schedule is not dispatched
+#: again before its next scheduled time after that dispatch.
+_PENDING_FAILURE_RECORDS: dict = {}
+
 
 def _handle_signal(signum, frame) -> None:
     global _stop_flag
@@ -578,6 +584,7 @@ def _check_and_dispatch_due(
     """
     dispatched = 0
     now = _utcnow_naive()
+    _retry_pending_failure_records(db)
     # noqa: E712 — SQLAlchemy requires == True, not `is True`
     schedules = (
         db.query(ScheduledScan).filter(ScheduledScan.enabled == True).all()  # noqa: E712
@@ -593,6 +600,10 @@ def _check_and_dispatch_due(
                 s.name, s.cron_expr, _safe_str(_exc),
             )
             continue
+        pending = _PENDING_FAILURE_RECORDS.get(s.id)
+        if pending is not None:
+            # R2-WR-01: its last dispatch is not recorded yet; A-04 still holds.
+            next_run = croniter(s.cron_expr, pending[2]).get_next(datetime)
         if next_run <= now:
             # 260 D-17 (SECG-07): one bad schedule must not stop the daemon.
             # Exception only: SystemExit / KeyboardInterrupt still stop it.
@@ -617,14 +628,45 @@ def _record_dispatch_failure(
     try:
         _write_dispatch_failure(db, sid, sname, now, exc)
     except Exception as rec_exc:  # noqa: BLE001
-        try:
-            db.rollback()
-        except Exception:  # noqa: BLE001
-            pass
+        _safe_rollback(db)
+        # R2-WR-01: keep it in memory; the next check retries the write and
+        # the schedule waits for its next scheduled time meanwhile.
+        _PENDING_FAILURE_RECORDS[sid] = (sid, sname, now, exc)
         logging.getLogger(__name__).error(
-            "Schedule %r failed and the failure could not be recorded: %s",
+            "Schedule %r failed and the failure could not be recorded yet "
+            "(retried at the next check): %s",
             sname, safe_str(rec_exc),
         )
+        # A-04, best effort: advance the schedule on its own.
+        try:
+            schedule = db.get(ScheduledScan, sid)
+            if schedule is not None:
+                schedule.last_run_at = now
+                db.commit()
+        except Exception:  # noqa: BLE001
+            _safe_rollback(db)
+
+
+def _safe_rollback(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _retry_pending_failure_records(db: Session) -> None:
+    """R2-WR-01: write any dispatch failure an earlier check could not record."""
+    for sid, record in list(_PENDING_FAILURE_RECORDS.items()):
+        try:
+            _write_dispatch_failure(db, *record)
+        except Exception as exc:  # noqa: BLE001
+            _safe_rollback(db)
+            logging.getLogger(__name__).error(
+                "Schedule %r failure still could not be recorded: %s",
+                record[1], safe_str(exc),
+            )
+        else:
+            _PENDING_FAILURE_RECORDS.pop(sid, None)
 
 
 def _write_dispatch_failure(

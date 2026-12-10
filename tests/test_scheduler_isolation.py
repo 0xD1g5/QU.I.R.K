@@ -77,6 +77,13 @@ class _Clock:
         return self.now
 
 
+@pytest.fixture(autouse=True)
+def _no_pending_records(monkeypatch):
+    """R2-WR-01: the daemon's in-memory record of unrecorded failures starts empty."""
+    if hasattr(sc, "_PENDING_FAILURE_RECORDS"):
+        monkeypatch.setattr(sc, "_PENDING_FAILURE_RECORDS", {})
+
+
 @pytest.fixture
 def clock(monkeypatch):
     c = _Clock(T0)
@@ -498,6 +505,111 @@ def test_daemon_loop_still_stops_on_systemexit(cwd, clock, popen, monkeypatch):
 
     with pytest.raises(SystemExit):
         sc.run_scheduler(["run", "--config", db_path])
+
+
+# ---------------------------------------------------------------------------
+# R2-WR-01: the late write AND its recording fail (a locked database)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def locked_commits(monkeypatch):
+    """Make the next ``n`` Session.commit() calls raise "database is locked"."""
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    state = {"left": 0, "raised": 0}
+    real_commit = Session.commit
+
+    def commit(self):
+        if state["left"] > 0:
+            state["left"] -= 1
+            state["raised"] += 1
+            raise OperationalError("COMMIT", {}, sqlite3.OperationalError("database is locked"))
+        return real_commit(self)
+
+    monkeypatch.setattr(Session, "commit", commit)
+    return state
+
+
+def test_unrecordable_late_failure_is_finished_later_and_not_rerun(
+    cwd, clock, monkeypatch, locked_commits,
+):
+    from quirk.dashboard.api.routes.schedules import _last_run_fields
+
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "locked")
+    launches = []
+
+    class _LockingPopen(FakePopen):
+        def communicate(self):
+            # The scan ran; the database is now locked for the outcome write,
+            # the boundary's recording, and its best-effort advance.
+            locked_commits["left"] = 3
+            return b"", b""
+
+    def spawn(cmd, **kwargs):
+        launches.append(cmd)
+        return _LockingPopen(0)
+
+    monkeypatch.setattr(sc.subprocess, "Popen", spawn)
+
+    _tick(db_path, db_path)  # must not raise
+    assert locked_commits["raised"] == 3
+    assert [r.status for r in _runs(db_path, sid)] == ["running"]
+
+    clock.now = T0 + timedelta(minutes=1)  # same window; the lock has cleared
+    _tick(db_path, db_path)
+
+    assert len(launches) == 1, "the scan was started again inside its window"
+    runs = _runs(db_path, sid)
+    assert [(r.status, r.failure_reason) for r in runs] == [("completed", None)]
+    with get_session(db_path) as db:
+        assert db.get(ScheduledScan, sid).last_run_at == T0
+        assert _last_run_fields(db, sid) == ("completed", None)
+
+    clock.now = T0 + timedelta(minutes=31)  # next window: runs again
+    _tick(db_path, db_path)
+    assert len(launches) == 2
+
+
+def test_unrecordable_failure_does_not_rerun_while_the_retry_still_fails(
+    cwd, clock, monkeypatch, locked_commits,
+):
+    """While the earlier failure still cannot be written, the schedule is not
+    started again before its next scheduled time, even though the database
+    accepts the new run itself."""
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "locked")
+    launches = []
+
+    class _LockingPopen(FakePopen):
+        def communicate(self):
+            locked_commits["left"] = 3
+            return b"", b""
+
+    def spawn(cmd, **kwargs):
+        launches.append(cmd)
+        return _LockingPopen(0)
+
+    monkeypatch.setattr(sc.subprocess, "Popen", spawn)
+
+    _tick(db_path, db_path)
+    clock.now = T0 + timedelta(minutes=1)
+    locked_commits["left"] = 1  # only the retried write is locked this time
+    _tick(db_path, db_path)
+
+    assert len(launches) == 1
+    assert [r.status for r in _runs(db_path, sid)] == ["running"]
+    assert sid in sc._PENDING_FAILURE_RECORDS
+
+    clock.now = T0 + timedelta(minutes=2)
+    _tick(db_path, db_path)
+    assert len(launches) == 1
+    assert [r.status for r in _runs(db_path, sid)] == ["completed"]
+    assert sc._PENDING_FAILURE_RECORDS == {}
 
 
 # ---------------------------------------------------------------------------
