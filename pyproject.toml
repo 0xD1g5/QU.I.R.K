@@ -73,8 +73,9 @@ dependencies = [
     # SUPPORTED_GROUPS). The scanner now feature-detects the command via
     # quirk/scanner/sslyze_compat.py (never by parsing a version string), so both 6.x
     # and 7.x work. sslyze 7 requires Python >=3.11, so Python 3.10 installs still
-    # resolve 6.3.1. sslyze 7 caps cryptography <51 (6.x capped <47); a clean
-    # Python 3.11 install resolves cryptography 50.0.2 / pyOpenSSL 26.5.1 (pip
+    # resolve 6.3.1. sslyze 7.0.0 caps cryptography <51 and 7.0.1 allows <52 (6.x
+    # capped <47); the core `cryptography<51` cap above is the binding one. A clean
+    # Python 3.11 install resolved cryptography 50.0.2 / pyOpenSSL 26.5.1 (pip
     # dry-run 2026-12-02).
     "sslyze>=6.2.0,<8",
 ]
