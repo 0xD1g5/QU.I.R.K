@@ -20,9 +20,12 @@ STALENESS_THRESHOLD_DAYS: int = 90
 # ITR), 12 practices and 120 questions; csnp/qramm
 # framework/Complete_QRAMM_Questions.md carries the same 120 question texts
 # (2 differ only in a curly apostrophe / a missing '?').
+# 2026-12-09: re-verified against qramm.org and csnp/qramm (261-01): still 4
+# dimensions, 12 practices, 120 questions; same 2 punctuation-only
+# differences; no corrections.
 QRAMM_MODEL = {
     "qramm_version": "1.0",
-    "last_verified": "2026-10-29",
+    "last_verified": "2026-12-09",
     "source_url": "https://qramm.org",
     "github_url": "https://github.com/csnp/qramm",
     "license": "MIT",
