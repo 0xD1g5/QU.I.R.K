@@ -205,7 +205,18 @@ def test_v3_all_no_such_object_is_a_failure_not_a_session(monkeypatch):
     # Phase 261 WR-03: a VACM notInView refusal comes back as noSuchObject
     # varbinds with errorStatus noError. Nothing usable came back, so the
     # probe fails (and the scanner falls back) instead of claiming v3.
-    from pysnmp.proto.rfc1905 import noSuchObject
+    # pysnmp is an opt-in extra that CI does not install (it is excluded from
+    # [all]), so use the real object when present and otherwise a stand-in of
+    # the same class name whose str() is '' like pysnmp 7's, which reaches the
+    # same class-name branch of _is_v3_no_such.
+    try:
+        from pysnmp.proto.rfc1905 import noSuchObject
+    except ImportError:
+        class NoSuchObject:
+            def __str__(self):
+                return ""
+
+        noSuchObject = NoSuchObject()
 
     no_such = (None, _ErrStatus("noError", 0), 0, [("oid", noSuchObject)])
     result = _run_v3_probe(monkeypatch, [no_such] * 3)
