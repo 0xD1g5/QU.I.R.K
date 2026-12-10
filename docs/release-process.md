@@ -47,8 +47,8 @@ version-bearing surface derives from it:
   unpackaged in-tree dev runs).
 - The CLI banner and `--version` output, CBOM metadata, and the report writer's
   platform and intelligence versions all flow from `quirk.__version__`. The
-  `CHANGELOG.md` section heading is the exception: towncrier writes it from the
-  `--version` argument you pass in step 4.
+  `CHANGELOG.md` section heading is the exception: the release author writes it
+  by hand in step 4.
 - `tests/test_version.py` enforces parity across the version-bearing surfaces
   (package, CBOM builder, report writer, intelligence config, installed
   distribution metadata) — `pyproject.toml` is the truth, every other surface
@@ -117,20 +117,27 @@ guards against it: it fails when more than one installed distribution claims the
    new value (`X.Y.Z`). This is the only code or metadata edit — every
    runtime version surface derives from it.
 
-4. **Build the changelog with towncrier.**
+4. **Write the release's CHANGELOG section by hand.**
 
-   ```bash
-   towncrier build --version X.Y.Z --yes
-   ```
+   In `CHANGELOG.md`, move the body of `## [Unreleased]` under a new
+   `## [X.Y.Z] - <date>` heading directly below it, and leave `## [Unreleased]`
+   in place and empty. Write the notes as prose for users: how and why scores
+   move, any known defects, and any upgrade steps.
 
-   This consumes every `changelog.d/*.md` fragment, prepends a new
-   `## [X.Y.Z] - <date>` section to `CHANGELOG.md`, and removes the consumed fragment
-   files. The `--yes` flag skips the interactive confirmation.
+   Then add `tests/test_changelog_<XYZ>_section.py` (the version without dots),
+   modelled on the previous release's gate (for example
+   `tests/test_changelog_5310_section.py` for 5.31.0): it checks the dated
+   heading and its position, bans internal ids from the section, and requires
+   every user-visible change to be named.
+
+   `release.yml` publishes this section as the GitHub Release body and fails if
+   `CHANGELOG.md` has no `## [X.Y.Z]` section for the tagged version. Do not add
+   files to `changelog.d/`: it is retired (see `changelog.d/README.md`).
 
 5. **Commit the release prep with explicit paths.**
 
    ```bash
-   git add pyproject.toml CHANGELOG.md changelog.d/
+   git add pyproject.toml CHANGELOG.md tests/test_changelog_<XYZ>_section.py
    git commit -m "chore(release): vX.Y.Z"
    ```
 

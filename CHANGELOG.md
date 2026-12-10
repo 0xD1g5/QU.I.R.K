@@ -4,8 +4,6 @@ All notable changes to QU.I.R.K. (Quantum Infrastructure Readiness Kit) are docu
 Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few released sections also use
 `Misc`, `Documentation` or `Known Limitations` headings. Version numbers use [SemVer](https://semver.org/)'s MAJOR.MINOR.PATCH form.
 
-<!-- towncrier release notes start -->
-
 ## [Unreleased]
 
 ### Changed
