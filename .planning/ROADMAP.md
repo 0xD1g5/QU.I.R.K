@@ -126,7 +126,7 @@ soon as a slot is free. 261 depends on all of them and changes no score code. Ta
 - [x] **Phase 257: Score Inputs** - Evidence counters, the legacy-TLS trigger, the burndown, the PQC probe row and QRAMM stale detection count what they claim; `999.131` and `999.139` close or narrow (completed 2026-12-08, PR #128 c426341a)
 - [x] **Phase 258: One Calibration Profile** - One scan has one score on every surface (headline, Trends, Compare, merge, notifications, merged sensors), key reuse is per scan, burndown and closure refusal render in the CLI report, and the score change is measured before any tag (completed 2026-12-09, PR #129 81c9d177)
 - [x] **Phase 259: Firmware CVE Reach** - Firmware CVE ranges match SNMP/SSH/HTTP-identified devices with a train-aware comparator and multi-branch boundaries, the SNMP sweep gets the PQC lookup, and Export PDF carries the Hardware PQC Advisory (completed 2026-12-09, PR #130 a75f727f)
-- [ ] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened
+- [x] **Phase 260: Security and Gate Integrity** - The API-auth gates inspect real routes in CI, sensor enroll refuses duplicate keys, `999.124` is resolved, `safe_str` redacts AWS key ids, the UAT citation gate runs slow nodes, and `999.136` is screened (completed 2026-12-10, PR #131 27c4be5f)
 - [ ] **Phase 261: Release 5.32.0** - Every catalog with a cadence of 90 days or less is re-verified, the CBOM guidance watch is re-checked, stale UAT results and release docs are fixed, and 5.32.0 is published with the carried HUMAN-UAT listed
 
 ## Phase Details
@@ -298,20 +298,20 @@ Plans:
 **Plans**: 14 plans
 
 Plans:
-- [ ] 260-01-PLAN.md — SECG-01 shared recursive route walker (both FastAPI versions, include-time dependencies)
-- [ ] 260-02-PLAN.md — SECG-01 three API-auth gates on the walker; AUTH-02 xfail out, GET /api/config exemption
-- [ ] 260-03-PLAN.md — SECG-05 UAT citation gate runs every cited slow node (-m "", slow chunks, CI-EXEMPT)
-- [ ] 260-04-PLAN.md — SECG-02 sensor enroll refuses a repeated key (QRK-CONFIG-005); broad-except AST gate
-- [ ] 260-05-PLAN.md — SECG-04 safe_str redacts AWS access key ids
-- [ ] 260-06-PLAN.md — SECG-06 999.136 member screening verdicts plus a run-time gate
-- [ ] 260-07-PLAN.md — SECG-03 999.124 private bookkeeping and spike
-- [ ] 260-08-PLAN.md — SECG-03 999.124 regression test and fix
-- [ ] 260-09-PLAN.md — SECG-07 scheduled_runs.failure_reason and a raising DB-path resolver
-- [ ] 260-10-PLAN.md — SECG-07 per-schedule isolation in the scheduler daemon
-- [ ] 260-11-PLAN.md — SECG-07 failure reason on the schedules API and dashboard badge
-- [ ] 260-12-PLAN.md — Docs, CHANGELOG, master guide, vault sync
-- [ ] 260-13-PLAN.md — UAT Series 260 and derived UAT artifacts
-- [ ] 260-14-PLAN.md — Ledger leftovers, full suite, PR, CI, close manifest
+- [x] 260-01-PLAN.md — SECG-01 shared recursive route walker (both FastAPI versions, include-time dependencies)
+- [x] 260-02-PLAN.md — SECG-01 three API-auth gates on the walker; AUTH-02 xfail out, GET /api/config exemption
+- [x] 260-03-PLAN.md — SECG-05 UAT citation gate runs every cited slow node (-m "", slow chunks, CI-EXEMPT)
+- [x] 260-04-PLAN.md — SECG-02 sensor enroll refuses a repeated key (QRK-CONFIG-005); broad-except AST gate
+- [x] 260-05-PLAN.md — SECG-04 safe_str redacts AWS access key ids
+- [x] 260-06-PLAN.md — SECG-06 999.136 member screening verdicts plus a run-time gate
+- [x] 260-07-PLAN.md — SECG-03 999.124 private bookkeeping and spike
+- [x] 260-08-PLAN.md — SECG-03 999.124 regression test and fix
+- [x] 260-09-PLAN.md — SECG-07 scheduled_runs.failure_reason and a raising DB-path resolver
+- [x] 260-10-PLAN.md — SECG-07 per-schedule isolation in the scheduler daemon
+- [x] 260-11-PLAN.md — SECG-07 failure reason on the schedules API and dashboard badge
+- [x] 260-12-PLAN.md — Docs, CHANGELOG, master guide, vault sync
+- [x] 260-13-PLAN.md — UAT Series 260 and derived UAT artifacts
+- [x] 260-14-PLAN.md — Ledger leftovers, full suite, PR, CI, close manifest
 
 ### Phase 261: Release 5.32.0
 **Goal**: v5.32 ships. Every catalog with a cadence of 90 days or less is re-verified against its source, the CBOM guidance watch is re-checked, stale UAT results and the release-process doc are fixed, the 252 authNoPriv badge has a decision, and 5.32.0 is published with release notes that list what is still carried.
