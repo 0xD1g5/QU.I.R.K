@@ -78,10 +78,19 @@ def _failure_reason(key: str, exc: Optional[BaseException] = None,
 class ScheduleDispatchError(Exception):
     """A dispatch failure that carries its failure-reason key (Phase 260 D-17)."""
 
-    def __init__(self, key: str, exc: BaseException):
+    def __init__(self, key: str, exc: BaseException, *,
+                 run_id: Optional[int] = None,
+                 scan_status: Optional[str] = None,
+                 scan_reason: Optional[str] = None):
         super().__init__(f"{key}: {type(exc).__name__}")
         self.key = key
         self.exc = exc
+        # 260 WR-01: set when the run row was already committed as "running",
+        # so the boundary updates that row instead of adding a second one.
+        # scan_status/scan_reason are the scan's own outcome, when it had one.
+        self.run_id = run_id
+        self.scan_status = scan_status
+        self.scan_reason = scan_reason
 
 
 def _resolve_db_path(config_arg: Optional[str]) -> str:
@@ -479,6 +488,7 @@ def _dispatch_schedule(
 
     run.status = "running"
     db.commit()
+    running_run_id = run.id
 
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -496,12 +506,23 @@ def _dispatch_schedule(
             schedule.name, _safe_str(_exc),
         )
 
-    run.completed_at = _utcnow_naive()
-    # 251 review WR-05: store the resolved path. The dashboard server reads it
-    # from its own working directory, which can differ from this daemon's.
-    run.scan_output_path = str(output_dir.resolve())
-    schedule.last_run_at = now
-    db.commit()
+    # 260 WR-01: the row is already committed as "running". If writing the
+    # outcome fails, hand the boundary the row id and the scan's own outcome so
+    # it updates this row; it must not add a second row or turn a scan that
+    # exited 0 into a failure.
+    scan_status, scan_reason = run.status, run.failure_reason
+    try:
+        run.completed_at = _utcnow_naive()
+        # 251 review WR-05: store the resolved path. The dashboard server reads it
+        # from its own working directory, which can differ from this daemon's.
+        run.scan_output_path = str(output_dir.resolve())
+        schedule.last_run_at = now
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - re-raised to the D-17 boundary
+        raise ScheduleDispatchError(
+            "dispatch-error", exc, run_id=running_run_id,
+            scan_status=scan_status, scan_reason=scan_reason,
+        ) from exc
 
     # Phase 101 NOTIFY-01: dispatch notifications for this completed run.
     # Deferred import avoids circular-import between scheduler_cmd and dispatcher.
@@ -586,21 +607,43 @@ def _record_dispatch_failure(
         reason = _failure_reason(exc.key, exc.exc)
     else:
         reason = _failure_reason("dispatch-error", exc)
-    db.add(ScheduledRun(
-        schedule_id=sid,
-        dispatched_at=now,
-        completed_at=_utcnow_naive(),
-        status="failed",
-        failure_reason=reason,
-    ))
+    schedule = db.get(ScheduledScan, sid)
+    if schedule is None:
+        # The schedule (and its runs) was deleted while it was dispatching.
+        logging.getLogger(__name__).error(
+            "Schedule %r dispatch failed and the schedule no longer exists: %s",
+            sname, reason,
+        )
+        return
+    run_id = getattr(exc, "run_id", None)
+    run = db.get(ScheduledRun, run_id) if run_id is not None else None
+    if run is None:
+        db.add(ScheduledRun(
+            schedule_id=sid,
+            dispatched_at=now,
+            completed_at=_utcnow_naive(),
+            status="failed",
+            failure_reason=reason,
+        ))
+        outcome = "recorded as a failed run"
+    else:
+        # 260 WR-01: the run was committed as "running" before the failure.
+        # Finish that row. A scan that exited 0 stays completed.
+        run.completed_at = _utcnow_naive()
+        if getattr(exc, "scan_status", None) == "completed":
+            run.status = "completed"
+            run.failure_reason = None
+            outcome = "the scan completed; its run row is marked completed"
+        else:
+            run.status = "failed"
+            run.failure_reason = getattr(exc, "scan_reason", None) or reason
+            outcome = "recorded as a failed run"
     # A-04: advance the schedule so it fails once per scheduled occurrence,
     # not once per 60 s tick.
-    schedule = db.get(ScheduledScan, sid)
-    if schedule is not None:
-        schedule.last_run_at = now
+    schedule.last_run_at = now
     db.commit()
     logging.getLogger(__name__).error(
-        "Schedule %r dispatch failed, recorded as a failed run: %s", sname, reason
+        "Schedule %r dispatch failed, %s: %s", sname, outcome, reason
     )
 
 

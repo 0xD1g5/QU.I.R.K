@@ -268,6 +268,99 @@ def test_failed_dispatch_records_one_row_per_cadence_window(cwd, clock, popen):
 
 
 # ---------------------------------------------------------------------------
+# WR-01: a failure after the "running" commit finishes that same row
+# ---------------------------------------------------------------------------
+
+
+def _bad_resolve_path(monkeypatch):
+    """Make ``output_dir.resolve()`` (after the "running" commit) raise."""
+
+    class _BadPath(type(Path())):
+        def resolve(self, strict=False):
+            raise OSError("output dir unavailable")
+
+    monkeypatch.setattr(sc, "Path", _BadPath)
+
+
+@pytest.mark.parametrize("returncode, status, reason_start", [
+    (0, "completed", None),
+    (3, "failed", "scan-exit-3"),
+], ids=["scan-exit-0", "scan-exit-3"])
+def test_failure_after_running_commit_finishes_the_same_row(
+    cwd, clock, popen, monkeypatch, returncode, status, reason_start,
+):
+    from quirk.dashboard.api.routes.schedules import _last_run_fields
+
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "late-fail")
+    popen.returncode = returncode
+    _bad_resolve_path(monkeypatch)
+
+    _tick(db_path, db_path)
+
+    runs = _runs(db_path, sid)
+    assert len(runs) == 1, [(r.status, r.failure_reason) for r in runs]
+    assert runs[0].status == status
+    assert runs[0].completed_at is not None
+    if reason_start is None:
+        assert runs[0].failure_reason is None
+    else:
+        assert runs[0].failure_reason.startswith(reason_start)
+    assert len(popen.calls) == 1
+
+    # The dashboard's latest-run read shows the outcome, not a stuck "running".
+    with get_session(db_path) as db:
+        assert _last_run_fields(db, sid) == (status, runs[0].failure_reason)
+        assert db.get(ScheduledScan, sid).last_run_at == T0
+
+
+def test_failure_after_running_commit_without_scan_outcome_reads_failed(cwd, clock):
+    """A failure with no scan outcome marks the committed running row failed."""
+    from quirk.dashboard.api.routes.schedules import _last_run_fields
+
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "late-fail")
+    with get_session(db_path) as db:
+        row = ScheduledRun(schedule_id=sid, dispatched_at=T0, status="running")
+        db.add(row)
+        db.flush()
+        run_id = row.id
+
+    with get_session(db_path) as db:
+        sc._record_dispatch_failure(
+            db, sid, "late-fail", T0 - timedelta(seconds=1),
+            sc.ScheduleDispatchError("dispatch-error", OSError("disk full"), run_id=run_id),
+        )
+        status, reason = _last_run_fields(db, sid)
+
+    runs = _runs(db_path, sid)
+    assert [(r.id, r.status) for r in runs] == [(run_id, "failed")]
+    assert status == "failed"
+    assert reason == "dispatch-error: OSError: disk full"
+
+
+def test_schedule_deleted_mid_dispatch_adds_no_row(cwd, clock, monkeypatch):
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "deleted")
+
+    class _DeletingPopen(FakePopen):
+        def communicate(self):
+            # The dashboard's DELETE /api/schedules/{id} while the scan runs.
+            with get_session(db_path) as other:
+                other.query(ScheduledRun).filter(
+                    ScheduledRun.schedule_id == sid
+                ).delete(synchronize_session=False)
+                other.delete(other.get(ScheduledScan, sid))
+            return b"", b""
+
+    monkeypatch.setattr(sc.subprocess, "Popen", lambda cmd, **k: _DeletingPopen(0))
+
+    _tick(db_path, db_path)
+
+    assert _runs(db_path) == []
+
+
+# ---------------------------------------------------------------------------
 # SC6 (2): real-shape legs
 # ---------------------------------------------------------------------------
 
