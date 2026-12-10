@@ -87,7 +87,8 @@ class ScheduleDispatchError(Exception):
     def __init__(self, key: str, exc: BaseException, *,
                  run_id: Optional[int] = None,
                  scan_status: Optional[str] = None,
-                 scan_reason: Optional[str] = None):
+                 scan_reason: Optional[str] = None,
+                 output_path: Optional[str] = None):
         super().__init__(f"{key}: {type(exc).__name__}")
         self.key = key
         self.exc = exc
@@ -97,6 +98,7 @@ class ScheduleDispatchError(Exception):
         self.run_id = run_id
         self.scan_status = scan_status
         self.scan_reason = scan_reason
+        self.output_path = output_path  # R2-IN-01
 
 
 def _resolve_db_path(config_arg: Optional[str]) -> str:
@@ -532,11 +534,22 @@ def _dispatch_schedule(
         schedule.last_run_at = now
         db.commit()
     except Exception as exc:  # noqa: BLE001 - re-raised to the D-17 boundary
+        try:
+            output_path = str(output_dir.resolve())
+        except Exception:  # noqa: BLE001 - keep the unresolved path
+            output_path = str(output_dir)
         raise ScheduleDispatchError(
             "dispatch-error", exc, run_id=running_run_id,
             scan_status=scan_status, scan_reason=scan_reason,
+            output_path=output_path,
         ) from exc
 
+    _run_after_scan_hooks(run, schedule, db)
+    return run
+
+
+def _run_after_scan_hooks(run: ScheduledRun, schedule: ScheduledScan, db: Session) -> None:
+    """Notification and SIEM hooks for a finished scan; never raise."""
     # Phase 101 NOTIFY-01: dispatch notifications for this completed run.
     # Deferred import avoids circular-import between scheduler_cmd and dispatcher.
     # Full try/except: notification failure must NEVER propagate or corrupt the
@@ -564,8 +577,6 @@ def _dispatch_schedule(
             "SIEM export error (scan record unaffected): %s",
             _safe_str(exc),
         )
-
-    return run
 
 
 # ---------------------------------------------------------------------------
@@ -700,6 +711,8 @@ def _write_dispatch_failure(
         # 260 WR-01: the run was committed as "running" before the failure.
         # Finish that row. A scan that exited 0 stays completed.
         run.completed_at = _utcnow_naive()
+        if getattr(exc, "output_path", None):
+            run.scan_output_path = exc.output_path  # R2-IN-01
         if getattr(exc, "scan_status", None) == "completed":
             run.status = "completed"
             run.failure_reason = None
@@ -712,9 +725,18 @@ def _write_dispatch_failure(
     # not once per 60 s tick.
     schedule.last_run_at = now
     db.commit()
-    logging.getLogger(__name__).error(
-        "Schedule %r dispatch failed, %s: %s", sname, outcome, reason
-    )
+    if run is not None and getattr(exc, "scan_status", None) == "completed":
+        logging.getLogger(__name__).warning(
+            "Schedule %r: the scan completed, but saving its result failed first (%s); "
+            "its run row is now marked completed", sname, reason,
+        )
+    else:
+        logging.getLogger(__name__).error(
+            "Schedule %r dispatch failed, %s: %s", sname, outcome, reason
+        )
+    if run is not None and getattr(exc, "scan_status", None) is not None:
+        # R2-IN-01: the scan ran, so its notification and SIEM hooks still fire.
+        _run_after_scan_hooks(run, schedule, db)
 
 
 # ---------------------------------------------------------------------------

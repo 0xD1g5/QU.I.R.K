@@ -348,6 +348,40 @@ def test_failure_after_running_commit_finishes_the_same_row(
         assert db.get(ScheduledScan, sid).last_run_at == T0
 
 
+@pytest.mark.parametrize("returncode, status", [(0, "completed"), (3, "failed")],
+                         ids=["scan-exit-0", "scan-exit-3"])
+def test_boundary_finished_scan_keeps_output_path_and_fires_hooks(
+    cwd, clock, popen, monkeypatch, caplog, returncode, status,
+):
+    """R2-IN-01: a scan finished by the boundary keeps its output path, its
+    notification and SIEM hooks still run, and an exit-0 scan is not logged as
+    an ERROR."""
+    import quirk.notify.dispatcher as notify
+    import quirk.siem.dispatcher as siem
+
+    db_path = _file_db(cwd)
+    sid = _add(db_path, "late-fail")
+    popen.returncode = returncode
+    _bad_resolve_path(monkeypatch)
+    hooks = []
+    monkeypatch.setattr(notify, "dispatch_notifications",
+                        lambda run, schedule, db: hooks.append(("notify", run.status)))
+    monkeypatch.setattr(siem, "export_after_scan_hook",
+                        lambda run, schedule, db: hooks.append(("siem", run.status)))
+    caplog.set_level(logging.WARNING, logger="quirk.cli.scheduler_cmd")
+
+    _tick(db_path, db_path)
+
+    runs = _runs(db_path, sid)
+    assert [r.status for r in runs] == [status]
+    assert runs[0].scan_output_path, "boundary-finished run lost its output path"
+    assert "scheduled" in runs[0].scan_output_path and "late-fail" in runs[0].scan_output_path
+    assert hooks == [("notify", status), ("siem", status)]
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "late-fail" in r.getMessage()]
+    if returncode == 0:
+        assert errors == [], [r.getMessage() for r in errors]
+
+
 def test_failure_after_running_commit_without_scan_outcome_reads_failed(cwd, clock):
     """A failure with no scan outcome marks the committed running row failed."""
     from quirk.dashboard.api.routes.schedules import _last_run_fields
