@@ -465,7 +465,22 @@ async def _async_probe_v3(
                         "SNMPv3 OID %s probe %s failed: %s", oid_str, host, safe_str(err_indication)
                     )
                     continue
-                if not err_status and var_binds:
+                if err_status:
+                    # Phase 261 A-05: an agent refusal (e.g. VACM
+                    # authorizationError for a priv-required user asked
+                    # without priv) arrives as a PDU errorStatus with no
+                    # errorIndication. It is a failure, not a v3 session.
+                    failure_kind = _classify_v3_failure(
+                        err_status.prettyPrint()
+                        if hasattr(err_status, "prettyPrint")
+                        else err_status
+                    )
+                    _LOG.debug(
+                        "SNMPv3 OID %s probe %s refused: %s",
+                        oid_str, host, safe_str(failure_kind),
+                    )
+                    continue
+                if var_binds:
                     _oid, val = var_binds[0]
                     str_val = str(val) if val is not None else None
                     if str_val and str_val not in ("", "noSuchObject", "noSuchInstance"):
