@@ -157,6 +157,7 @@ What each release changed is in [CHANGELOG.md](https://github.com/0xD1g5/QU.I.R.
 - **Scores.** The dashboard and the report can still differ in the score they give one scan in one case: merged and notification scores ignore a customized list of TLS-designated ports.
 - **Merged sensor view.** Sensors now push the surfaces they skipped and the merged view lists them, but a sensor push still carries no per-phase scan record, so the merged view shows no per-sensor phase coverage and no merged coverage or confidence summary.
 - **Firmware CVE matching.** A network device's firmware version is read from its SNMP `sysDescr` and from HTTP or SSH text, but not everywhere: FortiOS and PAN-OS versions are not read from SNMP (their `sysDescr` carries none and the vendor version OIDs are not queried), and SSH banners mostly carry no OS release. A device whose version is not read does not match the catalog's version-ranged entries.
+- **Hardware from other scans.** A scan's report and the dashboard's Hardware tab, print view and Export PDF list every hardware device recorded in the database, including devices found by other scans and other engagements. **Use one database per engagement until v5.33** (set `output.db_path` in each engagement's configuration).
 
 ## Install
 

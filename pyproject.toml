@@ -11,7 +11,12 @@ requires-python = ">=3.10,<3.15"
 license = {text = "MIT"}
 dependencies = [
     "PyYAML>=6.0",
-    "cryptography>=44.0",
+    # `<51` (2026-12): cryptography 51 deprecates the DSA API that dnspython still
+    # calls, so every `quirk` command printed 4 CryptographyDeprecationWarning lines
+    # on stderr (fresh wheel install, 2026-12-10). sslyze 7.0.1 allows <52, so the
+    # cap is ours; it keeps the 50.x line CI has tested. Lift it once dnspython stops
+    # calling the deprecated API, or replace it with a narrow warning filter.
+    "cryptography>=44.0,<51",
     "SQLAlchemy>=2.0",
     "tqdm>=4.67",
     "cyclonedx-python-lib[json-validation]>=11.7.0,<12",

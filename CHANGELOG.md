@@ -186,6 +186,9 @@ database per engagement (see Known defects).
 - The release process no longer uses towncrier. Each release's CHANGELOG section is written by hand and checked by a
   test, and the `towncrier` development dependency and its `pyproject.toml` configuration are removed. Installed
   packages are not affected.
+- `cryptography` is now capped below 51. A fresh install could resolve cryptography 51, which deprecates the DSA
+  API that dnspython calls, so every `quirk` command printed four deprecation warnings on stderr. The cap keeps the
+  50.x line that CI tests and will be lifted in a later release.
 
 ### Fixed
 
