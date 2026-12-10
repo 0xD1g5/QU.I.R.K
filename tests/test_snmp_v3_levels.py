@@ -199,3 +199,23 @@ def test_v3_protocol_mismatch_survives_later_refusals(monkeypatch):
     result = _run_v3_probe(monkeypatch, [mismatch, refused, refused])
     assert result["snmp_version_used"] is None
     assert result["snmp_v3_failure_kind"] == "protocol-mismatch"
+
+
+def test_v3_all_no_such_object_is_a_failure_not_a_session(monkeypatch):
+    # Phase 261 WR-03: a VACM notInView refusal comes back as noSuchObject
+    # varbinds with errorStatus noError. Nothing usable came back, so the
+    # probe fails (and the scanner falls back) instead of claiming v3.
+    from pysnmp.proto.rfc1905 import noSuchObject
+
+    no_such = (None, _ErrStatus("noError", 0), 0, [("oid", noSuchObject)])
+    result = _run_v3_probe(monkeypatch, [no_such] * 3)
+    assert result["snmp_version_used"] is None
+    assert result["snmp_security_level"] is None
+    assert result["snmp_v3_failure_kind"] == "auth-failed"
+
+
+def test_v3_all_no_such_strings_is_a_failure_not_a_session(monkeypatch):
+    no_such = (None, _ErrStatus("noError", 0), 0, [("oid", "noSuchInstance")])
+    result = _run_v3_probe(monkeypatch, [no_such] * 3)
+    assert result["snmp_version_used"] is None
+    assert result["snmp_v3_failure_kind"] == "auth-failed"
