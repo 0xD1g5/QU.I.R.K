@@ -252,25 +252,24 @@ def _get_console_endpoint() -> tuple[str | None, int | None]:
         return (None, None)
 
 
-def _local_interface_addresses() -> set[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    """Best-effort set of this host's own addresses (from its host name).
+def _is_local_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True when *ip* is assigned to this host: a UDP socket can be opened on it.
 
-    Used only when the console listens on every address. A lookup failure gives
-    an empty set; loopback and the unspecified address are covered separately.
+    No DNS and nothing is sent; the OS refuses the request for an address it
+    does not own. Any other error is treated as "not local".
     """
-    out: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
+    family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
     try:
-        entries = socket.getaddrinfo(socket.gethostname(), None, family=socket.AF_UNSPEC)
-    except (socket.gaierror, OSError, UnicodeError):
-        return out
-    for entry in entries:
-        sockaddr = entry[4] if len(entry) >= 5 else None
-        if sockaddr and isinstance(sockaddr[0], str):
-            try:
-                out.add(ipaddress.ip_address(_strip_zone_id(sockaddr[0])))
-            except ValueError:
-                pass
-    return out
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+    except OSError:
+        return False
+    try:
+        sock.bind((str(ip), 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
 
 
 def _bits(value: int, first: int, count: int) -> int:
@@ -353,13 +352,15 @@ def _classify_ip(
             pass
         if any(c.is_unspecified for c in console_ips):
             # An all-address console: every local address counts as its own.
-            console_ips |= _local_interface_addresses()
             hit = any(
-                c.is_loopback or c.is_unspecified or c in console_ips
+                c.is_loopback or c.is_unspecified or c.is_link_local
+                or c in console_ips or _is_local_address(c)
                 for c in candidates
             )
         else:
-            hit = any(c in console_ips for c in candidates)
+            # The unspecified address reaches this host whatever the console's
+            # own address is.
+            hit = any(c in console_ips or c.is_unspecified for c in candidates)
         if hit:
             # Mirrors the metadata block's no-log, redacted-return style.
             return ValidationResult(False, RC_CONSOLE_ENDPOINT, _redact_url_preview(url))
