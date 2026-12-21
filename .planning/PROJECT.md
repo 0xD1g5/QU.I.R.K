@@ -1,6 +1,61 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-06)
+## Current State (updated 2026-12-21)
+
+**v5.32 Report Truth CLOSED 2026-12-21, shipped as `v5.32.0`.** 7 phases (255–261), 101 plans, **51/51
+requirements**. Audit `tech_debt`, no blockers: phases 7/7 (258 `human_needed`), integration 25/27, flows 5/5,
+Nyquist 7/7. The operator completed the milestone and accepted the audit's tech debt. Archive:
+`.planning/milestones/v5.32-ROADMAP.md`. No milestone is open; the next is chosen at `/gsd-new-milestone` after
+the PM review of `.planning/LEDGER.md`.
+
+**Release:** `v5.32.0` (2026-12-21, annotated tag `e11fdb7f` on `8f2f3234`, PR #132, release run 50832095737), on
+PyPI as `quirk-scanner` 5.32.0 with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS
+on the published wheel (Python 3.13). No separate milestone tag. Every commit after `8f2f3234` is planning or docs
+(the Phase 261 close `55d7d39d` and the audit's ledger rows `4f068c13`). GHSA-928c-2vcm-f4wf was published
+2026-12-21 for `261209-lp-02` (quirk-scanner >=5.5.0,<=5.31.0, patched in 5.32.0, CVSS 3.3 Low, CWE-347).
+
+**What shipped:**
+- **Classification and CBOM correctness (255).** DNSSEC ECDSA reads quantum-vulnerable, a P-256 SAML certificate
+  raises no false CRITICAL, ML-DSA certificates are recorded with credit, the SSH advisory follows the offered
+  KEX, legacy-only TLS is HIGH on both surfaces, and the CBOM registers no component for advisory or closed
+  rows; README, `report-interpretation.md` and the vault hub caught up.
+- **Report and dashboard agreement (256).** Kerberos, DNSSEC, S/MIME and AD CS weaknesses are named findings in the
+  CLI report and the dashboard from one evaluator; the divergence gate matches on canonical titles with exact
+  per-family counts.
+- **Score inputs (257).** Scan-error counters count scanned assets only, one legacy-TLS source, the burndown counts
+  observed classical KEX, the PQC probe row no longer counts as an asset, QRAMM stale detection reads the
+  saved answers, and DNSSEC SERVFAIL and Kafka plaintext need a real answer.
+- **One calibration profile (258).** Each scan records its calibration and every surface (headline, Trends,
+  Compare, merge, notifications, merged sensors) scores it from that row; certificate reuse is counted per scan; the CLI report
+  shows the burndown or the closure refusal; `SCORING_VERSION` 4.1, where an open MEDIUM limits the score to 95.
+- **Firmware CVE reach (259).** Firmware versions are read from `sysDescr` and banners, matched with a train-aware,
+  fail-closed comparator and multi-branch ranges; the SNMP sweep gets the PQC lookup; Export PDF carries the
+  Hardware PQC Advisory.
+- **API-auth and gate fixes (260).** One recursive route walker backs the API-auth gates on every FastAPI
+  version, sensor enroll refuses a repeated YAML entry, `999.124` is resolved, `safe_str` redacts AWS access ids, one bad
+  schedule cannot stop the scheduler daemon, and the UAT citation gate runs slow nodes.
+- **Release 5.32.0 (261).** Every catalog on a 90-day or shorter cadence checked against its source, the CBOM
+  guidance watch re-checked (not published), stale UAT results re-run, towncrier removed, an authNoPriv lab user,
+  and 5.32.0 published.
+
+**What to carry forward:**
+- **First v5.33 phase:** `261209-scan-report-lists-hardware-from-other-scans` (P2; known defect in the 5.32.0 notes,
+  workaround one DB per engagement), with audit W-3 `261221-merged-cbom-drops-hardware-cve-ids` (P2) as companion.
+- **258 IN-07:** `261208-a05-old-sensor-sessions-rescored-with-newest-merge-run` (P2), fix in v5.33.
+- **Private:** `261210-lp-04` needs scheduling in v5.33 (id only).
+- **HUMAN-UAT:** 258-HUMAN-UAT items 1-7 (UAT-258-06/-10/-14/-17/-18 and the 258-03/-11/-12 live confirmations,
+  `261209-phase-258-human-uat-pending`), and the cloud-init VM boot (`261201-cloud-init-venv-vm-boot-unverified`,
+  P2).
+- **Audit P3 rows:** `261221-scan-latest-score-fallback-reports-zero`, `261221-dashboard-cbom-tab-skips-non-asset-rule`,
+  `261221-two-finding-derivers-parity-risk`, `261221-trends-calibration-fields-unread-by-ui`.
+- **Watch:** CISA/NIST CBOM minimum-elements guidance, due 2027-03-19 (`cbom-cisa-minimum-elements-watch`).
+- Human dates: `hw_cve` was checked against its NVD sources 2026-12-10; re-check by 2027-01-09 (the gate trips
+  2027-01-10). Work out ages from source rather than reading this line.
+- 97 pending todos, 36 with no owner field, 2 high priority. `.planning/LEDGER.md`: 367 open (52 P2, 315 P3), 0 P1,
+  0 P0.
+
+<details>
+<summary>Current State at the v5.32 open (2026-12-06) — superseded</summary>
 
 **v5.32 Report Truth is OPEN (2026-12-06, Phases 255–261).** See `## Current Milestone` below.
 It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.32-PM-REVIEW.md`, Scope A) and a
@@ -51,6 +106,8 @@ planning or docs (the W-4 CHANGELOG and release-notes wording, `969ea3b6`).
 - Human dates: `hw_cve` was re-verified 2026-12-06 for 5.31.0 (30-day cadence); recompute ages rather than
   reading this line.
 - 135 pending todos, 39 with no owner field, 2 high priority. `.planning/LEDGER.md`: 327 open, 0 P1, 0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.31 open (2026-12-04) — superseded</summary>
@@ -652,7 +709,12 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.32 Report Truth (opened 2026-12-06, Phases 255–261)
+## Previous Milestone: v5.32 Report Truth — SHIPPED 2026-12-06 → 2026-12-21 (tag `v5.32.0`; opened 2026-12-06, Phases 255–261)
+
+**Outcome:** all 51 requirements satisfied; shipped as 5.32.0 (2026-12-21, tag `e11fdb7f` on `8f2f3234`, PR #132).
+Audit `tech_debt`, no blockers; the operator accepted the five integration warnings as ledger rows (W-3 P2, the
+rest P3) and moved the 258 HUMAN-UAT items to v5.33. GHSA-928c-2vcm-f4wf published for `261209-lp-02`. Archive:
+`.planning/milestones/v5.32-ROADMAP.md`.
 
 **Goal:** every finding, severity, CBOM component and score in a client deliverable is true, and the CLI
 report and the dashboard say the same thing; firmware CVE correlation reaches SNMP/SSH/HTTP-identified
@@ -2350,9 +2412,16 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Bare `quirk` opens the dashboard on a TTY and exits 2 without one; the wizard moves to `quirk wizard` (operator, Phase 251) | The product is dashboard-first, CLI-complete | ✓ Good — documented as a migration note in the 5.31.0 CHANGELOG |
 | Label CNSA 2.0 2030/2033 as QU.I.R.K. planning windows rather than verified deadlines (Phase 253 D-10) | The primary source returns 403 to non-browser agents and secondary sources are not accepted | ✓ Good — a source-scan gate stops the claim from returning; primary-source verification ledgered (P3) |
 | Complete v5.31 and accept the audit's W-1..W-3 as P3 debt rather than add a cleanup phase (operator, 2026-12-06) | No blocker and no broken flow; each warning was a partial surface, not a failed requirement | — Pending; W-1..W-3 and the hw_cve P2 are ledgered for the next milestone |
+| Run the score-changing phases 255 → 256 → 257 → 258 in sequence, each recording its own score movement, and decide `SCORING_VERSION` once in 258 (v5.32 open, 212 §8) | A score number frozen in a tag must have been measured against the code that ships | ✓ Good — one consolidated four-column measurement; `SCORING_VERSION` 4.1 with an explicit "not comparable" note in the 5.32.0 CHANGELOG |
+| Produce CLI report and dashboard findings from one shared evaluator per protocol family, and match the divergence gate on (host, port, severity, canonical title) with exact per-family counts (Phase 256) | Kerberos, DNSSEC, S/MIME and AD CS weaknesses lowered the score while the report named none of them | ✓ Good — zero undispositioned divergences; two derivers still feed the score, guarded by parity tests (W-2, P3) |
+| An open MEDIUM finding limits the score to 95 (Phase 258, SCORE-23) | A score of 100 with an open MEDIUM finding and partial domains read as "nothing left to do" | ✓ Good — shipped in 5.32.0 as part of `SCORING_VERSION` 4.1 |
+| Record each scan's calibration on its own row and score every surface from that row, not from the current config (Phase 258) | The same scan showed different numbers on the headline, Trends, Compare and the merged view | ✓ Good — a run-time AST gate routes all 29 score calls; A-05 re-scoring of old sensor sessions accepted for now, fix in v5.33 |
+| Match firmware CVE ranges with a train-aware comparator that fails closed on an unknown train (Phase 259) | A numeric compare across IOS/Junos trains would invent matches; a silent no-match hides real ones | ✓ Good — the lab Cisco IOS device gets its two CVEs; reports listing hardware from other scans in a shared DB shipped as a documented known defect |
+| Ship 5.32.0 with the hardware-from-other-scans defect documented and a one-DB-per-engagement workaround, and make the fix the first v5.33 phase (Phases 259/261) | The fix needs a `scan_id` on hardware rows, a schema change too large for the release phase | — Pending; first v5.33 phase, with W-3 as companion |
+| Complete v5.32 and accept the audit's five integration warnings as ledger rows, moving the 258 HUMAN-UAT items to v5.33 (operator, 2026-12-21) | No blocker and no broken flow; each warning is a partial leg, and the 258 items are visual confirmations of tested behaviour | — Pending; W-3 (P2), four P3 rows and `261209-phase-258-human-uat-pending` stay open for v5.33 |
 
 ---
-*Last updated: 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 
