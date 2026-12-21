@@ -220,18 +220,20 @@ sensitive, its detail goes only to `.planning/security-embargo/LEDGER-PRIVATE.md
 
 ### Release 5.32.0 (REL)
 
-- [ ] **REL-21**: All six catalogs with a cadence of 90 days or less (`hw_cve`, QRAMM, CMVP, `snmp_meta`,
+- [x] **REL-21**: All six catalogs with a cadence of 90 days or less (`hw_cve`, QRAMM, CMVP, `snmp_meta`,
   `hardware_meta`, `pqc_deadlines`) are re-verified against their `source_url` and green at the release
   commit; if the release slips past about 2026-12-28, `hw_cve` and QRAMM are re-verified in a standalone
   `chore:` commit before 2027-01-05; a dated `hw_cve` recheck (about 30 days after the release) is recorded in
   STATE.md; and the CISA/NIST CBOM minimum-elements watch (due 2027-03-19) is re-checked, with ledger rows
   filed for any gap if the guidance has been published. Sources: CLAUDE.md staleness cadence,
   `cbom-cisa-minimum-elements-watch`.
-- [ ] **REL-22**: `v5.32.0` is tagged and published to PyPI and GitHub Releases, targeted for 2026-12-31 or
+- [x] **REL-22**: `v5.32.0` is tagged and published to PyPI and GitHub Releases, targeted for 2026-12-31 or
   earlier, and UAT-1-02 passes on the published wheel; the CHANGELOG and release notes name every score and
-  CBOM output change with SCORE-23's measurement, and list the carried HUMAN-UAT items (UAT-251-17,
-  UAT-251-18, 252 Part 3 SNMPv3 authNoPriv badge, the cloud-init VM boot).
-- [ ] **REL-23**: The six stale UAT-SERIES results are re-run or re-dispositioned, `docs/release-process.md`
+  CBOM output change with SCORE-23's measurement, and list the items still open (the cloud-init VM boot and the 258 HUMAN-UAT items). UAT-251-17 and UAT-251-18
+  (PASS on the operator's 2026-12-07 walkthrough, D-08) and the 252 Part 3 SNMPv3 authNoPriv badge (checked live
+  against a lab agent, D-07) are no longer on that list; this wording was changed at the Phase 261 close
+  (261-CONTEXT D-07, D-08).
+- [x] **REL-23**: The six stale UAT-SERIES results are re-run or re-dispositioned, `docs/release-process.md`
   no longer tells the releaser to run towncrier, and the 252 Part 3 authNoPriv badge has a recorded
   decision: an authNoPriv-only lab agent (with `lab.sh`, the lab README and the oracle updated in the same
   change) or formal acceptance of the automated coverage. Sources: `261106-uat-series-stale-results`,
@@ -337,8 +339,8 @@ oracles, and the dashboard's secondary surfaces tell the truth.
 | SECG-05 | Phase 260 | Complete |
 | SECG-06 | Phase 260 | Complete |
 | SECG-07 | Phase 260 | Complete |
-| REL-21 | Phase 261 | Pending |
-| REL-22 | Phase 261 | Pending |
-| REL-23 | Phase 261 | Pending |
+| REL-21 | Phase 261 | Complete |
+| REL-22 | Phase 261 | Complete |
+| REL-23 | Phase 261 | Complete |
 
 **Coverage:** 51 requirements, 51 mapped, 0 unmapped.
