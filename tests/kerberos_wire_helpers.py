@@ -238,3 +238,18 @@ def udp_reply_from_other_port(blob):
 def udp_empty(sock, data, addr, stop):
     """Replies with a zero-length datagram."""
     sock.sendto(b"", addr)
+
+
+def ldap_slow_drip(c, stop):
+    """266-06 D-19: an LDAP peer that answers one byte every 0.4 s, forever.
+
+    No Kerberos length prefix.  The bytes open a BER SEQUENCE with a large
+    declared length, so the client keeps reading; every single recv completes
+    well inside a 1 s per-recv timeout, which is what stretched ldap3's
+    ``receive_timeout`` to tens of seconds (RESEARCH M4).
+    """
+    head = b"\x30\x84\x00\x10\x00\x00"
+    i = 0
+    while not stop.wait(0.4):
+        c.sendall(head[i:i + 1] if i < len(head) else b"\x00")
+        i += 1

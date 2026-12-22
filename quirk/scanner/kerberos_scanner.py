@@ -47,6 +47,7 @@ import secrets
 import socket
 import struct
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -78,12 +79,15 @@ DEFAULT_PROBE_PRINCIPAL = "Administrator"
 KDC_PORT = 88
 
 # 249-01 D-02/A-08: worst-case wall time for ONE target, as a multiple of
-# ``scan.timeouts.kerberos_seconds``.  Four legs each get the configured
-# timeout: (1) the TCP deadline covering send + reply, including the one
-# retry; (2) the UDP fallback send + recv; (3) the anonymous LDAP
-# ``connect_timeout``; (4) the LDAP ``receive_timeout``.  The per-target worst
-# case is therefore 4 x kerberos_seconds.  Recorded rather than tightened: the
-# transport code carries 15 review rounds of history.
+# ``scan.timeouts.kerberos_seconds``.  Each leg gets one slice of the
+# configured timeout: (1) the TCP deadline covering send + reply, including
+# the one retry; (2) the UDP fallback send + recv; (3) the anonymous LDAP
+# leg, which since 266-06 D-19 is ONE hard deadline covering connect, bind
+# and both searches (a worker thread joined against a monotonic deadline;
+# before that, ldap3's per-recv ``receive_timeout`` let a slow-drip peer
+# stretch it without bound).  That is three slices in the FQDN worst case;
+# the fourth is kept for 266-07's IP-target realm probe.  Recorded rather
+# than tightened: the transport code carries 15 review rounds of history.
 KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4
 
 # 230-REVIEW-R2 CR-01: largest framed TCP reply the probe will read.  The
@@ -813,75 +817,174 @@ def _enc_types_int(value):
     return None
 
 
-def _probe_ldap_anon(host: str, timeout: int, logger=None) -> dict:
-    """Attempt anonymous LDAP bind on port 389 to read msDS-SupportedEncryptionTypes.
+def _ldap_scalar(value):
+    """One attribute value, whether ldap3 formatted it or not (266-06 D-19).
 
-    Returns dict with 'ldap_status' key. Always succeeds (never raises), and
-    every value is JSON-serialisable (230-REVIEW-R12 CR-02).
-    Per KERB-03: gracefully degrades if unreachable or auth required.
-    The connection is unbound on every path (R12 WR-02).
+    With ``get_info`` set to ``ldap3.NONE`` ldap3 has no schema, so it returns every
+    attribute as a list of raw values; a schema-formatted single value is a
+    scalar.  A one-element list is unwrapped; anything else is returned as is.
+    """
+    if isinstance(value, (list, tuple)):
+        return value[0] if len(value) == 1 else None
+    return value
+
+
+def _read_naming_context(conn) -> str:
+    """The rootDSE ``defaultNamingContext`` as a str, or "" when absent."""
+    conn.search('', '(objectClass=*)', attributes=['defaultNamingContext'])
+    if conn.entries:
+        entry = conn.entries[0]
+        if hasattr(entry, 'defaultNamingContext'):
+            value = _ldap_scalar(entry.defaultNamingContext.value)
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "replace")
+            if isinstance(value, str):
+                # Peer-supplied text, bounded (230-REVIEW-R12 IN-03).
+                return value[:512]
+    return ""
+
+
+def _ldap_anon_body(host: str, timeout: int, logger, port: int, box: dict) -> None:
+    """The anonymous LDAP probe itself; runs in ``_probe_ldap_anon``'s worker.
+
+    Stores the live connection in ``box["conn"]`` as soon as it exists, so the
+    caller can close its socket at the deadline, and the result in
+    ``box["result"]``.  Never raises.
     """
     conn = None
     try:
         import ldap3
         # 230-REVIEW-R15 CR-03: follow no referral.  ldap3 defaults to
         # following one to any host, which the trusted-targets gate never
-        # checked.
-        server = ldap3.Server(host, port=389, connect_timeout=timeout,
-                              allowed_referral_hosts=[])
+        # checked.  266-06 D-19: get_info=NONE drops ldap3's schema/DSA-info
+        # round trips; the rootDSE read below is an explicit search.
+        server = ldap3.Server(host, port=port, connect_timeout=timeout,
+                              allowed_referral_hosts=[], get_info=ldap3.NONE)
         conn = ldap3.Connection(
             server, authentication=ldap3.ANONYMOUS, receive_timeout=timeout,
             auto_referrals=False,
         )
+        box["conn"] = conn
         if not conn.bind():
-            return {
+            result = {
                 "ldap_status": "anonymous-bind-rejected",
                 # 230-REVIEW-R12 IN-03: peer-supplied text, bounded.
                 "ldap_error": str(conn.last_error)[:200],
+                "default_naming_context": "",
             }
+            # 266-06 D-19 (RESEARCH A4): a server that refuses the anonymous
+            # bind may still answer a rootDSE read; tried inside the same
+            # deadline, and a failure keeps the honest "".
+            try:
+                result["default_naming_context"] = _read_naming_context(conn)
+            except Exception:  # noqa: BLE001 - untrusted peer, best effort
+                pass
+            box["result"] = result
+            return
 
-        # Try to read defaultNamingContext
-        conn.search('', '(objectClass=*)', attributes=['defaultNamingContext'])
-        base_dn = ""
-        if conn.entries:
-            entry = conn.entries[0]
-            if hasattr(entry, 'defaultNamingContext'):
-                base_dn = str(entry.defaultNamingContext.value)
-
+        base_dn = _read_naming_context(conn)
+        enc_types_val = None
         if base_dn:
             conn.search(
                 base_dn,
                 '(objectClass=domain)',
                 attributes=['msDS-SupportedEncryptionTypes'],
             )
-            if conn.entries:
-                enc_types_val = None
-                if 'msDS-SupportedEncryptionTypes' in conn.entries[0]:
-                    enc_types_val = _enc_types_int(
-                        conn.entries[0]['msDS-SupportedEncryptionTypes'].value)
-                return {
-                    "ldap_status": "ok",
-                    "msDS-SupportedEncryptionTypes": enc_types_val,
-                }
-
-        return {"ldap_status": "ok", "msDS-SupportedEncryptionTypes": None}
+            if conn.entries and 'msDS-SupportedEncryptionTypes' in conn.entries[0]:
+                enc_types_val = _enc_types_int(_ldap_scalar(
+                    conn.entries[0]['msDS-SupportedEncryptionTypes'].value))
+        box["result"] = {
+            "ldap_status": "ok",
+            "msDS-SupportedEncryptionTypes": enc_types_val,
+            "default_naming_context": base_dn,
+        }
     except ImportError:
-        if logger:
+        if logger and not box.get("expired"):
             logger.warning("ldap3 not available; skipping LDAP probe for %s", host)
-        return {"ldap_status": "skipped", "ldap_error": "ldap3 not installed"}
-    except Exception as exc:
-        if logger:
+        box["result"] = {"ldap_status": "skipped", "ldap_error": "ldap3 not installed",
+                         "default_naming_context": ""}
+    except Exception as exc:  # noqa: BLE001 - untrusted peer, never raises
+        if logger and not box.get("expired"):
             logger.warning(
                 "Kerberos LDAP probe failed for %s: %s (skipped)", host,
                 safe_str(exc)[:200],
             )
-        return {"ldap_status": "skipped", "ldap_error": safe_str(exc)[:200]}
+        box["result"] = {"ldap_status": "skipped", "ldap_error": safe_str(exc)[:200],
+                         "default_naming_context": ""}
     finally:
         if conn is not None:
             try:
                 conn.unbind()
             except Exception:  # noqa: BLE001 - best-effort close
                 pass
+
+
+def _close_ldap_from_caller(conn) -> None:
+    """Best-effort close of a timed-out LDAP connection (266-06 D-19).
+
+    Shutting the socket down unblocks the worker's ``recv``; each step is
+    separate and none raises.  The worker thread is a daemon and ends on its
+    own once its socket errors (Pitfall 9): wall time, not thread exit, is
+    the guarantee.
+    """
+    if conn is None:
+        return
+    try:
+        sock = getattr(conn, "socket", None)
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except Exception:  # noqa: BLE001 - best effort
+        pass
+    try:
+        strategy = getattr(conn, "strategy", None)
+        if strategy is not None:
+            strategy.close()
+    except Exception:  # noqa: BLE001 - best effort
+        pass
+
+
+def _probe_ldap_anon(host: str, timeout: int, logger=None, *, port: int = 389) -> dict:
+    """Attempt anonymous LDAP bind on ``port`` (389) to read msDS-SupportedEncryptionTypes.
+
+    Returns dict with 'ldap_status' key. Always succeeds (never raises), and
+    every value is JSON-serialisable (230-REVIEW-R12 CR-02).
+    Per KERB-03: gracefully degrades if unreachable or auth required.
+    The connection is unbound on every path (R12 WR-02).
+
+    266-06 D-19: ldap3's ``receive_timeout`` bounds each ``recv``, not the
+    leg, so a peer answering one byte every 0.4 s stretched a 1 s timeout to
+    71.8 s (RESEARCH M4).  The probe body now runs in a daemon worker thread
+    joined against ONE monotonic deadline of ``timeout`` seconds from leg
+    start, covering connect, bind and both searches.  On expiry the caller
+    closes the socket best-effort and returns a ``skipped`` result.
+
+    The result also carries ``default_naming_context`` (the rootDSE value, ""
+    when absent) for the realm chain (266-07 D-17).
+    """
+    deadline = time.monotonic() + timeout
+    box: dict = {}
+    worker = threading.Thread(
+        target=_ldap_anon_body, args=(host, timeout, logger, port, box),
+        name=f"quirk-kerberos-ldap-{host}", daemon=True,
+    )
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if worker.is_alive():
+        box["expired"] = True
+        _close_ldap_from_caller(box.get("conn"))
+        if logger:
+            logger.warning("Kerberos LDAP probe for %s exceeded its %s s deadline "
+                           "(skipped)", host, timeout)
+        return {
+            "ldap_status": "skipped",
+            "ldap_error": f"LDAP probe exceeded its {timeout} s deadline",
+            "default_naming_context": "",
+        }
+    result = box.get("result")
+    if result is None:  # pragma: no cover - the body always stores one
+        result = {"ldap_status": "skipped", "ldap_error": "LDAP probe returned no result",
+                  "default_naming_context": ""}
+    return result
 
 
 def _preauth_no_etypes_row(target: str, realm: str, timeout: int, logger,
