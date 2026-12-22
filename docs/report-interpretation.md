@@ -320,13 +320,26 @@ The merged (multi-sensor) view is scored as one estate with one calibration: the
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
 is recorded with the merge and used for the overall score, every per-segment gauge and every
 dashboard view of pushed sensor rows: the headline with or without a selected segment, their
-scan-history row, Trends and Compare. That includes a latest headline whose five-minute window
+scan-history row, Trends and Compare (a past session uses the merge that covers its scan, as
+described below). That includes a latest headline whose five-minute window
 also holds rows of a local scan that ran just before the push: the set includes sensor rows, so it
 is a merged view. Rows from local scans only keep each scan's own calibration,
 even when a segment is selected. A merge recorded before this release is scored balanced and
 carries the same not-recorded sentence. Sensors' own profiles are not used, because one score
 over a union scored under several profiles would mean nothing. There is no merged-view
 notification.
+
+**Sensor sessions use the merge in force at their scan (Phase 264).** A past sensor session in
+History, Compare, Trends or the headline is scored with the calibration of the first merge whose
+time is at or after that session's last scan, not with the newest merge. A session pushed after
+the newest merge shows "Calibration not recorded for this scan; scored as balanced." until a merge
+covers it. When that merge runs, the session's number moves once, to that merge's calibration, and
+the note disappears. This state is common: the automatic merge waits for all sensors by default,
+and air-gap imports never merge on their own. The merged view itself keeps using the newest merge.
+On the latest headline, a five-minute window that holds several pushes takes its time from the
+newest sensor row in it. History, Compare, Trends and the headline give one number for one session.
+Scores of past sensor sessions can therefore differ from earlier releases when their covering
+merge recorded a different calibration from the newest one; the scoring formula did not change.
 
 > **Client Conversation — Why the score dropped after an upgrade:**
 > "Your infrastructure didn't get worse and we didn't start grading harder for its own sake. The
@@ -367,8 +380,12 @@ trend timeline's per-session points, and the scan-history list's per-scan score 
 per-segment gauge, timeline point, or scan-history score showing `—` means that segment or session
 was not assessed, and it must never be read as a score of `0` or as worst-case risk. For a
 per-segment gauge this includes a segment whose scoring raised an exception (logged as a warning).
-On the trend timeline and the scan-history list a scoring exception fails the whole request
-instead of producing a `—`. Because scoring failures on one segment now surface as
+On the scan-history list a session whose scoring raised an exception stays in the list with
+a neutral "Score unavailable" badge and `—` in its three count cells, never `0`; the server log
+records the reason. On the trend timeline that session's point is left out, and a line under the
+chart says "{N} session(s) could not be scored and are not plotted." The other sessions on both
+surfaces keep their normal scores. A Compare that includes the failed session still fails for that
+request. Because scoring failures on one segment now surface as
 unassessed rather than a fabricated `0`, a single gauges row can legitimately show a mix of scored
 and unassessed segments side by side.
 
@@ -2756,6 +2773,15 @@ for it. The dashboard never emits that title, so the drawer was never affected.
 
 The attribution panel (theme, lift, closure) is independent of the narrative and always renders in
 full even when the narrative is absent — an absent narrative never hides or blanks the attribution.
+
+### The drawer's lift matches the roadmap (Phase 264)
+
+The drawer computes the theme's lift for the scan chosen in the dashboard's scan selector (the
+latest scan when none is chosen), over the same findings and with the same calibration as the
+remediation roadmap. So the drawer's lift equals the roadmap's lift for that theme, including for
+rows pushed by sensors and for older rows recorded without a scan run id. Earlier releases showed
+no lift for those rows. When the chosen scan does not include the finding, the drawer shows
+"Score lift could not be modelled for this theme in this scan." rather than another scan's number.
 
 ### The one-theme rule
 

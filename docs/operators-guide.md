@@ -843,6 +843,12 @@ keeps showing **Running** until you restart the server or open the job's status 
 notify all keep reading the **last completed scan** while a newer one runs. Scans recorded before 5.29 have no
 checkpoints and read as complete.
 
+**Sessions that could not be scored (Phase 264).** If scoring one session raises an error, Scan
+History and Trends still load. Scan History keeps the row and shows a neutral **Score unavailable**
+badge with `—` in its count cells (never `0`); its Compare box stays enabled. Trends leaves that
+session's point off the chart and adds a line under it: "{N} session(s) could not be scored and are
+not plotted." The server log records the reason for each such session.
+
 **Checkpoints on every scan path.** CLI and scheduled scans now write checkpoint rows the way dashboard scans do, so
 `--list-resumable` also lists interrupted CLI and scheduled runs (see section 13) and History shows them as
 Incomplete while they run.
@@ -2356,9 +2362,10 @@ flag prints a warning and is remembered in `sensor.yaml` as `allow_insecure_cons
 `false`), and `quirk sensor push` applies the same rule to an existing `sensor.yaml`: re-enroll
 with an `https://` URL, or with the flag. `--allow-insecure-console` is separate from
 `--allow-internal-console` (scheme versus address range). `quirk sensor enroll` then generates the sensor's HMAC key and writes `sensor.yaml`.
-It also prints an "Enrollment
-token" of its own; that value is generated locally, stored nowhere and is not the push
-credential, so ignore it and use the token that `quirk console enroll` printed. Running
+It prints no token of its own. Instead it prints one line to stderr: "Push credential: put the
+token printed by `quirk console enroll` in console_api_token (or pass --api-token)." Enrol on the
+console first and then on the sensor host, the same order the Sensors page shows when no sensor
+is enrolled. Running
 `enroll` again with the same `--sensor-id` leaves an existing `sensor.yaml` untouched.
 
 If an existing `sensor.yaml` has the same field written twice, `enroll` refuses it with
@@ -2466,6 +2473,12 @@ merge already recorded. A merge recorded before this release is scored `balanced
 says "Calibration not recorded for this scan; scored as balanced." There is no merged-view
 notification; the scheduled-scan notification covers single scans only.
 
+A past sensor session is scored with the first merge whose time is at or after that session's last
+scan, not the newest merge. A session pushed after the newest merge reads balanced with the same
+"Calibration not recorded" note until a merge covers it; its score then moves once and the note
+goes. The automatic merge waits for all sensors by default and air-gap imports never merge on their
+own, so expect this between a push and the next merge. See `docs/report-interpretation.md` §3.6.
+
 **Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
 are kept in the merge but never count as endpoints and do not change the score. The Executive
 page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
@@ -2474,9 +2487,13 @@ report skipped surfaces", so an older sensor never reads as having skipped nothi
 sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
 not shown yet.
 
-**Import air-gapped results in order.** When you carry results to the console as `.qpush` files,
-import them oldest first. The most recently imported file becomes that sensor's latest push, even
-if it is older than one you imported before it, and the merge then uses the older data.
+**Air-gapped results can be imported in any order.** The console orders each sensor's pushes by
+scan time: the latest finding time in the file, or the file's push time when it has no findings.
+An older `.qpush` file imported after a newer one never replaces it as that sensor's latest push,
+and the same holds for a late HTTPS push. Receipt time breaks ties, and it also orders pushes
+received before this release, which carry no scan time (the `sensor_pushes.scanned_at` column is
+added in place by the server at start-up or by `quirk db migrate`, and existing rows are not
+backfilled). A sensor's "last seen" still means the last time the console received anything from it.
 
 With no endpoints at all (no sensor has pushed), the command prints `Score: None (None)` and
 writes no CBOM. Its warning names any sensor enrolled within the last `--stale-days` days
