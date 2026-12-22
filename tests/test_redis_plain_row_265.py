@@ -379,3 +379,54 @@ def test_all_error_broker_stage_stays_unhealthy_despite_fingerprint_row():
         cfg, [kafka_err, redis_err, fp], {"timings_sec": {"broker_scanning": 0.1}},
     )
     assert health["broker"]["status"] == "unhealthy"
+
+
+def test_redis_only_host_stays_in_broker_host_set(monkeypatch):
+    """Phase 265 review WR-02: before D-15a a plaintext Redis port fingerprinted
+    TLS/TIMEOUT, which put its host into tls_targets and so into the broker
+    stage's host list. A Redis-only host (the multihost mh-cache-session shape)
+    must still reach the broker stage, so its default-port probes (REDIS-TLS on
+    6380, Kafka, AMQP) still run. skip_pairs keeps 6379 from a second row.
+    """
+    fp = _fp_row(6379)
+    seed = run_scan._broker_seed_targets([], [fp])
+    broker_hosts, _overrides, _pairs = run_scan._build_broker_scan_inputs(seed, [])
+    assert broker_hosts == [_HOST]
+
+    # Order: TLS-derived hosts first, no duplicates.
+    other = CryptoEndpoint(host="web.example", port=443, protocol="TLS")
+    seed = run_scan._broker_seed_targets([("web.example", 443)], [other, fp, fp])
+    hosts, _o, _p = run_scan._build_broker_scan_inputs(seed, [])
+    assert hosts == ["web.example", _HOST]
+
+    probed = []
+
+    def _fake_scan_one_redis(h, p, *a, **k):
+        probed.append((h, p))
+        return None
+
+    monkeypatch.setattr(broker_scanner, "scan_one_redis", _fake_scan_one_redis)
+    broker_scanner.scan_redis_targets(
+        hosts=broker_hosts, timeout=1, skip_pairs=run_scan._redis_plain_pairs([fp]),
+    )
+    assert (_HOST, 6380) in probed
+    assert (_HOST, 6379) not in probed
+
+
+def test_main_feeds_fingerprint_redis_hosts_to_broker_inputs():
+    """Phase 265 review WR-02: main() passes the fingerprint seed, not bare
+    tls_targets, to _build_broker_scan_inputs."""
+    calls = [
+        n for n in ast.walk(_main_func())
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "_build_broker_scan_inputs"
+    ]
+    assert calls, "_build_broker_scan_inputs call not found in main()"
+    for call in calls:
+        first = call.args[0]
+        assert (
+            isinstance(first, ast.Call)
+            and isinstance(first.func, ast.Name)
+            and first.func.id == "_broker_seed_targets"
+        ), ast.dump(first)

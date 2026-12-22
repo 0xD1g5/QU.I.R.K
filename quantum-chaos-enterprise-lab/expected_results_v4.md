@@ -892,8 +892,10 @@ implies:
   (the previous oracle claimed "cleartext broker finding"; the count matched, the meaning did not).
   From Phase 265 (D-14), 6379 is in the multihost `ports_tls`, so the fingerprint stage's Redis
   `PING` gets a `+PONG` and the host yields one `REDIS-PLAIN` row with the cleartext-broker
-  finding "Plaintext Redis listener (no auth)" (HIGH) and no handshake-blocked finding. Not
-  re-measured here; see Series 265 HUMAN-UAT.
+  finding "Plaintext Redis listener (no auth)" (HIGH) and no handshake-blocked finding. The host
+  stays in the broker scanner's host list (Phase 265 review WR-02), so the broker stage still
+  probes its default broker ports (6380, Kafka, AMQP) and skips 6379. Not re-measured here; see
+  Series 265 HUMAN-UAT.
 - `mh-db-hr` (10.80.0.111) — MySQL plaintext yields `Unknown open service` (MEDIUM).
 - `mh-app-crownjewel` (10.80.0.20) — the designated healthiest host emits findings **identical** to
   the three "legacy TLS" hosts. It is not distinguishable as the crown jewel from findings alone.

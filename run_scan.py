@@ -737,6 +737,23 @@ def _redis_plain_pairs(rows):
     return pairs
 
 
+def _broker_seed_targets(tls_targets, rows):
+    """Phase 265 review WR-02: the (host, port) seed for the broker host union.
+
+    Before D-15a a plaintext Redis port fingerprinted TLS/TIMEOUT and put its
+    host into ``tls_targets``, so the broker stage probed that host's default
+    ports (REDIS-TLS 6380, Kafka, AMQP). D-15a rightly stops treating the
+    Redis port as a TLS candidate; this keeps the pre-phase host set by
+    appending the fingerprint-born REDIS-PLAIN pairs after ``tls_targets``.
+    ``skip_pairs`` still stops a second row for the Redis port itself.
+    """
+    seed = list(tls_targets)
+    for e in rows or ():
+        if getattr(e, "protocol", None) == "REDIS-PLAIN":
+            seed.append((getattr(e, "host", None), int(getattr(e, "port", 0) or 0)))
+    return seed
+
+
 def _dedupe_redis_plain_rows(rows):
     """Phase 265 D-15a: keep exactly one REDIS-PLAIN row per (host, port).
 
@@ -5467,8 +5484,11 @@ def main():
             # explicit connectors.broker_targets hosts, so a host declared ONLY in
             # broker_targets (contributing no tls_targets entry) still reaches the
             # drivers — additive, not exclusive.
+            # Phase 265 review WR-02: fingerprint-born REDIS-PLAIN hosts join
+            # the union, so a Redis-only host keeps its default-port probes.
             broker_hosts, port_overrides, explicit_reachable_pairs = _build_broker_scan_inputs(
-                tls_targets, cfg.connectors.broker_targets,
+                _broker_seed_targets(tls_targets, inventory_endpoints),
+                cfg.connectors.broker_targets,
             )
             if not broker_hosts:
                 return _recorder.skip(

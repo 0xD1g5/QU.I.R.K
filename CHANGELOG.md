@@ -92,7 +92,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   73 -> 61; confidence rises to 100). Only a real Redis reply to PING (`+PONG`, `-NOAUTH` or `-DENIED`) counts as
   plaintext Redis, so another service on a port configured for Redis, such as a POP3 server greeting with `+OK`, no
   longer raises that HIGH (measured on the same two-endpoint estate, 61 -> 75). A Redis listener found by the
-  fingerprint stage is recorded once, not a second time by the broker scanner.
+  fingerprint stage is recorded once, not a second time by the broker scanner, and its host stays in the broker
+  scanner's host list, so the broker scanner still probes that host's default broker ports (Redis TLS on 6380,
+  Kafka, AMQP) as it did when the Redis port was treated as a TLS candidate.
 - The Data in Motion tab no longer lists a refused, timed-out or unreachable port 25 as a STARTTLS stripping risk; only
   a port 25 on which TLS was negotiated is. It shows the new HIGH "Mail service does not offer STARTTLS", and an
   email row on which TLS was not negotiated reads INFO "TLS not confirmed" instead of being shown as using TLS.
