@@ -12,15 +12,17 @@ tie-break/dedup logic instead of four.
 
 from __future__ import annotations
 
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from quirk.models import HardwareDevice
 
 
 def latest_successful_hardware_devices(session: Session) -> list[HardwareDevice]:
-    """Return one ``HardwareDevice`` row per ``(host, port)``: the most
-    recent row with ``probe_status == "success"``.
+    """Fleet query: return one ``HardwareDevice`` row per ``(host, port)``:
+    the most recent row with ``probe_status == "success"``, across every scan.
+    Fleet surfaces use this; per-scan surfaces use
+    ``scan_hardware_devices()`` (Phase 262 D-03).
 
     Phase 154 D-13/D-14: a currently-failing re-probe never displaces a
     device's last-known-good state — the device stays present with its most
@@ -55,6 +57,67 @@ def latest_successful_hardware_devices(session: Session) -> list[HardwareDevice]
             HardwareDevice.port == latest_success.c.port,
             HardwareDevice.scanned_at == latest_success.c.max_ts,
         ))
+        .all()
+    )
+
+    by_key: dict[tuple, HardwareDevice] = {}
+    for device in devices:
+        key = (device.host, device.port)
+        if key not in by_key or device.id > by_key[key].id:
+            by_key[key] = device
+    return list(by_key.values())
+
+
+def scan_hardware_devices(
+    session: Session,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+) -> list[HardwareDevice]:
+    """Per-scan query: one ``HardwareDevice`` row per ``(host, port)``, the
+    newest ``probe_status == "success"`` row inside the given scan scope.
+
+    Phase 262 HWSCOPE-01 D-03: a scan's report shows that scan's own
+    successful rows only. There is no carry-forward from another scan: a
+    device whose only in-scope row failed is absent, even if an earlier or
+    later scan has a success row for it. The scope filter is applied inside
+    the ``max(scanned_at)`` subquery AND on the outer query, so a later
+    check-in row (or a same-second out-of-scope row with a higher id) can
+    never hide or replace the in-scope row. Highest-``id`` tie-break as in
+    ``latest_successful_hardware_devices()``.
+
+    D-04: rows with NULL ``scan_run_id`` / ``push_payload_id`` (written before
+    5.33) never match. An empty scope returns ``[]``, never the fleet.
+    """
+    run_ids = tuple(sorted({v for v in scan_run_ids if v}))
+    payload_ids = tuple(sorted({v for v in push_payload_ids if v}))
+    clauses = []
+    if run_ids:
+        clauses.append(HardwareDevice.scan_run_id.in_(run_ids))
+    if payload_ids:
+        clauses.append(HardwareDevice.push_payload_id.in_(payload_ids))
+    if not clauses:
+        return []
+    scope = or_(*clauses)
+
+    latest_success = (
+        session.query(
+            HardwareDevice.host,
+            HardwareDevice.port,
+            func.max(HardwareDevice.scanned_at).label("max_ts"),
+        )
+        .filter(HardwareDevice.probe_status == "success", scope)
+        .group_by(HardwareDevice.host, HardwareDevice.port)
+        .subquery()
+    )
+    devices = (
+        session.query(HardwareDevice)
+        .join(latest_success, and_(
+            HardwareDevice.host == latest_success.c.host,
+            HardwareDevice.port == latest_success.c.port,
+            HardwareDevice.scanned_at == latest_success.c.max_ts,
+        ))
+        .filter(HardwareDevice.probe_status == "success", scope)
         .all()
     )
 
