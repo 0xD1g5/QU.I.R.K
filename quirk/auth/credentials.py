@@ -97,7 +97,8 @@ class CredentialContext:
         """Replace every rendering of the live secret in ``text`` with ``REDACTED``.
 
         Phase 266 D-04 (redaction by value, not by shape). Covers the raw secret,
-        its ``quote_plus`` and ``quote(safe="")`` URL forms and, for ``basic``,
+        its ``quote_plus`` and ``quote(safe="")`` URL forms, its ``repr()``-escaped
+        form and whitespace-trimmed forms (code review 266 WR-01) and, for ``basic``,
         the base64 token exactly as ``as_headers()`` builds it. Longest variant
         first, so a form that contains another is replaced whole.
 
@@ -115,6 +116,16 @@ class CredentialContext:
         except UnicodeDecodeError:
             return text
         variants = {raw, quote_plus(raw), quote(raw, safe="")}
+        # Library error text may render the value escaped (``repr()``), and a
+        # secret read from an env var or prompt can carry surrounding whitespace
+        # or control characters, so the escaped and trimmed forms count too.
+        stripped = raw.strip()
+        variants.update({
+            repr(raw)[1:-1],
+            stripped,
+            quote_plus(stripped),
+            quote(stripped, safe=""),
+        })
         if self.scheme == "basic":
             variants.add(base64.b64encode(raw.encode("utf-8")).decode("ascii"))
         for variant in sorted((v for v in variants if v), key=len, reverse=True):

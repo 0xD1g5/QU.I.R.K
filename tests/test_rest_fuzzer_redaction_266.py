@@ -410,3 +410,33 @@ def test_request_failure_log_site_is_redacted(caplog):
     failed = [r for r in caplog.records if r.name == FUZZ_LOGGER and "Fuzz request failed" in r.getMessage()]
     assert failed, "request-failure log site was not exercised"
     _assert_absent(caplog, findings, [SHORT_KEY])
+
+
+# ---------------------------------------------------------------------------
+# Code review 266 WR-01: escaped (repr) and whitespace-trimmed renderings
+# ---------------------------------------------------------------------------
+
+def test_redact_covers_repr_escaped_form_of_secret_with_control_char():
+    """A secret carrying a trailing control character (e.g. from an env var or
+    prompt, which are not stripped) is rendered by ``repr()`` in library error
+    messages such as requests' ``InvalidHeader``. Both the escaped form and the
+    trimmed form must be redacted."""
+    secret = "shortkey\n"
+    ctx = _ctx("api_key_header", secret)
+    message = f"Invalid leading whitespace in header value: {secret!r}"
+    out = ctx.redact(message)
+    assert "shortkey" not in out
+    assert "REDACTED" in out
+    assert "shortkey" not in ctx.redact("value=shortkey;")
+
+
+def test_redact_real_invalid_header_message_carries_no_secret():
+    secret = "shortkey\n"
+    ctx = _ctx("api_key_header", secret)
+    req = requests.Request(
+        "GET", "https://127.0.0.1:1/", headers={"X-Api-Key": secret}
+    )
+    with pytest.raises(Exception) as excinfo:
+        requests.Session().prepare_request(req)
+    assert "shortkey" in str(excinfo.value)  # the library does render it
+    assert "shortkey" not in ctx.redact(str(excinfo.value))
