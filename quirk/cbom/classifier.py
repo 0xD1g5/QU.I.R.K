@@ -410,12 +410,56 @@ def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] 
     return (primitive, 0, classical)
 
 
+def resolve_algorithm_key(name: str) -> str | None:
+    """Normalise ``name`` to the classifier key it resolves to, or ``None``.
+
+    Shared by :func:`classify_algorithm` and the FIPS 140-3 approved-algorithm
+    catalog under ``quirk.compliance``, so the FIPS table can never normalise
+    differently from the classifier.
+
+    Steps: (1) strip the ``@vendor`` suffix, (2) lowercase, (3) direct
+    ``_ALGORITHM_TABLE`` hit, (4) letter/digit hyphen insertion then table hit
+    (``"aes128ctr"`` -> ``"aes128-ctr"``), (5) a sized classical key name
+    ``<family>-<size>`` (family one of rsa, ecdsa, ec, ed25519, ed448, dsa)
+    returns the lowercased step-2 key. Anything else, including an empty name,
+    returns ``None``.
+    """
+    if not name:
+        return None
+
+    # Step 1: strip vendor suffix
+    normalized = name.split("@")[0]
+
+    # Step 2: lowercase
+    key = normalized.lower()
+
+    # Step 3: direct lookup
+    if key in _ALGORITHM_TABLE:
+        return key
+
+    # Step 4: fuzzy normalization — handle SSH-style compact names like
+    # "aes128ctr" that may arrive without hyphens
+    # Insert hyphen between letters and digits when not already present:
+    # "aes128ctr" -> not in table, but "aes128-ctr" might be
+    denormalized = re.sub(r"([a-z])(\d)", r"\1-\2", key)
+    denormalized = re.sub(r"(\d)([a-z])", r"\1-\2", denormalized)
+    if denormalized != key and denormalized in _ALGORITHM_TABLE:
+        return denormalized
+
+    # Step 5: sized classical key names (Phase 255 D-03)
+    if _SIZED_FAMILY_RE.fullmatch(key) is not None:
+        return key
+
+    return None
+
+
 def classify_algorithm(
     name: str,
 ) -> tuple[CryptoPrimitive, int | None, int | None]:
     """Classify a cryptographic algorithm string.
 
-    Performs the following normalization steps before lookup:
+    Normalisation is shared with the FIPS table through
+    :func:`resolve_algorithm_key`:
     1. Strip vendor suffixes (``@openssh.com``, ``@libssh.org``, etc.)
     2. Lowercase the result
     3. Direct lookup in ``_ALGORITHM_TABLE``
@@ -434,34 +478,13 @@ def classify_algorithm(
         A 3-tuple ``(CryptoPrimitive, nist_quantum_level, classical_security_level)``.
         Unknown algorithms return ``(CryptoPrimitive.UNKNOWN, None, None)``.
     """
-    if not name:
+    resolved = resolve_algorithm_key(name)
+    if resolved is None:
         return _FALLBACK
-
-    # Step 1: strip vendor suffix
-    normalized = name.split("@")[0]
-
-    # Step 2: lowercase
-    key = normalized.lower()
-
-    # Step 3: direct lookup
-    result = _ALGORITHM_TABLE.get(key)
+    result = _ALGORITHM_TABLE.get(resolved)
     if result is not None:
         return result
-
-    # Step 4: fuzzy normalization — handle SSH-style compact names like
-    # "aes128ctr" that may arrive without hyphens
-    # Insert hyphen between letters and digits when not already present:
-    # "aes128ctr" -> not in table, but "aes128-ctr" might be
-    denormalized = re.sub(r"([a-z])(\d)", r"\1-\2", key)
-    denormalized = re.sub(r"(\d)([a-z])", r"\1-\2", denormalized)
-    if denormalized != key:
-        result = _ALGORITHM_TABLE.get(denormalized)
-        if result is not None:
-            return result
-
-    # Step 5: sized classical key names (Phase 255 D-03)
-    sized = _classify_sized(key)
+    sized = _classify_sized(resolved)
     if sized is not None:
         return sized
-
     return _FALLBACK
