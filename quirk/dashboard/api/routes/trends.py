@@ -48,7 +48,7 @@ from quirk.util.safe_exc import safe_str
 
 logger = logging.getLogger(__name__)
 
-router =APIRouter(dependencies=[Depends(require_auth)])
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 def _list_session_timestamps(db: Session) -> List[datetime]:

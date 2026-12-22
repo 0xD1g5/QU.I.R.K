@@ -201,7 +201,6 @@ def _theme_attribution_for_finding(
 
         result["theme_score_lift"] = _theme_lift_for_scan(db, ep, slug, scan_id)
 
-
         return result
     except Exception:
         logger.exception(
