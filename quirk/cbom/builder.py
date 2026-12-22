@@ -476,15 +476,16 @@ def _register_algorithm(
     """Ensure an algorithm component exists in registry; return its bom_ref key.
 
     A bare name (``RSA``) registered again with a key_size whose FIPS verdict is
-    worse than the existing component's is rebuilt at that key_size, so the
-    component carries the worst-case status and the parameterSetIdentifier that
-    produced it, whatever the endpoint order (Phase 263 review CR-02).
+    worse than the existing component's is rebuilt at that key_size (Phase 263
+    review CR-02). On an equal verdict the smaller key_size wins (review
+    iteration 2 WR-02). The component therefore carries the worst-case status
+    and the weakest key's parameterSetIdentifier, whatever the endpoint order.
     """
     bom_ref_key = _normalize_bom_ref_key(name)
     if bom_ref_key not in registry:
         registry[bom_ref_key] = _make_algorithm_component(name, bom_ref_key, key_size)
     elif key_size is not None:
-        from quirk.compliance.fips_approved import fips_status
+        from quirk.compliance.fips_approved import FIPS_STATUS_RANK, fips_status
 
         existing = registry[bom_ref_key]
         current = next(
@@ -492,15 +493,35 @@ def _register_algorithm(
             None,
         )
         candidate = fips_status(existing.name, key_size)
-        if _FIPS_STATUS_RANK.get(candidate, 0) > _FIPS_STATUS_RANK.get(current, 0):
+        cur_rank = FIPS_STATUS_RANK.get(current, 0)
+        cand_rank = FIPS_STATUS_RANK.get(candidate, 0)
+        cur_size = existing.crypto_properties.algorithm_properties.parameter_set_identifier
+        if cand_rank > cur_rank or (
+            cand_rank == cur_rank and _is_smaller_key(key_size, cur_size)
+        ):
             registry[bom_ref_key] = _make_algorithm_component(
                 existing.name, bom_ref_key, key_size
             )
     return bom_ref_key
 
 
-# Worst verdict wins when one bare-name component stands for several keys.
-_FIPS_STATUS_RANK = {"approved": 0, "unknown": 1, "non-approved": 2}
+def _is_smaller_key(candidate, current) -> bool:
+    """True when ``candidate`` names a smaller key than ``current`` (WR-02).
+
+    ``current`` is a parameterSetIdentifier string or None; None loses to any
+    size. A value that is not a whole number never replaces, so a malformed size
+    from a connector cannot raise here.
+    """
+    try:
+        cand = int(candidate)
+    except (TypeError, ValueError):
+        return False
+    if current is None:
+        return True
+    try:
+        return cand < int(current)
+    except (TypeError, ValueError):
+        return False
 
 
 def _extract_fp(service_detail: str | None) -> str | None:

@@ -900,3 +900,38 @@ def test_report_inventory_bare_name_takes_worst_case_size_like_cbom(sizes):
     }
     assert report == _cbom_algorithm_verdicts(build_cbom(eps))
     assert report["RS256"][1] == "non-approved"
+
+
+@pytest.mark.parametrize(
+    "pair,expected_status,expected_size",
+    [
+        ((2048, 4096), "approved", "2048"),
+        ((1024, 512), "non-approved", "512"),
+        ((4096, 1024), "non-approved", "1024"),
+        ((None, 2048), "approved", "2048"),
+    ],
+)
+def test_bare_name_component_is_order_independent_within_a_tier(
+    pair, expected_status, expected_size
+):
+    """263 review iteration 2 WR-02: when two key sizes share a verdict, the
+    component must still not depend on endpoint order. Ties go to the smaller
+    key, so the component always describes the weakest key, in either order.
+    """
+    def component(sizes):
+        eps = [
+            _tls_endpoint(
+                host=f"signer{i}.example.com", protocol="CODE_SIGNING",
+                cert_pubkey_alg="RSA", cert_pubkey_size=size, cipher_suite=None,
+            )
+            for i, size in enumerate(sizes)
+        ]
+        comp = next(c for c in build_cbom(eps).components if c.name == "RSA")
+        return (
+            _prop(comp),
+            comp.crypto_properties.algorithm_properties.parameter_set_identifier,
+        )
+
+    forward = component(pair)
+    assert forward == component(tuple(reversed(pair)))
+    assert forward == (expected_status, expected_size)

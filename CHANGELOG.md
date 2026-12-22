@@ -21,9 +21,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   `unknown`. The report's algorithm inventory now names a certificate key with its size (`RSA-2048`, `RSA-1024`), as
   the CBOM does, so a 1024-bit RSA key reads `non-approved` in the report as well as in the CBOM. Only an RSA, ECDSA,
   EC, Ed25519, Ed448 or DSA key takes the size suffix; other key names (`RS256`, `RSASHA256`, `ssh-rsa`, `ML-DSA-65`)
-  keep their bare name and are judged at the smallest size seen, the same way in the report and the CBOM. When one bare-name
-  algorithm component (for example `RSA` from code-signing or JWT keys) stands for keys of several sizes, it carries
-  the worst status seen and the key size that produced it, whatever the endpoint order.
+  keep their bare name and are judged at the smallest size seen, the same way in the report and the CBOM. When one
+  bare-name algorithm component (for example `RSA` from code-signing or JWT keys) stands for keys of several sizes, it
+  carries the worst status seen and the key size that produced it, whatever the endpoint order; between sizes with the
+  same status it names the smaller key.
 - CBOM consumers: HTTP, UNKNOWN and ERROR scan rows no longer produce a `protocol:tls` component (or a certificate or
   algorithm component), so a CBOM no longer lists a TLS protocol for an endpoint that spoke plaintext HTTP or
   returned no handshake. Plaintext HTTP leaves one `quirk:coverage-note` property on the root component, `plaintext
