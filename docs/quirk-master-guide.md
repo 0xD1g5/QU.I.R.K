@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,833 lines, in reading order.
+Five guides, 8,858 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2436,7 +2436,7 @@ While `trusted_targets` is set, a connector target value that does not read as e
 
 #### `security:` block reference
 
-The optional top-level `security:` block has six keys. An absent block, or an absent key, takes the
+The optional top-level `security:` block has seven keys. An absent block, or an absent key, takes the
 default shown; unknown keys under `security:` are ignored.
 
 | Key | Type | Default | Description |
@@ -2446,9 +2446,10 @@ default shown; unknown keys under `security:` are ignored.
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
 | `cors_origins` | list of strings | `[]` | Dashboard CORS allowlist. Empty falls back to the port-aware loopback default; `QUIRK_CORS_ORIGINS` overrides it. See CORS Allowlist. |
+| `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Also settable on the Server Settings page (Sensor pushes). |
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
-*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
+*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
 
 ---
 
@@ -2466,10 +2467,10 @@ Every key in the config model has exactly one home, and a test enforces it. A ke
 #### Server Settings: the admin layer (Phase 250, ADMIN-04)
 
 The Server Settings page (sidebar item "Server Settings", route `/settings`, API `/api/settings`) edits
-eight server-wide settings. Their effective value is resolved in this order:
+nine server-wide settings. Their effective value is resolved in this order:
 
 1. **Environment**: shown only where an environment variable already exists for a setting. None of
-   the eight settings has one today and Phase 250 added none, so the page shows no environment source
+   the nine settings has one today and Phase 250 added none, so the page shows no environment source
    for them; the layer is there so a future setting that does have one is labelled and locked.
 2. **Admin setting**: the value saved on the page, stored in the QUIRK database.
 3. **`config.yaml`**: the value in the server's config file.
@@ -2485,6 +2486,7 @@ row (key, old value, new value, time, and a fingerprint of the token that made i
 | `security.trusted_targets` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. |
 | `security.allow_cleartext_broker_probe` | Permits broker management-API probes over plain HTTP and Redis probes with certificate checks off. Loosens a safety default; confirmation required. |
 | `security.allow_insecure_jwks` | Disables TLS certificate verification for JWKS fetches. Loosens a safety default; confirmation required. |
+| `security.require_current_sensor_push` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Shown in its own **Sensor pushes** section; turning it on tightens acceptance, so no confirmation is asked. |
 | `notifications` | Slack, email and webhook settings. Secrets are never stored: only the names of environment variables (see below). |
 | `scan.hardware_history_retention_days` | Whole days, 1 to 3650 (default 180). |
 | `scan.hardware_drift_event_retention_days` | Whole days, 1 to 3650 (default 365). |
@@ -2931,6 +2933,7 @@ security:
   allow_insecure_jwks: false
   api_token: ""
   cors_origins: []
+  require_current_sensor_push: false
   trusted_targets: []
 
 remediation_aliases: {}
@@ -4509,6 +4512,12 @@ keeps showing **Running** until you restart the server or open the job's status 
 notify all keep reading the **last completed scan** while a newer one runs. Scans recorded before 5.29 have no
 checkpoints and read as complete.
 
+**Sessions that could not be scored (Phase 264).** If scoring one session raises an error, Scan
+History and Trends still load. Scan History keeps the row and shows a neutral **Score unavailable**
+badge with `—` in its count cells (never `0`); its Compare box stays enabled. Trends leaves that
+session's point off the chart and adds a line under it: "{N} session(s) could not be scored and are
+not plotted." The server log records the reason for each such session.
+
 **Checkpoints on every scan path.** CLI and scheduled scans now write checkpoint rows the way dashboard scans do, so
 `--list-resumable` also lists interrupted CLI and scheduled runs (see section 13) and History shows them as
 Incomplete while they run.
@@ -4564,7 +4573,7 @@ outcome code; the raw reason slug appears only in the Scan Coverage detail table
 
 #### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
-**Server Settings** (the seventeenth sidebar item, route `/settings`) edits eight server-wide settings
+**Server Settings** (the seventeenth sidebar item, route `/settings`) edits nine server-wide settings
 without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
 change scan policy on the running server.
 
@@ -4574,10 +4583,10 @@ need the CSRF header the dashboard already sends.
 
 **Layout.** Each setting shows its effective value and a **source badge**: an admin setting saved on this
 page, the value from `config.yaml`, or the default. (An `environment` source and a locked control appear
-only for a setting that has an environment variable; none of the eight has one today, so you will not see
-it yet.) The page has four editable cards, each saved on its own: **Target security**
+only for a setting that has an environment variable; none of the nine has one today, so you will not see
+it yet.) The page has five editable cards, each saved on its own: **Target security**
 (`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`),
-**Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
+**Sensor pushes** (`require_current_sensor_push`, see §8.6), **Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
 retention, whole days from 1 to 3650). Below them are **Change history** and **Set in config.yaml only**.
 
 **Trade-offs.** Each security switch shows its trade-off beside it. Turning on `allow_internal_targets`
@@ -6022,9 +6031,10 @@ flag prints a warning and is remembered in `sensor.yaml` as `allow_insecure_cons
 `false`), and `quirk sensor push` applies the same rule to an existing `sensor.yaml`: re-enroll
 with an `https://` URL, or with the flag. `--allow-insecure-console` is separate from
 `--allow-internal-console` (scheme versus address range). `quirk sensor enroll` then generates the sensor's HMAC key and writes `sensor.yaml`.
-It also prints an "Enrollment
-token" of its own; that value is generated locally, stored nowhere and is not the push
-credential, so ignore it and use the token that `quirk console enroll` printed. Running
+It prints no token of its own. Instead it prints one line to stderr: "Push credential: put the
+token printed by `quirk console enroll` in console_api_token (or pass --api-token)." Enrol on the
+console first and then on the sensor host, the same order the Sensors page shows when no sensor
+is enrolled. Running
 `enroll` again with the same `--sensor-id` leaves an existing `sensor.yaml` untouched.
 
 If an existing `sensor.yaml` has the same field written twice, `enroll` refuses it with
@@ -6132,6 +6142,12 @@ merge already recorded. A merge recorded before this release is scored `balanced
 says "Calibration not recorded for this scan; scored as balanced." There is no merged-view
 notification; the scheduled-scan notification covers single scans only.
 
+A past sensor session is scored with the first merge whose time is at or after that session's last
+scan, not the newest merge. A session pushed after the newest merge reads balanced with the same
+"Calibration not recorded" note until a merge covers it; its score then moves once and the note
+goes. The automatic merge waits for all sensors by default and air-gap imports never merge on their
+own, so expect this between a push and the next merge. See `docs/report-interpretation.md` §3.6.
+
 **Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
 are kept in the merge but never count as endpoints and do not change the score. The Executive
 page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
@@ -6140,9 +6156,13 @@ report skipped surfaces", so an older sensor never reads as having skipped nothi
 sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
 not shown yet.
 
-**Import air-gapped results in order.** When you carry results to the console as `.qpush` files,
-import them oldest first. The most recently imported file becomes that sensor's latest push, even
-if it is older than one you imported before it, and the merge then uses the older data.
+**Air-gapped results can be imported in any order.** The console orders each sensor's pushes by
+scan time: the latest finding time in the file, or the file's push time when it has no findings.
+An older `.qpush` file imported after a newer one never replaces it as that sensor's latest push,
+and the same holds for a late HTTPS push. Receipt time breaks ties, and it also orders pushes
+received before this release, which carry no scan time (the `sensor_pushes.scanned_at` column is
+added in place by the server at start-up or by `quirk db migrate`, and existing rows are not
+backfilled). A sensor's "last seen" still means the last time the console received anything from it.
 
 With no endpoints at all (no sensor has pushed), the command prints `Score: None (None)` and
 writes no CBOM. Its warning names any sensor enrolled within the last `--stale-days` days
@@ -6239,6 +6259,10 @@ over a channel you trust. Run `quirk sensor merge` afterwards to produce the uni
 
 A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
 add `console_api_token` to its `sensor.yaml` so the console can check its files.
+Once that sensor has sent a current-version push, the console refuses its files that lack the
+per-sensor push value. A sensor with no enrollment token on record must be re-enrolled with
+`quirk console enroll` before its files are imported. To refuse such files from every sensor, turn on
+**Require current sensor pushes** in Server Settings (the **Sensor pushes** section).
 
 ---
 
@@ -8894,10 +8918,11 @@ See [Configuration](#configuration) for the other `QUIRK_*` environment variable
 
 ### 3.6 Server Settings (dashboard)
 
-An operator who runs `quirk serve` for a team can change eight server-wide scan-policy settings from the
+An operator who runs `quirk serve` for a team can change nine server-wide settings from the
 dashboard's **Server Settings** page (`/settings`) instead of editing `config.yaml` on the host: the four
 target-security switches (`security.allow_internal_targets`, `security.trusted_targets`,
-`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), notifications, remediation
+`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), the sensor-push switch
+(`security.require_current_sensor_push`), notifications, remediation
 aliases, and the two hardware retention periods. See [Operator's Guide §3.1.10](#operators-guide) for the
 page itself and [Configuration](#configuration) ("Dashboard parity") for the keys.
 

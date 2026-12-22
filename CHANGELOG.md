@@ -10,9 +10,30 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 - Server Settings: new 'Require current sensor pushes' option (off by default).
 - Sensors page: new Push check column.
+- API consumers: `GET /api/scans` sessions gain `score_error` (`ScanSession.score_error`, default `false`), and
+  `GET /api/trends/timeline` gains `unscored_sessions` (`TrendTimelineResponse.unscored_sessions`, default `0`). Both are
+  additive.
+- API consumers: `GET /api/findings/{id}/storyline` accepts an optional `scan_id` query parameter (additive). The
+  dashboard sends the selected scan.
+- Database: a nullable `sensor_pushes.scanned_at` column, added in place by the server at start-up or by
+  `quirk db migrate`. Existing rows are not backfilled; they keep ordering by receipt time.
 
 ### Changed
 
+- Sensor sessions on History, Compare, Trends and the headline are scored with the calibration of the first merge at or
+  after the session's last scan, not the newest merge. A session pushed after the newest merge reads balanced with the
+  "Calibration not recorded for this scan; scored as balanced." note until a merge covers it, and then moves once.
+  Past sensor scores can change when their covering merge recorded a different calibration from the newest one. The
+  scoring formula and `SCORING_VERSION` are unchanged; the merged view still uses the newest merge.
+- History and Trends keep working when one session fails to score: History shows that row as "Score unavailable" with
+  `—` counts, and Trends leaves its point out and says how many sessions it could not plot. Before, the whole request
+  failed.
+- The finding storyline drawer's score lift now equals the remediation roadmap's lift for the selected scan, including
+  rows pushed by sensors and older rows with no scan run id, which used to show no lift.
+- Sensor pushes and air-gap `.qpush` imports are ordered by scan time, not by receipt time, so an older file imported
+  late no longer replaces a sensor's newer push. Receipt time breaks ties. A sensor's last-seen time is unchanged.
+- `quirk sensor enroll` no longer generates or prints an unused "Enrollment token". It prints one stderr line that
+  points at the token from `quirk console enroll`. The Sensors page empty state names both enrol steps, console first.
 - CBOM consumers: the `quirk:fips140-3-status` property on algorithm components is no longer derived from the NIST
   quantum security level. It is read from a sourced table (`quirk/compliance/fips_approved.py`: SP 800-140C/D, SP
   800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203/204/205, SP 800-227 and the FIPS 140-3 Implementation Guidance)
