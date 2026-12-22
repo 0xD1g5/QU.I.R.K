@@ -18,6 +18,8 @@ Runs without the optional ``api`` extra: schemathesis, ``_SchemaOk`` and
 """
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -25,6 +27,9 @@ import pytest
 
 from quirk.auth.credentials import CredentialContext
 from quirk.scanner import rest_fuzzer as rf
+
+REPO = Path(__file__).resolve().parents[1]
+FUZZ_TARGET = REPO / "quantum-chaos-enterprise-lab" / "fuzz-target" / "main.py"
 
 _BEARER_SCHEMES = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
 
@@ -232,3 +237,32 @@ def test_http_creds_row_not_counted_in_fuzz_finding_count() -> None:
                          scanned_at=rows[0].scanned_at)
     assert build_evidence_summary([old])["fuzz_finding_count"] == 1
 
+# ---------------------------------------------------------------------------
+# Chaos-lab fixture stays a positive oracle (orchestrator resolution 5)
+# ---------------------------------------------------------------------------
+
+def _fixture_spec() -> dict:
+    tree = ast.parse(FUZZ_TARGET.read_text(encoding="utf-8"))
+    for node in tree.body:
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            value = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target.id]
+            value = node.value
+        for name in targets:
+            if isinstance(value, ast.Dict):
+                try:
+                    candidate = ast.literal_eval(value)
+                except ValueError:
+                    continue
+                if isinstance(candidate, dict) and "openapi" in candidate and "paths" in candidate:
+                    return candidate
+    raise AssertionError(f"no literal OpenAPI dict found in {FUZZ_TARGET}")
+
+
+def test_chaos_lab_fuzz_target_spec_triggers_http_creds() -> None:
+    spec = _fixture_spec()
+    assert any(s.get("url") == "http://localhost:20100" for s in spec.get("servers", []))
+    assert rf._spec_declares_http_creds(spec) is True
