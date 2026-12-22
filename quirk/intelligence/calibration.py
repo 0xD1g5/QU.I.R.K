@@ -15,8 +15,11 @@ shows ``calibration_note(profile, recorded=False)``.
 
 D-04 / A-03 / A-05: the merged view is scored under the console's configured
 calibration at merge time, recorded on ``MergeRun`` and read back by
-``resolve_merge_calibration``. Every dashboard surface that scores merged
-sensor rows (``is_sensor_origin``) uses it, with or without ``?segment=``.
+``resolve_merge_calibration``. Every dashboard surface that scores a sensor
+session (``is_sensor_origin``) uses ``resolve_sensor_session_calibration``:
+the first MergeRun at or after the session's last sensor scan (Phase 264
+D-01/D-02), with or without ``?segment=``. Only the merged view uses the
+newest run.
 
 This module imports only the stdlib, sqlalchemy and quirk.models /
 quirk.config / quirk.util, never the web framework or the dashboard package, so the CLI,
@@ -176,14 +179,36 @@ def calibration_from_cfg(cfg: Any) -> Tuple[str, Overrides]:
     return profile, _normalise_overrides(getattr(intel, "calibration_overrides", None))
 
 
-def resolve_merge_calibration(session, merge_run: Optional[MergeRun] = None) -> Tuple[str, Overrides, bool]:
+def resolve_merge_calibration(
+    session,
+    merge_run: Optional[MergeRun] = None,
+    *,
+    as_of: Optional[datetime] = None,
+) -> Tuple[str, Overrides, bool]:
     """D-04 / A-03: the calibration a merged view was scored under.
 
-    Uses ``merge_run`` when given, else the latest MergeRun by merged_at.
+    Uses ``merge_run`` when given. Phase 264 D-01: with ``as_of`` (a naive
+    UTC datetime) it uses the FIRST MergeRun whose ``merged_at`` is on or
+    after ``as_of`` (ordered merged_at, then id), the merge that was in force
+    for a sensor session scanned at ``as_of``. It never moves on to a later
+    run when that first run has NULL or invalid columns, and no eligible run
+    gives balanced, not recorded (D-03). With neither argument it uses the
+    newest MergeRun: that path is for the merged view only (D-04); a sensor
+    session goes through resolve_sensor_session_calibration.
     NULL columns (pre-258 runs) or no run at all -> ('balanced', None, False).
     """
     if merge_run is None:
-        merge_run = session.query(MergeRun).order_by(MergeRun.merged_at.desc()).first()
+        query = session.query(MergeRun)
+        if as_of is not None:
+            # D-03: a None result falls to the balanced return below; it is
+            # never replaced by the newest run.
+            merge_run = (
+                query.filter(MergeRun.merged_at >= as_of)
+                .order_by(MergeRun.merged_at.asc(), MergeRun.id.asc())
+                .first()
+            )
+        else:
+            merge_run = query.order_by(MergeRun.merged_at.desc()).first()
     if merge_run is None or merge_run.calibration_profile not in VALID_PROFILES:
         return DEFAULT_PROFILE, None, False
     overrides, ok = _parse_overrides(merge_run.calibration_overrides_json)
@@ -197,8 +222,9 @@ def is_sensor_origin(endpoints: Any) -> bool:
 
     Sensor rows carry ``sensor_id`` and no ``scan_run_id`` (the console assigns
     none, ``sensor_wire.CONSOLE_ASSIGNED``). A scored set that includes one is
-    a merged view, so the dashboard scores it with the latest MergeRun's
-    recorded calibration (resolve_merge_calibration), with or without
+    a merged view, so the dashboard scores it with a MergeRun's recorded
+    calibration (Phase 264 D-02: the first run at or after the session's last
+    sensor scan, resolve_sensor_session_calibration), with or without
     ``?segment=``. 258 review-2 WR-01: this includes a mixed set (the latest
     headline's 5-minute window can hold sensor rows and a local scan's rows);
     deciding on "every row" scored the mixed set balanced unsegmented and under
@@ -210,6 +236,46 @@ def is_sensor_origin(endpoints: Any) -> bool:
         getattr(ep, "sensor_id", None) and not getattr(ep, "scan_run_id", None)
         for ep in (endpoints or ())
     )
+
+
+def _naive_utc(value: Any) -> Optional[datetime]:
+    """A ``scanned_at`` value as a naive UTC datetime, or None when absent or
+    unparseable (never raises)."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            value = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def resolve_sensor_session_calibration(session, endpoints: Any) -> Tuple[str, Overrides, bool]:
+    """Phase 264 D-02: (profile, overrides, recorded) for a sensor session.
+
+    The session's time is the latest ``scanned_at`` over its sensor-origin
+    rows only (``sensor_id`` set, no ``scan_run_id``, the is_sensor_origin
+    predicate), so a local scan's rows in the same window never move it. The
+    calibration is the first MergeRun at or after that time
+    (resolve_merge_calibration ``as_of``). A session with no sensor row that
+    has a usable ``scanned_at`` cannot be placed in time and scores balanced,
+    not recorded (D-03).
+    """
+    times = []
+    for ep in endpoints or ():
+        if getattr(ep, "sensor_id", None) and not getattr(ep, "scan_run_id", None):
+            when = _naive_utc(getattr(ep, "scanned_at", None))
+            if when is not None:
+                times.append(when)
+    if not times:
+        return DEFAULT_PROFILE, None, False
+    return resolve_merge_calibration(session, as_of=max(times))
 
 
 # Top-level keys `quirk sensor enroll` writes to every sensor.yaml and no
