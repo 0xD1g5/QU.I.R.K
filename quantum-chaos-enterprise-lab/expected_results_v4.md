@@ -492,7 +492,12 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > `dc.quirk.lab`. If neither step names a realm, the target gets one `kerberos-unreachable` row
 > with the reason "realm unknown: the target is an IP address, the KDC reply did not name a realm,
 > and the directory did not expose one; use the KDC's host name", counted as a scan error. Live KDC
-> measurement: UNMEASURED (not run against this lab yet; tracked as a Phase 266 human-UAT item).
+> measurement, 2026-12-22, target `127.0.0.1` with the KDC on the scratch override `127.0.0.1:18088`:
+> the KDC answers the placeholder AS-REQ with KRB_ERROR 6 echoing the placeholder, so step 1 names
+> no realm; the rootDSE gives `DC=quirk,DC=lab`, so the realm is `QUIRK.LAB` (3 of 3 runs), and a
+> full scan stored the `etype:18` row under `QUIRK.LAB`. The first live run the same day got a
+> realm-unknown row because the rootDSE read used a subtree search, which Samba rejects; it is now a
+> base-scope search.
 
 | Port | Service | Etype ID | Etype Name | Expected Row | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|

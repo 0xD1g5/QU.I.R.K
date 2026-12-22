@@ -1685,7 +1685,7 @@ def _install_fake_ldap3(monkeypatch, *, bind_ok=True, enc_value=None,
         def bind(self):
             return bind_ok
 
-        def search(self, base, flt, attributes=()):
+        def search(self, base, flt, search_scope="SUBTREE", attributes=()):
             if search_error is not None:
                 raise RuntimeError(search_error)
             if base == "":
@@ -1710,7 +1710,7 @@ def _install_fake_ldap3(monkeypatch, *, bind_ok=True, enc_value=None,
 
     Connection.__init__ = _init
     mod = types.SimpleNamespace(Server=Server, Connection=Connection,
-                                ANONYMOUS="ANONYMOUS", NONE="NONE")
+                                ANONYMOUS="ANONYMOUS", NONE="NONE", BASE="BASE")
     monkeypatch.setitem(sys.modules, "ldap3", mod)
     return calls
 

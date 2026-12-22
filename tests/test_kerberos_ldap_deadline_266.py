@@ -88,8 +88,14 @@ def _install_no_info_ldap3(monkeypatch, *, bind_ok=True, root=None, enc=None):
         def bind(self):
             return bind_ok
 
-        def search(self, base, flt, attributes=()):
+        def search(self, base, flt, search_scope="SUBTREE", attributes=()):
             calls["searches"].append(base)
+            calls.setdefault("scopes", []).append(search_scope)
+            if search_scope != "BASE":
+                # Samba AD answers a SUBTREE search operationsError, no entry
+                # (UAT-266-11, ledger 261222-kerberos-rootdse-read-subtree-scope).
+                self.entries = []
+                return False
             if base == "":
                 self.entries = [_Entry(defaultNamingContext=_Attr(root))] if root is not None else []
             else:
@@ -104,7 +110,8 @@ def _install_no_info_ldap3(monkeypatch, *, bind_ok=True, root=None, enc=None):
         return object()
 
     mod = types.SimpleNamespace(Server=Server, Connection=Connection,
-                                ANONYMOUS="ANONYMOUS", NONE="NONE-SENTINEL")
+                                ANONYMOUS="ANONYMOUS", NONE="NONE-SENTINEL",
+                                BASE="BASE", SUBTREE="SUBTREE")
     monkeypatch.setitem(sys.modules, "ldap3", mod)
     return calls
 

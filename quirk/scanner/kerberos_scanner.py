@@ -987,8 +987,16 @@ def _ldap_scalar(value):
 
 
 def _read_naming_context(conn) -> str:
-    """The rootDSE ``defaultNamingContext`` as a str, or "" when absent."""
-    conn.search('', '(objectClass=*)', attributes=['defaultNamingContext'])
+    """The rootDSE ``defaultNamingContext`` as a str, or "" when absent.
+
+    The rootDSE is the empty DN read with BASE scope (RFC 4512 5.1).  ldap3's
+    default scope is SUBTREE, which Samba AD answers with operationsError and
+    no entry, so a real DC looked like one that exposes no naming context
+    (UAT-266-11, ledger 261222-kerberos-rootdse-read-subtree-scope).
+    """
+    import ldap3
+    conn.search('', '(objectClass=*)', search_scope=ldap3.BASE,
+                attributes=['defaultNamingContext'])
     if conn.entries:
         entry = conn.entries[0]
         if hasattr(entry, 'defaultNamingContext'):
@@ -1042,9 +1050,13 @@ def _ldap_anon_body(host: str, timeout: int, logger, port: int, box: dict) -> No
         base_dn = _read_naming_context(conn)
         enc_types_val = None
         if base_dn:
+            # The domain NC head itself, so BASE scope (261222 rootDSE fix):
+            # a SUBTREE walk of the whole directory is unbounded work for
+            # one attribute of one entry.
             conn.search(
                 base_dn,
                 '(objectClass=domain)',
+                search_scope=ldap3.BASE,
                 attributes=['msDS-SupportedEncryptionTypes'],
             )
             if conn.entries and 'msDS-SupportedEncryptionTypes' in conn.entries[0]:

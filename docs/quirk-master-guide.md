@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,950 lines, in reading order.
+Five guides, 8,951 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5573,16 +5573,17 @@ bare IP address gave the principal-unknown row, never the etypes (measured again
 1. It sends one AS-REQ under the reserved placeholder realm. If the KDC answers with a
    wrong-realm error, or an error that names a different valid realm, that realm is adopted and
    the normal probe runs once under it. The placeholder is never reported or used as a row's realm.
-2. Otherwise it reads `defaultNamingContext` from the directory's rootDSE over the same anonymous
-   LDAP connection the LDAP leg already makes (`DC=corp,DC=local` gives `CORP.LOCAL`).
+2. Otherwise it reads `defaultNamingContext` from the directory's rootDSE (a base-scope read of
+   the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
+   (`DC=corp,DC=local` gives `CORP.LOCAL`).
 3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
    `realm` empty, `scan_error_category` `invalid_input`, and the reason "realm unknown: the target
    is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
    the KDC's host name", followed by the steps it tried. That row counts as a scan error.
 
-There is still no separate realm setting. Behaviour on a live KDC: not yet measured (the chain is
-proven in tests against a loopback KDC that speaks real Kerberos messages, and a stand-in
-directory).
+There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
+by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads
+`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`.
 
 ##### SAML scanner
 
