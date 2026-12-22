@@ -1730,7 +1730,7 @@ class SensorRegistryItem(BaseModel):
     last_push_at: Optional[UTCDateTime] = None
     status: str  # "current" | "stale" | "unknown"
     # True until the sensor has sent a verified push (Sensors page "Push check").
-    legacy_input_accepted: bool = False
+    legacy_input_accepted: bool = True
 
 
 class SensorRegistryResponse(BaseModel):

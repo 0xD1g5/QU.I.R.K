@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,858 lines, in reading order.
+Five guides, 8,859 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2446,7 +2446,7 @@ default shown; unknown keys under `security:` are ignored.
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
 | `cors_origins` | list of strings | `[]` | Dashboard CORS allowlist. Empty falls back to the port-aware loopback default; `QUIRK_CORS_ORIGINS` overrides it. See CORS Allowlist. |
-| `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Also settable on the Server Settings page (Sensor pushes). |
+| `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. If the server settings cannot be read, the console treats this option as on and logs an ERROR naming it. Also settable on the Server Settings page (Sensor pushes). |
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
 *(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
@@ -6260,8 +6260,9 @@ over a channel you trust. Run `quirk sensor merge` afterwards to produce the uni
 A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
 add `console_api_token` to its `sensor.yaml` so the console can check its files.
 Once that sensor has sent a current-version push, the console refuses its files that lack the
-per-sensor push value. A sensor with no enrollment token on record must be re-enrolled with
-`quirk console enroll` before its files are imported. To refuse such files from every sensor, turn on
+per-sensor push value. Files from a sensor with no enrollment token on record are refused: enroll it
+again as a new sensor (`quirk console enroll`, then `quirk sensor enroll` with the new id and
+token). Files it already exported under the old id are not imported. To refuse such files from every sensor, turn on
 **Require current sensor pushes** in Server Settings (the **Sensor pushes** section).
 
 ---

@@ -2591,8 +2591,9 @@ over a channel you trust. Run `quirk sensor merge` afterwards to produce the uni
 A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
 add `console_api_token` to its `sensor.yaml` so the console can check its files.
 Once that sensor has sent a current-version push, the console refuses its files that lack the
-per-sensor push value. A sensor with no enrollment token on record must be re-enrolled with
-`quirk console enroll` before its files are imported. To refuse such files from every sensor, turn on
+per-sensor push value. Files from a sensor with no enrollment token on record are refused: enroll it
+again as a new sensor (`quirk console enroll`, then `quirk sensor enroll` with the new id and
+token). Files it already exported under the old id are not imported. To refuse such files from every sensor, turn on
 **Require current sensor pushes** in Server Settings (the **Sensor pushes** section).
 
 ---

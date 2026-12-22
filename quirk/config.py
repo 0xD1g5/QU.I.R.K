@@ -946,6 +946,9 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         allow_internal_targets=bool(security_raw.get("allow_internal_targets", False)),
         allow_cleartext_broker_probe=bool(security_raw.get("allow_cleartext_broker_probe", False)),
         allow_insecure_jwks=bool(security_raw.get("allow_insecure_jwks", False)),
+        require_current_sensor_push=bool(
+            security_raw.get("require_current_sensor_push", False)
+        ),
         api_token=str(security_raw.get("api_token", "") or ""),
         cors_origins=list(security_raw.get("cors_origins") or []),
         trusted_targets=as_target_list(security_raw.get("trusted_targets")),

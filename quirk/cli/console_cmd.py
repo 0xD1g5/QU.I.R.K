@@ -101,8 +101,8 @@ def run_console(argv: list[str]) -> None:
     import_p.add_argument("file", help="Path to .qpush file")
     import_p.add_argument(
         "--config",
-        default="config.yaml",
-        help="Console config.yaml path",
+        default=None,
+        help="Console config.yaml path (default: QUIRK_CONFIG_PATH, else ./config.yaml)",
     )
 
     enroll_p = sub.add_parser(
@@ -358,7 +358,8 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
     payload_id dedup is preserved — Phase 109 will enforce uniqueness.
     """
     file_path: str = args.file
-    config_path: str = getattr(args, "config", "config.yaml")
+    # None resolves to the server's config file, as the push route does.
+    config_path: str | None = getattr(args, "config", None)
 
     # Read .qpush file (IN-01: use context manager to ensure fd is closed promptly)
     try:
@@ -539,8 +540,9 @@ def _check_push_tag(
             if enrolled is not None:
                 logger.error(
                     "Sensor has no enrollment token on record (sensor_id=%s); "
-                    "re-enroll it with quirk console enroll before importing "
-                    "its files",
+                    "its files are refused. Enroll it again as a new sensor "
+                    "(quirk console enroll, then quirk sensor enroll with the "
+                    "new id and token)",
                     enrolled.sensor_id,
                 )
                 raise PushRefusedError("no token")
@@ -625,7 +627,7 @@ SKIP_PUSH_CHECK_FOR_TESTS = object()
 
 def _ingest_envelope(
     envelope: dict,
-    config_path: str,
+    config_path: str | None,
     skip_replay_window: bool = False,
     qpush_sig: str | None = None,
     db=None,  # Session | None — injected by HTTPS route; created internally for CLI
@@ -649,8 +651,10 @@ def _ingest_envelope(
         Decoded push envelope dict (must contain payload_id, sensor_id, segment,
         findings).
     config_path:
-        Console config.yaml path (accepted for CLI parity; not currently parsed
-        here — DB path resolved via _default_db_path()).
+        Console config.yaml path; None means the server's config file
+        (QUIRK_CONFIG_PATH, else ./config.yaml). Its server settings, under
+        the admin layer, decide whether a push without the per-sensor push
+        value is accepted. DB path resolved via _default_db_path().
     skip_replay_window:
         When True the ±15-min clock-window is bypassed (air-gap D-15 carve-out).
         Replay-window enforcement lives in the HTTPS route, not here.
@@ -929,8 +933,9 @@ def _ingest_envelope(
         # Rollback already done at the FK catch above.
         if _own_session:
             # Air-gap path: surface as operator message
+            # The id comes from an untrusted file; it is not echoed.
             print(
-                f"ERROR: sensor not enrolled: {envelope.get('sensor_id', '')}",
+                "ERROR: the file names a sensor that is not enrolled on this console",
                 file=sys.stderr,
             )
             sys.exit(1)
