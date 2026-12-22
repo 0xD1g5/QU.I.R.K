@@ -4,7 +4,7 @@ milestone: v5.33
 milestone_name: Evidence Truth
 status: planning
 last_updated: "2026-12-22T01:30:00.000Z"
-last_activity: "2026-12-21 -- v5.33 Evidence Truth opened (Phases 262-267); defining requirements"
+last_activity: "2026-12-21 -- v5.33 Evidence Truth opened (Phases 262-267, 29 requirements); next /gsd-discuss-phase 262"
 progress:
   total_phases: 6
   completed_phases: 0
@@ -475,7 +475,7 @@ See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Defining requirements; the first phase is 262 Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1633,10 +1633,10 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: Not started (v5.33 roadmap defined, Phases 262–267)
 Plan: —
-Status: Defining requirements. v5.33 Evidence Truth, Phases 262–267, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
-Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
+Status: Ready to plan. 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
+Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images (ROADMAP `## Backlog` byte-identical); no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.32 Close Record — superseded as Current Position 2026-12-21 (v5.33 opened)
 

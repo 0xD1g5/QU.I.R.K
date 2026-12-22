@@ -194,5 +194,34 @@ fast-vs-deep spike), `261208-sensor-phase-record-push-and-merged-coverage-chips`
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| HWSCOPE-01 | Phase 262 | Pending |
+| HWSCOPE-02 | Phase 262 | Pending |
+| HWSCOPE-03 | Phase 262 | Pending |
+| HWCVE-05 | Phase 262 | Pending |
+| CBOM-06 | Phase 263 | Pending |
+| CBOM-07 | Phase 263 | Pending |
+| CMVP-08 | Phase 263 | Pending |
+| SENSOR-09 | Phase 264 | Pending |
+| SENSOR-10 | Phase 264 | Pending |
+| SENSOR-11 | Phase 264 | Pending |
+| SENSOR-12 | Phase 264 | Pending |
+| SENSOR-13 | Phase 264 | Pending |
+| SECG-08 | Phase 264 | Pending |
+| DETECT-08 | Phase 265 | Pending |
+| DETECT-09 | Phase 265 | Pending |
+| DETECT-10 | Phase 265 | Pending |
+| DETECT-11 | Phase 265 | Pending |
+| DETECT-12 | Phase 265 | Pending |
+| DETECT-13 | Phase 265 | Pending |
+| FUZZ-05 | Phase 266 | Pending |
+| FUZZ-06 | Phase 266 | Pending |
+| FUZZ-07 | Phase 266 | Pending |
+| FUZZ-08 | Phase 266 | Pending |
+| DETECT-14 | Phase 266 | Pending |
+| IDENT-08 | Phase 266 | Pending |
+| IDENT-09 | Phase 266 | Pending |
+| REL-24 | Phase 267 | Pending |
+| REL-25 | Phase 267 | Pending |
+| REL-26 | Phase 267 | Pending |
 
-**Coverage:** 29 requirements, 0 mapped (filled by the roadmap).
+**Coverage:** 29 requirements, 29 mapped, 0 unmapped.
