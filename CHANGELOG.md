@@ -18,10 +18,11 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved` (the Implementation Guidance names
   only the TLS 1.3 hybrids; under review). A name not in the table reads `unknown`. This is an algorithm-level
   statement, not a CMVP module validation, and the report's algorithm inventory reads a whole cipher-suite string as
-  `unknown`. The report's algorithm inventory now names a certificate key with its size (`RSA-2048`, `RSA-1024`), as
-  the CBOM does, so a 1024-bit RSA key reads `non-approved` in the report as well as in the CBOM. Only an RSA, ECDSA,
+  `unknown`. The report's algorithm inventory now names a TLS certificate key with its size (`RSA-2048`, `RSA-1024`),
+  as the CBOM does, so a 1024-bit RSA key reads `non-approved` in the report as well as in the CBOM. Only an RSA, ECDSA,
   EC, Ed25519, Ed448 or DSA key takes the size suffix; other key names (`RS256`, `RSASHA256`, `ssh-rsa`, `ML-DSA-65`)
-  keep their bare name and are judged at the smallest size seen, the same way in the report and the CBOM. When one
+  keep their bare name and are judged at the smallest size seen. For keys found outside TLS (JWT, DNSSEC, SSH) the
+  report and the CBOM can name the same key differently, but both reach the same FIPS status. When one
   bare-name algorithm component (for example `RSA` from code-signing or JWT keys) stands for keys of several sizes, it
   carries the worst status seen and the key size that produced it, whatever the endpoint order; between sizes with the
   same status it names the smaller key.
