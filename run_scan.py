@@ -788,14 +788,14 @@ def _attach_broker_scan_json(
     fingerprint-born REDIS-PLAIN rows. The broker stage skips their pairs, so
     without them as candidates a Redis that exists only on a non-default port
     is "seen" by the broker family but carries no evidence and reads
-    unhealthy. They follow the broker stage's own rows, so a broker-born row
-    is still preferred, and they are listed in the payload's "redis" list.
+    unhealthy. They are listed in the payload's "redis" list, but carry the
+    evidence only when the broker stage produced no health-family row at all
+    (review WR-01); a broker stage whose rows are all errors stays unhealthy.
     """
     broker_ids = {id(e) for e in redis_endpoints}
     fp_rows = [e for e in (fingerprint_redis or ()) if id(e) not in broker_ids]
     all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
-    candidates = all_broker_eps + fp_rows
-    if not candidates:
+    if not (all_broker_eps or fp_rows):
         return None
 
     def _ep_dict(ep):
@@ -821,7 +821,18 @@ def _attach_broker_scan_json(
         "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
         "session_start":    session_start.isoformat() if session_start else None,
     }
-    evidence_ep = _broker_evidence_row(candidates)
+    # Phase 265 review WR-01: a fingerprint row is a fallback only when the
+    # broker stage produced no health-family rows of its own. It must never
+    # override an all-error broker result (e.g. a broken sslyze), which has to
+    # leave the family unhealthy (Phase 246 WR-01).
+    from quirk.intelligence.scope_signature import _FAMILY_SPEC
+
+    evidence_ep = _broker_evidence_row(all_broker_eps)
+    if evidence_ep is None and not any(
+        getattr(e, "protocol", None) in _FAMILY_SPEC["broker"].protocols
+        for e in all_broker_eps
+    ):
+        evidence_ep = _broker_evidence_row(fp_rows)
     if evidence_ep is not None:
         setattr(evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
     return evidence_ep

@@ -346,3 +346,36 @@ def test_dedupe_applied_to_assembled_endpoints():
         and assembly[0].end_lineno < n.lineno < deduped[0].lineno
     ]
     assert not between
+
+
+def test_all_error_broker_stage_stays_unhealthy_despite_fingerprint_row():
+    """Phase 265 review WR-01: a fingerprint-born REDIS-PLAIN row must not
+    override an all-error broker stage (e.g. a broken sslyze that turns every
+    KAFKA-TLS / REDIS-TLS probe into an api_error row). The fallback to a
+    fingerprint row applies only when the broker stage produced no health-family
+    rows of its own; otherwise a failed broker stage would read "healthy" and
+    could close broker findings through probe_family_rechecked.
+    """
+    from quirk.intelligence.scope_signature import assess_probe_health
+
+    fp = _fp_row(16379)
+    kafka_err = CryptoEndpoint(
+        host=_HOST, port=9093, protocol="KAFKA-TLS", scan_error="sslyze api_error",
+    )
+    redis_err = CryptoEndpoint(
+        host=_HOST, port=6380, protocol="REDIS-TLS", scan_error="sslyze api_error",
+    )
+    evidence = run_scan._attach_broker_scan_json(
+        [kafka_err], [], [redis_err], _SCAN_TS, fingerprint_redis=[fp],
+    )
+    assert evidence is None
+    assert getattr(fp, "broker_scan_json", None) is None
+
+    cfg = SimpleNamespace(
+        connectors=SimpleNamespace(enable_broker=True),
+        scan=SimpleNamespace(profile="standard", deep=False),
+    )
+    health = assess_probe_health(
+        cfg, [kafka_err, redis_err, fp], {"timings_sec": {"broker_scanning": 0.1}},
+    )
+    assert health["broker"]["status"] == "unhealthy"
