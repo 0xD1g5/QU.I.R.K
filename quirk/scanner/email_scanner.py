@@ -93,8 +93,11 @@ class _SmtpGreetingNotAccepted(Exception):
 
     Phase 265 review WR-03: neither case confirms D-01's HELO-only server, so
     the row keeps a scan_error. Deliberately not an OSError subclass (unlike
-    smtplib.SMTPResponseException), so an SMTP reply code can never be read as
-    an errno by the D-05 unreachable/refused classification.
+    smtplib.SMTPResponseException), so the D-05 ``except OSError`` branch of
+    ``_scan_one_fallback_email`` never catches it: the server answered, so the
+    row belongs to the generic scan_error handler, not the unreachable/refused
+    classification. (An SMTPResponseException would not be misread there
+    either, since its errno is always None, but it would enter that branch.)
     """
 
 # ---------------------------------------------------------------------------
