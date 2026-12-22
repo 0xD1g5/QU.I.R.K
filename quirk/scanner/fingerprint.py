@@ -10,7 +10,7 @@ from typing import Optional
 @dataclass
 class Fingerprint:
     is_open: bool
-    proto: str            # "TLS", "SSH", "HTTP", "UNKNOWN", "CLOSED"
+    proto: str            # "TLS", "SSH", "HTTP", "REDIS", "UNKNOWN", "CLOSED"
     detail: str = ""      # banner or category like MTLS_REQUIRED / NOT_TLS_ON_PORT / TIMEOUT
 
 
@@ -133,6 +133,41 @@ def _http_probe_plain(host: str, port: int, timeout: int) -> tuple[bool, str]:
         return False, "HTTP_PROBE_FAILED"
 
 
+def _redis_ping_probe(host: str, port: int, timeout: int) -> Optional[str]:
+    """
+    Phase 265 D-14. One plaintext PING on a NEW connection (NO TLS).
+
+    Returns the reply kind ("PONG", "NOAUTH" or "DENIED") when the reply is a
+    strict Redis PING reply (broker_scanner.is_redis_ping_reply, D-13), else
+    None. Reads at most 64 bytes within ``timeout``; any socket error is None.
+    """
+    # Lazy import: broker_scanner pulls in cryptography/sslyze_compat, which the
+    # fingerprint stage should not pay for at import time.
+    from quirk.scanner.broker_scanner import (
+        _REDIS_PING_REPLY_PREFIXES,
+        is_redis_ping_reply,
+    )
+
+    try:
+        s = _tcp_connect(host, port, timeout)
+    except Exception:
+        return None
+
+    try:
+        with s:
+            s.sendall(b"PING\r\n")
+            data = s.recv(64)
+    except Exception:
+        return None
+
+    if not is_redis_ping_reply(data):
+        return None
+    for prefix in _REDIS_PING_REPLY_PREFIXES:
+        if data.startswith(prefix):
+            return prefix[1:].decode("ascii")
+    return None
+
+
 def fingerprint_service(host: str, port: int, timeout: int = 3) -> Fingerprint:
     """
     Protocol classifier
@@ -143,8 +178,13 @@ def fingerprint_service(host: str, port: int, timeout: int = 3) -> Fingerprint:
       3) If TLS is NOT confirmed (NOT_TLS_ON_PORT OR TLS_HANDSHAKE_FAILED),
          attempt a *safe* plaintext HTTP probe:
             - If HTTP responds and is NOT "HTTPS port rejection", classify as HTTP.
+            - If HTTPS rejection, classify as TLS.
+            - Otherwise send one plaintext PING (Phase 265 D-14); a strict
+              Redis reply classifies as REDIS.
             - Otherwise classify as TLS-associated blocker (MTLS_REQUIRED/HANDSHAKE_FAILED)
-      4) Unknown open port
+      4) TLS TIMEOUT: one plaintext PING first (Redis waits for a newline the
+         ClientHello rarely contains); a strict Redis reply is REDIS, else TLS/TIMEOUT
+      5) Unknown open port
     """
     # Open check + SSH banner
     try:
@@ -194,6 +234,12 @@ def fingerprint_service(host: str, port: int, timeout: int = 3) -> Fingerprint:
         if http_detail == "HTTP_TO_HTTPS_PORT_REJECTED":
             return Fingerprint(True, "TLS", "TLS_PRESENT_HTTP_REJECTED")
 
+        # Phase 265 D-14: a Redis listener answering the ClientHello with -ERR
+        # lands here; only a strict PING reply (D-13) makes it REDIS.
+        redis_kind = _redis_ping_probe(host, port, timeout)
+        if redis_kind:
+            return Fingerprint(True, "REDIS", redis_kind)
+
         # Otherwise keep TLS-ish error category if we had one
         if tls_detail == "TLS_HANDSHAKE_FAILED":
             return Fingerprint(True, "TLS", "TLS_HANDSHAKE_FAILED")
@@ -201,6 +247,11 @@ def fingerprint_service(host: str, port: int, timeout: int = 3) -> Fingerprint:
 
     # Timeouts or other failures: treat as TLS-associated blocker (conservative)
     if tls_detail in {"TIMEOUT"}:
+        # Phase 265 D-14: Redis buffers the newline-less ClientHello and never
+        # answers, so probe with one PING before calling the port TLS.
+        redis_kind = _redis_ping_probe(host, port, timeout)
+        if redis_kind:
+            return Fingerprint(True, "REDIS", redis_kind)
         return Fingerprint(True, "TLS", "TIMEOUT")
 
     return Fingerprint(True, "UNKNOWN", tls_detail)

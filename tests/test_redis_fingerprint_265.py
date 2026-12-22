@@ -306,3 +306,93 @@ def test_detect_redis_plaintext_real_pong(serve):
 def test_detect_redis_plaintext_real_pop3_is_not_redis(serve):
     port = serve(_pop3_server)
     assert _detect_redis_plaintext("127.0.0.1", port, timeout=1) is False
+
+
+# ---------------------------------------------------------------------------
+# D-14 / D-15b: fingerprint_service PING probe
+# ---------------------------------------------------------------------------
+
+from quirk.scanner import fingerprint as fp_mod  # noqa: E402
+from quirk.scanner.fingerprint import Fingerprint, fingerprint_service  # noqa: E402
+
+
+@pytest.mark.parametrize("reply, kind", [
+    (b"+PONG\r\n", "PONG"),
+    (b"-NOAUTH Authentication required.\r\n", "NOAUTH"),
+    (b"-DENIED Redis is running in protected mode\r\n", "DENIED"),
+])
+def test_fingerprint_silent_redis_is_redis(serve, reply, kind):
+    """ClientHello without a newline times out; the PING probe finds Redis."""
+    port = serve(_redis_line_server(reply))
+    assert fingerprint_service("127.0.0.1", port, timeout=1) == Fingerprint(True, "REDIS", kind)
+
+
+def test_fingerprint_err_answering_redis_is_redis(serve):
+    """Redis answering the ClientHello with -ERR (NOT_TLS_ON_PORT branch, Pitfall 7)."""
+    port = serve(_redis_err_server)
+    assert fingerprint_service("127.0.0.1", port, timeout=1) == Fingerprint(True, "REDIS", "PONG")
+
+
+def test_fingerprint_pop3_is_not_redis(serve):
+    port = serve(_pop3_server)
+    got = fingerprint_service("127.0.0.1", port, timeout=1)
+    assert got.proto != "REDIS"
+    assert got == Fingerprint(True, "UNKNOWN", "OPEN_NOT_TLS")
+
+
+def test_fingerprint_silent_server_stays_tls_timeout(serve):
+    port = serve(_silence)
+    assert fingerprint_service("127.0.0.1", port, timeout=1) == Fingerprint(True, "TLS", "TIMEOUT")
+
+
+def test_fingerprint_real_tls_stays_tls(serve, tmp_path):
+    port = serve(_silence, ssl_context=_self_signed_context(tmp_path))
+    got = fingerprint_service("127.0.0.1", port, timeout=1)
+    assert got.proto == "TLS"
+    assert got.detail.startswith("TLS")
+
+
+class _FakeSock:
+    def __init__(self, reply: bytes):
+        self.reply = reply
+        self.sent = b""
+        self.closed = 0
+
+    def sendall(self, data):
+        self.sent += data
+
+    def recv(self, n):
+        assert n <= 64
+        return self.reply[:n]
+
+    def close(self):
+        self.closed += 1
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+def test_redis_ping_probe_closes_its_own_socket(monkeypatch):
+    sock = _FakeSock(b"+PONG\r\n")
+    monkeypatch.setattr(fp_mod, "_tcp_connect", lambda h, p, t: sock)
+    assert fp_mod._redis_ping_probe("h", 1, 1) == "PONG"
+    assert sock.sent == b"PING\r\n"
+    assert sock.closed >= 1
+
+
+def test_redis_ping_probe_no_match_returns_none(monkeypatch):
+    sock = _FakeSock(b"+OK POP3 ready\r\n")
+    monkeypatch.setattr(fp_mod, "_tcp_connect", lambda h, p, t: sock)
+    assert fp_mod._redis_ping_probe("h", 1, 1) is None
+    assert sock.closed >= 1
+
+
+def test_redis_ping_probe_connect_error_returns_none(monkeypatch):
+    def boom(h, p, t):
+        raise OSError("refused")
+    monkeypatch.setattr(fp_mod, "_tcp_connect", boom)
+    assert fp_mod._redis_ping_probe("h", 1, 1) is None
