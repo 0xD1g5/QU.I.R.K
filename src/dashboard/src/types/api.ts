@@ -837,6 +837,8 @@ export interface SensorRegistryItem {
   sensor_version?: string | null
   last_push_at?: string | null  // ISO datetime string
   status: "current" | "stale" | "unknown"
+  // True until the sensor has sent a verified push. Absent is read as true.
+  legacy_input_accepted?: boolean
 }
 
 export interface SensorRegistryResponse {

@@ -62,13 +62,14 @@ function envNameError(v: string): string | null {
 
 // ---------- Keys, sections and save plumbing ----------
 
-type SectionId = "security" | "aliases" | "notifications" | "retention"
+type SectionId = "security" | "sensorPush" | "aliases" | "notifications" | "retention"
 
 const K = {
   internal: "security.allow_internal_targets",
   trusted: "security.trusted_targets",
   cleartext: "security.allow_cleartext_broker_probe",
   jwks: "security.allow_insecure_jwks",
+  requireSensorPush: "security.require_current_sensor_push",
   aliases: "remediation_aliases",
   notifications: "notifications",
   history: "scan.hardware_history_retention_days",
@@ -77,6 +78,7 @@ const K = {
 
 const SECTION_TITLES: Record<SectionId, string> = {
   security: "Target security",
+  sensorPush: "Sensor pushes",
   aliases: "Remediation aliases",
   notifications: "Notifications",
   retention: "Hardware data retention",
@@ -95,6 +97,7 @@ const FIELD_IDS: Record<string, string> = {
   [K.trusted]: "sec-trusted",
   [K.cleartext]: "sec-cleartext",
   [K.jwks]: "sec-jwks",
+  [K.requireSensorPush]: "sensor-push-require",
   [K.history]: "ret-history",
   [K.drift]: "ret-drift",
   ...NOTIFY_FIELD_IDS,
@@ -106,6 +109,7 @@ const aliasErrId = (host: string) => `alias-row-error:${host}`
 
 const SECTION_KEYS: Record<SectionId, string[]> = {
   security: [K.internal, K.trusted, K.cleartext, K.jwks],
+  sensorPush: [K.requireSensorPush],
   aliases: [K.aliases],
   notifications: [K.notifications, ...Object.keys(NOTIFY_FIELD_IDS)],
   retention: [K.history, K.drift],
@@ -116,6 +120,7 @@ const DEFAULT_TEXT: Record<string, string> = {
   [K.trusted]: "empty (any target allowed)",
   [K.cleartext]: "off",
   [K.jwks]: "off",
+  [K.requireSensorPush]: "off",
   [K.aliases]: "no aliases",
   [K.notifications]: "no notifications",
   [K.history]: "180 days",
@@ -544,6 +549,61 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  )
+}
+
+// ---------- Section 1b: Sensor pushes ----------
+
+function SensorPushSection({ ctx }: { ctx: SectionCtx }) {
+  const entry = ctx.byKey[K.requireSensorPush]
+  const loaded = Boolean(entry?.value)
+  const [draft, setDraft] = useDraft(loaded, keyState(ctx, K.requireSensorPush))
+  if (!entry) return null
+  const id = FIELD_IDS[K.requireSensorPush]
+  const label = "Require current sensor pushes"
+  const busy = ctx.saving.sensorPush
+  const err = ctx.errors.sensorPush?.fields[K.requireSensorPush]
+  const locked = entry.source === "environment"
+  const changes: Record<string, unknown> = {}
+  if (!locked && draft !== loaded) changes[K.requireSensorPush] = draft
+
+  return (
+    <Card className="p-4">
+      <SectionHead
+        title="Sensor pushes"
+        section="sensorPush"
+        description="Controls which sensor pushes and imports this console accepts."
+      />
+      <div className="space-y-4 mt-4">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Label htmlFor={id}>{label}</Label>
+              <SourceBadge id={id} entry={entry} />
+              <ClearButton entry={entry} label={label} busy={busy} ctx={ctx} />
+            </div>
+            <Switch
+              id={id}
+              checked={draft}
+              disabled={locked || busy}
+              aria-describedby={describedBy(id, err)}
+              onCheckedChange={(v) => setDraft(v)}
+            />
+          </div>
+          <Helper id={id} entry={entry}>
+            Refuse sensor pushes and .qpush imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default.
+          </Helper>
+          <FieldError id={id} message={err} />
+        </div>
+      </div>
+      <SectionFooter
+        section="sensorPush"
+        label="Save Sensor Pushes"
+        dirty={Object.keys(changes).length > 0}
+        ctx={ctx}
+        onSave={() => void ctx.save("sensorPush", changes)}
+      />
     </Card>
   )
 }
@@ -1175,6 +1235,7 @@ function SettingsSkeleton() {
 
 const EMPTY_SAVING: Record<SectionId, boolean> = {
   security: false,
+  sensorPush: false,
   aliases: false,
   notifications: false,
   retention: false,
@@ -1182,6 +1243,7 @@ const EMPTY_SAVING: Record<SectionId, boolean> = {
 const EMPTY_SAVED: Record<SectionId, boolean> = { ...EMPTY_SAVING }
 const EMPTY_ERRORS: Record<SectionId, SectionError | null> = {
   security: null,
+  sensorPush: null,
   aliases: null,
   notifications: null,
   retention: null,
@@ -1342,6 +1404,7 @@ export function ServerSettingsPage() {
             </div>
           )}
           <SecuritySection ctx={ctx} />
+          <SensorPushSection ctx={ctx} />
           <AliasSection ctx={ctx} />
           <NotificationsSection ctx={ctx} />
           <RetentionSection ctx={ctx} />
