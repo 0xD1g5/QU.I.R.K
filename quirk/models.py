@@ -581,6 +581,10 @@ class HardwareDevice(Base):
 
     is_partial_scan values (Phase 159 HWLC-13): True (check-in re-probe) |
     NULL/False (full scan).
+
+    Phase 262 HWSCOPE-01: scan_run_id / push_payload_id record which scan
+    wrote the row so per-scan surfaces can scope to it (scan_id above is
+    unrelated and untouched).
     """
 
     __tablename__ = "hardware_devices"
@@ -647,6 +651,12 @@ class HardwareDevice(Base):
     # format (NX-OS / ASA look like IOS). NULL on older rows (no backfill).
     firmware_version         = Column(String(64),  nullable=True)
     firmware_os_family       = Column(String(32),  nullable=True)
+    # Phase 262 HWSCOPE-01 (D-01): the scan that wrote this row. scan_run_id is
+    # the run's started_utc for local scans and the check-in run id for
+    # check-ins; push_payload_id is SensorPush.payload_id for console-ingested
+    # rows. NULL = written before 5.33, never backfilled (D-04). No FK.
+    scan_run_id              = Column(String(64),  nullable=True, index=True)
+    push_payload_id          = Column(String(64),  nullable=True)
 
 
 class RemediationItem(Base):

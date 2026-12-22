@@ -200,6 +200,12 @@ _FIRMWARE_HW_COLUMNS: tuple[tuple[str, str], ...] = (
     ("firmware_version", "VARCHAR(64)"),
     ("firmware_os_family", "VARCHAR(32)"),
 )
+_PHASE262_HW_SCOPE_COLUMNS: tuple[tuple[str, str], ...] = (
+    # Phase 262 HWSCOPE-01 (D-01): per-scan keys on hardware_devices. NULL on
+    # rows written before 5.33 - never backfilled (D-04).
+    ("scan_run_id", "VARCHAR(64)"),
+    ("push_payload_id", "VARCHAR(64)"),
+)
 _CHECKIN_DRIFT_EVENT_COLUMNS: tuple[tuple[str, str], ...] = (
     # Phase 159 WR-03 fix: provenance-correct check-in re-probe marker on
     # hardware_drift_events, captured at insert time from the HardwareDevice
@@ -342,6 +348,7 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("hardware_devices", _FIRMWARE_HW_COLUMNS),  # Phase 259 HWCVE-01
     ("sensors",          _PHASE260_SENSOR_COLUMNS),  # Phase 260 SECG-03
     ("scheduled_runs",   _PHASE260_SCHEDULED_RUN_COLUMNS),  # Phase 260 SECG-07
+    ("hardware_devices", _PHASE262_HW_SCOPE_COLUMNS),  # Phase 262 HWSCOPE-01
 )
 
 
@@ -718,6 +725,11 @@ def init_db(db_path: str) -> Engine:
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS ix_crypto_endpoints_scan_run_id"
             " ON crypto_endpoints (scan_run_id)"
+        ))
+        # Phase 262 HWSCOPE-01: same retro-add caveat; hardcoded literal (T-107-02).
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_hardware_devices_scan_run_id"
+            " ON hardware_devices (scan_run_id)"
         ))
         conn.commit()
     return engine

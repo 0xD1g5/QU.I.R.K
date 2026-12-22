@@ -983,3 +983,93 @@ def test_phase260_sensors_column_migration_idempotent(tmp_path: Path) -> None:
 
     again = run_additive_migration(engine, dry_run=False)
     assert {(r.table, r.column): r.status for r in again}.get(col_id) == "already-present"
+
+
+# ---------------------------------------------------------------------------
+# Phase 262 HWSCOPE-01 (D-01/D-04): hardware_devices per-scan keys
+# ---------------------------------------------------------------------------
+
+
+def test_phase262_scope_columns_registered() -> None:
+    from quirk.db import _PHASE262_HW_SCOPE_COLUMNS
+
+    assert _PHASE262_HW_SCOPE_COLUMNS == (
+        ("scan_run_id", "VARCHAR(64)"),
+        ("push_payload_id", "VARCHAR(64)"),
+    )
+    assert ("hardware_devices", _PHASE262_HW_SCOPE_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase262_model_columns_nullable_and_bounded() -> None:
+    from sqlalchemy import Integer, String
+
+    from quirk.models import HardwareDevice
+
+    cols = HardwareDevice.__table__.c
+    for name in ("scan_run_id", "push_payload_id"):
+        assert cols[name].nullable is True
+        assert isinstance(cols[name].type, String)
+        assert cols[name].type.length == 64
+    assert cols.scan_run_id.index is True
+    assert not cols.push_payload_id.index
+    assert "scan_id" in cols
+    assert isinstance(cols.scan_id.type, Integer)
+
+
+def test_phase262_pre262_db_upgrades_in_place(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "p262_legacy.db"
+    init_db(str(db_path)).dispose()
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        # SQLite refuses to drop an indexed column: drop the index first.
+        conn.execute("DROP INDEX ix_hardware_devices_scan_run_id")
+        conn.execute("ALTER TABLE hardware_devices DROP COLUMN scan_run_id")
+        conn.execute("ALTER TABLE hardware_devices DROP COLUMN push_payload_id")
+        for i in range(3):
+            conn.execute(
+                "INSERT INTO hardware_devices (host, port, vendor, pqc_status,"
+                " confidence, fingerprint_method, scanned_at, remediation_tier)"
+                " VALUES (?, 443, 'Acme', 'unknown', 'low', 'banner',"
+                " '2026-01-01 00:00:00', 'Tier N/A')",
+                (f"10.0.0.{i}",),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    init_db(str(db_path)).dispose()
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT scan_run_id, push_payload_id FROM hardware_devices"
+        ).fetchall()
+        idx = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+            " AND name='ix_hardware_devices_scan_run_id'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 3
+    assert all(r == (None, None) for r in rows)
+    assert idx == [("ix_hardware_devices_scan_run_id",)]
+
+
+def test_phase262_migration_idempotent(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "p262_idem.db"
+    init_db(str(db_path)).dispose()
+    init_db(str(db_path)).dispose()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        idx = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+            " AND name='ix_hardware_devices_scan_run_id'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(idx) == 1
