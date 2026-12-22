@@ -493,6 +493,9 @@ def test_parse_preauth_etypes_non_pyasn1_error_is_no_etypes(monkeypatch, exc, wh
 
 def _scan_over_loopback(monkeypatch, handler, timeout, budget):
     monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    # 266-07 D-18: pin the IP target's realm so the only TCP leg is the probe
+    # under test (no placeholder-realm AS-REQ).
+    kwh.fixed_ip_realm(monkeypatch, ks)
     listener = kwh.RawPeer(handler)
     tcp_calls = []
 
@@ -710,6 +713,9 @@ def _real_probe_scan(monkeypatch, handler, timeout, budget, gai_for_name=None,
                      no_ipv6=False, target="127.0.0.1"):
     """Scan ``target`` through the REAL ``_probe_kdc`` against a loopback peer."""
     monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    # 266-07 D-18: an IP target's realm is pinned, so ``conns``/``connects``
+    # count only the probe under test; an FQDN target never reaches the stub.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     _stub_as_req_builders(monkeypatch)
     conns = []
 
@@ -994,6 +1000,8 @@ def _udp_scan(monkeypatch, handler=None, port=None, tcp_exc=None, timeout=0.6,
     """Run the real scan with the TCP probe raising ``tcp_exc`` and the real
     UDP leg aimed at a loopback UdpPeer (or ``port`` when given)."""
     classify_calls = _install_token_classifier(monkeypatch)
+    # 266-07 D-18: pin the IP target's realm; no placeholder probe over TCP.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     peer = kwh.UdpPeer(handler) if handler is not None else None
     monkeypatch.setattr(ks, "KDC_PORT", peer.port if peer else port)
 
@@ -1268,6 +1276,9 @@ def test_no_preauth_iff_matching_as_rep(monkeypatch, tcp, udp):
 
     probe, terminal, tcp_match, tcp_expected = _TCP_OUTCOMES[tcp]
     _install_token_classifier(monkeypatch)
+    # 266-07 D-18: pin the IP target's realm; ``ldap_calls`` and the socket
+    # tracker see only the legs under test.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     monkeypatch.setattr(ks, "_probe_kdc", lambda *a, **k: probe())
     peer = None
     if udp is not None:
@@ -1446,7 +1457,8 @@ def test_tcp_exchange_unencodable_host_is_a_connect_oserror():
     # 230-REVIEW-R10 WR-05: a trailing-dot FQDN used to give "LOCAL.".
     ("dc.corp.local.", "CORP.LOCAL"),
     # 230-REVIEW-R11 IN-05: the dot goes before the IP-literal check.
-    ("10.0.0.1.", "10.0.0.1"),
+    # 266-07 D-17: and an IP literal is never the realm.
+    ("10.0.0.1.", None),
     # 230-REVIEW-R12 IN-01: IDNA's other full stops are label separators too.
     ("dc.corp.local\u3002", "CORP.LOCAL"),
     ("dc\uff0ecorp\uff61local", "CORP.LOCAL"),

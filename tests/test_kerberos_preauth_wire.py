@@ -26,6 +26,12 @@ from tests import kerberos_wire_helpers as kwh
 
 ETYPES = [23, 17, 18, 1]
 
+# 266-07 D-18: the realm an IP-literal target (127.0.0.1) is scanned under in
+# this file.  Since D-17 an IP literal is never the realm; the class fixture
+# below pins it with kwh.fixed_ip_realm, so a fake KDC's reply is never read by
+# realm discovery and the peer sees only the probe under test.
+IP_TARGET_REALM = "QUIRK.LAB"
+
 
 def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False,
                edata_suffix=b""):
@@ -255,6 +261,16 @@ def _row_etypes(rows):
     reason="identity extra absent from .[all]; impacket not installed",
 )
 class TestKerberosPreauthWire:
+    @pytest.fixture(autouse=True)
+    def _pin_ip_target_realm(self, monkeypatch):
+        """266-07 D-18 migration: every scan of 127.0.0.1 in this class runs
+        under IP_TARGET_REALM via the shared kwh.fixed_ip_realm stub (which
+        fails the test if the placeholder-realm probe is reached).  FQDN
+        targets and direct ``_probe_kdc`` calls never touch it."""
+        import quirk.scanner.kerberos_scanner as ks
+
+        kwh.fixed_ip_realm(monkeypatch, ks, realm=IP_TARGET_REALM)
+
     def test_preauth_required_reply_yields_etypes(self, fake_kdc_factory, monkeypatch):
         import quirk.scanner.kerberos_scanner as ks
 
@@ -313,8 +329,8 @@ class TestKerberosPreauthWire:
         # A real encoded AS-REP (WR-01): only a reply that decodes as AS_REP
         # may be read as "no pre-auth required".
         # The AS-REP must name the probed realm and principal (230-REVIEW-R2
-        # IN-04); an IP-literal target's realm is the address itself.
-        kdc = fake_kdc_factory(fixed_blob=_as_rep(realm="127.0.0.1"))
+        # IN-04); an IP-literal target's realm is pinned (266-07 D-18).
+        kdc = fake_kdc_factory(fixed_blob=_as_rep(realm=IP_TARGET_REALM))
         _redirect_kdc(monkeypatch, kdc.port)
         rows = ks.scan_kerberos_targets(["127.0.0.1"], timeout=3)
         assert [r.service_detail for r in rows] == ["kerberos-no-preauth"]
@@ -840,10 +856,11 @@ class TestKerberosPreauthWire:
     @staticmethod
     def _shapes():
         """name -> (blob builder, expected service_detail list).  The probe
-        target is the IP literal 127.0.0.1, whose realm is the address itself."""
+        target is the IP literal 127.0.0.1, scanned under the pinned
+        IP_TARGET_REALM (266-07 D-18; an IP literal is never the realm)."""
         from quirk.scanner.kerberos_scanner import KERBEROS_ETYPE_MAP
 
-        realm = "127.0.0.1"
+        realm = IP_TARGET_REALM
         etype_rows = [
             f"etype:{e}:{KERBEROS_ETYPE_MAP[e][0]}:{KERBEROS_ETYPE_MAP[e][1]}"
             for e in ETYPES
@@ -950,7 +967,7 @@ class TestKerberosPreauthWire:
     ):
         import quirk.scanner.kerberos_scanner as ks
 
-        blob = _krb_error(25, ETYPES, realm="127.0.0.1") + b"XYZ"
+        blob = _krb_error(25, ETYPES, realm=IP_TARGET_REALM) + b"XYZ"
         kdc = (fake_kdc_factory if leg == "tcp" else fake_udp_kdc_factory)(fixed_blob=blob)
         _redirect_kdc(monkeypatch, kdc.port)
         rows, exc, _ = kwh.run_with_watchdog(
@@ -965,7 +982,7 @@ class TestKerberosPreauthWire:
     ):
         import quirk.scanner.kerberos_scanner as ks
 
-        blob = _as_rep(realm="127.0.0.1") + b"XYZ"
+        blob = _as_rep(realm=IP_TARGET_REALM) + b"XYZ"
         kdc = (fake_kdc_factory if leg == "tcp" else fake_udp_kdc_factory)(fixed_blob=blob)
         _redirect_kdc(monkeypatch, kdc.port)
         rows, exc, _ = kwh.run_with_watchdog(
@@ -985,7 +1002,7 @@ class TestKerberosPreauthWire:
         """Control: the same KRB_ERROR without the suffix still yields etypes."""
         import quirk.scanner.kerberos_scanner as ks
 
-        kdc = fake_kdc_factory(fixed_blob=_krb_error(25, ETYPES, realm="127.0.0.1"))
+        kdc = fake_kdc_factory(fixed_blob=_krb_error(25, ETYPES, realm=IP_TARGET_REALM))
         _redirect_kdc(monkeypatch, kdc.port)
         rows = ks.scan_kerberos_targets(["127.0.0.1"], timeout=2)
         assert _row_etypes(rows) == ETYPES

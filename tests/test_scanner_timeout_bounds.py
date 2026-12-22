@@ -143,6 +143,9 @@ def test_kerberos_silent_kdc_within_recorded_bound(monkeypatch):
     monkeypatch.setattr(ks, "_build_request", lambda p, r: (None, b"x"))
     monkeypatch.setattr(ks, "KDC_PORT", tcp_peer.port)
     monkeypatch.setattr(ks, "_probe_kdc_udp", udp_to_peer)
+    # 266-07 D-18: pin the IP target's realm; the placeholder-realm slice is
+    # measured by 266-11's 4-slice budget test, not here.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     try:
         _res, exc, elapsed = kwh.run_with_watchdog(
             lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=1), 15)

@@ -72,8 +72,10 @@ def test_derive_realm_two_labels():
 
 
 def test_derive_realm_ip_address():
-    """D-06: IPv4 address has no domain portion -- return uppercased as-is."""
-    assert _derive_realm("10.0.0.1") == "10.0.0.1"
+    """D-06 / 266-07 D-17: an IPv4 address is never the realm (None); the scan
+    discovers it from the KDC reply or the LDAP rootDSE instead."""
+    assert _derive_realm("10.0.0.1") is None
+    assert _derive_realm("::1") is None
 
 
 def test_derive_realm_single_label():
@@ -164,13 +166,16 @@ def test_as_req_tcp_primary():
     assert any(ep.cert_pubkey_alg == "rc4-hmac" for ep in results)
 
 
-def test_as_req_udp_fallback():
+def test_as_req_udp_fallback(monkeypatch):
     """KERB-01: When TCP fails (socket.error), UDP fallback is attempted.
 
     _probe_kdc raises socket.error; _probe_kdc_udp is then called and its
-    etypes are used.
+    etypes are used.  266-07 D-18: the IP target's realm is pinned by
+    fixed_ip_realm, so no placeholder probe reaches 10.0.0.1.
     """
     import quirk.scanner.kerberos_scanner as kmod
+    from tests.kerberos_wire_helpers import fixed_ip_realm
+    fixed_ip_realm(monkeypatch, kmod)
     ldap_ok = {"ldap_status": "skipped"}
     with patch.object(kmod, "IMPACKET_AVAILABLE", True), \
          _patch_probe_kdc_raises(kmod, OSError("Connection refused")) as mock_tcp, \
@@ -451,8 +456,11 @@ def test_kerberos_session_start_stamps_all_endpoints():
 # Phase 235.3 D-05: per-target outcomes (stubbed transport; no impacket needed)
 # ---------------------------------------------------------------------------
 
-def test_outcome_both_transports_down_is_unreachable_row_kept():
+def test_outcome_both_transports_down_is_unreachable_row_kept(monkeypatch):
     import quirk.scanner.kerberos_scanner as kmod
+    from tests.kerberos_wire_helpers import fixed_ip_realm
+    # 266-07 D-18: realm pinned; no placeholder probe reaches 10.0.0.1.
+    fixed_ip_realm(monkeypatch, kmod)
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["10.0.0.1"])
     with patch.object(kmod, "IMPACKET_AVAILABLE", True), \
