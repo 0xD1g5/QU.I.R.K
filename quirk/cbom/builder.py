@@ -81,6 +81,48 @@ HARDWARE_PROTOCOLS: frozenset[str] = frozenset({
     "HARDWARE",  # defensive sentinel — HWCOMPAT-05 (Phase 129)
 })
 
+# Phase 263 D-09/D-10: rows that carry no TLS and no cryptographic material.
+# They previously fell through to the Pass-1/2/3 TLS default and became phantom
+# crypto/protocol/tls/* components. Pass 1 registers nothing for them (HTTP only
+# leaves PLAINTEXT_HTTP_COVERAGE_NOTE). NON_ASSET_PROTOCOLS in
+# quirk/intelligence/evidence.py is deliberately NOT widened (it drives scan-error
+# and assessable counts; no score may move).
+NON_TLS_TRANSPORT_PROTOCOLS: frozenset[str] = frozenset({"HTTP", "UNKNOWN", "ERROR"})
+
+# Literal only (T-88-03): never interpolate host or port into a coverage note.
+PLAINTEXT_HTTP_COVERAGE_NOTE = (
+    "plaintext endpoint \u2014 HTTP service uses no TLS; no cryptographic material observed"
+)
+
+# Phase 263 D-11: labels that intentionally take the Pass-3 TLS default. Documentation
+# only, not used in build logic; tests/test_protocol_label_completeness.py enforces that
+# every protocol label assigned in quirk/ and run_scan.py is classified.
+TLS_FAMILY_PROTOCOLS: frozenset[str] = frozenset()
+
+# Pass 2 (certificate components) skip set.
+CERT_PASS_SKIP_PROTOCOLS: frozenset[str] = frozenset({
+    "SSH", "BEARER_TOKEN", "JWT", "CONTAINER", "SOURCE", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS",
+    "CODE_SIGNING",
+    "REST_FUZZ",  # Phase 96 FUZZ-01: no X.509 cert — active fuzz findings carry no TLS metadata
+    "OPENAPI",    # Phase 94 SPEC-01: spec findings carry no X.509 cert — algorithm registered in Pass-1
+    *DAR_SKIP_PROTOCOLS,
+    *MOTION_PLAINTEXT_PROTOCOLS,
+    *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
+    *NON_TLS_TRANSPORT_PROTOCOLS,  # Phase 263 D-10
+})
+
+# Pass 3 (protocol components) skip set.
+PROTOCOL_PASS_SKIP_PROTOCOLS: frozenset[str] = frozenset({
+    "JWT", "BEARER_TOKEN", "CONTAINER", "SOURCE", "AWS", "AZURE",
+    "DNSSEC", "SAML", "KERBEROS", "SMIME", "ADCS", "CODE_SIGNING",
+    "REST_FUZZ",  # Phase 96 FUZZ-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
+    "OPENAPI",    # Phase 94 SPEC-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
+    *DAR_SKIP_PROTOCOLS,
+    *MOTION_PLAINTEXT_PROTOCOLS,
+    *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
+    *NON_TLS_TRANSPORT_PROTOCOLS,  # Phase 263 D-10
+})
+
 
 # ---------------------------------------------------------------------------
 # New-protocol helper functions
@@ -837,6 +879,14 @@ def build_cbom(
             # D-08: Plaintext broker subfamilies: no encryption to catalog (the absence IS the finding)
             pass
 
+        elif ep.protocol in NON_TLS_TRANSPORT_PROTOCOLS:
+            # Phase 263 D-09/D-10: no TLS, no crypto material; register nothing.
+            if (
+                ep.protocol == "HTTP"
+                and PLAINTEXT_HTTP_COVERAGE_NOTE not in coverage_notes
+            ):
+                coverage_notes.append(PLAINTEXT_HTTP_COVERAGE_NOTE)
+
         else:
             # TLS (default for backwards compatibility with existing protocol values)
             if ep.cipher_suite and ep.cipher_suite.upper() not in ("SSH", ""):
@@ -860,15 +910,7 @@ def build_cbom(
     for ep in endpoints:
         if _is_non_inventory_row(ep):
             continue  # Phase 255 CBOM-05 D-26: not an asset
-        if ep.protocol in (
-            "SSH", "BEARER_TOKEN", "JWT", "CONTAINER", "SOURCE", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS",
-            "CODE_SIGNING",
-            "REST_FUZZ",  # Phase 96 FUZZ-01: no X.509 cert — active fuzz findings carry no TLS metadata
-            "OPENAPI",    # Phase 94 SPEC-01: spec findings carry no X.509 cert — algorithm registered in Pass-1
-            *DAR_SKIP_PROTOCOLS,
-            *MOTION_PLAINTEXT_PROTOCOLS,
-            *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
-        ):
+        if ep.protocol in CERT_PASS_SKIP_PROTOCOLS:
             # BEARER_TOKEN (Phase 94 TOKEN-02) and JWT have no X.509 cert components —
             # their algorithm was already registered in Pass 1.
             # CODE_SIGNING (Phase 95 CSIGN-03): cert components emitted in the fingerprint
@@ -1063,15 +1105,7 @@ def build_cbom(
             )
             protocol_components.append(proto_component)
 
-        elif ep.protocol in (
-            "JWT", "BEARER_TOKEN", "CONTAINER", "SOURCE", "AWS", "AZURE",
-            "DNSSEC", "SAML", "KERBEROS", "SMIME", "ADCS", "CODE_SIGNING",
-            "REST_FUZZ",  # Phase 96 FUZZ-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
-            "OPENAPI",    # Phase 94 SPEC-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
-            *DAR_SKIP_PROTOCOLS,
-            *MOTION_PLAINTEXT_PROTOCOLS,
-            *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
-        ):
+        elif ep.protocol in PROTOCOL_PASS_SKIP_PROTOCOLS:
             # These are not TLS/SSH network protocols — no ProtocolProperties component.
             # Their cryptographic assets are captured in Pass 1 (algorithms) and Pass 2 (certificates).
             # BEARER_TOKEN added Phase 94 TOKEN-02: no ProtocolProperties (bearer is not a transport protocol).
@@ -1278,7 +1312,7 @@ def build_cbom(
     )
 
     # D-06 / SCORE-CBOM-01: attach affirmative no-crypto markers accumulated during Pass-1
-    for note in coverage_notes:
+    for note in dict.fromkeys(coverage_notes):  # Phase 263: attach each note once
         _emit_coverage_note(root_component, note)
 
     metadata = BomMetaData(
