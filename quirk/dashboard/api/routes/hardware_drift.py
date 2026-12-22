@@ -9,6 +9,11 @@ Phase 160 HWLC-17: also hosts `GET /api/hardware/vendor-trends`, a
 read-only, bounded, vendor-scoped projection of catalog-level PQC-status
 trend events.
 
+Phase 262 HWSCOPE-02 / D-07: also hosts `GET /api/hardware/fleet`, the
+fleet-wide device list (newest successful row per host/port across all
+scans, legacy NULL-key rows included) with per-row provenance, so
+`/api/scan/latest` can be per-scan while the Hardware page stays fleet-wide.
+
 Advisory-only (T-156-04 / HWLC-11 firewall, machine-enforced by
 tests/test_cve_score_guard.py): this module must never import the scoring
 engine or the readiness-assessment module, and must never reference the
@@ -16,6 +21,7 @@ scoring-weights constant.
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -24,9 +30,11 @@ from sqlalchemy.orm import Session
 
 from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
 from quirk.dashboard.api.deps import get_db
+from quirk.dashboard.api.hardware_findings import project_fleet_findings
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.schemas import (
     HardwareDriftEventItem,
+    FleetHardwareResponse,
     HardwareDriftResponse,
     VendorPqcTrendEventItem,
     VendorPqcTrendResponse,
@@ -34,6 +42,8 @@ from quirk.dashboard.api.schemas import (
 from quirk.models import HardwareDevice, HardwareDriftEvent, VendorPqcTrendEvent
 from quirk.models_util import latest_successful_hardware_devices
 from quirk.scanner.hardware_drift import tier_direction
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -191,3 +201,18 @@ def get_vendor_pqc_trends(
     events = [serialize_vendor_trend_event(r) for r in rows[:limit]]
 
     return VendorPqcTrendResponse(events=events, truncated=truncated)
+
+
+@router.get("/hardware/fleet", response_model=FleetHardwareResponse)
+def get_hardware_fleet(db: Session = Depends(get_db)) -> FleetHardwareResponse:
+    """GET /api/hardware/fleet - fleet-wide device list (Phase 262 D-07).
+
+    Auth: inherited from router-level require_auth (do NOT add per-route).
+    """
+    try:
+        devices = latest_successful_hardware_devices(db)
+        items = project_fleet_findings(devices)
+    except Exception:
+        logger.exception("hardware fleet projection failed (advisory-only)")
+        items = []
+    return FleetHardwareResponse(devices=items)
