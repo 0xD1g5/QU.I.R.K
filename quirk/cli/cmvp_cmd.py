@@ -95,6 +95,7 @@ def _run_status(comp_args) -> None:
     """Print CMVP cache freshness table or JSON; exit 0 FRESH / 1 STALE."""
     from quirk.compliance.cmvp import (
         _load_cache,
+        lapsed_active_certificates,
         STALENESS_THRESHOLD_DAYS,
     )
     cache = _load_cache()
@@ -102,12 +103,19 @@ def _run_status(comp_args) -> None:
     last_verified = datetime.date.fromisoformat(cache["last_verified"])
     age = (today - last_verified).days
     days_remaining = STALENESS_THRESHOLD_DAYS - age
-    fresh = age <= STALENESS_THRESHOLD_DAYS
+    # 263 review WR-04: an Active certificate past its sunset date is no longer
+    # current. It is not counted as Active, it is named, and it makes the verdict
+    # STALE until the cache is re-verified by hand on CSRC (same exit code 1).
+    lapsed = lapsed_active_certificates(today)
+    fresh = age <= STALENESS_THRESHOLD_DAYS and not lapsed
     verdict = "FRESH" if fresh else "STALE"
     modules = cache.get("modules", [])
     module_count = len(modules)
     # D-17: CSRC status is the attestation; a module without one counts as neither.
-    active_module_count = sum(1 for m in modules if m.get("status") == "Active")
+    active_module_count = sum(
+        1 for m in modules
+        if m.get("status") == "Active" and m.get("certificate_number") not in lapsed
+    )
     historical_module_count = sum(1 for m in modules if m.get("status") == "Historical")
 
     fmt = getattr(comp_args, "format", "text")
@@ -119,6 +127,8 @@ def _run_status(comp_args) -> None:
             "module_count": module_count,
             "active_module_count": active_module_count,
             "historical_module_count": historical_module_count,
+            "lapsed_active_count": len(lapsed),
+            "lapsed_active_certificates": lapsed,
             "age_days": age,
             "days_remaining": days_remaining,
             "threshold_days": STALENESS_THRESHOLD_DAYS,
@@ -139,6 +149,11 @@ def _run_status(comp_args) -> None:
             f"{verdict}"
         )
         print(f"Source: {cache.get('source_url', '')}")
+        if lapsed:
+            print(
+                f"Active certificates past their sunset date ({len(lapsed)}): "
+                f"{', '.join(lapsed)}. Re-verify them by hand on CSRC."
+            )
 
     sys.exit(0 if fresh else 1)
 

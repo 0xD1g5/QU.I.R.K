@@ -190,3 +190,31 @@ def test_lapsed_active_certificates(tmp_cache):
     assert cmvp.lapsed_active_certificates(datetime.date(2027, 1, 2)) == ["1"]
     # sunset day itself is not lapsed (strictly before)
     assert cmvp.lapsed_active_certificates(datetime.date(2027, 1, 1)) == []
+
+
+def test_status_reports_lapsed_active_as_stale(cache_file, monkeypatch, capsys):
+    """263 review WR-04: an Active certificate whose sunset has passed is not
+    counted as Active, is named in the JSON, and makes the verdict STALE (exit 1)
+    even when the cache itself is inside its age threshold."""
+    monkeypatch.setenv("QUIRK_CI_STALENESS_OVERRIDE_DATE", "2029-01-02")
+    data = json.loads(cache_file.read_text(encoding="utf-8"))
+    data["last_verified"] = "2028-12-31"
+    data["modules"][1]["sunset_date"] = "2030-01-01"  # cert 2 still Active
+    cache_file.write_text(json.dumps(data), encoding="utf-8")
+    code, out = _run(capsys, "json")
+    payload = json.loads(out)
+    assert payload["age_days"] <= payload["threshold_days"]
+    assert payload["lapsed_active_certificates"] == ["1"]
+    assert payload["lapsed_active_count"] == 1
+    assert payload["active_module_count"] == 1
+    assert payload["status"] == "STALE" and code == 1
+    code, out = _run(capsys, "text")
+    assert code == 1 and "1" in out and "sunset" in out.lower()
+
+
+def test_status_without_lapsed_reports_empty_list(cache_file, capsys):
+    code, out = _run(capsys, "json")
+    payload = json.loads(out)
+    assert payload["lapsed_active_certificates"] == []
+    assert payload["lapsed_active_count"] == 0
+    assert code == 0

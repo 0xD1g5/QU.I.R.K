@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,830 lines, in reading order.
+Five guides, 8,833 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5848,7 +5848,10 @@ to `null` unless it is still Active), and re-verify the rest of the cache before
 
 `quirk compliance cmvp status` prints the freshness line with **Active** and **Historical**
 columns, and `--format json` carries `module_count`, `active_module_count` and
-`historical_module_count` next to the existing keys.
+`historical_module_count` next to the existing keys. An Active certificate whose
+`sunset_date` has passed is left out of the Active count, named in
+`lapsed_active_certificates` (with `lapsed_active_count`), and turns the verdict to
+STALE (exit 1) until it is re-verified by hand as described above.
 
 ---
 

@@ -34,7 +34,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   re-read against CSRC for all 53 certificates (18 Active, 35 Historical). A new freshness test fails when an Active
   certificate's `sunset_date` has passed.
 - `quirk compliance cmvp status` prints Active and Historical columns, and its JSON output gains
-  `active_module_count` and `historical_module_count`.
+  `active_module_count` and `historical_module_count`. An Active certificate past its sunset date is not counted as
+  Active, is listed in the new `lapsed_active_certificates` / `lapsed_active_count` keys, and makes the command report
+  STALE (exit 1).
 - The CycloneDX specification version of the CBOM stays 1.6.
 
 ## [5.32.0] - 2026-12-10
