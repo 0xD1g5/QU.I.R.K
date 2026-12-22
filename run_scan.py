@@ -809,13 +809,15 @@ def _attach_broker_scan_json(
     unhealthy. They are listed in the payload's "redis" list.
 
     Which fingerprint rows may carry the evidence (review WR-01, iterations 1
-    and 2): ``redis_probe_pairs`` is the broker stage's pre-skip Redis task
-    set (``broker_scanner.redis_probe_pairs``). A fingerprint row on one of
-    those pairs (e.g. 6379 on a broker host) is a probe the broker stage
-    delegated through ``skip_pairs``, so it counts exactly like the
-    broker-born row it replaces. Any other fingerprint row (e.g. 16379 with
-    no override) is a fallback only when the broker stage produced no
-    health-family row at all, so an all-error broker stage stays unhealthy.
+    to 3): ``redis_probe_pairs`` is the broker stage's pre-skip plaintext-mode
+    Redis task set (``broker_scanner.redis_probe_pairs``). A fingerprint row
+    on one of those pairs (e.g. 6379 on a broker host) is a plaintext probe
+    the broker stage delegated through ``skip_pairs``, so it counts exactly
+    like the clean broker-born row it replaces. Any other fingerprint row
+    (e.g. 16379 with no override, or 6380, which the broker stage TLS-probes
+    and which never yielded a clean row for a plaintext Redis) is a fallback
+    only when the broker stage produced no health-family row at all, so an
+    all-error broker stage stays unhealthy.
     """
     broker_ids = {id(e) for e in redis_endpoints}
     fp_rows = [e for e in (fingerprint_redis or ()) if id(e) not in broker_ids]

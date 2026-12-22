@@ -492,6 +492,27 @@ def test_unprobed_port_fingerprint_row_stays_fallback_only_with_probe_pairs():
     assert _broker_health([kafka_err, redis_err, fp]) == "unhealthy"
 
 
+def test_tls_port_fingerprint_row_does_not_rescue_all_error_broker_stage():
+    """Phase 265 review iteration 3 WR-01: the broker stage TLS-probes 6380,
+    so before the phase a plaintext Redis there gave a REDIS-TLS row with a
+    scan_error, which never carried the health evidence. A fingerprint
+    REDIS-PLAIN row on 6380 is therefore not a handed-off broker row, and an
+    all-error broker stage must stay unhealthy."""
+    fp = _fp_row(6380)
+    kafka_err = CryptoEndpoint(
+        host=_HOST, port=9093, protocol="KAFKA-TLS", scan_error="sslyze api_error",
+    )
+    pairs = broker_scanner.redis_probe_pairs([_HOST])
+    assert (_HOST, 6380) not in pairs
+    evidence = run_scan._attach_broker_scan_json(
+        [kafka_err], [], [], _SCAN_TS,
+        fingerprint_redis=[fp], redis_probe_pairs=pairs,
+    )
+    assert evidence is None
+    assert getattr(fp, "broker_scan_json", None) is None
+    assert _broker_health([kafka_err, fp]) == "unhealthy"
+
+
 def test_override_port_fingerprint_row_counts_as_delegated():
     """A broker_targets override port is in the broker stage's Redis task set,
     so a fingerprint row there counts like a broker-born row too."""
@@ -509,11 +530,14 @@ def test_override_port_fingerprint_row_counts_as_delegated():
 
 def test_redis_probe_pairs_match_scan_redis_targets_task_list(monkeypatch):
     """redis_probe_pairs is the pre-skip (host, port) set scan_redis_targets
-    probes, so the two cannot drift."""
+    probes in plaintext mode, so the two cannot drift. TLS-mode probes (6380,
+    and the TLS leg of an override port) are excluded: a plaintext Redis there
+    never produced a clean broker row (iteration-3 WR-01)."""
     probed = set()
 
-    def _fake_scan_one_redis(h, p, *a, **k):
-        probed.add((h, p))
+    def _fake_scan_one_redis(h, p, *a, probe_mode=None, **k):
+        if probe_mode == "plaintext" or (probe_mode is None and p == 6379):
+            probed.add((h, p))
         return None
 
     monkeypatch.setattr(broker_scanner, "scan_one_redis", _fake_scan_one_redis)

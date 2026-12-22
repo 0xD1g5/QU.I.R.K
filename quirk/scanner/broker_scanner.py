@@ -1205,17 +1205,22 @@ def redis_probe_pairs(
     hosts: List[str],
     port_overrides: Optional[Dict[str, List[int]]] = None,
 ) -> Set[Tuple[str, int]]:
-    """Phase 265 review iteration 2 WR-01: the (host, port) pairs
-    ``scan_redis_targets`` probes before ``skip_pairs`` is applied.
+    """Phase 265 review WR-01: the (host, port) pairs ``scan_redis_targets``
+    probes in plaintext mode before ``skip_pairs`` is applied.
 
     A fingerprint-born REDIS-PLAIN row on one of these pairs stands in for the
-    row the broker stage would have written itself, so the probe-health
-    evidence choice in ``run_scan`` treats it like a broker-born row.
+    clean REDIS-PLAIN row the broker stage would have written itself, so the
+    probe-health evidence choice in ``run_scan`` treats it like a broker-born
+    row. TLS-mode pairs (6380, and the TLS leg of an override port) are left
+    out: a plaintext Redis there produced a REDIS-TLS row with a scan_error,
+    which never carried the health evidence (iteration-3 WR-01).
     """
-    pairs = {(h, p) for h in hosts for p in REDIS_DEFAULT_PORTS}
+    pairs = {(h, 6379) for h in hosts}
     override_map = port_overrides or {}
     for h in hosts:
         for p in override_map.get(h, []):
+            if p in REDIS_DEFAULT_PORTS:
+                continue
             pairs.add((h, p))
     return pairs
 
