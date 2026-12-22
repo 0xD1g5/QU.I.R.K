@@ -3,7 +3,9 @@
 Public surface:
   - STALENESS_THRESHOLD_DAYS: int = 90 (mirrors QRAMM)
   - is_cmvp_cache_stale(today=None) -> bool
-  - coverage_for_algorithm(name) -> list[dict]
+  - coverage_for_algorithm(name) -> list[dict]   (Active modules only)
+  - historical_for_algorithm(name) -> list[dict]
+  - lapsed_active_certificates(today=None) -> list[str]
   - normalize_for_cmvp_lookup(name) -> str | None
   - refresh_cache(dry_run=False) -> dict
   - CMVPRefreshNetworkError, CMVPRefreshParseError
@@ -363,9 +365,36 @@ def normalize_for_cmvp_lookup(name: str) -> Optional[str]:
 # Coverage query
 # ---------------------------------------------------------------------------
 
+def _modules_for_family(name: str, statuses: tuple[str, ...]) -> list[dict]:
+    """Shared lookup: modules of the given ``statuses`` whose algorithms include
+    the CAVP family of ``name``, ordered 140-3 first then module_version desc.
+
+    Matches on ``m.get("status")`` so a module with no status is never Active.
+    Never raises; returns [] for unmapped names or an unavailable cache.
+    """
+    family = normalize_for_cmvp_lookup(name)
+    if family is None:
+        return []
+    try:
+        cache = _load_cache()
+    except (FileNotFoundError, json.JSONDecodeError, CMVPCacheSchemaError) as e:
+        logger.warning("CMVP cache unavailable: %s", e)
+        return []
+    matches = [
+        m for m in cache.get("modules", [])
+        if m.get("status") in statuses and family in m.get("algorithms", [])
+    ]
+    fips_first = [m for m in matches if m.get("fips_level") == "140-3"]
+    fips_first.sort(key=lambda m: m.get("module_version", "") or "", reverse=True)
+    others = [m for m in matches if m.get("fips_level") != "140-3"]
+    others.sort(key=lambda m: m.get("module_version", "") or "", reverse=True)
+    return fips_first + others
+
+
 def coverage_for_algorithm(name: str) -> list[dict]:
-    """Return the list of CMVP modules whose algorithms include the CAVP family
-    of ``name``. Ordered by:
+    """Return the ACTIVE CMVP modules whose algorithms include the CAVP family
+    of ``name``. Phase 263 D-17: Historical and Revoked modules are never
+    returned (and a module with no status is not Active). Ordered by:
       1. fips_level == "140-3" first
       2. module_version (descending lexicographic) as a recency proxy
 
@@ -376,20 +405,16 @@ def coverage_for_algorithm(name: str) -> list[dict]:
     cert number, fips_level, algorithms list). v4.10-D-01: this function NEVER
     returns a ``"certified"`` flag.
     """
-    family = normalize_for_cmvp_lookup(name)
-    if family is None:
-        return []
-    try:
-        cache = _load_cache()
-    except (FileNotFoundError, json.JSONDecodeError, CMVPCacheSchemaError) as e:
-        logger.warning("CMVP cache unavailable: %s", e)
-        return []
-    matches = [m for m in cache.get("modules", []) if family in m.get("algorithms", [])]
-    fips_first = [m for m in matches if m.get("fips_level") == "140-3"]
-    fips_first.sort(key=lambda m: m.get("module_version", "") or "", reverse=True)
-    others = [m for m in matches if m.get("fips_level") != "140-3"]
-    others.sort(key=lambda m: m.get("module_version", "") or "", reverse=True)
-    return fips_first + others
+    return _modules_for_family(name, ("Active",))
+
+
+def historical_for_algorithm(name: str) -> list[dict]:
+    """Return HISTORICAL CMVP modules for the family of ``name``, same ordering
+    as ``coverage_for_algorithm``. Listed for transparency only: a Historical
+    certificate is never current coverage (Phase 263 D-17). v4.10-D-01 still
+    holds: no ``"certified"`` key is ever returned.
+    """
+    return _modules_for_family(name, ("Historical",))
 
 
 # ---------------------------------------------------------------------------

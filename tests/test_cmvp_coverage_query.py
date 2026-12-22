@@ -87,7 +87,7 @@ def test_ordering_140_3_before_140_2(monkeypatch) -> None:
     import quirk.compliance.cmvp as cmvp_mod
 
     fixture = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "last_verified": "2026-05-16",
         "source_url": cmvp_mod.CMVP_SEARCH_URL,
         "modules": [
@@ -98,6 +98,8 @@ def test_ordering_140_3_before_140_2(monkeypatch) -> None:
                 "module_version": "1.0",
                 "fips_level": "140-2",
                 "overall_level": "1",
+                "status": "Active",  # Phase 263 D-17: coverage is Active-only
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             },
             {
@@ -107,6 +109,8 @@ def test_ordering_140_3_before_140_2(monkeypatch) -> None:
                 "module_version": "2.0",
                 "fips_level": "140-3",
                 "overall_level": "1",
+                "status": "Active",  # Phase 263 D-17: coverage is Active-only
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             },
         ],
@@ -124,7 +128,7 @@ def test_ordering_recent_module_version_first(monkeypatch) -> None:
     import quirk.compliance.cmvp as cmvp_mod
 
     fixture = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "last_verified": "2026-05-16",
         "source_url": cmvp_mod.CMVP_SEARCH_URL,
         "modules": [
@@ -135,6 +139,8 @@ def test_ordering_recent_module_version_first(monkeypatch) -> None:
                 "module_version": "3.0.9",
                 "fips_level": "140-3",
                 "overall_level": "1",
+                "status": "Active",  # Phase 263 D-17: coverage is Active-only
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             },
             {
@@ -144,6 +150,8 @@ def test_ordering_recent_module_version_first(monkeypatch) -> None:
                 "module_version": "3.1.2",
                 "fips_level": "140-3",
                 "overall_level": "1",
+                "status": "Active",  # Phase 263 D-17: coverage is Active-only
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             },
         ],
@@ -217,3 +225,88 @@ def test_coverage_query_never_raises_on_garbage_input() -> None:
         except Exception as e:  # pragma: no cover - regression guard
             pytest.fail(f"coverage_for_algorithm raised on {garbage!r}: {e}")
         assert isinstance(result, list)
+
+
+# ---------------------------------------------------------------------------
+# Phase 263 D-17: Active-only coverage, Historical listed separately.
+# ---------------------------------------------------------------------------
+
+def _mod(cert, status, level="140-3", version="1.0", algs=("AES",)):
+    return {
+        "certificate_number": cert,
+        "vendor": "v",
+        "name": f"Module {cert}",
+        "module_version": version,
+        "fips_level": level,
+        "overall_level": "1",
+        "status": status,
+        "sunset_date": "2029-01-01" if status == "Active" else None,
+        "algorithms": list(algs),
+    }
+
+
+def _install(monkeypatch, modules):
+    import quirk.compliance.cmvp as cmvp_mod
+
+    monkeypatch.setattr(cmvp_mod, "_CACHE", {
+        "schema_version": "1.1",
+        "last_verified": "2026-12-21",
+        "source_url": cmvp_mod.CMVP_SEARCH_URL,
+        "modules": modules,
+    })
+    return cmvp_mod
+
+
+def test_coverage_is_active_only_historical_separate(monkeypatch) -> None:
+    cmvp_mod = _install(monkeypatch, [
+        _mod("A", "Active"), _mod("H", "Historical"), _mod("R", "Revoked"),
+    ])
+    assert [m["certificate_number"] for m in cmvp_mod.coverage_for_algorithm("AES-256-GCM")] == ["A"]
+    assert [m["certificate_number"] for m in cmvp_mod.historical_for_algorithm("AES-256-GCM")] == ["H"]
+
+
+def test_module_without_status_is_not_active(monkeypatch) -> None:
+    m = _mod("N", "Active")
+    del m["status"]
+    cmvp_mod = _install(monkeypatch, [m])
+    assert cmvp_mod.coverage_for_algorithm("AES") == []
+    assert cmvp_mod.historical_for_algorithm("AES") == []
+
+
+def test_historical_ordering_and_no_certified_key(monkeypatch) -> None:
+    cmvp_mod = _install(monkeypatch, [
+        _mod("H1", "Historical", level="140-2", version="9"),
+        _mod("H2", "Historical", level="140-3", version="1"),
+        _mod("H3", "Historical", level="140-3", version="2"),
+    ])
+    hist = cmvp_mod.historical_for_algorithm("AES")
+    assert [m["certificate_number"] for m in hist] == ["H3", "H2", "H1"]
+    assert all("certified" not in m for m in hist)
+
+
+def test_historical_empty_for_unmapped_and_empty_names() -> None:
+    from quirk.compliance.cmvp import historical_for_algorithm
+
+    assert historical_for_algorithm("ChaCha20-Poly1305") == []
+    assert historical_for_algorithm("") == []
+
+
+def test_real_cache_dsa_has_no_active_coverage() -> None:
+    """263-03 evidence: no Active module lists DSA; Historical ones exist."""
+    import json
+
+    import quirk.compliance.cmvp as cmvp_mod
+
+    cmvp_mod._CACHE = None
+    cache = cmvp_mod._load_cache(force_reload=True)
+    active_dsa = [m for m in cache["modules"]
+                  if m["status"] == "Active" and "DSA" in m["algorithms"]]
+    hist_dsa = [m for m in cache["modules"]
+                if m["status"] == "Historical" and "DSA" in m["algorithms"]]
+    # 263-03 evidence (hand-verified on CSRC 2026-12-21): 0 Active, 15 Historical.
+    assert active_dsa == [] and len(hist_dsa) == 15
+    assert cmvp_mod.coverage_for_algorithm("DSA") == []
+    assert len(cmvp_mod.historical_for_algorithm("DSA")) == 15
+    for m in cmvp_mod.coverage_for_algorithm("AES-256-GCM"):
+        assert m["status"] == "Active"
+    cmvp_mod._CACHE = None
