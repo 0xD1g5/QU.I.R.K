@@ -4,13 +4,13 @@ milestone: v5.33
 milestone_name: Evidence Truth
 status: planning
 last_updated: "2026-12-22T01:30:00.000Z"
-last_activity: "2026-12-22 -- Phase 265 Mail and Broker Detection Truth complete on v533-open (CI green c0adfbfa, verification human_needed 6/6); executing Phase 266 (autonomous, stacked branch)"
+last_activity: "2026-12-22 -- Phase 266 API and Identity Detection Truth complete on v533-open (CI green f7e8dde5, verification human_needed 5/5); autonomous run stopped before Phase 267 for the operator checkpoint"
 progress:
   total_phases: 6
-  completed_phases: 4
-  total_plans: 40
-  completed_plans: 40
-  percent: 67
+  completed_phases: 5
+  total_plans: 51
+  completed_plans: 51
+  percent: 83
 ---
 
 # Project State
@@ -1633,9 +1633,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 266 of 262–267 (API and Identity Detection Truth) — executing; Phases 262–265 complete
-Plan: 266-01 of 11
-Status: Phase 265 closed 2026-12-22 at CI-green c0adfbfa (Python CI 51086339072 attempt 3, Dashboard Quality 51086344663; 1c4d7926 red on unregistered skips fixed in c0adfbfa), verification human_needed 6/6 (UAT-265-12 batched). Phase 264 closed 2026-12-22 at CI-green fd137e38 (Python CI 51009201969, Dashboard Quality 51009206507), verification human_needed 6/6 (UAT-264-17 batched). Phase 263 closed 2026-12-22 at CI-green d4c26085 (Python CI 50985068524 attempt 2 after a runner port_bind flake on 8 chaos-lab idempotency nodes, Dashboard Quality 50985072302), verification passed 6/6. Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
+Phase: 267 of 262–267 (Release 5.33.0) — not started; Phases 262–266 complete. Autonomous run STOPPED for the operator checkpoint (batched HUMAN-UAT, review of judgement calls, milestone PR).
+Plan: —
+Status: Phase 266 closed 2026-12-22 at CI-green f7e8dde5 (Python CI 51128524257, Dashboard Quality 51128530529), verification human_needed 5/5. Phase 265 closed 2026-12-22 at CI-green c0adfbfa (Python CI 51086339072 attempt 3, Dashboard Quality 51086344663; 1c4d7926 red on unregistered skips fixed in c0adfbfa), verification human_needed 6/6 (UAT-265-12 batched). Phase 264 closed 2026-12-22 at CI-green fd137e38 (Python CI 51009201969, Dashboard Quality 51009206507), verification human_needed 6/6 (UAT-264-17 batched). Phase 263 closed 2026-12-22 at CI-green d4c26085 (Python CI 50985068524 attempt 2 after a runner port_bind flake on 8 chaos-lab idempotency nodes, Dashboard Quality 50985072302), verification passed 6/6. Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
 Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images (ROADMAP `## Backlog` byte-identical); no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.32 Close Record — superseded as Current Position 2026-12-21 (v5.33 opened)
