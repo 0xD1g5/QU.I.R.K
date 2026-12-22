@@ -779,7 +779,12 @@ def _ingest_envelope(
         # Phase 264 SENSOR-11 D-10: the push's scan time orders "latest push"
         # (quirk.merge.scan.latest_push_per_sensor). Latest finding scan time,
         # else the envelope's pushed_at, else NULL (receipt-time ordering).
-        push_row.scanned_at = max_scanned_at or _parse_dt(envelope.get("pushed_at"))
+        # Capped at receipt time: a sensor clock running ahead must not keep a
+        # push "latest" until real time catches up with it.
+        _scan_time = max_scanned_at or _parse_dt(envelope.get("pushed_at"))
+        if _scan_time is not None and _scan_time > now:
+            _scan_time = now
+        push_row.scanned_at = _scan_time
 
         # --- Persist sensor-supplied hardware devices (Phase 158 HWLC-15) ---
         # `hw_dicts` is read with a None-preserving accessor — NOT `or []` like

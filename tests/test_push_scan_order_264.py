@@ -146,6 +146,42 @@ def test_ingest_zero_findings_uses_pushed_at():
     assert last_push_at == received_at
 
 
+def test_ingest_future_scan_time_is_capped_at_receipt():
+    """A sensor clock running ahead must not pin its push as "latest"."""
+    factory = _memory_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    future = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30)
+    env = _envelope(sid, _wire(future), finding_times=(future,),
+                    hosts=("a.example",))
+    _ingest(factory, env)
+    scanned_at, received_at, _ = _push(factory, env["payload_id"])
+    assert scanned_at == received_at
+
+
+def test_future_dated_push_does_not_outrank_a_later_real_scan():
+    from quirk.merge.scan import latest_push_per_sensor
+
+    factory = _memory_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    skewed = _envelope(sid, _wire(now + timedelta(days=30)),
+                       finding_times=(now + timedelta(days=30),),
+                       hosts=("a.example",))
+    _ingest(factory, skewed)
+    later = now + timedelta(seconds=5)
+    real = _envelope(sid, _wire(later), finding_times=(later,),
+                     hosts=("b.example",))
+    _ingest(factory, real)
+    db = factory()
+    try:
+        latest = latest_push_per_sensor(db)
+    finally:
+        db.close()
+    assert latest[sid].payload_id == real["payload_id"]
+
+
 def test_ingest_no_times_leaves_null():
     factory = _memory_factory()
     sid = _sid()
