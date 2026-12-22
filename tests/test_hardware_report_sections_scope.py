@@ -118,12 +118,24 @@ def _drift(host, ts, port=443):
     )
 
 
+def _history(host, run, ts, model):
+    """Three rows of one scan for one device: Tier 1 then Tier 3 twice, so
+    the in-scope N-of-M window confirms a tier_crossing ending at ``ts``."""
+    rows = []
+    for i, tier in enumerate(("Tier 1", "Tier 3", "Tier 3")):
+        d = _dev(host, "Cisco", run, ts - dt.timedelta(seconds=2 - i), model=model)
+        d.remediation_tier = tier
+        rows.append(d)
+    return rows
+
+
 def _seed_drift(p):
     with get_session(p) as s:
-        s.add(_dev("10.0.0.1", "Cisco", RUN_A, T_A, model="ModelA"))
-        s.add(_dev("10.0.0.2", "Juniper", RUN_C, T_C, model="ModelC"))
+        s.add_all(_history("10.0.0.1", RUN_A, T_A, "ModelA"))
+        s.add_all(_history("10.0.0.2", RUN_C, T_C, "ModelC"))
         # later check-in row for D1 carrying a different model, other scan key
         s.add(_dev("10.0.0.1", "Cisco", "other", dt.datetime(2026, 12, 22), model="ModelZ"))
+        # persisted fleet events are never read by the per-scan report
         s.add(_drift("10.0.0.1", T_A))
         s.add(_drift("10.0.0.2", T_C))
         s.commit()
@@ -139,8 +151,11 @@ def test_drift_scan_a_shows_only_its_device_event(tmp_path, monkeypatch):
     p = _db(tmp_path)
     _seed_drift(p)
     rows = _write(tmp_path, p, RUN_A, monkeypatch)
-    assert [(r["host"], r["port"]) for r in rows] == [("10.0.0.1", 443)]
+    assert [(r["host"], r["port"], r["event_type"]) for r in rows] == [
+        ("10.0.0.1", 443, "tier_crossing")
+    ]
     assert rows[0]["model"] == "ModelA"
+    assert rows[0]["detected_at"] == T_A.isoformat()
 
 
 def test_drift_other_device_event_at_same_timestamp_excluded(tmp_path, monkeypatch):
@@ -172,12 +187,84 @@ def _section_10_0() -> str:
     return text[start:text.index("### 10.1 ", start)]
 
 
-def test_doc_section_10_0_states_drift_events_cross_engagements_on_shared_address():
-    """D-05 scopes the report's drift section by (host, port) in this scan's
-    device set, and drift events carry no scan key (deferred). An event for an
-    address two engagements both probed can therefore carry the other
-    engagement's old value. §10.0 must say so, not claim the opposite."""
+def test_doc_section_10_0_states_drift_section_uses_this_scans_rows_only():
+    """D-05 amendment (2026-12-22): the report derives drift from this scan's
+    own rows, so the shared-address limit the review documented is gone.
+    §10.0 must state the fixed behaviour and its cost, not the old limit."""
     sec = _section_10_0()
     assert "another scan's observation of it is never carried in." not in sec
-    assert "Known limit: the report's Recent Lifecycle Changes section." in sec
-    assert "one database per engagement" in sec
+    assert "Known limit: the report's Recent Lifecycle Changes section." not in sec
+    assert "one database per engagement" not in sec
+    assert "compares this scan's own rows only" in sec
+    assert "recorded a device more than once" in sec
+
+
+# ---- 262 review WR-02 (code half): drift never crosses engagements ------
+#
+# Ledger 261221-report-drift-events-cross-engagements-shared-address. Two
+# engagements in one database probe the same private host:port. The
+# fleet-wide reconcile (persist_and_reconcile) records a tier_crossing whose
+# old_value is engagement A's observation; engagement B's report must not
+# show it. The report derives drift from this scan's own rows only (D-05
+# amendment, 2026-12-22).
+
+SHARED = "10.0.0.1"
+
+
+def _tier_dev(host, tier, ts, run, port=22, model=None):
+    return HardwareDevice(
+        host=host, port=port, vendor="Cisco", model=model,
+        pqc_status="unsupported", confidence="high", fingerprint_method="ssh_banner",
+        scanned_at=ts, probe_status="success", scan_run_id=run, remediation_tier=tier,
+    )
+
+
+def _now():
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
+def test_drift_two_engagements_sharing_host_port_do_not_cross(tmp_path, monkeypatch):
+    from quirk.scanner.hardware_drift import persist_and_reconcile
+
+    p = _db(tmp_path)
+    base = _now() - dt.timedelta(hours=3)
+    scans = (
+        ("ENG-A-RUN-1", "Tier 1", base),                         # engagement A
+        ("ENG-B-RUN-1", "Tier 3", base + dt.timedelta(hours=1)),  # engagement B
+        ("ENG-B-RUN-2", "Tier 3", base + dt.timedelta(hours=2)),  # engagement B
+    )
+    for run, tier, ts in scans:
+        with get_session(p) as s:
+            persist_and_reconcile(s, [_tier_dev(SHARED, tier, ts, run)], None, scan_run_id=run)
+    # precondition: the fleet reconcile did build the cross-engagement event
+    with get_session(p) as s:
+        fleet = [(e.event_type, e.old_value, e.new_value) for e in s.query(HardwareDriftEvent).all()]
+    assert ("tier_crossing", "Tier 1", "Tier 3") in fleet
+    rows = _write(tmp_path, p, "ENG-B-RUN-2", monkeypatch)
+    assert [r for r in rows if r["old_value"] == "Tier 1"] == [], rows
+    assert rows == []
+
+
+def test_drift_same_scan_rows_still_report_change_per_device(tmp_path, monkeypatch):
+    """Drift inside one scan's own rows (for example a resumed scan, which
+    keeps its scan_run_id) is still reported, per device at that device's own
+    newest scanned_at, and another engagement's row in between is ignored."""
+    p = _db(tmp_path)
+    t0 = dt.datetime(2026, 12, 21, 10, 0, 0)
+    with get_session(p) as s:
+        for host, offset in ((SHARED, 0), ("10.0.0.9", -2)):
+            for i, tier in enumerate(("Tier 1", "Tier 3", "Tier 3")):
+                ts = t0 + dt.timedelta(minutes=i, seconds=offset)
+                s.add(_tier_dev(host, tier, ts, RUN_A, model="ModelA"))
+        # another engagement's row on the shared address, between A's rows
+        s.add(_tier_dev(SHARED, "Tier 2", t0 + dt.timedelta(seconds=30), "ENG-OTHER",
+                        model="OtherEngagement"))
+        s.commit()
+    rows = _write(tmp_path, p, RUN_A, monkeypatch)
+    got = [(r["host"], r["event_type"], r["old_value"], r["new_value"]) for r in rows]
+    assert got == [
+        ("10.0.0.1", "tier_crossing", "Tier 1", "Tier 3"),
+        ("10.0.0.9", "tier_crossing", "Tier 1", "Tier 3"),
+    ]
+    assert rows[1]["detected_at"] == (t0 + dt.timedelta(minutes=2, seconds=-2)).isoformat()
+    assert {r["model"] for r in rows} == {"ModelA"}

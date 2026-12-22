@@ -380,6 +380,14 @@ def _seed_two_engagement_db(path: str) -> str:
         # scan A: endpoints + three devices (Cisco IOS with CVE fields, and a
         # gateway/backend pair that yields a confirmed hardware bridge edge)
         s.add(_ep("a.example.test", T_A, scan_run_id=RUN_A))
+        # two earlier rows of scan A itself (a resumed scan keeps its id):
+        # the in-scope history the report derives A's drift from (D-05
+        # amendment, review WR-02)
+        for back, tier in ((2, "Tier 1"), (1, "Tier N/A")):
+            s.add(_hw(A_CISCO, vendor="Cisco", pqc="partial", model="ModelA",
+                      scanned_at=T_A - _dt.timedelta(seconds=back), scan_run_id=RUN_A,
+                      firmware_version="15.2(4)M3", firmware_os_family="IOS",
+                      snmp_sysdescr=_IOS_SYSDESCR, remediation_tier=tier))
         s.add(_hw(A_CISCO, vendor="Cisco", pqc="partial", model="ModelA",
                   scanned_at=T_A, scan_run_id=RUN_A,
                   firmware_version="15.2(4)M3", firmware_os_family="IOS",
@@ -507,6 +515,8 @@ def test_two_engagement_writer_scan_a_lists_only_scan_a_devices(
     assert cisco["cve_matches"], "CVE correlation lost on the per-scan advisory"
     # drift + vendor trends: A's device and vendor only
     assert {r["host"] for r in ec.hardware_drift_events} == {A_CISCO}
+    assert [(r["event_type"], r["old_value"], r["new_value"])
+            for r in ec.hardware_drift_events] == [("tier_crossing", "Tier 1", "Tier N/A")]
     assert {r["vendor"] for r in ec.vendor_pqc_trends} == {"Cisco"}
     # per-scan CBOM DEVICE components: exactly A's devices
     assert _cbom_hw_hosts(_cbom_path(outdir)) == A_HOSTS

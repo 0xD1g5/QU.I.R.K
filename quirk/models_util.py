@@ -146,6 +146,48 @@ def recent_successful_hardware_rows(session: Session, host: str, port: int, limi
     )
 
 
+def scan_hardware_rows(
+    session: Session,
+    host: str,
+    port: int,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+    limit: int = 3,
+) -> list[HardwareDevice]:
+    """Scoped form of ``recent_successful_hardware_rows()``: up to *limit*
+    successful rows for one ``(host, port)``, newest first, drawn only from
+    the given scan scope (Phase 262 D-05 amendment, review WR-02).
+
+    A per-scan report derives its lifecycle drift from these rows, so an old
+    value can never come from another scan or engagement that probed the same
+    address. Same scope rules as ``scan_hardware_devices()``: legacy NULL-key
+    rows never match (D-04) and an empty scope returns ``[]``, never the
+    fleet.
+    """
+    run_ids = tuple(sorted({v for v in scan_run_ids if v}))
+    payload_ids = tuple(sorted({v for v in push_payload_ids if v}))
+    clauses = []
+    if run_ids:
+        clauses.append(HardwareDevice.scan_run_id.in_(run_ids))
+    if payload_ids:
+        clauses.append(HardwareDevice.push_payload_id.in_(payload_ids))
+    if not clauses:
+        return []
+    return (
+        session.query(HardwareDevice)
+        .filter(
+            HardwareDevice.host == host,
+            HardwareDevice.port == port,
+            HardwareDevice.probe_status == "success",
+            or_(*clauses),
+        )
+        .order_by(HardwareDevice.scanned_at.desc(), HardwareDevice.id.desc())
+        .limit(limit)
+        .all()
+    )
+
+
 def vendor_fleet_snapshot(session: Session, vendor: str, limit: int = 3) -> list[HardwareDevice]:
     """Return up to *limit* ``HardwareDevice`` rows for one ``vendor``,
     newest-first, deduped to exactly ONE row per distinct ``(host, port)``

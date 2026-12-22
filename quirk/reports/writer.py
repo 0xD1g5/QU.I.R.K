@@ -738,70 +738,65 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         )
     exec_content.eol_forecast = eol_forecast
 
-    # Phase 156 D-11/HWLC-10: hardware lifecycle drift events — read-and-serialize block
-    # only; Phase 155 owns drift computation. Scoped to the latest-scan slice (Pitfall 5) —
-    # the bounded historical disclosure (D-09/D-10) is a dashboard-only affordance, not
-    # reproduced in the report. Advisory-only — non-fatal on read failure.
+    # Phase 156 D-11/HWLC-10: hardware lifecycle drift events. Phase 155's
+    # compute_drift_candidates() owns the drift rules; since the Phase 262 D-05
+    # amendment the report applies them to this scan's own rows instead of
+    # reading the fleet-wide hardware_drift_events table. The bounded historical
+    # disclosure (D-09/D-10) is a dashboard-only affordance, not reproduced in
+    # the report. Advisory-only — non-fatal on read failure.
     hardware_drift_events: list = []
     try:
-        from quirk.models import HardwareDriftEvent as _HardwareDriftEvent
         from quirk.models_util import scan_hardware_devices as _scan_hw_devices
+        from quirk.models_util import scan_hardware_rows as _scan_hw_rows
         from quirk.scanner import hardware_drift as _hardware_drift
 
         with _get_session(cfg.output.db_path) as _drift_sess:
-            # Phase 262 D-05: scoped to THIS scan's device set (falsy scan id
-            # -> no rows, never the fleet). The event timestamp is the max
-            # scanned_at of those devices and only events for (host, port)
-            # keys in the set are kept. Known limit (ledger
-            # 261221-report-drift-section-single-timestamp-scope): devices
-            # probed in earlier seconds of the same scan show no drift events.
+            # Phase 262 D-05 amendment (2026-12-22, review WR-02): drift is
+            # derived here from THIS scan's own rows, never read from the
+            # fleet-wide hardware_drift_events table, whose old_value can come
+            # from another engagement that probed the same host:port. Each
+            # device is diffed against its own in-scope history with the same
+            # N-of-M rules as reconcile_device_history(), at that device's own
+            # newest scanned_at. A falsy scan id yields no rows, never the
+            # fleet; legacy NULL-key rows never match (D-04).
             _scan_devs = (
                 _scan_hw_devices(_drift_sess, scan_run_ids=(_scan_run_id,))
                 if _scan_run_id
                 else []
             )
-            _keys = {(_d.host, _d.port) for _d in _scan_devs}
-            _latest_ts = max((_d.scanned_at for _d in _scan_devs), default=None)
-            if _latest_ts is not None:
-                # Phase 159 WR-04: is_partial_scan is read directly off each
-                # HardwareDriftEvent row (set at insert time in
-                # reconcile_device_history()), not joined from current device
-                # state — a later scan must never flip an older event's badge.
-                _drift_lookup = {
-                    (_d.host, _d.port): (_d.vendor, _d.model) for _d in _scan_devs
-                }
-                _drift_rows = [
-                    _r
-                    for _r in (
-                        _drift_sess.query(_HardwareDriftEvent)
-                        .filter(_HardwareDriftEvent.detected_at == _latest_ts)
-                        .order_by(
-                            _HardwareDriftEvent.host,
-                            _HardwareDriftEvent.port,
-                            _HardwareDriftEvent.event_type,
-                        )
-                        .all()
-                    )
-                    if (_r.host, _r.port) in _keys
-                ]
-                for _row in _drift_rows:
-                    if _row.event_type == "tier_crossing":
-                        _raw_direction = _hardware_drift.tier_direction(_row.old_value, _row.new_value)
+            for _d in sorted(_scan_devs, key=lambda _x: (_x.host, _x.port)):
+                _hist = _scan_hw_rows(
+                    _drift_sess, _d.host, _d.port,
+                    scan_run_ids=(_scan_run_id,), limit=_hardware_drift.DEFAULT_M,
+                )
+                if len(_hist) < 2:
+                    continue
+                # Phase 159 WR-04: is_partial_scan comes from the row that
+                # produced the change (the newest in-scope row).
+                _is_partial = bool(getattr(_hist[0], "is_partial_scan", False))
+                _candidates = sorted(
+                    (
+                        _c for _c in _hardware_drift.compute_drift_candidates(_hist)
+                        if _c.event_type in _hardware_drift.EVENT_TYPES
+                    ),
+                    key=lambda _c: _c.event_type,
+                )
+                for _c in _candidates:
+                    if _c.event_type == "tier_crossing":
+                        _raw_direction = _hardware_drift.tier_direction(_c.old_value, _c.new_value)
                         _direction = _raw_direction if _raw_direction in ("improved", "worsened") else "neutral"
                     else:
                         _direction = "neutral"
-                    _vendor, _model = _drift_lookup.get((_row.host, _row.port), (None, None))
-                    _is_partial = bool(getattr(_row, "is_partial_scan", False))
                     hardware_drift_events.append({
-                        "host":         _row.host,
-                        "port":         _row.port,
-                        "event_type":   _row.event_type,
-                        "old_value":    _row.old_value,
-                        "new_value":    _row.new_value,
+                        "host":         _d.host,
+                        "port":         _d.port,
+                        "event_type":   _c.event_type,
+                        "old_value":    _c.old_value,
+                        "new_value":    _c.new_value,
                         "direction":    _direction,
-                        "detected_at":  _row.detected_at.isoformat(),
-                        "vendor":       _vendor,
-                        "model":        _model,
+                        "detected_at":  _hist[0].scanned_at.isoformat(),
+                        "vendor":       _d.vendor,
+                        "model":        _d.model,
                         "is_partial_scan": _is_partial,
                     })
     except Exception:

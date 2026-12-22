@@ -694,7 +694,7 @@ Every hardware surface is either **per-scan** (it shows the devices one scan fou
 
 **The rule for a per-scan report.** It shows only the devices that scan itself found with a successful probe. A device whose probe failed in this scan is absent from this scan's report; another scan's observation of it is never carried into the device list. A sensor session's hardware is the devices reported by the pushes behind that session's endpoint rows, and the merged sensor CBOM covers the union of its own pushes only (a push that carried hardware but no endpoint rows is not included). The Hardware page is where you see a device across scans: a device missing from one scan's report but on the Hardware page was found by a different scan, a check-in or a sensor push, and the page's "Last seen in scan" column names which.
 
-**Known limit: the report's Recent Lifecycle Changes section.** That section is scoped by address, not by scan: it lists drift events whose host and port are among this scan's devices. The events themselves are computed across every scan on record for that host and port. If two engagements in one database probed the same address and port (for example the same private address `10.0.0.1:22` at two clients), this scan's report can show a lifecycle change whose old value (vendor, model, firmware or tier) came from the other engagement's observation. Drift events carry no scan key, so the report cannot tell them apart. Until they do, keep one database per engagement when addresses can overlap.
+**The report's Recent Lifecycle Changes section compares this scan's own rows only.** It does not read the fleet-wide drift events, which are computed across every scan on record for an address. It applies the same change rules (§10.10) to the rows this scan itself wrote for each device. So if two engagements in one database probed the same address and port (for example the same private address `10.0.0.1:22` at two clients), neither engagement's report shows a change whose old value came from the other engagement's observation. The cost is that the section lists a change only when this scan recorded a device more than once; a scan that saw each device once shows no changes there. Changes across scans are on the dashboard Hardware page, which is fleet-wide.
 
 **Legacy rows (before 5.33).** Hardware rows written before 5.33 carry no scan key. They appear only in fleet-wide views, labelled "Scan not recorded (before 5.33)". They never appear on a client deliverable (a scan report, `/print`, Export PDF or either CBOM). They are never deleted and never backfilled; the retention purge described in §10.9 is unchanged, and purging older rows is an operator decision, not a feature.
 
@@ -1011,13 +1011,13 @@ pages — see `docs/operators-guide.md` §9.8) include a **Recent Lifecycle Chan
 surfacing the drift events Phase 155's reconciliation engine (`docs/operators-guide.md` §9.7) persists to
 `hardware_drift_events`.
 
-**Per-scan scope (Phase 262).** In a scan's report this section lists only drift events for that
-scan's own devices, taken at the newest `scanned_at` of those devices. Known limit: a scan stamps
-each device with its own probe time, so a device probed in an earlier second of the same scan than
-the newest one shows no events in that report (ledger row
-`261221-report-drift-section-single-timestamp-scope`). The dashboard Hardware page heads the same
-content "Fleet-wide recent lifecycle changes", and the Compare page heads its block "Fleet-wide
-hardware changes between these two scans' dates"; both cover all scans.
+**Per-scan scope (Phase 262).** In a scan's report this section does not read the persisted
+`hardware_drift_events`. It applies the same change rules to that scan's own rows for each of its
+devices, dated at each device's own newest `scanned_at` in the scan, so no old value can come from
+another scan or engagement (§10.0). A device this scan recorded only once has nothing to compare
+against in the report. The dashboard Hardware page heads the persisted, cross-scan content
+"Fleet-wide recent lifecycle changes", and the Compare page heads its block "Fleet-wide hardware
+changes between these two scans' dates"; both cover all scans.
 
 **Structurally separate from the current-state inventory.** This section is deliberately not a
 column added to the Hardware Inventory table described in §10.1–§10.9 above. The inventory table
