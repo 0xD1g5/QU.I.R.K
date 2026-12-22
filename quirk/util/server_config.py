@@ -106,6 +106,13 @@ def _parse_designated_ports(path: str) -> List[int]:
     try:
         with open(path, "r", encoding="utf-8") as fh:
             raw = safe_load_strict(fh)
+    except DuplicateKeyError as exc:
+        # Phase 260 D-06: a repeated key is named, never silently swallowed.
+        logger.warning(
+            "scan.tls_designated_ports: console config %s has a repeated key "
+            "(%s); using no designated ports", path, exc,
+        )
+        return []
     except Exception as exc:  # noqa: BLE001 - any parse failure is "no ports"
         logger.warning(
             "scan.tls_designated_ports: cannot read console config %s (%s); "

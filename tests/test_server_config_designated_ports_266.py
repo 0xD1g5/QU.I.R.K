@@ -105,6 +105,13 @@ def test_bad_yaml(tmp_path):
     assert console_tls_designated_ports(_write(tmp_path / "b.yaml", "scan: [\n")) == []
 
 
+def test_duplicate_key_warns_and_empty(tmp_path, caplog):
+    p = _write(tmp_path / "d.yaml", "scan:\n  tls_designated_ports: [8444]\nscan:\n  timeout: 1\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.util.server_config"):
+        assert console_tls_designated_ports(p) == []
+    assert any("repeated key" in r.getMessage() for r in caplog.records)
+
+
 def test_key_absent(tmp_path):
     p = _write(tmp_path / "a.yaml", "scan:\n  timeout: 3\n")
     assert console_tls_designated_ports(p) == []
