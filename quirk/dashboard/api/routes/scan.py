@@ -23,8 +23,6 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # than reimplementing it here. Two implementations of 'did the chain verify?'
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
-from quirk.scanner.hardware_tier import TIER_ORDER as _TIER_ORDER  # Phase 155 D-04: shared tier ordering
-from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11: one planning-window source
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
     CbomComponent,
@@ -55,7 +53,6 @@ from quirk.dashboard.api.schemas import (
     SubScores,
     SubscoreDelta,
 )
-from quirk.cbom.bridge import _confirm_upstream_mitigation, _detect_crypto_bridges
 from quirk.dashboard.api.routes.hardware_drift import build_device_lookup, serialize_drift_event
 from quirk.models import (
     CryptoEndpoint,
@@ -66,7 +63,11 @@ from quirk.models import (
     ScanClosureState,
     ScanJob,
 )
-from quirk.models_util import latest_successful_hardware_devices
+from quirk.dashboard.api.hardware_findings import (
+    project_hardware_components,
+    project_hardware_findings,
+)
+from quirk.models_util import scan_hardware_devices
 from quirk.intelligence.closure_disclosure import (
     CLOSURE_NOT_RECORDED,
     closure_refusal_from_reason_key,
@@ -472,226 +473,50 @@ def _dar_vault(host, port, severity, dat):
 
 
 # ---- Hardware Findings (Phase 128 HWCOMPAT-07) ----
-
-_TIER_SEVERITY = {
-    "Tier 1": "HIGH",
-    "Tier 2": "MEDIUM",
-    "Tier 3": "LOW",
-    "Tier N/A": "INFO",
-}
-
-_METHOD_LABEL = {
-    "ssh_banner": "SSH Banner",
-    "http_mgmt": "HTTP Mgmt",
-}
+# Phase 262 D-09: the per-device projection lives in the scoring-free
+# quirk/dashboard/api/hardware_findings.py (shared with the fleet route).
+# These wrappers only resolve the scan-scoped device list (D-05).
 
 
-def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[HardwareFinding]:
-    """Synthesize HardwareFinding list from HardwareDevice rows for the latest scan.
+def _derive_hardware_findings(
+    db: Session,
+    latest_ts: datetime | None = None,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+) -> list[HardwareFinding]:
+    """HardwareFinding list for exactly the given scan scope (never the fleet).
 
-    Advisory-only (Phase 128 HWCOMPAT-SCORE-LOCK) — wrapped in try/except so
-    any DB or mapping error is non-fatal and returns an empty list.
-
-    Phase 154 D-13/D-14: projects each device's per-(host, port) latest row
-    with `probe_status == "success"` — a currently-failing re-probe never
-    displaces a device's last-known-good state; the device stays present with
-    its most recent successful observation instead of vanishing. Pre-Phase-154
-    rows (`probe_status IS NULL`) are excluded until the device is re-scanned
-    (D-06 append-only; no backfill). Scope is therefore "every device with a
-    successful observation on record", not just this scan run — bounded by
-    `scan.hardware_history_retention_days`'s retention purge (Plan 04). This is
-    one of four identical projection sites (D-14); see quirk/merge/scan.py and
-    quirk/reports/writer.py for the CBOM/report-path twins.
+    Advisory-only: any DB or mapping error is non-fatal and returns [].
+    ``latest_ts`` is accepted for call-site compatibility and unused.
     """
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        devices = latest_successful_hardware_devices(db)
-        if not devices:
-            return []
-
-        # Phase 140 BRIDGE-03: bridge-pairing + evidence-gated promotion pipeline.
-        # Stays inside this try/except so a pairing error degrades to
-        # advisory-empty (return []), never a 500.
-        bridge_dicts = [
-            {
-                "host": getattr(d, "host", "") or "",
-                "pqc_status": getattr(d, "pqc_status", "unknown") or "unknown",
-                "bridge_evidence_json": getattr(d, "bridge_evidence_json", None),
-            }
-            for d in devices
-        ]
-        confirmed = _confirm_upstream_mitigation(_detect_crypto_bridges(bridge_dicts))
-        bridge_status_by_host = {c["host"]: c.get("bridge_status") for c in confirmed}
-
-        results: list[HardwareFinding] = []
-        for d in devices:
-            tier = getattr(d, "remediation_tier", None) or "Tier N/A"
-            vendor = getattr(d, "vendor", "Unknown") or "Unknown"
-            model = getattr(d, "model", None) or None
-            pqc_status = getattr(d, "pqc_status", "unknown") or "unknown"
-            confidence = getattr(d, "confidence", "unknown") or "unknown"
-            fp_method = getattr(d, "fingerprint_method", "unknown") or "unknown"
-            eol_raw = getattr(d, "eol_date", None)
-            eol_iso = stamp_utc_iso(eol_raw)
-            host = getattr(d, "host", "") or ""
-            port = getattr(d, "port", 0) or 0
-
-            severity = _TIER_SEVERITY.get(tier, "INFO")
-            title = f"{vendor} {model or 'Device'} - Hardware PQC Advisory"
-            description = (
-                f"PQC status: {pqc_status}. "
-                f"Confidence: {confidence}. "
-                f"Method: {_METHOD_LABEL.get(fp_method, fp_method)}."
-            )
-            remediation = TIER_PLANNING_WINDOW.get(tier, "Review device PQC roadmap")
-            quantum_risk = (
-                "quantum-safe" if pqc_status == "supported" else "quantum-vulnerable"
-            )
-
-            # Phase 142 CVE-01/D-03/Pitfall 4: skip correlation entirely for
-            # unidentified vendors — call-site gate, never inside correlate_device().
-            cve_matches = None
-            cve_confidence = None
-            cve_attempted = None
-            cve_not_compared = None
-            if vendor and vendor != "Unknown":
-                # 259 review WR-06: one device's correlation error leaves
-                # that device's CVE cell not attempted; it never drops the
-                # whole advisory (the outer except returns []).
-                try:
-                    cve_firmware = hw_cve.firmware_for_correlation(d)
-                    cve_result = hw_cve.correlate_device(
-                        vendor, model, cve_firmware,
-                        os_family=hw_cve.os_family_for_correlation(d),
-                    )
-                    cve_matches = [
-                        {
-                            "cve_id": m["cve_id"],
-                            "severity": m["severity"],
-                            "source_url": m.get("source_url") or hw_cve.nvd_url(m["cve_id"]),
-                        }
-                        for m in cve_result.matches
-                    ]
-                    cve_confidence = cve_result.confidence
-                    cve_attempted = cve_result.attempted
-                    cve_not_compared = cve_result.not_compared
-                except Exception:
-                    logger.exception(
-                        "CVE correlation failed for one hardware device (advisory-only, skipped)"
-                    )
-                    cve_matches = cve_confidence = cve_attempted = None
-                    cve_not_compared = None
-
-            results.append(HardwareFinding(
-                host=host,
-                port=port,
-                severity=severity,
-                title=title,
-                description=description,
-                remediation=remediation,
-                quantum_risk=quantum_risk,
-                vendor=vendor,
-                model=model,
-                pqc_status=pqc_status,
-                remediation_tier=tier,
-                confidence=confidence,
-                fingerprint_method=fp_method,
-                eol_date=eol_iso,
-                snmp_version=getattr(d, "snmp_version", None),  # Phase 139 SNMPV3-02
-                bridge_status=bridge_status_by_host.get(host),  # Phase 140 BRIDGE-03
-                # Phase 141 OTICS-05: nullable Modbus/BACnet fingerprint fields
-                modbus_vendor=getattr(d, "modbus_vendor", None),
-                modbus_model=getattr(d, "modbus_model", None),
-                modbus_firmware=getattr(d, "modbus_firmware", None),
-                modbus_probe_state=getattr(d, "modbus_probe_state", None),
-                bacnet_vendor=getattr(d, "bacnet_vendor", None),
-                bacnet_model=getattr(d, "bacnet_model", None),
-                bacnet_firmware=getattr(d, "bacnet_firmware", None),
-                bacnet_probe_state=getattr(d, "bacnet_probe_state", None),
-                # Phase 142 CVE-01: per-device curated CVE correlation
-                cve_matches=cve_matches,
-                cve_confidence=cve_confidence,
-                cve_attempted=cve_attempted,
-                cve_not_compared=cve_not_compared,  # 259 review WR-05
-                # Phase 253 D-06: check-in marker; NULL reads False.
-                is_partial_scan=bool(getattr(d, "is_partial_scan", False)),
-            ))
-
-        results.sort(key=lambda f: _TIER_ORDER.get(f.remediation_tier, 99))
-        return results
+        devices = scan_hardware_devices(
+            db, scan_run_ids=scan_run_ids, push_payload_ids=push_payload_ids,
+        )
+        return project_hardware_findings(devices)
     except Exception:
         logger.exception("_derive_hardware_findings failed (advisory-only, skipping)")
         return []
 
 
-def _derive_hw_components(db: Session, latest_ts: datetime) -> list[HardwareComponent]:
-    """Build HardwareComponent list from HardwareDevice rows for the latest scan.
-
-    Advisory-only (CBOM-02) — wrapped in try/except so any DB or mapping error
-    is non-fatal and returns an empty list.
-
-    Phase 154 D-13/D-14: projects each device's per-(host, port) latest row
-    with `probe_status == "success"` — a currently-failing re-probe never
-    displaces a device's last-known-good state; the device stays present with
-    its most recent successful observation instead of vanishing. Pre-Phase-154
-    rows (`probe_status IS NULL`) are excluded until the device is re-scanned
-    (D-06 append-only; no backfill). Scope is therefore "every device with a
-    successful observation on record", not just this scan run — bounded by
-    `scan.hardware_history_retention_days`'s retention purge (Plan 04). This is
-    one of four identical projection sites (D-14); see quirk/merge/scan.py and
-    quirk/reports/writer.py for the CBOM/report-path twins.
-    """
+def _derive_hw_components(
+    db: Session,
+    latest_ts: datetime | None = None,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+) -> list[HardwareComponent]:
+    """HardwareComponent list for exactly the given scan scope (never the fleet)."""
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        devices = latest_successful_hardware_devices(db)
-        if not devices:
-            return []
-
-        # Phase 140 BRIDGE-03: bridge-pairing + evidence-gated promotion pipeline.
-        # Stays inside this try/except so a pairing error degrades to
-        # advisory-empty (return []), never a 500.
-        bridge_dicts = [
-            {
-                "host": getattr(d, "host", "") or "",
-                "pqc_status": getattr(d, "pqc_status", "unknown") or "unknown",
-                "bridge_evidence_json": getattr(d, "bridge_evidence_json", None),
-            }
-            for d in devices
-        ]
-        confirmed = _confirm_upstream_mitigation(_detect_crypto_bridges(bridge_dicts))
-        bridge_status_by_host = {c["host"]: c.get("bridge_status") for c in confirmed}
-
-        results: list[HardwareComponent] = []
-        for d in devices:
-            host = getattr(d, "host", "") or ""
-            results.append(HardwareComponent(
-                host=host,
-                port=getattr(d, "port", 0) or 0,
-                vendor=getattr(d, "vendor", "Unknown") or "Unknown",
-                model=getattr(d, "model", None) or "Unknown",
-                pqc_status=getattr(d, "pqc_status", "unknown") or "unknown",
-                remediation_tier=getattr(d, "remediation_tier", None) or "Tier N/A",
-                snmp_version=getattr(d, "snmp_version", None),
-                snmp_auth_protocol=getattr(d, "snmp_auth_protocol", None),
-                snmp_priv_protocol=getattr(d, "snmp_priv_protocol", None),
-                bridge_status=bridge_status_by_host.get(host),  # Phase 140 BRIDGE-03
-                # Phase 141 OTICS-05: nullable Modbus/BACnet fingerprint fields
-                modbus_vendor=getattr(d, "modbus_vendor", None),
-                modbus_model=getattr(d, "modbus_model", None),
-                modbus_firmware=getattr(d, "modbus_firmware", None),
-                modbus_probe_state=getattr(d, "modbus_probe_state", None),
-                bacnet_vendor=getattr(d, "bacnet_vendor", None),
-                bacnet_model=getattr(d, "bacnet_model", None),
-                bacnet_firmware=getattr(d, "bacnet_firmware", None),
-                bacnet_probe_state=getattr(d, "bacnet_probe_state", None),
-            ))
-        results.sort(key=lambda c: _TIER_ORDER.get(c.remediation_tier, 99))
-        return results
+        devices = scan_hardware_devices(
+            db, scan_run_ids=scan_run_ids, push_payload_ids=push_payload_ids,
+        )
+        return project_hardware_components(devices)
     except Exception:
         logger.exception("_derive_hw_components failed (advisory-only, skipping)")
         return []
+
 
 
 def _qs_for_alg(alg: str) -> str:
