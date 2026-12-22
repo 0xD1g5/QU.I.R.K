@@ -19,3 +19,7 @@ screening_reason: Score-parity correctness gap between surfaces; no untrusted ac
 Deferred by the operator at Phase 228 close (2026-10-15): CR-01, WR-07 fixed in-phase (dab89ffc, 3b1d286c);
 this item was triaged out of Phase 228's scope. Full evidence and the suggested fix are in the review section named
 in `source`.
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

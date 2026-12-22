@@ -45,3 +45,7 @@ workaround, not a fix.
 - **LIKELY** effort **M** (option a needs config, dashboard parity per GUI-first, docs, template; option b is S but fragile without PTR records; option c is S-M and the least invasive).
 - **UNKNOWN**: whether MIT and Active Directory KDCs also answer code 6 for an unknown realm (measured on Samba only).
 - **Spike**: yes, a short one against one more KDC implementation before choosing (c).
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

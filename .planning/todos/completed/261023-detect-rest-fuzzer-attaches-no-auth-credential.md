@@ -31,3 +31,7 @@ authenticated surface (the part an authenticated scan exists to reach) goes unte
 - **LIKELY** effort **M**: the fuzzer builds requests in several places; the 230-03 `tests/jwks_wire_helpers.py` server harness can be reused.
 - **UNKNOWN**: whether fuzz findings change for an authenticated target (more 2xx bodies to analyse), and the fuzz request budget (`test_fuzz_budget_docs_agree`).
 - **Spike**: no. Owner 999.136 (scan engine and config plumbing) is OPEN (read 2026-10-23).
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

@@ -27,3 +27,7 @@ Question 2 resolution"). docs/configuration.md's finding table now says what tri
 - **Effort: S-M**, since sending a credential over HTTP needs a safety decision.
 - **Unknowns:** the scoring impact of re-labelling.
 - **Spike:** no.
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

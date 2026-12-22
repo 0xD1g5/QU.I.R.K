@@ -36,3 +36,7 @@ The operators-guide now states there is no lower bound. A guardrail flag should 
 - **CONFIRMED** the argparse option is `type=int, default=50` with no range (`run_scan.py:1765-1774`).
 - **LIKELY** effort **S**: one comparison in each function plus a test next to the existing FUZZ-002 test.
   **UNKNOWN**: whether `FUZZ-002`'s catalogue text (quirk/errors.py) should be widened or a new code added. No spike.
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

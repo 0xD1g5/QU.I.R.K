@@ -26,3 +26,7 @@ Phase 230 fixed R12's CR-01, CR-02, WR-02, WR-03, WR-04, WR-05, IN-01 and IN-03.
 - WR-01 is **CONFIRMED** (R12 loopback measurement), effort **M**: deadline plumbing through ldap3, plus a loopback slow-drip test.
 - IN-02 and IN-04 are **CONFIRMED** by code read and a snippet, effort **S** each.
 - IN-05 is **UNKNOWN** in practice, effort **S**. Its real-decode test is impacket-only, so it is local-only in CI, like `TestKerberosPreauthWire`.
+
+## Resolution
+
+Fixed in Phase 266 API and Identity Detection Truth on stacked branch `v533-open` (see .planning/phases/266-api-and-identity-detection-truth/ SUMMARYs for the plan commits); phase closed beead921 at CI-green f7e8dde5 (Python CI 51128524257), verification human_needed 5/5. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 266` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).
