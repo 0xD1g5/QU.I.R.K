@@ -279,6 +279,59 @@ def _is_http_url(url: str) -> bool:
 # JWT alg-confusion probe helpers
 # ---------------------------------------------------------------------------
 
+def attach_credential(
+    kwargs: dict,
+    cred_headers: dict,
+    cred_query: Optional[tuple],
+    base_host: str,
+) -> dict:
+    """Return request kwargs carrying the operator credential (Phase 266 FUZZ-05).
+
+    D-01/D-06: the credential is attached only when the request's final URL is
+    ``https://`` and its host equals the validated ``base_host`` (compared
+    case-insensitively). Any other URL — plaintext ``http://``, another host, or
+    no URL — gets ``kwargs`` back unchanged, so no caller can send a credential
+    over plaintext HTTP or to a foreign host.
+
+    D-02: per-request only. A new dict is returned (the input and its nested
+    headers/params are never mutated); nothing is set on any session.
+
+    D-03: an operator header replaces a generated header of the same name,
+    compared case-insensitively; ``cred_query`` (name, value) replaces a
+    generated parameter of the same name in ``params`` (dict or list of pairs).
+    """
+    if not cred_headers and not cred_query:
+        return kwargs
+    try:
+        parsed = urlparse(str(kwargs.get("url", "") or ""))
+        scheme = (parsed.scheme or "").lower()
+        hostname = (parsed.hostname or "").lower()
+    except ValueError:
+        return kwargs
+    if scheme != "https" or not hostname or hostname != (base_host or "").lower():
+        return kwargs
+
+    out = dict(kwargs)
+    if cred_headers:
+        headers = dict(out.get("headers") or {})
+        for name, value in cred_headers.items():
+            for existing in [k for k in headers if str(k).lower() == name.lower()]:
+                del headers[existing]
+            headers[name] = value
+        out["headers"] = headers
+    if cred_query:
+        qname, qvalue = cred_query
+        params = out.get("params")
+        if isinstance(params, (list, tuple)):
+            new_params: Any = [p for p in params if not (len(p) == 2 and p[0] == qname)]
+            new_params.append((qname, qvalue))
+        else:
+            new_params = dict(params or {})
+            new_params[qname] = qvalue
+        out["params"] = new_params
+    return out
+
+
 def _forge_hs256_token(bearer_token: str, public_key_pem: bytes) -> bytes | None:
     """Forge an HS256 token using the RS256 public key as the HMAC secret.
 
@@ -460,7 +513,10 @@ def run_fuzz_scan(
         spec_dict:        Parsed OpenAPI spec dict (Phase 94 output).
         base_url:         Target base URL (e.g. "https://api.example.com").
         cfg:              QUIRK scan configuration (provides cfg.security.*).
-        cred_ctx:         Optional credential context (bearer token for alg-confusion).
+        cred_ctx:         Optional credential context. Its header/query credential is
+                          attached to every ordinary probe whose URL is https:// on
+                          the base host (never http://, another host or the forged
+                          alg-confusion probe); a bearer token also drives alg-confusion.
         budget:           Max requests to dispatch (None → DEFAULT_FUZZ_BUDGET).
         prompt_fn:        Injectable TTY prompt function (tests pass lambda).
         is_tty:           Override TTY detection (None = auto-detect).
@@ -495,6 +551,10 @@ def run_fuzz_scan(
         )]
 
     findings: List[CryptoEndpoint] = []
+    # Phase 266 D-01/D-02: materialise the operator credential once per run; it is
+    # merged per request by attach_credential, never set on the session.
+    cred_headers: dict = cred_ctx.as_headers() if cred_ctx is not None else {}
+    cred_query: Optional[tuple] = cred_ctx.query_param() if cred_ctx is not None else None
     allow_internal: bool = bool(getattr(getattr(cfg, "security", None), "allow_internal_targets", False))
 
     session = _session if _session is not None else requests.Session()
@@ -639,6 +699,9 @@ def run_fuzz_scan(
 
             # record the status; do not follow redirects (the pinned adapter covers only the validated URL)
             kwargs["allow_redirects"] = False
+            # Phase 266 D-01/D-02/D-06: operator credential on HTTPS base-host probes only,
+            # merged into this request's kwargs (never the session, never the forged probe).
+            kwargs = attach_credential(kwargs, cred_headers, cred_query, host)
             try:
                 response = session.request(**kwargs)
                 # Budget counter increments ONLY after successful dispatch (Pitfall 3)

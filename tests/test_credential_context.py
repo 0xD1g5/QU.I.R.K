@@ -235,3 +235,76 @@ def test_bearer_declared_alg_does_not_leak_token():
     assert result == "ES256"
     # The full token string must not be returned.
     assert secret.decode() not in (result or "")
+
+
+# ---------------------------------------------------------------------------
+# Phase 266 / D-04: CredentialContext.redact (value-based scrub)
+# ---------------------------------------------------------------------------
+
+def test_redact_bearer_raw_and_url_encoded_forms():
+    """D-04: the raw secret and its quote_plus / quote(safe='') forms become REDACTED."""
+    from urllib.parse import quote, quote_plus
+
+    secret = "ab c/+=&?xyz"
+    ctx = _make_ctx("bearer", secret.encode())
+    text = f"raw={secret} plus={quote_plus(secret)} pct={quote(secret, safe='')}"
+    out = ctx.redact(text)
+    assert secret not in out
+    assert quote_plus(secret) not in out
+    assert quote(secret, safe="") not in out
+    assert out.count("REDACTED") == 3
+
+
+@pytest.mark.parametrize("scheme", ["bearer", "api_key_header", "api_key_query"])
+def test_redact_replaces_sentinel_for_plain_schemes(scheme):
+    ctx = _make_ctx(scheme, SENTINEL.encode(), header_name="X-Api-Key", query_param="api_key")
+    out = ctx.redact(f"GET /x?api_key={SENTINEL} HTTP/1.1 Authorization: Bearer {SENTINEL}")
+    assert SENTINEL not in out
+    assert "REDACTED" in out
+
+
+def test_redact_basic_replaces_base64_form_and_raw():
+    """D-04: basic's base64 form, exactly as as_headers() builds it, is redacted too."""
+    secret = f"user:{SENTINEL}"
+    ctx = _make_ctx("basic", secret.encode())
+    header_value = ctx.as_headers()["Authorization"]
+    token = header_value.split(" ", 1)[1]
+    out = ctx.redact(f"hdr={header_value} raw={secret}")
+    assert token not in out
+    assert secret not in out
+    assert SENTINEL not in out
+
+
+def test_redact_short_key_is_redacted():
+    """A short query key (below safe_str's 8-char threshold) is still redacted by value."""
+    ctx = _make_ctx("api_key_query", b"k3Y9z", query_param="api_key")
+    out = ctx.redact("GET /items?api_key=k3Y9z HTTP/1.1")
+    assert "k3Y9z" not in out
+    assert out == "GET /items?api_key=REDACTED HTTP/1.1"
+
+
+def test_redact_after_close_returns_text_unchanged():
+    ctx = _make_ctx("bearer", SENTINEL.encode())
+    ctx.close()
+    text = f"still {SENTINEL} here"
+    assert ctx.redact(text) == text
+
+
+def test_redact_empty_secret_returns_text_unchanged():
+    ctx = _make_ctx("bearer", b"")
+    assert ctx.redact("unchanged text") == "unchanged text"
+
+
+def test_redact_accepts_non_str_input():
+    ctx = _make_ctx("bearer", SENTINEL.encode())
+    out = ctx.redact(ValueError(f"boom {SENTINEL}"))
+    assert isinstance(out, str)
+    assert SENTINEL not in out
+
+
+def test_redact_caches_nothing_on_the_object():
+    """D-04: redact copies no secret material onto the context."""
+    ctx = _make_ctx("api_key_query", SENTINEL.encode(), query_param="api_key")
+    before = set(vars(ctx))
+    ctx.redact(f"x {SENTINEL}")
+    assert set(vars(ctx)) == before
