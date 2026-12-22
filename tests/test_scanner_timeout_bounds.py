@@ -157,3 +157,60 @@ def test_kerberos_silent_kdc_within_recorded_bound(monkeypatch):
     finally:
         tcp_peer.close()
         udp_peer.close()
+
+
+def test_kerberos_ip_target_four_slice_worst_case_within_budget(monkeypatch):
+    """266-11 (D-17/D-19, checker W1): the IP-literal worst case is 4 slices.
+
+    Slice 1: the placeholder-realm AS-REQ meets a silent TCP peer.  Slice 2:
+    the LDAP leg sleeps about the timeout and returns a naming context, so the
+    realm is adopted from the directory.  Slice 3: the re-probe meets a second
+    silent TCP peer.  Slice 4: the UDP fallback meets a silent UDP peer.
+    Elapsed must be at least 3 x timeout (the 4-slice path really ran) and at
+    most KERBEROS_TARGET_TIMEOUT_MULTIPLIER x timeout + 0.5.  Adding one slice
+    on this path (a second LDAP call, a placeholder retry) turns it red.
+    """
+    from quirk.scanner import kerberos_scanner as ks
+
+    timeout = 1
+    seen_placeholder = []
+    seen_reprobe = []
+    placeholder_peer = kwh.RawPeer(_recording(seen_placeholder))
+    reprobe_peer = kwh.RawPeer(_recording(seen_reprobe))
+    udp_peer = kwh.UdpPeer(kwh.udp_silent)
+    real_udp = ks._probe_kdc_udp
+    ldap_calls = []
+
+    def udp_to_peer(*args, **kwargs):
+        kwargs["port"] = udp_peer.port
+        return real_udp(*args, **kwargs)
+
+    def slow_ldap(host, t, logger=None, **kwargs):
+        ldap_calls.append(host)
+        time.sleep(0.9 * t)
+        # The placeholder slice is over: the re-probe goes to its own peer.
+        ks.KDC_PORT = reprobe_peer.port
+        return {"ldap_status": "ok", "ldap_error": None,
+                "default_naming_context": "DC=quirk,DC=lab"}
+
+    monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    monkeypatch.setattr(ks, "_build_request",
+                        lambda p, r, canonicalize=False: (None, b"x"))
+    monkeypatch.setattr(ks, "KDC_PORT", placeholder_peer.port)
+    monkeypatch.setattr(ks, "_probe_kdc_udp", udp_to_peer)
+    monkeypatch.setattr(ks, "_probe_ldap_anon", slow_ldap)
+    try:
+        rows, exc, elapsed = kwh.run_with_watchdog(
+            lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=timeout), 15)
+        assert exc is None
+        assert seen_placeholder, "placeholder probe never reached its TCP peer"
+        assert seen_reprobe, "re-probe never reached its TCP peer"
+        assert udp_peer.requests, "UDP fallback never reached the peer"
+        assert ldap_calls == ["127.0.0.1"], ldap_calls
+        assert rows and all(r.service_detail == "kerberos-unreachable" for r in rows)
+        upper = ks.KERBEROS_TARGET_TIMEOUT_MULTIPLIER * timeout + 0.5
+        assert 3 * timeout <= elapsed <= upper, elapsed
+    finally:
+        placeholder_peer.close()
+        reprobe_peer.close()
+        udp_peer.close()
