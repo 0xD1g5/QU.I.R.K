@@ -1,6 +1,7 @@
 """Jinja2-based standalone HTML report renderer for QU.I.R.K. (Phase 7, D-08 to D-12)."""
 import base64
 import html as _html
+import logging
 import os
 import re
 import sys
@@ -127,14 +128,29 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
         def historical_for_algorithm(_name: str):  # type: ignore[no-redef]
             return []
 
+    # 263 review WR-05: the two imports fail independently and never silently.
+    # A failed fips_approved import (an import cycle hit this in 53bf5ce5) must
+    # not also blank the NIST column; FIPS falls back to "unknown" (D-07).
     try:
         from quirk.cbom.classifier import classify_algorithm
-        from quirk.compliance.fips_approved import fips_status as _table_fips_status
-    except ImportError:
+    except ImportError as exc:
+        logging.getLogger(__name__).warning(
+            "quirk.cbom.classifier failed to import (%s); the NIST Level column "
+            "will read — for every algorithm", safe_str(exc),
+        )
+
         def classify_algorithm(_name: str):  # type: ignore[no-redef]
             return (None, None, None)
 
-        def _table_fips_status(_name):  # type: ignore[no-redef]
+    try:
+        from quirk.compliance.fips_approved import fips_status as _table_fips_status
+    except ImportError as exc:
+        logging.getLogger(__name__).warning(
+            "quirk.compliance.fips_approved failed to import (%s); the FIPS Status "
+            "column will read unknown for every algorithm", safe_str(exc),
+        )
+
+        def _table_fips_status(_name, key_size=None):  # type: ignore[no-redef]
             return "unknown"
 
     for name in _collect_algorithm_names(endpoints):

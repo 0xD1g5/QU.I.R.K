@@ -810,3 +810,19 @@ def test_codesign_surrogate_attaches_to_correct_sensor_cert():
     assert "quirk:code-signing-eku" not in prop_names_b, (
         f"sensor-b cert must NOT have quirk:code-signing-eku (CR-02 collision); props={prop_names_b}"
     )
+
+
+def test_report_inventory_fips_import_failure_is_logged_and_keeps_nist(monkeypatch, caplog):
+    """263 review WR-05: a failed fips_approved import must not also blank the
+    NIST column, and must not be silent. FIPS stays `unknown` (D-07)."""
+    import logging
+    import sys
+
+    from quirk.reports.html_renderer import build_algorithm_inventory
+
+    monkeypatch.setitem(sys.modules, "quirk.compliance.fips_approved", None)
+    with caplog.at_level(logging.WARNING, logger="quirk.reports.html_renderer"):
+        rows = {r["name"]: r for r in build_algorithm_inventory([_tls_endpoint()])}
+    assert rows["RSA-2048"]["fips_status"] == "unknown"
+    assert rows["RSA-2048"]["nist_level"] not in (None, "—")
+    assert any("fips_approved" in r.getMessage() for r in caplog.records)
