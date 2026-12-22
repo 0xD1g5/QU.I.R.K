@@ -121,3 +121,43 @@ def test_cmvp_fail_message_cites_source_url() -> None:
     assert "quirk compliance cmvp refresh" not in msg.split("Never run")[0]
     assert "by hand" in msg
     assert "last_verified" in msg
+
+
+# ---------------------------------------------------------------------------
+# Phase 263 D-14: Active certificate sunset gate (names contain "freshness"
+# so the staleness workflow's `-k "staleness or freshness"` selects them).
+# ---------------------------------------------------------------------------
+
+def _effective_today() -> datetime.date:
+    from quirk.util.staleness import resolve_today
+    return resolve_today("CMVP sunset")
+
+
+def test_cmvp_active_sunset_not_passed_freshness() -> None:
+    """No Active certificate may carry a sunset_date before today."""
+    from quirk.compliance.cmvp import lapsed_active_certificates
+
+    today = _effective_today()
+    lapsed = lapsed_active_certificates(today)
+    assert lapsed == [], (
+        f"CMVP Active certificates past their sunset_date as of "
+        f"{today.isoformat()}: {lapsed}. Re-verify each certificate on CSRC "
+        f"by hand (status may now be Historical) and edit "
+        f"quirk/compliance/cmvp_cache.json. Never run "
+        f"`quirk compliance cmvp refresh` to re-verify."
+    )
+
+
+def test_cmvp_active_sunset_override_trips_freshness(monkeypatch) -> None:
+    """The day after the earliest Active sunset, the gate list is non-empty."""
+    from quirk.compliance.cmvp import lapsed_active_certificates
+
+    sunsets = [
+        datetime.date.fromisoformat(m["sunset_date"])
+        for m in _cache()["modules"]
+        if m.get("status") == "Active" and m.get("sunset_date")
+    ]
+    assert sunsets, "real cache has no Active certificate with a sunset_date"
+    day_after = min(sunsets) + datetime.timedelta(days=1)
+    monkeypatch.setenv("QUIRK_CI_STALENESS_OVERRIDE_DATE", day_after.isoformat())
+    assert lapsed_active_certificates(_effective_today()) != []

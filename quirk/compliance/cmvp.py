@@ -69,6 +69,18 @@ class CMVPRefreshParseError(RuntimeError):
     Maps to error code CMVP-REFRESH-PARSE."""
 
 
+class CMVPCacheSchemaError(ValueError):
+    """Raised by ``_load_cache`` when cmvp_cache.json fails validation.
+
+    Phase 263 D-14: validation used ``assert``, which ``python -O`` strips, so a
+    malformed cache could load silently. This is an explicit exception.
+    """
+
+
+# Certificate statuses CSRC publishes (Phase 263 D-14).
+CMVP_STATUSES: tuple[str, ...] = ("Active", "Historical", "Revoked")
+
+
 class CMVPRefreshEmptyError(RuntimeError):
     """Raised when a non-dry-run refresh produced zero modules.
 
@@ -115,15 +127,46 @@ def _load_cache(force_reload: bool = False) -> dict:
             .read_text(encoding="utf-8")
         )
     data = json.loads(_text)
-    assert "last_verified" in data, "cmvp_cache missing 'last_verified'"
-    assert "source_url" in data, "cmvp_cache missing 'source_url'"
-    assert "modules" in data, "cmvp_cache missing 'modules'"
+    for top in ("last_verified", "source_url", "modules"):
+        if top not in data:
+            raise CMVPCacheSchemaError(f"cmvp_cache missing {top!r}")
     # parseable ISO date
-    datetime.date.fromisoformat(data["last_verified"])
+    try:
+        datetime.date.fromisoformat(data["last_verified"])
+    except (TypeError, ValueError) as e:
+        raise CMVPCacheSchemaError(f"cmvp_cache last_verified not ISO: {e}") from e
     for m in data["modules"]:
+        cert = m.get("certificate_number", "?")
         for key in ("certificate_number", "vendor", "name", "fips_level", "algorithms"):
-            assert key in m, f"cmvp_cache module missing key {key!r}"
-        assert isinstance(m["algorithms"], list)
+            if key not in m:
+                raise CMVPCacheSchemaError(
+                    f"cmvp_cache module missing key {key!r} (certificate {cert})"
+                )
+        if not isinstance(m["algorithms"], list):
+            raise CMVPCacheSchemaError(
+                f"cmvp_cache module {cert}: algorithms is not a list"
+            )
+        status = m.get("status")
+        if status not in CMVP_STATUSES:
+            raise CMVPCacheSchemaError(
+                f"cmvp_cache module {cert}: status {status!r} not in {CMVP_STATUSES}"
+            )
+        if "sunset_date" not in m:
+            raise CMVPCacheSchemaError(
+                f"cmvp_cache module {cert}: missing 'sunset_date'"
+            )
+        sunset = m["sunset_date"]
+        if sunset is not None:
+            try:
+                datetime.date.fromisoformat(sunset)
+            except (TypeError, ValueError) as e:
+                raise CMVPCacheSchemaError(
+                    f"cmvp_cache module {cert}: sunset_date {sunset!r} is not ISO: {e}"
+                ) from e
+        if status != "Active" and sunset is not None:
+            raise CMVPCacheSchemaError(
+                f"cmvp_cache module {cert}: non-Active module has a sunset_date"
+            )
     _CACHE = data
     return _CACHE
 
@@ -133,6 +176,25 @@ def staleness_days(today: Optional[datetime.date] = None) -> int:
     reference = today or datetime.date.today()
     last_verified = datetime.date.fromisoformat(_load_cache()["last_verified"])
     return (reference - last_verified).days
+
+
+def lapsed_active_certificates(
+    today: Optional[datetime.date] = None,
+) -> list[str]:
+    """Phase 263 D-14: certificate numbers of Active modules whose sunset_date
+    is strictly before ``today`` (default: resolve_today, honouring
+    QUIRK_CI_STALENESS_OVERRIDE_DATE). Test-gate helper; reports never call it.
+    """
+    if today is None:
+        from quirk.util.staleness import resolve_today
+        today = resolve_today("CMVP sunset")
+    lapsed = []
+    for m in _load_cache().get("modules", []):
+        sunset = m.get("sunset_date")
+        if m.get("status") == "Active" and sunset:
+            if datetime.date.fromisoformat(sunset) < today:
+                lapsed.append(m["certificate_number"])
+    return lapsed
 
 
 def is_cmvp_cache_stale(today: Optional[datetime.date] = None) -> bool:
@@ -319,7 +381,7 @@ def coverage_for_algorithm(name: str) -> list[dict]:
         return []
     try:
         cache = _load_cache()
-    except (FileNotFoundError, json.JSONDecodeError, AssertionError) as e:
+    except (FileNotFoundError, json.JSONDecodeError, CMVPCacheSchemaError) as e:
         logger.warning("CMVP cache unavailable: %s", e)
         return []
     matches = [m for m in cache.get("modules", []) if family in m.get("algorithms", [])]
@@ -705,7 +767,7 @@ def refresh_cache(dry_run: bool = False) -> dict:
     if dry_run:
         try:
             old = _load_cache(force_reload=True)
-        except (FileNotFoundError, json.JSONDecodeError, AssertionError):
+        except (FileNotFoundError, json.JSONDecodeError, CMVPCacheSchemaError):
             old = {"modules": []}
         return _diff_caches(old, new_cache)
 
