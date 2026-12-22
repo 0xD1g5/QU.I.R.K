@@ -1,5 +1,67 @@
 # Milestones
 
+## v5.32 Report Truth (Shipped: 2026-12-21 — tag `v5.32.0`; opened 2026-12-06, closed 2026-12-21)
+
+**Phases completed:** 7 phases (255–261), 101 plans, 101 SUMMARY files
+**Requirements:** **51/51 satisfied** (CLASS-01..07, CBOM-05, DOCS-06..08; AGREE-01..07; SCORE-15..22, SCORE-24..27;
+CAL-01..06, SCORE-23; HWCVE-01..04; SECG-01..07; REL-21..23).
+**Audit:** `tech_debt` (`.planning/milestones/v5.32-MILESTONE-AUDIT.md`, 2026-12-21), no blockers.
+- Phases 7/7 (258 `human_needed`: its HUMAN-UAT items 1-7 moved to v5.33 by the operator), integration 25/27
+  (2 partial, 0 broken), flows 5/5, Nyquist 7/7.
+- W-3 the merged sensor CBOM drops firmware CVE ids (P2), W-4 `/api/scan/latest` shows 0/POOR when the scorer
+  raises, W-1 the dashboard CBOM tab skips the CBOM-05 non-asset rule, W-2 two finding derivers guarded only by
+  parity tests, and the unread Trends calibration fields: filed as `261221-*` ledger rows (four P3) in `4f068c13`.
+- The operator chose to complete the milestone and accept this debt rather than add a cleanup phase.
+
+**Released:**
+- `v5.32.0`, annotated tag `e11fdb7f` on `8f2f3234` (PR #132, 2026-12-21, release run 50832095737): Phases
+  255–261. On PyPI as `quirk-scanner` 5.32.0 with both attestations OK and on GitHub Releases with the Windows
+  zip; UAT-1-02 PASS on the published wheel (Python 3.13).
+- Security: GHSA-928c-2vcm-f4wf published 2026-12-21 for `261209-lp-02` (quirk-scanner >=5.5.0,<=5.31.0, patched
+  in 5.32.0, CVSS 3.3 Low, CWE-347).
+
+**Scale:** 350 commits (342 non-merge), 365 files, +38,377 / -3,066, 2026-12-06 -> 2026-12-21
+(range `d9347458..4f068c13`). Merged to `main` through PRs #125–#132.
+
+**What it was about:** every finding, severity, CBOM component and score in a client deliverable is true, the CLI
+report and the dashboard say the same thing, firmware CVE correlation reaches SNMP/SSH/HTTP-identified devices,
+and the API-auth and UAT gates check what they claim to.
+
+**Highlights:**
+- **Classification and CBOM correctness (255).** DNSSEC ECDSA reads quantum-vulnerable, P-256 SAML raises no false
+  CRITICAL, ML-DSA certificates are recorded with credit, the SSH advisory follows the offered KEX, and
+  the CBOM drops phantom components for advisory and closed rows.
+- **Report and dashboard agreement (256).** One evaluator per family makes Kerberos, DNSSEC, S/MIME and AD CS
+  weaknesses findings on both surfaces; the divergence gate matches on canonical titles with exact family counts.
+- **Score inputs (257).** Scan errors count scanned assets only, one legacy-TLS source, a burndown that counts
+  observed classical KEX, the PQC probe row kept out of asset counts, and QRAMM stale detection on saved
+  answers.
+- **One calibration profile (258).** Each scan's calibration is recorded and every score surface reads it, held by
+  a run-time AST gate over all score calls; `SCORING_VERSION` 4.1, with an open MEDIUM limiting the score to 95.
+- **Firmware CVE reach (259).** Version reading from `sysDescr` and banners, a train-aware fail-closed comparator,
+  multi-branch ranges, the SNMP sweep's PQC lookup, and the Hardware PQC Advisory in Export PDF.
+- **API-auth and gate fixes (260).** A recursive route walker behind the API-auth gates, repeated-entry refusal
+  in sensor enroll, `999.124` resolved, AWS access ids redacted, per-schedule failure isolation, slow nodes in the UAT
+  citation gate.
+- **Release 5.32.0 (261).** Six catalogs checked against their sources, the CBOM guidance watch re-checked (not
+  published), stale UAT results re-run, towncrier removed, an authNoPriv lab user, 5.32.0 published.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.32). Counted from disk:
+- 97 pending todos, 36 with no owner field, 2 high priority.
+- 0 open debug sessions.
+- `.planning/LEDGER.md`: 367 open (52 P2, 315 P3; 0 P1, 0 P0). First v5.33 phase:
+  `261209-scan-report-lists-hardware-from-other-scans` (P2) with W-3 as companion; the 258 IN-07 fix
+  (`261208-a05-old-sensor-sessions-rescored-with-newest-merge-run`, P2) is also owed in v5.33.
+- Private ledger: `261210-lp-04` needs scheduling in v5.33 (id only).
+- Pending HUMAN-UAT: 258-HUMAN-UAT items 1-7 (UAT-258-06/-10/-14/-17/-18 and the 258-03/-11/-12 live
+  confirmations); still open from v5.30: the cloud-init VM boot (`261201`, P2).
+- `hw_cve` re-check against its source by 2027-01-09 (the gate trips 2027-01-10).
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`,
+`milestone.complete`, or mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was
+asserted byte-identical, and every removed line is in the archive except the rewritten index line. No milestone
+tag was created: `v5.32.0` is the release tag.
+
 ## v5.31 Settings Truth (Shipped: 2026-12-04 → 2026-12-06 — tags `v5.30.1`, `v5.31.0`; closed 2026-12-06)
 
 **Phases completed:** 7 phases (248–254), 83 plans, 82 SUMMARY files (254-08, the push-and-PR checkpoint, has

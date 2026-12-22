@@ -1699,6 +1699,63 @@ The operator accepted W-1..W-3 as P3 debt.
 ### Cost Observations
 - Not measured for this milestone (no per-model session data was recorded).
 
+## Milestone: v5.32 — Report Truth
+
+**Shipped:** 5.32.0 on 2026-12-21 (tag `v5.32.0`). Opened 2026-12-06, closed 2026-12-21.
+**Phases:** 7 (255–261) | **Plans:** 101
+**Audit:** `tech_debt`, no blockers: 51/51 requirements, phases 7/7 (258 `human_needed`), integration 25/27,
+flows 5/5, Nyquist 7/7. The operator accepted the five integration warnings as ledger rows and moved the 258
+HUMAN-UAT items to v5.33.
+**Scale:** 350 commits (342 non-merge), 2026-12-06 → 2026-12-21, PRs #125–#132.
+
+### What Was Built
+- Classification and CBOM fixes that remove false output from client deliverables: DNSSEC ECDSA, P-256 SAML,
+  ML-DSA certificates, the SSH advisory, legacy-TLS tiers, phantom CBOM components (255).
+- One finding population with one severity on the CLI report and the dashboard, held by a divergence gate that matches on
+  canonical titles (256).
+- Score inputs that count what they claim (257), and one calibration per scan read by every score surface, with
+  `SCORING_VERSION` 4.1 measured before the tag (258).
+- Firmware CVE correlation for SNMP/SSH/HTTP-identified devices and the Hardware PQC Advisory in Export PDF (259).
+- API-auth gates that walk real routes on the FastAPI CI uses, plus sensor, scheduler and redaction fixes (260),
+  and 5.32.0 with the short-cadence catalogs checked against their sources (261).
+
+### What Worked
+- **Sequencing the score path.** Running 255 → 256 → 257 → 258 in order, each with its own measured movement, let
+  258 close with one consolidated measurement and a single `SCORING_VERSION` decision instead of an unmeasured
+  number in a tag.
+- **Run-time gates over hand lists, again.** The route walker found 49 `/api/` routes where the flat walk found 0
+  under the newer FastAPI, and the score-call AST gate enumerates every score entry point at test time.
+- **Moving the HUMAN-UAT walkthroughs into automation where the operator asked for it** (259, 260: Playwright plus
+  axe-core), which closed those phases with no visual items left open.
+- **Measuring every score change on identical inputs at fixed commits** (255-09, 256-14, 257-13, 258-13), so each
+  CHANGELOG number names its harness.
+
+### What Was Inefficient
+- **A gate that checked nothing for a release.** The API-auth route gates inspected 0 routes under the FastAPI CI
+  resolves until 260; green meant vacuous.
+- **A live walkthrough found a scoping defect after the code was done.** Reports list hardware from other scans in
+  a shared DB (259 HUMAN-UAT item 3); it shipped as a documented known defect because the fix needs a schema change.
+- **HUMAN-UAT stayed open past close again,** this time 258's seven items.
+- **Bookkeeping drift in SUMMARY frontmatter** (CLASS-01, CBOM-05, HWCVE-01..03 missing) and an unticked
+  257-HUMAN-UAT file had to be reconciled by hand at audit time.
+
+### Patterns Established
+- When phases change score inputs, run them in sequence and close with one consolidated re-measurement before any
+  tag.
+- Publish a GHSA for a fixed private ledger item after the release that carries the fix, and cite it in public
+  files by GHSA id and ledger id only.
+
+### Key Lessons
+- A gate that can pass with zero subjects is not a gate: every enumeration gate should assert it saw at least one
+  thing, on the dependency versions CI actually installs.
+- A per-scan artifact built from a table with no `scan_id` will mix scans as soon as two share a DB; check that
+  every row type a report reads is tied to the scan.
+- A merge or projection path needs the same field list as the per-scan path; W-3's merged CBOM missed the CVE ids
+  that 259 added to the per-scan CBOM.
+
+### Cost Observations
+- Not measured for this milestone (no per-model session data was recorded).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution

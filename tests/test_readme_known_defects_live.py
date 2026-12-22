@@ -71,11 +71,24 @@ def _ledger_status(row_id: str) -> str | None:
     return None
 
 
+def _requirement_sources() -> list[Path]:
+    # The live REQUIREMENTS.md first; at a milestone close it moves to
+    # .planning/milestones/vX.Y-REQUIREMENTS.md (newest first), so look there too.
+    def _version(p: Path) -> tuple[int, ...]:
+        return tuple(int(n) for n in re.findall(r"\d+", p.name.split("-")[0]))
+
+    found = (_ROOT / ".planning" / "milestones").glob("v*-REQUIREMENTS.md")
+    archived = [p for _, p in sorted(((_version(p), p) for p in found), reverse=True)]
+    return ([_REQUIREMENTS] if _REQUIREMENTS.is_file() else []) + archived
+
+
 def _requirement_open(req_id: str) -> bool:
-    text = _REQUIREMENTS.read_text(encoding="utf-8")
-    m = re.search(r"^- \[( |x|X)\] \*\*%s\*\*" % re.escape(req_id), text, re.M)
-    assert m, f"{req_id} not found in REQUIREMENTS.md"
-    return m.group(1) == " "
+    pattern = re.compile(r"^- \[( |x|X)\] \*\*%s\*\*" % re.escape(req_id), re.M)
+    for path in _requirement_sources():
+        m = pattern.search(path.read_text(encoding="utf-8"))
+        if m:
+            return m.group(1) == " "
+    raise AssertionError(f"{req_id} not found in REQUIREMENTS.md or an archived milestone copy")
 
 
 def live_divergence_keys() -> list[str]:
