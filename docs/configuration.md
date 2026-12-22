@@ -236,9 +236,10 @@ How each slot bounds a probe:
   deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
   across every redirect hop of the metadata fetch.
 - **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
-  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP, LDAP connect and LDAP
-  receive legs). The LDAP legs' bound is not verified in CI, because `ldap3` is absent there; the CI test
-  covers the TCP and UDP legs only.
+  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP and LDAP legs, and for a
+  target written as an IP address a fourth for the realm probe). The LDAP leg has one hard deadline of
+  `kerberos_seconds` covering connect, bind and its directory reads (Phase 266). Name resolution is not
+  bounded on any leg.
 - **Not bounded by the SAML deadline:** a peer that drip-feeds bytes (the HTTP read timeout restarts on
   every chunk) and hostname resolution during URL validation (`socket.getaddrinfo`). Neither is capped
   by `saml_seconds`.
@@ -475,8 +476,8 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `jwt_targets` | list[str] | `[]` | `enable_jwt` | REST endpoint URLs for the JWT/API scanner |
 | `container_targets` | list[str] | `[]` | `enable_container` | Docker image refs for the container/binary scanner |
 | `source_targets` | list[str] | `[]` | `enable_source` | Local repository directory paths for the source scanner (URLs are rejected — clone first) |
-| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased, and an IP address is used as the realm as-is, which a real KDC rejects |
-| `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string |
+| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased. An IP address is never used as the realm: the scanner asks the KDC, then the directory's rootDSE, and if neither names a realm the target gets a "realm unknown" coverage row. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
+| `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string with no backslash (write `Administrator` or `Administrator@REALM`) |
 | `saml_targets` | list[str] | `[]` | `enable_saml` | SAML IdP/SP metadata URLs |
 | `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture |
 | `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver host used for DNSSEC lookups |
@@ -976,8 +977,11 @@ target. When the target's OIDC discovery document names a `jwks_uri` on a differ
 fetches that URL without the credential and logs one WARNING naming both origins. A JWT target
 given as `http://` still receives the credential, in cleartext, and QUIRK logs one WARNING that
 names the origin (never the secret).
-The REST fuzzer does not attach the credential to its probes. It uses a bearer token only to forge
-the `--fuzz-jwt-alg-confusion` test token. Credentials are never
+The REST fuzzer attaches the credential to its ordinary probes only over HTTPS and only to the
+configured base host, never over plaintext HTTP and never on the forged `--fuzz-jwt-alg-confusion`
+token probe (it uses a bearer token to forge that token). It replaces any auth placeholder the spec
+generator would send, does not follow redirects, and keeps the secret out of logs, findings and
+error messages (Phase 266). Credentials are never
 persisted to SQLite, the CBOM, log files, or the dashboard — they live only in-process for the
 duration of the run.
 
@@ -1115,9 +1119,9 @@ install lightweight. Running `--fuzz` without `[api]` installed sends no fuzz re
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source) naming a local spec file: with a URL spec the fuzz phase cannot re-read the spec and sends no fuzz requests. Also requires an interactive `CONFIRM` prompt before any request is sent. |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source): a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. Also requires an interactive `CONFIRM` prompt before any request is sent. |
 | `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. |
-| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent). |
+| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent; values below 1 are rejected with `QRK-FUZZ-003`). |
 
 ### CONFIRM gate and non-TTY hard-abort (FUZZ-01, FUZZ-03)
 
@@ -1162,6 +1166,8 @@ argument-validation time when `--fuzz` is set, before any config load or scan ph
 `--fuzz-budget` above the hard max is **rejected with an error, not silently clamped down to 500**. The
 boundary is inclusive: `500` is accepted, `501` is rejected. A request that exceeds the
 ceiling prints coded error `QRK-FUZZ-002` and exits `2`. The default of `50` is unchanged.
+Since Phase 266 the floor is checked the same way: `0` or a negative value prints `QRK-FUZZ-003`
+and exits `2`, because a budget that sends no requests would read as a clean API.
 See [docs/error-codes.md](error-codes.md) for the `FUZZ` error domain's full cause/fix
 text.
 
@@ -1175,7 +1181,7 @@ standard findings table:
 | TLS downgrade accepted | HIGH | Server accepted a downgraded TLS version on a REST endpoint |
 | Weak cipher accepted | HIGH | Server negotiated a weak cipher suite on a REST endpoint |
 | HSTS header missing | HIGH | `Strict-Transport-Security` header absent on an HTTPS endpoint |
-| HTTP-only credential transmission | HIGH | The spec declares a plain `http://` endpoint and the scan was given an `--auth-*` credential. QUIRK does not send the credential to test whether the endpoint accepts it — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
+| HTTP-only credential transmission (`http_creds`) | MEDIUM | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested). One row per run when a top-level `servers` URL is `http://` and the spec declares authentication (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential to an `http://` URL. Being MEDIUM, it does not feed `agility_fuzz_crypto_posture_ratio` |
 | JWT alg-confusion acceptance | CRITICAL | Server accepted an RS256→HS256 forged token (requires `--fuzz-jwt-alg-confusion`) — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
@@ -1858,9 +1864,9 @@ Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in t
 | `--auth-basic [REF]` | none | HTTP Basic credential reference; the resolved value must be `user:password` (QUIRK base64-encodes it; do not pre-encode; a value with no colon is rejected); same reference forms. The header is sent with the JWKS request |
 | `--openapi-spec FILE_OR_URL` | none | Local OpenAPI/Swagger spec file, or an HTTP(S) URL within the configured scan targets (scope gate enforced before any fetch). Overrides `scan.openapi_spec_path` |
 | `--inventory-code-signing` | `false` | Inventory code-signing certificates from LDAP `userCertificate` attributes (Phase 95 CSIGN-01) and from the Code Signing EKU on leaf certificates the TLS phase captured |
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs a local OpenAPI spec file from `--openapi-spec` or `scan.openapi_spec_path`; a URL spec is not fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs an OpenAPI spec from `--openapi-spec` or `scan.openapi_spec_path`: a local file, or an in-scope URL that is fetched once and fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
 | `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance = CRITICAL |
-| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped) |
+| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped, and values below 1 are rejected with `QRK-FUZZ-003`) |
 | `--enable-snmp` | `false` | Enable SNMP hardware fingerprinting: probes discovered hosts on UDP/161 with SNMP v2c for `sysDescr`/`sysName`/`sysObjectID`. Needs the `quirk-scanner[hw]` extra |
 | `--enable-modbus` | `false` | Enable Modbus/TCP fingerprinting (one read-only Read Device Identification request to port 502). Targets PLCs and RTUs: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
 | `--enable-bacnet` | `false` | Enable BACnet/IP fingerprinting (a directed-unicast Who-Is over the standard BACnet/IP UDP port, then two ReadProperty requests, for model name and firmware revision, to a device that answers). Targets building-automation controllers: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |

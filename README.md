@@ -99,7 +99,7 @@ The dashboard has no login by default and is meant for local use. To require one
 |---|---|---|
 | **JWT / OIDC APIs** | JWKS keys and signing algorithms, following OIDC discovery | `enable_jwt` |
 | **OpenAPI specs** | Declared security schemes, plaintext servers, unauthenticated endpoints | `--openapi-spec` |
-| **REST crypto fuzzing** | Active probing of an API's crypto posture, with an optional JWT algorithm-confusion probe (`--fuzz-jwt-alg-confusion`); asks for interactive confirmation and does not run without a terminal | `--fuzz` with a local `--openapi-spec` file, `[api]` extra |
+| **REST crypto fuzzing** | Active probing of an API's crypto posture, with an optional JWT algorithm-confusion probe (`--fuzz-jwt-alg-confusion`); asks for interactive confirmation and does not run without a terminal | `--fuzz` with `--openapi-spec` (a local file or an in-scope URL), `[api]` extra |
 | **SAML / OIDC identity providers** | IdP metadata signing and encryption certificates and algorithms | `enable_saml` |
 | **Kerberos** | KDC encryption types, from an unauthenticated AS-REQ | `enable_kerberos`, `[identity]` extra |
 | **AD CS** | CA certificates and templates, read over LDAP; checks templates for ESC1–ESC8 misconfigurations (ESC4/5/7/8 recorded as coverage gaps), which feed the score and the CBOM | `enable_adcs` |

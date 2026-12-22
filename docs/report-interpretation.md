@@ -76,6 +76,8 @@ In 5.28.0, the error recorded when source code scanning cannot run (see *Scan Co
 
 Identity Trust measures certificate and identity-protocol health. This subscore captures expired and self-signed certificates (which cause browser warnings and break trust chains), weak Kerberos, SAML, DNSSEC, S/MIME and AD CS configurations where those scanners ran, and rewards services that enforce mutual TLS (mTLS). A Kerberos result with no encryption-type data does not count as identity evidence: a placeholder row, an unreachable or never-probed KDC, or a KDC error reply leaves Identity Trust unassessed unless something else assesses it. The impact values in the §3.1–§3.4 tables are the default (balanced) profile weights.
 
+A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm, then reads it from the directory; when neither names one, the target gets a `kerberos-unreachable` coverage row whose reason begins "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" and lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `invalid_input`), so it lowers coverage and the scan-error count rather than the identity score. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
+
 | Driver | Max Impact | Trigger |
 |--------|-----------|---------|
 | Expired certificates | −14 pts | Certificates past their `Not After` date |
@@ -107,6 +109,8 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
 | Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing |
+
+The REST fuzz row `http_creds` reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". It is MEDIUM since Phase 266, so it does not enter the fuzz posture count above. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
 
 The "High-impact findings ratio" driver that earlier scoring versions listed here no longer exists. Open CRITICAL and HIGH findings now limit the headline score through the ceilings described in §3.6, not through the agility subscore.
 
@@ -461,7 +465,7 @@ The table below maps common finding titles to their plain-English explanation an
 | Finding | Severity | Plain-English Explanation | Client Action |
 |---------|----------|--------------------------|---------------|
 | Plaintext HTTP service detected | HIGH | Service responding over HTTP with no TLS | Enable TLS, redirect HTTP → HTTPS |
-| HTTP on TLS-designated port | HIGH | HTTP found on a port expected to serve TLS (by default 443, 4433, 5001, 8443, 9443 or 10443) | Check service config — likely misconfigured |
+| HTTP on TLS-designated port | HIGH | HTTP found on a port expected to serve TLS (by default 443, 4433, 5001, 8443, 9443 or 10443, plus any `scan.tls_designated_ports` you configure) | Check service config — likely misconfigured |
 | Only legacy TLS versions offered (no TLS 1.2+) | HIGH | The highest TLS version the endpoint offers is TLS 1.1 or older, including servers that offer only SSLv2 or SSLv3; no modern protocol is available to negotiate | Enable TLS 1.2 or 1.3 and retire the legacy protocols |
 | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW | Server offers TLS 1.0/1.1 alongside TLS 1.2+; on the dashboard the same finding is titled "Legacy TLS versions offered alongside TLS 1.2+" | Disable TLS 1.0/1.1 in server config |
 | Weak TLS cipher suites accepted | HIGH | The endpoint accepts RC4, 3DES, NULL, EXPORT or MD5 cipher suites, or SSLv2/SSLv3 (the dashboard titles it "Weak cipher suites enabled") | Remove the weak suites from the server cipher list |
@@ -631,9 +635,13 @@ depends on the order rows were stored in. Several rows at one host and port that
 same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
 recommendation), so two undersized RSA keys of different sizes, or TLS 1.0 and TLS 1.1 rows, at one address are one
 finding even though the dashboard's text names each row's own key size or version. A skipped scanner or connector is a coverage gap
-in the report and adds nothing to the dashboard Findings page. One case is still known to
-differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
-(`scan.tls_ports`). An endpoint whose TLS handshake failed raises only "TLS
+in the report and adds nothing to the dashboard Findings page. A customized list of
+TLS-designated ports (`scan.tls_designated_ports`) now applies on every surface (Phase 266): the
+merged-sensor view, notifications, Trends and the dashboard's per-scan views read the console's
+config and show "HTTP on TLS-designated port" as the report does. One case can still differ: those
+surfaces re-derive with the console's current ports, so a scan run with a per-job config override
+or another `--config` whose designated ports differ shows the finding in its own report but not
+there (or the reverse). An endpoint whose TLS handshake failed raises only "TLS
 handshake blocked assessment"; one whose scan failed after a completed handshake keeps the findings it observed (a
 legacy version, an expired or self-signed certificate, and so on, which can be HIGH or CRITICAL) beside "TLS
 capability enumeration incomplete", on both surfaces. The scheduled-scan drift notification now uses the Trends
@@ -2919,19 +2927,19 @@ differently on the two pipelines. If you re-run an older scan and its Modern TLS
 subscore differs from what was previously reported for the same estate, that is this contributor
 change, not a regression.
 
-**What this gate does not claim.** One title-vocabulary gap is known and deliberately left open:
-the finding title `"HTTP on TLS-designated port"` has no dashboard emission site at all, so it
-cannot be bridged the way the two fixed counts were (the title bridge records it as an
-unbridgeable latent divergence). On an estate where a plaintext-HTTP service happens to run on a
-TLS-designated port, the dashboard pipeline counts it as ordinary plaintext HTTP, while the report
-counts it under the separate "HTTP on TLS-designated ports" Hygiene contributor. The two contributors
-weigh differently, so the headline scores diverge, a Hygiene-category divergence identical in shape
-to the two closed ones.
+**What this gate does not claim.** The finding title `"HTTP on TLS-designated port"` is now
+emitted by the dashboard pipeline too, including for ports in the console's
+`scan.tls_designated_ports` (Phase 266). The remaining gap is per-scan configuration: the dashboard
+and the other derived surfaces use the console's current ports, not the ports of the config a scan
+ran with. If those differ, the dashboard counts the service as ordinary plaintext HTTP (or the
+reverse) while the report counts it under the separate "HTTP on TLS-designated ports" Hygiene
+contributor. The two contributors weigh differently, so the headline scores diverge.
 
 **What this means in practice:** the two pipelines' headline scores agree for the fixtures the
 regression tests cover. If you ever see the headline score, a subscore, the CRITICAL count, or the
 certificate count differ across the two pipelines for the same scan, check the known cause
-first: a report-side `"HTTP on TLS-designated port"` finding. The calibration is no longer a cause:
+first: a report-side `"HTTP on TLS-designated port"` finding on a scan whose config designated
+different ports from the console's. The calibration is no longer a cause:
 both pipelines score a scan with the profile and `intelligence.calibration_overrides` it recorded
 when it ran (§3.6, "One scan, one calibration"), whichever scan you are viewing. Any other
 divergence is a defect to report, not an expected artifact difference.
