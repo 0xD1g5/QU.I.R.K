@@ -149,6 +149,10 @@ class KerberosPrincipalUnknown(Exception):
         self.error_code = error_code
 
 
+# 266-06 D-22: reason for a reply with bytes after the decoded message.
+_TRAILING_BYTES_REASON = "KDC reply has trailing bytes after the message"
+
+
 class KerberosUnrecognisedReply(Exception):
     """The KDC port answered with bytes that decode as neither KRB_ERROR nor
     AS-REP (garbage, a truncated reply, or a non-Kerberos service).
@@ -503,22 +507,31 @@ def _parse_preauth_etypes(error_pkt) -> list:
     """
     try:
         method_data_raw = bytes(error_pkt['e-data'])
-        method_data = decoder.decode(method_data_raw, asn1Spec=MethodData())[0]
+        # 266-06 D-22: the same remainder rule inside the e-data.  Raised in
+        # this try on purpose: any undecodable e-data is the no-etype-info
+        # case (KerberosPreauthNoEtypes), never an etype list.
+        method_data, rest = decoder.decode(method_data_raw, asn1Spec=MethodData())
+        if rest:
+            raise ValueError("METHOD-DATA has trailing bytes")
         etypes = []
         for method in method_data:
             ptype = int(method['padata-type'])
             if ptype == int(constants.PreAuthenticationDataTypes.PA_ETYPE_INFO2.value):
-                info2 = decoder.decode(
+                info2, rest = decoder.decode(
                     bytes(method['padata-value']),
                     asn1Spec=ETYPE_INFO2()
-                )[0]
+                )
+                if rest:
+                    raise ValueError("ETYPE-INFO2 has trailing bytes")
                 for entry in info2:
                     etypes.append(int(entry['etype']))
             elif ptype == int(constants.PreAuthenticationDataTypes.PA_ETYPE_INFO.value):
-                info1 = decoder.decode(
+                info1, rest = decoder.decode(
                     bytes(method['padata-value']),
                     asn1Spec=ETYPE_INFO()
-                )[0]
+                )
+                if rest:
+                    raise ValueError("ETYPE-INFO has trailing bytes")
                 for entry in info1:
                     etypes.append(int(entry['etype']))
     except Exception as exc:  # noqa: BLE001 - untrusted bytes (230-REVIEW-R3 WR-01)
@@ -709,21 +722,28 @@ def _classify_kdc_reply(reply: bytes, realm: str, client_name, principal: str) -
     # decoding it (pyasn1 raises IndexError, not only PyAsn1Error, on some
     # malformed indefinite-length input) means "not a KRB_ERROR"; the exception
     # types are deliberately not enumerated.
+    #
+    # 266-06 D-22 (RESEARCH M9): pyasn1 returns any bytes after the message as
+    # a silent remainder.  The remainder is kept, and a non-empty one is
+    # rejected AFTER the decode ``try`` (Pitfall 10: raised inside it, the bare
+    # ``except`` would swallow it and fall through to the AS-REP branch).
     try:
-        err = decoder.decode(r, asn1Spec=KRB_ERROR())[0]
+        err, rest = decoder.decode(r, asn1Spec=KRB_ERROR())
         code = int(err['error-code'])
     except Exception:  # noqa: BLE001 - untrusted bytes
         # Not a KRB_ERROR.  Conclude "no pre-auth required" only if the reply
         # positively decodes as an AS-REP (230-REVIEW WR-01); garbage, a
         # truncated reply or a non-Kerberos service raises instead.
         try:
-            rep = decoder.decode(r, asn1Spec=AS_REP())[0]
+            rep, rep_rest = decoder.decode(r, asn1Spec=AS_REP())
             rep_realm = str(rep['crealm'])
             rep_cname = [str(c) for c in rep['cname']['name-string']]
         except Exception as exc:  # noqa: BLE001 - untrusted bytes
             raise KerberosUnrecognisedReply(
                 "KDC reply decodes as neither KRB_ERROR nor AS-REP"
             ) from exc
+        if rep_rest:
+            raise KerberosUnrecognisedReply(_TRAILING_BYTES_REASON)
         # 230-REVIEW-R2 IN-04: only an AS-REP that answers THIS probe proves
         # "no pre-auth required".  Case-insensitive on both: realms are
         # conventionally upper-case, and AD matches principal names without
@@ -735,6 +755,8 @@ def _classify_kdc_reply(reply: bytes, realm: str, client_name, principal: str) -
                 "AS-REP does not answer the probe (realm or principal mismatch)"
             )
         return []
+    if rest:
+        raise KerberosUnrecognisedReply(_TRAILING_BYTES_REASON)
     if code == preauth_required:
         return _parse_preauth_etypes(err)
     if code == principal_unknown:

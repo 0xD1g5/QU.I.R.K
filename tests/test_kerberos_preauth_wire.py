@@ -27,7 +27,8 @@ from tests import kerberos_wire_helpers as kwh
 ETYPES = [23, 17, 18, 1]
 
 
-def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False):
+def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False,
+               edata_suffix=b""):
     """Build DER KRB_ERROR bytes; PA-ETYPE-INFO2 e-data only when etypes given.
 
     ``enc_ts_only`` builds e-data whose METHOD-DATA carries only a
@@ -61,7 +62,7 @@ def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False):
         pa["padata-value"] = encoder.encode(info2)
         md = METHOD_DATA()
         md.setComponentByPosition(0, pa)
-        err["e-data"] = encoder.encode(md)
+        err["e-data"] = encoder.encode(md) + edata_suffix
     elif enc_ts_only:
         pa = PA_DATA()
         pa["padata-type"] = int(constants.PreAuthenticationDataTypes.PA_ENC_TIMESTAMP.value)
@@ -928,3 +929,78 @@ class TestKerberosPreauthWire:
         is_match = shape.startswith("asrep-match")
         assert ("kerberos-no-preauth" in details) == is_match
 
+    # --- 266-06 D-22 / D-23: a reply with bytes after the message -------------
+    # pyasn1 returns the undecoded remainder silently (RESEARCH M9), so a valid
+    # KRB_ERROR or AS-REP followed by smuggled bytes used to be read as a valid
+    # answer.  The remainder is now kept and rejected outside the decode try
+    # (Pitfall 10).
+
+    _TRAILING = "KDC reply has trailing bytes after the message"
+
+    def _assert_trailing_row(self, rows):
+        assert [r.service_detail for r in rows] == [
+            "kerberos-etypes-unavailable-unrecognised-reply"
+        ]
+        assert self._TRAILING in rows[0].scan_error
+        assert not any(r.service_detail == "kerberos-no-preauth" for r in rows)
+
+    @pytest.mark.parametrize("leg", ["tcp", "udp"])
+    def test_krb_error_with_trailing_bytes_is_unrecognised(
+        self, leg, fake_kdc_factory, fake_udp_kdc_factory, monkeypatch
+    ):
+        import quirk.scanner.kerberos_scanner as ks
+
+        blob = _krb_error(25, ETYPES, realm="127.0.0.1") + b"XYZ"
+        kdc = (fake_kdc_factory if leg == "tcp" else fake_udp_kdc_factory)(fixed_blob=blob)
+        _redirect_kdc(monkeypatch, kdc.port)
+        rows, exc, _ = kwh.run_with_watchdog(
+            lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=2), budget=15,
+        )
+        assert exc is None, repr(exc)
+        self._assert_trailing_row(rows)
+
+    @pytest.mark.parametrize("leg", ["tcp", "udp"])
+    def test_matching_as_rep_with_trailing_bytes_is_not_no_preauth(
+        self, leg, fake_kdc_factory, fake_udp_kdc_factory, monkeypatch
+    ):
+        import quirk.scanner.kerberos_scanner as ks
+
+        blob = _as_rep(realm="127.0.0.1") + b"XYZ"
+        kdc = (fake_kdc_factory if leg == "tcp" else fake_udp_kdc_factory)(fixed_blob=blob)
+        _redirect_kdc(monkeypatch, kdc.port)
+        rows, exc, _ = kwh.run_with_watchdog(
+            lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=2), budget=15,
+        )
+        assert exc is None, repr(exc)
+        self._assert_trailing_row(rows)
+
+    def test_probe_kdc_trailing_bytes_raises_unrecognised(self, fake_kdc_factory):
+        import quirk.scanner.kerberos_scanner as ks
+
+        kdc = fake_kdc_factory(fixed_blob=_krb_error(6) + b"\x00")
+        with pytest.raises(ks.KerberosUnrecognisedReply, match=self._TRAILING):
+            ks._probe_kdc("127.0.0.1", "LAB.TEST", 3, port=kdc.port)
+
+    def test_exact_replies_classify_as_before(self, fake_kdc_factory, monkeypatch):
+        """Control: the same KRB_ERROR without the suffix still yields etypes."""
+        import quirk.scanner.kerberos_scanner as ks
+
+        kdc = fake_kdc_factory(fixed_blob=_krb_error(25, ETYPES, realm="127.0.0.1"))
+        _redirect_kdc(monkeypatch, kdc.port)
+        rows = ks.scan_kerberos_targets(["127.0.0.1"], timeout=2)
+        assert _row_etypes(rows) == ETYPES
+
+    def test_method_data_with_trailing_bytes_names_no_etypes(self):
+        """266-06 PA-DATA decision: METHOD-DATA with a remainder inside the
+        e-data is not read as an etype list; it is the code-25 no-etype-info
+        case (KerberosPreauthNoEtypes), never etype rows."""
+        import quirk.scanner.kerberos_scanner as ks
+        from pyasn1.codec.der import decoder
+        from impacket.krb5.asn1 import KRB_ERROR
+
+        err = decoder.decode(_krb_error(25, ETYPES, edata_suffix=b"XYZ"),
+                             asn1Spec=KRB_ERROR())[0]
+        with pytest.raises(ks.KerberosPreauthNoEtypes):
+            ks._parse_preauth_etypes(err)
+        exact = decoder.decode(_krb_error(25, ETYPES), asn1Spec=KRB_ERROR())[0]
+        assert ks._parse_preauth_etypes(exact) == ETYPES
