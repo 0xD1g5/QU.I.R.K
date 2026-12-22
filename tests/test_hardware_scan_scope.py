@@ -183,3 +183,122 @@ def test_stamp_console_ingest_uses_payload_id(tmp_path, monkeypatch):
     assert len(rows) == 1
     assert rows[0].push_payload_id == env["payload_id"]
     assert rows[0].scan_run_id is None
+
+
+# ---------------------------------------------------------------------------
+# Fleet (Phase 262 D-07 / D-08 / D-04)
+# ---------------------------------------------------------------------------
+
+
+def _fleet_dev(host, **kw) -> HardwareDevice:
+    return _dev(host=host, **kw)
+
+
+def _kind(**kw):
+    from quirk.dashboard.api.hardware_findings import project_fleet_findings
+
+    items = project_fleet_findings([_fleet_dev("10.9.9.9", **kw)])
+    assert len(items) == 1
+    return items[0]
+
+
+def test_fleet_last_seen_kind_scan():
+    f = _kind(scan_run_id="2026-12-01T00:00:00")
+    assert f.last_seen_kind == "scan"
+    assert f.scan_run_id == "2026-12-01T00:00:00"
+    assert f.push_payload_id is None
+    assert f.scanned_at.endswith("+00:00")
+
+
+def test_fleet_last_seen_kind_check_in():
+    f = _kind(scan_run_id="checkin-1", is_partial_scan=True)
+    assert f.last_seen_kind == "check_in"
+    assert f.scan_run_id == "checkin-1"
+
+
+def test_fleet_last_seen_kind_sensor_push():
+    f = _kind(push_payload_id="payload-1")
+    assert f.last_seen_kind == "sensor_push"
+    assert f.push_payload_id == "payload-1"
+
+
+def test_fleet_last_seen_kind_unrecorded():
+    f = _kind()
+    assert f.last_seen_kind == "unrecorded"
+    assert f.scan_run_id is None and f.push_payload_id is None
+
+
+def test_fleet_projection_keeps_hardware_finding_fields():
+    from quirk.dashboard.api.hardware_findings import (
+        project_fleet_findings,
+        project_hardware_findings,
+    )
+
+    devs = [_fleet_dev("10.1.1.1", scan_run_id="s1"), _fleet_dev("10.1.1.2")]
+    base = {(f.host, f.port): f.model_dump() for f in project_hardware_findings(devs)}
+    fleet = project_fleet_findings(devs)
+    assert len(fleet) == 2
+    for f in fleet:
+        dumped = f.model_dump()
+        for key, value in base[(f.host, f.port)].items():
+            assert dumped[key] == value, key
+
+
+def _client_and_session():
+    from tests.test_dashboard_api import _drift_client_and_session
+
+    return _drift_client_and_session()
+
+
+def _seed(Session, host, **kw):
+    from tests.test_dashboard_api import _seed_hw_device
+
+    kw.setdefault("scanned_at", datetime.now(timezone.utc).replace(tzinfo=None))
+    _seed_hw_device(Session, host=host, port=kw.pop("port", 22), **kw)
+
+
+def test_fleet_endpoint_lists_all_scans_and_legacy_rows():
+    from datetime import timedelta
+
+    client, Session = _client_and_session()
+    t0 = datetime.now(timezone.utc).replace(tzinfo=None)
+    _seed(Session, "10.2.0.1", scan_run_id="scan-A", scanned_at=t0)
+    _seed(Session, "10.2.0.2", push_payload_id="push-1", scanned_at=t0)
+    _seed(Session, "10.2.0.3", scanned_at=t0)  # legacy NULL keys
+    _seed(Session, "10.2.0.1", scan_run_id="checkin-1", is_partial_scan=True,
+          scanned_at=t0 + timedelta(minutes=5))
+    resp = client.get("/api/hardware/fleet")
+    assert resp.status_code == 200
+    devs = resp.json()["devices"]
+    by_host = {d["host"]: d for d in devs}
+    assert set(by_host) == {"10.2.0.1", "10.2.0.2", "10.2.0.3"}
+    assert by_host["10.2.0.3"]["last_seen_kind"] == "unrecorded"
+    assert by_host["10.2.0.2"]["last_seen_kind"] == "sensor_push"
+    assert by_host["10.2.0.1"]["last_seen_kind"] == "check_in"
+    assert by_host["10.2.0.1"]["scan_run_id"] == "checkin-1"
+
+
+def test_fleet_endpoint_empty_db_returns_200_empty():
+    client, _ = _client_and_session()
+    resp = client.get("/api/hardware/fleet")
+    assert resp.status_code == 200
+    assert resp.json() == {"devices": []}
+
+
+def test_fleet_endpoint_requires_auth(monkeypatch):
+    monkeypatch.setenv("QUIRK_API_TOKEN", "test-token")
+    client, _ = _client_and_session()
+    resp = client.get("/api/hardware/fleet")
+    assert resp.status_code in (401, 403)
+
+
+def test_fleet_endpoint_projection_error_returns_empty():
+    client, Session = _client_and_session()
+    _seed(Session, "10.3.0.1", scan_run_id="s")
+    with patch(
+        "quirk.dashboard.api.routes.hardware_drift.project_fleet_findings",
+        side_effect=RuntimeError("boom"),
+    ):
+        resp = client.get("/api/hardware/fleet")
+    assert resp.status_code == 200
+    assert resp.json() == {"devices": []}

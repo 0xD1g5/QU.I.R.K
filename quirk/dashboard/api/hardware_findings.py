@@ -10,7 +10,11 @@ import logging
 
 from quirk.cbom.bridge import _confirm_upstream_mitigation, _detect_crypto_bridges
 from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
-from quirk.dashboard.api.schemas import HardwareComponent, HardwareFinding
+from quirk.dashboard.api.schemas import (
+    FleetHardwareFinding,
+    HardwareComponent,
+    HardwareFinding,
+)
 from quirk.scanner import hw_cve
 from quirk.scanner.hardware_projection import correlate_hardware_cves
 from quirk.scanner.hardware_tier import TIER_ORDER as _TIER_ORDER
@@ -130,6 +134,54 @@ def project_hardware_findings(devices) -> list[HardwareFinding]:
         return results
     except Exception:
         logger.exception("project_hardware_findings failed (advisory-only, skipping)")
+        return []
+
+
+def last_seen_kind(device) -> str:
+    """Derive how a fleet device was last seen (Phase 262 D-04/D-08).
+
+    sensor push beats everything; else a scan key plus is_partial_scan is a
+    check-in; else a scan key is a full scan; no keys is pre-5.33 (unrecorded).
+    """
+    if getattr(device, "push_payload_id", None):
+        return "sensor_push"
+    if getattr(device, "scan_run_id", None):
+        return "check_in" if getattr(device, "is_partial_scan", False) else "scan"
+    return "unrecorded"
+
+
+def project_fleet_findings(devices) -> list[FleetHardwareFinding]:
+    """Fleet projection: HardwareFinding fields plus per-row provenance (D-07).
+
+    Advisory-only and non-fatal: any error returns an empty list.
+    """
+    try:
+        if not devices:
+            return []
+        devices = list(devices)
+        results: list[FleetHardwareFinding] = []
+        # project_hardware_findings sorts by tier, so project one device at a
+        # time (bridge pairing needs the whole list, so pass it per call and
+        # pick this device's finding by identity of the single-device call).
+        bridge_status = _bridge_status_by_host(devices)
+        for d in devices:
+            base = project_hardware_findings([d])
+            if not base:
+                continue
+            data = base[0].model_dump()
+            host = getattr(d, "host", "") or ""
+            data["bridge_status"] = bridge_status.get(host)
+            results.append(FleetHardwareFinding(
+                **data,
+                last_seen_kind=last_seen_kind(d),
+                scan_run_id=getattr(d, "scan_run_id", None),
+                push_payload_id=getattr(d, "push_payload_id", None),
+                scanned_at=stamp_utc_iso(getattr(d, "scanned_at", None)),
+            ))
+        results.sort(key=lambda f: _TIER_ORDER.get(f.remediation_tier, 99))
+        return results
+    except Exception:
+        logger.exception("project_fleet_findings failed (advisory-only, skipping)")
         return []
 
 

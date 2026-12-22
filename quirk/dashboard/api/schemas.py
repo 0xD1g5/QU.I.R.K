@@ -401,6 +401,29 @@ class HardwareFinding(BaseModel):
     is_partial_scan: bool = False
 
 
+class FleetHardwareFinding(HardwareFinding):
+    """One fleet-wide hardware device (Phase 262 D-07/D-08).
+
+    Read-only and advisory-only: never feeds the readiness score. Adds the
+    per-row provenance the per-scan ``HardwareFinding`` deliberately lacks.
+    ``last_seen_kind`` "unrecorded" means the row was written before 5.33
+    (no scan or push key stamped, D-04).
+    """
+    last_seen_kind: Literal["scan", "check_in", "sensor_push", "unrecorded"]
+    scan_run_id: Optional[str] = None
+    push_payload_id: Optional[str] = None
+    scanned_at: Optional[str] = None
+
+
+class FleetHardwareResponse(BaseModel):
+    """GET /api/hardware/fleet response body (Phase 262 D-07).
+
+    Read-only, advisory-only, fleet-wide (newest successful row per
+    host/port across all scans); never feeds the readiness score.
+    """
+    devices: List[FleetHardwareFinding] = []
+
+
 # ---- Hardware Lifecycle Drift (Phase 156 HWLC-10/11) ----
 
 # V5 input-validation: the three direction literals a drift event may carry.
