@@ -366,7 +366,14 @@ def purge_stale_hardware_history(session, hw_batch, cfg, logger=None) -> int:
 
 
 def persist_and_reconcile(
-    session, devices, cfg, logger=None, owns_session: bool = True
+    session,
+    devices,
+    cfg,
+    logger=None,
+    owns_session: bool = True,
+    *,
+    scan_run_id=None,
+    push_payload_id=None,
 ) -> tuple:
     """Shared persist + purge + reconcile helper for hardware device batches
     (Phase 158 HWLC-15).
@@ -420,12 +427,24 @@ def persist_and_reconcile(
     are handed to the notification dispatcher. The return contract is unchanged
     — dispatch is advisory-only, non-fatal, and cannot perturb ``(purged_count,
     inserted_events)``.
+
+    Phase 262 D-02: ``scan_run_id`` / ``push_payload_id`` (keyword-only) stamp
+    every device in the batch whose field is still ``None`` (fill-if-None)
+    before it is added. This is the single chokepoint for every hardware
+    write, so full scans and SNMP sweeps pass the scan's run id, console
+    ingest passes the push payload id, and check-in passes its own check-in
+    run id so check-in rows belong to no scan report. Neither key travels on
+    the sensor wire.
     """
     if not devices:
         return (0, [])
     try:
         purged = purge_stale_hardware_history(session, devices, cfg, logger)
         for dev in devices:
+            if scan_run_id and getattr(dev, "scan_run_id", None) is None:
+                dev.scan_run_id = scan_run_id
+            if push_payload_id and getattr(dev, "push_payload_id", None) is None:
+                dev.push_payload_id = push_payload_id
             session.add(dev)
         session.commit()
         events: list = []

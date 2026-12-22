@@ -1455,7 +1455,9 @@ def run_ot_supplemental_and_persist(
                 # reconcile are all delegated to the shared
                 # persist_and_reconcile() helper (D-158-A/D-158-B) — no
                 # inline purge/commit/reconcile block here anymore.
-                _purged, _ = persist_and_reconcile(_hw_sess, hw_batch, cfg, logger)
+                _purged, _ = persist_and_reconcile(_hw_sess, hw_batch, cfg, logger,
+                    scan_run_id=(run_stats or {}).get("started_utc"),
+                )
             logger.info(f"Hardware fingerprint: {len(hw_batch)} device(s) recorded")
             if _purged:
                 logger.info(f"Hardware history retention: {_purged} stale device row(s) purged")
@@ -1804,7 +1806,9 @@ def run_snmp_sweep_and_persist(
             with get_session(db_path) as _snmp_sess:
                 # A-08: ONE call; updated rows are re-attached by session.add()
                 # so their in-place changes are UPDATEd.
-                persist_and_reconcile(_snmp_sess, _snmp_new_batch + _snmp_updated, cfg, logger)
+                persist_and_reconcile(_snmp_sess, _snmp_new_batch + _snmp_updated, cfg, logger,
+                    scan_run_id=(run_stats or {}).get("started_utc"),
+                )
         except Exception as _snmp_db_err:
             logger.warning(
                 f"SNMP fingerprint DB write failed (advisory-only, non-fatal): "
@@ -1881,7 +1885,9 @@ def run_check_in(cfg, args, logger) -> int:
             devices = check_in_fingerprint_devices(
                 known, cfg=cfg, timeout=hw_timeout, logger=logger,
             )
-            _purged, drift_events = persist_and_reconcile(sess, devices, cfg, logger)
+            _purged, drift_events = persist_and_reconcile(
+                sess, devices, cfg, logger, scan_run_id=run_id
+            )
             if _purged:
                 logger.info(f"Hardware history retention: {_purged} stale device row(s) purged")
             _print_check_in_summary(devices, drift_events, logger)
@@ -1900,6 +1906,7 @@ def _print_check_in_summary(devices: list, drift_events: list, log) -> None:
     Format::
 
         [Check-in re-probe - partial scan, not scored]
+          Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.
           Devices re-probed: N | Success: X | Failed: Y | Drift events: Z
           Not scored - run a full scan for an updated readiness score.
 
@@ -1916,6 +1923,7 @@ def _print_check_in_summary(devices: list, drift_events: list, log) -> None:
     failed = len(devices) - success
     log.info(
         "[Check-in re-probe - partial scan, not scored]\n"
+        "  Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.\n"
         "  Devices re-probed: %d | Success: %d | Failed: %d | Drift events: %d\n"
         "  Not scored - run a full scan for an updated readiness score.",
         len(devices),

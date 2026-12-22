@@ -821,7 +821,12 @@ def _ingest_envelope(
             # this point, so the inconsistency window is not practically
             # reachable; worst case is advisory-only data committing early.
             persist_and_reconcile(
-                db, hw_rows, None, logger, owns_session=_own_session
+                db,
+                hw_rows,
+                None,
+                logger,
+                owns_session=_own_session,
+                push_payload_id=payload_id,
             )
 
         if _own_session:
