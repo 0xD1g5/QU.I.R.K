@@ -795,7 +795,7 @@ def test_numeric_equality_with_roadmap_surface():
     endpoint here intentionally has one unambiguous `scan_run_id` so this
     test isolates WR-02(a)'s vacuity fix from WR-02(b)'s divergence risk
     (multiple/legacy `scan_run_id` values), which is covered separately by
-    `test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces`.
+    `test_storyline_lift_matches_roadmap_for_legacy_null_row`.
     """
     client, TestingSession = _client_and_session()
     scan_run_id = "2026-09-12T06:00:00"
@@ -833,28 +833,19 @@ def test_numeric_equality_with_roadmap_surface():
     assert story_data["theme_score_lift"] == roadmap_node["score_lift"]
 
 
-def test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces():
-    """WR-02(b): demonstrates the real divergence risk the review flagged, on
-    the sharpest fixture that provokes it -- a legacy row with
-    `scan_run_id IS NULL`. `lift_context_for_scan` (storyline drawer) opens
-    with `if not scan_run_id: return {}` (`scan.py:1300-1301`), so ANY finding
-    whose endpoint has a falsy `scan_run_id` -- the documented common legacy
-    case -- gets `theme_score_lift: None` (A2) from the drawer, no matter how
-    real and positive the underlying evidence's lift actually is.
+def test_storyline_lift_matches_roadmap_for_legacy_null_row():
+    """Phase 264 D-13/D-14 (SENSOR-12): the drawer and the roadmap agree for a
+    legacy row with `scan_run_id IS NULL`.
 
-    The roadmap surface's "latest scan" (`get_latest_scan`, no `scan_id`
-    query param) resolves its endpoint set via a `SESSION_BRACKET` time
-    window around `MAX(scanned_at)` with NO `scan_run_id` filter at all
-    (`scan.py:1755-1763`) -- it picks up this same NULL-`scan_run_id` endpoint
-    just fine and computes a real, non-null lift for the very same slug.
-
-    This is a documented, accepted constraint (WR-02(b), not fixed by a
-    shared-resolution refactor in this pass -- see the cross-referencing
-    docstrings on `lift_context_for_scan` and `get_latest_scan`), not a
-    corrected behavior: the test locks down what CURRENTLY happens (a genuine
-    number on one surface, an honest absence on the other, for the identical
-    finding) so a future change to either resolution strategy is caught here
-    first rather than silently drifting further.
+    Until Phase 264 this test was
+    `test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces` and
+    locked the opposite: `lift_context_for_scan` short-circuited to `{}` for
+    a falsy `scan_run_id`, so the drawer showed no lift (A2) while the
+    roadmap, which resolves "the latest scan" for a NULL-key row through the
+    `SESSION_BRACKET` window, showed a real number for the same slug. Both
+    surfaces now resolve the scan through `_resolve_scan_endpoints` and score
+    it with `lift_context_for_endpoints`, so the two live API responses must
+    give the same non-null value.
     """
     client, TestingSession = _client_and_session()
     slug = "high-impact-findings"
@@ -874,18 +865,12 @@ def test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces():
         TestingSession, scan_run_id=None, slug=slug, cli_title=cli_title, host="10.0.0.1",
     )
 
-    # Roadmap ("latest scan") resolves this NULL-scan_run_id endpoint via the
-    # SESSION_BRACKET window and computes a real lift for the slug.
     roadmap_resp = client.get("/api/scan/latest")
     assert roadmap_resp.status_code == 200
     roadmap_nodes = roadmap_resp.json()["roadmap"]["nodes"]
     roadmap_node = next(n for n in roadmap_nodes if n["slug"] == slug)
     assert roadmap_node["score_lift"] is not None
 
-    # Storyline drawer opened from the SAME finding: `ep.scan_run_id` is
-    # None, so `lift_context_for_scan` short-circuits to `{}` and the drawer
-    # renders A2 (theme_score_lift: None) for the identical slug the roadmap
-    # page just reported a real number for.
     story_resp = client.get(
         f"/api/findings/{ep_id}/storyline",
         params={"title": cli_title},
@@ -893,12 +878,7 @@ def test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces():
     assert story_resp.status_code == 200
     story_data = story_resp.json()
     assert story_data["theme_slug"] == slug
-    assert story_data["theme_score_lift"] is None
-
-    # The divergence itself, stated as one assertion: same finding, same
-    # slug, same scan -- two different answers depending on which surface
-    # the operator is looking at.
-    assert story_data["theme_score_lift"] != roadmap_node["score_lift"]
+    assert story_data["theme_score_lift"] == roadmap_node["score_lift"]
 
 
 def test_theme_score_lift_null_when_no_modelable_delta(monkeypatch):

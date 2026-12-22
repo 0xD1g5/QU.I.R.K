@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react"
 import type { FindingStoryline } from "@/types/api"
 import { fetchApi } from "@/lib/api"
+import { useSelectedScan } from "@/hooks/useSelectedScan"
 
 interface FindingStorylineTarget {
   id: number | null
@@ -33,6 +34,11 @@ interface UseFindingStorylineResult {
 //     (A 401 is not special-cased here: the whole dashboard is auth-gated
 //     and the app's auth layer already handles the unauthenticated case
 //     globally via fetchApi's _onUnauthorized hook.)
+//
+// Phase 264 D-13: the request carries the dashboard's selected scan
+// (`scan_id`, omitted when null = latest), the same selection useScanData
+// sends for the roadmap, so the drawer's score lift is computed over the same
+// scan as the roadmap's. A selection change re-fetches.
 export function useFindingStoryline(
   finding: FindingStorylineTarget | null,
 ): UseFindingStorylineResult {
@@ -40,6 +46,7 @@ export function useFindingStoryline(
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
+  const { selectedScanId } = useSelectedScan()
 
   const retry = useCallback(() => {
     setNonce((n) => n + 1)
@@ -64,8 +71,10 @@ export function useFindingStoryline(
 
     async function fetchStoryline() {
       try {
+        const scanParam =
+          selectedScanId != null ? `&scan_id=${encodeURIComponent(selectedScanId)}` : ""
         const resp = await fetchApi(
-          `/api/findings/${id}/storyline?title=${encodeURIComponent(title)}`,
+          `/api/findings/${id}/storyline?title=${encodeURIComponent(title)}${scanParam}`,
         )
         if (!resp.ok) {
           if (!cancelled) {
@@ -93,7 +102,7 @@ export function useFindingStoryline(
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finding?.id, finding?.title, nonce])
+  }, [finding?.id, finding?.title, selectedScanId, nonce])
 
   return { data, loading, error, retry }
 }
