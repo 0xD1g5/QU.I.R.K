@@ -6,8 +6,10 @@ is mocked.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -20,15 +22,22 @@ from quirk.cli.sensor_cmd import (
     run_sensor,
 )
 from quirk.db import get_session, init_db
-from quirk.models import CryptoEndpoint, MergeRun, Sensor
+from quirk.models import CryptoEndpoint, MergeRun, Sensor, SensorToken
 
 
 def _enroll(db_path: str, sensor_id: str, segment: str) -> None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     with get_session(db_path) as s:
         s.add(Sensor(
             sensor_id=sensor_id, segment=segment,
-            enrolled_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            enrolled_at=now,
             expected_cadence_minutes=1440, sensor_version="5.28.0",
+        ))
+        # Enrolled the way production enroll does: with a token row.
+        s.add(SensorToken(
+            sensor_id=sensor_id,
+            token_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+            created_at=now,
         ))
         s.commit()
 

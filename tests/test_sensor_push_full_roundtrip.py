@@ -12,7 +12,9 @@ wrong-typed finding values decode to None and never raise at ingest.
 from __future__ import annotations
 from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
+import hashlib
 import json
+import secrets
 import uuid
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
@@ -29,7 +31,7 @@ from quirk.cli.sensor_cmd import (
 )
 from quirk.db import get_session, init_db
 from quirk.merge.scan import _assemble_union
-from quirk.models import CryptoEndpoint, Sensor
+from quirk.models import CryptoEndpoint, Sensor, SensorToken
 
 try:
     from quirk.sensor_wire import ENVELOPE_AUTHORITATIVE, PUSHED_COLUMNS, VERBATIM_COLUMNS
@@ -95,6 +97,14 @@ def _seed_sensor(db_path: str, sensor_id: str, segment: str = "dmz") -> None:
             Sensor(
                 sensor_id=sensor_id, segment=segment, enrolled_at=_now(),
                 expected_cadence_minutes=60,
+            )
+        )
+        # Enrolled the way production enroll does: with a token row.
+        session.add(
+            SensorToken(
+                sensor_id=sensor_id,
+                token_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                created_at=_now(),
             )
         )
         session.commit()

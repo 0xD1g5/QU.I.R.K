@@ -558,7 +558,7 @@ async def sensor_push(
     # and run_auto_merge all read from the same file (WR-01).
     ingest_config_path = os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
     try:
-        _ingest_envelope(
+        tag_ok = _ingest_envelope(
             # WR-02 (Phase 158 review): pass the validated/coerced Pydantic
             # model's dump, not the original unvalidated envelope_dict --
             # today they happen to agree (a hardware_devices type mismatch
@@ -611,7 +611,9 @@ async def sensor_push(
         destination="sensor_push",
         status="ok",
         attempted_at=now_audit,
-        error_summary=None,
+        # Accepted without the per-sensor push value: still "ok", but marked
+        # so the audit table tells it apart from a verified push.
+        error_summary=None if tag_ok else "legacy_push_accepted",
         **_origin(request),
     )
     db.add(ok_row)

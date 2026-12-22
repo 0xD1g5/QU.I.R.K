@@ -469,3 +469,134 @@ def test_secg03_case_10():
             elif isinstance(node, ast.Constant) and node.value == "_ingest_envelope":
                 other.append(f"{rel}:{node.lineno} names the helper as a string")
     assert other == [], other
+
+
+# --- Push value bookkeeping (Phase 264) -------------------------------------
+
+
+def _seed_without_token(session_factory, sensor_id: str) -> None:
+    """Enroll sensor_id with no token row on record."""
+    from quirk.models import Sensor
+
+    db = session_factory()
+    try:
+        db.add(Sensor(
+            sensor_id=sensor_id,
+            segment="seg-a",
+            engagement=None,
+            enrolled_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            last_push_at=None,
+            expected_cadence_minutes=1440,
+            sensor_version="5.4.0",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _push_audit(session_factory, status: str = "ok") -> list:
+    from quirk.models import IntegrationDelivery
+
+    db = session_factory()
+    try:
+        return [
+            r.error_summary
+            for r in db.query(IntegrationDelivery)
+            .filter(IntegrationDelivery.destination == "sensor_push")
+            .filter(IntegrationDelivery.status == status)
+            .order_by(IntegrationDelivery.id)
+            .all()
+        ]
+    finally:
+        db.close()
+
+
+def test_import_warning_names_the_enrolled_sensor(tmp_path, caplog):
+    """A file without the per-sensor push value logs the enrolled sensor id."""
+    factory = _file_factory()
+    sid = _sid()
+    _seed(factory, sid)
+
+    with caplog.at_level("WARNING", logger="quirk.cli.console_cmd"):
+        assert _import(_write(tmp_path, _body(sid), None)) == 0
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any(sid in m for m in warnings), warnings
+
+
+def test_import_log_never_carries_an_unenrolled_sensor_id(tmp_path, caplog):
+    """A file naming a sensor that is not enrolled is refused; the console
+    output names only enrolled sensors."""
+    _file_factory()
+    marker = "not-enrolled-" + secrets.token_hex(8)
+
+    with caplog.at_level("DEBUG"):
+        assert _import(_write(tmp_path, _body(marker), None)) == 1
+
+    assert all(marker not in r.getMessage() for r in caplog.records)
+
+
+def test_http_push_without_value_is_marked_in_the_audit_row(monkeypatch):
+    """An accepted HTTPS push without the per-sensor push value is marked in
+    its ok audit row; a push carrying the value is not."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+
+    assert _post(client, raw_token, _body(sid), None).status_code == 200
+    assert _push_audit(factory) == ["legacy_push_accepted"]
+
+    body = _body(sid)
+    assert _post(client, raw_token, body, _tag(raw_token, body)).status_code == 200
+    assert _push_audit(factory) == ["legacy_push_accepted", None]
+
+
+def test_import_refuses_a_sensor_with_no_token_on_record(tmp_path, caplog):
+    """An enrolled sensor with no enrollment token on record has its files
+    refused, with or without the push value, and the ERROR names it."""
+    factory = _file_factory()
+    sid = _sid()
+    _seed_without_token(factory, sid)
+
+    with caplog.at_level("ERROR", logger="quirk.cli.console_cmd"):
+        assert _import(_write(tmp_path, _body(sid), None)) == 1
+        body = _body(sid)
+        tagged = _header(body, _tag(secrets.token_urlsafe(32), body))
+        assert _import(_write(tmp_path, body, tagged)) == 1
+
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert any(sid in m for m in errors), errors
+    assert _push_rows(factory, sid) == 0
+
+
+def _http_on(monkeypatch, factory):
+    """A TestClient whose requests use the same DB as ``factory``."""
+    monkeypatch.delenv("QUIRK_API_TOKEN", raising=False)
+
+    def override_get_db():
+        db = factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = override_get_db
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_secg03_case_12(monkeypatch, tmp_path):
+    """A v2 push over HTTPS makes the sensor refuse legacy files on import."""
+    factory = _file_factory()
+    client = _http_on(monkeypatch, factory)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    body = _body(sid)
+
+    resp = _post(client, raw_token, body, _tag(raw_token, body))
+    assert resp.status_code == 200, resp.text
+
+    assert _import(_write(tmp_path, _body(sid), None)) == 1
+    framed = _body(sid)
+    assert _import(_write(tmp_path, framed, _header(framed, None))) == 1
+    assert _push_rows(factory, sid) == 1

@@ -508,6 +508,19 @@ def _check_push_tag(
         active = [r for r in rows if r.revoked_at is None]
         if rows and not active:
             raise PushRefusedError("revoked")
+        if not rows:
+            # Production enroll always records a token. An enrolled sensor
+            # without one must be re-enrolled before its files are imported.
+            # An unenrolled id falls through to the UnknownSensorError path.
+            enrolled = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
+            if enrolled is not None:
+                logger.error(
+                    "Sensor has no enrollment token on record (sensor_id=%s); "
+                    "re-enroll it with quirk console enroll before importing "
+                    "its files",
+                    enrolled.sensor_id,
+                )
+                raise PushRefusedError("no token")
         token_hashes = [r.token_hash for r in active]
 
     if tag is not None:
@@ -518,10 +531,19 @@ def _check_push_tag(
     sensor_row = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
     if sensor_row is not None and sensor_row.v2_push_at is not None:
         raise PushRefusedError("current version required")
-    logger.warning(
-        "Sensor push accepted without the per-sensor push value; "
-        "upgrade the sensor and set console_api_token in its sensor.yaml"
-    )
+    if sensor_row is not None:
+        # Named from the enrolled Sensor row.
+        logger.warning(
+            "Sensor push accepted without the per-sensor push value "
+            "(sensor_id=%s); upgrade the sensor and set console_api_token "
+            "in its sensor.yaml",
+            sensor_row.sensor_id,
+        )
+    else:
+        logger.warning(
+            "Sensor push accepted without the per-sensor push value; "
+            "upgrade the sensor and set console_api_token in its sensor.yaml"
+        )
     return False
 
 
@@ -585,8 +607,11 @@ def _ingest_envelope(
     push_body: object = _PUSH_BODY_UNSET,
     push_tag: object = None,
     token_hashes: list[str] | None = None,
-) -> None:
+) -> bool:
     """Shared ingest path for HTTPS push and air-gap import.
+
+    Returns True when the push carried a matching per-sensor push value,
+    False when it was accepted without one (or the check was skipped).
 
     Performs:
     - sensor_pushes dedup (payload_id UNIQUE → DuplicatePayloadError on replay)
@@ -847,6 +872,7 @@ def _ingest_envelope(
         else:
             # Injected session: flush so rows are visible; caller owns final commit
             db.flush()
+        return tag_ok
 
     except PushRefusedError:
         if _own_session:
