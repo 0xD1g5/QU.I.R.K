@@ -1,0 +1,95 @@
+"""263-03 (CMVP-08, D-17): `quirk compliance cmvp status` counts Active and
+Historical certificates separately instead of reporting a bare total.
+
+The loader tests for the new `status` / `sunset_date` fields are added by 263-04.
+"""
+from __future__ import annotations
+
+import json
+import types
+
+import pytest
+
+import quirk.compliance.cmvp as cmvp
+from quirk.cli import cmvp_cmd
+
+
+def _module(cert: str, status: str) -> dict:
+    return {
+        "certificate_number": cert,
+        "vendor": "V",
+        "name": "N",
+        "module_version": "",
+        "fips_level": "140-3",
+        "overall_level": "1",
+        "status": status,
+        "sunset_date": "2029-01-01" if status == "Active" else None,
+        "algorithms": ["AES"],
+    }
+
+
+@pytest.fixture
+def cache_file(tmp_path, monkeypatch):
+    path = tmp_path / "cmvp_cache.json"
+    data = {
+        "schema_version": "1.1",
+        "last_verified": "2026-12-21",
+        "source_url": "https://example.invalid/cmvp",
+        "modules": [
+            _module("1", "Active"),
+            _module("2", "Active"),
+            _module("3", "Historical"),
+            _module("4", "Revoked"),
+        ],
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(cmvp, "_CACHE_PATH", path)
+    monkeypatch.setattr(cmvp, "_CACHE", None)
+    monkeypatch.setenv("QUIRK_CI_STALENESS_OVERRIDE_DATE", "2026-12-22")
+    yield path
+    monkeypatch.setattr(cmvp, "_CACHE", None)
+
+
+def _run(capsys, fmt: str) -> tuple[int, str]:
+    with pytest.raises(SystemExit) as exc:
+        cmvp_cmd._run_status(types.SimpleNamespace(format=fmt))
+    return exc.value.code, capsys.readouterr().out
+
+
+def test_json_counts_active_and_historical(cache_file, capsys):
+    code, out = _run(capsys, "json")
+    payload = json.loads(out)
+    assert payload["module_count"] == 4
+    assert payload["active_module_count"] == 2
+    assert payload["historical_module_count"] == 1
+    assert payload["status"] in {"FRESH", "STALE"}
+    assert code == 0 and payload["status"] == "FRESH"
+
+
+def test_text_header_shows_active_and_historical_not_bare_modules(cache_file, capsys):
+    code, out = _run(capsys, "text")
+    header = out.splitlines()[0]
+    assert "Active" in header and "Historical" in header
+    assert "Modules" not in header
+    row = out.splitlines()[2].split()
+    assert row[1:3] == ["2", "1"]
+    assert code == 0
+
+
+def test_stale_exit_code_unchanged(cache_file, monkeypatch, capsys):
+    monkeypatch.setenv("QUIRK_CI_STALENESS_OVERRIDE_DATE", "2027-12-21")
+    code, out = _run(capsys, "json")
+    assert code == 1
+    assert json.loads(out)["status"] == "STALE"
+
+
+def test_module_without_status_counts_as_neither(cache_file, monkeypatch, capsys):
+    data = json.loads(cache_file.read_text(encoding="utf-8"))
+    data["modules"].append({k: v for k, v in _module("5", "Active").items() if k != "status"})
+    cache_file.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(cmvp, "_CACHE", None)
+    _, out = _run(capsys, "json")
+    payload = json.loads(out)
+    assert payload["module_count"] == 5
+    assert payload["active_module_count"] == 2
+    assert payload["historical_module_count"] == 1

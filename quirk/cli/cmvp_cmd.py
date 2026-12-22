@@ -100,7 +100,11 @@ def _run_status(comp_args) -> None:
     days_remaining = STALENESS_THRESHOLD_DAYS - age
     fresh = age <= STALENESS_THRESHOLD_DAYS
     verdict = "FRESH" if fresh else "STALE"
-    module_count = len(cache.get("modules", []))
+    modules = cache.get("modules", [])
+    module_count = len(modules)
+    # D-17: CSRC status is the attestation; a module without one counts as neither.
+    active_module_count = sum(1 for m in modules if m.get("status") == "Active")
+    historical_module_count = sum(1 for m in modules if m.get("status") == "Historical")
 
     fmt = getattr(comp_args, "format", "text")
     if fmt == "json":
@@ -109,6 +113,8 @@ def _run_status(comp_args) -> None:
             "last_verified": cache["last_verified"],
             "source_url": cache.get("source_url", ""),
             "module_count": module_count,
+            "active_module_count": active_module_count,
+            "historical_module_count": historical_module_count,
             "age_days": age,
             "days_remaining": days_remaining,
             "threshold_days": STALENESS_THRESHOLD_DAYS,
@@ -117,13 +123,14 @@ def _run_status(comp_args) -> None:
         print(json.dumps(payload, indent=2))
     else:
         print(
-            f"{'Last Verified':<14} {'Modules':<10} "
+            f"{'Last Verified':<14} {'Active':<8} {'Historical':<12} "
             f"{'Days Remaining':<16} Status"
         )
         print("-" * 60)
         print(
             f"{cache['last_verified']:<14} "
-            f"{module_count:<10} "
+            f"{active_module_count:<8} "
+            f"{historical_module_count:<12} "
             f"{days_remaining:<16} "
             f"{verdict}"
         )
