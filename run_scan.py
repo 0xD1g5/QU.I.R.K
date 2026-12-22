@@ -5385,16 +5385,32 @@ def main():
         # Phase 67 / D-04: email phase now uses _wrapped_phase for uniform error capture.
         # cfg_email_skip and _emit_missing_extra_advisory() call above remain before the
         # _run_email_phase def — correct ordering preserved.
-        # 235.3 P-03: email_scanning probes speculative default ports on hosts derived from TLS targets; exempt from the D-03 ran-vs-skipped rule
+        # 235.3 P-03: email_scanning probes speculative default ports; exempt from the D-03 ran-vs-skipped rule.
+        # Phase 265 D-08: email hosts are the TLS-candidate hosts plus every other
+        # target host with an open scanned port (_derive_email_hosts). D-09: target
+        # hosts left out are disclosed by one ADVISORY row (email_hosts_not_probed).
+        # That row travels in email_endpoints, never error_endpoints: an
+        # error_endpoints row here would be counted by
+        # _collect_stage_partial_failures and mark broker_email `partial`, and a
+        # configuration limit is not a failed probe. It is kept in a holder so it
+        # survives the skip sentinel when no host is eligible.
+        _email_not_probed_rows: List[CryptoEndpoint] = []
+
         def _run_email_phase():
             _recorder = run_stats["phase_records"]
             if not cfg.connectors.enable_email:
                 return _recorder.skip("disabled-by-config", "enable_email is false")
             if cfg_email_skip:
                 return _recorder.skip("missing-extra", "sslyze failed to import (a core dependency; reinstall quirk-scanner)")
-            email_hosts = list(dict.fromkeys(h for h, _ in tls_targets))
+            email_hosts, not_probed_hosts = _derive_email_hosts(
+                tls_targets, confirmed_open_ports, targets,
+            )
+            _not_probed = _build_email_not_probed_advisory(not_probed_hosts)
+            if _not_probed is not None:
+                logger.warning(_not_probed.scan_error)
+                _email_not_probed_rows.append(_not_probed)
             if not email_hosts:
-                return _recorder.skip("no-eligible-targets", "no TLS-scanned hosts to derive email hosts from")
+                return _recorder.skip("no-eligible-targets", "no live hosts found by the port scan to probe for mail")
             eps = scan_email_targets(
                 hosts=email_hosts,
                 timeout=cfg.scan.timeouts.email_seconds,
@@ -5402,12 +5418,13 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
             )
-            logger.info(f"Email scan: {len(eps)} endpoints from {len(email_hosts)} hosts")
+            _n_eps = sum(1 for e in eps if getattr(e, "protocol", None) != "ADVISORY")
+            logger.info(f"Email scan: {_n_eps} endpoints from {len(email_hosts)} hosts")
             return eps
-        email_endpoints = _wrapped_phase(
+        email_endpoints = (_wrapped_phase(
             run_stats, "email_scanning", "email_scanner",
             _run_email_phase, error_endpoints, logger,
-        ) or []
+        ) or []) + _email_not_probed_rows
 
         # ── Broker TLS scanning (Phase 33) ────────────────────────
         kafka_endpoints = []

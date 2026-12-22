@@ -208,3 +208,203 @@ def test_advisory_is_restored_on_resume_into_the_email_list():
     )
     assert email == [smtp, row]
     assert kafka == [] and rabbit == [] and redis == []
+
+
+# ---------------------------------------------------------------------------
+# Task 2: the wiring inside main()'s broker_email stage
+# ---------------------------------------------------------------------------
+
+def _main_fn(tree):
+    return next(n for n in tree.body
+                if isinstance(n, ast.FunctionDef) and n.name == "main")
+
+
+def _email_phase_fn(tree):
+    return next(n for n in ast.walk(_main_fn(tree))
+                if isinstance(n, ast.FunctionDef) and n.name == "_run_email_phase")
+
+
+def _tree():
+    return ast.parse(_RUN_SCAN_PATH.read_text(encoding="utf-8"))
+
+
+def _calls(node, name):
+    return [n for n in ast.walk(node)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            and n.func.id == name]
+
+
+def test_email_phase_derives_hosts_from_tls_open_ports_and_targets():
+    fn = _email_phase_fn(_tree())
+    calls = _calls(fn, "_derive_email_hosts")
+    assert len(calls) == 1
+    assert [ast.unparse(a) for a in calls[0].args] == [
+        "tls_targets", "confirmed_open_ports", "targets",
+    ]
+    scan = _calls(fn, "scan_email_targets")
+    assert len(scan) == 1
+    hosts_kw = [k for k in scan[0].keywords if k.arg == "hosts"]
+    assert [ast.unparse(k.value) for k in hosts_kw] == ["email_hosts"]
+    assert len(_calls(fn, "_build_email_not_probed_advisory")) == 1
+
+
+def test_stale_skip_detail_and_tls_only_rule_are_gone():
+    src = _RUN_SCAN_PATH.read_text(encoding="utf-8")
+    assert "no TLS-scanned hosts to derive email hosts from" not in src
+    assert "email_hosts = list(dict.fromkeys(h for h, _ in tls_targets))" not in src
+    assert "hosts derived from TLS targets;" not in src
+
+
+def test_disabled_and_missing_extra_return_before_any_advisory():
+    fn = _email_phase_fn(_tree())
+    advisory_line = _calls(fn, "_build_email_not_probed_advisory")[0].lineno
+    derive_line = _calls(fn, "_derive_email_hosts")[0].lineno
+    skip_lines = {}
+    for call in ast.walk(fn):
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "skip" and call.args
+                and isinstance(call.args[0], ast.Constant)):
+            skip_lines[call.args[0].value] = call.lineno
+    assert skip_lines["disabled-by-config"] < derive_line < advisory_line
+    assert skip_lines["missing-extra"] < derive_line
+
+
+def test_email_phase_never_appends_to_error_endpoints():
+    fn = _email_phase_fn(_tree())
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            assert node.value.id != "error_endpoints", ast.unparse(node)
+
+
+def _email_stage_source():
+    """The statements of main() from the not-probed holder through the
+    ``email_endpoints = _wrapped_phase(...)`` assignment, unparsed."""
+    tree = _tree()
+    main_fn = _main_fn(tree)
+    for block in ast.walk(main_fn):
+        body = getattr(block, "orelse", None)
+        if not body:
+            continue
+        idx = {}
+        for i, stmt in enumerate(body):
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                tgt = stmt.targets[0] if isinstance(stmt, ast.Assign) else stmt.target
+                name = ast.unparse(tgt)
+                if name == "_email_not_probed_rows":
+                    idx["start"] = i
+                if name == "email_endpoints" and _calls(stmt, "_wrapped_phase"):
+                    idx["end"] = i
+        if "start" in idx and "end" in idx:
+            return ast.unparse(ast.Module(body=body[idx["start"]:idx["end"] + 1],
+                                          type_ignores=[]))
+    raise AssertionError("email stage statements not found in main()")
+
+
+class _Log:
+    def __init__(self):
+        self.warnings, self.infos = [], []
+
+    def warning(self, msg, *a):
+        self.warnings.append(str(msg))
+
+    def info(self, msg, *a):
+        self.infos.append(str(msg))
+
+    def error(self, msg, *a):
+        raise AssertionError(msg)
+
+
+class _Cfg:
+    class connectors:
+        enable_email = True
+
+    class scan:
+        motion_concurrency = 4
+
+        class timeouts:
+            email_seconds = 1
+
+
+def _run_email_stage(*, tls_targets, open_ports, targets, scan_rows=(),
+                     enable_email=True):
+    probed = []
+
+    def fake_scan(hosts, **kw):
+        probed.append(list(hosts))
+        return list(scan_rows)
+
+    cfg = _Cfg()
+    cfg.connectors = type("C", (), {"enable_email": enable_email})()
+    ns = dict(vars(run_scan))
+    log = _Log()
+    run_stats = {"phase_records": run_scan._PhaseRecorder(), "timings_sec": {}}
+    error_endpoints = []
+    ns.update(
+        cfg=cfg, cfg_email_skip=False, tls_targets=tls_targets,
+        confirmed_open_ports=open_ports, targets=targets,
+        scan_email_targets=fake_scan, logger=log, session_start=None,
+        run_stats=run_stats, error_endpoints=error_endpoints,
+    )
+    exec(_email_stage_source(), ns)
+    return ns["email_endpoints"], error_endpoints, run_stats, log, probed
+
+
+def test_stage_probes_derived_hosts_and_carries_the_advisory_in_the_email_list():
+    smtp = CryptoEndpoint(host="b", port=25, protocol="SMTP-STARTTLS")
+    rows, errors, run_stats, log, probed = _run_email_stage(
+        tls_targets=TLS_TARGETS, open_ports=OPEN_PORTS, targets=TARGETS,
+        scan_rows=[smtp],
+    )
+    assert probed == [["a", "b"]]
+    assert rows[0] is smtp
+    adv = [r for r in rows if r.scan_error_category == CATEGORY]
+    assert len(adv) == 1 and "not probed for mail: c." in adv[0].scan_error
+    assert errors == []
+    assert log.warnings == [adv[0].scan_error]
+    assert run_stats["phase_records"].rows()[0]["status"] == "ran"
+    assert run_scan._collect_stage_partial_failures(
+        run_stats, "broker_email", errors, 0) == []
+
+
+def test_stage_with_no_open_host_records_skip_and_keeps_the_advisory():
+    rows, errors, run_stats, log, probed = _run_email_stage(
+        tls_targets=[], open_ports={}, targets=[("c", 25), ("d", 25)],
+    )
+    assert probed == []
+    assert [r.scan_error_category for r in rows] == [CATEGORY]
+    assert "2 target host(s) were not probed for mail: c, d." in rows[0].scan_error
+    assert errors == []
+    rec = run_stats["phase_records"].rows()[0]
+    assert (rec["status"], rec["reason"]) == ("skipped", "no-eligible-targets")
+    assert rec["detail"] == "no live hosts found by the port scan to probe for mail"
+    assert run_scan._collect_stage_partial_failures(
+        run_stats, "broker_email", errors, 0) == []
+
+
+def test_stage_with_every_host_probed_adds_no_row():
+    rows, errors, _rs, log, probed = _run_email_stage(
+        tls_targets=[("a", 443)], open_ports={"a": {443}}, targets=[("a", 443)],
+    )
+    assert probed == [["a"]]
+    assert rows == [] and errors == [] and log.warnings == []
+
+
+def test_stage_disabled_adds_no_row():
+    rows, errors, run_stats, log, probed = _run_email_stage(
+        tls_targets=[], open_ports={}, targets=[("c", 25)], enable_email=False,
+    )
+    assert rows == [] and errors == [] and probed == [] and log.warnings == []
+    assert run_stats["phase_records"].rows()[0]["reason"] == "disabled-by-config"
+
+
+def test_email_scan_log_count_excludes_advisory_rows():
+    scan_rows = [
+        CryptoEndpoint(host="b", port=25, protocol="SMTP-STARTTLS"),
+        CryptoEndpoint(host="email", port=0, protocol="ADVISORY",
+                       scan_error="x", scan_error_category="missing_extra"),
+    ]
+    _rows, _e, _rs, log, _p = _run_email_stage(
+        tls_targets=TLS_TARGETS, open_ports=OPEN_PORTS, targets=TARGETS,
+        scan_rows=scan_rows,
+    )
+    assert "Email scan: 1 endpoints from 2 hosts" in log.infos
