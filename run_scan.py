@@ -90,6 +90,7 @@ from quirk.scanner.email_scanner import EMAIL_PROTOCOL_LABELS, scan_email_target
 from quirk.scanner.broker_scanner import (
     scan_kafka_targets, scan_rabbitmq_targets, scan_redis_targets,
     build_unreached_target_advisories,
+    build_redis_plain_endpoint,
     KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
@@ -625,6 +626,110 @@ def _restore_broker_email_rows(resumed):
         ).startswith("BROKER/"):
             rabbit.append(e)
     return email, kafka, rabbit, redis
+
+
+def _redis_plain_pairs(rows):
+    """Phase 265 D-15a: the (host, port) set of REDIS-PLAIN rows.
+
+    Built from the fingerprint stage's rows (live or restored on resume) and
+    passed to ``scan_redis_targets(skip_pairs=...)`` so the broker stage never
+    writes a second row for a Redis listener the fingerprint stage recorded.
+    """
+    pairs = set()
+    for e in rows or ():
+        if getattr(e, "protocol", None) == "REDIS-PLAIN":
+            pairs.add((getattr(e, "host", None), int(getattr(e, "port", 0) or 0)))
+    return pairs
+
+
+def _dedupe_redis_plain_rows(rows):
+    """Phase 265 D-15a: keep exactly one REDIS-PLAIN row per (host, port).
+
+    Modelled on ``_dedupe_broker_api_error_rows``. A resumed scan whose
+    inventory and broker_email stages are both complete restores a
+    fingerprint-born REDIS-PLAIN row through both filters (it is the same DB
+    row). The kept row is the one carrying ``broker_scan_json`` (the broker
+    family's probe-health evidence), else the first; it stays at its own
+    position. Every other row, and the order, is untouched. Idempotent.
+    """
+    rows = list(rows or ())
+    winners = {}
+    for ep in rows:
+        if getattr(ep, "protocol", None) != "REDIS-PLAIN":
+            continue
+        key = (getattr(ep, "host", None), int(getattr(ep, "port", 0) or 0))
+        cur = winners.get(key)
+        if cur is None or (
+            not getattr(cur, "broker_scan_json", None)
+            and getattr(ep, "broker_scan_json", None)
+        ):
+            winners[key] = ep
+    out = []
+    emitted = set()
+    for ep in rows:
+        if getattr(ep, "protocol", None) == "REDIS-PLAIN":
+            key = (getattr(ep, "host", None), int(getattr(ep, "port", 0) or 0))
+            if winners[key] is not ep or key in emitted:
+                continue
+            emitted.add(key)
+        out.append(ep)
+    return out
+
+
+def _attach_broker_scan_json(
+    kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
+    fingerprint_redis=(),
+):
+    """broker_scan_json aggregation (Phase 33 / D-12, D-14). Returns the row
+    that now carries it, or None.
+
+    Phase 246 code review WR-01: broker_scan_json is the broker family's
+    probe-health evidence field, so it goes on the first row without a
+    scan_error (``_broker_evidence_row``). When every row is an error row
+    (e.g. a broken sslyze), nothing carries it and the family reads
+    unhealthy instead of healthy.
+
+    Phase 265 D-15a (RESEARCH Pitfall 8): ``fingerprint_redis`` are the
+    fingerprint-born REDIS-PLAIN rows. The broker stage skips their pairs, so
+    without them as candidates a Redis that exists only on a non-default port
+    is "seen" by the broker family but carries no evidence and reads
+    unhealthy. They follow the broker stage's own rows, so a broker-born row
+    is still preferred, and they are listed in the payload's "redis" list.
+    """
+    broker_ids = {id(e) for e in redis_endpoints}
+    fp_rows = [e for e in (fingerprint_redis or ()) if id(e) not in broker_ids]
+    all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
+    candidates = all_broker_eps + fp_rows
+    if not candidates:
+        return None
+
+    def _ep_dict(ep):
+        return {
+            "host": getattr(ep, "host", None),
+            "port": getattr(ep, "port", None),
+            "protocol": getattr(ep, "protocol", None),
+            "tls_version": getattr(ep, "tls_version", None),
+            "cipher_suite": getattr(ep, "cipher_suite", None),
+            "cert_pubkey_alg": getattr(ep, "cert_pubkey_alg", None),
+            "cert_subject": getattr(ep, "cert_subject", None),
+            "scan_error": getattr(ep, "scan_error", None),
+            "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
+        }
+    azure_eps = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "AMQPS/Azure-ServiceBus"]
+    sqs_eps   = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "HTTPS/AWS-SQS"]
+    rabbit_self = [e for e in rabbit_endpoints if e not in azure_eps and e not in sqs_eps]
+    payload = {
+        "kafka":            [_ep_dict(e) for e in kafka_endpoints],
+        "rabbitmq":         [_ep_dict(e) for e in rabbit_self],
+        "redis":            [_ep_dict(e) for e in list(redis_endpoints) + fp_rows],
+        "azure_servicebus": [_ep_dict(e) for e in azure_eps],
+        "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
+        "session_start":    session_start.isoformat() if session_start else None,
+    }
+    evidence_ep = _broker_evidence_row(candidates)
+    if evidence_ep is not None:
+        setattr(evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
+    return evidence_ep
 
 
 def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints, recorder):
@@ -3807,7 +3912,9 @@ def main():
     # Phase 67 RESUME-01: if inventory stage was completed in a prior run, restore
     # inventory_endpoints, tls_targets, and ssh_targets from the DB snapshot.
     if _stage_completed(_completed_stages, "inventory"):
-        _inv_protocols = ("CLOSED", "HTTP", "UNKNOWN", "TCP", "UDP", "FINGERPRINT", "NMAP", "HOST")
+        # Phase 265 D-15a: REDIS-PLAIN is a fingerprint-born inventory row.
+        _inv_protocols = ("CLOSED", "HTTP", "UNKNOWN", "TCP", "UDP", "FINGERPRINT", "NMAP", "HOST",
+                          "REDIS-PLAIN")
         inventory_endpoints = [
             e for e in _resumed_endpoints
             if getattr(e, "protocol", "") in _inv_protocols
@@ -3907,6 +4014,18 @@ def main():
                 ep.tls_version = detail
                 inventory_endpoints.append(ep)
                 logger.v(f"🌐 HTTP {host}:{port} ({detail})")
+                continue
+
+            if proto == "REDIS":
+                # Phase 265 D-15a: a Redis PING reply (265-02) is plaintext
+                # Redis, never a TLS candidate. Built by the broker scanner's
+                # shared constructor, stamped like the HTTP row above, and kept
+                # whether or not enable_broker is on (the core fingerprint
+                # stage observed it). The port is already in
+                # confirmed_open_ports via is_open.
+                ep = build_redis_plain_endpoint(host, port, session_start=ep.scanned_at)
+                inventory_endpoints.append(ep)
+                logger.v(f"🧰 REDIS-PLAIN {host}:{port} ({detail})")
                 continue
 
             if proto == "TLS":
@@ -5267,6 +5386,9 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                # Phase 265 D-15a: pairs the fingerprint stage already
+                # recorded as REDIS-PLAIN are not probed a second time.
+                skip_pairs=_redis_plain_pairs(inventory_endpoints),
             )
             # Review CR-01: one api-error row per (host, port) across the
             # drivers, on the ran path as well as the skip path.
@@ -5303,43 +5425,25 @@ def main():
             kafka_endpoints, rabbit_endpoints, redis_endpoints = _broker_result
         # else: BaseException captured — error_endpoints already records the failure.
 
-        # broker_scan_json aggregation (Phase 33 / D-12, D-14)
+        # broker_scan_json aggregation (Phase 33 / D-12, D-14; Phase 265 D-15a)
         all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
-        if all_broker_eps:
-            def _ep_dict(ep):
-                return {
-                    "host": getattr(ep, "host", None),
-                    "port": getattr(ep, "port", None),
-                    "protocol": getattr(ep, "protocol", None),
-                    "tls_version": getattr(ep, "tls_version", None),
-                    "cipher_suite": getattr(ep, "cipher_suite", None),
-                    "cert_pubkey_alg": getattr(ep, "cert_pubkey_alg", None),
-                    "cert_subject": getattr(ep, "cert_subject", None),
-                    "scan_error": getattr(ep, "scan_error", None),
-                    "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
-                }
-            azure_eps = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "AMQPS/Azure-ServiceBus"]
-            sqs_eps   = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "HTTPS/AWS-SQS"]
-            rabbit_self = [e for e in rabbit_endpoints if e not in azure_eps and e not in sqs_eps]
-            payload = {
-                "kafka":            [_ep_dict(e) for e in kafka_endpoints],
-                "rabbitmq":         [_ep_dict(e) for e in rabbit_self],
-                "redis":            [_ep_dict(e) for e in redis_endpoints],
-                "azure_servicebus": [_ep_dict(e) for e in azure_eps],
-                "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
-                "session_start":    session_start.isoformat() if session_start else None,
-            }
-            # Phase 246 code review WR-01: broker_scan_json is the broker
-            # family's probe-health evidence field, so it goes on the first
-            # row without a scan_error. When every row is an error row (e.g.
-            # a broken sslyze), nothing carries it and the family reads
-            # unhealthy instead of healthy.
-            _evidence_ep = _broker_evidence_row(all_broker_eps)
-            if _evidence_ep is not None:
-                setattr(_evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
+        # Phase 265 D-15a: fingerprint-born REDIS-PLAIN rows are evidence
+        # candidates only when the broker stage actually ran.
+        _fp_redis_rows = (
+            [e for e in inventory_endpoints if getattr(e, "protocol", None) == "REDIS-PLAIN"]
+            if isinstance(_broker_result, tuple) else []
+        )
+        _evidence_ep = _attach_broker_scan_json(
+            kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
+            fingerprint_redis=_fp_redis_rows,
+        )
 
         # Phase 67 RESUME-01: flush broker_email stage endpoints
         _broker_email_eps = email_endpoints + kafka_endpoints + rabbit_endpoints + redis_endpoints
+        # Phase 265 D-15a: a fingerprint-born row chosen as the evidence row is
+        # re-flushed so its DB row gains broker_scan_json (merge by id).
+        if _evidence_ep is not None and any(_evidence_ep is e for e in _fp_redis_rows):
+            _broker_email_eps = _broker_email_eps + [_evidence_ep]
         _flush_stage_endpoints(cfg.output.db_path, _broker_email_eps, scan_run_id)
         _broker_pf = _collect_stage_partial_failures(run_stats, "broker_email", error_endpoints, _err_before_broker)
         if _ckpt_db:
@@ -5372,6 +5476,10 @@ def main():
                  # Phase 41 / D-12 + D-14: missing-extra advisory rows and
                  # BaseException-captured rows flow into reports / DB persist.
                  + error_endpoints)
+    # Phase 265 D-15a: one REDIS-PLAIN row per (host, port) on the live and
+    # the resume path (a both-complete resume restores the fingerprint row
+    # through the inventory and the broker filter).
+    endpoints = _dedupe_redis_plain_rows(endpoints)
 
     # ==============================
     # Findings + persistence + reports

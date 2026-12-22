@@ -310,12 +310,29 @@ def test_restored_names_reach_evidence_list_and_endpoints_assembly():
     assert set(_RESTORED_NAMES) <= _names_in(assembly[0].value)
 
 
+def _reads_row_protocol(node):
+    """True for ``getattr(x, "protocol", ...)`` or ``x.protocol``: a compare on
+    a row's stored protocol label. The fingerprint loop's ``proto == "REDIS"``
+    compares a Fingerprint.proto value (265-02), not a row label, and is
+    deliberately out of scope."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Attribute) and n.attr == "protocol":
+            return True
+        if (
+            isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            and n.func.id == "getattr" and len(n.args) >= 2
+            and _str_const(n.args[1]) == "protocol"
+        ):
+            return True
+    return False
+
+
 def test_no_stale_literal_protocol_filters_in_main():
     main = _main_func()
     stale = {"EMAIL", "KAFKA", "REDIS", "SMTP", "AMQP"}
     offenders = []
     for n in ast.walk(main):
-        if not isinstance(n, ast.Compare):
+        if not isinstance(n, ast.Compare) or not _reads_row_protocol(n.left):
             continue
         for c in [n.left, *n.comparators]:
             vals = []
