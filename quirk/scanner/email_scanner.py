@@ -39,6 +39,21 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
     is_weak_cipher_classification,
 )
 
+# Phase 265 D-01: bound at import time. Tests @patch the whole poplib module, and
+# `except poplib.error_proto` would then become `except <MagicMock>` (TypeError).
+_POP3_ERROR_PROTO = poplib.error_proto
+
+
+class _StartTlsNotOffered(Exception):
+    """The mail server answered but its own capability list has no STARTTLS/STLS.
+
+    Phase 265 D-01 (DETECT-08): raised by the STARTTLS fallback helpers before
+    any upgrade is attempted, and recorded by _scan_one_fallback_email as the
+    assessed tls_blocker_reason "STARTTLS_NOT_OFFERED" (no scan_error). The
+    decision comes from the capability list, never from exception text, so a
+    STARTTLS that is offered and then fails still stays a scan error.
+    """
+
 # ---------------------------------------------------------------------------
 # sslyze optional import (mirrors tls_scanner.py guard, plus
 # ProtocolWithOpportunisticTlsEnum for STARTTLS port negotiation)
@@ -107,6 +122,11 @@ EMAIL_PORTS = [
         ProtocolWithOpportunisticTlsEnum.POP3 if SSLYZE_AVAILABLE else None),
     (995, "POP3S",         "POP3S",          None),   # implicit TLS
 ]
+
+# Phase 265 D-11: the scanner's own label set, exported so the resume filter in
+# run_scan.py (and the evaluator/evidence pin tests) use the labels this module
+# actually emits instead of a hand-maintained copy.
+EMAIL_PROTOCOL_LABELS = frozenset(row[1] for row in EMAIL_PORTS)
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +353,10 @@ def _fallback_smtp_starttls(host, port, timeout, ctx):
     smtp = smtplib.SMTP(host, port, timeout=timeout)
     try:
         smtp.ehlo()
+        # Phase 265 D-01: an EHLO rejection leaves the feature list empty, so a
+        # HELO-only server lands here too (it cannot advertise STARTTLS).
+        if not smtp.has_extn("starttls"):
+            raise _StartTlsNotOffered("SMTP")
         smtp.starttls(context=ctx)
         smtp.ehlo()
         ssock = smtp.sock
@@ -354,6 +378,9 @@ def _fallback_smtp_starttls(host, port, timeout, ctx):
 def _fallback_imap_starttls(host, port, timeout, ctx):
     imap = imaplib.IMAP4(host, port, timeout=timeout)
     try:
+        # Phase 265 D-01: imaplib reads CAPABILITY at connect.
+        if "STARTTLS" not in imap.capabilities:
+            raise _StartTlsNotOffered("IMAP")
         imap.starttls(ssl_context=ctx)
         ssock = getattr(imap, "sock", None)
         if ssock is None:
@@ -371,6 +398,14 @@ def _fallback_imap_starttls(host, port, timeout, ctx):
 def _fallback_pop3_starttls(host, port, timeout, ctx):
     pop = poplib.POP3(host, port=port, timeout=timeout)
     try:
+        # Phase 265 D-01: STLS is advertised through CAPA (RFC 2595), so a CAPA
+        # -ERR means the server cannot have advertised it either.
+        try:
+            caps = pop.capa()
+        except _POP3_ERROR_PROTO:
+            raise _StartTlsNotOffered("POP3")
+        if "STLS" not in caps:
+            raise _StartTlsNotOffered("POP3")
         pop.stls(context=ctx)
         ssock = getattr(pop, "sock", None)
         if ssock is None:
@@ -474,6 +509,16 @@ def _scan_one_fallback_email(
                 f"version={ep.tls_version} cipher={ep.cipher_suite}"
             )
 
+    except _StartTlsNotOffered:
+        # Phase 265 D-01/D-03: the server answered without offering STARTTLS.
+        # An assessed plaintext result, not a probe error: tls_version stays
+        # empty and scan_error stays None.
+        ep.tls_blocker_reason = "STARTTLS_NOT_OFFERED"
+        if logger:
+            try:
+                logger.debug(f"Email port {port} STARTTLS_NOT_OFFERED on {host}")
+            except AttributeError:
+                pass
     except ConnectionRefusedError:
         # D-03: silent at DEBUG, no exception propagates
         ep.tls_blocker_reason = "CONNECTION_REFUSED"
@@ -648,10 +693,12 @@ def scan_email_targets(
                 f"({', '.join(names)}); they were scanned with the built-in check "
                 f"instead. Reinstall quirk-scanner or report this."
             )
+        # Phase 265 D-03: a STARTTLS_NOT_OFFERED row is an assessed result
+        # (the server answered in plaintext), so it counts as assessed.
         ok = len([
             e for e in results
             if not getattr(e, "scan_error", None)
-            and not getattr(e, "tls_blocker_reason", None)
+            and getattr(e, "tls_blocker_reason", None) in (None, "", "STARTTLS_NOT_OFFERED")
         ])
-        logger.stamp(f"Email scans complete: {ok}/{len(results)} successful")
+        logger.stamp(f"Email scans complete: {ok}/{len(results)} assessed")
     return results
