@@ -1,6 +1,6 @@
 {
-  "schema_version": "1.0",
-  "last_verified": "2026-12-09",
+  "schema_version": "1.1",
+  "last_verified": "2026-12-21",
   "source_url": "https://csrc.nist.gov/projects/cryptographic-module-validation-program/validated-modules/search",
   "modules": [
     {
@@ -10,6 +10,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "3",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -34,6 +36,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "3",
+      "status": "Active",
+      "sunset_date": "2029-11-17",
       "algorithms": [
         "AES",
         "DRBG",
@@ -55,6 +59,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -73,6 +79,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -91,6 +99,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2031-05-11",
       "algorithms": [
         "AES",
         "DRBG",
@@ -107,6 +117,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -128,6 +140,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-08-26",
       "algorithms": [
         "AES",
         "CVL",
@@ -152,6 +166,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -171,6 +187,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "DRBG",
@@ -189,6 +207,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-09-10",
       "algorithms": [
         "AES",
         "CVL",
@@ -210,6 +230,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-07-31",
       "algorithms": [
         "AES",
         "CVL",
@@ -233,6 +255,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -252,6 +276,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "3",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -275,6 +301,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-08-07",
       "algorithms": [
         "AES",
         "DRBG",
@@ -293,6 +321,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-11-29",
       "algorithms": [
         "AES",
         "DRBG",
@@ -312,6 +342,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -334,6 +366,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -355,6 +389,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -375,6 +411,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -396,6 +434,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -415,6 +455,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -444,6 +486,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -459,6 +503,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -480,6 +526,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -503,6 +551,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "RSA",
         "SHS"
@@ -515,6 +565,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -541,6 +593,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -561,6 +615,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -587,6 +643,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-09-09",
       "algorithms": [
         "AES",
         "CVL",
@@ -605,6 +663,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "DRBG",
@@ -624,6 +684,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "RSA",
         "SHS"
@@ -636,6 +698,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -664,6 +728,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-07-02",
       "algorithms": [
         "AES",
         "DRBG",
@@ -681,6 +747,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -703,6 +771,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-06-29",
       "algorithms": [
         "AES",
         "DRBG",
@@ -719,6 +789,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -741,6 +813,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -770,6 +844,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "3",
+      "status": "Active",
+      "sunset_date": "2029-04-01",
       "algorithms": [
         "AES",
         "CVL",
@@ -793,6 +869,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-07-28",
       "algorithms": [
         "AES",
         "CVL",
@@ -815,6 +893,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -834,6 +914,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-12-17",
       "algorithms": [
         "AES",
         "DRBG",
@@ -853,6 +935,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2031-04-09",
       "algorithms": [
         "AES",
         "CVL",
@@ -873,6 +957,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "3",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -898,6 +984,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -925,6 +1013,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-01-16",
       "algorithms": [
         "AES",
         "CVL",
@@ -948,6 +1038,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -977,6 +1069,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2030-03-10",
       "algorithms": [
         "AES",
         "CVL",
@@ -999,6 +1093,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -1028,6 +1124,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "1",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CVL",
@@ -1048,6 +1146,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "2",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
@@ -1069,6 +1169,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-07-10",
       "algorithms": [
         "AES",
         "CVL",
@@ -1088,6 +1190,8 @@
       "module_version": "",
       "fips_level": "140-3",
       "overall_level": "1",
+      "status": "Active",
+      "sunset_date": "2029-07-10",
       "algorithms": [
         "AES",
         "CVL",
@@ -1111,6 +1215,8 @@
       "module_version": "",
       "fips_level": "140-2",
       "overall_level": "3",
+      "status": "Historical",
+      "sunset_date": null,
       "algorithms": [
         "AES",
         "CKG",
