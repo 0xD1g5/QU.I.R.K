@@ -5,7 +5,7 @@ source: Phase 228 (Cross-Surface Score Parity) XSURF-08, RESEARCH Open Question 
 priority: low
 area: quirk/dashboard/api/routes/scan.py (_derive_motion_findings)
 status: pending
-resolves_phase: null
+resolves_phase: 265
 owner: "999.137"
 ---
 

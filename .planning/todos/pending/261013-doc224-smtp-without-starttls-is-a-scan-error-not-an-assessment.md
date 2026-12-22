@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-R05; docs/report-in
 priority: medium
 area: quirk/scanner/email_scanner.py (stdlib fallback), quirk/intelligence/evidence.py (coverage D-04), quirk/engine/findings_evaluator.py
 status: pending
-resolves_phase: null
+resolves_phase: 265
 owner: "999.131"
 ---
 

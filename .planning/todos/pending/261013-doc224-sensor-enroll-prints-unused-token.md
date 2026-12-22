@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork C1); docs
 priority: low
 area: quirk/cli/sensor_cmd.py (_cmd_enroll)
 status: pending
-resolves_phase: null
+resolves_phase: 264
 owner: "999.134"
 ---
 

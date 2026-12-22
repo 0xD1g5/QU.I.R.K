@@ -5,7 +5,7 @@ source: Phase 229 (Finding & State Correctness) D-13 / Pitfall 8
 priority: low
 area: quirk/cli/console_cmd.py (_ingest_envelope, import-results)
 status: pending
-resolves_phase: null
+resolves_phase: 264
 owner: "999.134"
 ---
 

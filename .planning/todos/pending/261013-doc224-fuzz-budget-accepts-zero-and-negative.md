@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork B); ledge
 priority: low
 area: run_scan.py (_fuzz_budget_exceeds_ceiling), quirk/scanner/rest_fuzzer.py (_resolve_budget)
 status: pending
-resolves_phase: null
+resolves_phase: 266
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

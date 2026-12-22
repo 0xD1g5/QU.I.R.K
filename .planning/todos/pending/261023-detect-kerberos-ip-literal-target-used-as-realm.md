@@ -5,7 +5,7 @@ source: Phase 230 DETECT-02 (plan 230-02 live KDC measurement, D-27)
 priority: medium
 area: quirk/scanner/kerberos_scanner.py (_derive_realm), quirk/config.py (kerberos_targets), docs/operators-guide.md
 status: pending
-resolves_phase: null
+resolves_phase: 266
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

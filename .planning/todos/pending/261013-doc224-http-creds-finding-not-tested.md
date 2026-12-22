@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md R
 priority: low
 area: quirk/scanner/rest_fuzzer.py
 status: pending
-resolves_phase: null
+resolves_phase: 266
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

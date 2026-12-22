@@ -5,7 +5,7 @@ source: Phase 230 DETECT-03 (plan 230-03 observation; the original jwks-auth-hoo
 priority: medium
 area: quirk/scanner/rest_fuzzer.py
 status: pending
-resolves_phase: null
+resolves_phase: 266
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

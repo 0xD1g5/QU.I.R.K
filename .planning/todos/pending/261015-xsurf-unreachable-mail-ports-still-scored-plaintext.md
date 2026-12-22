@@ -5,7 +5,7 @@ source: Phase 228 code review (.planning/phases/228-cross-surface-score-parity/2
 priority: medium
 area: quirk/scanner/email_scanner.py:459-468, quirk/intelligence/evidence.py:50-65 (_is_unanswered_email_probe)
 status: pending
-resolves_phase: null
+resolves_phase: 265
 owner: "999.131"
 ---
 

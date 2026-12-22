@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-MISC; found while r
 priority: low
 area: src/dashboard/src/pages/sensors.tsx (empty state), src/dashboard/src/pages/__tests__/sensors-loading.test.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 264
 owner: "999.134"
 ---
 

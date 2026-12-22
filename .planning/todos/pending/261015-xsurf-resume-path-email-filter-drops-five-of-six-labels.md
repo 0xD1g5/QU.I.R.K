@@ -5,7 +5,7 @@ source: Phase 228 (Cross-Surface Score Parity) XSURF-08, RESEARCH Open Question 
 priority: medium
 area: run_scan.py (broker_email stage resume branch)
 status: pending
-resolves_phase: null
+resolves_phase: 265
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

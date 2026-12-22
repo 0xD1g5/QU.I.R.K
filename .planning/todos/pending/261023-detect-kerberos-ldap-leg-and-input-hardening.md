@@ -5,7 +5,7 @@ source: Phase 230 review round R12 (WR-01, IN-02, IN-04, IN-05), the 230-REVIEW-
 priority: medium
 area: quirk/scanner/kerberos_scanner.py (_probe_ldap_anon, _invalid_target_reason, _classify_kdc_reply), quirk/config.py (kerberos_probe_principal)
 status: pending
-resolves_phase: null
+resolves_phase: 266
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

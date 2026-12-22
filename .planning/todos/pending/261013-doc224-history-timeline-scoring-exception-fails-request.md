@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §3.6 em-dash r
 priority: low
 area: quirk/dashboard/api/routes/scan.py (list_scans), quirk/dashboard/api/routes/trends.py (get_trends_timeline)
 status: pending
-resolves_phase: null
+resolves_phase: 264
 owner: "999.134"
 ---
 
