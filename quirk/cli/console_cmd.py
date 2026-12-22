@@ -760,6 +760,10 @@ def _ingest_envelope(
                 continue
             decoded = decode_finding(finding)
             _found_at = decoded.get("scanned_at")
+            if _found_at is not None and _found_at > now:
+                # A sensor clock running ahead must not date a row in the
+                # future (the dashboard's latest scan reads row scan times).
+                _found_at = decoded["scanned_at"] = now
             if _found_at is not None and (
                 max_scanned_at is None or _found_at > max_scanned_at
             ):

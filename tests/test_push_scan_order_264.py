@@ -159,6 +159,29 @@ def test_ingest_future_scan_time_is_capped_at_receipt():
     assert scanned_at == received_at
 
 
+def test_ingest_future_finding_times_are_capped_at_receipt():
+    """Each endpoint row of a future-dated push is capped too, so the push
+    cannot pose as the dashboard's latest scan."""
+    from quirk.models import CryptoEndpoint
+
+    factory = _memory_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    past = datetime(2026, 12, 1, 10, 0, 0)
+    env = _envelope(sid, _wire(now + timedelta(days=30)),
+                    finding_times=(now + timedelta(days=30), past),
+                    hosts=("a.example", "b.example"))
+    _ingest(factory, env)
+    _, received_at, _ = _push(factory, env["payload_id"])
+    db = factory()
+    try:
+        rows = {r.host: r.scanned_at for r in db.query(CryptoEndpoint).all()}
+    finally:
+        db.close()
+    assert rows == {"a.example": received_at, "b.example": past}
+
+
 def test_future_dated_push_does_not_outrank_a_later_real_scan():
     from quirk.merge.scan import latest_push_per_sensor
 
