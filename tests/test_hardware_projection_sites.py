@@ -207,6 +207,7 @@ def _make_dashboard_session():
         fingerprint_method="modbus_probe",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id=_RUN_ID,  # Phase 262 D-05: per-scan scope key
         **_OTICS_FIELDS,
     )
     session.add(device)
@@ -225,8 +226,8 @@ def test_dashboard_projection_carries_otics_keys():
 
     session, scanned_at = _make_dashboard_session()
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
-        components = _derive_hw_components(session, scanned_at)
+        findings = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
+        components = _derive_hw_components(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 
@@ -267,11 +268,12 @@ def test_dashboard_projection_carries_is_partial_scan():
             fingerprint_method="modbus_probe",
             scanned_at=scanned_at,
             probe_status="success",
+            scan_run_id=_RUN_ID,
             is_partial_scan=partial,
         ))
     session.commit()
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
+        findings = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 
@@ -344,12 +346,13 @@ def test_dashboard_projection_survives_non_null_eol_date():
         fingerprint_method="modbus_probe",
         scanned_at=scanned_at,
         probe_status="success",
+        scan_run_id=_RUN_ID,
         eol_date=datetime.date(2027, 3, 15),
     )
     session.add(device)
     session.commit()
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
+        findings = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 
@@ -561,50 +564,38 @@ def test_merge_projection_shows_last_known_good_not_failed_row(tmp_path, monkeyp
 
 
 
-def test_dashboard_findings_shows_last_known_good_not_failed_row():
-    """dashboard/api/routes/scan.py::_derive_hardware_findings: same guarantee."""
-    from quirk.dashboard.api.routes.scan import _derive_hardware_findings
+def _scoped_dashboard_hosts(fn_name):
+    from quirk.dashboard.api.routes import scan as scan_module
 
     engine = create_engine("sqlite:///:memory:")
     m.Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    scanned_at = _seed_last_known_good_rows(session)
+    session = sessionmaker(bind=engine)()
+    _seed_scoped_lkg_rows(session)
     try:
-        out = _derive_hardware_findings(session, scanned_at)
+        out = getattr(scan_module, fn_name)(session, scan_run_ids={_RUN_ID})
     finally:
         session.close()
+    return out
 
-    by_host: dict = {}
-    for f in out:
-        by_host.setdefault(f.host, []).append(f)
 
-    assert len(by_host.get(_LKG_HOST, [])) == 1, "device appeared more than once or vanished"
-    assert by_host[_LKG_HOST][0].vendor == "Cisco Systems"
-    assert _LKG_UNKNOWN_HOST in by_host, "honest-unknown device (success + Unknown) must be present"
+def test_dashboard_findings_shows_last_known_good_not_failed_row():
+    """dashboard/api/routes/scan.py::_derive_hardware_findings.
+
+    Phase 262 D-03 (rewritten 2026-12-21): a device whose probe FAILED in the
+    scanned run is absent (another scan's success row is not carried), a
+    legacy NULL-scope row is absent, an in-scope success row is listed.
+    """
+    out = _scoped_dashboard_hosts("_derive_hardware_findings")
+    hosts = [f.host for f in out]
+    assert hosts == [_LKG_UNKNOWN_HOST], hosts
 
 
 def test_dashboard_components_shows_last_known_good_not_failed_row():
-    """dashboard/api/routes/scan.py::_derive_hw_components: same guarantee."""
-    from quirk.dashboard.api.routes.scan import _derive_hw_components
-
-    engine = create_engine("sqlite:///:memory:")
-    m.Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    scanned_at = _seed_last_known_good_rows(session)
-    try:
-        out = _derive_hw_components(session, scanned_at)
-    finally:
-        session.close()
-
-    by_host: dict = {}
-    for c in out:
-        by_host.setdefault(c.host, []).append(c)
-
-    assert len(by_host.get(_LKG_HOST, [])) == 1, "device appeared more than once or vanished"
-    assert by_host[_LKG_HOST][0].vendor == "Cisco Systems"
-    assert _LKG_UNKNOWN_HOST in by_host, "honest-unknown device (success + Unknown) must be present"
+    """dashboard/api/routes/scan.py::_derive_hw_components: same per-scan
+    contract (Phase 262 D-03, rewritten 2026-12-21)."""
+    out = _scoped_dashboard_hosts("_derive_hw_components")
+    hosts = [c.host for c in out]
+    assert hosts == [_LKG_UNKNOWN_HOST], hosts
 
 
 def test_null_probe_status_excluded_from_dashboard_projection():
@@ -626,11 +617,12 @@ def test_null_probe_status_excluded_from_dashboard_projection():
         confidence="unknown",
         fingerprint_method="ssh_banner",
         probe_status=None,  # pre-Phase-154 row: never migrated/re-scanned
+        scan_run_id=_RUN_ID,
         scanned_at=scanned_at,
     ))
     session.commit()
     try:
-        out = _derive_hardware_findings(session, scanned_at)
+        out = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 
@@ -673,11 +665,12 @@ def test_snmp_only_device_creation_sets_probe_status_success():
         snmp_vendor="Cisco Systems",
         remediation_tier="Tier N/A",
         probe_status="success",
+        scan_run_id=_RUN_ID,
     ))
     session.commit()
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
-        components = _derive_hw_components(session, scanned_at)
+        findings = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
+        components = _derive_hw_components(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 
@@ -909,7 +902,7 @@ def test_dashboard_one_device_correlation_error_keeps_the_advisory(monkeypatch):
     scanned_at = _seed_two_network_devices(session)
     _raise_for_juniper(monkeypatch)
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
+        findings = _derive_hardware_findings(session, scanned_at, scan_run_ids={_RUN_ID})
     finally:
         session.close()
 

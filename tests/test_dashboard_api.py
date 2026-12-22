@@ -168,6 +168,7 @@ def _make_hw_bridge_session():
         fingerprint_method="ssh_banner",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id="262-A",  # Phase 262: per-scan scope key
         bridge_evidence_json=json.dumps([{"target_ip": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"}]),
     )
     legacy_backend = HardwareDevice(
@@ -179,6 +180,7 @@ def _make_hw_bridge_session():
         fingerprint_method="ssh_banner",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id="262-A",  # Phase 262: per-scan scope key
     )
     isolated = HardwareDevice(
         host="192.168.9.9",
@@ -189,6 +191,7 @@ def _make_hw_bridge_session():
         fingerprint_method="ssh_banner",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id="262-A",  # Phase 262: per-scan scope key
     )
     session.add_all([gateway, legacy_backend, isolated])
     session.commit()
@@ -203,7 +206,7 @@ def test_derive_hardware_findings_bridge_status_promoted_and_null():
 
     session, scanned_at = _make_hw_bridge_session()
     try:
-        out = _derive_hardware_findings(session, scanned_at)
+        out = _derive_hardware_findings(session, scanned_at, scan_run_ids={"262-A"})
         by_host = {f.host: f for f in out}
         assert by_host["10.0.0.1"].bridge_status == "upstream_mitigated"
         assert by_host["10.0.0.2"].bridge_status == "upstream_mitigated"
@@ -219,7 +222,7 @@ def test_derive_hw_components_bridge_status_promoted_and_null():
 
     session, scanned_at = _make_hw_bridge_session()
     try:
-        out = _derive_hw_components(session, scanned_at)
+        out = _derive_hw_components(session, scanned_at, scan_run_ids={"262-A"})
         by_host = {c.host: c for c in out}
         assert by_host["10.0.0.1"].bridge_status == "upstream_mitigated"
         assert by_host["10.0.0.2"].bridge_status == "upstream_mitigated"
@@ -232,6 +235,7 @@ def test_derive_hardware_findings_bridge_pairing_error_stays_advisory_empty(monk
     """BRIDGE-03 / T-140-11: a pairing-derive error degrades to an advisory-
     empty list (never a 500) — the new bridge pipeline stays inside the
     existing try/except -> logger.exception -> return [] guard."""
+    from quirk.dashboard.api import hardware_findings as hw_findings_module
     from quirk.dashboard.api.routes import scan as scan_module
 
     session, scanned_at = _make_hw_bridge_session()
@@ -239,8 +243,8 @@ def test_derive_hardware_findings_bridge_pairing_error_stays_advisory_empty(monk
         def _boom(*args, **kwargs):
             raise RuntimeError("simulated bridge-pairing failure")
 
-        monkeypatch.setattr(scan_module, "_detect_crypto_bridges", _boom)
-        out = scan_module._derive_hardware_findings(session, scanned_at)
+        monkeypatch.setattr(hw_findings_module, "_detect_crypto_bridges", _boom)
+        out = scan_module._derive_hardware_findings(session, scanned_at, scan_run_ids={"262-A"})
         assert out == []
     finally:
         session.close()
@@ -1216,3 +1220,39 @@ def test_compare_scans_caps_only_the_side_carrying_the_critical():
         "Side A and side B must return DIFFERENT bands -- identical bands here "
         "would indicate a shared or swapped per-side findings list."
     )
+
+
+# ---- Phase 262 D-05: /api/scan/latest hardware is per-scan ----
+
+
+def test_scan_latest_hardware_is_scoped_to_the_resolved_scan():
+    """Scan A (explicit ?scan_id=) lists only its own device; the later
+    TLS-only scan B lists no hardware even though scan A's keyed row and a
+    legacy NULL-key row exist (D-05 / D-04)."""
+    from datetime import datetime
+
+    client, TestingSession = _drift_client_and_session()
+    ts_a = datetime(2026, 8, 10, 12, 0, 0)
+    ts_b = datetime(2026, 8, 14, 12, 0, 0)
+    run_a, run_b = ts_a.isoformat(), ts_b.isoformat()  # scan_id == scan_run_id
+    _seed_crypto_endpoint(TestingSession, ts_a, scan_run_id=run_a)
+    _seed_crypto_endpoint(TestingSession, ts_b, scan_run_id=run_b)
+    _seed_hw_device(
+        TestingSession, host="10.0.262.1", port=22, scanned_at=ts_a,
+        scan_run_id=run_a,
+    )
+    _seed_hw_device(  # legacy row: NULL scan keys, never surfaces (D-04)
+        TestingSession, host="10.0.262.2", port=22, scanned_at=ts_a,
+    )
+
+    resp_a = client.get(f"/api/scan/latest?scan_id={ts_a.isoformat()}")
+    assert resp_a.status_code == 200
+    body_a = resp_a.json()
+    assert [f["host"] for f in body_a["hardware_findings"]] == ["10.0.262.1"]
+    assert [c["host"] for c in body_a["hardware_devices"]] == ["10.0.262.1"]
+
+    resp_b = client.get(f"/api/scan/latest?scan_id={ts_b.isoformat()}")
+    assert resp_b.status_code == 200
+    body_b = resp_b.json()
+    assert body_b["hardware_findings"] == []
+    assert body_b["hardware_devices"] == []

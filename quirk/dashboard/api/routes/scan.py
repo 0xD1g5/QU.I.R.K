@@ -1500,7 +1500,15 @@ def get_latest_scan(
     certificates.sort(key=_cert_expiry_key)
 
     cbom_components = _derive_cbom(endpoints)
-    hardware_devices = _derive_hw_components(db, latest_ts)   # Phase 134 CBOM-02
+    # Phase 262 D-05/D-04: hardware is scoped to the resolved scan's own keys,
+    # derived from the resolved + segment-filtered endpoints (covers explicit
+    # scan_id, latest keyed, sensor/mixed push brackets; a legacy NULL-key
+    # session yields an empty scope and so no hardware).
+    _hw_run_ids = {ep.scan_run_id for ep in endpoints if ep.scan_run_id}
+    _hw_push_ids = {ep.push_payload_id for ep in endpoints if ep.push_payload_id}
+    hardware_devices = _derive_hw_components(  # Phase 134 CBOM-02
+        db, latest_ts, scan_run_ids=_hw_run_ids, push_payload_ids=_hw_push_ids,
+    )
 
     # identity, not instant (SCORE-03/D-05): scan_id the UI round-trips back via
     # useScanData.ts:31 — must stay byte-unchanged, never stamped.
@@ -1602,7 +1610,9 @@ def get_latest_scan(
         identity_findings=identity_findings,
         motion_findings=_derive_motion_findings(endpoints),   # NEW — Phase 36 DASH-05
         dar_findings=_derive_dar_findings(endpoints),          # Phase 39 GAP-04
-        hardware_findings=_derive_hardware_findings(db, latest_ts),  # Phase 128 HWCOMPAT-07
+        hardware_findings=_derive_hardware_findings(  # Phase 128 HWCOMPAT-07
+            db, latest_ts, scan_run_ids=_hw_run_ids, push_payload_ids=_hw_push_ids,
+        ),
         hardware_devices=hardware_devices,                     # Phase 134 CBOM-02
         partial_failures=partial_failures,                     # Phase 67 RESUME-02
         burndown=_derive_closure_burndown(db, _closure_scan_run_id),  # Phase 181 SURF-03

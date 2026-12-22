@@ -190,7 +190,9 @@ def _api_by_host(db_path) -> dict:
     session = _session(db_path)
     try:
         findings = _derive_hardware_findings(
-            session, datetime.datetime.now(datetime.timezone.utc)
+            session,
+            datetime.datetime.now(datetime.timezone.utc),
+            scan_run_ids={REACH_RUN_ID},
         )
     finally:
         session.close()
