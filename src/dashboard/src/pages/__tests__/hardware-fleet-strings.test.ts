@@ -30,7 +30,7 @@ describe("lastSeenLabel", () => {
     expect(out).toBe(`Scan ${formatScanDateTime(ISO)}`)
   })
 
-  it("lastSeenLabel renders Check-in with the scanned_at date for a check-in row", () => {
+  it("lastSeenLabel renders Check-in with the run date for a check-in row", () => {
     const out = lastSeenLabel(row({ last_seen_kind: "check_in", scan_run_id: ISO, scanned_at: ISO }))
     expect(out).toBe(`Check-in ${formatScanDateTime(ISO)}`)
   })
