@@ -25,3 +25,7 @@ it, which is a documentation workaround for leftover Phase 108 scaffolding.
 
 - **CONFIRMED** by reading `quirk/cli/sensor_cmd.py:265-295`. **LIKELY** effort **S** (delete a few lines, adjust any
   test that asserts the print; grep `Enrollment token` under `tests/`). No unknowns beyond that grep. No spike.
+
+## Resolution
+
+Fixed in Phase 264 Sensor History Truth (SENSOR-13, 9d9b71fd) on stacked branch `v533-open`; phase closed fe7a3189 at CI-green fd137e38 (Python CI 51009201969), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3: DONE needs evidence on main); this todo moved at the phase close because its `resolves_phase: 264` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

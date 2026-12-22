@@ -20,3 +20,7 @@ owner: "999.134"
 ## Feasibility & Effort
 
 - **LIKELY**. Effort **S**. Unknown: whether envelopes carry a trustworthy capture time. Spike: no.
+
+## Resolution
+
+Fixed in Phase 264 Sensor History Truth (SENSOR-11, 046d8436 + c5669298 (+ review caps 0ca31e71, fd137e38)) on stacked branch `v533-open`; phase closed fe7a3189 at CI-green fd137e38 (Python CI 51009201969), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3: DONE needs evidence on main); this todo moved at the phase close because its `resolves_phase: 264` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

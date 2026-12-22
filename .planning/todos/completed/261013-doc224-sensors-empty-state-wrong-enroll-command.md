@@ -46,3 +46,7 @@ The vitest `src/dashboard/src/pages/__tests__/sensors-loading.test.tsx:46` pins 
 - **CONFIRMED** effort **S**: one string in `sensors.tsx:126`, one regex in `sensors-loading.test.tsx:46`, a rebuild.
 - **UNKNOWN**: whether the copy should name both halves of the two-step enrollment or only the console step. A
   wording decision, no spike needed.
+
+## Resolution
+
+Fixed in Phase 264 Sensor History Truth (SENSOR-13, 1811f821) on stacked branch `v533-open`; phase closed fe7a3189 at CI-green fd137e38 (Python CI 51009201969), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3: DONE needs evidence on main); this todo moved at the phase close because its `resolves_phase: 264` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

@@ -22,3 +22,7 @@ When fixed, update docs/report-interpretation.md §3.6 (Phase 199 em-dash paragr
 
 - **Verdict: CONFIRMED, effort S.** Handler present at `merge.py:99-107`; absent around `scan.py:1571` and `trends.py:212`.
 - Fix: same try/except-and-None pattern plus a logged warning; add tests that monkeypatch `compute_readiness_score` to raise.
+
+## Resolution
+
+Fixed in Phase 264 Sensor History Truth (SENSOR-10, 3d592e94 + 4392aff5) on stacked branch `v533-open`; phase closed fe7a3189 at CI-green fd137e38 (Python CI 51009201969), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3: DONE needs evidence on main); this todo moved at the phase close because its `resolves_phase: 264` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).
