@@ -1220,6 +1220,11 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # --config has been refused, so "no merge was run" leaves no DB behind.
     init_db(db_path)
     output_dir = os.path.dirname(os.path.abspath(db_path))
+    # Phase 266 D-15: findings derived with the console's designated TLS
+    # ports, from the same config path the calibration was read from.
+    from quirk.util.server_config import console_tls_designated_ports
+
+    designated = console_tls_designated_ports(explicit_config, db_path=db_path)
     with get_session(db_path) as db:
         result = merge_scan(
             db,
@@ -1228,6 +1233,7 @@ def _cmd_merge(args: argparse.Namespace) -> None:
             weights=cal_weights,
             output_dir=output_dir,
             calibration_recorded=cal_from_config,
+            tls_designated_ports=designated,
         )
 
     print(f"Merged scan_id: {result['scan_id']}")

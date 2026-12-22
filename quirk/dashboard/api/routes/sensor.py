@@ -242,6 +242,7 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
     from quirk.db import get_session, init_db
     from quirk.intelligence.calibration import load_console_calibration
     from quirk.merge.scan import merge_scan
+    from quirk.util.server_config import console_tls_designated_ports
 
     # Mirror _cmd_merge exactly (D-02)
     init_db(db_path)
@@ -267,9 +268,12 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
             # balanced but recorded as not recorded (D-03 note), never as a
             # configured balanced.
             cal_profile, cal_weights, cal_from_config = load_console_calibration(config_path)
+            # Phase 266 D-15: same config file for the designated TLS ports.
+            designated = console_tls_designated_ports(config_path)
             result = merge_scan(
                 db, profile=cal_profile, weights=cal_weights, output_dir=output_dir,
                 calibration_recorded=cal_from_config,
+                tls_designated_ports=designated,
             )
             # get_session commit-on-exit persists MergeRun (merge_scan used flush)
 

@@ -420,10 +420,18 @@ def _sample_findings(
 
 
 def _default_report_deriver(endpoints: Sequence[Any]) -> List[Mapping[str, Any]]:
-    """Report-composer default deriver (lazy import avoids an import cycle)."""
-    from quirk.engine.findings_evaluator import derive_report_findings
+    """Report-composer default deriver (lazy import avoids an import cycle).
 
-    return derive_report_findings(endpoints)
+    Phase 266 D-15: derives with the console's ``scan.tls_designated_ports``.
+    """
+    from types import SimpleNamespace
+
+    from quirk.engine.findings_evaluator import derive_report_findings
+    from quirk.util.server_config import console_tls_designated_ports
+
+    cfg = SimpleNamespace(scan=SimpleNamespace(
+        tls_designated_ports=console_tls_designated_ports()))
+    return derive_report_findings(endpoints, cfg)
 
 
 def _session_calibration(

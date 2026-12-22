@@ -30,11 +30,23 @@ from quirk.models import CryptoEndpoint, MergeRun, Sensor, SensorPush
 FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 
 
-def _default_report_deriver(endpoints: Sequence[Any]) -> List[Mapping[str, Any]]:
-    """Report-composer default deriver (lazy import avoids an import cycle)."""
+def _default_report_deriver(
+    endpoints: Sequence[Any],
+    tls_designated_ports: Optional[Sequence[int]] = None,
+) -> List[Mapping[str, Any]]:
+    """Report-composer default deriver (lazy import avoids an import cycle).
+
+    Phase 266 D-15: ``tls_designated_ports`` is the console's
+    ``scan.tls_designated_ports`` resolved by the merge entry point; None keeps
+    the well-known ports only (library callers unchanged).
+    """
+    from types import SimpleNamespace
+
     from quirk.engine.findings_evaluator import derive_report_findings
 
-    return derive_report_findings(endpoints)
+    cfg = SimpleNamespace(scan=SimpleNamespace(
+        tls_designated_ports=list(tls_designated_ports or [])))
+    return derive_report_findings(endpoints, cfg)
 
 # Redefined locally to avoid importing from the dashboard layer (D-06 seam).
 # Phase 210 / D-11: this is DELIBERATELY no longer the same contract as
@@ -244,6 +256,7 @@ def merge_scan(
     output_dir: Optional[str] = None,
     findings_deriver: Optional[FindingsDeriver] = None,
     calibration_recorded: bool = False,
+    tls_designated_ports: Optional[list] = None,
 ) -> Dict[str, Any]:
     """Run the cross-sensor merge pipeline and return a result dict.
 
@@ -355,7 +368,11 @@ def merge_scan(
     # into MergeRun.score (unchanged, correct) — only the READ transport
     # (MergeLatestData.score/per_segment_scores) was widened to
     # Optional[float]; no code here changed.
-    derive = findings_deriver or _default_report_deriver
+    # Phase 266 D-15: the default deriver uses the console's designated TLS
+    # ports passed by the entry point (None -> well-known ports only).
+    derive = findings_deriver or (
+        lambda eps: _default_report_deriver(eps, tls_designated_ports)
+    )
     evidence = build_evidence_summary(union, derive(union))
     score_result = compute_readiness_score(evidence, profile=cal_profile, weights=weights)
 

@@ -490,10 +490,18 @@ def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpo
 _DASHBOARD_HTTP_TITLES = ("Unencrypted HTTP service",)
 
 
+def _designated_tls_ports() -> set:
+    """WELL_KNOWN_TLS_PORTS plus the console's ``scan.tls_designated_ports``
+    (Phase 266 D-15), the set the report's ``_postprocess_findings`` uses."""
+    from quirk.util.server_config import console_tls_designated_ports
+
+    return set(WELL_KNOWN_TLS_PORTS) | set(console_tls_designated_ports())
+
+
 def _rewrite_dicts(eps, dicts: list[dict]) -> list[dict]:
     """The shared HTTP rewrite over dashboard item dicts (in place)."""
     return rewrite_http_findings(
-        dicts, eps, set(WELL_KNOWN_TLS_PORTS),
+        dicts, eps, _designated_tls_ports(),
         http_titles=_DASHBOARD_HTTP_TITLES,
         rec_key="remediation",
     )
@@ -504,8 +512,8 @@ def _apply_http_rewrite(eps, findings: list[FindingItem]) -> list[FindingItem]:
 
     Dumps the items to dicts, calls ``findings_evaluator.rewrite_http_findings``
     (the function ``_postprocess_findings`` calls) with the dashboard's HTTP
-    title, the ``remediation`` key and WELL_KNOWN_TLS_PORTS (what
-    ``derive_report_findings(cfg=None)`` uses), and rebuilds the items. Ids and
+    title, the ``remediation`` key and WELL_KNOWN_TLS_PORTS united with the
+    console's designated ports (Phase 266 D-15), and rebuilds the items. Ids and
     every other field are preserved.
     """
     if not any(f.title in _DASHBOARD_HTTP_TITLES for f in findings):
@@ -718,7 +726,8 @@ def finding_by_id_and_title(
     # change recorded in 256-REVIEW-FIX.md). No segment filter: the
     # Findings page filters segments client-side after derivation, so its
     # rewrite saw siblings from every segment.
-    if (ep.protocol or "").upper() == "HTTP" and ep.port in WELL_KNOWN_TLS_PORTS:
+    # Phase 266 D-15: the same designated-port set as the list view's rewrite.
+    if (ep.protocol or "").upper() == "HTTP" and ep.port in _designated_tls_ports():
         q = db.query(CryptoEndpoint).filter(
             CryptoEndpoint.host == ep.host,
             CryptoEndpoint.port == ep.port,

@@ -528,13 +528,17 @@ def severity_outranks(new: Any, old: Any) -> bool:
 
 def report_endpoint_findings(e: Any) -> List[Dict[str, Any]]:
     """The report's ``evaluate_endpoints`` findings for one row on its own,
-    with the default designated TLS ports (``derive_report_findings(cfg=None)``).
+    with the console's designated TLS ports (Phase 266 D-15:
+    ``console_tls_designated_ports()``, memoized, so cheap per endpoint).
 
     Used by the dashboard to read the report's recommendation for a finding
     its own builders emit with different text (256 review iteration 2 WR-01).
     """
+    from quirk.util.server_config import console_tls_designated_ports
+
     return evaluate_endpoints(
-        SimpleNamespace(scan=SimpleNamespace(tls_designated_ports=[])), [e])
+        SimpleNamespace(scan=SimpleNamespace(
+            tls_designated_ports=console_tls_designated_ports())), [e])
 
 
 def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -2809,9 +2813,14 @@ def evaluate_container_endpoints(endpoints) -> List[Dict[str, Any]]:
 def derive_report_findings(endpoints, cfg=None) -> List[Dict[str, Any]]:
     """The report headline finding composition (Phase 228 D-25).
 
-    Default deriver for the merge and notify paths (D-09). Limitation: with
-    ``cfg=None`` only WELL_KNOWN_TLS_PORTS are designated TLS ports (same class
-    as backlog 999.131).
+    Default deriver for the merge and notify paths (D-09). With ``cfg=None``
+    only WELL_KNOWN_TLS_PORTS are designated TLS ports; the cfg-less callers
+    (the merge and trends default derivers, Phase 266 D-15) now pass a cfg
+    holding the console's ``scan.tls_designated_ports``
+    (``quirk.util.server_config.console_tls_designated_ports``). Limitation
+    (D-15): a scan run with a per-job overlay or a different ``--config`` is
+    re-derived on those surfaces with the console's ports, since no per-scan
+    config is stored.
     """
     eps = list(endpoints)
     if cfg is None:
