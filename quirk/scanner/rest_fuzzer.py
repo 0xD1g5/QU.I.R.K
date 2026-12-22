@@ -227,10 +227,18 @@ def _resolve_budget(requested: int | None) -> int:
         The effective budget (>= 1 and <= MAX_FUZZ_BUDGET).
 
     Raises:
-        ValueError: If ``requested`` exceeds MAX_FUZZ_BUDGET. The message
-            includes the substring "hard maximum" so tests can match it.
+        ValueError: If the effective budget is below 1 (Phase 266 FUZZ-08 / D-12:
+            a budget of 0 or less would send no requests and report a silent clean
+            result; the message includes "below the minimum of 1"), or if it
+            exceeds MAX_FUZZ_BUDGET (the message includes the substring
+            "hard maximum" so tests can match it).
     """
     effective = requested if requested is not None else DEFAULT_FUZZ_BUDGET
+    if effective < 1:
+        raise ValueError(
+            f"Requested fuzz budget {effective} is below the minimum of 1; a budget of 0 "
+            f"or less sends no requests. Use a value from 1 to {MAX_FUZZ_BUDGET}."
+        )
     if effective > MAX_FUZZ_BUDGET:
         raise ValueError(
             f"Requested fuzz budget {effective} exceeds hard maximum {MAX_FUZZ_BUDGET}. "
@@ -398,6 +406,48 @@ def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> bo
 def _is_http_url(url: str) -> bool:
     """Return True if the URL uses the http:// scheme (not https://)."""
     return urlparse(url).scheme == "http"
+
+
+def _spec_declares_http_creds(spec_dict: Any) -> bool:
+    """Return True when the spec sends authenticated requests to a plaintext server.
+
+    Phase 266 FUZZ-06 / D-07: a spec-level statement, derived from the spec alone
+    (never from a dispatched URL or the operator credential). True when a top-level
+    ``servers[].url`` uses ``http://`` AND the spec declares authentication: a
+    non-empty ``components.securitySchemes`` mapping, a non-empty
+    ``securityDefinitions`` mapping, or a non-empty top-level ``security`` list.
+
+    Reads top-level ``servers`` only, mirroring openapi_scanner's ``plaintext_server``;
+    Swagger 2.0 ``schemes``/``host`` is deliberately not counted. Malformed shapes
+    (non-dict spec, non-list servers, non-mapping schemes) return False.
+    """
+    if not isinstance(spec_dict, dict):
+        return False
+    servers = spec_dict.get("servers")
+    if not isinstance(servers, list):
+        return False
+    has_http_server = False
+    for srv in servers:
+        url = srv.get("url") if isinstance(srv, dict) else None
+        if not isinstance(url, str):
+            continue
+        try:
+            if urlparse(url.strip()).scheme.lower() == "http":
+                has_http_server = True
+                break
+        except ValueError:
+            continue
+    if not has_http_server:
+        return False
+    components = spec_dict.get("components")
+    schemes = components.get("securitySchemes") if isinstance(components, dict) else None
+    if isinstance(schemes, dict) and schemes:
+        return True
+    definitions = spec_dict.get("securityDefinitions")
+    if isinstance(definitions, dict) and definitions:
+        return True
+    security = spec_dict.get("security")
+    return isinstance(security, list) and bool(security)
 
 
 # ---------------------------------------------------------------------------
@@ -628,7 +678,9 @@ def run_fuzz_scan(
 ) -> List[CryptoEndpoint]:
     """Run the active REST crypto-posture fuzz scan against a target.
 
-    Implements FUZZ-01 (TLS/cipher/HSTS/http-cred probes), FUZZ-02 (six
+    Implements FUZZ-01 (TLS/cipher/HSTS probes, plus the spec-level MEDIUM
+    ``http_creds`` row: spec declares an http:// server and authentication, declared
+    in the spec, not tested — Phase 266 D-07), FUZZ-02 (six
     guardrails), FUZZ-03 (gate-first), and FUZZ-04 (optional alg-confusion).
 
     Safety invariant: ``confirm_fuzz_gate`` is the FIRST executable statement.
@@ -663,6 +715,26 @@ def run_fuzz_scan(
     ):
         return []
 
+    # Phase 266 FUZZ-06 / D-07, D-08: http_creds is a spec-level MEDIUM statement,
+    # derived once per run from the spec (http:// top-level server AND declared
+    # authentication), never from a dispatched URL or the credential context, and no
+    # credential is ever sent to an http:// URL to test it (D-06; attach_credential
+    # refuses http). Display text (docs, 266-08): "Spec sends authenticated requests
+    # to a plaintext HTTP server (declared in the spec, not tested)". MEDIUM keeps it
+    # out of evidence's fuzz_finding_count (CRITICAL/HIGH only). Emitted here, after
+    # the CONFIRM gate and before the schemathesis check, so it appears either way.
+    spec_rows: List[CryptoEndpoint] = []
+    if _spec_declares_http_creds(spec_dict):
+        _parsed_base = urlparse(base_url)
+        spec_rows.append(CryptoEndpoint(
+            host=_parsed_base.hostname or "",
+            port=_parsed_base.port or (443 if _parsed_base.scheme == "https" else 80),
+            protocol="REST_FUZZ",
+            service_detail="http_creds",
+            severity="MEDIUM",
+            scanned_at=_now_utc(),
+        ))
+
     # Graceful degradation: schemathesis not installed → missing_extra finding
     if not SCHEMATHESIS_AVAILABLE:
         return [CryptoEndpoint(
@@ -673,13 +745,13 @@ def run_fuzz_scan(
             severity="INFO",
             scan_error_category="missing_extra",
             scanned_at=_now_utc(),
-        )]
+        )] + spec_rows
 
     # Phase 266 D-04: redact the operator secret on every fuzz/urllib3/requests
     # logger for exactly the duration of this run; the same instances are removed.
     _installed = _install_secret_filters(cred_ctx) if cred_ctx is not None else []
     try:
-        return _run_fuzz_dispatch(
+        return spec_rows + _run_fuzz_dispatch(
             spec_dict, base_url, cfg, cred_ctx, effective_budget, run_alg_confusion, _session,
         )
     finally:
@@ -793,8 +865,8 @@ def _run_fuzz_dispatch(
 
     # AUDIT-02: per-scan dedup set — each finding type is emitted at most once per
     # run_fuzz_scan call, regardless of how many operations match.  Keyed by the
-    # service_detail literal so hsts_missing and http_creds are deduplicated
-    # independently and cannot suppress each other.
+    # service_detail literal (hsts_missing; http_creds is spec-level and emitted once
+    # by run_fuzz_scan before dispatch, Phase 266 D-07).
     _dedup_seen: set = set()
 
     # Enumerate GET-only operations via schemathesis (FUZZ-02 guardrail 1)
@@ -905,19 +977,8 @@ def _run_fuzz_dispatch(
             # (TLS-downgrade + cipher probes are connection-level and run once before this
             # loop — see the CR-02 block above. Not repeated per request.)
 
-            # HTTP-only credential probe (AUDIT-02: emit at most once per scan via _dedup_seen):
-            # ONLY fires for spec-declared http:// endpoints (Open Question 2 resolution).
-            # NEVER downgrades https:// URLs to http://.
-            if _is_http_url(url) and cred_ctx is not None and "http_creds" not in _dedup_seen:
-                _dedup_seen.add("http_creds")
-                findings.append(CryptoEndpoint(
-                    host=host,
-                    port=port,
-                    protocol="REST_FUZZ",
-                    service_detail="http_creds",
-                    severity="HIGH",
-                    scanned_at=_scanned_at,
-                ))
+            # (http_creds is spec-level since Phase 266 D-07: emitted once by run_fuzz_scan
+            # from the spec before dispatch, never per dispatched URL.)
 
             # ---- Alg-confusion probe (FUZZ-04) ----
             if (
