@@ -486,8 +486,9 @@ class PushRefusedError(Exception):
 def _require_current_push(db, config_path: str | None) -> bool:
     """Effective ``security.require_current_sensor_push`` (admin > config.yaml).
 
-    A read failure logs ERROR and counts as off, so a settings fault never
-    stops sensor ingest.
+    A read failure logs ERROR and counts as on: pushes without the value are
+    refused, pushes carrying a matching value still ingest (the caller
+    returns on a match before asking).
     """
     from quirk.util import server_settings
     from quirk.util.safe_exc import safe_str
@@ -499,8 +500,8 @@ def _require_current_push(db, config_path: str | None) -> bool:
             raise ValueError(resolved.error)
         return bool(resolved.values[key])
     except Exception as exc:
-        logger.error("Could not read %s; treating it as off: %s", key, safe_str(exc))
-        return False
+        logger.error("Could not read %s; treating it as on: %s", key, safe_str(exc))
+        return True
 
 
 def _check_push_tag(

@@ -695,11 +695,11 @@ def test_require_current_sensor_push_config_yaml_and_admin_precedence(tmp_path):
     assert _push_rows(factory, sid) == 1
 
 
-def test_require_current_sensor_push_read_error_falls_back_to_off(
+def test_require_current_sensor_push_read_error_refuses_untagged(
     tmp_path, monkeypatch, caplog
 ):
-    """If the setting cannot be read, the console logs an ERROR and treats
-    it as off rather than stopping every import."""
+    """If the setting cannot be read, the console logs an ERROR and refuses
+    files without the per-sensor push value; files carrying it still import."""
     import quirk.util.server_settings as server_settings
 
     def _broken(*a, **kw):
@@ -708,10 +708,14 @@ def test_require_current_sensor_push_read_error_falls_back_to_off(
     monkeypatch.setattr(server_settings, "resolve_server_settings", _broken)
     factory = _file_factory()
     sid = _sid()
-    _seed(factory, sid)
+    raw_token = _seed(factory, sid)
 
     with caplog.at_level("ERROR", logger="quirk.cli.console_cmd"):
-        assert _import(_write(tmp_path, _body(sid), None)) == 0
+        assert _import(_write(tmp_path, _body(sid), None)) == 1
+        body = _body(sid)
+        tagged = _header(body, _tag(raw_token, body))
+        assert _import(_write(tmp_path, body, tagged)) == 0
 
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert any(_REQUIRE_KEY in m for m in errors), errors
+    assert _push_rows(factory, sid) == 1
