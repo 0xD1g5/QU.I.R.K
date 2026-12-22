@@ -570,3 +570,95 @@ def test_two_engagement_exposure_edges_scoped(two_db):
     for edge in a_edges:
         assert LEGACY_GATEWAY not in edge["evidence"]
         assert LEGACY_BACKEND not in edge["evidence"]
+
+
+# ---- /api/scan/latest sessions and the fleet endpoint (D-05, D-07, D-04) ----
+
+
+@pytest.fixture
+def two_client(two_db):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+
+    engine = create_engine(
+        f"sqlite:///{two_db}", connect_args={"check_same_thread": False}
+    )
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override
+    yield TestClient(app, headers={"X-Quirk-Request": "1"})
+    engine.dispose()
+
+
+def _latest(client, scan_id):
+    resp = client.get("/api/scan/latest", params={"scan_id": scan_id})
+    assert resp.status_code == 200, resp.text
+    return resp
+
+
+def _hw_hosts(body) -> tuple:
+    return (
+        {f["host"] for f in body["hardware_findings"]},
+        {c["host"] for c in body["hardware_devices"]},
+    )
+
+
+def test_two_engagement_scan_latest_scan_a(two_client):
+    body = _latest(two_client, RUN_A).json()
+    assert _hw_hosts(body) == (A_HOSTS, A_HOSTS)
+    backend = next(f for f in body["hardware_findings"] if f["host"] == A_BACKEND)
+    assert backend["model"] == "BackendA"
+    for needle in sorted(OTHER_HOSTS) + [LEGACY_LABEL]:
+        assert needle not in _latest(two_client, RUN_A).text
+
+
+def test_two_engagement_scan_latest_scan_b(two_client):
+    resp = _latest(two_client, RUN_B)
+    body = resp.json()
+    assert body["hardware_findings"] == []
+    assert body["hardware_devices"] == []
+    for needle in sorted(A_HOSTS | OTHER_HOSTS) + [LEGACY_LABEL]:
+        assert needle not in resp.text
+
+
+def test_two_engagement_scan_latest_sensor_session(two_client):
+    resp = _latest(two_client, T_SENSOR.isoformat())
+    assert _hw_hosts(resp.json()) == ({SENSOR_DEV}, {SENSOR_DEV})
+    for needle in sorted(A_HOSTS | {LEGACY_GATEWAY, LEGACY_BACKEND}):
+        assert needle not in resp.text
+
+
+def test_two_engagement_scan_latest_legacy_session(two_client):
+    resp = _latest(two_client, T_LEGACY_EP.isoformat())
+    body = resp.json()
+    assert body["hardware_findings"] == []
+    assert body["hardware_devices"] == []
+    for needle in sorted(A_HOSTS | OTHER_HOSTS) + [LEGACY_LABEL]:
+        assert needle not in resp.text
+
+
+def test_two_engagement_fleet_lists_everything_labelled(two_client):
+    resp = two_client.get("/api/hardware/fleet")
+    assert resp.status_code == 200
+    by_host = {d["host"]: d for d in resp.json()["devices"]}
+    assert set(by_host) == A_HOSTS | OTHER_HOSTS
+    # the check-in row is the newest observation of A's Cisco device
+    assert by_host[A_CISCO]["last_seen_kind"] == "check_in"
+    assert by_host[A_CISCO]["scan_run_id"] == RUN_CHECKIN
+    assert by_host[SENSOR_DEV]["last_seen_kind"] == "sensor_push"
+    assert by_host[SENSOR_DEV]["push_payload_id"] == PUSH_ID
+    assert by_host[LEGACY_GATEWAY]["last_seen_kind"] == "unrecorded"
+    assert by_host[LEGACY_BACKEND]["last_seen_kind"] == "unrecorded"
+    assert by_host[A_GATEWAY]["last_seen_kind"] == "scan"
