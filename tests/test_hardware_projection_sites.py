@@ -42,6 +42,10 @@ _OTICS_FIELDS = dict(
 
 _OTICS_KEYS = tuple(_OTICS_FIELDS.keys())
 
+# Phase 262: per-scan surfaces read only rows stamped with their own scan id.
+_RUN_ID = "2026-12-21T10:00:00+00:00"
+_OTHER_RUN_ID = "2026-12-20T10:00:00+00:00"
+
 
 # ---------------------------------------------------------------------------
 # Site 1 — quirk/reports/writer.py
@@ -85,6 +89,7 @@ def test_writer_projection_carries_otics_keys(tmp_path, monkeypatch):
         fingerprint_method="modbus_probe",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id=_RUN_ID,  # Phase 262 D-05: the writer reads only its own scan
         **_OTICS_FIELDS,
     ))
     session.commit()
@@ -107,7 +112,7 @@ def test_writer_projection_carries_otics_keys(tmp_path, monkeypatch):
     from quirk.reports.writer import write_reports
 
     cfg = _make_writer_cfg(tmp_path, db_path)
-    write_reports(cfg, endpoints=[], findings=[])
+    write_reports(cfg, endpoints=[], findings=[], run_stats={"started_utc": _RUN_ID})
 
     assert captured.get("devices"), "writer.py did not build any hardware_devices dicts"
     dev = captured["devices"][0]
@@ -142,6 +147,7 @@ def test_merge_projection_carries_otics_keys(tmp_path, monkeypatch):
         fingerprint_method="modbus_probe",
         scanned_at=scanned_at,
         probe_status="success",  # Phase 154 D-13: required for the row to be projected
+        scan_run_id=_RUN_ID,  # Phase 262 D-06: scoped to the union's own run ids
         **_OTICS_FIELDS,
     ))
     # merge_scan() guards an empty union — seed one NULL-sensor CryptoEndpoint
@@ -153,6 +159,7 @@ def test_merge_projection_carries_otics_keys(tmp_path, monkeypatch):
         port=502,
         protocol="TLS",
         scanned_at=scanned_at,
+        scan_run_id=_RUN_ID,
     ))
     session.commit()
     session.close()
@@ -413,20 +420,48 @@ def _seed_last_known_good_rows(session, unmapped_ok: bool = False) -> datetime.d
     return newer_failed_ts
 
 
+def _seed_scoped_lkg_rows(session):
+    """Phase 262: run A (_RUN_ID) is the scan under test.
+
+    - _LKG_HOST: failed in run A, older success only in run B (other scan) ->
+      must be ABSENT from run A's surfaces (D-03).
+    - _LKG_UNKNOWN_HOST: success in run A -> present.
+    - 10.0.9.11: success row with NULL scan ids (legacy) -> absent (D-04).
+    """
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    older = now - datetime.timedelta(minutes=5)
+    common = dict(port=_LKG_PORT, pqc_status="unsupported", confidence="high",
+                  fingerprint_method="ssh_banner")
+    session.add(HardwareDevice(host=_LKG_HOST, vendor="Cisco Systems",
+                               probe_status="success", scanned_at=older,
+                               scan_run_id=_OTHER_RUN_ID, **common))
+    session.add(HardwareDevice(host=_LKG_HOST, vendor="Unknown",
+                               probe_status="failed", scanned_at=now,
+                               scan_run_id=_RUN_ID, **common))
+    session.add(HardwareDevice(host=_LKG_UNKNOWN_HOST, vendor="Unknown",
+                               probe_status="success", scanned_at=now,
+                               scan_run_id=_RUN_ID, **common))
+    session.add(HardwareDevice(host="10.0.9.11", vendor="Cisco Systems",
+                               probe_status="success", scanned_at=now, **common))
+    session.commit()
+
+
 def test_writer_projection_shows_last_known_good_not_failed_row(tmp_path, monkeypatch):
-    """writer.py: the device with a failed latest probe still appears exactly
-    once, carrying the older success row's vendor — never the failed row's
-    vendor="Unknown". The honest-unknown device (success + vendor=Unknown) is
-    also present."""
+    """writer.py: a device whose probe FAILED in this scan is absent (another
+    scan's success row is not carried), a legacy NULL-scope row is absent, and
+    an in-scope success row is listed.
+
+    Phase 262 D-03: per-scan surfaces no longer carry another scan's
+    last-known-good row; the fleet keeps that behaviour (tests/test_models_util.py).
+    """
     db_path = str(tmp_path / "quirk_lkg_writer.db")
     from quirk.db import init_db
 
     init_db(db_path)
 
     engine = create_engine(f"sqlite:///{db_path}")
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    _seed_last_known_good_rows(session)
+    session = sessionmaker(bind=engine)()
+    _seed_scoped_lkg_rows(session)
     session.close()
 
     import quirk.cbom.bridge as bridge_mod
@@ -443,37 +478,64 @@ def test_writer_projection_shows_last_known_good_not_failed_row(tmp_path, monkey
     from quirk.reports.writer import write_reports
 
     cfg = _make_writer_cfg(tmp_path, db_path)
-    write_reports(cfg, endpoints=[], findings=[])
+    write_reports(cfg, endpoints=[], findings=[], run_stats={"started_utc": _RUN_ID})
 
-    devices = captured.get("devices") or []
-    by_host = {}
-    for d in devices:
-        by_host.setdefault(d["host"], []).append(d)
+    hosts = [d["host"] for d in captured.get("devices") or []]
+    assert hosts == [_LKG_UNKNOWN_HOST], hosts
 
-    assert len(by_host.get(_LKG_HOST, [])) == 1, "device appeared more than once or vanished"
-    assert by_host[_LKG_HOST][0]["vendor"] == "Cisco Systems"
 
-    assert _LKG_UNKNOWN_HOST in by_host, "honest-unknown device (success + Unknown) must be present"
+def test_writer_no_scan_run_id_lists_no_hardware(tmp_path, monkeypatch):
+    """Phase 262 D-05: no derivable scan id -> no hardware, never the fleet."""
+    db_path = str(tmp_path / "quirk_noid.db")
+    from quirk.db import init_db
+
+    init_db(db_path)
+    engine = create_engine(f"sqlite:///{db_path}")
+    session = sessionmaker(bind=engine)()
+    _seed_scoped_lkg_rows(session)
+    session.close()
+
+    import quirk.cbom.bridge as bridge_mod
+
+    real_confirm = bridge_mod._confirm_upstream_mitigation
+    captured: dict = {}
+
+    def _spy(devices):
+        captured["devices"] = devices
+        return real_confirm(devices)
+
+    monkeypatch.setattr("quirk.reports.writer._confirm_upstream_mitigation", _spy)
+
+    from quirk.reports.writer import write_reports
+
+    write_reports(_make_writer_cfg(tmp_path, db_path), endpoints=[], findings=[])
+    assert captured.get("devices") == []
 
 
 def test_merge_projection_shows_last_known_good_not_failed_row(tmp_path, monkeypatch):
-    """merge/scan.py: same last-known-good guarantee for hw_devices_for_cbom."""
+    """merge/scan.py: the merged CBOM lists only devices whose success row
+    belongs to the merge's own union; another scan's success row and legacy
+    NULL rows are absent, an in-union success row is present.
+
+    Phase 262 D-03: per-scan surfaces no longer carry another scan's
+    last-known-good row; the fleet keeps that behaviour (tests/test_models_util.py).
+    """
     db_path = str(tmp_path / "quirk_lkg_merge.db")
     from quirk.db import init_db, get_session
 
     init_db(db_path)
 
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    _seed_last_known_good_rows(session)
+    session = sessionmaker(bind=engine)()
+    _seed_scoped_lkg_rows(session)
     from quirk.models import CryptoEndpoint
 
     session.add(CryptoEndpoint(
-        host=_LKG_HOST,
+        host=_LKG_UNKNOWN_HOST,
         port=_LKG_PORT,
         protocol="SSH",
         scanned_at=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
+        scan_run_id=_RUN_ID,
     ))
     session.commit()
     session.close()
@@ -494,14 +556,9 @@ def test_merge_projection_shows_last_known_good_not_failed_row(tmp_path, monkeyp
     with get_session(db_path) as db:
         merge_scan(db, stale_days=30, output_dir=str(tmp_path))
 
-    devices = captured.get("devices") or []
-    by_host = {}
-    for d in devices:
-        by_host.setdefault(d["host"], []).append(d)
+    hosts = [d["host"] for d in captured.get("devices") or []]
+    assert hosts == [_LKG_UNKNOWN_HOST], hosts
 
-    assert len(by_host.get(_LKG_HOST, [])) == 1, "device appeared more than once or vanished"
-    assert by_host[_LKG_HOST][0]["vendor"] == "Cisco Systems"
-    assert _LKG_UNKNOWN_HOST in by_host, "honest-unknown device (success + Unknown) must be present"
 
 
 def test_dashboard_findings_shows_last_known_good_not_failed_row():
@@ -812,7 +869,7 @@ def test_recent_successful_hardware_rows_limit_default_and_limit1_matches_latest
 # ---------------------------------------------------------------------------
 
 
-def _seed_two_network_devices(session):
+def _seed_two_network_devices(session, scan_run_id=_RUN_ID):
     scanned_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     for host, vendor, family, version in (
         ("10.0.7.1", "Cisco", "IOS", "15.2(4)M3"),
@@ -824,6 +881,7 @@ def _seed_two_network_devices(session):
             scanned_at=scanned_at, probe_status="success",
             remediation_tier="Tier 1",
             firmware_os_family=family, firmware_version=version,
+            scan_run_id=scan_run_id,
         ))
     session.commit()
     return scanned_at
@@ -888,7 +946,10 @@ def test_writer_one_device_correlation_error_keeps_the_advisory(tmp_path, monkey
 
     from quirk.reports.writer import write_reports
 
-    write_reports(_make_writer_cfg(tmp_path, db_path), endpoints=[], findings=[])
+    write_reports(
+        _make_writer_cfg(tmp_path, db_path), endpoints=[], findings=[],
+        run_stats={"started_utc": _RUN_ID},
+    )
 
     by_host = {d["host"]: d for d in captured.get("devices") or []}
     assert set(by_host) == {"10.0.7.1", "10.0.7.2"}
@@ -896,3 +957,147 @@ def test_writer_one_device_correlation_error_keeps_the_advisory(tmp_path, monkey
         "CVE-2017-12240", "CVE-2016-6382",
     }
     assert by_host["10.0.7.2"]["cve_attempted"] is None
+
+
+# ---------------------------------------------------------------------------
+# Phase 262 D-09 — shared fastapi-free projection module
+# ---------------------------------------------------------------------------
+
+_CVE_KEYS = ("cve_matches", "cve_confidence", "cve_attempted", "cve_not_compared")
+
+
+def test_hardware_projection_imports_no_fastapi():
+    import subprocess
+    import sys
+
+    out = subprocess.run(
+        [sys.executable, "-c",
+         "import sys, quirk.scanner.hardware_projection, quirk.merge.scan; "
+         "print('fastapi' in sys.modules)"],
+        capture_output=True, text=True, check=True,
+    )
+    assert out.stdout.strip() == "False"
+
+
+def test_correlate_hardware_cves_unknown_vendor_not_attempted():
+    from quirk.scanner.hardware_projection import correlate_hardware_cves
+
+    for vendor in ("Unknown", None):
+        res = correlate_hardware_cves(SimpleNamespace(vendor=vendor, model=None))
+        assert res == dict.fromkeys(_CVE_KEYS)
+
+
+def test_correlate_hardware_cves_error_is_per_device(monkeypatch, caplog):
+    from quirk.scanner import hw_cve
+    from quirk.scanner.hardware_projection import correlate_hardware_cves
+
+    def _boom(*a, **k):
+        raise TypeError("boom")
+
+    monkeypatch.setattr(hw_cve, "correlate_device", _boom)
+    dev = SimpleNamespace(vendor="Juniper", model=None, firmware_version="1",
+                          firmware_os_family="Junos")
+    with caplog.at_level("WARNING"):
+        res = correlate_hardware_cves(dev)
+    assert res == dict.fromkeys(_CVE_KEYS)
+    assert "CVE correlation failed" in caplog.text
+
+
+def test_project_hardware_device_keys_match_writer():
+    from quirk.scanner.hardware_projection import project_hardware_device
+
+    dev = HardwareDevice(
+        host="10.0.0.1", port=22, vendor="Unknown", pqc_status="unknown",
+        confidence="low", fingerprint_method="ssh_banner",
+    )
+    keys = list(project_hardware_device(dev))
+    expected = [
+        "vendor", "model", "host", "port", "pqc_status", "remediation_tier",
+        "confidence", "fingerprint_method", "eol_date",
+        "snmp_sysdescr", "snmp_sysname", "snmp_sysobjectid", "snmp_vendor",
+        "snmp_version", "snmp_auth_protocol", "snmp_priv_protocol",
+        "bridge_evidence_json", "bridge_confirmed_at",
+        "modbus_vendor", "modbus_model", "modbus_firmware", "modbus_probe_state",
+        "bacnet_vendor", "bacnet_model", "bacnet_firmware", "bacnet_probe_state",
+        "cve_matches", "cve_confidence", "cve_attempted", "cve_not_compared",
+        "is_partial_scan",
+    ]
+    assert keys == expected
+
+
+# ---------------------------------------------------------------------------
+# Phase 262 D-10 — per-scan vs merged CBOM CVE parity
+# ---------------------------------------------------------------------------
+
+
+def _firmware_props(bom_path):
+    import json
+
+    bom = json.loads(open(bom_path, encoding="utf-8").read())
+    out = []
+
+    def _walk(comps):
+        for comp in comps or []:
+            if comp.get("type") == "firmware":
+                out.append({p["name"]: p["value"] for p in comp.get("properties", [])})
+            _walk(comp.get("components"))
+
+    _walk(bom.get("components"))
+    return out
+
+
+def test_cve_parity_merged_and_per_scan_cbom_hw_cve_ids_equal(tmp_path):
+    import glob
+
+    db_path = str(tmp_path / "parity.db")
+    from quirk.db import init_db, get_session
+    from quirk.models import CryptoEndpoint
+
+    init_db(db_path)
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    session = sessionmaker(bind=engine)()
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    session.add(HardwareDevice(
+        host="10.0.7.1", port=22, vendor="Cisco", pqc_status="unsupported",
+        confidence="high", fingerprint_method="ssh_banner", scanned_at=now,
+        probe_status="success", remediation_tier="Tier 1",
+        firmware_os_family="IOS", firmware_version="15.2(4)M3",
+        scan_run_id=_RUN_ID,
+    ))
+    session.add(CryptoEndpoint(
+        host="10.0.7.1", port=22, protocol="SSH", scanned_at=now,
+        scan_run_id=_RUN_ID,
+    ))
+    session.commit()
+    session.close()
+
+    from quirk.reports.writer import write_reports
+
+    out_a = tmp_path / "per_scan"
+    cfg = _make_writer_cfg(out_a, db_path)
+    write_reports(cfg, endpoints=[], findings=[], run_stats={"started_utc": _RUN_ID})
+
+    from quirk.merge.scan import merge_scan
+
+    out_b = tmp_path / "merged"
+    out_b.mkdir()
+    with get_session(db_path) as db:
+        merge_scan(db, stale_days=30, output_dir=str(out_b))
+
+    def _cve_props(directory):
+        paths = glob.glob(str(directory / "**" / "*cbom*.json"), recursive=True)
+        assert paths, f"no CBOM JSON under {directory}"
+        found = []
+        for path in paths:
+            found += [p for p in _firmware_props(path) if "quirk:hw-cve-ids" in p]
+        return found
+
+    per_scan = _cve_props(out_a)
+    merged = _cve_props(out_b)
+    assert per_scan and merged, (per_scan, merged)
+    ids_a = per_scan[0]["quirk:hw-cve-ids"]
+    ids_b = merged[0]["quirk:hw-cve-ids"]
+    assert ids_a and ids_a == ids_b
+    assert "CVE-2017-12240" in ids_a and "CVE-2016-6382" in ids_a
+    conf_a = per_scan[0]["quirk:hw-cve-confidence"]
+    assert conf_a and conf_a == merged[0]["quirk:hw-cve-confidence"]

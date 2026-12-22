@@ -56,6 +56,9 @@ NXOS_SYSDESCR = (
 ASA_SYSDESCR = "Cisco Adaptive Security Appliance Version 9.16(3)"
 
 
+REACH_RUN_ID = "2026-12-21T10:00:00+00:00"
+
+
 def _base(host: str, **kw) -> dict:
     row = dict(
         host=host,
@@ -67,6 +70,7 @@ def _base(host: str, **kw) -> dict:
         fingerprint_method="snmp_sysdescr",
         scanned_at=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
         probe_status="success",
+        scan_run_id=REACH_RUN_ID,  # Phase 262 D-05: the writer reads only its own scan
     )
     row.update(kw)
     return row
@@ -269,7 +273,7 @@ def _writer_by_host(tmp_path, db_path, monkeypatch) -> dict:
         intelligence=SimpleNamespace(profile="balanced", calibration_overrides=None),
     )
     (tmp_path / "out").mkdir()
-    write_reports(cfg, endpoints=[], findings=[])
+    write_reports(cfg, endpoints=[], findings=[], run_stats={"started_utc": REACH_RUN_ID})
     assert captured.get("devices"), "writer built no hardware dicts"
     return {d["host"]: d for d in captured["devices"]}
 

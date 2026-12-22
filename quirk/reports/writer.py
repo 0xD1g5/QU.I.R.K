@@ -681,96 +681,23 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     _json_dump(intelligence_path, intelligence)
 
     # Phase 128 D-08: load HardwareDevice rows for hardware advisory section.
-    # Phase 154 D-13/D-14: per-(host, port) latest probe_status="success" row
-    # — a failed re-probe never displaces a device's last-known-good state, so
-    # the device stays present in the CLI/PDF/DOCX advisory instead of
-    # vanishing. Pre-Phase-154 rows (probe_status IS NULL) are excluded until
-    # re-scanned (D-06 append-only; no backfill). This is one of four
-    # identical projection sites (D-14); see quirk/dashboard/api/routes/scan.py
-    # and quirk/merge/scan.py for the dashboard/merge-path twins.
+    # Phase 262 D-05/D-03: only THIS scan's own successful rows (scan_run_id
+    # scope); no carry-forward from another scan, and a falsy _scan_run_id
+    # yields no hardware, never the fleet. Per-device dict + CVE block come
+    # from the shared fastapi-free projection (D-09).
     # Advisory-only — non-fatal; uses advisory path (NOT _build_finding / findings_evaluator).
     hardware_devices: list = []
     try:
         from quirk.db import get_session as _get_session
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
+        # Kept importable for the drift block below until 262-05 rescopes it.
         from quirk.models_util import latest_successful_hardware_devices as _latest_hw_devices
+        from quirk.models_util import scan_hardware_devices
+        from quirk.scanner.hardware_projection import project_hardware_device
 
         with _get_session(cfg.output.db_path) as _hw_sess:
-            _hw_rows = _latest_hw_devices(_hw_sess)
-            if _hw_rows:
-                for _d in _hw_rows:
-                    _tier = getattr(_d, "remediation_tier", "Tier N/A") or "Tier N/A"
-                    # Phase 142 CVE-01/D-03: skip correlation entirely for
-                    # unidentified vendors — no cve_* keys are set, so the
-                    # renderer emits no CVE cell (call-site gate, D-03/Pitfall 4).
-                    _cve_matches = None
-                    _cve_confidence = None
-                    _cve_attempted = None
-                    _cve_not_compared = None
-                    if _d.vendor and _d.vendor != "Unknown":
-                        # 259 review WR-06: one device's correlation error
-                        # leaves that device's CVE cell not attempted; it
-                        # never skips the whole advisory section.
-                        try:
-                            _cve_firmware = hw_cve.firmware_for_correlation(_d)
-                            _cve_result = hw_cve.correlate_device(
-                                _d.vendor, _d.model, _cve_firmware,
-                                os_family=hw_cve.os_family_for_correlation(_d),
-                            )
-                            _cve_matches = _cve_result.matches
-                            _cve_confidence = _cve_result.confidence
-                            _cve_attempted = _cve_result.attempted
-                            _cve_not_compared = _cve_result.not_compared
-                        except Exception:
-                            import logging as _log
-                            _log.getLogger(__name__).warning(
-                                "CVE correlation failed for one hardware device (non-fatal)",
-                                exc_info=True,
-                            )
-                            _cve_matches = _cve_confidence = _cve_attempted = None
-                            _cve_not_compared = None
-                    hardware_devices.append({
-                        "vendor":             _d.vendor,
-                        "model":              _d.model,
-                        "host":               _d.host,
-                        "port":               _d.port,
-                        "pqc_status":         _d.pqc_status,
-                        "remediation_tier":   _tier,
-                        "confidence":         _d.confidence,
-                        "fingerprint_method": _d.fingerprint_method,
-                        "eol_date":           _d.eol_date.isoformat() if _d.eol_date else None,
-                        # SNMP-02 / Phase 133: nullable SNMP fingerprint fields
-                        "snmp_sysdescr":      getattr(_d, "snmp_sysdescr", None),
-                        "snmp_sysname":       getattr(_d, "snmp_sysname", None),
-                        "snmp_sysobjectid":   getattr(_d, "snmp_sysobjectid", None),
-                        "snmp_vendor":        getattr(_d, "snmp_vendor", None),
-                        # SNMPV3-02 / Phase 139: nullable SNMPv3 negotiation fields
-                        "snmp_version":       getattr(_d, "snmp_version", None),
-                        "snmp_auth_protocol": getattr(_d, "snmp_auth_protocol", None),
-                        "snmp_priv_protocol": getattr(_d, "snmp_priv_protocol", None),
-                        "bridge_evidence_json": getattr(_d, "bridge_evidence_json", None),
-                        "bridge_confirmed_at": getattr(_d, "bridge_confirmed_at", None),
-                        # OTICS-06 / Phase 141: nullable Modbus/BACnet fingerprint fields
-                        "modbus_vendor":       getattr(_d, "modbus_vendor", None),
-                        "modbus_model":        getattr(_d, "modbus_model", None),
-                        "modbus_firmware":     getattr(_d, "modbus_firmware", None),
-                        "modbus_probe_state":  getattr(_d, "modbus_probe_state", None),
-                        "bacnet_vendor":       getattr(_d, "bacnet_vendor", None),
-                        "bacnet_model":        getattr(_d, "bacnet_model", None),
-                        "bacnet_firmware":     getattr(_d, "bacnet_firmware", None),
-                        "bacnet_probe_state":  getattr(_d, "bacnet_probe_state", None),
-                        # Phase 142 CVE-01: per-device curated CVE correlation
-                        "cve_matches":         _cve_matches,
-                        "cve_confidence":      _cve_confidence,
-                        "cve_attempted":       _cve_attempted,
-                        # 259 review WR-05: > 0 with no match -> "not compared"
-                        "cve_not_compared":    _cve_not_compared,
-                        # Phase 159 HWLC-13/D-159-M: check-in re-probe marker. The column
-                        # is nullable with no DDL default, so NULL must read as False —
-                        # bool(getattr(...)) is mandatory, never a bare attribute read.
-                        "is_partial_scan":     bool(getattr(_d, "is_partial_scan", False)),
-                    })
+            _hw_rows = scan_hardware_devices(_hw_sess, scan_run_ids=(_scan_run_id,))
+            for _d in _hw_rows:
+                hardware_devices.append(project_hardware_device(_d))
     except Exception:
         import logging as _log
         _log.getLogger(__name__).warning("hardware advisory section skipped (non-fatal)", exc_info=True)

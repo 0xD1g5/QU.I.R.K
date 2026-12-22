@@ -337,45 +337,22 @@ def merge_scan(
 
     # 5. Build CBOM over the full union and write artifacts (CR-01)
     # Phase 129 HWCOMPAT-03/05: load HardwareDevice rows for bridge detection + CBOM Pass 4.
-    # Mirrors writer.py lines 209-248 pattern. Convert to dicts INSIDE this scope to
-    # avoid DetachedInstanceError (Pitfall 6 in RESEARCH.md).
+    # Phase 262 D-06: scoped to this merge's own union (the push_payload_ids of
+    # its sensor rows plus the scan_run_ids of its local rows); legacy NULL rows
+    # are excluded (D-04). The per-device dict, including the cve_* keys, comes
+    # from the shared fastapi-free projection (D-09). Convert to dicts INSIDE
+    # this scope to avoid DetachedInstanceError (Pitfall 6 in RESEARCH.md).
     hw_devices_for_cbom: list[dict] = []
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        from quirk.models_util import latest_successful_hardware_devices as _latest_hw_devices
+        from quirk.models_util import scan_hardware_devices
+        from quirk.scanner.hardware_projection import project_hardware_device
 
-        _hw_rows = _latest_hw_devices(db)
-        if _hw_rows:
-            for _d in _hw_rows:
-                _tier = getattr(_d, "remediation_tier", "Tier N/A") or "Tier N/A"
-                hw_devices_for_cbom.append({
-                    "vendor": _d.vendor,
-                    "model": _d.model,
-                    "host": _d.host,
-                    "port": _d.port,
-                    "pqc_status": _d.pqc_status,
-                    "remediation_tier": _tier,
-                    "confidence": _d.confidence,
-                    "snmp_sysdescr": getattr(_d, "snmp_sysdescr", None),
-                    "snmp_sysname": getattr(_d, "snmp_sysname", None),
-                    "snmp_sysobjectid": getattr(_d, "snmp_sysobjectid", None),
-                    "snmp_vendor": getattr(_d, "snmp_vendor", None),
-                    "snmp_version": getattr(_d, "snmp_version", None),
-                    "snmp_auth_protocol": getattr(_d, "snmp_auth_protocol", None),
-                    "snmp_priv_protocol": getattr(_d, "snmp_priv_protocol", None),
-                    "bridge_evidence_json": getattr(_d, "bridge_evidence_json", None),
-                    "bridge_confirmed_at": getattr(_d, "bridge_confirmed_at", None),
-                    # OTICS-06 / Phase 141: nullable Modbus/BACnet fingerprint fields
-                    "modbus_vendor": getattr(_d, "modbus_vendor", None),
-                    "modbus_model": getattr(_d, "modbus_model", None),
-                    "modbus_firmware": getattr(_d, "modbus_firmware", None),
-                    "modbus_probe_state": getattr(_d, "modbus_probe_state", None),
-                    "bacnet_vendor": getattr(_d, "bacnet_vendor", None),
-                    "bacnet_model": getattr(_d, "bacnet_model", None),
-                    "bacnet_firmware": getattr(_d, "bacnet_firmware", None),
-                    "bacnet_probe_state": getattr(_d, "bacnet_probe_state", None),
-                })
+        _run_ids = {ep.scan_run_id for ep in union if getattr(ep, "scan_run_id", None)}
+        _push_ids = {ep.push_payload_id for ep in union if getattr(ep, "push_payload_id", None)}
+        for _d in scan_hardware_devices(
+            db, scan_run_ids=_run_ids, push_payload_ids=_push_ids
+        ):
+            hw_devices_for_cbom.append(project_hardware_device(_d))
     except Exception as _hw_exc:
         logger.warning(
             "hw_devices load for CBOM skipped (non-fatal): %s",
