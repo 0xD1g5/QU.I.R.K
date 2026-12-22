@@ -546,6 +546,12 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
     """Build CBOM components from endpoints by aggregating algorithm usage."""
     algo_map: dict[str, dict] = {}  # algorithm -> {quantum_safety, source_systems: set}
 
+    # Phase 263 D-12: rows whose tls_version holds probe detail (HTTP/UNKNOWN) or
+    # that are not assets must not surface as a "TLS-<detail>" protocol entry.
+    # Function-local imports (never copied sets), matching the classify_algorithm style.
+    from quirk.cbom.builder import NON_TLS_TRANSPORT_PROTOCOLS
+    from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS
+
     for ep in endpoints:
         # Normalize segment: accept only str values; anything else (None, mock,
         # unexpected type) is treated as unattributed (None).
@@ -564,7 +570,11 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
             algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
             algo_map[alg]["segments"].add(ep_segment)
 
-        if ep.tls_version:
+        if (
+            ep.tls_version
+            and ep.protocol not in NON_TLS_TRANSPORT_PROTOCOLS
+            and ep.protocol not in NON_ASSET_PROTOCOLS
+        ):
             alg = f"TLS-{ep.tls_version}"
             if alg not in algo_map:
                 algo_map[alg] = {
