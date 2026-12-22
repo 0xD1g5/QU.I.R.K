@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,859 lines, in reading order.
+Five guides, 8,884 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1354,7 +1354,7 @@ The table lists the 25 `enable_*` flags plus `broker_targets`.
 | `enable_source` | `true` | `requires-targets` | target-guarded, inert until `source_targets` set |
 | `enable_dnssec` | `true` | `requires-targets` | target-guarded, no extras install needed at all |
 | `enable_saml` | `true` | `requires-targets` | target-guarded, inert until `saml_targets` set |
-| `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener; already on via the `standard` profile, written explicitly so the value is authoritative |
+| `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port (a mail-only host needs one of its mail ports in `scan.ports_tls`, otherwise it is named in the INFO "Email scanner did not probe some target hosts"); already on via the `standard` profile, written explicitly so the value is authoritative |
 | `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener, plus any `broker_targets` hosts; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
 | `broker_targets` | `[]` | `requires-targets` | (Phase 190, TRIAGE-06) an explicit list of `host` / `host:port` / `[ipv6]:port` entries probed **in addition to** each broker family's hardcoded default ports — see "`connectors.broker_targets` — explicit broker ports" below |
 | `enable_kerberos` | `false` | `requires-extra-install` | `quirk-scanner[identity]` (impacket) is not in `[all]`: impacket pulls in pyOpenSSL, which can leave an incrementally-installed environment with an inconsistent `cryptography` version (re-resolve and run `pip check`) |
@@ -3743,7 +3743,7 @@ everything else ships **off with a stated reason**:
   empty target list — they do nothing until you populate `jwt_targets`, `container_targets`,
   `source_targets`, `dnssec_targets`, or `saml_targets` respectively.
 - **Email and broker connectors (`enable_email`, `enable_broker`) are on, and unlike the five
-  above they are NOT inert.** Both probe every host on which port fingerprinting found a TLS candidate port (skipped as `no-eligible-targets` when there is none). Email has no
+  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
   dedicated target list; broker now does — **`connectors.broker_targets`** (Phase 190, TRIAGE-06)
   lets you name explicit `host`/`host:port` entries that are probed *in addition to* each broker
   family's hardcoded default ports (`broker_azure_namespaces`/`broker_sqs_regions` similarly
@@ -5542,6 +5542,22 @@ only, when TLS was actually negotiated), "Weak cipher suite on email TLS endpoin
 "Non-PFS cipher suite on email TLS endpoint". Requires no extra — `sslyze` is a core
 dependency.
 
+From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
+STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
+A server that offers STARTTLS and then fails the upgrade is still a scan error. A mail port
+that cannot be reached (no route, network or host down, DNS failure) counts like a closed port:
+it raises nothing and is never counted as plaintext.
+
+**Which hosts it probes.** The email scanner probes every host where the port scan found a TLS
+listener, plus every other target host where the port scan found any open port. A mail server
+whose banner the port scan could not identify is therefore still probed. A target host with no
+scanned port that answered is not probed. The scan names those hosts in one INFO
+"Email scanner did not probe some target hosts" (up to ten hosts, then a count) and logs the
+same warning. The
+hosts were not checked; the notice does not mean they are clean. To probe a mail-only host, add
+its mail ports (25, 465, 587, 143, 993, 110, 995) to `scan.ports_tls` and re-scan. When no host
+qualifies, the email phase is skipped as `no-eligible-targets`.
+
 ##### Broker scanner
 
 Probes message-broker endpoints across five protocol families: Kafka (configurable
@@ -5562,6 +5578,15 @@ frame or with the AMQP header a broker sends back for an unsupported version; a 
 Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or silence is
 not AMQP. Both rules apply to new scans; stored rows keep
 their findings until re-scanned.
+
+Plaintext Redis is reported only when the port answers a Redis PING with a real Redis reply
+(`+PONG`, `-NOAUTH` or `-DENIED`). A POP3 `+OK` greeting, a `-ERR` line or an array reply is not
+Redis. From Phase 265 the port-fingerprint stage also sends this PING to a port that does not
+complete a TLS handshake, so plaintext Redis is found on any scanned port, not only on the broker
+scanner's default and `broker_targets` ports. Such a port reads HIGH
+"Plaintext Redis listener (no auth)" instead of MEDIUM "TLS handshake blocked assessment". The row is recorded even when
+the broker scanner is off, and there is one row per host and port. A fingerprint cache entry
+written before the upgrade keeps its old classification until the cache is refreshed.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
