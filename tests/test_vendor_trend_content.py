@@ -113,9 +113,9 @@ def _seed_db(tmp_path, rows):
     init_db(db_path)
     with get_session(db_path) as sess:
         # Phase 262 D-05: trends are scoped to this scan's device vendors.
-        for v in sorted({r["vendor"] for r in rows}):
+        for i, v in enumerate(sorted({r["vendor"] for r in rows})):
             sess.add(HardwareDevice(
-                host=f"10.9.0.{abs(hash(v)) % 200 + 1}", port=443, vendor=v,
+                host=f"10.9.0.{i + 1}", port=443, vendor=v,
                 pqc_status="unsupported", confidence="high",
                 fingerprint_method="banner",
                 scanned_at=_dt.datetime(2026, 12, 21, 10, 0, 0),
