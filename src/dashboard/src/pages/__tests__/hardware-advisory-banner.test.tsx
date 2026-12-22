@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
+import { FLEET_SUBTITLE } from "@/pages/hardware-fleet-strings"
 
 // UAT-7-40 — Hardware Tab — Page Loads with Advisory Banner (HWCOMPAT-07).
 //
@@ -22,8 +23,8 @@ import { render, screen, cleanup } from "@testing-library/react"
 //     render — sidebar.tsx is a sibling component, not a child of this page)
 //   - the Executive score-gauge lock bullet (a different page entirely)
 
-vi.mock("@/hooks/useScanData", () => ({
-  useScanData: () => scanDataReturn,
+vi.mock("@/hooks/useHardwareFleet", () => ({
+  useHardwareFleet: () => scanDataReturn,
 }))
 vi.mock("@/hooks/useHardwareDrift", () => ({
   useHardwareDrift: () => driftReturn,
@@ -38,12 +39,11 @@ let vendorTrendsReturn: { data: unknown; loading: boolean; error: string | null 
 
 // UAT-7-40 Pass Criteria, quoted verbatim from docs/UAT-SERIES.md.
 const PAGE_TITLE = "Hardware Compatibility"
-const PAGE_SUBHEADER = "PQC readiness of identified network devices"
 const ADVISORY_BANNER =
   "Hardware findings are advisory-only and do not affect the readiness score."
 
 const SCAN_FIXTURE = {
-  hardware_findings: [
+  devices: [
     {
       host: "10.10.0.22",
       port: 20222,
@@ -56,6 +56,10 @@ const SCAN_FIXTURE = {
       confidence: "high",
       fingerprint_method: "http_mgmt",
       eol_date: null,
+      last_seen_kind: "scan",
+      scan_run_id: "2026-09-01T12:00:00Z",
+      push_payload_id: null,
+      scanned_at: "2026-09-01T12:00:00Z",
     },
   ],
 }
@@ -110,7 +114,7 @@ describe("HardwarePage — advisory banner (UAT-7-40)", () => {
 
     // Pass Criteria bullet 1: page title + sub-header.
     expect(screen.getByRole("heading", { name: PAGE_TITLE })).toBeInTheDocument()
-    expect(screen.getByText(PAGE_SUBHEADER)).toBeInTheDocument()
+    expect(screen.getByText(FLEET_SUBTITLE)).toBeInTheDocument()
 
     // Pass Criteria bullet 2: the advisory banner renders, as a note landmark, with the verbatim
     // copy the case quotes. Asserted on the note element specifically (not a loose document-wide

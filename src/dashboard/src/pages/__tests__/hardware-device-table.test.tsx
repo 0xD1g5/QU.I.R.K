@@ -1,5 +1,9 @@
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup, within } from "@testing-library/react"
+import {
+  FLEET_SUBTITLE, FLEET_LAST_SEEN_COLUMN, LAST_SEEN_UNRECORDED, FLEET_LIFECYCLE_HEADING,
+  FLEET_VENDOR_TRENDS_HEADING, FLEET_ERROR,
+} from "@/pages/hardware-fleet-strings"
 
 // UAT-7-41 — Hardware Tab — Device Table with Tier Badges (HWCOMPAT-07).
 //
@@ -25,8 +29,13 @@ import { render, screen, cleanup, within } from "@testing-library/react"
 // assertion would couple this test to a styling token rename that changes nothing a user sees, and
 // jsdom computes no real color to assert instead.
 
+vi.mock("@/hooks/useHardwareFleet", () => ({
+  useHardwareFleet: () => scanDataReturn,
+}))
 vi.mock("@/hooks/useScanData", () => ({
-  useScanData: () => scanDataReturn,
+  useScanData: () => {
+    throw new Error("Hardware page must not call useScanData (D-07)")
+  },
 }))
 vi.mock("@/hooks/useHardwareDrift", () => ({
   useHardwareDrift: () => driftReturn,
@@ -53,6 +62,18 @@ const DOCUMENTED_COLUMNS = [
   "EOL Date",
   "Method",
 ]
+
+// Phase 262 D-07/D-08: fleet rows carry per-row provenance; default to a recorded scan unless a
+// fixture states otherwise.
+function withProvenance(d: object) {
+  return {
+    last_seen_kind: "scan",
+    scan_run_id: "2026-09-01T12:00:00Z",
+    push_payload_id: null,
+    scanned_at: "2026-09-01T12:00:00Z",
+    ...d,
+  }
+}
 
 // Supplied in a deliberately non-display order — see the header comment.
 const FIXTURE_DEVICES = [
@@ -129,7 +150,7 @@ const FIXTURE_DEVICES = [
 // same tier sorted by vendor alphabetically".
 const EXPECTED_DISPLAY_ORDER = ["Cisco", "HPE", "Fortinet", "Aruba", "Zebra"]
 
-const SCAN_FIXTURE = { hardware_findings: FIXTURE_DEVICES }
+const SCAN_FIXTURE = { devices: FIXTURE_DEVICES.map(withProvenance) }
 
 afterEach(() => {
   cleanup()
@@ -185,7 +206,7 @@ describe("HardwarePage — device table (UAT-7-41)", () => {
     expect(hpeCells[1]).toHaveTextContent("HPE")
     expect(hpeCells[2]).toHaveTextContent("iLO5")
     expect(hpeCells[3]).toHaveTextContent("10.10.0.22:20222")
-    expect(hpeCells[5]).toHaveTextContent("high")
+    expect(hpeCells[6]).toHaveTextContent("high")
 
     // The Tier N/A device has no model; the page renders its documented "Unknown" placeholder
     // rather than an empty cell.
@@ -219,7 +240,7 @@ function device(vendor: string, host: string, extra: Record<string, unknown>) {
 }
 
 async function renderDevices(devices: unknown[]) {
-  scanDataReturn = { data: { hardware_findings: devices }, loading: false, error: null }
+  scanDataReturn = { data: { devices: devices.map((d) => withProvenance(d as object)) }, loading: false, error: null }
   driftReturn = { data: EMPTY_DRIFT, loading: false, error: null }
   vendorTrendsReturn = { data: EMPTY_TRENDS, loading: false, error: null }
   const { HardwarePage } = await import("@/pages/hardware")
@@ -256,10 +277,55 @@ describe("HardwarePage — device table markers (Phase 253)", () => {
       device("Echo", "10.20.0.5", { cve_attempted: null, cve_matches: null }),
     ])
 
-    const attempted = within(rowFor("Delta")).getAllByRole("cell")[12]
+    const attempted = within(rowFor("Delta")).getAllByRole("cell")[13]
     expect(attempted).toHaveTextContent("no CVE match in curated catalog")
 
-    const notAttempted = within(rowFor("Echo")).getAllByRole("cell")[12]
+    const notAttempted = within(rowFor("Echo")).getAllByRole("cell")[13]
     expect(notAttempted.textContent?.trim()).toBe("—")
+  })
+})
+
+describe("HardwarePage — fleet scope (Phase 262 D-07, D-08)", () => {
+  it("shows the fleet-wide subtitle on the Hardware page", async () => {
+    await renderDevices([device("Alpha", "10.30.0.1", {})])
+    expect(screen.getByText(FLEET_SUBTITLE)).toBeInTheDocument()
+  })
+
+  it("adds a Last seen in scan column after Host:Port", async () => {
+    await renderDevices([device("Alpha", "10.30.0.1", {})])
+    const headers = within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent?.trim())
+    expect(headers.indexOf(FLEET_LAST_SEEN_COLUMN)).toBe(headers.indexOf("Host:Port") + 1)
+  })
+
+  it("labels a row with no recorded scan as Scan not recorded (before 5.33)", async () => {
+    const rowFor = await renderDevices([
+      device("Alpha", "10.30.0.1", { last_seen_kind: "unrecorded", scan_run_id: null, scanned_at: null }),
+    ])
+    const cell = within(rowFor("Alpha")).getAllByRole("cell")[4]
+    expect(cell).toHaveTextContent(LAST_SEEN_UNRECORDED)
+    expect(cell.className).toContain("text-muted-foreground")
+  })
+
+  it("heads the lifecycle and vendor cards as fleet-wide", async () => {
+    await renderDevices([device("Alpha", "10.30.0.1", {})])
+    expect(screen.getByRole("heading", { name: FLEET_LIFECYCLE_HEADING })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: FLEET_VENDOR_TRENDS_HEADING })).toBeInTheDocument()
+  })
+
+  it("renders the fleet error in an error EmptyStateCard", async () => {
+    scanDataReturn = { data: null, loading: false, error: FLEET_ERROR }
+    driftReturn = { data: EMPTY_DRIFT, loading: false, error: null }
+    vendorTrendsReturn = { data: EMPTY_TRENDS, loading: false, error: null }
+    const { HardwarePage } = await import("@/pages/hardware")
+    render(<HardwarePage />)
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(FLEET_ERROR)
+    expect(alert).not.toHaveAttribute("data-a11y-empty")
+  })
+
+  it("does not call useScanData on the Hardware page", async () => {
+    // The useScanData mock above throws if called; a clean render proves it is not.
+    await renderDevices([device("Alpha", "10.30.0.1", {})])
+    expect(screen.getByRole("table")).toBeInTheDocument()
   })
 })
