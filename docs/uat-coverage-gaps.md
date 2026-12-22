@@ -9,12 +9,12 @@ Every total below is computed by the generator at generation time from the live 
 ## Totals
 
 - Total case headings: 1519
-- Disposition counts: DEFERRED 49, FAIL 6, GAP 42, OBSOLETE 2, PASS 1341, SKIP_OTHER 79
-- Open GAP (drainable) cases: 55
+- Disposition counts: DEFERRED 49, FAIL 6, GAP 40, OBSOLETE 2, PASS 1343, SKIP_OTHER 79
+- Open GAP (drainable) cases: 53
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (55 cases, all series)
+## Open GAP Worklist (53 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -71,8 +71,6 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-258-14 | 258 | The Roadmap refusal and not-recorded sentences read correctly on the live dashboard | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
 | UAT-258-17 | 258 | The MEDIUM limit reason shows on the live Executive verdict | no substitute coverage: live walkthrough owed to 258-HUMAN-UAT.md |
 | UAT-258-18 | 258 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change trees, which no test node can carry; the direction-only legs are proven by UAT-258-01..16 |
-| UAT-262-15 | 262 | Live: the fleet labels on the Hardware and Compare pages read correctly in the light and dark themes | no substitute coverage: on-screen legibility in both themes owed to 262-HUMAN-UAT.md item 2 |
-| UAT-264-17 | 264 | Human: the History badge, the Trends unscored line and the Sensors empty state read correctly in a browser | no substitute coverage: on-screen appearance in both themes not walked; presence is covered by the vitests cited in UAT-264-07, UAT-264-08 and UAT-264-13 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

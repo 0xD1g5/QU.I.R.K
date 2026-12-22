@@ -41618,7 +41618,7 @@ Follow 262-HUMAN-UAT.md in .planning/phases/262-hardware-scan-scoping/ (item 2).
 
 **Pass Criteria:** The operator confirms every label in both themes in 262-HUMAN-UAT.md item 2.
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: on-screen legibility in both themes owed to 262-HUMAN-UAT.md item 2)
+**Result:** - [x] PASS (operator walkthrough, 2026-12-22: on a seeded scratch-DB dashboard at 127.0.0.1:8533 the operator confirmed, in light and dark themes, the Hardware page 'Fleet-wide: every device' subtitle, the 'Last seen in scan' column, the muted legacy row labelled 'Scan not recorded' with its before-5.33 suffix, the two Fleet-wide section headings and the Compare page 'Fleet-wide hardware changes between these two scans' dates' heading; screenshots .planning/phases/262-hardware-scan-scoping/262-evidence/human-uat/theme-262-15-*)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-21  **Tester:** Automated (Phase 262 plan 12)
 **Notes:** Text presence is asserted by the vitest nodes in UAT-262-08; legibility and the muted legacy styling are what only a person can see.
 
@@ -42278,7 +42278,7 @@ Start the dashboard on a scratch database seeded with one session that fails to 
 
 **Pass Criteria:** The operator confirms each surface reads correctly in both themes.
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: on-screen appearance in both themes not walked; presence is covered by the vitests cited in UAT-264-07, UAT-264-08 and UAT-264-13)
+**Result:** - [x] PASS (operator walkthrough, 2026-12-22: on a seeded scratch-DB dashboard at 127.0.0.1:8533, with one session failing to score via the Phase 264 test fault hook, the operator confirmed, in light and dark themes, the History 'Score unavailable' badge with dash counts, the Trends line stating that 1 session could not be scored and is not plotted and the Sensors empty state naming the console enroll command first; screenshots .planning/phases/264-sensor-history-truth/264-evidence/human-uat/theme-264-17-*)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-22  **Tester:** Automated (Phase 264 plan 08)
 **Notes:** Appearance only. Presence and copy are asserted by the vitest cases above.
 
