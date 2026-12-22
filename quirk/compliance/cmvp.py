@@ -727,8 +727,10 @@ def refresh_cache(dry_run: bool = False) -> dict:
     """Fetch curated CMVP modules from NIST; write/preview cmvp_cache.json.
 
     Returns:
-      - dry_run=True: a diff dict {'added': [...], 'removed': [...], 'changed': [...]}
-        and writes nothing.
+      - dry_run=True: a diff dict {'added': [...], 'removed': [...], 'changed': [...],
+        'status_preserved': [...]} and writes nothing. ``status_preserved`` names
+        certificates whose status or sunset date was kept from the prior cache
+        because the page had none (logged as a warning in both modes).
       - dry_run=False: the new cache dict; writes cmvp_cache.json atomically.
 
     Raises:
@@ -756,6 +758,9 @@ def refresh_cache(dry_run: bool = False) -> dict:
     except Exception:
         prior = {}
     preserved: list[str] = []
+    # 263 review WR-02: certificates whose status/sunset came from the prior
+    # cache rather than the page. Logged and returned by the dry-run, never silent.
+    status_preserved: list[str] = []
 
     modules: list[dict] = []
     timeout = httpx.Timeout(15.0, connect=5.0)
@@ -797,6 +802,18 @@ def refresh_cache(dry_run: bool = False) -> dict:
                     sunset_date = None
                 else:
                     sunset_date = detail.get("sunset_date") or previous.get("sunset_date")
+                carried = []
+                if not detail.get("status"):
+                    carried.append("Status")
+                if status == "Active" and not detail.get("sunset_date") and sunset_date:
+                    carried.append("Sunset Date")
+                if carried:
+                    logger.warning(
+                        "CMVP cert %s: no %s on the page; keeping the prior cached "
+                        "value (status=%r, sunset_date=%r). This field was NOT re-read.",
+                        cert_no, " / ".join(carried), status, sunset_date,
+                    )
+                    status_preserved.append(cert_no)
                 modules.append({
                     "certificate_number": cert_no,
                     "vendor": base.get("vendor", ""),
@@ -835,7 +852,9 @@ def refresh_cache(dry_run: bool = False) -> dict:
             old = _load_cache(force_reload=True)
         except (FileNotFoundError, json.JSONDecodeError, CMVPCacheSchemaError):
             old = {"modules": []}
-        return _diff_caches(old, new_cache)
+        diff = _diff_caches(old, new_cache)
+        diff["status_preserved"] = sorted(status_preserved)
+        return diff
 
     if not modules:
         # Phase 243 CR-01 (RVW-022 class): writing an empty module list would

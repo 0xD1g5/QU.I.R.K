@@ -599,3 +599,27 @@ def test_refresh_rejects_unparseable_sunset(monkeypatch, tmp_path) -> None:
     html = _detail_html(_row("Status", "Active") + _row("Sunset Date", "not a date"))
     with pytest.raises(CMVPRefreshParseError):
         _refresh_with(monkeypatch, tmp_path, html)
+
+
+def test_refresh_carried_forward_status_is_logged_and_reported(monkeypatch, tmp_path, caplog) -> None:
+    """263 review WR-02: a status kept from the prior cache (the page had none)
+    is never silent. It is logged and named in the dry-run result, so an operator
+    can see the refresh did not re-read it."""
+    import logging
+
+    html = _detail_html("")
+    with caplog.at_level(logging.WARNING, logger="quirk.compliance.cmvp"):
+        _m, _cache, result = _refresh_with(
+            monkeypatch, tmp_path, html,
+            prior_modules=[_prior_module("Active", "2029-04-01")], dry_run=True,
+        )
+    assert result["status_preserved"] == ["4985"]
+    assert any("4985" in r.getMessage() and "Status" in r.getMessage() for r in caplog.records)
+
+
+def test_refresh_status_read_from_page_is_not_reported_as_preserved(monkeypatch, tmp_path) -> None:
+    _m, _cache, result = _refresh_with(
+        monkeypatch, tmp_path, CERT_DETAIL_HTML,
+        prior_modules=[_prior_module("Active", "2029-04-01")], dry_run=True,
+    )
+    assert result["status_preserved"] == []

@@ -78,6 +78,10 @@ def _run_refresh(comp_args) -> None:
         print(f"  Added   ({len(added):>3}): {', '.join(added) if added else '(none)'}")
         print(f"  Removed ({len(removed):>3}): {', '.join(removed) if removed else '(none)'}")
         print(f"  Changed ({len(changed):>3}): {', '.join(changed) if changed else '(none)'}")
+        kept = result.get("status_preserved", [])
+        if kept:
+            # 263 review WR-02: status/sunset kept from the prior cache, not re-read.
+            print(f"  Status kept from prior cache, not re-read ({len(kept):>3}): {', '.join(kept)}")
         sys.exit(0)
 
     # result is the new cache dict
