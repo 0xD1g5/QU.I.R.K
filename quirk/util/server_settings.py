@@ -1,12 +1,12 @@
 """Server settings registry and layered resolver (Phase 250, ADMIN-04).
 
-Eight server-wide settings can be set from the dashboard (D-15). They are
+Nine server-wide settings can be set from the dashboard (D-15). They are
 stored in the ``server_settings`` table; the server never writes config.yaml.
 The effective value of each key comes from, highest first:
 
     environment > admin row > config.yaml > default
 
-``ENV_VARS`` is empty by design (A-04): none of the eight keys has an
+``ENV_VARS`` is empty by design (A-04): none of the nine keys has an
 environment variable, and none is introduced here. The layer stays generic so
 a future key that does have one gets the right source label.
 
@@ -261,6 +261,7 @@ ADMIN_KEYS: dict[str, AdminKey] = {
         _k("security.trusted_targets", [], _trusted_targets),
         _k("security.allow_cleartext_broker_probe", False, _bool),
         _k("security.allow_insecure_jwks", False, _bool),
+        _k("security.require_current_sensor_push", False, _bool),
         _k("notifications", None, _notifications),
         _k("scan.hardware_history_retention_days", 180, _retention),
         _k("scan.hardware_drift_event_retention_days", 365, _retention),

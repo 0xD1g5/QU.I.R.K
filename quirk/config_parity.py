@@ -281,7 +281,8 @@ def _build_registry() -> dict[str, Disposition]:
     )
 
     for f in ("allow_internal_targets", "allow_cleartext_broker_probe",
-              "allow_insecure_jwks", "trusted_targets"):  # fmt: skip
+              "allow_insecure_jwks", "trusted_targets",
+              "require_current_sensor_push"):  # fmt: skip
         r[f"security.{f}"] = _admin(f"security.{f}")
     r["security.api_token"] = _yaml(YAML_ONLY_REASONS["security.api_token"])
     r["security.cors_origins"] = _yaml(YAML_ONLY_REASONS["security.cors_origins"])

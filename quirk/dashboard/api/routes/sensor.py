@@ -326,6 +326,7 @@ def get_sensor_registry(db: Session = Depends(get_db)) -> dict:
             sensor_version=s.sensor_version,
             last_push_at=s.last_push_at,
             status=_sensor_status(s, now),
+            legacy_input_accepted=s.v2_push_at is None,
         )
         for s in sensors
     ]

@@ -455,10 +455,13 @@ class SecurityCfg:
       ssl_cert_reqs="none" Redis (CR-06).
     - allow_insecure_jwks: disable TLS certificate verification on JWKS fetches
       (CR-01).
+    - require_current_sensor_push: refuse sensor pushes and .qpush imports
+      that do not carry the per-sensor push value (Phase 264).
     """
     allow_internal_targets: bool = False
     allow_cleartext_broker_probe: bool = False
     allow_insecure_jwks: bool = False
+    require_current_sensor_push: bool = False
     api_token: str = ""  # Phase 58 / CR-03: bearer token for dashboard API; "" = auth disabled (D-02)
     cors_origins: list = dataclasses.field(default_factory=lambda: ["http://127.0.0.1", "http://localhost"])  # Phase 58 / HARDEN-API-02: CORS allowlist; overridden by QUIRK_CORS_ORIGINS env var (comma-separated)
     # Phase 143 / TAIL-02 / D-03,D-06: empty list = allow-all (backward compatible with every

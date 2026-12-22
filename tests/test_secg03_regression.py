@@ -159,12 +159,14 @@ def _header(body: bytes, tag: str | None) -> dict:
     return header
 
 
-def _import(path: Path) -> int:
+def _import(path: Path, config: str = "config.yaml") -> int:
     from quirk.cli.console_cmd import _cmd_import_results
 
     class Args:
-        file = str(path)
-        config = "config.yaml"
+        pass
+
+    Args.file = str(path)
+    Args.config = config
 
     try:
         _cmd_import_results(Args())
@@ -600,3 +602,116 @@ def test_secg03_case_12(monkeypatch, tmp_path):
     framed = _body(sid)
     assert _import(_write(tmp_path, framed, _header(framed, None))) == 1
     assert _push_rows(factory, sid) == 1
+
+
+# --- Require current sensor pushes (server setting) --------------------------
+
+_REQUIRE_KEY = "security.require_current_sensor_push"
+
+
+def _set_admin(session_factory, key: str, value) -> None:
+    from quirk.models import ServerSetting
+
+    db = session_factory()
+    try:
+        db.add(ServerSetting(
+            key=key,
+            value_json=json.dumps(value),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _config(tmp_path: Path, require: bool) -> str:
+    path = tmp_path / f"console-{uuid.uuid4()}.yaml"
+    path.write_text(
+        "security:\n  require_current_sensor_push: "
+        + ("true" if require else "false") + "\n"
+    )
+    return str(path)
+
+
+def test_require_current_sensor_push_refuses_absent_value_http(monkeypatch):
+    """With the setting on, an HTTPS push without the value is refused even
+    from a sensor that has never sent one."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    _set_admin(factory, _REQUIRE_KEY, True)
+
+    resp = _post(client, raw_token, _body(sid), None)
+
+    assert resp.status_code == 401, resp.text
+    assert _push_audit(factory, "failed") == ["push_value_refused"]
+    assert _push_rows(factory, sid) == 0
+    body = _body(sid)
+    assert _post(client, raw_token, body, _tag(raw_token, body)).status_code == 200
+
+
+def test_require_current_sensor_push_refuses_absent_value_import(tmp_path):
+    """With the setting on, a file without the value is refused on import."""
+    factory = _file_factory()
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    _set_admin(factory, _REQUIRE_KEY, True)
+
+    assert _import(_write(tmp_path, _body(sid), None)) == 1
+    framed = _body(sid)
+    assert _import(_write(tmp_path, framed, _header(framed, None))) == 1
+    assert _push_rows(factory, sid) == 0
+    body = _body(sid)
+    assert _import(_write(tmp_path, body, _header(body, _tag(raw_token, body)))) == 0
+
+
+def test_require_current_sensor_push_off_keeps_accepting(monkeypatch, tmp_path):
+    """With the setting off, a sensor that has never sent the value is still
+    accepted on both transports."""
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    _set_admin(factory, _REQUIRE_KEY, False)
+    assert _post(client, raw_token, _body(sid), None).status_code == 200
+
+    file_factory = _file_factory()
+    fsid = _sid()
+    _seed(file_factory, fsid)
+    _set_admin(file_factory, _REQUIRE_KEY, False)
+    assert _import(_write(tmp_path, _body(fsid), None)) == 0
+
+
+def test_require_current_sensor_push_config_yaml_and_admin_precedence(tmp_path):
+    """config.yaml turns the setting on; an admin setting overrides it."""
+    factory = _file_factory()
+    on = _config(tmp_path, True)
+
+    sid = _sid()
+    _seed(factory, sid)
+    assert _import(_write(tmp_path, _body(sid), None), on) == 1
+
+    _set_admin(factory, _REQUIRE_KEY, False)
+    assert _import(_write(tmp_path, _body(sid), None), on) == 0
+    assert _push_rows(factory, sid) == 1
+
+
+def test_require_current_sensor_push_read_error_falls_back_to_off(
+    tmp_path, monkeypatch, caplog
+):
+    """If the setting cannot be read, the console logs an ERROR and treats
+    it as off rather than stopping every import."""
+    import quirk.util.server_settings as server_settings
+
+    def _broken(*a, **kw):
+        raise RuntimeError("settings unavailable")
+
+    monkeypatch.setattr(server_settings, "resolve_server_settings", _broken)
+    factory = _file_factory()
+    sid = _sid()
+    _seed(factory, sid)
+
+    with caplog.at_level("ERROR", logger="quirk.cli.console_cmd"):
+        assert _import(_write(tmp_path, _body(sid), None)) == 0
+
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert any(_REQUIRE_KEY in m for m in errors), errors

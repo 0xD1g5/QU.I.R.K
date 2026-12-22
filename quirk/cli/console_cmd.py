@@ -483,12 +483,33 @@ class PushRefusedError(Exception):
     """Raised when a push/import fails the per-sensor push value check."""
 
 
+def _require_current_push(db, config_path: str | None) -> bool:
+    """Effective ``security.require_current_sensor_push`` (admin > config.yaml).
+
+    A read failure logs ERROR and counts as off, so a settings fault never
+    stops sensor ingest.
+    """
+    from quirk.util import server_settings
+    from quirk.util.safe_exc import safe_str
+
+    key = "security.require_current_sensor_push"
+    try:
+        resolved = server_settings.resolve_server_settings(db, config_path or None)
+        if resolved.error:
+            raise ValueError(resolved.error)
+        return bool(resolved.values[key])
+    except Exception as exc:
+        logger.error("Could not read %s; treating it as off: %s", key, safe_str(exc))
+        return False
+
+
 def _check_push_tag(
     db,
     sensor_id: str,
     body: bytes,
     tag: object,
     token_hashes: list[str] | None,
+    config_path: str | None = None,
 ) -> bool:
     """Phase 260 SECG-03: check the per-sensor push value for one push/import.
 
@@ -498,7 +519,8 @@ def _check_push_tag(
 
     Returns True when ``tag`` is a matching push value, False for a push
     without one from a sensor that has not yet sent one (accepted, WARNING).
-    Raises PushRefusedError otherwise.
+    Raises PushRefusedError otherwise, and for any push without the value
+    when ``security.require_current_sensor_push`` is on.
     """
     from quirk.models import Sensor, SensorToken
     from quirk.tokens import push_tag_matches
@@ -528,6 +550,8 @@ def _check_push_tag(
             return True
         raise PushRefusedError("no match")
 
+    if _require_current_push(db, config_path):
+        raise PushRefusedError("current version required")
     sensor_row = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
     if sensor_row is not None and sensor_row.v2_push_at is not None:
         raise PushRefusedError("current version required")
@@ -680,7 +704,9 @@ def _ingest_envelope(
 
         tag_ok = False
         if push_body is not SKIP_PUSH_CHECK_FOR_TESTS:
-            tag_ok = _check_push_tag(db, sensor_id, push_body, push_tag, token_hashes)
+            tag_ok = _check_push_tag(
+                db, sensor_id, push_body, push_tag, token_hashes, config_path
+            )
 
         # --- Dedup: insert SensorPush row; flush to trigger UNIQUE constraint ---
         # SQLite enforces PRAGMA foreign_keys=ON (quirk/db.py), so an unenrolled
