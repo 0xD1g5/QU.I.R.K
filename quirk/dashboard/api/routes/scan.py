@@ -757,73 +757,42 @@ def _derive_roadmap(
     return RoadmapData(nodes=nodes, edges=edges)
 
 
-def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, int]:
-    """Per-slug score lifts for one scan, computed exactly as the roadmap
-    surface computes them.
+def lift_context_for_endpoints(
+    db: Session,
+    endpoints: list[CryptoEndpoint],
+    coverage_run_id: Optional[str],
+) -> dict[str, int]:
+    """Per-slug score lifts for a resolved endpoint set, computed exactly as
+    the roadmap surface computes them.
 
-    PARTIALLY RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12; previously
-    202-REVIEW.md WR-02(b), accepted, not fixed in that pass): the endpoint
-    set this function scores is resolved via a STRICT
-    `CryptoEndpoint.scan_run_id == scan_run_id` equality filter (below), and
-    it short-circuits to `{}` whenever `scan_run_id` is falsy — including the
-    legacy case where `ep.scan_run_id is None`. `get_latest_scan`'s
-    no-`scan_id` branch NOW resolves "the latest scan"'s endpoint set by that
-    same `scan_run_id` equality whenever the most recent row has one — it no
-    longer merges endpoints across distinct `scan_run_id` values as it once
-    did, so for any scan whose rows share one non-NULL `scan_run_id`, this
-    function's `theme_score_lift` and the roadmap surface's `score_lift` for
-    the same slug can no longer diverge for that reason. The ONE remaining
-    case is the legacy one: when the most recent row's `scan_run_id` IS NULL,
-    `get_latest_scan` still falls back to the `SESSION_BRACKET` time window
-    (D-10 — legacy rows must stay reachable), while this function still
-    short-circuits to `{}` for a falsy `scan_run_id`. That narrower
-    divergence is unchanged by this phase. See
-    `test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces` in
-    `tests/test_dashboard_finding_storyline.py`, which locks down exactly
-    that legacy-NULL case (it does not exercise the now-fixed multi-run
-    merge). A shared-resolution refactor for the legacy-NULL case (making
-    both call sites resolve identically when `scan_run_id` is NULL) is still
-    judged too large a blast radius to take here — `get_latest_scan`'s
-    window/fallback tree is exercised by several other pinned tests this
-    function's callers do not want to risk. Revisit if that narrower
-    divergence is ever reported live rather than only demonstrated in a test.
-
-    Phase 202 Plan 05 (STORY-02): this is the SAME pipeline `get_latest_scan`
-    runs to feed `_derive_roadmap`'s `compute_item_lifts` call — endpoints ->
-    `_derive_findings` + identity findings -> `build_evidence_summary` ->
+    Phase 264 D-13: this is the SAME pipeline `get_latest_scan` runs to feed
+    `_derive_roadmap`'s `compute_item_lifts` call: endpoints ->
+    `derive_dashboard_finding_items` -> `build_evidence_summary` ->
     calibration resolution -> `compute_readiness_score` -> raw items via
     `build_phased_roadmap` -> `compute_item_lifts(evidence, items,
-    profile=..., weights=...)`. It is extracted here (rather than threading a
-    return value out of `_derive_roadmap`) because `_derive_roadmap`'s
-    2-argument call sites are a pinned pre-existing contract exercised by
+    profile=..., weights=...)`. The calibration choice mirrors the headline:
+    `resolve_sensor_session_calibration` when the set includes a pushed
+    sensor row (`is_sensor_origin`, Phase 264 D-02), else
+    `resolve_scan_calibration(db, coverage_run_id)`; a resolver failure
+    scores as balanced, as the headline does. The endpoint set comes from the
+    caller, normally `_resolve_scan_endpoints`, so the storyline drawer and
+    the roadmap score the same rows.
+
+    It is extracted here (rather than threading a return value out of
+    `_derive_roadmap`) because `_derive_roadmap`'s 2-argument call sites are
+    a pinned pre-existing contract exercised by
     `tests/test_dashboard_closure_burndown.py` and
-    `tests/test_roadmap_categorization_unification.py` — forcing a new
-    return shape through it would be a behaviour change those call sites
-    never asked for. Numeric equality between this helper's output and
-    `_derive_roadmap`'s own node-level `score_lift` is instead proven by a
-    same-scan, same-slug test (202-05 Task 3) that compares two live API
-    responses.
+    `tests/test_roadmap_categorization_unification.py`. Numeric equality with
+    `_derive_roadmap`'s node-level `score_lift` is proven by tests that
+    compare two live API responses (`tests/test_dashboard_finding_storyline.py`,
+    `tests/test_storyline_lift_parity_264.py`).
 
-    Phase 258 D-02: the profile AND the overrides come from
-    `resolve_scan_calibration(db, scan_run_id)`, the same resolver the
-    headline uses. This closes the Phase 201 asymmetry (profile only, read
-    from the newest intelligence file on disk rather than from this scan).
-
-    Advisory-only, same posture as `_derive_roadmap`'s own lift computation
-    (:1219-1228 above): any exception anywhere in this pipeline is
-    `logger.exception`'d and the helper returns `{}` — a lift-computation
-    failure must never raise past this function into a caller that expects
-    only a dict.
+    Advisory-only, same posture as `_derive_roadmap`'s own lift computation:
+    any exception anywhere in this pipeline is `logger.exception`'d and the
+    function returns `{}`. A lift-computation failure must never raise past
+    this function into a caller that expects only a dict.
     """
     try:
-        if not scan_run_id:
-            return {}
-
-        endpoints: list[CryptoEndpoint] = (
-            db.query(CryptoEndpoint)
-            .filter(CryptoEndpoint.scan_run_id == scan_run_id)
-            .all()
-        )
         if not endpoints:
             return {}
 
@@ -834,8 +803,22 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
         except Exception:
             evidence = {}
 
-        # Phase 258 D-02: this scan's own calibration, never the newest file.
-        cal_profile, cal_weights, _recorded = resolve_scan_calibration(db, scan_run_id)
+        # Phase 258 D-02 / Phase 264 D-02: the headline's calibration choice,
+        # never the newest file on disk and never the newest MergeRun.
+        try:
+            if is_sensor_origin(endpoints):
+                cal_profile, cal_weights, _recorded = resolve_sensor_session_calibration(
+                    db, endpoints,
+                )
+            else:
+                cal_profile, cal_weights, _recorded = resolve_scan_calibration(
+                    db, coverage_run_id,
+                )
+        except Exception:
+            logger.exception(
+                "lift_context_for_endpoints: calibration resolution failed; scoring as balanced"
+            )
+            cal_profile, cal_weights = "balanced", None
         score_raw = compute_readiness_score(
             evidence, profile=cal_profile, weights=cal_weights,
         )
@@ -848,8 +831,48 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
             evidence, items_list, profile=cal_profile, weights=cal_weights,
         )
     except Exception:
+        logger.exception(
+            "lift_context_for_endpoints: lift computation failed (advisory-only, skipping)"
+        )
+        return {}
+
+
+def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, int]:
+    """Per-slug score lifts for one keyed scan (`scan_run_id` equality).
+
+    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12, completed by Phase 264
+    D-13 / D-14; previously 202-REVIEW.md WR-02(b)): this is now a thin
+    wrapper over `lift_context_for_endpoints`. It still returns `{}` for a
+    falsy `scan_run_id`, so it is not what the storyline drawer uses any
+    more: the drawer resolves its scan through `_resolve_scan_endpoints`
+    (the headline's own resolution tree, including the `SESSION_BRACKET`
+    fallback for legacy and sensor rows with a NULL `scan_run_id`) and calls
+    `lift_context_for_endpoints` directly, so the drawer and the roadmap
+    agree for those rows too. See
+    `test_storyline_lift_matches_roadmap_for_legacy_null_row` in
+    `tests/test_dashboard_finding_storyline.py` and
+    `tests/test_storyline_lift_parity_264.py`.
+
+    For a non-NULL `scan_run_id` every matched row carries that key, so
+    `is_sensor_origin` is False and the calibration is
+    `resolve_scan_calibration(db, scan_run_id)`, exactly as before Phase 264
+    (Phase 258 D-02).
+    """
+    try:
+        if not scan_run_id:
+            return {}
+
+        endpoints: list[CryptoEndpoint] = (
+            db.query(CryptoEndpoint)
+            .filter(CryptoEndpoint.scan_run_id == scan_run_id)
+            .all()
+        )
+        if not endpoints:
+            return {}
+    except Exception:
         logger.exception("lift_context_for_scan: lift computation failed (advisory-only, skipping)")
         return {}
+    return lift_context_for_endpoints(db, endpoints, scan_run_id)
 
 
 def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optional[ClosureBurndown]:
@@ -1220,34 +1243,26 @@ def _load_partial_failures(db: Session, scan_run_id_str: str) -> list[PartialFai
         return []
 
 
-@router.get("/scan/latest", response_model=ScanLatestResponse)
-def get_latest_scan(
-    scan_id: Optional[str] = Query(default=None, description="ISO timestamp scan_id to load; omit for latest"),
-    segment: Optional[str] = Query(default=None, description="Filter by segment label; omit for all", min_length=1),
-    db: Session = Depends(get_db),
-) -> ScanLatestResponse:
-    """GET /api/scan/latest — returns a scan session's full results.
+def _resolve_scan_endpoints(
+    db: Session, scan_id: Optional[str],
+) -> tuple[list[CryptoEndpoint], datetime, Optional[str]]:
+    """Resolve one scan session's endpoint set, the way the headline does.
 
-    Without ?scan_id=: returns the most recent scan (MAX scanned_at).
-    With ?scan_id=<ISO timestamp>: returns that specific scan session.
-    With ?segment=<label>: filters findings/CBOM to that segment only.
-      Omitting the segment param leaves NULL-segment local scans unaffected (Trap T4).
+    Phase 264 D-13: moved verbatim out of `get_latest_scan` so the storyline
+    drawer (`routes/storyline.py`) scores the same rows the roadmap does.
+    Returns `(endpoints, latest_ts, coverage_run_id)`:
 
-    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12; previously
-    202-REVIEW.md WR-02(b), accepted): the no-`scan_id` branch below now
-    resolves the `scan_run_id` of the `MAX(scanned_at)` row and, when that
-    value is non-NULL, filters endpoints by strict `scan_run_id` equality —
-    exactly as the `scan_id is not None` branch above already does. It can
-    no longer merge endpoints across distinct `scan_run_id` values. The
-    `SESSION_BRACKET` time window survives only as the fallback for the
-    legacy case where that row's `scan_run_id` IS NULL (D-10) — no
-    migration, no backfill. Because this branch and the storyline drawer's
-    `lift_context_for_scan` (this module) now both resolve by the same
-    single `scan_run_id` equality whenever one is available, the `score_lift`
-    vs `theme_score_lift` divergence this block used to predict cannot occur
-    by construction for any scan whose rows share one `scan_run_id`. See
-    `lift_context_for_scan`'s docstring for the remaining legacy-NULL case,
-    which is unchanged by this fix.
+    - `scan_id` given: exact `scan_run_id` match, then the legacy 1-second
+      window over NULL-key rows, then the owning job's lifetime window over
+      NULL-key rows; 400 on a non-ISO value, 404 when nothing matches.
+      `coverage_run_id` is `scan_id`.
+    - `scan_id` omitted: the `MAX(scanned_at)` row of a complete scan; its
+      `scan_run_id` when non-NULL, else the `SESSION_BRACKET` window (legacy
+      and sensor rows). 404 when there are no rows.
+      `coverage_run_id` is that row's `scan_run_id` (None for legacy/sensor).
+
+    Raises the same HTTPExceptions the headline always raised; callers that
+    must not fail (the drawer) catch them.
     """
     _coverage_run_id: Optional[str] = None
     if scan_id is not None:
@@ -1363,6 +1378,36 @@ def get_latest_scan(
 
     if not endpoints:
         raise HTTPException(status_code=404, detail=format_error("DASHBOARD-006"))
+
+    return endpoints, latest_ts, _coverage_run_id
+
+
+@router.get("/scan/latest", response_model=ScanLatestResponse)
+def get_latest_scan(
+    scan_id: Optional[str] = Query(default=None, description="ISO timestamp scan_id to load; omit for latest"),
+    segment: Optional[str] = Query(default=None, description="Filter by segment label; omit for all", min_length=1),
+    db: Session = Depends(get_db),
+) -> ScanLatestResponse:
+    """GET /api/scan/latest — returns a scan session's full results.
+
+    Without ?scan_id=: returns the most recent scan (MAX scanned_at).
+    With ?scan_id=<ISO timestamp>: returns that specific scan session.
+    With ?segment=<label>: filters findings/CBOM to that segment only.
+      Omitting the segment param leaves NULL-segment local scans unaffected (Trap T4).
+
+    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12, completed by Phase 264
+    D-13 / D-14; previously 202-REVIEW.md WR-02(b)): the endpoint set comes
+    from `_resolve_scan_endpoints`. With no `scan_id` it takes the
+    `scan_run_id` of the `MAX(scanned_at)` row and filters by strict
+    equality when that value is non-NULL, so distinct runs never merge; the
+    `SESSION_BRACKET` window is the fallback for legacy and sensor rows with
+    a NULL `scan_run_id` (D-10, no migration, no backfill). The storyline
+    drawer resolves its scan through the same function and scores it with
+    `lift_context_for_endpoints`, using the same calibration choice as this
+    headline, so the drawer's `theme_score_lift` equals this roadmap's
+    `score_lift` for the same slug, including legacy and sensor rows.
+    """
+    endpoints, latest_ts, _coverage_run_id = _resolve_scan_endpoints(db, scan_id)
 
     # Phase 111 DASH-01: NULL-safe segment filter.
     # Applied BEFORE all _derive_* calls so all views share the same filtered list.
