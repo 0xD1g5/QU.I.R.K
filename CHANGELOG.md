@@ -103,6 +103,46 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The readiness score version stays 4.1: no scoring rule changed, and a stored scan scores exactly as before (its
   rows are not re-classified until the target is scanned again). The score movements above come from what new scans
   record and which findings they raise.
+- REST fuzzing: `http_creds` is now one MEDIUM, spec-level row, "Spec sends authenticated requests to a plaintext
+  HTTP server (declared in the spec, not tested)". It fires when the spec's top-level `servers` list has an `http://`
+  URL and the spec declares authentication, whether or not a credential was given; Swagger 2.0 `schemes`/`host` are
+  not counted. It used to be HIGH and fire only when a dispatched URL was `http://` and a credential existed. As a
+  MEDIUM row it no longer counts toward the fuzz posture score input.
+- Chaos lab: the `fuzz-target` fixture's spec declares a bearer security scheme, so it still produces `http_creds`.
+  Rebuild the image (`docker compose build fuzz-target`). Its global `security` also means the OpenAPI scanner no
+  longer reports `/probe` there as an unauthenticated endpoint.
+- Pinned HTTPS connections (the REST fuzzer, its JWKS fetch and the alg-confusion probe) now check the server
+  certificate against the original host name and send it as SNI and `Host`, while still connecting only to the
+  address QUIRK validated. A certificate valid only for the IP address no longer passes.
+- Score inputs from these changes (the scoring version stays 4.1; no weight, curve or formula changed): `http_creds`
+  leaves the fuzz posture count (no movement on the CLI path, which produced no such row before); authenticated fuzz
+  probes can now surface `hsts_missing` and `alg_confusion` where a 401 used to hide them; merge, notifications,
+  Trends and the dashboard per-scan views apply the console's designated TLS ports, which moves a plaintext HTTP row
+  on such a port to "HTTP on TLS-designated port" (no movement when the console sets no ports); IP-address Kerberos
+  targets can now show etype rows, so weak etypes can appear; and a Kerberos realm-unknown row counts as a scan error.
+
+### Fixed
+
+- REST fuzzing sends the operator's `--auth-*` credential on its ordinary probes, only over HTTPS to the configured
+  base host, never on the forged alg-confusion probe and never over plaintext HTTP. Redirects are not followed, and
+  the secret is redacted from every log record of the run, including the HTTP library's debug lines. Before, the
+  fuzzer sent no credential, so a protected API answered 401 and looked clean.
+- `--fuzz` with a spec given as an in-scope URL now fuzzes that spec: the fuzz phase reuses the copy the OpenAPI
+  phase fetched, with no second fetch. Before, a URL spec was silently not fuzzed. When no spec was loaded the fuzz
+  phase records "OpenAPI spec was not loaded; nothing to fuzz".
+- `--fuzz-budget` below 1 is refused with `QRK-FUZZ-003` and exit 2. Before, 0 or a negative budget sent no probes
+  and read as a clean API.
+- The merged sensor view, notifications, Trends and the dashboard per-scan views now read the console's
+  `scan.tls_designated_ports`, so a plaintext HTTP service on a designated port is "HTTP on TLS-designated port"
+  there as in the per-scan report. Known limit: these surfaces use the console's current ports, not those of the
+  config a scan ran with.
+- A Kerberos target written as an IP address is no longer scanned with the address as its realm. The scanner asks the
+  KDC under a placeholder realm, then reads the realm from the directory's rootDSE, and when neither names one it
+  records a "realm unknown" coverage row that counts as a scan error. Not yet measured against a live KDC.
+- The Kerberos LDAP leg has one hard deadline of `kerberos_seconds`, so a directory that answers a byte at a time
+  cannot stall a target. Short-form numeric IPv4 targets (`127.1`, `2130706433`) and a backslash in a target or in
+  `connectors.kerberos_probe_principal` (YAML and dashboard Settings) are refused before any traffic, and a KDC reply
+  with bytes after the message is reported as an unrecognised reply.
 
 ## [5.32.0] - 2026-12-10
 
