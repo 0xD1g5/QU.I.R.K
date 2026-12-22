@@ -90,7 +90,7 @@ The dashboard has no login by default and is meant for local use. To require one
 - **Hardware fingerprinting**: for each SSH host, vendor, model and CNSA 2.0 remediation tier, from its SSH banner, its HTTP management page and, when neither identifies the vendor, an SNMP v2c `public` query (sent without `--enable-snmp` when the `[hw]` extra is installed). Firmware CVEs and end-of-life dates are matched against **built-in offline tables**.
 
 **On by default in the `standard` and `deep` scan profiles** (the default profile is `standard`; `quick` leaves them off unless the config sets them (the starter config from `quirk init` does), and `enable_email: false` or `enable_broker: false` turns them off):
-- **Email**: TLS / STARTTLS on the SMTP, submission, IMAP and POP3 ports of each host the TLS phase scanned. The dashboard flags STARTTLS-stripping risk on SMTP port 25.
+- **Email**: TLS / STARTTLS on the SMTP, submission, IMAP and POP3 ports of every host where the port scan found an open port. A mail server that does not offer STARTTLS is a HIGH finding. The dashboard flags STARTTLS-stripping risk on SMTP port 25 when TLS was negotiated.
 - **Message brokers**: Kafka, RabbitMQ (AMQPS and management API) and Redis TLS on the same hosts and any `broker_targets`, plus the Azure Service Bus namespaces and AWS SQS regions you list.
 
 **Opt-in.** Each of these is enabled with a config key or flag:

@@ -126,6 +126,36 @@ are the **six domains** referenced throughout §3.6 below. A scan that does not 
 these scanners simply does not assess these two domains — see §3.6 for what that means for the
 headline score.
 
+**What the dashboard Data in Motion tab lists for email (Phase 265).** The tab and the report
+apply the same rules to each email row:
+
+- A mail probe that was refused, timed out or could not reach the host is not listed. It is
+  treated like a closed port.
+- "SMTP STARTTLS susceptible to stripping (port 25)" (MEDIUM) appears only when TLS was actually
+  negotiated on port 25.
+- A mail server that answered without offering STARTTLS shows HIGH
+  "Mail service does not offer STARTTLS", with the same description and remediation as the report. Its TLS version and cipher
+  cells are blank.
+- A mail server that answered but on which TLS was not negotiated for another reason shows INFO
+  "*protocol* TLS not confirmed" (for example "SMTP-STARTTLS TLS not confirmed"). It is never
+  described as using TLS.
+
+**Hosts the email scanner did not probe (Phase 265).** The email scanner probes every host where
+the port scan found a TLS listener or any other open port. A target host with no scanned port that
+answered is not probed, and the scan names it in INFO
+"Email scanner did not probe some target hosts". Treat those hosts as not checked, not as clean. To include a mail-only host, add its mail
+ports to `scan.ports_tls` and re-scan.
+
+**Plaintext Redis on any scanned port (Phase 265).** The port-fingerprint stage sends a Redis
+PING to ports that do not complete a TLS handshake. A real Redis reply records the port as
+plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)", instead of MEDIUM
+"TLS handshake blocked assessment". This happens even when the broker scanner is off.
+
+These changes move the scores of estates that have a mail server without STARTTLS, an unreachable
+mail port or a plaintext Redis listener on a non-default port; the measured movement is in the
+CHANGELOG. The readiness score version stays 4.1, because the scoring formula did not change and
+rows stored before Phase 265 score exactly as before.
+
 ---
 
 ### 3.6 Coverage, Exclude-and-Rescale, and the Not-Computed State (Phase 188, SCORE-06)
@@ -445,6 +475,10 @@ The table below maps common finding titles to their plain-English explanation an
 | DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY. A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. That answer must also carry the authoritative-answer (AA) flag, with or without `connectors.dnssec_resolver`: a configured resolver only locates the zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has NS records but none of whose nameserver names resolves to an address: the scanner then asks the configured resolver itself and trusts its answer without AA. A name with no NS records (for example `www.example.com`) is not a zone: it gives no row. Each of the zone's nameservers is asked in turn and the first authoritative NOERROR answer decides, so the result does not depend on nameserver order. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA (a referral or lame server), or no answer moves on to the next nameserver; only when none answers authoritatively is the zone a target that did not answer, not an unsigned zone: it gives no DNSSEC finding. When another zone answered, the failing zone gets an error row (an INFO "Informational protocol observation" that counts as one scan error and can lower confidence); when no zone answered, the connector is skipped (§22); MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
 | Plaintext Kafka listener detected | HIGH | A broker port answered a Kafka ApiVersions request without TLS, so topic data and SASL credentials cross the network unencrypted. The port must send back a Kafka reply: a port that only accepts the connection, or that answers as Redis, AMQP or TLS, is not reported. A Kafka broker older than 0.10 has no ApiVersions request and is not detected | Disable the PLAINTEXT listener or restrict access to it; require SSL or SASL_SSL |
 | Plaintext AMQP listener detected | HIGH | A broker port answered the AMQP protocol header with an AMQP reply (a Connection.Start frame, or the AMQP header a broker sends back when it does not support the requested version) without TLS. A port that sends a TLS alert, a Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or nothing is not reported | Disable plaintext AMQP; require AMQPS for every client |
+| Plaintext Redis listener (no auth) | HIGH | A port answered a Redis PING with a real Redis reply (`+PONG`, `-NOAUTH` or `-DENIED`) without TLS. Since Phase 265 the port-fingerprint stage also sends this PING, so plaintext Redis is found on any scanned port, not only on the broker scanner's default ports; it used to read MEDIUM "TLS handshake blocked assessment" or "Unknown open service" there. One row per host and port. A POP3 `+OK` greeting, a `-ERR` line or an array reply is not Redis | Enable TLS and require AUTH; bind the plaintext port to localhost only, or disable it |
+| Mail service does not offer STARTTLS | HIGH | (Phase 265) A mail server answered on port 25, 587, 143 or 110 but did not offer STARTTLS. On port 25, mail between servers travels in cleartext. On 587, 143 and 110, user credentials and message content travel in cleartext. A server that offers STARTTLS and then fails the upgrade is a scan error instead, and an unreachable mail port raises nothing | Port 25: enable STARTTLS and publish MTA-STS or DANE so sending servers require it. Other ports: enable STARTTLS and require it, or move clients to the implicit-TLS port (465, 993 or 995) |
+| STARTTLS downgrade risk on SMTP | MEDIUM | Port 25 negotiated TLS through STARTTLS, which an active attacker can strip. On the dashboard Data in Motion tab it reads "SMTP STARTTLS susceptible to stripping (port 25)". Raised only when TLS was actually negotiated | Enforce MTA-STS (RFC 8461) or DANE (RFC 7672) so sending servers cannot be stripped to plaintext |
+| Email scanner did not probe some target hosts | INFO | (Phase 265) Some target hosts had no scanned port that answered, so the email scanner had no evidence they are live and did not probe them for mail. The finding names up to ten hosts. Those hosts were not probed; it does not mean they are clean or run no mail service. It is a coverage notice and does not move the score or confidence | Add the mail ports (25, 465, 587, 143, 993, 110, 995) to `scan.ports_tls` for any host that should be checked for mail, then re-scan |
 | S/MIME certificate uses a weak signature hash | HIGH | An S/MIME certificate published in the directory is signed with SHA-1 or MD5. The finding names the certificate holder's distinguished name (sanitised). The scanner reads the directory and no mail | Reissue the certificate from a CA that signs with SHA-256 or stronger |
 | S/MIME certificate uses undersized RSA key | HIGH | An S/MIME certificate has an RSA key below 2048 bits | Reissue with an RSA key of at least 2048 bits and revoke the old certificate |
 | S/MIME certificate expired | MEDIUM | An S/MIME certificate published in the directory is past its end date | Renew it or remove it from the directory |
@@ -1826,11 +1860,16 @@ them) and would silently under-count any protocol missing from that list. The ru
   counted at all** — neither as assessed nor as an endpoint in the coverage ratio, the same as a
   closed port, and it does not count as plaintext in the data-in-motion subscore. A server that
   accepts the connection and then errors (for example, one that sends nothing) records a scan
-  error and is not assessed. A server that answers but does not offer STARTTLS is also not assessed today: the probe records the mail
-  client's "STARTTLS extension not supported by server" error as a scan error, so the endpoint
-  leaves the numerator like any other errored probe, produces only an INFO "Informational protocol
-  observation" finding, and counts against the data-in-motion subscore as an email endpoint with
-  no TLS. This is a known defect: the rule was meant to count such hosts as assessed.
+  error and is not assessed.
+- **A mail port QU.I.R.K. could not reach is treated like a closed port (Phase 265).** No route,
+  a network or host that is down, or a DNS failure is recorded as unreachable. It counts like a
+  closed or refused port: not assessed, never plaintext, and no CBOM component.
+- **A mail server that answers but does not offer STARTTLS is assessed (Phase 265).** Its
+  EHLO or CAPABILITY reply has no STARTTLS, or its POP3 CAPA reply has no STLS. The endpoint
+  counts as assessed, records no scan error, and raises HIGH
+  "Mail service does not offer STARTTLS" on ports 25, 587, 143 and 110 (see §5). A server that offers STARTTLS and then fails
+  the upgrade still records a scan error and is not assessed. Before Phase 265 a server without
+  STARTTLS was recorded as a scan error and never assessed.
 
 **`scan_error_ratio` (weight 0.30).** Numerator: scanned endpoints whose probe raised a scan
 error, as a fraction of `assessable_endpoint_count`. Points awarded scale with

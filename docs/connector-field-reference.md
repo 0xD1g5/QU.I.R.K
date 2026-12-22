@@ -223,12 +223,15 @@ dashboard refuses the submission outright rather than degrading.
 
 ### Email — `enable_email`
 
-No detail fields. The email scanner derives its hosts from the TLS-scanned target list and probes
-its own fixed 7-port table (25, 465, 587, 143, 993, 110, 995). Requires `sslyze`.
+No detail fields. The email scanner probes its own fixed 7-port table (25, 465, 587, 143, 993,
+110, 995) on every host where the port scan found a TLS listener or any other open port. Requires
+`sslyze`.
 
-**Because it derives hosts from the target list, the mail hosts must appear in `targets`** — in
-the multihost profile that is `10.80.0.120` (Postfix: SMTP/SMTPS/submission) and `10.80.0.121`
-(Dovecot: IMAP/POP3 ± TLS).
+**The mail hosts must appear in `targets`, and the port scan must find at least one open port on
+each** — in the multihost profile that is `10.80.0.120` (Postfix: SMTP/SMTPS/submission) and
+`10.80.0.121` (Dovecot: IMAP/POP3 ± TLS). A mail-only host needs one of its mail ports in
+`scan.ports_tls`. A target host with no open scanned port is not probed and is named in the INFO
+"Email scanner did not probe some target hosts".
 
 ---
 
