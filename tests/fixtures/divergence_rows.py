@@ -399,6 +399,13 @@ def _smtp_starttls_downgrade():
                 tls_pfs_supported=True)]
 
 
+def _starttls_not_offered():
+    # Phase 265 D-02: the 265-01 STARTTLS_NOT_OFFERED row (no scan_error, no
+    # tls_version). Both surfaces raise one HIGH through the shared partition.
+    return [_ep(_fam_host(126), port=110, protocol="POP3-STARTTLS",
+                tls_blocker_reason="STARTTLS_NOT_OFFERED")]
+
+
 def _ssh_classical_kex():
     # ssh_scanner.py:67 stores ssh-audit output; kex read through
     # cbom.builder._extract_ssh_algorithms.
@@ -1033,6 +1040,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     # (r)
     "http_on_tls_port_with_blocked_and_mtls_siblings": (
         _http_on_tls_port_with_blocked_and_mtls_siblings),
+    # (s) Phase 265 D-02: mail server without STARTTLS, HIGH on both surfaces.
+    "starttls_not_offered": _starttls_not_offered,
 }
 
 

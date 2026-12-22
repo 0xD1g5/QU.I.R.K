@@ -428,6 +428,15 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
         _soc2("CC6.7"), _iso("8.26"),
     ],
     "Non-PFS cipher suite on email TLS endpoint": [_pci("4.2.1"), _soc2("CC6.7"), _iso("8.26")],
+    # Phase 265 D-02: a mail server that answers on a STARTTLS port without
+    # offering STARTTLS. Mirrors the plaintext-broker transmission-encryption
+    # controls below and carries THEIR existing verification date through the
+    # helpers. This is not a fresh attestation: the control text was not
+    # re-read for this title, and no date constant was bumped for it.
+    "Mail service does not offer STARTTLS": [
+        _pci("4.2.1"), _hipaa("§164.312(e)(1)"),
+        _soc2("CC6.7"), _iso("8.26"),
+    ],
     # ── Broker plaintext / weak family
     "Plaintext Kafka listener detected": [
         _pci("4.2.1"), _hipaa("§164.312(e)(1)"),
