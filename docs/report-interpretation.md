@@ -136,9 +136,10 @@ apply the same rules to each email row:
 - A mail server that answered without offering STARTTLS shows HIGH
   "Mail service does not offer STARTTLS", with the same description and remediation as the report. Its TLS version and cipher
   cells are blank.
-- A mail server that answered but on which TLS was not negotiated for another reason shows INFO
+- An email row on which TLS was not negotiated for another reason shows INFO
   "*protocol* TLS not confirmed" (for example "SMTP-STARTTLS TLS not confirmed"). It is never
-  described as using TLS.
+  described as using TLS, and its description does not claim the server answered: a scan stored
+  before Phase 265 can hold a no-route or DNS-failure row here, which never got an answer.
 
 **Hosts the email scanner did not probe (Phase 265).** The email scanner probes every host where
 the port scan found a TLS listener or any other open port. A target host with no scanned port that

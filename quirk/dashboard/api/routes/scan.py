@@ -228,12 +228,14 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
         elif proto in EMAIL_PROTOCOLS and not tls_version:
-            # Phase 265 D-16: the server answered but no TLS was negotiated;
-            # never call this row "is using TLS".
+            # Phase 265 D-16: no TLS was negotiated; never call this row "is
+            # using TLS". Review WR-04: nor claim the host answered. A stored
+            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
+            # re-interpreted) lands here with a scan_error and no blocker.
             severity = "INFO"
             title = f"{proto} TLS not confirmed"
             quantum_risk = "unknown (TLS not confirmed)"
-            description = f"The {proto} probe on port {port} got an answer but TLS could not be confirmed."
+            description = f"TLS was not negotiated on the {proto} probe of port {port}."
             if getattr(ep, "scan_error", None):
                 description += " The scan recorded an error for this endpoint; see the scan log."
             remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."

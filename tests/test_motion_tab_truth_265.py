@@ -142,9 +142,8 @@ def test_answered_failed_email_row_is_info_tls_not_confirmed():
     assert f.plaintext_exposed is False
     assert f.starttls_warning is False
     assert f.description == (
-        "The IMAPS probe on port 993 got an answer but TLS could not be "
-        "confirmed. The scan recorded an error for this endpoint; see the "
-        "scan log."
+        "TLS was not negotiated on the IMAPS probe of port 993. The scan "
+        "recorded an error for this endpoint; see the scan log."
     )
     assert f.remediation == (
         "Re-run the scan; if the error repeats, check the server's TLS "
@@ -159,9 +158,35 @@ def test_tls_not_confirmed_without_scan_error_omits_scan_log_sentence():
     assert out[0].severity == "INFO"
     assert out[0].title == "POP3S TLS not confirmed"
     assert out[0].description == (
-        "The POP3S probe on port 995 got an answer but TLS could not be "
-        "confirmed."
+        "TLS was not negotiated on the POP3S probe of port 995."
     )
+
+
+@pytest.mark.parametrize("scan_error", [
+    "[Errno 65] No route to host",
+    "[Errno 51] Network is unreachable",
+    "[Errno 8] nodename nor servname provided, or not known",
+    "STARTTLS extension not supported by server.",
+])
+def test_stored_pre265_error_row_never_claims_an_answer(scan_error):
+    """Phase 265 review WR-04: under D-06 a stored pre-265 row for a no-route,
+    ENETUNREACH or gaierror failure (or a STARTTLS-not-offered
+    SMTPNotSupportedError) keeps its scan_error and has no blocker, so it lands
+    on the "TLS not confirmed" branch. The Motion tab must not say the host
+    answered: the probe never observed that.
+    """
+    row = _ep(host="stored.test", port=25, protocol="SMTP-STARTTLS",
+              scan_error=scan_error)
+    out = _derive_motion_findings([row])
+    assert len(out) == 1
+    f = out[0]
+    assert f.severity == "INFO"
+    assert f.title == "SMTP-STARTTLS TLS not confirmed"
+    assert "answer" not in f.description.lower(), f.description
+    assert f.description.startswith(
+        "TLS was not negotiated on the SMTP-STARTTLS probe of port 25."
+    )
+    assert "scan recorded an error" in f.description
 
 
 def test_no_email_row_without_tls_claims_is_using_tls():
