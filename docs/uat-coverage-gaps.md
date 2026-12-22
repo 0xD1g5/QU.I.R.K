@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1477
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 42, OBSOLETE 2, PASS 1300, SKIP_OTHER 79
-- Open GAP (drainable) cases: 55
+- Total case headings: 1494
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 43, OBSOLETE 2, PASS 1316, SKIP_OTHER 79
+- Open GAP (drainable) cases: 56
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (55 cases, all series)
+## Open GAP Worklist (56 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -73,6 +73,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-258-18 | 258 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change trees, which no test node can carry; the direction-only legs are proven by UAT-258-01..16 |
 | UAT-262-14 | 262 | Live: scan A with SNMP then a TLS-only scan B into one database; B's report, print page and CBOM list no hardware while the Hardware page lists the Cisco device | no substitute coverage: live two-scan lab reproduction and PDF export owed to 262-HUMAN-UAT.md item 1 |
 | UAT-262-15 | 262 | Live: the fleet labels on the Hardware and Compare pages read correctly in the light and dark themes | no substitute coverage: on-screen legibility in both themes owed to 262-HUMAN-UAT.md item 2 |
+| UAT-264-17 | 264 | Human: the History badge, the Trends unscored line and the Sensors empty state read correctly in a browser | no substitute coverage: on-screen appearance in both themes not walked; presence is covered by the vitests cited in UAT-264-07, UAT-264-08 and UAT-264-13 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
