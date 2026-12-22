@@ -149,7 +149,9 @@ def _readline(conn) -> bytes:
 
 def _smtp_handler(*, offer_starttls: bool, reject_ehlo: bool = False,
                   starttls_reply: bytes = b"220 Ready to start TLS\r\n",
-                  tls_ctx: ssl.SSLContext | None = None):
+                  tls_ctx: ssl.SSLContext | None = None,
+                  ehlo_reply: bytes | None = None,
+                  helo_reply: bytes = b"250 fake.example\r\n"):
     def handler(conn):
         conn.sendall(b"220 fake.example ESMTP ready\r\n")
         while True:
@@ -158,14 +160,16 @@ def _smtp_handler(*, offer_starttls: bool, reject_ehlo: bool = False,
                 return
             cmd = line.strip().split(b" ")[0].upper()
             if cmd == b"EHLO":
-                if reject_ehlo:
+                if ehlo_reply is not None:
+                    conn.sendall(ehlo_reply)
+                elif reject_ehlo:
                     conn.sendall(b"500 Command not recognised\r\n")
                 elif offer_starttls:
                     conn.sendall(b"250-fake.example\r\n250-SIZE 1000\r\n250 STARTTLS\r\n")
                 else:
                     conn.sendall(b"250-fake.example\r\n250 SIZE 1000\r\n")
             elif cmd == b"HELO":
-                conn.sendall(b"250 fake.example\r\n")
+                conn.sendall(helo_reply)
             elif cmd == b"STARTTLS":
                 conn.sendall(starttls_reply)
                 if starttls_reply.startswith(b"220") and tls_ctx is not None:
@@ -309,6 +313,37 @@ def test_smtp_offered_then_refused_starttls_stays_scan_error(serve):
     assert ep.scan_error, "offered-then-failed STARTTLS must stay a scan error"
     assert ep.tls_blocker_reason is None
     assert not ep.tls_version
+
+
+@pytest.mark.parametrize("ehlo_reply", [
+    b"421 4.7.0 too many connections, try again later\r\n",
+    b"421 service shutting down\r\n",
+    b"450 4.3.2 try again later\r\n",
+])
+def test_smtp_transient_ehlo_reply_stays_scan_error(serve, ehlo_reply):
+    """Phase 265 review WR-03: smtplib's ehlo() does not raise on a non-250
+    reply; it returns (code, msg) and leaves the feature list empty. A transient
+    4xx (e.g. 421 from a busy MTA) is not D-01's HELO-only server and must not
+    become an assessed STARTTLS_NOT_OFFERED HIGH: it stays a scan error.
+    """
+    port = serve(_smtp_handler(offer_starttls=True, ehlo_reply=ehlo_reply))
+    ep = _scan_one_fallback_email("127.0.0.1", port, "SMTP-STARTTLS", timeout=2)
+    assert ep.scan_error, "a transient EHLO reply must stay a scan error"
+    assert ep.tls_blocker_reason != "STARTTLS_NOT_OFFERED"
+    assert not ep.tls_version
+
+
+def test_smtp_ehlo_and_helo_both_rejected_stays_scan_error(serve):
+    """Phase 265 review WR-03: D-01's not-offered rule covers a server that
+    rejects EHLO and accepts HELO. When HELO is rejected too, nothing confirms
+    a HELO-only server, so the row stays a scan error."""
+    port = serve(_smtp_handler(
+        offer_starttls=False, reject_ehlo=True,
+        helo_reply=b"554 5.7.1 go away\r\n",
+    ))
+    ep = _scan_one_fallback_email("127.0.0.1", port, "SMTP-STARTTLS", timeout=2)
+    assert ep.scan_error, "an EHLO+HELO rejection must stay a scan error"
+    assert ep.tls_blocker_reason != "STARTTLS_NOT_OFFERED"
 
 
 # ---------------------------------------------------------------------------

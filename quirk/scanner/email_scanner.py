@@ -87,6 +87,16 @@ class _StartTlsNotOffered(Exception):
     STARTTLS that is offered and then fails still stays a scan error.
     """
 
+
+class _SmtpGreetingNotAccepted(Exception):
+    """EHLO got a transient/malformed reply, or EHLO and HELO were both rejected.
+
+    Phase 265 review WR-03: neither case confirms D-01's HELO-only server, so
+    the row keeps a scan_error. Deliberately not an OSError subclass (unlike
+    smtplib.SMTPResponseException), so an SMTP reply code can never be read as
+    an errno by the D-05 unreachable/refused classification.
+    """
+
 # ---------------------------------------------------------------------------
 # sslyze optional import (mirrors tls_scanner.py guard, plus
 # ProtocolWithOpportunisticTlsEnum for STARTTLS port negotiation)
@@ -385,9 +395,21 @@ def _peer_metadata(ssock) -> Tuple[Optional[str], Optional[str], Optional[bytes]
 def _fallback_smtp_starttls(host, port, timeout, ctx):
     smtp = smtplib.SMTP(host, port, timeout=timeout)
     try:
-        smtp.ehlo()
-        # Phase 265 D-01: an EHLO rejection leaves the feature list empty, so a
-        # HELO-only server lands here too (it cannot advertise STARTTLS).
+        code, _msg = smtp.ehlo()
+        if code != 250:
+            # Phase 265 review WR-03: ehlo() does not raise on a non-250 reply.
+            # A transient 4xx (e.g. 421 from a busy MTA) or a malformed reply
+            # (-1) is not a HELO-only server, so it stays a scan error.
+            if code < 500:
+                raise _SmtpGreetingNotAccepted(f"SMTP EHLO deferred ({code})")
+            # Phase 265 D-01: a server that rejects EHLO and accepts HELO
+            # cannot advertise STARTTLS. Confirm HELO is accepted first.
+            hcode, _hmsg = smtp.helo()
+            if hcode != 250:
+                raise _SmtpGreetingNotAccepted(
+                    f"SMTP EHLO rejected ({code}) and HELO rejected ({hcode})"
+                )
+            raise _StartTlsNotOffered("SMTP")
         if not smtp.has_extn("starttls"):
             raise _StartTlsNotOffered("SMTP")
         smtp.starttls(context=ctx)

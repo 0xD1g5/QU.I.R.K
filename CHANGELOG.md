@@ -73,7 +73,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   the dashboard. Before, the same server was stored with a scan error and raised no finding of its own. Measured on a
   two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server, the score moves from 71 to 61 (one HIGH
   limits it to the top of MODERATE), and scan confidence rises from 68 to 100 because the row is no longer a scan
-  error. A server that offers STARTTLS and then fails the handshake still records a scan error.
+  error. A server that offers STARTTLS and then fails the handshake still records a scan error, and so does an SMTP
+  server that answers EHLO with a temporary reply such as "421 too many connections" or rejects both EHLO and HELO.
 - A mail port that cannot be reached (no route to the host, network or host down, or a DNS lookup failure) is now
   recorded as unreachable, like a refused port. It no longer counts as plaintext mail or as missing STARTTLS, and it
   is no longer a scan error (measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server,

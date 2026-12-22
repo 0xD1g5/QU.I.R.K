@@ -349,6 +349,8 @@ def test_fallback_smtp_starttls_returns_tls_metadata(mock_smtplib, mock_sslyze):
     smtp_instance.__exit__ = MagicMock(return_value=False)
     smtp_instance.sock = ssock
     # Phase 265 D-01: the helper checks the EHLO feature list before STARTTLS.
+    # Review WR-03: smtplib's ehlo() returns (code, msg); the helper reads it.
+    smtp_instance.ehlo.return_value = (250, b"mail.example.com")
     smtp_instance.has_extn.return_value = True
     mock_smtplib.SMTP.return_value = smtp_instance
 
@@ -372,6 +374,7 @@ def test_fallback_smtp_starttls_returns_tls_metadata(mock_smtplib, mock_sslyze):
 def test_fallback_smtp_without_starttls_extension_is_not_offered(mock_smtplib, mock_sslyze):
     """Phase 265 D-01: no STARTTLS in the EHLO features -> STARTTLS_NOT_OFFERED."""
     smtp_instance = MagicMock()
+    smtp_instance.ehlo.return_value = (250, b"mail.example.com")
     smtp_instance.has_extn.return_value = False
     mock_smtplib.SMTP.return_value = smtp_instance
 
