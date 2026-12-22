@@ -37,6 +37,7 @@ from cyclonedx.model.crypto import (
 
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
 from quirk.cbom.classifier import classify_algorithm
+from quirk.compliance.fips_approved import fips_status
 from quirk.compliance.cmvp import coverage_for_algorithm  # Phase 81 CMVP-01: informational coverage list
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
@@ -391,20 +392,6 @@ def _normalize_bom_ref_key(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]", "_", name).lower()
 
 
-def _fips_status(nist_level: int | None) -> str:
-    """Return FIPS 140-3 approval status from NIST quantum security level.
-
-    Per Phase 52 D-02:
-        nist_level >= 1    -> "approved"     (quantum-safe or NIST-approved classical)
-        nist_level == 0    -> "non-approved" (quantum-vulnerable: RSA, 3DES, etc.)
-        nist_level is None -> "non-approved" (unknown algorithm)
-
-    The "certified" tier is reserved for a future phase with CMVP attestation
-    support (Phase 52 D-01) and is intentionally never emitted in v4.7.
-    """
-    return "approved" if (nist_level is not None and nist_level >= 1) else "non-approved"
-
-
 def _make_algorithm_component(
     name: str,
     bom_ref_key: str,
@@ -420,12 +407,13 @@ def _make_algorithm_component(
         execution_environment=CryptoExecutionEnvironment.SOFTWARE_PLAIN_RAM,
         parameter_set_identifier=str(key_size) if key_size is not None else None,
     )
-    # Phase 81 CMVP-01 / D-81-R3: attach an *additional* informational property
-    # listing CMVP modules that cover this algorithm family. NEVER mutate
-    # _fips_status() — v4.10-D-01 forbids activating the "certified" tier from
-    # algorithm-name matching alone. This Property is alongside, not inside,
-    # the existing quirk:fips140-3-status property.
-    properties = [Property(name="quirk:fips140-3-status", value=_fips_status(nist_level))]
+    # quirk:fips140-3-status comes from the sourced FIPS 140-3 approved-algorithm
+    # table (Phase 263 D-07), never from the NIST quantum level and never from
+    # CMVP name matching. v4.10-D-01 still forbids the "certified" tier. Phase 81
+    # CMVP-01 / D-81-R3: quirk:cmvp-coverage is an *additional* informational
+    # property alongside it. Note: the status of a bare name is fixed by the first
+    # registration's key_size (same as parameter_set_identifier).
+    properties = [Property(name="quirk:fips140-3-status", value=fips_status(name, key_size))]
     _cmvp_coverage = coverage_for_algorithm(name)
     if _cmvp_coverage:
         _module_names = ", ".join(m["name"] for m in _cmvp_coverage)

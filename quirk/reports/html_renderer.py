@@ -74,7 +74,9 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
       this function body) so module-import-time isn't broken if Plan 81-02 has
       not yet committed the cmvp module.
     - `quirk.cbom.classifier.classify_algorithm` provides the NIST level used
-      by the existing _fips_status helper; both imports are deferred to keep
+      for the NIST Level column only; the FIPS Status column comes from the
+      sourced approved-algorithm table (Phase 263 D-07), independent of the
+      level. Cipher-suite strings read `unknown` (D-04). Imports are deferred to keep
       module-load cost low for non-HTML reporting paths.
     - NEVER emits any `certified` boolean — only informational coverage strings
       (v4.10-D-01 invariant).
@@ -94,20 +96,23 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
 
     try:
         from quirk.cbom.classifier import classify_algorithm
-        from quirk.cbom.builder import _fips_status
+        from quirk.compliance.fips_approved import fips_status as _table_fips_status
     except ImportError:
         def classify_algorithm(_name: str):  # type: ignore[no-redef]
             return (None, None, None)
 
-        def _fips_status(_lvl):  # type: ignore[no-redef]
-            return "non-approved"
+        def _table_fips_status(_name):  # type: ignore[no-redef]
+            return "unknown"
 
     for name in _collect_algorithm_names(endpoints):
         try:
             _, nist_level, _ = classify_algorithm(name)
         except Exception:
             nist_level = None
-        fips_status = _fips_status(nist_level)  # IN-02: prior `... or True` made the else branch dead
+        try:
+            fips_status = _table_fips_status(name)
+        except Exception:
+            fips_status = "unknown"
         try:
             coverage = coverage_for_algorithm(name) or []
         except Exception:
