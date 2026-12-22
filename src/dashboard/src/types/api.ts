@@ -284,6 +284,22 @@ export interface HardwareFinding {
   is_partial_scan?: boolean
 }
 
+// Phase 262 D-04 / D-07 — GET /api/hardware/fleet. Each item is the existing
+// HardwareFinding wire shape plus provenance fields (last_seen_kind is derived
+// server-side; "unrecorded" is a legacy row with no scan or sensor key).
+export type LastSeenKind = "scan" | "check_in" | "sensor_push" | "unrecorded"
+
+export interface FleetHardwareFinding extends HardwareFinding {
+  last_seen_kind: LastSeenKind
+  scan_run_id: string | null
+  push_payload_id: string | null
+  scanned_at: string | null
+}
+
+export interface FleetHardwareResponse {
+  devices: FleetHardwareFinding[]
+}
+
 // Phase 39 GAP-04
 export interface DarFinding {
   host: string
