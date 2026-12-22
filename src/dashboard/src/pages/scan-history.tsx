@@ -33,6 +33,9 @@ export function ScanHistoryPage() {
   const isRunning = (s: ScanSession) => s.status === "running"
   const isNonComplete = (s: ScanSession) => !!s.status && s.status !== "complete"
   const hasNonComplete = sessions.some(isNonComplete)
+  // 264 D-07: a scoring failure withholds the counts too, but is not a
+  // completion state, so it never raises the page's non-complete notice.
+  const countsUnavailable = (s: ScanSession) => isNonComplete(s) || !!s.score_error
 
   // A row selected before its status arrived as running must not count as selected (derived, not an effect).
   const runningIds = new Set(sessions.filter(isRunning).map(s => s.scan_id))
@@ -159,6 +162,17 @@ export function ScanHistoryPage() {
                     <Badge variant="outline" aria-label="status: Running">Running</Badge>
                   ) : s.status === "incomplete" ? (
                     <Badge aria-label="status: Incomplete" className="bg-[hsl(var(--status-neutral))] text-white text-xs">Incomplete</Badge>
+                  ) : s.score_error ? (
+                    <>
+                      {/* 264 D-07: scoring raised for this session; no number exists. */}
+                      <Badge aria-label="score: unavailable" title="This session could not be scored; see the server log." className="bg-[hsl(var(--status-neutral))] text-white text-xs">Score unavailable</Badge>
+                      <CalibrationNote
+                        profile={s.calibration_profile}
+                        recorded={s.calibration_recorded}
+                        note={s.calibration_note}
+                        className="block font-sans"
+                      />
+                    </>
                   ) : (
                     <>
                       {s.score ?? <span className="text-muted-foreground">—</span>}
@@ -173,7 +187,7 @@ export function ScanHistoryPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  {isNonComplete(s) ? (
+                  {countsUnavailable(s) ? (
                     <span className="text-muted-foreground" aria-label="not counted">—</span>
                   ) : (
                     <Badge className={`${SEVERITY_STYLES.HIGH} font-semibold text-xs font-data`}>
@@ -182,7 +196,7 @@ export function ScanHistoryPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  {isNonComplete(s) ? (
+                  {countsUnavailable(s) ? (
                     <span className="text-muted-foreground" aria-label="not counted">—</span>
                   ) : (
                     <Badge className={`${SEVERITY_STYLES.MEDIUM} font-semibold text-xs font-data`}>
@@ -191,7 +205,7 @@ export function ScanHistoryPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  {isNonComplete(s) ? (
+                  {countsUnavailable(s) ? (
                     <span className="text-muted-foreground" aria-label="not counted">—</span>
                   ) : (
                     <Badge className={`${SEVERITY_STYLES.LOW} font-semibold text-xs font-data`}>

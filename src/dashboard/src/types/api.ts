@@ -349,6 +349,9 @@ export interface ScanSession {
   rating_cap_reason?: string | null
   // Phase 237 D-09: absent (older server) is treated as "complete".
   status?: "complete" | "running" | "incomplete"
+  // 264 D-06: scoring raised for this session (distinct from status and
+  // from a null score, which means not assessed).
+  score_error?: boolean
   // Phase 250 D-09: the owning job id; absent for CLI-run scans (no config to clone).
   job_id?: string | null
   // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
@@ -597,6 +600,8 @@ export interface TrendSessionPoint {
 
 export interface TrendTimeline {
   sessions: TrendSessionPoint[]
+  // 264 D-08: sessions whose scoring failed; they are not plotted.
+  unscored_sessions?: number
 }
 
 // ============== QRAMM (Phase 54) ==============
