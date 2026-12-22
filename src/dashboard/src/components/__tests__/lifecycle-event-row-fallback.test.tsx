@@ -7,8 +7,9 @@ import type { HardwareDriftEventItem } from "@/types/api"
 // not know (a newer server, or a DB row written by a newer scanner) must render a fallback row with
 // the raw value as its label, never throw and take the whole /hardware page down with it.
 
-vi.mock("@/hooks/useScanData", () => ({
-  useScanData: () => ({ data: { hardware_findings: [] }, loading: false, error: null }),
+// Phase 262 D-07: the Hardware page reads the fleet endpoint through useHardwareFleet, not useScanData.
+vi.mock("@/hooks/useHardwareFleet", () => ({
+  useHardwareFleet: () => ({ data: { hardware_findings: [] }, loading: false, error: null }),
 }))
 vi.mock("@/hooks/useHardwareDrift", () => ({
   useHardwareDrift: () => driftReturn,
