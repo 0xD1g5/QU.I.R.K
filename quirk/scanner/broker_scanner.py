@@ -1198,6 +1198,28 @@ def scan_one_redis(
 # Redis: top-level driver (REDIS-01..03)
 # ---------------------------------------------------------------------------
 
+REDIS_DEFAULT_PORTS: Tuple[int, ...] = (6379, 6380)
+
+
+def redis_probe_pairs(
+    hosts: List[str],
+    port_overrides: Optional[Dict[str, List[int]]] = None,
+) -> Set[Tuple[str, int]]:
+    """Phase 265 review iteration 2 WR-01: the (host, port) pairs
+    ``scan_redis_targets`` probes before ``skip_pairs`` is applied.
+
+    A fingerprint-born REDIS-PLAIN row on one of these pairs stands in for the
+    row the broker stage would have written itself, so the probe-health
+    evidence choice in ``run_scan`` treats it like a broker-born row.
+    """
+    pairs = {(h, p) for h in hosts for p in REDIS_DEFAULT_PORTS}
+    override_map = port_overrides or {}
+    for h in hosts:
+        for p in override_map.get(h, []):
+            pairs.add((h, p))
+    return pairs
+
+
 def scan_redis_targets(
     hosts: List[str],
     timeout: int = 5,
@@ -1222,7 +1244,7 @@ def scan_redis_targets(
     """
     allow_cleartext = bool(security and getattr(security, "allow_cleartext_broker_probe", False))
     results: List[CryptoEndpoint] = []
-    ports = [6379, 6380]
+    ports = list(REDIS_DEFAULT_PORTS)
     tasks: List[Tuple[str, int, Optional[str]]] = [(h, p, None) for h in hosts for p in ports]
     override_map = port_overrides or {}
     for h in hosts:

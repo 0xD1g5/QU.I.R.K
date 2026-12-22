@@ -91,6 +91,7 @@ from quirk.scanner.broker_scanner import (
     scan_kafka_targets, scan_rabbitmq_targets, scan_redis_targets,
     build_unreached_target_advisories,
     build_redis_plain_endpoint,
+    redis_probe_pairs,
     KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
@@ -790,7 +791,7 @@ def _dedupe_redis_plain_rows(rows):
 
 def _attach_broker_scan_json(
     kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
-    fingerprint_redis=(),
+    fingerprint_redis=(), redis_probe_pairs=frozenset(),
 ):
     """broker_scan_json aggregation (Phase 33 / D-12, D-14). Returns the row
     that now carries it, or None.
@@ -805,9 +806,16 @@ def _attach_broker_scan_json(
     fingerprint-born REDIS-PLAIN rows. The broker stage skips their pairs, so
     without them as candidates a Redis that exists only on a non-default port
     is "seen" by the broker family but carries no evidence and reads
-    unhealthy. They are listed in the payload's "redis" list, but carry the
-    evidence only when the broker stage produced no health-family row at all
-    (review WR-01); a broker stage whose rows are all errors stays unhealthy.
+    unhealthy. They are listed in the payload's "redis" list.
+
+    Which fingerprint rows may carry the evidence (review WR-01, iterations 1
+    and 2): ``redis_probe_pairs`` is the broker stage's pre-skip Redis task
+    set (``broker_scanner.redis_probe_pairs``). A fingerprint row on one of
+    those pairs (e.g. 6379 on a broker host) is a probe the broker stage
+    delegated through ``skip_pairs``, so it counts exactly like the
+    broker-born row it replaces. Any other fingerprint row (e.g. 16379 with
+    no override) is a fallback only when the broker stage produced no
+    health-family row at all, so an all-error broker stage stays unhealthy.
     """
     broker_ids = {id(e) for e in redis_endpoints}
     fp_rows = [e for e in (fingerprint_redis or ()) if id(e) not in broker_ids]
@@ -838,18 +846,27 @@ def _attach_broker_scan_json(
         "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
         "session_start":    session_start.isoformat() if session_start else None,
     }
-    # Phase 265 review WR-01: a fingerprint row is a fallback only when the
-    # broker stage produced no health-family rows of its own. It must never
-    # override an all-error broker result (e.g. a broken sslyze), which has to
-    # leave the family unhealthy (Phase 246 WR-01).
-    from quirk.intelligence.scope_signature import _FAMILY_SPEC
+    # Phase 265 review WR-01 (iterations 1 and 2): a fingerprint row on a pair
+    # the broker stage delegated through skip_pairs counts like a broker-born
+    # row. Any other fingerprint row is a fallback only when the broker stage
+    # produced no health-family rows of its own, so it never overrides an
+    # all-error broker result (e.g. a broken sslyze), which has to leave the
+    # family unhealthy (Phase 246 WR-01).
+    from quirk.intelligence.scope_signature import family_for_protocol
 
-    evidence_ep = _broker_evidence_row(all_broker_eps)
+    probe_pairs = redis_probe_pairs or frozenset()
+    delegated = [
+        e for e in fp_rows
+        if (getattr(e, "host", None), int(getattr(e, "port", 0) or 0)) in probe_pairs
+    ]
+    delegated_ids = {id(e) for e in delegated}
+    extra = [e for e in fp_rows if id(e) not in delegated_ids]
+    evidence_ep = _broker_evidence_row(all_broker_eps + delegated)
     if evidence_ep is None and not any(
-        getattr(e, "protocol", None) in _FAMILY_SPEC["broker"].protocols
+        family_for_protocol(getattr(e, "protocol", None)) == "broker"
         for e in all_broker_eps
     ):
-        evidence_ep = _broker_evidence_row(fp_rows)
+        evidence_ep = _broker_evidence_row(extra)
     if evidence_ep is not None:
         setattr(evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
     return evidence_ep
@@ -5470,6 +5487,10 @@ def main():
         cfg_broker_skip = _broker_missing_extra(
             cfg.connectors.enable_broker, error_endpoints,
         )
+        # Phase 265 review iteration 2 WR-01: the Redis (host, port) pairs the
+        # broker stage would probe before skip_pairs, filled once its host
+        # list is known; read by _attach_broker_scan_json below.
+        _redis_task_pairs = set()
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
@@ -5495,6 +5516,7 @@ def main():
                     "no-eligible-targets",
                     "no TLS-scanned hosts and connectors.broker_targets is empty",
                 )
+            _redis_task_pairs.update(redis_probe_pairs(broker_hosts, port_overrides))
             k = scan_kafka_targets(
                 hosts=broker_hosts,
                 timeout=cfg.scan.timeouts.broker_seconds,
@@ -5573,6 +5595,7 @@ def main():
         _evidence_ep = _attach_broker_scan_json(
             kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
             fingerprint_redis=_fp_redis_rows,
+            redis_probe_pairs=frozenset(_redis_task_pairs),
         )
 
         # Phase 67 RESUME-01: flush broker_email stage endpoints

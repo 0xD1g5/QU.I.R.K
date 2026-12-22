@@ -430,3 +430,105 @@ def test_main_feeds_fingerprint_redis_hosts_to_broker_inputs():
             and isinstance(first.func, ast.Name)
             and first.func.id == "_broker_seed_targets"
         ), ast.dump(first)
+
+
+def _broker_health(rows):
+    from quirk.intelligence.scope_signature import assess_probe_health
+
+    cfg = SimpleNamespace(
+        connectors=SimpleNamespace(enable_broker=True),
+        scan=SimpleNamespace(profile="standard", deep=False),
+    )
+    return assess_probe_health(
+        cfg, rows, {"timings_sec": {"broker_scanning": 0.1}},
+    )["broker"]["status"]
+
+
+def test_skipped_default_port_fingerprint_row_counts_like_broker_born_row():
+    """Phase 265 review iteration 2 WR-01: a fingerprint REDIS-PLAIN row on a
+    pair the broker stage would itself have probed (6379 on a broker host) but
+    skipped through skip_pairs counts like the broker-born row it replaces.
+    Before the phase the broker stage probed 6379, its clean REDIS-PLAIN row
+    carried the evidence, and one unrelated error row (a KAFKA-TLS handshake
+    reset elsewhere) left the broker family healthy. It must stay healthy.
+    """
+    fp = _fp_row(6379)
+    kafka_err = CryptoEndpoint(
+        host="kafka.example", port=9093, protocol="KAFKA-TLS",
+        scan_error="Connection reset by peer",
+    )
+    probe_pairs = broker_scanner.redis_probe_pairs([_HOST, "kafka.example"])
+    evidence = run_scan._attach_broker_scan_json(
+        [kafka_err], [], [], _SCAN_TS,
+        fingerprint_redis=[fp], redis_probe_pairs=probe_pairs,
+    )
+    assert evidence is fp
+    assert _broker_health([kafka_err, fp]) == "healthy"
+
+    # Pre-phase parity: the broker-born 6379 row is what _broker_evidence_row
+    # chose on the same rows.
+    born = build_redis_plain_endpoint(_HOST, 6379, session_start=_SCAN_TS)
+    assert run_scan._broker_evidence_row([kafka_err, born]) is born
+
+
+def test_unprobed_port_fingerprint_row_stays_fallback_only_with_probe_pairs():
+    """Iteration-1 WR-01 behaviour is kept when the probe pairs are passed:
+    a fingerprint row on a port the broker stage never probes (16379, no
+    override) does not rescue an all-error broker stage."""
+    fp = _fp_row(16379)
+    kafka_err = CryptoEndpoint(
+        host=_HOST, port=9093, protocol="KAFKA-TLS", scan_error="sslyze api_error",
+    )
+    redis_err = CryptoEndpoint(
+        host=_HOST, port=6380, protocol="REDIS-TLS", scan_error="sslyze api_error",
+    )
+    evidence = run_scan._attach_broker_scan_json(
+        [kafka_err], [], [redis_err], _SCAN_TS,
+        fingerprint_redis=[fp],
+        redis_probe_pairs=broker_scanner.redis_probe_pairs([_HOST]),
+    )
+    assert evidence is None
+    assert getattr(fp, "broker_scan_json", None) is None
+    assert _broker_health([kafka_err, redis_err, fp]) == "unhealthy"
+
+
+def test_override_port_fingerprint_row_counts_as_delegated():
+    """A broker_targets override port is in the broker stage's Redis task set,
+    so a fingerprint row there counts like a broker-born row too."""
+    fp = _fp_row(16379)
+    kafka_err = CryptoEndpoint(
+        host="kafka.example", port=9093, protocol="KAFKA-TLS", scan_error="reset",
+    )
+    pairs = broker_scanner.redis_probe_pairs([_HOST], {_HOST: [16379]})
+    assert (_HOST, 16379) in pairs
+    evidence = run_scan._attach_broker_scan_json(
+        [kafka_err], [], [], _SCAN_TS, fingerprint_redis=[fp], redis_probe_pairs=pairs,
+    )
+    assert evidence is fp
+
+
+def test_redis_probe_pairs_match_scan_redis_targets_task_list(monkeypatch):
+    """redis_probe_pairs is the pre-skip (host, port) set scan_redis_targets
+    probes, so the two cannot drift."""
+    probed = set()
+
+    def _fake_scan_one_redis(h, p, *a, **k):
+        probed.add((h, p))
+        return None
+
+    monkeypatch.setattr(broker_scanner, "scan_one_redis", _fake_scan_one_redis)
+    hosts = [_HOST, "other.example"]
+    overrides = {_HOST: [16379, 6379], "other.example": [7000]}
+    broker_scanner.scan_redis_targets(hosts=hosts, timeout=1, port_overrides=overrides)
+    assert broker_scanner.redis_probe_pairs(hosts, overrides) == probed
+    probed.clear()
+    broker_scanner.scan_redis_targets(hosts=hosts, timeout=1)
+    assert broker_scanner.redis_probe_pairs(hosts) == probed
+
+
+def test_main_passes_redis_probe_pairs_to_attach_broker_scan_json():
+    calls = _calls(_main_func(), "_attach_broker_scan_json")
+    assert calls
+    for c in calls:
+        kw = {k.arg for k in c.keywords}
+        assert "redis_probe_pairs" in kw
