@@ -238,6 +238,10 @@ _PHASE258_MERGE_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
 _PHASE258_SENSOR_PUSH_COLUMNS: tuple[tuple[str, str], ...] = (
     ("schema_version", "VARCHAR(16)"),
 )
+# Phase 264 SENSOR-11 D-10: scan time per accepted push; nullable, no backfill.
+_PHASE264_SENSOR_PUSH_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("scanned_at", "DATETIME"),
+)
 # Phase 260 SECG-03: first accepted push carrying the per-sensor push value.
 _PHASE260_SENSOR_COLUMNS: tuple[tuple[str, str], ...] = (
     ("v2_push_at", "DATETIME"),
@@ -349,6 +353,7 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("sensors",          _PHASE260_SENSOR_COLUMNS),  # Phase 260 SECG-03
     ("scheduled_runs",   _PHASE260_SCHEDULED_RUN_COLUMNS),  # Phase 260 SECG-07
     ("hardware_devices", _PHASE262_HW_SCOPE_COLUMNS),  # Phase 262 HWSCOPE-01
+    ("sensor_pushes",    _PHASE264_SENSOR_PUSH_COLUMNS),  # Phase 264 SENSOR-11 D-10
 )
 
 

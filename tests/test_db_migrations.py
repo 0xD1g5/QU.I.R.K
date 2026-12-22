@@ -1073,3 +1073,85 @@ def test_phase262_migration_idempotent(tmp_path: Path) -> None:
     finally:
         conn.close()
     assert len(idx) == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 264 SENSOR-11 D-10: scanned_at on sensor_pushes. Nullable, additive,
+# never backfilled (pre-264 rows order by received_at).
+# ---------------------------------------------------------------------------
+
+
+def _phase264_names():
+    import quirk.db as qdb
+
+    return qdb._PHASE264_SENSOR_PUSH_COLUMNS
+
+
+def test_phase264_columns_registered() -> None:
+    push_cols = _phase264_names()
+    assert push_cols == (("scanned_at", "DATETIME"),)
+    assert ("sensor_pushes", push_cols) in _ADDITIVE_MIGRATIONS
+
+
+def _seed_pre264(db_path: Path) -> None:
+    """A pre-264 database: sensor_pushes with schema_version but no scanned_at,
+    holding one accepted push."""
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "CREATE TABLE sensor_pushes (id INTEGER PRIMARY KEY, payload_id VARCHAR(64) NOT NULL, "
+            "sensor_id VARCHAR(36) NOT NULL, received_at DATETIME NOT NULL, "
+            "schema_version VARCHAR(16))"
+        )
+        conn.execute(
+            "INSERT INTO sensor_pushes (payload_id, sensor_id, received_at, schema_version) "
+            "VALUES ('p1', 's1', '2026-12-01 00:00:00', '1.2.0')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_phase264_pre264_db_gains_column_via_init_db(tmp_path: Path) -> None:
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p264_legacy_init.db"
+    _seed_pre264(db_path)
+    engine = init_db(str(db_path))
+    insp = sa_inspect(engine)
+    cols = {c["name"]: c for c in insp.get_columns("sensor_pushes")}
+    assert "scanned_at" in cols
+    assert cols["scanned_at"]["nullable"] is True
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute(
+            "SELECT payload_id, received_at, scanned_at FROM sensor_pushes"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == ("p1", "2026-12-01 00:00:00", None)  # kept, not backfilled
+
+
+def test_phase264_pre264_db_migrate_dry_run_then_apply_idempotent(tmp_path: Path) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p264_legacy_migrate.db"
+    _seed_pre264(db_path)
+    engine = get_engine(str(db_path))
+    key = ("sensor_pushes", "scanned_at")
+
+    dry = run_additive_migration(engine, dry_run=True)
+    assert {(r.table, r.column): r.status for r in dry}.get(key) == "added"
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("sensor_pushes")}
+    assert "scanned_at" not in cols  # dry-run wrote nothing
+
+    run_additive_migration(engine, dry_run=False)
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("sensor_pushes")}
+    assert "scanned_at" in cols
+
+    again = run_additive_migration(engine, dry_run=False)
+    assert {(r.table, r.column): r.status for r in again}.get(key) == "already-present"

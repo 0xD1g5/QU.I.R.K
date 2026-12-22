@@ -443,6 +443,8 @@ class SensorPush(Base):
     # NULL for pushes accepted before Phase 258, so an older sensor reads
     # "not reported" rather than "no coverage skips".
     schema_version = Column(String(16), nullable=True)
+    # Phase 264 SENSOR-11 D-10: scan time of the push; NULL for pre-264 rows, never backfilled.
+    scanned_at = Column(DateTime, nullable=True)
 
 
 class MergeRun(Base):

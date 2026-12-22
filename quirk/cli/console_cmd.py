@@ -668,12 +668,13 @@ def _ingest_envelope(
             # tell "this sensor reports skips" (>= 1.2.0) from "not reported".
             # Informational only, never gates acceptance (T-258-21/22).
             _schema = envelope.get("schema_version")
-            db.add(SensorPush(
+            push_row = SensorPush(
                 payload_id=payload_id,
                 sensor_id=sensor_id,
                 received_at=now,
                 schema_version=_schema[:16] if isinstance(_schema, str) else None,
-            ))
+            )
+            db.add(push_row)
             db.flush()
         except IntegrityError as exc:
             db.rollback()
@@ -697,13 +698,20 @@ def _ingest_envelope(
                 sensor_row.v2_push_at = now
 
         # --- Persist CryptoEndpoint rows (envelope sensor_id/segment are authoritative) ---
+        max_scanned_at = None
         for finding in findings:
             if not isinstance(finding, dict):
                 continue
+            decoded = decode_finding(finding)
+            _found_at = decoded.get("scanned_at")
+            if _found_at is not None and (
+                max_scanned_at is None or _found_at > max_scanned_at
+            ):
+                max_scanned_at = _found_at
             # ** is safe: decode_finding iterates the allowlisted PUSHED_COLUMNS,
             # never the finding's keys (D-158-H anti-mass-assignment).
             ep = CryptoEndpoint(
-                **decode_finding(finding),
+                **decoded,
                 # Envelope top-level values override per-finding sensor_id/segment
                 # (forward-compat — older sensors may emit None in per-finding dict)
                 sensor_id=sensor_id,
@@ -715,6 +723,11 @@ def _ingest_envelope(
                 push_payload_id=payload_id,
             )
             db.add(ep)
+
+        # Phase 264 SENSOR-11 D-10: the push's scan time orders "latest push"
+        # (quirk.merge.scan.latest_push_per_sensor). Latest finding scan time,
+        # else the envelope's pushed_at, else NULL (receipt-time ordering).
+        push_row.scanned_at = max_scanned_at or _parse_dt(envelope.get("pushed_at"))
 
         # --- Persist sensor-supplied hardware devices (Phase 158 HWLC-15) ---
         # `hw_dicts` is read with a None-preserving accessor — NOT `or []` like
