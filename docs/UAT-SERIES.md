@@ -41547,7 +41547,7 @@ cd src/dashboard && npx vitest run src/hooks/__tests__/useHardwareFleet.test.tsx
 **Title:** The check-in summary says the re-probe is fleet-wide, and the docs describe per-scan and fleet-wide hardware views
 **Maps to:** HWSCOPE-02, D-14, plans 262-03, 262-11
 
-**What to test:** `quirk scan --check-in` prints `Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.` The report-interpretation guide (section 10.0 and the rewritten 10.7, 10.9, 10.10, 10.12, 10.13) and the operators guide explain per-scan versus fleet-wide views, the legacy label and the IOS XE outcome. The doc-claim ledger gate and the master-guide freshness gate pass on the edited docs.
+**What to test:** `quirk --check-in` prints `Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.` The report-interpretation guide (section 10.0 and the rewritten 10.7, 10.9, 10.10, 10.12, 10.13) and the operators guide explain per-scan versus fleet-wide views, the legacy label and the IOS XE outcome. The doc-claim ledger gate and the master-guide freshness gate pass on the edited docs.
 
 **Steps:**
 ```

@@ -967,7 +967,7 @@ def test_hardware_projection_imports_no_fastapi():
         [sys.executable, "-c",
          "import sys, quirk.scanner.hardware_projection, quirk.merge.scan; "
          "print('fastapi' in sys.modules)"],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True, close_fds=False,
     )
     assert out.stdout.strip() == "False"
 
