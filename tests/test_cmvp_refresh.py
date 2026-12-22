@@ -623,3 +623,30 @@ def test_refresh_status_read_from_page_is_not_reported_as_preserved(monkeypatch,
         prior_modules=[_prior_module("Active", "2029-04-01")], dry_run=True,
     )
     assert result["status_preserved"] == []
+
+
+@pytest.mark.parametrize(
+    "old_fields,new_fields",
+    [
+        ({"status": "Active", "sunset_date": "2029-04-01"}, {"status": "Historical", "sunset_date": None}),
+        ({"status": "Active", "sunset_date": "2029-04-01"}, {"status": "Active", "sunset_date": "2030-01-01"}),
+    ],
+)
+def test_diff_caches_reports_status_and_sunset_changes(old_fields, new_fields) -> None:
+    """263 review WR-03: an Active -> Historical move (or a sunset change) must
+    show as Changed in the dry-run diff, not as `Changed (0)`."""
+    from quirk.compliance.cmvp import _diff_caches
+
+    base = {"certificate_number": "4985", "algorithms": ["AES"]}
+    diff = _diff_caches(
+        {"modules": [{**base, **old_fields}]}, {"modules": [{**base, **new_fields}]}
+    )
+    assert diff["changed"] == ["4985"]
+
+
+def test_diff_caches_unchanged_module_is_not_changed() -> None:
+    from quirk.compliance.cmvp import _diff_caches
+
+    mod = {"certificate_number": "4985", "algorithms": ["AES"], "status": "Active",
+           "sunset_date": "2029-04-01"}
+    assert _diff_caches({"modules": [mod]}, {"modules": [dict(mod)]})["changed"] == []

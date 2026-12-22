@@ -717,9 +717,13 @@ def _diff_caches(old: dict, new: dict) -> dict:
     added = sorted(set(new_by_cert) - set(old_by_cert))
     removed = sorted(set(old_by_cert) - set(new_by_cert))
     changed = []
+    # 263 review WR-03: a status or sunset move (e.g. Active -> Historical)
+    # shrinks coverage, so it must show as Changed, not only an algorithm edit.
     for cert in sorted(set(old_by_cert) & set(new_by_cert)):
-        if old_by_cert[cert].get("algorithms") != new_by_cert[cert].get("algorithms"):
-            changed.append(cert)
+        for field in ("algorithms", "status", "sunset_date"):
+            if old_by_cert[cert].get(field) != new_by_cert[cert].get(field):
+                changed.append(cert)
+                break
     return {"added": added, "removed": removed, "changed": changed}
 
 
