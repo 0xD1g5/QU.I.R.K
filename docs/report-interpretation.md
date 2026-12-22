@@ -474,6 +474,29 @@ label's meaning changed, only its legibility.
 > **Client Conversation — CBOM Quantum Labels:**
 > "The CBOM — Cryptographic Bill of Materials — is an inventory of the cryptographic algorithms we found in use in your environment. Each algorithm is labeled quantum-safe, quantum-vulnerable, or unknown. Quantum-vulnerable doesn't mean you're at risk today — it means these algorithms would be broken by a large-scale quantum computer, and NIST's draft transition guidance (NIST IR 8547) schedules RSA and elliptic-curve algorithms to be disallowed after 2035. The CBOM gives you a roadmap of what to migrate."
 
+### 6.1 Algorithm Inventory: FIPS Status and CMVP Coverage
+
+The CBOM and the Technical Appendix's algorithm inventory each carry a **FIPS Status** for every algorithm. It has three values, written literally: `approved`, `non-approved` and `unknown`.
+
+**Where the status comes from.** It is read from a sourced table, `quirk/compliance/fips_approved.py`, built from NIST SP 800-140C and SP 800-140D, SP 800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203, FIPS 204, FIPS 205, SP 800-227 and the FIPS 140-3 Implementation Guidance. It is a statement about the algorithm, not about a product: it is **not a CMVP validation**, and a server that offers an `approved` algorithm has not thereby been validated. The status does not depend on the quantum-safety label above. RSA reads `approved` at 2048 bits and up (below that, `non-approved`), even though it is quantum-vulnerable; ChaCha20-Poly1305 reads `non-approved` even though it is a modern cipher. The table states two assumptions: an ECDSA key size implies the matching NIST P-curve, and Diffie-Hellman group exchange uses safe primes. An algorithm name the table does not list reads `unknown`; that means "not assessed", not "failed".
+
+**SSH ML-KEM hybrids.** The OpenSSH names `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved`, because the Implementation Guidance names only the TLS 1.3 hybrids. This reading is under review. `x25519mlkem768` reads `approved`.
+
+**Cipher-suite strings read `unknown`.** In the report's algorithm inventory a row whose name is a whole cipher-suite string, such as `TLS_AES_256_GCM_SHA384` or `ECDHE-RSA-AES256-GCM-SHA384`, reads `unknown`, because the report does not split a suite into its parts. The CBOM does split a negotiated suite into algorithm components, and each component carries its own status. An ECDHE suite registers an X25519 key-agreement component, which is `non-approved` for key agreement, whatever curve the handshake actually negotiated; read that row as the builder's assumption, not as an observation of the curve.
+
+**CMVP coverage.** The CMVP column of the inventory names validated modules from the bundled CMVP cache. Only **Active** certificates count as coverage. The cell reads one of these:
+
+| Cell | Meaning |
+|------|---------|
+| Module names only | One or more Active modules cover the algorithm |
+| Active names, then "Historical (not a current validation)" and names | Active modules exist, and older Historical certificates are listed after them for information |
+| "No Active module in the CMVP catalog." then "Historical (not a current validation)" and names | Only Historical certificates exist: the algorithm has no current validation in the catalog |
+| "Not in CMVP catalog" | The catalog has no certificate of any status for the algorithm |
+
+A Historical certificate is never counted as current coverage and is never described as certified. The CBOM carries the same split: `quirk:cmvp-coverage` names Active modules only, and `quirk:cmvp-historical` names Historical ones. Revoked certificates appear in neither.
+
+**Rows that are not TLS.** A row for a plaintext HTTP service, a service whose protocol could not be identified (`UNKNOWN`) or a probe that errored (`ERROR`) adds no protocol component to the CBOM, so the CBOM no longer shows a `protocol:tls` entry for them. For plaintext HTTP the CBOM carries one coverage note instead (`quirk:coverage-note`), and plaintext HTTP remains a HIGH finding in the findings table and the score.
+
 ---
 
 ## 7. Migration Roadmap

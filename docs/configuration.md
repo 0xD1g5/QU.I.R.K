@@ -2824,10 +2824,12 @@ checked at any time with `quirk doctor` or `quirk compliance status`.
 - `CC6.7` — Transmission encryption (cipher, protocol and transport findings)
 
 CBOM algorithm components carry a `quirk:fips140-3-status` property
-(`approved` or `non-approved`) derived from the NIST quantum security level.
+(`approved`, `non-approved` or `unknown`) read from the sourced table in
+`quirk/compliance/fips_approved.py`, not from the NIST quantum security level.
 The CBOM never emits a `certified` value; CMVP module coverage is reported
-separately in a `quirk:cmvp-coverage` property when a validated module is known
-for the algorithm.
+separately in a `quirk:cmvp-coverage` property when an Active validated module
+is known for the algorithm. Historical certificates appear only in a separate
+`quirk:cmvp-historical` property and never count as coverage.
 
 ## Firmware CVE Catalog Staleness Cadence (Phase 142)
 

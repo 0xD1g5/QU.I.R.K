@@ -57,7 +57,7 @@ Each algorithm component in the CBOM represents one distinct algorithm and carri
 | Primitive | CycloneDX crypto primitive | `pke`, `signature`, `ae` |
 | NIST security level | `nistQuantumSecurityLevel` — the NIST security strength category; `0` means none of the categories is met (CycloneDX allows 0–6) | `0` for RSA-2048, `3` for ML-KEM-768 |
 | Classical security strength | `classicalSecurityLevel`, in bits | `112` for RSA-2048 |
-| FIPS 140-3 status | `quirk:fips140-3-status` property: `approved` or `non-approved` | `non-approved` for RSA |
+| FIPS 140-3 status | `quirk:fips140-3-status` property: `approved`, `non-approved` or `unknown`, read from the sourced table in `quirk/compliance/fips_approved.py` | `approved` for RSA-2048, `non-approved` for ChaCha20-Poly1305 |
 
 Where an endpoint was scanned, the location (host and port) appears in the certificate and protocol
 component names, for example `protocol:tls:192.168.1.10:443`; algorithm components are shared across
@@ -200,13 +200,20 @@ asset components are:
 - **Protocol components** (`CRYPTOGRAPHIC_ASSET / PROTOCOL`): One per TLS or SSH endpoint, carrying
   `ProtocolProperties` (type, version, cipher suites with algorithm references). TLS is the
   builder's default branch, so an endpoint whose protocol has no dedicated skip also gets a
-  `protocol:tls` component.
+  `protocol:tls` component. Plaintext `HTTP` rows and rows labelled `UNKNOWN` or `ERROR` are
+  skipped before that default, so they never produce a `protocol:tls` component (see below).
 
-Rows that record no cryptography the service uses add no component of any kind: `ADVISORY` rows
+Rows that record no cryptography the service uses add no component of any kind: `HTTP`, `UNKNOWN`
+and `ERROR` rows, `ADVISORY` rows
 (for example the one the PQC probe writes when the scanning host's OpenSSL cannot test for ML-KEM),
 `CLOSED` rows, and email probes that the service refused or never answered. A genuine PQC probe
 row on the same host and port as an ordinary TLS row can still add a second protocol component for
 that host and port.
+
+When the scan found a plaintext `HTTP` service, the CBOM carries one `quirk:coverage-note` property on the
+root component, `plaintext endpoint — HTTP service uses no TLS; no cryptographic material observed`. It
+appears once however many HTTP rows there are, and never names a host or port. Plaintext HTTP is
+still raised as a HIGH finding in the findings and reports; only the CBOM component is gone.
 
 When hardware devices were inventoried the CBOM also contains device and firmware components, and
 when remediation items exist it carries VEX entries.
@@ -305,8 +312,8 @@ as the starting inventory for that work.
 QU.I.R.K. attaches machine-readable control references to findings for five frameworks, listed by
 `quirk compliance status`: FIPS 140-3, HIPAA 45 CFR, ISO 27001:2022, PCI-DSS 4.0.1 and SOC 2 CC.
 The references appear on findings and in reports; the CBOM file does not carry them. Its only
-compliance-related data are the `quirk:fips140-3-status` and `quirk:cmvp-coverage` properties
-described below. Each mapping is a QU.I.R.K. judgement about
+compliance-related data are the `quirk:fips140-3-status`, `quirk:cmvp-coverage` and
+`quirk:cmvp-historical` properties described below. Each mapping is a QU.I.R.K. judgement about
 which control a finding bears on, not an assessment result.
 
 **PCI DSS 4.0.1.** Findings carry references to Requirements 4.2.1, 4.2.1.1, 6.3.3 and 8.3.2 (for example
@@ -321,11 +328,26 @@ information." and "(ii) Encryption (Addressable). Implement a mechanism to encry
 protected health information whenever deemed appropriate."
 
 **FIPS 140-3** (*Security Requirements for Cryptographic Modules*). Every algorithm component in
-the CycloneDX CBOM carries a `quirk:fips140-3-status` property set to `approved` (NIST level of 1
-or higher) or `non-approved` (NIST level 0 or unknown). The property is derived from QU.I.R.K.'s
-NIST level, not from a CMVP validation. When QU.I.R.K.'s bundled CMVP cache lists validated
-modules for the algorithm family, the component also carries an informational
-`quirk:cmvp-coverage` property naming those modules; it does not change `quirk:fips140-3-status`.
+the CycloneDX CBOM carries a `quirk:fips140-3-status` property set to `approved`, `non-approved`
+or `unknown`. The value is read from a sourced table, `quirk/compliance/fips_approved.py`, built from
+NIST SP 800-140C and 800-140D, SP 800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203/204/205,
+SP 800-227 and the FIPS 140-3 Implementation Guidance. It is an algorithm-level statement, not a
+CMVP module validation, and it does not depend on the NIST quantum security level: RSA is `approved`
+for sizes of 2048 bits and up (and `non-approved` below that), while ChaCha20-Poly1305 is
+`non-approved` and a name the table does not list is `unknown`. Two assumptions are stated in the
+table: an ECDSA key size implies the matching NIST P-curve, and Diffie-Hellman group exchange uses
+safe primes. The OpenSSH ML-KEM hybrids `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and
+`mlkem1024nistp384-sha384` read `non-approved`, because the Implementation Guidance names only the
+TLS 1.3 hybrids; this is under review. The `quirk:fips140-3-status` property on a component
+registered from an ECDHE cipher suite reflects X25519, which is `non-approved` for key agreement,
+whatever curve the handshake negotiated.
+
+When QU.I.R.K.'s bundled CMVP cache lists an **Active** validated module for the algorithm family,
+the component also carries an informational `quirk:cmvp-coverage` property naming those modules; it
+does not change `quirk:fips140-3-status`. Certificates the CMVP lists as Historical are never
+counted as coverage. They are listed in a separate `quirk:cmvp-historical` property so that a reader
+sees that a certificate exists without mistaking it for a current validation. The CBOM never emits
+`certified`.
 
 **SOC 2.** Findings carry references to Common Criteria CC6.6 and CC6.7.
 
@@ -408,7 +430,7 @@ packages to maximize compatibility.
 - [ ] `metadata.component.name` is `QU.I.R.K.` and `version` is recorded
 - [ ] `components` array is non-empty
 - [ ] Algorithm components include `nistQuantumSecurityLevel` property
-- [ ] Algorithm components include `quirk:fips140-3-status` property (`approved` or `non-approved`)
+- [ ] Algorithm components include `quirk:fips140-3-status` property (`approved`, `non-approved` or `unknown`)
 - [ ] Both JSON and XML artifacts are present
 
 ### Classification Logic Summary
