@@ -51,6 +51,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+from typing import Optional
 
 from quirk.errors import format_error
 
@@ -249,6 +250,89 @@ def _derive_realm(host: str) -> str:
     if len(parts) >= 2:
         return ".".join(parts[-2:]).upper()
     return stripped.upper()
+
+
+# 266-07 D-17: realm named in the one AS-REQ sent to an IP-literal target to
+# learn its real realm.  ".invalid" is reserved by RFC 6761, so no real realm
+# can collide with it.  Never reported, stored, or used as a row's realm.
+REALM_PROBE_PLACEHOLDER = "QUIRK-REALM-PROBE.INVALID"
+
+# A realm label: ASCII letters, digits, "-" and "_" (AD NetBIOS-style names
+# can carry "_").  Anything else (space, "/", "@", "\\") is not adopted.
+_REALM_LABEL = re.compile(r"^[A-Za-z0-9_-]+$")
+
+# Upper bound on an adopted realm, which comes from an untrusted peer.
+_MAX_REALM_LEN = 255
+
+
+def realm_is_valid(name) -> bool:
+    """True when ``name`` may be used as a Kerberos realm (266-07 D-17).
+
+    ASCII only, no empty label, not an IP literal.  One trailing dot (an
+    absolute DNS name) is tolerated.  Never raises.
+    """
+    if not isinstance(name, str):
+        return False
+    stripped = name[:-1] if name.endswith(".") else name
+    if not stripped or len(stripped) > _MAX_REALM_LEN or not stripped.isascii():
+        return False
+    try:
+        ipaddress.ip_address(stripped)
+        return False
+    except ValueError:
+        pass
+    return all(_REALM_LABEL.match(label) for label in stripped.split("."))
+
+
+def _normalise_realm(name):
+    """``name`` uppercased without a trailing dot when valid, else None."""
+    if not realm_is_valid(name):
+        return None
+    return (name[:-1] if name.endswith(".") else name).upper()
+
+
+def adopt_realm_from_krb_error(error_code, realm_field, crealm_field,
+                               placeholder) -> Optional[str]:
+    """The realm a KRB_ERROR names for an IP-literal target, or None (D-17).
+
+    ``crealm`` is preferred, then ``realm``.  A field is adopted only when it is
+    a valid realm (``realm_is_valid``) that differs from ``placeholder``
+    case-insensitively; a reply that only echoes the placeholder adopts
+    nothing.  Applies to KDC_ERR_WRONG_REALM (68) and to any other code that
+    names a differing valid realm.  Returned uppercased.  Never raises: every
+    input comes from an untrusted peer.
+    """
+    try:
+        del error_code  # either qualifying case reduces to "names a differing realm"
+        ph = str(placeholder).rstrip(".").upper()
+        for field in (crealm_field, realm_field):
+            adopted = _normalise_realm(field)
+            if adopted is not None and adopted != ph:
+                return adopted
+    except Exception:  # noqa: BLE001 - untrusted input, never raises
+        return None
+    return None
+
+
+def realm_from_naming_context(dn) -> Optional[str]:
+    """Realm from an LDAP ``defaultNamingContext`` DN, or None (D-17 step 2).
+
+    The ``DC=`` components, in order, joined with "." and uppercased:
+    ``DC=quirk,DC=lab`` gives ``QUIRK.LAB`` (AD and Samba realms are the
+    uppercased DNS domain).  Attribute names are case-insensitive; other RDNs
+    (``OU=``, ``CN=``) are skipped.  The result must pass ``realm_is_valid``.
+    Never raises.
+    """
+    if not isinstance(dn, str) or not dn:
+        return None
+    labels = []
+    for rdn in dn.split(","):
+        attr, sep, value = rdn.partition("=")
+        if sep and attr.strip().lower() == "dc":
+            labels.append(value.strip())
+    if not labels:
+        return None
+    return _normalise_realm(".".join(labels))
 
 
 # 230-REVIEW-R19/R20: address blocks a KDC target may not be in, by explicit
