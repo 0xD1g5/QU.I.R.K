@@ -2350,6 +2350,16 @@ def _fuzz_budget_exceeds_ceiling(budget: int) -> bool:
     return budget > MAX_FUZZ_BUDGET
 
 
+def _fuzz_budget_below_floor(budget: int) -> bool:
+    """Phase 266 D-12: True if *budget* is below the floor of 1.
+
+    A budget of 0 or less sends no requests, so the fuzz phase would report
+    nothing and read as a clean API. Reject, never clamp; the caller exits 2
+    with FUZZ-003.
+    """
+    return budget < 1
+
+
 def _stdin_is_tty() -> bool:
     """True only when stdin exists and is a terminal (251 review WR-06).
 
@@ -3321,8 +3331,9 @@ def main():
             print(format_error("TARGET-003"), file=sys.stderr)
             sys.exit(2)
 
-    # Phase 172 D-01/D-02: --fuzz safety refusals fire at argument-validation
-    # time, before any config load, banner, or scan phase machinery runs.
+    # Phase 172 D-01/D-02 (and Phase 266 D-12, FUZZ-003 budget floor): --fuzz
+    # safety refusals fire at argument-validation time, before any config
+    # load, banner, or scan phase machinery runs.
     # This is structural (order-independent) and closes both the
     # gate-fired-but-exit-0 path and the out-of-scope-spec-URL silent-skip
     # path -- an argparse-time refusal does not depend on _run_fuzz_phase's
@@ -3330,8 +3341,15 @@ def main():
     # in quirk/scanner/rest_fuzzer.py are unmodified and remain a second,
     # independent defence-in-depth layer.
     if getattr(args, "fuzz", False):
-        # Budget check FIRST (fail-fast, TTY-independent, per D-02's ordering).
+        # Budget checks FIRST (fail-fast, TTY-independent, per D-02's ordering):
+        # the FUZZ-003 floor (Phase 266 D-12), then the FUZZ-002 ceiling.
         fuzz_budget = getattr(args, "fuzz_budget", 50)
+        if _fuzz_budget_below_floor(fuzz_budget):
+            print(
+                f"{format_error('FUZZ-003')} (requested: {fuzz_budget})",
+                file=sys.stderr,
+            )
+            sys.exit(2)
         if _fuzz_budget_exceeds_ceiling(fuzz_budget):
             # Phase 172 code review WR-01: append the caller-supplied value so
             # the operator sees both the ceiling and what they actually asked

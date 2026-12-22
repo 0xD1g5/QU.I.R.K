@@ -16,12 +16,20 @@ result) makes every subprocess-level test in this file fail with
 ``returncode == 0`` instead of the expected ``2``, and the unit-level
 predicate tests fail because ``_fuzz_budget_exceeds_ceiling`` /
 ``_fuzz_requires_interactive_refusal`` would no longer exist to import.
+
+Phase 266 D-12/D-13 add FUZZ-003, the floor: ``--fuzz-budget`` below 1 sends
+no requests and would read as a clean API, so it is refused with exit 2 before
+the TTY check. Falsifiability: removing the FUZZ-003 check from the pre-check
+block makes the 0 / -5 subprocess legs exit 2 with ``[QRK-FUZZ-001]`` instead
+(non-TTY stdin), so the "FUZZ-003 present, FUZZ-001 absent" assertions fail;
+moving it after the TTY check fails the same way.
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.cli_helpers import run_fork_safe
@@ -152,6 +160,23 @@ def test_no_fuzz_flag_no_fuzz_errors(tmp_path: Path) -> None:
     result = run_fork_safe(argv, timeout=30, input="")
     assert "[QRK-FUZZ-001]" not in result.stderr
     assert "[QRK-FUZZ-002]" not in result.stderr
+    assert "[QRK-FUZZ-003]" not in result.stderr
+
+
+@pytest.mark.parametrize("budget", [0, -5])
+def test_fuzz_budget_below_floor_refused_exit_2(tmp_path: Path, budget: int) -> None:
+    """266 D-12/D-13: --fuzz-budget below 1 exits 2 with [QRK-FUZZ-003] and the
+    requested value, before the non-TTY refusal (FUZZ-001 must not appear)."""
+    spec_path, config_path = _write_repro_fixtures(tmp_path)
+    argv = _base_argv(spec_path, config_path) + ["--fuzz", "--fuzz-budget", str(budget)]
+    result = run_fork_safe(argv, timeout=30, input="")
+    assert result.returncode == 2, (
+        f"expected exit=2, got exit={result.returncode}; "
+        f"stdout={result.stdout!r} stderr={result.stderr!r}"
+    )
+    assert "[QRK-FUZZ-003]" in result.stderr, result.stderr
+    assert f"(requested: {budget})" in result.stderr, result.stderr
+    assert "[QRK-FUZZ-001]" not in result.stderr, result.stderr
 
 
 def test_fuzz_budget_predicate_unit() -> None:
@@ -160,6 +185,10 @@ def test_fuzz_budget_predicate_unit() -> None:
 
     assert run_scan._fuzz_budget_exceeds_ceiling(501) is True
     assert run_scan._fuzz_budget_exceeds_ceiling(500) is False
+    # 266 D-12: the floor.
+    assert run_scan._fuzz_budget_below_floor(0) is True
+    assert run_scan._fuzz_budget_below_floor(-5) is True
+    assert run_scan._fuzz_budget_below_floor(1) is False
 
 
 def test_fuzz_tty_predicate_unit() -> None:
