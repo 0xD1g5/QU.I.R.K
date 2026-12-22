@@ -30,8 +30,8 @@ from quirk.dashboard.api.schemas import (
 from quirk.intelligence.calibration import calibration_note, resolve_merge_calibration
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
-from quirk.merge.scan import _assemble_union
-from quirk.models import CryptoEndpoint, MergeRun, SensorPush
+from quirk.merge.scan import _assemble_union, latest_push_per_sensor
+from quirk.models import CryptoEndpoint, MergeRun
 from quirk.scanner.target_outcome import COVERAGE_SKIP_ADVISORY_CATEGORIES
 
 logger = logging.getLogger(__name__)
@@ -68,16 +68,12 @@ def _coverage_skips(endpoints: List[CryptoEndpoint]) -> List[MergeCoverageSkip]:
 
 
 def _sensors_without_skip_reporting(db: Session) -> List[str]:
-    """Phase 258 A-04: sensors whose latest push (max received_at, tie max id,
-    the same "latest" _assemble_union uses) has schema_version NULL or below
-    1.2.0. Read-only."""
-    latest: Dict[str, Optional[str]] = {}
-    for sid, version in (
-        db.query(SensorPush.sensor_id, SensorPush.schema_version)
-        .order_by(SensorPush.sensor_id, SensorPush.received_at, SensorPush.id)
-        .all()
-    ):
-        latest[sid] = version  # last wins
+    """Phase 258 A-04: sensors whose latest push has schema_version NULL or
+    below 1.2.0. "Latest" is latest_push_per_sensor (Phase 264 D-11), the same
+    selection _assemble_union uses. Read-only."""
+    latest: Dict[str, Optional[str]] = {
+        sid: row.schema_version for sid, row in latest_push_per_sensor(db).items()
+    }
     out = []
     for sid, version in latest.items():
         parsed = _schema_tuple(version)

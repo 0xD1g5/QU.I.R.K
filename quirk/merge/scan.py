@@ -105,17 +105,45 @@ def _build_coverage_warning(
     }
 
 
+def latest_push_per_sensor(db: Session) -> Dict[str, Any]:
+    """Phase 264 SENSOR-11 D-11: each sensor's latest push, by scan time.
+
+    The one "latest push" selection. Key, greatest wins:
+    (coalesce(scanned_at, received_at), received_at, id). So the push with the
+    latest scan wins even when it was ingested first (an older air-gap file
+    imported late, or a late HTTPS push); a scan-time tie goes to the later
+    receipt; pre-264 rows (scanned_at NULL) order by receipt time as before.
+    Compared in Python so no ordering depends on SQLite text comparison.
+    Returns {sensor_id: row} where row has sensor_id, payload_id,
+    schema_version, scanned_at, received_at and id. Read-only.
+    """
+    best: Dict[str, Any] = {}
+    best_key: Dict[str, tuple] = {}
+    for row in db.query(
+        SensorPush.sensor_id,
+        SensorPush.payload_id,
+        SensorPush.schema_version,
+        SensorPush.scanned_at,
+        SensorPush.received_at,
+        SensorPush.id,
+    ).all():
+        key = (row.scanned_at or row.received_at, row.received_at, row.id)
+        if row.sensor_id not in best_key or key > best_key[row.sensor_id]:
+            best_key[row.sensor_id] = key
+            best[row.sensor_id] = row
+    return best
+
+
 def _assemble_union(
     db: Session,
 ) -> List[CryptoEndpoint]:
     """Assemble the union of:
-    1. Every row of each sensor's latest push (FIND-13, D-13): the SensorPush
-       with max received_at (tie: max id) names a payload_id, and rows are
-       selected on sensor_id AND push_payload_id. A sensor with no tagged rows
-       (legacy, pre-Phase-229 ingest) falls back to rows within _SESSION_BRACKET
-       of its max scanned_at. A latest push with zero endpoints yields zero rows.
-       "Latest" is the last-ingested push, so an out-of-order air-gap import
-       counts as latest (documented limitation).
+    1. Every row of each sensor's latest push (FIND-13, D-13): the push chosen
+       by latest_push_per_sensor (latest scan time; receipt time breaks ties
+       and orders pre-264 rows) names a payload_id, and rows are selected on
+       sensor_id AND push_payload_id. A sensor with no tagged rows (legacy,
+       pre-Phase-229 ingest) falls back to rows within _SESSION_BRACKET of its
+       max scanned_at. A latest push with zero endpoints yields zero rows.
     2. NULL-sensor local rows within _SESSION_BRACKET of the latest local scanned_at.
 
     Order is deterministic: sensors sorted, rows by CryptoEndpoint.id, local rows
@@ -124,13 +152,9 @@ def _assemble_union(
     union: List[CryptoEndpoint] = []
 
     # --- Part 1: Latest push per enrolled sensor ----------------------------
-    latest: Dict[str, str] = {}
-    for sid, pid in (
-        db.query(SensorPush.sensor_id, SensorPush.payload_id)
-        .order_by(SensorPush.sensor_id, SensorPush.received_at, SensorPush.id)
-        .all()
-    ):
-        latest[sid] = pid  # last wins
+    latest: Dict[str, str] = {
+        sid: row.payload_id for sid, row in latest_push_per_sensor(db).items()
+    }
 
     tagged_sensors = {
         r[0]

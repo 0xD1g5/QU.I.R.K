@@ -157,3 +157,194 @@ def test_ingest_no_times_leaves_null():
     assert scanned_at is None
     assert received_at >= before
     assert last_push_at == received_at
+
+
+# ---------------------------------------------------------------------------
+# D-11 / D-12: "latest push" is the latest scan, on both transports
+# ---------------------------------------------------------------------------
+
+
+def _compress(envelope: dict) -> bytes:
+    import zstandard
+
+    raw = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+    return zstandard.ZstdCompressor(level=3).compress(raw)
+
+
+def _import_file(tmp_path, raw_token: str, envelope: dict) -> int:
+    """Write a current-version .qpush for envelope and run import-results on it."""
+    from tests.test_secg03_regression import _header, _import, _tag, _write
+
+    body = _compress(envelope)
+    return _import(_write(tmp_path, body, _header(body, _tag(raw_token, body))))
+
+
+def _file_factory():
+    from quirk.dashboard.api.deps import _default_db_path
+    from quirk.db import init_db
+
+    return sessionmaker(init_db(_default_db_path()))
+
+
+def _union_hosts(factory, sensor_id: str) -> list:
+    from quirk.merge.scan import _assemble_union
+
+    db = factory()
+    try:
+        return sorted(e.host for e in _assemble_union(db) if e.sensor_id == sensor_id)
+    finally:
+        db.close()
+
+
+def _without_skip_reporting(factory) -> list:
+    from quirk.dashboard.api.routes.merge import _sensors_without_skip_reporting
+
+    db = factory()
+    try:
+        return _sensors_without_skip_reporting(db)
+    finally:
+        db.close()
+
+
+def test_airgap_reverse_order_import_newer_scan_wins(tmp_path):
+    factory = _file_factory()
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    older = datetime(2026, 12, 1, 10, 0, 0)
+    newer = datetime(2026, 12, 1, 11, 0, 0)
+    push_a = _envelope(sid, _wire(older), finding_times=(older,),
+                       hosts=("host-a",), schema_version="1.1.0")
+    push_b = _envelope(sid, _wire(newer), finding_times=(newer,),
+                       hosts=("host-b",), schema_version="1.2.0")
+
+    assert _import_file(tmp_path, raw_token, push_b) == 0
+    assert _import_file(tmp_path, raw_token, push_a) == 0  # older scan, imported late
+
+    assert _union_hosts(factory, sid) == ["host-b"]
+    assert sid not in _without_skip_reporting(factory)  # reads push B's 1.2.0
+
+
+def test_https_reverse_order_newer_scan_wins(monkeypatch):
+    from tests.test_secg03_regression import _http, _post, _tag
+
+    client, factory = _http(monkeypatch)
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    pushed = _wire(now)  # inside the HTTPS replay window for both pushes
+    push_a = _envelope(sid, pushed, finding_times=(now - timedelta(hours=2),),
+                       hosts=("host-a",), schema_version="1.1.0")
+    push_b = _envelope(sid, pushed, finding_times=(now - timedelta(hours=1),),
+                       hosts=("host-b",), schema_version="1.2.0")
+
+    for env in (push_b, push_a):  # the newer scan arrives first
+        body = _compress(env)
+        resp = _post(client, raw_token, body, _tag(raw_token, body))
+        assert resp.status_code == 200, resp.text
+
+    assert _union_hosts(factory, sid) == ["host-b"]
+    assert sid not in _without_skip_reporting(factory)
+
+
+def test_zero_finding_older_push_imported_late_is_not_latest(tmp_path):
+    factory = _file_factory()
+    sid = _sid()
+    raw_token = _seed(factory, sid)
+    newer = datetime(2026, 12, 1, 11, 0, 0)
+    push_b = _envelope(sid, _wire(newer), finding_times=(newer,), hosts=("host-b",))
+    empty_a = _envelope(sid, "2026-12-01T10:00:00Z")  # confirmed-empty, older
+
+    assert _import_file(tmp_path, raw_token, push_b) == 0
+    assert _import_file(tmp_path, raw_token, empty_a) == 0
+
+    assert _union_hosts(factory, sid) == ["host-b"]
+
+
+def test_scan_time_tie_later_receipt_wins():
+    factory = _memory_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    same = datetime(2026, 12, 1, 10, 0, 0)
+    first = _envelope(sid, _wire(same), finding_times=(same,), hosts=("first",))
+    second = _envelope(sid, _wire(same), finding_times=(same,), hosts=("second",))
+    _ingest(factory, first)
+    _ingest(factory, second)
+
+    assert _union_hosts(factory, sid) == ["second"]
+
+
+def test_legacy_null_scanned_at_orders_by_received_at():
+    """Pre-264 rows carry no scan time: the last received push wins, as before,
+    even when its row id is lower."""
+    from quirk.models import CryptoEndpoint, SensorPush
+
+    factory = _memory_factory()
+    sid = _sid()
+    _seed(factory, sid)
+    late, early = datetime(2026, 12, 1, 12, 0, 0), datetime(2026, 12, 1, 11, 0, 0)
+    db = factory()
+    try:
+        db.add(SensorPush(payload_id="p-late", sensor_id=sid, received_at=late))
+        db.flush()
+        db.add(SensorPush(payload_id="p-early", sensor_id=sid, received_at=early))
+        db.flush()
+        for host, pid, when in (("late", "p-late", late), ("early", "p-early", early)):
+            db.add(CryptoEndpoint(host=host, port=443, sensor_id=sid, segment="seg-a",
+                                  push_payload_id=pid, scanned_at=when))
+        db.commit()
+    finally:
+        db.close()
+
+    assert _union_hosts(factory, sid) == ["late"]
+
+
+# ---------------------------------------------------------------------------
+# D-11 source-scan gate: no receipt-time "latest push" ordering in quirk/
+# ---------------------------------------------------------------------------
+
+
+def _receipt_time_order_by_sites(source: str, filename: str) -> list:
+    """Line numbers of order_by(...) calls naming SensorPush.received_at."""
+    import ast
+
+    sites = []
+    for node in ast.walk(ast.parse(source, filename=filename)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "order_by"):
+            continue
+        for arg in list(node.args) + [k.value for k in node.keywords]:
+            for sub in ast.walk(arg):
+                if (isinstance(sub, ast.Attribute) and sub.attr == "received_at"
+                        and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "SensorPush"):
+                    sites.append(sub.lineno)
+    return sites
+
+
+def test_source_scan_no_received_at_in_order_by():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "quirk"
+    files = sorted(root.rglob("*.py"))
+    assert len(files) > 100  # the scan really walked the package
+    found = []
+    for path in files:
+        source = path.read_text(encoding="utf-8-sig")
+        for line in _receipt_time_order_by_sites(source, str(path)):
+            found.append(f"{path.relative_to(root.parent)}:{line}")
+    assert found == [], (
+        "latest-push selection must go through quirk.merge.scan."
+        f"latest_push_per_sensor, not order_by(SensorPush.received_at): {found}"
+    )
+
+
+def test_source_scan_mutation_is_red():
+    mutated = (
+        "def latest(db):\n"
+        "    return (db.query(SensorPush.sensor_id, SensorPush.payload_id)\n"
+        "            .order_by(SensorPush.sensor_id, SensorPush.received_at)\n"
+        "            .all())\n"
+    )
+    assert _receipt_time_order_by_sites(mutated, "<mutation>") == [3]
+    desc_form = "q.order_by(SensorPush.received_at.desc())\n"
+    assert _receipt_time_order_by_sites(desc_form, "<mutation>") == [1]
