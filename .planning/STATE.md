@@ -4,13 +4,13 @@ milestone: v5.33
 milestone_name: Evidence Truth
 status: planning
 last_updated: "2026-12-22T01:30:00.000Z"
-last_activity: "2026-12-22 -- Phase 263 CBOM and Compliance Assertion Truth complete on v533-open (CI green d4c26085, verification passed 6/6); executing Phase 264 (autonomous, stacked branch)"
+last_activity: "2026-12-22 -- Phase 264 Sensor History Truth complete on v533-open (CI green fd137e38, verification human_needed 6/6); executing Phase 265 (autonomous, stacked branch)"
 progress:
   total_phases: 6
-  completed_phases: 2
-  total_plans: 21
-  completed_plans: 21
-  percent: 33
+  completed_phases: 3
+  total_plans: 30
+  completed_plans: 30
+  percent: 50
 ---
 
 # Project State
@@ -1633,9 +1633,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 264 of 262–267 (Sensor History Truth) — executing; Phases 262, 263 complete
-Plan: 264-01 of 9
-Status: Phase 263 closed 2026-12-22 at CI-green d4c26085 (Python CI 50985068524 attempt 2 after a runner port_bind flake on 8 chaos-lab idempotency nodes, Dashboard Quality 50985072302), verification passed 6/6. Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
+Phase: 265 of 262–267 (Mail and Broker Detection Truth) — executing; Phases 262–264 complete
+Plan: 265-01 of 10
+Status: Phase 264 closed 2026-12-22 at CI-green fd137e38 (Python CI 51009201969, Dashboard Quality 51009206507), verification human_needed 6/6 (UAT-264-17 batched). Phase 263 closed 2026-12-22 at CI-green d4c26085 (Python CI 50985068524 attempt 2 after a runner port_bind flake on 8 chaos-lab idempotency nodes, Dashboard Quality 50985072302), verification passed 6/6. Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
 Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images (ROADMAP `## Backlog` byte-identical); no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.32 Close Record — superseded as Current Position 2026-12-21 (v5.33 opened)
