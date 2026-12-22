@@ -603,7 +603,10 @@ def _restore_broker_email_rows(resumed):
     broker ``*_PROTOCOL_LABELS``), never on a hand-written copy. Broker ADVISORY
     rows (``service_detail`` starting ``BROKER/``: cleartext management API,
     credential probe, unreached target) go into the rabbit list, which is where
-    the live broker stage carries them.
+    the live broker stage carries them. The email stage's ADVISORY row of
+    category ``email_hosts_not_probed`` (Phase 265 D-09) goes into the email
+    list, which is where the live email stage carries it, so a resumed report
+    keeps the "Email scanner did not probe some target hosts" notice.
 
     Before Phase 265 the resume branch compared against labels the scanners
     never emit ("SMTP", "EMAIL", "KAFKA", "REDIS", bare "AMQP"): it kept 1 of 6
@@ -625,7 +628,99 @@ def _restore_broker_email_rows(resumed):
             getattr(e, "service_detail", None) or ""
         ).startswith("BROKER/"):
             rabbit.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "scan_error_category", None) == EMAIL_HOSTS_NOT_PROBED_CATEGORY
+        ):
+            email.append(e)
     return email, kafka, rabbit, redis
+
+
+# Phase 265 D-09: advisory-only scan_error_category (265-03 added it to
+# target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES and builds the INFO notice in
+# findings_evaluator.scan_error_findings).
+EMAIL_HOSTS_NOT_PROBED_CATEGORY = "email_hosts_not_probed"
+_EMAIL_NOT_PROBED_MAX_LISTED = 10
+
+
+def _confirmed_open_ports_from_resumed(resumed) -> Dict[str, set]:
+    """Phase 141 Plan 08 (D-04): rebuild confirmed_open_ports on resume.
+
+    Any resumed endpoint whose protocol is not "CLOSED" was confirmed open by
+    the original port/service scan (this captures a resumed-open 502/UNKNOWN
+    endpoint as well as SSH/TLS/HTTP ports). Extracted in Phase 265 (D-10) so
+    the email-host derivation's resume variant is tested against the same
+    logic ``main()`` runs.
+    """
+    confirmed: Dict[str, set] = {}
+    for e in resumed or ():
+        if getattr(e, "protocol", "") != "CLOSED":
+            _host = getattr(e, "host", "")
+            _port = int(getattr(e, "port", 0) or 0)
+            confirmed.setdefault(_host, set()).add(_port)
+    return confirmed
+
+
+def _derive_email_hosts(tls_targets, confirmed_open_ports, targets):
+    """Phase 265 D-08: the hosts the email scanner probes.
+
+    Returns ``(email_hosts, not_probed_hosts)``. ``email_hosts`` is the
+    TLS-candidate hosts in ``tls_targets`` order, then every other host of
+    ``targets`` (in target order) that the fingerprint stage found open on any
+    port (SSH, HTTP, UNKNOWN, REDIS, ...). A mail server whose SMTP banner
+    fingerprints as UNKNOWN is therefore probed. A host with no open scanned
+    port is not added: the scan has no evidence it is live.
+    ``not_probed_hosts`` is every target host (first-seen order) left out.
+
+    ``targets`` is the post-liveness (host, port) list the fingerprint stage
+    consumed, so liveness-skipped hosts keep their own disclosure and are not
+    reported twice. No config key (no dashboard Settings parity owed).
+    """
+    open_ports = confirmed_open_ports or {}
+    email_hosts = list(dict.fromkeys(h for h, _ in (tls_targets or ())))
+    seen = set(email_hosts)
+    target_hosts = list(dict.fromkeys(h for h, _ in (targets or ())))
+    for host in target_hosts:
+        if host not in seen and open_ports.get(host):
+            email_hosts.append(host)
+            seen.add(host)
+    not_probed = [h for h in target_hosts if h not in seen]
+    return email_hosts, not_probed
+
+
+def _email_not_probed_text(not_probed_hosts) -> str:
+    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
+    hosts = list(not_probed_hosts)
+    shown = ", ".join(hosts[:_EMAIL_NOT_PROBED_MAX_LISTED])
+    extra = len(hosts) - _EMAIL_NOT_PROBED_MAX_LISTED
+    if extra > 0:
+        shown = f"{shown} and {extra} more"
+    return (
+        f"{len(hosts)} target host(s) were not probed for mail: {shown}. "
+        "None of their scanned ports answered, so the email scanner had no "
+        "evidence they are live. To probe a mail-only host, add its mail ports "
+        "25, 465, 587, 143, 993, 110 and 995 to scan.ports_tls."
+    )
+
+
+def _build_email_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoint]:
+    """Phase 265 D-09: one ADVISORY row naming the unprobed target hosts.
+
+    Follows the ``liveness-prepass`` precedent (pseudo-host, port 0). The
+    category is advisory-only, so the row adds no probe_error and moves no
+    confidence; 265-03 turns it into one INFO coverage_gap finding on the
+    report and the dashboard. These hosts are "not probed", never safe or
+    clean. Returns None when every target host was probed.
+    """
+    hosts = list(not_probed_hosts or ())
+    if not hosts:
+        return None
+    return CryptoEndpoint(
+        host="email-scanner",
+        port=0,
+        protocol="ADVISORY",
+        scan_error=_email_not_probed_text(hosts),
+        scan_error_category=EMAIL_HOSTS_NOT_PROBED_CATEGORY,
+    )
 
 
 def _redis_plain_pairs(rows):
@@ -3932,14 +4027,8 @@ def main():
             if getattr(e, "protocol", "") == "SSH"
         ]
         # Phase 141 Plan 08 (D-04): reconstruct confirmed_open_ports from the
-        # resumed endpoints — any endpoint whose protocol is not "CLOSED" was
-        # confirmed open by the original port/service scan (this captures a
-        # resumed-open 502/UNKNOWN endpoint as well as SSH/TLS/HTTP ports).
-        for e in _resumed_endpoints:
-            if getattr(e, "protocol", "") != "CLOSED":
-                _host = getattr(e, "host", "")
-                _port = int(getattr(e, "port", 0) or 0)
-                confirmed_open_ports.setdefault(_host, set()).add(_port)
+        # resumed endpoints (any non-CLOSED row was confirmed open).
+        confirmed_open_ports = _confirmed_open_ports_from_resumed(_resumed_endpoints)
         logger.info(
             f"Resuming: skipping inventory/fingerprint stage "
             f"({len(inventory_endpoints)} inventory, {len(tls_targets)} tls, {len(ssh_targets)} ssh from DB)"
