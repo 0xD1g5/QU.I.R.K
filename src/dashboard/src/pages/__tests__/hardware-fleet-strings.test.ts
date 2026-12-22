@@ -30,9 +30,25 @@ describe("lastSeenLabel", () => {
     expect(out).toBe(`Scan ${formatScanDateTime(ISO)}`)
   })
 
-  it("lastSeenLabel renders Check-in with the run date for a check-in row", () => {
-    const out = lastSeenLabel(row({ last_seen_kind: "check_in", scan_run_id: ISO }))
+  it("lastSeenLabel renders Check-in with the scanned_at date for a check-in row", () => {
+    const out = lastSeenLabel(row({ last_seen_kind: "check_in", scan_run_id: ISO, scanned_at: ISO }))
     expect(out).toBe(`Check-in ${formatScanDateTime(ISO)}`)
+  })
+
+  // 262 review WR-04: a check-in run id is a NAIVE string
+  // (strftime("%Y-%m-%dT%H:%M:%S"), no offset), which `new Date()` parses as
+  // browser-local time. The cell must render from the UTC-normalised
+  // scanned_at instead, so it never shifts by the browser's UTC offset.
+  it("lastSeenLabel renders a check-in row from scanned_at, never the naive run id", () => {
+    const naiveRunId = "2026-12-05T00:00:00"
+    const scannedAt = "2026-12-05T00:03:00+00:00"
+    const out = lastSeenLabel(row({ last_seen_kind: "check_in", scan_run_id: naiveRunId, scanned_at: scannedAt }))
+    expect(out).toBe(`Check-in ${formatScanDateTime(scannedAt)}`)
+    // the label does not depend on how the run id is written
+    const withOffsetId = lastSeenLabel(
+      row({ last_seen_kind: "check_in", scan_run_id: "2026-12-05T00:00:00+00:00", scanned_at: scannedAt }),
+    )
+    expect(out).toBe(withOffsetId)
   })
 
   it("lastSeenLabel renders Sensor push with the scanned_at date for a sensor row", () => {
@@ -49,7 +65,7 @@ describe("lastSeenLabel", () => {
 
   it("lastSeenLabel drops the placeholder when the date is missing or unparseable", () => {
     expect(lastSeenLabel(row({ last_seen_kind: "scan", scan_run_id: null }))).toBe("Scan")
-    expect(lastSeenLabel(row({ last_seen_kind: "check_in", scan_run_id: "not-a-date" }))).toBe("Check-in")
+    expect(lastSeenLabel(row({ last_seen_kind: "check_in", scanned_at: "not-a-date" }))).toBe("Check-in")
     expect(lastSeenLabel(row({ last_seen_kind: "sensor_push", scanned_at: null }))).toBe("Sensor push")
   })
 })

@@ -52,7 +52,9 @@ export function lastSeenLabel(f: FleetHardwareFinding): string {
     case "scan":
       return withDate(LAST_SEEN_SCAN_PREFIX, f.scan_run_id)
     case "check_in":
-      return withDate(LAST_SEEN_CHECKIN_PREFIX, f.scan_run_id)
+      // 262 review WR-04: a check-in run id is naive (no offset) and would
+      // parse as browser-local time; scanned_at is UTC-normalised server-side.
+      return withDate(LAST_SEEN_CHECKIN_PREFIX, f.scanned_at)
     case "sensor_push":
       return withDate(LAST_SEEN_SENSOR_PREFIX, f.scanned_at)
     default:
