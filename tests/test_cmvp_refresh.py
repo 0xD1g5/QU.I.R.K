@@ -62,6 +62,14 @@ CERT_DETAIL_HTML = """
   <div class="col-md-3">Overall Level</div>
   <div class="col-md-9">1</div>
 </div>
+<div class="row padrow">
+  <div class="col-md-3">Status</div>
+  <div class="col-md-9">Active</div>
+</div>
+<div class="row padrow">
+  <div class="col-md-3">Sunset Date</div>
+  <div class="col-md-9">11/17/2029</div>
+</div>
 <table id="fips-algo-table">
   <tr><td class="text-nowrap">AES</td><td>certs</td></tr>
   <tr><td class="text-nowrap">SHS</td><td>certs</td></tr>
@@ -282,7 +290,7 @@ def test_cli_refresh_network_error_prints_registry_fix(monkeypatch, capsys, tmp_
 
 def _seed_prior_cache(path) -> bytes:
     prior = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "last_verified": "2026-01-01",
         "source_url": "https://csrc.nist.gov/projects/cryptographic-module-validation-program/validated-modules/search",
         "modules": [
@@ -293,6 +301,8 @@ def _seed_prior_cache(path) -> bytes:
                 "module_version": "",
                 "fips_level": "140-3",
                 "overall_level": "1",
+                "status": "Active",
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             }
         ],
@@ -435,7 +445,7 @@ def test_refresh_dry_run_writes_nothing(tmp_path, monkeypatch) -> None:
     # Seed an existing cache with a known module so the diff has something to
     # compare against.
     initial = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "last_verified": "2026-01-01",
         "source_url": cmvp_mod.CMVP_SEARCH_URL,
         "modules": [
@@ -446,6 +456,8 @@ def test_refresh_dry_run_writes_nothing(tmp_path, monkeypatch) -> None:
                 "module_version": "",
                 "fips_level": "140-3",
                 "overall_level": "1",
+                "status": "Active",
+                "sunset_date": "2029-01-01",
                 "algorithms": ["AES"],
             }
         ],
@@ -480,3 +492,110 @@ def test_refresh_dry_run_writes_nothing(tmp_path, monkeypatch) -> None:
     # 4985 is new; 9999 is removed.
     assert "4985" in result["added"]
     assert "9999" in result["removed"]
+
+
+# ---------------------------------------------------------------------------
+# Phase 263 D-15: refresh parses Status / Sunset Date, preserves prior values
+# when the page lacks them, and writes schema 1.1. Fixtures only; the real
+# cache and the network are never touched.
+# ---------------------------------------------------------------------------
+
+def _detail_html(status_rows: str) -> str:
+    """CERT_DETAIL_HTML with its Status / Sunset rows replaced by ``status_rows``."""
+    start = CERT_DETAIL_HTML.index('<div class="row padrow">\n  <div class="col-md-3">Status')
+    end = CERT_DETAIL_HTML.index('<table id="fips-algo-table">')
+    return CERT_DETAIL_HTML[:start] + status_rows + CERT_DETAIL_HTML[end:]
+
+
+def _row(label: str, value: str) -> str:
+    return (f'<div class="row padrow"><div class="col-md-3">{label}</div>'
+            f'<div class="col-md-9">{value}</div></div>\n')
+
+
+def _refresh_with(monkeypatch, tmp_path, detail_html, prior_modules=None, dry_run=False):
+    import quirk.compliance.cmvp as cmvp_mod
+
+    cache_path = tmp_path / "cmvp_cache.json"
+    if prior_modules is not None:
+        cache_path.write_text(json.dumps({
+            "schema_version": "1.1",
+            "last_verified": "2026-01-01",
+            "source_url": cmvp_mod.CMVP_SEARCH_URL,
+            "modules": prior_modules,
+        }))
+    monkeypatch.setattr(cmvp_mod, "_CACHE_PATH", cache_path)
+    monkeypatch.setattr(cmvp_mod, "_CACHE", None)
+    monkeypatch.setattr(cmvp_mod, "_read_curated_cert_numbers", lambda: ["4985"])
+    monkeypatch.setattr(cmvp_mod, "time", SimpleNamespace(sleep=lambda *_: None))
+    fake_httpx = MagicMock()
+    fake_httpx.Timeout = lambda *a, **kw: None
+    fake_httpx.HTTPError = Exception
+    fake_httpx.Client = MagicMock(return_value=_stub_client([
+        (SEARCH_PAGE_HTML, 200), (detail_html, 200),
+    ]))
+    with patch.dict("sys.modules", {"httpx": fake_httpx}):
+        result = cmvp_mod.refresh_cache(dry_run=dry_run)
+    return cmvp_mod, cache_path, result
+
+
+def _prior_module(status="Historical", sunset=None):
+    return {
+        "certificate_number": "4985", "vendor": "v", "name": "OpenSSL FIPS Provider",
+        "module_version": "3.1.2", "fips_level": "140-3", "overall_level": "1",
+        "status": status, "sunset_date": sunset, "algorithms": ["AES"],
+    }
+
+
+def test_refresh_parses_status_and_sunset_writes_schema_1_1(monkeypatch, tmp_path) -> None:
+    _m, cache_path, result = _refresh_with(monkeypatch, tmp_path, CERT_DETAIL_HTML)
+    written = json.loads(cache_path.read_text())
+    assert written["schema_version"] == "1.1"
+    mod = written["modules"][0]
+    assert mod["status"] == "Active"
+    assert mod["sunset_date"] == "2029-11-17"
+    assert result["schema_version"] == "1.1"
+
+
+def test_refresh_historical_page_has_no_sunset(monkeypatch, tmp_path) -> None:
+    html = _detail_html(
+        _row("Status", "Historical") + _row("Historical Reason", "Moved to historical list")
+        + _row("Sunset Date", "11/17/2029")
+    )
+    _m, cache_path, _r = _refresh_with(monkeypatch, tmp_path, html)
+    mod = json.loads(cache_path.read_text())["modules"][0]
+    assert mod["status"] == "Historical"
+    assert mod["sunset_date"] is None  # non-Active modules never carry a sunset
+
+
+def test_refresh_keeps_prior_status_when_page_lacks_it(monkeypatch, tmp_path) -> None:
+    html = _detail_html("")
+    _m, cache_path, _r = _refresh_with(
+        monkeypatch, tmp_path, html, prior_modules=[_prior_module("Active", "2029-04-01")]
+    )
+    mod = json.loads(cache_path.read_text())["modules"][0]
+    assert mod["status"] == "Active"
+    assert mod["sunset_date"] == "2029-04-01"
+
+
+def test_refresh_no_status_and_no_prior_raises_and_writes_nothing(monkeypatch, tmp_path) -> None:
+    from quirk.compliance.cmvp import CMVPRefreshParseError
+
+    with pytest.raises(CMVPRefreshParseError):
+        _refresh_with(monkeypatch, tmp_path, _detail_html(""))
+    assert not (tmp_path / "cmvp_cache.json").exists()
+
+
+def test_refresh_rejects_unknown_status_value(monkeypatch, tmp_path) -> None:
+    from quirk.compliance.cmvp import CMVPRefreshParseError
+
+    with pytest.raises(CMVPRefreshParseError):
+        _refresh_with(monkeypatch, tmp_path, _detail_html(_row("Status", "Expired")))
+    assert not (tmp_path / "cmvp_cache.json").exists()
+
+
+def test_refresh_rejects_unparseable_sunset(monkeypatch, tmp_path) -> None:
+    from quirk.compliance.cmvp import CMVPRefreshParseError
+
+    html = _detail_html(_row("Status", "Active") + _row("Sunset Date", "not a date"))
+    with pytest.raises(CMVPRefreshParseError):
+        _refresh_with(monkeypatch, tmp_path, html)

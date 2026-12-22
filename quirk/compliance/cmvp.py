@@ -71,6 +71,12 @@ class CMVPRefreshParseError(RuntimeError):
     Maps to error code CMVP-REFRESH-PARSE."""
 
 
+class _CMVPStatusParseError(CMVPRefreshParseError):
+    """A page's Status / Sunset Date value is present but invalid (Phase 263
+    D-15). Never masked by the prior-cache fallback, which only covers a page
+    that publishes no value at all."""
+
+
 class CMVPCacheSchemaError(ValueError):
     """Raised by ``_load_cache`` when cmvp_cache.json fails validation.
 
@@ -649,6 +655,22 @@ def _fetch_cert_detail(client, cert_no: str) -> dict:
     version = _field_by_label("Version") or ""
     overall_level = _field_by_label("Overall Level") or ""
 
+    status = _field_by_label("Status")
+    if status is not None and status not in CMVP_STATUSES:
+        raise _CMVPStatusParseError(
+            f"CMVP certificate {cert_no}: Status {status!r} is not one of "
+            f"{CMVP_STATUSES}; re-verify the page at {CMVP_CERT_URL.format(n=cert_no)}"
+        )
+    sunset_raw = _field_by_label("Sunset Date")
+    sunset_date: Optional[str] = None
+    if sunset_raw:
+        try:
+            sunset_date = datetime.datetime.strptime(sunset_raw, "%m/%d/%Y").date().isoformat()
+        except ValueError as e:
+            raise _CMVPStatusParseError(
+                f"CMVP certificate {cert_no}: Sunset Date {sunset_raw!r} is not MM/DD/YYYY"
+            ) from e
+
     algorithms, strategy = _extract_algorithms(soup)
     if strategy == "none":
         raise CMVPRefreshParseError(
@@ -663,6 +685,8 @@ def _fetch_cert_detail(client, cert_no: str) -> dict:
         "module_version": version,
         "fips_level": fips_level,
         "overall_level": overall_level,
+        "status": status,
+        "sunset_date": sunset_date,
         "algorithms": algorithms,
         "algorithms_source": strategy,
     }
@@ -744,6 +768,8 @@ def refresh_cache(dry_run: bool = False) -> dict:
                 try:
                     detail = _fetch_cert_detail(client, cert_no)
                     algorithms = detail.get("algorithms", [])
+                except _CMVPStatusParseError:
+                    raise
                 except CMVPRefreshParseError:
                     previous_algorithms = previous.get("algorithms") or []
                     if not previous_algorithms:
@@ -758,6 +784,19 @@ def refresh_cache(dry_run: bool = False) -> dict:
                     preserved.append(cert_no)
                     detail = {}
                     algorithms = previous_algorithms
+                # Phase 263 D-15: status/sunset come from the page; where the page
+                # lacks them keep the prior (hand-verified) values, never erase.
+                status = detail.get("status") or previous.get("status")
+                if status not in CMVP_STATUSES:
+                    raise CMVPRefreshParseError(
+                        f"CMVP certificate {cert_no}: no Status on the page and no "
+                        f"prior cache entry to keep. Refusing to write a module "
+                        f"without a status; re-verify by hand on CSRC."
+                    )
+                if status != "Active":
+                    sunset_date = None
+                else:
+                    sunset_date = detail.get("sunset_date") or previous.get("sunset_date")
                 modules.append({
                     "certificate_number": cert_no,
                     "vendor": base.get("vendor", ""),
@@ -765,6 +804,8 @@ def refresh_cache(dry_run: bool = False) -> dict:
                     "module_version": detail.get("module_version", previous.get("module_version", "")),
                     "fips_level": detail.get("fips_level", previous.get("fips_level", "unknown")),
                     "overall_level": detail.get("overall_level", previous.get("overall_level", "")),
+                    "status": status,
+                    "sunset_date": sunset_date,
                     "algorithms": algorithms,
                 })
                 time.sleep(0.1)  # politeness between detail-page requests
@@ -783,7 +824,7 @@ def refresh_cache(dry_run: bool = False) -> dict:
         ) from e
 
     new_cache = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "last_verified": _today_iso(),
         "source_url": CMVP_SEARCH_URL,
         "modules": modules,
