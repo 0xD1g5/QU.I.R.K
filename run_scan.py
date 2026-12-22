@@ -86,10 +86,11 @@ from quirk.scanner.aws_connector import scan_aws_targets
 from quirk.scanner.azure_connector import scan_azure_targets
 from quirk.scanner.gcp_connector import scan_gcp_targets
 from quirk.scanner.dnssec_scanner import scan_dnssec_targets
-from quirk.scanner.email_scanner import scan_email_targets
+from quirk.scanner.email_scanner import EMAIL_PROTOCOL_LABELS, scan_email_targets
 from quirk.scanner.broker_scanner import (
     scan_kafka_targets, scan_rabbitmq_targets, scan_redis_targets,
     build_unreached_target_advisories,
+    KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
 from quirk.discovery.nmap_provider import (
@@ -591,6 +592,39 @@ def _broker_evidence_row(broker_eps):
         ),
         None,
     )
+
+
+def _restore_broker_email_rows(resumed):
+    """Phase 265 D-11/D-12: split resumed rows into the broker_email stage lists.
+
+    Returns ``(email, kafka, rabbit, redis)``. Each list is filtered on the
+    label set its scanner exports (``EMAIL_PROTOCOL_LABELS`` and the three
+    broker ``*_PROTOCOL_LABELS``), never on a hand-written copy. Broker ADVISORY
+    rows (``service_detail`` starting ``BROKER/``: cleartext management API,
+    credential probe, unreached target) go into the rabbit list, which is where
+    the live broker stage carries them.
+
+    Before Phase 265 the resume branch compared against labels the scanners
+    never emit ("SMTP", "EMAIL", "KAFKA", "REDIS", bare "AMQP"): it kept 1 of 6
+    email labels, no Kafka or Redis row, dropped AMQP-PLAIN, and never restored
+    the BROKER/ advisories, so a resumed report silently lost those findings.
+    """
+    email, kafka, rabbit, redis = [], [], [], []
+    for e in resumed or ():
+        proto = getattr(e, "protocol", None) or ""
+        if proto in EMAIL_PROTOCOL_LABELS:
+            email.append(e)
+        elif proto in KAFKA_PROTOCOL_LABELS:
+            kafka.append(e)
+        elif proto in RABBIT_PROTOCOL_LABELS:
+            rabbit.append(e)
+        elif proto in REDIS_PROTOCOL_LABELS:
+            redis.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "service_detail", None) or ""
+        ).startswith("BROKER/"):
+            rabbit.append(e)
+    return email, kafka, rabbit, redis
 
 
 def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints, recorder):
@@ -5110,13 +5144,11 @@ def main():
     # ── Email + Broker stage (Phase 32 + 33) ─────────────────────
     _err_before_broker = len(error_endpoints)  # Phase 67 RESUME-02
     # Phase 67 RESUME-01: skip broker_email stage if already completed in a prior run.
-    _broker_email_protocols = ("KAFKA", "AMQP", "AMQPS", "REDIS", "SMTP", "SMTPS",
-                                "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "EMAIL")
     if _stage_completed(_completed_stages, "broker_email"):
-        email_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") in ("SMTP", "SMTPS", "EMAIL")]
-        kafka_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "KAFKA"]
-        rabbit_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") in ("AMQP", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS")]
-        redis_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "REDIS"]
+        # Phase 265 D-11: filter on the scanners' own exported label sets.
+        email_endpoints, kafka_endpoints, rabbit_endpoints, redis_endpoints = (
+            _restore_broker_email_rows(_resumed_endpoints)
+        )
         all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
         logger.info(
             f"Resuming: skipping broker_email stage "
