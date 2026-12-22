@@ -5430,7 +5430,6 @@ def main():
         # Phase 67 / D-04: email phase now uses _wrapped_phase for uniform error capture.
         # cfg_email_skip and _emit_missing_extra_advisory() call above remain before the
         # _run_email_phase def — correct ordering preserved.
-        # 235.3 P-03: email_scanning probes speculative default ports; exempt from the D-03 ran-vs-skipped rule.
         # Phase 265 D-08: email hosts are the TLS-candidate hosts plus every other
         # target host with an open scanned port (_derive_email_hosts). D-09: target
         # hosts left out are disclosed by one ADVISORY row (email_hosts_not_probed).
@@ -5441,6 +5440,7 @@ def main():
         # survives the skip sentinel when no host is eligible.
         _email_not_probed_rows: List[CryptoEndpoint] = []
 
+        # 235.3 P-03: email_scanning probes speculative default ports; exempt from the D-03 ran-vs-skipped rule.
         def _run_email_phase():
             _recorder = run_stats["phase_records"]
             if not cfg.connectors.enable_email:
