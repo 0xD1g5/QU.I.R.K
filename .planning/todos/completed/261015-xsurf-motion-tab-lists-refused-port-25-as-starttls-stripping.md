@@ -30,3 +30,7 @@ Re-measured in-process at HEAD: a `SMTP-STARTTLS` port-25 row with `tls_blocker_
 - **CONFIRMED** by the in-process probe above and by reading `scan.py:588-660` at HEAD.
 - Effort **S**. Unknown: the Motion-tab counters (stm/pt) the UI shows may shift; RESEARCH measured stm=8, pt=6 for two
   hosts across seven email ports before the change. No spike needed.
+
+## Resolution
+
+Fixed in Phase 265 Mail and Broker Detection Truth (DETECT-13, 1a2b8269 (+ review ae45281f)) on stacked branch `v533-open`; phase closed b689a600 at CI-green c0adfbfa (Python CI 51086339072), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 265` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

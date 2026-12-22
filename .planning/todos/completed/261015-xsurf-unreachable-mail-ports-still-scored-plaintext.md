@@ -16,3 +16,7 @@ XSURF-08 as written ("a mail port that refused the connection") is met, and time
 Deferred by the operator at Phase 228 close (2026-10-15): CR-01, WR-07 fixed in-phase (dab89ffc, 3b1d286c);
 this item was triaged out of Phase 228's scope. Full evidence and the suggested fix are in the review section named
 in `source`.
+
+## Resolution
+
+Fixed in Phase 265 Mail and Broker Detection Truth (DETECT-09, eec2678d) on stacked branch `v533-open`; phase closed b689a600 at CI-green c0adfbfa (Python CI 51086339072), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 265` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

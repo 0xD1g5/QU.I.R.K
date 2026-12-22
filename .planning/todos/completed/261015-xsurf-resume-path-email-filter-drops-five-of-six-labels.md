@@ -37,3 +37,7 @@ consumers use these lists, since XSURF-08's unanswered-row exclusion runs on the
   executed end to end).
 - **UNKNOWN** how many downstream consumers read `email_endpoints` after a resume. Effort **S** for the filter, **M** if
   the broker filters need the same repair. Spike: a short one resuming a fixture DB.
+
+## Resolution
+
+Fixed in Phase 265 Mail and Broker Detection Truth (DETECT-11, 19ffe9c0) on stacked branch `v533-open`; phase closed b689a600 at CI-green c0adfbfa (Python CI 51086339072), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 265` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).

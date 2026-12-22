@@ -52,3 +52,7 @@ cannot see this.
   tests. Moves scores on estates with plaintext-only mail, so check whether it needs a
   `SCORING_VERSION` note (`quirk/intelligence/scoring.py:29`).
 - **UNKNOWN**: severity for "no STARTTLS" (HIGH as the design says, or MEDIUM). No spike needed.
+
+## Resolution
+
+Fixed in Phase 265 Mail and Broker Detection Truth (DETECT-08, c5c66384 + f15d0634 (+ review 39443f47)) on stacked branch `v533-open`; phase closed b689a600 at CI-green c0adfbfa (Python CI 51086339072), verification human_needed 6/6. The LEDGER.md row stays OPEN until the v5.33 milestone PR merges to `main` (LEDGER rule 3); this todo moved at the phase close because its `resolves_phase: 265` pointer would otherwise dangle (tests/test_backlog_reconciliation_gate.py).
