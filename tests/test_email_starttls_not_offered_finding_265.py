@@ -232,3 +232,38 @@ def test_compliance_mapping_mirrors_plaintext_broker_controls():
     # Same verified dates as the mirrored entries: no fresh attestation.
     assert sorted(c["last_verified"] for c in COMPLIANCE_MAP[TITLE]) == sorted(
         c["last_verified"] for c in COMPLIANCE_MAP[amqp])
+
+
+# ---------------------------------------------------------------------------
+# Review WR-05: the CBOM does not declare TLS for a row asserted plaintext
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("protocol,port", _NOT_OFFERED_CASES)
+def test_cbom_emits_no_tls_protocol_component_for_not_offered_row(protocol, port):
+    """Phase 265 review WR-05: a STARTTLS_NOT_OFFERED row is a positive
+    observation that TLS is NOT offered on that port, and the report raises a
+    HIGH for it. Before the fix Pass 3 fell through to the default TLS branch
+    and emitted ``crypto/protocol/tls/<host>:<port>``, contradicting the report
+    on the same row. Like the plaintext broker rows, it now registers no
+    component; the TLS 1.3 companion row still emits its own.
+    """
+    from quirk.cbom.builder import build_cbom
+
+    rows = [
+        CryptoEndpoint(
+            host="mail.example", port=port, protocol=protocol,
+            tls_blocker_reason="STARTTLS_NOT_OFFERED",
+        ),
+        CryptoEndpoint(
+            host="web.example", port=443, protocol="TLS", tls_version="TLSv1.3",
+            cipher_suite="TLS_AES_256_GCM_SHA384", cert_pubkey_alg="RSA",
+            cert_pubkey_size=2048, cert_sig_alg="sha256WithRSAEncryption",
+            cert_subject="CN=web.example", cert_issuer="CN=Example CA",
+        ),
+    ]
+    bom = build_cbom(rows)
+    refs = [
+        getattr(getattr(c, "bom_ref", None), "value", "") or "" for c in bom.components
+    ]
+    assert "crypto/protocol/tls/web.example:443" in refs, refs
+    assert not [r for r in refs if "mail.example" in r], refs

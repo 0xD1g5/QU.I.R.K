@@ -640,16 +640,22 @@ def _is_non_inventory_row(ep) -> bool:
     TIMEOUT with no negotiated TLS version) would otherwise fall through to the
     default TLS branches and emit phantom algorithm, certificate and
     ``crypto/protocol/tls/...`` components.
+
+    Phase 265 review WR-05: a ``STARTTLS_NOT_OFFERED`` row is a positive
+    observation that TLS is not offered on that mail port (the report raises a
+    HIGH for it), so it registers no component either, like the plaintext broker
+    rows; otherwise Pass 3 declared a TLS protocol asset the scanner says is absent.
     """
     # A-04: imported here, not at module level. evidence.py imports
     # quirk.engine.findings_evaluator at module level, and the evaluator imports this
     # builder (function-locally since 255-06); a module-level import here would let
     # the CBOM module pull the evaluator in at import time and reopen that cycle.
+    from quirk.engine.findings_evaluator import is_starttls_not_offered_row
     from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS, is_unanswered_email_probe
 
     if str(getattr(ep, "protocol", "") or "").upper() in NON_ASSET_PROTOCOLS:
         return True
-    return is_unanswered_email_probe(ep)
+    return is_unanswered_email_probe(ep) or is_starttls_not_offered_row(ep)
 
 
 def _make_vex_entry(item: dict) -> Optional[Vulnerability]:
