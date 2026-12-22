@@ -153,7 +153,7 @@ above, so the core scan probes all of them.
 | 18000 | http-redirect             | HTTP              | HTTP_REDIRECT_302       |
 | 5556  | unknown-port-2            | UNKNOWN           | UNKNOWN_OPEN_PORT_2     |
 | 15432 | postgres-plain            | UNKNOWN           | DB_PLAINTEXT_POSTGRES   |
-| 16379 | redis-plain               | UNKNOWN           | DB_PLAINTEXT_REDIS      |
+| 16379 | redis-plain               | REDIS-PLAIN       | DB_PLAINTEXT_REDIS: HIGH "Plaintext Redis listener (no auth)", no TLS handshake blocked assessment (Phase 265) |
 | 15672 | rabbitmq-mgmt             | HTTP              | RABBITMQ_MGMT_HTTP      |
 | 13443 | tls-missing-intermediate  | TLS               | CERT_CHAIN_INCOMPLETE   |
 | 14443 | tls-rsa1024               | TLS               | CERT_RSA_1024           |
@@ -676,6 +676,8 @@ Allow ~30 seconds for both containers to reach healthy status before scanning.
 > **Reachability note.** These findings are what `evaluate_email_endpoints` returns for the 25, 465 and 587 endpoints once the lab's host ports are mapped back to the standard ports (30025 to 25, 30465 to 465, 30587 to 587); the oracle in `labs/email/expected_results.md` records that rewrite. The product's email scan probes only the fixed ports 25, 465, 587, 143, 993, 110 and 995 on each scanned host, so a scan of `127.0.0.1` does not reach this profile's 30xxx ports. For an end-to-end scan use the `multihost` profile (§3.32), whose `mh-postfix` and `mh-dovecot` listen on the standard ports.
 
 > **Dovecot caveat:** Dovecot 2.3.16 (Ubuntu 22.04) negotiates TLS 1.3 when the client offers it, bypassing the TLS 1.2 weak-cipher restriction in the lab's config. Ports 30143/30993/30110/30995 emit **no** weak-cipher findings under the default scan path. To exercise the TLS 1.2 weak-cipher path on Dovecot, pin the client: `openssl s_client -tls1_2 -connect localhost:30143 -starttls imap`. The lab also sets `OPENSSL_CONF` on `dovecot-email` to `labs/email/dovecot/openssl-tls12-only.cnf`, which is meant to cap Dovecot at TLS 1.2 with non-PFS suites; the live capture recorded in `labs/email/expected_results.md` still shows TLS 1.3 on these ports, and this guide has not re-captured it, so treat that file as the reference for Dovecot's behaviour.
+
+> **STARTTLS not offered, unreachable ports and email hosts (Phase 265).** A mail server that answers without offering STARTTLS is recorded as `STARTTLS_NOT_OFFERED` (assessed, no scan error) and raises HIGH "Mail service does not offer STARTTLS" on 25, 587, 143 or 110. An unreachable mail port (no route, host or network down, DNS failure) is recorded as `UNREACHABLE`: unanswered like a refused port, never plaintext, with no finding, no CBOM component and no Data in Motion row. The email scanner probes the TLS-candidate hosts plus every target host with an open scanned port, and names any other target host in an INFO "Email scanner did not probe some target hosts". This profile exercises neither failure case, because every Postfix and Dovecot STARTTLS port offers STARTTLS and every port answers; the unit tests named in `labs/email/expected_results.md` cover them.
 
 See: `labs/email/expected_results.md`
 
@@ -1425,7 +1427,7 @@ docker inspect kenchan0130/simplesamlphp:1.19.7 --format '{{.Architecture}}'
 | 10.80.0.15–.19, .21–.22 | mh-legacy-intranet, mh-intranet-* | plaintext HTTP only | hygiene |
 | 10.80.0.20 | mh-app-crownjewel | modern TLS — the healthiest host | in motion (contrast case) |
 | 10.80.0.30 | mh-db-finance | PostgreSQL 16.6, no TLS | data at rest (database) |
-| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | in motion (broker/cache) |
+| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | in motion (broker/cache): REDIS-PLAIN, HIGH "Plaintext Redis listener (no auth)" since Phase 265 (6379 is in `ports_tls`; not re-measured) |
 | 10.80.0.40 | mh-identity-dc | OpenLDAP, 389 cleartext + 636 | identity |
 | 10.80.0.41 | mh-saml-idp | simplesamlphp IdP metadata | identity (federation) |
 | 10.80.0.50 | mh-storage-archive | S3 (moto): 1 SSE-S3 + 1 UNENCRYPTED bucket | data at rest (object) |
@@ -1703,7 +1705,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 15443     | tls-sha1                   | phaseA           | CERT_SHA1_SIG: HIGH "TLS certificate uses a weak signature hash" (CA-issued SHA-1 leaf, Phase 238) |
 | 15449     | keycloak-tls               | identity         | IDP_TLS                                                                                       |
 | 15672     | rabbitmq-mgmt              | phaseA           | RABBITMQ_MGMT_HTTP                                                                            |
-| 16379     | redis-plain                | phaseA           | DB_PLAINTEXT_REDIS                                                                            |
+| 16379     | redis-plain                | phaseA           | DB_PLAINTEXT_REDIS: REDIS-PLAIN, HIGH "Plaintext Redis listener (no auth)"; no TLS handshake blocked assessment (Phase 265) |
 | 16443     | mtls-gateway               | identity         | MTLS_REQUIRED                                                                                 |
 | 17443     | mtls-stepca-gateway        | pki              | MTLS_STEPCA                                                                                   |
 | 18000     | http-redirect              | phaseA           | HTTP_REDIRECT_302                                                                             |
