@@ -31,6 +31,8 @@ export interface VendorTrendListProps {
   error?: string | null
   /** 221 WR-13: fixture handler id whose empty response the empty branch witnesses (a11y only). */
   emptyFor?: string
+  /** Phase 262 D-08: scope statement for fleet surfaces; default unchanged. */
+  heading?: string
 }
 
 export function VendorTrendList({
@@ -39,6 +41,7 @@ export function VendorTrendList({
   loading = false,
   error = null,
   emptyFor,
+  heading = "Vendor PQC Status Trends",
 }: VendorTrendListProps) {
   return (
     <Card className="border-l-4 border-l-[hsl(180_37%_47%)]">
@@ -49,7 +52,7 @@ export function VendorTrendList({
             Vendor PQC Status Trends
           </span>
         </div>
-        <h2 className="text-base font-semibold">Vendor PQC Status Trends</h2>
+        <h2 className="text-base font-semibold">{heading}</h2>
         <p className="text-xs text-muted-foreground">{ADVISORY_CAPTION}</p>
 
         <div role="separator" className="border-t border-border" />

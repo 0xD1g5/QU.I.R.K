@@ -38,6 +38,8 @@ export interface LifecycleEventListProps {
   error?: string | null
   /** 221 WR-13: fixture handler id whose empty response the empty branches witness (a11y only). */
   emptyFor?: string
+  /** Phase 262 D-08: scope statement for fleet surfaces; default unchanged. */
+  heading?: string
 }
 
 export function LifecycleEventList({
@@ -48,6 +50,7 @@ export function LifecycleEventList({
   loading = false,
   error = null,
   emptyFor,
+  heading = "Recent Lifecycle Changes",
 }: LifecycleEventListProps) {
   const [historyOpen, setHistoryOpen] = useState(false)
 
@@ -62,7 +65,7 @@ export function LifecycleEventList({
             Recent Lifecycle Changes
           </span>
         </div>
-        <h2 className="text-base font-semibold">Recent Lifecycle Changes</h2>
+        <h2 className="text-base font-semibold">{heading}</h2>
         <p className="text-xs text-muted-foreground">{ADVISORY_CAPTION}</p>
 
         <div role="separator" className="border-t border-border" />
