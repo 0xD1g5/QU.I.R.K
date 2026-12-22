@@ -144,13 +144,27 @@ def test_enroll_hmac_key_is_64_hex_chars(tmp_path, monkeypatch):
 
 
 def test_enroll_token_not_in_yaml(tmp_path, monkeypatch, capsys):
-    """SENSOR-01: raw one-time enrollment token is printed but NOT written to sensor.yaml."""
+    """SENSOR-13 / D-16: enroll mints and prints no token; sensor.yaml shape is unchanged.
+
+    The push credential is the token printed by ``quirk console enroll``;
+    the sensor side only points the operator at it. The test name is kept
+    because UAT-108-01 selects it with ``-k enroll``.
+    """
+    import re
+
     sensor_yaml = tmp_path / "sensor.yaml"
 
     mock_result = MagicMock()
     mock_result.ok = True
     import quirk.cli.sensor_cmd as sensor_cmd_mod
+    import quirk.tokens as tokens_mod
     monkeypatch.setattr(sensor_cmd_mod, "validate_external_url", lambda *a, **kw: mock_result)
+
+    def _no_mint(*_a, **_kw):
+        raise AssertionError("quirk sensor enroll must not mint a token")
+
+    monkeypatch.setattr(tokens_mod, "mint_token", _no_mint)
+    monkeypatch.setattr(sensor_cmd_mod, "mint_token", _no_mint, raising=False)
 
     from quirk.cli.sensor_cmd import _cmd_enroll
 
@@ -161,30 +175,36 @@ def test_enroll_token_not_in_yaml(tmp_path, monkeypatch, capsys):
         config = str(sensor_yaml)
         api_token = "tok"
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as excinfo:
         _cmd_enroll(Args())
+    assert excinfo.value.code == 0
 
     captured = capsys.readouterr()
-    # Extract the token from stdout
-    lines = [line.strip() for line in captured.out.splitlines() if line.strip()]
-    # The token line is the one after the "Enrollment token" label
-    token_line = None
-    for i, line in enumerate(lines):
-        if "Enrollment token" in line and i + 1 < len(lines):
-            token_line = lines[i + 1]
-            break
-        elif not any(kw in line for kw in ("Enrollment token", "Warning", "written")):
-            # Might be token directly
-            if len(line) > 20 and " " not in line:
-                token_line = line
+    token_shape = re.compile(r"^[A-Za-z0-9_\-]{32,}$")
+    for line in captured.out.splitlines():
+        assert not token_shape.match(line.strip()), f"token-shaped stdout line: {line!r}"
+    assert "Enrollment token" not in captured.out
+    assert "Enrollment token" not in captured.err
+    assert "will not be shown again" not in captured.err
+    assert (
+        "Push credential: put the token printed by `quirk console enroll` "
+        "in console_api_token (or pass --api-token)." in captured.err
+    )
+    assert "Sensor config written to:" in captured.err
 
-    yaml_content = sensor_yaml.read_text()
-    if token_line:
-        assert token_line not in yaml_content, "Token printed to stdout must not appear in sensor.yaml"
-    # Also ensure console_api_token key value is in yaml but NOT any raw token
-    data = yaml.safe_load(yaml_content)
-    # The yaml should not have 'hmac_key' equal to any urlsafe token (it must be hex)
-    int(data["hmac_key"], 16)  # Must be valid hex, not a urlsafe token
+    data = yaml.safe_load(sensor_yaml.read_text())
+    assert set(data) == {
+        "console_url",
+        "sensor_id",
+        "segment",
+        "engagement",
+        "sensor_version",
+        "hmac_key",
+        "console_api_token",
+        "allow_internal_console",
+        "allow_insecure_console",
+    }
+    assert re.fullmatch(r"[0-9a-f]{64}", data["hmac_key"])
 
 
 def test_enroll_creates_config_dir_if_absent(tmp_path, monkeypatch):
