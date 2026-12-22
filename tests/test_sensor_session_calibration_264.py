@@ -184,3 +184,275 @@ def test_resolver_helper_without_sensor_rows_is_balanced():
     local = [_sensor_row(datetime(2026, 12, 3), sensor_id=None, scan_run_id="r")]
     assert resolve_sensor_session_calibration(s, local) == ("balanced", None, False)
     assert resolve_sensor_session_calibration(s, []) == ("balanced", None, False)
+
+
+# ---------------------------------------------------------------- surfaces
+#
+# Each test session's sensor rows sit on ONE timestamp (RESEARCH Pitfall 1:
+# History buckets by second, Trends by millisecond, ?scan_id= by the
+# containing second), and the headline is called with params= (an f-string
+# URL decodes "+00:00" to a space).
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from quirk.dashboard.api.app import create_app  # noqa: E402
+from quirk.dashboard.api.deps import get_db  # noqa: E402
+from quirk.dashboard.api.finding_derivation import (  # noqa: E402
+    derive_dashboard_finding_items,
+    derive_dashboard_scoring_findings,
+)
+from quirk.intelligence.evidence import build_evidence_summary  # noqa: E402
+from quirk.intelligence.scoring import compute_readiness_score  # noqa: E402
+from quirk.intelligence.trends import compute_trend_report  # noqa: E402
+from quirk.models import CryptoEndpoint  # noqa: E402
+
+NOT_RECORDED_BALANCED = "Calibration not recorded for this scan; scored as balanced."
+O_MERGE = {"agility_rsa_only_penalty": 30.0}
+
+# Strict merge, then lenient + O_MERGE merge (the newest). Session A was
+# scanned before the strict merge, so the first merge at or after it is the
+# strict one; the newest-run rule would give it lenient.
+TS_SA = datetime(2026, 12, 3, 10, 0, 0)   # -> strict (first run at/after)
+M_STRICT = datetime(2026, 12, 4, 11, 0, 0)
+M_LENIENT = datetime(2026, 12, 5, 11, 0, 0)
+TS_SB = datetime(2026, 12, 7, 10, 0, 0)   # after the newest run -> balanced
+SA_KEY = TS_SA.isoformat(sep=" ")
+SB_KEY = TS_SB.isoformat(sep=" ")
+
+
+def _endpoint(scanned_at, sensor_id="sensor-1", scan_run_id=None, segment="s1",
+              host="dashboard.example.com"):
+    """An expired RSA-only certificate (moves identity_ and agility_ weights,
+    both multiplied by the calibration profile), as in the 258 fixtures."""
+    return CryptoEndpoint(
+        host=host, port=443, protocol="TLS", severity="INFO", scan_error=None,
+        tls_blocker_reason=None, service_detail="", cert_pubkey_alg="RSA",
+        cert_not_after=datetime(2026, 1, 1), cert_subject=f"CN={host}",
+        cert_issuer="CN=Some CA", tls_version="TLSv1.3",
+        cipher_suite="TLS_AES_256_GCM_SHA384", tls_supported_versions="TLSv1.3",
+        scan_run_id=scan_run_id, scanned_at=scanned_at, segment=segment,
+        sensor_id=sensor_id,
+    )
+
+
+def _merge_run(merged_at, profile, overrides=None):
+    return MergeRun(
+        scan_id=merged_at.isoformat(), merged_at=merged_at, endpoint_count=1,
+        sensor_count=1, calibration_profile=profile,
+        calibration_overrides_json=(
+            json.dumps(overrides, sort_keys=True) if overrides is not None else None
+        ),
+    )
+
+
+def _make_client(rows):
+    engine = create_engine(
+        f"sqlite:///file:cal264s_{uuid.uuid4().hex}?mode=memory&cache=shared&uri=true",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = Session()
+    for row in rows:
+        db.add(row)
+    db.commit()
+    db.close()
+
+    def _override_get_db():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override_get_db
+    client = TestClient(app, headers={"X-Quirk-Request": "1"})
+    return client, Session, engine
+
+
+@pytest.fixture()
+def two_runs_env(monkeypatch, tmp_path):
+    """Strict run, then lenient + O_MERGE run; sensor session A before the
+    strict run, sensor session B after the newest run."""
+    monkeypatch.setattr(
+        "quirk.dashboard.api.routes.scan._resolve_output_dir", lambda: tmp_path
+    )
+    client, Session, engine = _make_client([
+        _merge_run(M_STRICT, "strict"),
+        _merge_run(M_LENIENT, "lenient", O_MERGE),
+        _endpoint(TS_SA, host="a.example.com"),
+        _endpoint(TS_SB, host="b.example.com", sensor_id="sensor-2"),
+    ])
+    yield client, Session
+    client.close()
+    engine.dispose()
+
+
+def _evidence_at(Session, ts) -> dict:
+    db = Session()
+    try:
+        eps = db.query(CryptoEndpoint).filter(CryptoEndpoint.scanned_at == ts).all()
+        findings = derive_dashboard_finding_items(eps)
+        return build_evidence_summary(eps, [f.model_dump() for f in findings])
+    finally:
+        db.close()
+
+
+def _score(ev, profile, weights=None):
+    return compute_readiness_score(ev, profile=profile, weights=weights)["score"]
+
+
+def _four_surfaces(client, key, other_key):
+    rows = {r["scan_id"]: r for r in client.get("/api/scans").json()}
+    head = client.get("/api/scan/latest", params={"scan_id": key})
+    assert head.status_code == 200, head.text
+    compare = client.get("/api/compare", params={"a": key, "b": other_key})
+    assert compare.status_code == 200, compare.text
+    points = client.get("/api/trends/timeline").json()["sessions"]
+    day = key[:10]
+    matching = [p for p in points if p["session_ts"].startswith(day)]
+    assert len(matching) == 1, points
+    return {
+        "history": rows[key],
+        "headline": head.json()["score"],
+        "compare": compare.json()["scan_a"],
+        "timeline": matching[0],
+    }
+
+
+def _assert_cal(got, score, profile, recorded, note):
+    assert got["score"] == score
+    assert got["calibration_profile"] == profile
+    assert got["calibration_recorded"] is recorded
+    assert got["calibration_note"] == note
+
+
+def test_surfaces_score_an_older_session_with_the_merge_in_force(two_runs_env):
+    client, Session = two_runs_env
+    ev = _evidence_at(Session, TS_SA)
+    strict = _score(ev, "strict")
+    # Non-vacuity (Pitfall 4): the two runs' calibrations give different scores.
+    assert strict != _score(ev, "lenient", O_MERGE)
+    for name, got in _four_surfaces(client, SA_KEY, SB_KEY).items():
+        assert got["score"] == strict, name
+        _assert_cal(got, strict, "strict", True, None)
+
+
+def test_surfaces_session_after_newest_merge_is_balanced_with_note(two_runs_env):
+    client, Session = two_runs_env
+    ev = _evidence_at(Session, TS_SB)
+    balanced = _score(ev, "balanced")
+    assert balanced != _score(ev, "lenient", O_MERGE)
+    for name, got in _four_surfaces(client, SB_KEY, SA_KEY).items():
+        assert got["score"] == balanced, name
+        _assert_cal(got, balanced, "balanced", False, NOT_RECORDED_BALANCED)
+
+
+def test_parity_headline_history_and_compare_give_one_number(two_runs_env):
+    client, _Session = two_runs_env
+    for key, other in ((SA_KEY, SB_KEY), (SB_KEY, SA_KEY)):
+        s = _four_surfaces(client, key, other)
+        assert s["headline"]["score"] == s["history"]["score"] == s["compare"]["score"]
+        assert s["headline"]["calibration_note"] == s["history"]["calibration_note"]
+        assert s["history"]["calibration_note"] == s["compare"]["calibration_note"]
+    # Compare side B is scored with its own session's merge too.
+    sb = client.get("/api/compare", params={"a": SA_KEY, "b": SB_KEY}).json()["scan_b"]
+    assert (sb["calibration_profile"], sb["calibration_recorded"]) == ("balanced", False)
+
+
+def test_trend_report_matches_the_timeline_point(two_runs_env):
+    client, Session = two_runs_env
+    point = _four_surfaces(client, SA_KEY, SB_KEY)["timeline"]
+    db = Session()
+    try:
+        report = compute_trend_report(
+            TS_SA, None, db, findings_deriver=derive_dashboard_scoring_findings,
+        )
+        newer = compute_trend_report(
+            TS_SB, TS_SA, db, findings_deriver=derive_dashboard_scoring_findings,
+        )
+    finally:
+        db.close()
+    assert report.calibration_profile == "strict"
+    assert report.calibration_recorded is True
+    assert report.current_score == point["score"]
+    # The notifier path: the previous session keeps its own merge's calibration.
+    assert newer.previous_calibration_profile == "strict"
+    assert newer.previous_score == point["score"]
+    assert newer.calibration_profile == "balanced"
+    assert newer.calibration_recorded is False
+
+
+def test_merge_latest_still_newest_run(two_runs_env):
+    client, _Session = two_runs_env
+    resp = client.get("/api/merge/latest")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["merge"]
+    assert data["scan_id"] == M_LENIENT.isoformat()
+    assert data["calibration_profile"] == "lenient"
+    assert data["calibration_recorded"] is True
+
+
+def test_surfaces_null_first_run_is_balanced_not_the_later_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "quirk.dashboard.api.routes.scan._resolve_output_dir", lambda: tmp_path
+    )
+    client, Session, engine = _make_client([
+        _merge_run(M_LENIENT, None),
+        _merge_run(datetime(2026, 12, 9, 11, 0), "strict"),
+        _endpoint(TS_SA),
+    ])
+    try:
+        ev = _evidence_at(Session, TS_SA)
+        balanced = _score(ev, "balanced")
+        assert balanced != _score(ev, "strict")
+        hist = {r["scan_id"]: r for r in client.get("/api/scans").json()}[SA_KEY]
+        head = client.get("/api/scan/latest", params={"scan_id": SA_KEY}).json()["score"]
+        for got in (hist, head):
+            _assert_cal(got, balanced, "balanced", False, NOT_RECORDED_BALANCED)
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_surfaces_latest_bracket_takes_as_of_from_sensor_rows_only(monkeypatch, tmp_path):
+    """The latest headline's 5-minute bracket around a sensor push can hold a
+    local scan's rows (258 review-2 WR-01). The bracket is only taken when the
+    newest row is a sensor row, so the local rows are earlier. A merge ran
+    between the local scan and the push: as_of taken from the local row would
+    select it, the newest-run rule would select lenient; the sensor row's
+    time selects the strict merge that ran after the push."""
+    monkeypatch.setattr(
+        "quirk.dashboard.api.routes.scan._resolve_output_dir", lambda: tmp_path
+    )
+    t_sensor = datetime(2026, 12, 3, 10, 0, 0)
+    t_local = t_sensor - timedelta(minutes=2)
+    local_id = "2026-12-03T09:57:30.000001+00:00"
+    client, Session, engine = _make_client([
+        _merge_run(t_sensor - timedelta(minutes=1), "lenient"),
+        _merge_run(t_sensor + timedelta(minutes=1), "strict"),
+        _merge_run(datetime(2026, 12, 5, 11, 0), "lenient", O_MERGE),
+        _endpoint(t_sensor),
+        _endpoint(t_local, sensor_id=None, scan_run_id=local_id,
+                  host="local.example.com"),
+    ])
+    try:
+        db = Session()
+        try:
+            eps = db.query(CryptoEndpoint).all()
+            findings = derive_dashboard_finding_items(eps)
+            mixed_ev = build_evidence_summary(eps, [f.model_dump() for f in findings])
+        finally:
+            db.close()
+        strict = _score(mixed_ev, "strict")
+        assert strict not in {
+            _score(mixed_ev, "lenient"), _score(mixed_ev, "lenient", O_MERGE),
+            _score(mixed_ev, "balanced"),
+        }
+        head = client.get("/api/scan/latest").json()["score"]
+        _assert_cal(head, strict, "strict", True, None)
+    finally:
+        client.close()
+        engine.dispose()

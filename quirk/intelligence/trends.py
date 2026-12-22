@@ -36,8 +36,8 @@ from quirk.intelligence.calibration import (
     calibration_change_note,
     calibration_note,
     is_sensor_origin,
-    resolve_merge_calibration,
     resolve_scan_calibration,
+    resolve_sensor_session_calibration,
 )
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.scoring import compute_readiness_score
@@ -436,11 +436,12 @@ def _session_calibration(
     sessions) or several ids score balanced, unrecorded: a session is never
     given another scan's calibration. A-05 (258 review WR-04, review-2
     WR-01): a session that includes pushed sensor rows is merged data and uses
-    the latest MergeRun's recorded calibration, as the headline, History and
-    Compare do.
+    a MergeRun's recorded calibration, as the headline, History and Compare
+    do. Phase 264 D-02: that is the first MergeRun at or after the session's
+    last sensor scan, never the newest one.
     """
     if is_sensor_origin(endpoints):
-        return resolve_merge_calibration(db)
+        return resolve_sensor_session_calibration(db, endpoints)
     run_ids = {getattr(ep, "scan_run_id", None) for ep in endpoints}
     if len(run_ids) == 1:
         (run_id,) = run_ids

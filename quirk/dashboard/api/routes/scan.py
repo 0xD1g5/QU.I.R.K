@@ -75,8 +75,8 @@ from quirk.intelligence.closure_disclosure import (
 from quirk.intelligence.calibration import (
     calibration_note,
     is_sensor_origin,
-    resolve_merge_calibration,
     resolve_scan_calibration,
+    resolve_sensor_session_calibration,
 )
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score
@@ -1093,11 +1093,12 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
         # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
         # A-05 (258 review WR-04): a session of pushed sensor rows is merged
-        # data and scores under the latest MergeRun's recorded calibration,
-        # the same as its headline, Compare and Trends.
+        # data and scores under a MergeRun's recorded calibration, the same as
+        # its headline, Compare and Trends. Phase 264 D-02: the first MergeRun
+        # at or after the session's last sensor scan, never the newest one.
         try:
             if is_sensor_origin(eps):
-                cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+                cal_profile, cal_weights, cal_recorded = resolve_sensor_session_calibration(db, eps)
             else:
                 cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
         except Exception as exc:
@@ -1394,12 +1395,15 @@ def get_latest_scan(
     # the no-scan_id branch, which is not the key calibration rows use).
     # A-03 / A-05 (258 review WR-04): pushed sensor rows carry no scan_run_id,
     # so a view that includes them (even mixed with a local scan's rows in
-    # the 5-minute bracket, review-2 WR-01) uses the latest MergeRun's
-    # recorded calibration (D-04) with or without `?segment=`. Rows of one local scan keep that scan's own
+    # the 5-minute bracket, review-2 WR-01) uses the recorded calibration of
+    # the first MergeRun at or after the bracket's last sensor row (Phase 264
+    # D-02; only the sensor rows set that time) with or without `?segment=`. Rows of one local scan keep that scan's own
     # calibration even under `?segment=`: a query parameter never changes it.
     try:
         if is_sensor_origin(endpoints):
-            cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+            cal_profile, cal_weights, cal_recorded = resolve_sensor_session_calibration(
+                db, endpoints,
+            )
         else:
             cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(
                 db, _coverage_run_id,
@@ -1715,13 +1719,14 @@ def compare_scans(
     # calibration from the resolver, so a side's number here equals that
     # scan's headline and history number. Never one side's profile for both.
     # A-05 (258 review WR-04): a side made of pushed sensor rows uses the
-    # latest MergeRun's recorded calibration, as its headline does.
+    # recorded calibration of the first MergeRun at or after its last sensor
+    # scan (Phase 264 D-02), as its headline does.
     if is_sensor_origin(eps_a):
-        cal_a = resolve_merge_calibration(db)
+        cal_a = resolve_sensor_session_calibration(db, eps_a)
     else:
         cal_a = resolve_scan_calibration(db, a)
     if is_sensor_origin(eps_b):
-        cal_b = resolve_merge_calibration(db)
+        cal_b = resolve_sensor_session_calibration(db, eps_b)
     else:
         cal_b = resolve_scan_calibration(db, b)
     sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
