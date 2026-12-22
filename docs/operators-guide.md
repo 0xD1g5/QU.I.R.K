@@ -898,7 +898,7 @@ outcome code; the raw reason slug appears only in the Scan Coverage detail table
 
 ### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
-**Server Settings** (the seventeenth sidebar item, route `/settings`) edits eight server-wide settings
+**Server Settings** (the seventeenth sidebar item, route `/settings`) edits nine server-wide settings
 without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
 change scan policy on the running server.
 
@@ -908,10 +908,10 @@ need the CSRF header the dashboard already sends.
 
 **Layout.** Each setting shows its effective value and a **source badge**: an admin setting saved on this
 page, the value from `config.yaml`, or the default. (An `environment` source and a locked control appear
-only for a setting that has an environment variable; none of the eight has one today, so you will not see
-it yet.) The page has four editable cards, each saved on its own: **Target security**
+only for a setting that has an environment variable; none of the nine has one today, so you will not see
+it yet.) The page has five editable cards, each saved on its own: **Target security**
 (`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`),
-**Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
+**Sensor pushes** (`require_current_sensor_push`, see §8.6), **Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
 retention, whole days from 1 to 3650). Below them are **Change history** and **Set in config.yaml only**.
 
 **Trade-offs.** Each security switch shows its trade-off beside it. Turning on `allow_internal_targets`
@@ -2573,6 +2573,10 @@ over a channel you trust. Run `quirk sensor merge` afterwards to produce the uni
 
 A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
 add `console_api_token` to its `sensor.yaml` so the console can check its files.
+Once that sensor has sent a current-version push, the console refuses its files that lack the
+per-sensor push value. A sensor with no enrollment token on record must be re-enrolled with
+`quirk console enroll` before its files are imported. To refuse such files from every sensor, turn on
+**Require current sensor pushes** in Server Settings (the **Sensor pushes** section).
 
 ---
 

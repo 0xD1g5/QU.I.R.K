@@ -1683,7 +1683,7 @@ While `trusted_targets` is set, a connector target value that does not read as e
 
 ### `security:` block reference
 
-The optional top-level `security:` block has six keys. An absent block, or an absent key, takes the
+The optional top-level `security:` block has seven keys. An absent block, or an absent key, takes the
 default shown; unknown keys under `security:` are ignored.
 
 | Key | Type | Default | Description |
@@ -1693,9 +1693,10 @@ default shown; unknown keys under `security:` are ignored.
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
 | `cors_origins` | list of strings | `[]` | Dashboard CORS allowlist. Empty falls back to the port-aware loopback default; `QUIRK_CORS_ORIGINS` overrides it. See CORS Allowlist. |
+| `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Also settable on the Server Settings page (Sensor pushes). |
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
-*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
+*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
 
 ---
 
@@ -1713,10 +1714,10 @@ Every key in the config model has exactly one home, and a test enforces it. A ke
 ### Server Settings: the admin layer (Phase 250, ADMIN-04)
 
 The Server Settings page (sidebar item "Server Settings", route `/settings`, API `/api/settings`) edits
-eight server-wide settings. Their effective value is resolved in this order:
+nine server-wide settings. Their effective value is resolved in this order:
 
 1. **Environment**: shown only where an environment variable already exists for a setting. None of
-   the eight settings has one today and Phase 250 added none, so the page shows no environment source
+   the nine settings has one today and Phase 250 added none, so the page shows no environment source
    for them; the layer is there so a future setting that does have one is labelled and locked.
 2. **Admin setting**: the value saved on the page, stored in the QUIRK database.
 3. **`config.yaml`**: the value in the server's config file.
@@ -1732,6 +1733,7 @@ row (key, old value, new value, time, and a fingerprint of the token that made i
 | `security.trusted_targets` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. |
 | `security.allow_cleartext_broker_probe` | Permits broker management-API probes over plain HTTP and Redis probes with certificate checks off. Loosens a safety default; confirmation required. |
 | `security.allow_insecure_jwks` | Disables TLS certificate verification for JWKS fetches. Loosens a safety default; confirmation required. |
+| `security.require_current_sensor_push` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Shown in its own **Sensor pushes** section; turning it on tightens acceptance, so no confirmation is asked. |
 | `notifications` | Slack, email and webhook settings. Secrets are never stored: only the names of environment variables (see below). |
 | `scan.hardware_history_retention_days` | Whole days, 1 to 3650 (default 180). |
 | `scan.hardware_drift_event_retention_days` | Whole days, 1 to 3650 (default 365). |
@@ -2178,6 +2180,7 @@ security:
   allow_insecure_jwks: false
   api_token: ""
   cors_origins: []
+  require_current_sensor_push: false
   trusted_targets: []
 
 remediation_aliases: {}

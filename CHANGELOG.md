@@ -6,6 +6,11 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- Server Settings: new 'Require current sensor pushes' option (off by default).
+- Sensors page: new Push check column.
+
 ### Changed
 
 - CBOM consumers: the `quirk:fips140-3-status` property on algorithm components is no longer derived from the NIST
