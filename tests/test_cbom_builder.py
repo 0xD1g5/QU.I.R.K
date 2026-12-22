@@ -826,3 +826,77 @@ def test_report_inventory_fips_import_failure_is_logged_and_keeps_nist(monkeypat
     assert rows["RSA-2048"]["fips_status"] == "unknown"
     assert rows["RSA-2048"]["nist_level"] not in (None, "—")
     assert any("fips_approved" in r.getMessage() for r in caplog.records)
+
+
+def _cbom_algorithm_verdicts(bom):
+    out = {}
+    for c in bom.components:
+        cp = c.crypto_properties
+        if cp is None or cp.asset_type is None or cp.asset_type.value != "algorithm":
+            continue
+        level = cp.algorithm_properties.nist_quantum_security_level
+        out[c.name] = (level if level is not None else "—", _prop(c))
+    return out
+
+
+@pytest.mark.parametrize(
+    "protocol,alg,size",
+    [
+        ("JWT", "RS256", 2048),
+        ("JWT", "ES256", 256),
+        ("JWT", "HS256", 256),
+        ("JWT", "EdDSA", 256),
+        ("JWT", "ML-DSA-65", 1952),
+        ("DNSSEC", "RSASHA256", 2048),
+        ("DNSSEC", "ECDSAP256SHA256", 256),
+        ("SSH", "ssh-rsa", 3072),
+        ("SSH", "ssh-ed25519", 256),
+        (None, "RSA", 1024),
+        (None, "RSA", 2048),
+        (None, "ECDSA", 256),
+        (None, "Ed25519", 256),
+        (None, "ML-DSA-65", None),
+    ],
+)
+def test_report_inventory_matches_cbom_for_every_sized_key_kind(protocol, alg, size):
+    """263 review iteration 2 CR-01: the report inventory names, levels and FIPS
+    status of a certificate/token/host key must equal the CBOM's for the same
+    endpoint, for TLS family keys and for non-family names (JWT, DNSSEC, SSH,
+    PQC) that also carry a size. A size suffix on a non-family name (RS256-2048)
+    resolves to nothing and read NIST — / FIPS unknown.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    ep = _tls_endpoint(
+        protocol=protocol, cert_pubkey_alg=alg, cert_pubkey_size=size,
+        cipher_suite=None, cert_sig_alg=None, tls_version=None,
+    )
+    cbom = _cbom_algorithm_verdicts(build_cbom([ep]))
+    assert cbom, "the CBOM registered no component for the key"
+    report = {
+        r["name"]: (r["nist_level"], r["fips_status"])
+        for r in build_algorithm_inventory([ep])
+    }
+    assert report == cbom
+    assert all(fips != "unknown" for _, fips in report.values())
+
+
+@pytest.mark.parametrize("sizes", [(2048, 1024), (1024, 2048)])
+def test_report_inventory_bare_name_takes_worst_case_size_like_cbom(sizes):
+    """263 review iteration 2 CR-01: a non-family name seen at two sizes is one
+    report row with the CBOM component's worst-case verdict, in either order.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    eps = [
+        _tls_endpoint(
+            host=f"jwt{i}.example.com", protocol="JWT", cert_pubkey_alg="RS256",
+            cert_pubkey_size=size, cipher_suite=None, cert_sig_alg=None,
+            tls_version=None,
+        )
+        for i, size in enumerate(sizes)
+    ]
+    report = {
+        r["name"]: (r["nist_level"], r["fips_status"])
+        for r in build_algorithm_inventory(eps)
+    }
+    assert report == _cbom_algorithm_verdicts(build_cbom(eps))
+    assert report["RS256"][1] == "non-approved"

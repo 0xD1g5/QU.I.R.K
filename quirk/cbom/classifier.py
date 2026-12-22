@@ -453,6 +453,26 @@ def resolve_algorithm_key(name: str) -> str | None:
     return None
 
 
+def sized_key_name(alg: str, size: int | None) -> str:
+    """Name a key ``<alg>-<size>`` only when that resolves to a sized family.
+
+    Shared by the CBOM builder's TLS certificate-key branch and the report's
+    algorithm inventory, so both surfaces name a key the same way (Phase 263
+    D-07). ``RSA`` at 2048 bits becomes ``RSA-2048``. A name that is not a sized
+    family (``RS256``, ``RSASHA256``, ``ssh-rsa``, ``ML-DSA-65``) keeps its bare
+    form; a size suffix would make it resolve to nothing and read ``unknown``
+    (263 review iteration 2, CR-01). Callers pass ``size`` separately to
+    ``fips_status`` for the bare form.
+    """
+    if not size:
+        return alg
+    candidate = f"{alg}-{size}"
+    key = resolve_algorithm_key(candidate)
+    if key is not None and _SIZED_FAMILY_RE.fullmatch(key) is not None:
+        return candidate
+    return alg
+
+
 def classify_algorithm(
     name: str,
 ) -> tuple[CryptoPrimitive, int | None, int | None]:

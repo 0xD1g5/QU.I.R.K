@@ -36,7 +36,7 @@ from cyclonedx.model.crypto import (
 )
 
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
-from quirk.cbom.classifier import classify_algorithm
+from quirk.cbom.classifier import classify_algorithm, sized_key_name
 from quirk.compliance.cmvp import coverage_for_algorithm, historical_for_algorithm  # Phase 81 CMVP-01 / 263 D-17
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
@@ -924,9 +924,9 @@ def build_cbom(
 
             # Certificate public key algorithm
             if ep.cert_pubkey_alg:
-                pubkey_name = ep.cert_pubkey_alg
-                if ep.cert_pubkey_size:
-                    pubkey_name = f"{ep.cert_pubkey_alg}-{ep.cert_pubkey_size}"
+                # 263 review iteration 2 CR-01: one shared naming rule with the
+                # report inventory; only a sized family takes the -<size> suffix.
+                pubkey_name = sized_key_name(ep.cert_pubkey_alg, ep.cert_pubkey_size)
                 _register_algorithm(pubkey_name, algo_registry, key_size=ep.cert_pubkey_size)
 
             # Certificate signature algorithm

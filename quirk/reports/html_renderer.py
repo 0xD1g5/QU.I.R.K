@@ -40,35 +40,42 @@ def _score_color(band: str) -> str:
     }.get(band, "#aaaaaa")
 
 
-def _collect_algorithm_names(endpoints: List[Any]) -> List[str]:
-    """Derive the unique algorithm names observed in this scan from endpoints.
+def _collect_algorithm_key_sizes(endpoints: List[Any]) -> Dict[str, set]:
+    """Map each algorithm name observed in this scan to the key sizes seen for it.
 
     Sources: cipher_suite, cert_pubkey_alg (+ cert_pubkey_size),
-    tls_supported_ciphers_sample. Returns a sorted list of unique non-empty
-    algorithm/suite strings.
+    tls_supported_ciphers_sample. A name with no recorded size maps to
+    ``{None}``.
 
-    The certificate key is named ``<alg>-<size>`` when the size is known, exactly
-    as the CBOM builder's TLS branch names it, so the FIPS Status column applies
-    the table's key-size floor and agrees with the CBOM for the same scan
-    (Phase 263 D-07; review CR-01: a bare ``RSA`` read ``approved`` for a
-    1024-bit key).
+    The certificate key is named by ``quirk.cbom.classifier.sized_key_name``,
+    the same rule the CBOM builder's TLS branch uses: ``<alg>-<size>`` only when
+    that resolves to a sized family (``RSA-2048``), otherwise the bare name
+    (``RS256``, ``RSASHA256``, ``ssh-rsa``, ``ML-DSA-65``) with its size kept
+    here, so the FIPS Status column applies the key-size floor and agrees with
+    the CBOM (Phase 263 D-07; review CR-01, iterations 1 and 2).
     """
-    names: set = set()
+    try:
+        from quirk.cbom.classifier import sized_key_name
+    except ImportError:  # WR-05: the NIST column already logs this failure
+        def sized_key_name(alg, _size):  # type: ignore[no-redef]
+            return alg
+
+    names: Dict[str, set] = {}
     for ep in endpoints or []:
         cs = getattr(ep, "cipher_suite", "") or ""
         if isinstance(cs, str) and cs.strip():
-            names.add(cs.strip())
+            names.setdefault(cs.strip(), set()).add(None)
         alg = getattr(ep, "cert_pubkey_alg", "") or ""
         if isinstance(alg, str) and alg.strip():
-            size = getattr(ep, "cert_pubkey_size", None)
-            names.add(f"{alg.strip()}-{size}" if size else alg.strip())
+            size = getattr(ep, "cert_pubkey_size", None) or None
+            names.setdefault(sized_key_name(alg.strip(), size), set()).add(size)
         sample = getattr(ep, "tls_supported_ciphers_sample", "") or ""
         if isinstance(sample, str) and sample.strip():
             for tok in sample.split(","):
                 tok = tok.strip()
                 if tok:
-                    names.add(tok)
-    return sorted(names)
+                    names.setdefault(tok, set()).add(None)
+    return names
 
 
 CMVP_HISTORICAL_LABEL = "Historical (not a current validation)"
@@ -153,13 +160,24 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
         def _table_fips_status(_name, key_size=None):  # type: ignore[no-redef]
             return "unknown"
 
-    for name in _collect_algorithm_names(endpoints):
+    try:
+        from quirk.compliance.fips_approved import FIPS_STATUS_RANK as _rank
+    except ImportError:
+        _rank = {}
+
+    key_sizes = _collect_algorithm_key_sizes(endpoints)
+    for name in sorted(key_sizes):
         try:
             _, nist_level, _ = classify_algorithm(name)
         except Exception:
             nist_level = None
+        # Worst verdict over every key size seen for the name, the rule the CBOM
+        # builder applies to one bare-name component (263 review CR-02).
         try:
-            fips_status = _table_fips_status(name)
+            fips_status = max(
+                (_table_fips_status(name, size) for size in key_sizes[name]),
+                key=lambda status: _rank.get(status, 0),
+            )
         except Exception:
             fips_status = "unknown"
         try:

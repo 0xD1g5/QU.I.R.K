@@ -1591,3 +1591,12 @@ def fips_status(name: str, key_size: int | None = None) -> str:
     if minimum is not None and effective is not None and effective < minimum:
         return STATUS_NON_APPROVED
     return row["status"]
+
+
+# Worst verdict wins when one name stands for several keys (263 review CR-02).
+FIPS_STATUS_RANK: dict[str, int] = {
+    STATUS_APPROVED: 0,
+    STATUS_UNKNOWN: 1,
+    STATUS_NON_APPROVED: 2,
+}
+
