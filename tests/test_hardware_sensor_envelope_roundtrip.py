@@ -138,7 +138,9 @@ def test_empty_hardware_devices_is_distinct_from_omitted():
 def test_device_dict_excludes_identity_and_pk_columns():
     dev = _make_hardware_device()
     d = _hardware_device_to_dict(dev)
-    for excluded_key in ("id", "scan_id", "sensor_id", "segment"):
+    for excluded_key in (
+        "id", "scan_id", "sensor_id", "segment", "scan_run_id", "push_payload_id"
+    ):
         assert excluded_key not in d
 
 
@@ -151,7 +153,9 @@ def test_device_dict_covers_all_hardware_device_columns():
     dev = _make_hardware_device()
     d = _hardware_device_to_dict(dev)
     model_columns = {c.name for c in HardwareDevice.__table__.columns}
-    expected = model_columns - {"id", "scan_id"}
+    # Phase 262 D-02: scan_run_id / push_payload_id are console-side stamps,
+    # never on the sensor wire.
+    expected = model_columns - {"id", "scan_id", "scan_run_id", "push_payload_id"}
     assert set(d.keys()) == expected
 
 

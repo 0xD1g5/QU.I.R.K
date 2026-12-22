@@ -477,7 +477,9 @@ def test_injected_session_hw_failure_does_not_wipe_caller_pending_rows(
 # ---------------------------------------------------------------------------
 
 
-def _ingest_one(tmp_path, monkeypatch, device: dict) -> HardwareDevice:
+def _ingest_one(
+    tmp_path, monkeypatch, device: dict, payload_id: str | None = None
+) -> HardwareDevice:
     db_path = str(tmp_path / "hw_ingest.db")
     init_db(db_path)
     sensor_id = str(uuid.uuid4())
@@ -486,6 +488,8 @@ def _ingest_one(tmp_path, monkeypatch, device: dict) -> HardwareDevice:
         "quirk.dashboard.api.deps._default_db_path", lambda: db_path
     )
     env = _make_envelope(sensor_id, hardware_devices=[device])
+    if payload_id is not None:
+        env["payload_id"] = payload_id
     _ingest_envelope(env, config_path="", skip_replay_window=True, push_body=SKIP_PUSH_CHECK_FOR_TESTS)
     rows = _hw_rows(db_path, host=device["host"], port=device["port"])
     assert len(rows) == 1
@@ -553,7 +557,7 @@ def test_console_ingest_populates_every_hardware_device_column(
     omitted kwarg) stays NULL here and fails this gate."""
     columns = [
         c for c in HardwareDevice.__table__.columns
-        if c.name not in {"id", "scan_id"}
+        if c.name not in {"id", "scan_id", "scan_run_id"}
     ]
     device = _device_dict(host="10.0.0.42")
     # WR-04: the console stores only a NETWORK_OS_FAMILIES member.
@@ -561,9 +565,13 @@ def test_console_ingest_populates_every_hardware_device_column(
     for column in columns:
         if device.get(column.name) is None:
             device[column.name] = _populated_value(column)
-    row = _ingest_one(tmp_path, monkeypatch, device)
+    pushed_payload_id = str(uuid.uuid4())
+    row = _ingest_one(tmp_path, monkeypatch, device, payload_id=pushed_payload_id)
     missing = sorted(c.name for c in columns if getattr(row, c.name) is None)
     assert missing == [], f"console ingest drops: {missing}"
+    # Phase 262 D-02: push_payload_id is console-assigned (never read from the
+    # wire), so the forged value in the device dict must lose to the real one.
+    assert row.push_payload_id == pushed_payload_id
 
 
 @pytest.mark.parametrize(
