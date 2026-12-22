@@ -42,15 +42,25 @@ def _score_color(band: str) -> str:
 def _collect_algorithm_names(endpoints: List[Any]) -> List[str]:
     """Derive the unique algorithm names observed in this scan from endpoints.
 
-    Sources: cipher_suite, cert_pubkey_alg, tls_supported_ciphers_sample.
-    Returns a sorted list of unique non-empty algorithm/suite strings.
+    Sources: cipher_suite, cert_pubkey_alg (+ cert_pubkey_size),
+    tls_supported_ciphers_sample. Returns a sorted list of unique non-empty
+    algorithm/suite strings.
+
+    The certificate key is named ``<alg>-<size>`` when the size is known, exactly
+    as the CBOM builder's TLS branch names it, so the FIPS Status column applies
+    the table's key-size floor and agrees with the CBOM for the same scan
+    (Phase 263 D-07; review CR-01: a bare ``RSA`` read ``approved`` for a
+    1024-bit key).
     """
     names: set = set()
     for ep in endpoints or []:
-        for attr in ("cipher_suite", "cert_pubkey_alg"):
-            val = getattr(ep, attr, "") or ""
-            if isinstance(val, str) and val.strip():
-                names.add(val.strip())
+        cs = getattr(ep, "cipher_suite", "") or ""
+        if isinstance(cs, str) and cs.strip():
+            names.add(cs.strip())
+        alg = getattr(ep, "cert_pubkey_alg", "") or ""
+        if isinstance(alg, str) and alg.strip():
+            size = getattr(ep, "cert_pubkey_size", None)
+            names.add(f"{alg.strip()}-{size}" if size else alg.strip())
         sample = getattr(ep, "tls_supported_ciphers_sample", "") or ""
         if isinstance(sample, str) and sample.strip():
             for tok in sample.split(","):

@@ -18,7 +18,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved` (the Implementation Guidance names
   only the TLS 1.3 hybrids; under review). A name not in the table reads `unknown`. This is an algorithm-level
   statement, not a CMVP module validation, and the report's algorithm inventory reads a whole cipher-suite string as
-  `unknown`.
+  `unknown`. The report's algorithm inventory now names a certificate key with its size (`RSA-2048`, `RSA-1024`), as
+  the CBOM does, so a 1024-bit RSA key reads `non-approved` in the report as well as in the CBOM.
 - CBOM consumers: HTTP, UNKNOWN and ERROR scan rows no longer produce a `protocol:tls` component (or a certificate or
   algorithm component), so a CBOM no longer lists a TLS protocol for an endpoint that spoke plaintext HTTP or
   returned no handshake. Plaintext HTTP leaves one `quirk:coverage-note` property on the root component, `plaintext

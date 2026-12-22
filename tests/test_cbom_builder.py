@@ -580,9 +580,27 @@ def test_report_inventory_fips_status_from_table():
     from quirk.reports.html_renderer import build_algorithm_inventory
     ep = _tls_endpoint()
     rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
-    assert rows["RSA"]["fips_status"] == "approved"
+    assert rows["RSA-2048"]["fips_status"] == "approved"
     assert rows["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]["fips_status"] == "unknown"
     assert all(r["fips_status"] != "certified" for r in rows.values())
+
+
+def test_report_inventory_fips_status_honours_key_size_and_matches_cbom():
+    """263 review CR-01: an RSA-1024 cert must not read `approved` in the report.
+
+    The report inventory uses the same sized name as the CBOM's TLS branch, so
+    the FIPS Status column and the CBOM component agree for the same scan.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    ep = _tls_endpoint(cert_pubkey_alg="RSA", cert_pubkey_size=1024)
+    rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
+    assert "RSA" not in rows
+    assert rows["RSA-1024"]["fips_status"] == "non-approved"
+    assert rows["RSA-1024"]["fips_status"] == _alg_fips(build_cbom([ep]), "RSA-1024")
+    # A cert with no recorded size keeps the bare family name, as the CBOM does.
+    ep = _tls_endpoint(cert_pubkey_alg="RSA", cert_pubkey_size=None)
+    rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
+    assert rows["RSA"]["fips_status"] == _alg_fips(build_cbom([ep]), "RSA")
 
 
 def test_algorithm_component_has_fips_property():

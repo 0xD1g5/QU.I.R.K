@@ -101,8 +101,8 @@ def test_report_inventory_fips_status_identical_across_levels(monkeypatch):
         rows = {r["name"]: r for r in build_algorithm_inventory(_endpoints())}
         assert calls["n"] > 0, f"fake classifier never consulted at level {level}"
         fips_by_level[level] = {n: r["fips_status"] for n, r in rows.items()}
-        nist_by_level[level] = rows["RSA"]["nist_level"]
+        nist_by_level[level] = rows["RSA-2048"]["nist_level"]
     for level in LEVELS:
         assert fips_by_level[level] == fips_by_level[LEVELS[0]]
-    assert fips_by_level[0]["RSA"] == "approved"
+    assert fips_by_level[0]["RSA-2048"] == "approved"
     assert nist_by_level[0] == 0 and nist_by_level[5] == 5 and nist_by_level[None] == "—"
