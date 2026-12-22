@@ -310,3 +310,22 @@ def test_real_cache_dsa_has_no_active_coverage() -> None:
     for m in cmvp_mod.coverage_for_algorithm("AES-256-GCM"):
         assert m["status"] == "Active"
     cmvp_mod._CACHE = None
+
+
+def test_sized_dsa_key_name_keeps_its_historical_modules() -> None:
+    """263 review iteration 2 WR-01: a sized DSA certificate key (``DSA-1024``,
+    the name the report inventory and CBOM TLS branch use) resolves to the DSA
+    family, so its Historical CMVP modules are still listed.
+    """
+    import quirk.compliance.cmvp as cmvp_mod
+
+    assert cmvp_mod.normalize_for_cmvp_lookup("DSA-1024") == "DSA"
+    assert cmvp_mod.normalize_for_cmvp_lookup("dsa_2048") == "DSA"
+    assert cmvp_mod.normalize_for_cmvp_lookup("DSA") == "DSA"
+    # Not a sized DSA key name: must not be swept into the DSA family.
+    assert cmvp_mod.normalize_for_cmvp_lookup("dsa-sha256-extra") is None
+    cmvp_mod._CACHE = None
+    cmvp_mod._load_cache(force_reload=True)
+    assert cmvp_mod.coverage_for_algorithm("DSA-1024") == []
+    assert len(cmvp_mod.historical_for_algorithm("DSA-1024")) == 15
+    cmvp_mod._CACHE = None

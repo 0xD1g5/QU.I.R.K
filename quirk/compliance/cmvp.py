@@ -341,6 +341,10 @@ def normalize_for_cmvp_lookup(name: str) -> Optional[str]:
         return "RSA"
     if re.match(r"^ecdsa", key):
         return "ECDSA"
+    # 263 review iteration 2 WR-01: a sized DSA key name (``DSA-1024``) is the
+    # DSA family, as the bare name already is through _FAMILY_MAP.
+    if re.fullmatch(r"dsa[-_]\d{1,6}", key):
+        return "DSA"
     if re.match(r"^ecdh", key):
         return "KAS"
     if re.match(r"^(diffie-hellman|dh-group)", key):
