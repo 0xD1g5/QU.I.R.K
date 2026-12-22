@@ -534,7 +534,7 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 **Expected scanner findings:**
 
 - One `etype:18:aes256-cts-hmac-sha1-96` KERBEROS endpoint, SAFE, no finding (measured 2026-10-23)
-- Kerberos targets must be an FQDN (for example `dc.quirk.lab`, with a hosts entry you add); a bare IP such as `127.0.0.1` is used as the realm and the KDC answers principal-unknown, so the scan yields `kerberos-etypes-unavailable-principal-unknown`
+- List the KDC by FQDN (for example `dc.quirk.lab`, with a hosts entry you add). Since Phase 266 a bare IP such as `127.0.0.1` is never used as the realm: the scanner asks the KDC once under a placeholder realm, then reads the realm from the DC's LDAP rootDSE (`DC=quirk,DC=lab` gives `QUIRK.LAB`), and gives a "realm unknown" coverage row if neither names one. Expected realm here: `QUIRK.LAB` from the directory; not yet measured against this lab. Before Phase 266 the address itself was the realm and the KDC answered principal-unknown (measured 2026-10-23)
 - Known issues: the Samba KDC closes about half of its TCP connections with no reply (42 of 90 direct probes across two runs on 2026-10-23); the scanner retries once over TCP, then falls back to UDP, and the UDP answer is checked exactly like a TCP answer, so a UDP failure gives `kerberos-unreachable` and never a false `kerberos-no-preauth` (65 live scans on 2026-10-23: 0 such rows; 17 of them used UDP); the `samba-dc` healthcheck uses `smbclient`, which the image lacks, so the container never reports healthy; and host port 88 conflicts with macOS's own KDC
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-kerberos`
@@ -813,17 +813,18 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-tls-cert-defec
 The `fuzz-target` profile is a deliberately-weak FastAPI REST service designed as the
 canonical validation target for QU.I.R.K.'s active REST fuzzer (`--fuzz`). It exposes
 three intentional weaknesses: missing `Strict-Transport-Security` header (HSTS), an
-`http://` server URL in its OpenAPI spec (HTTP-only credential transmission), and a
+`http://` server URL in an OpenAPI spec that also declares a bearer security scheme (HTTP-only
+credential transmission, read from the spec), and a
 `/probe` endpoint that accepts JWT tokens **without algorithm verification** (RS256→HS256
 alg-confusion acceptance). All weaknesses are intentional and isolated to this profile.
 
 | Port  | Service      | Expected Finding (`service_detail`) | Severity |
 |-------|--------------|-------------------------------------|----------|
 | 20100 | fuzz-target  | `hsts_missing`                      | HIGH     |
-| 20100 | fuzz-target  | `http_creds`                        | HIGH     |
+| 20100 | fuzz-target  | `http_creds`                        | MEDIUM   |
 | 20100 | fuzz-target  | `alg_confusion`                     | CRITICAL |
 
-The oracle labels these `HSTS_MISSING`, `HTTP_ONLY_CRED` and `ALG_CONFUSION`. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
+The oracle labels these `HSTS_MISSING`, `HTTP_ONLY_CRED` and `ALG_CONFUSION`. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
 
 **Start:**
 
@@ -831,16 +832,22 @@ The oracle labels these `HSTS_MISSING`, `HTTP_ONLY_CRED` and `ALG_CONFUSION`. Th
 PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 ```
 
+**Rebuild after upgrading:** the fixture's spec gained its bearer security scheme in Phase 266. An
+image built before that still serves the old spec, which gives no `http_creds` row. Rebuild it
+with `docker compose build fuzz-target` in `quantum-chaos-enterprise-lab/` before starting the
+profile.
+
 **Validation scan:** the `quirk` CLI cannot aim `--fuzz` at this fixture. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is configured), so a plain-HTTP service on port 20100 is never the fuzz target, and a targets file containing `http://localhost:20100` is rejected as an invalid target because any token containing `/` is parsed as a CIDR. The endpoints below are for a direct `run_fuzz_scan(base_url="http://localhost:20100", ...)` call; this guide has not run one.
 
 When `--fuzz` is used against an HTTPS target, it needs the `[api]` extra (`pip install 'quirk-scanner[api]'`, which brings schemathesis), refuses to run without an interactive terminal, and waits for you to type `CONFIRM` before it sends any request. The fuzzer validates every request URL through the same scope gate as other scanners, so a loopback target needs `--allow-internal-targets`. To exercise the alg-confusion probe, also pass `--fuzz-jwt-alg-confusion` and an RS256 bearer token via `--auth-bearer`.
 
 > **Expected (the oracle's expectation for a direct `run_fuzz_scan` call, not reproduced here):** at minimum 2 findings: `hsts_missing` (HIGH) and `alg_confusion`
-> (CRITICAL) when the alg-confusion probe is also enabled with an RS256 bearer token.
+> (CRITICAL) when the alg-confusion probe is also enabled with an RS256 bearer token, plus one
+> `http_creds` (MEDIUM) row from the spec itself.
 
 **Available endpoints:**
 
-- `GET /openapi.json` — Minimal OpenAPI 3.0 spec with `http://localhost:20100` server URL (HTTP-only credential probe)
+- `GET /openapi.json` — Minimal OpenAPI 3.0 spec with `http://localhost:20100` server URL and a bearer security scheme with global `security` (spec-level `http_creds`)
 - `GET /.well-known/jwks.json` — Exposes RS256 public key for alg-confusion probe
 - `GET /probe` — Accepts any `Authorization: Bearer <token>` without algorithm verification (always returns 200 OK)
 
@@ -1718,7 +1725,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 20005     | registry                   | registry         | OUTDATED_CRYPTO_LIB                                                                           |
 | 20006     | gitea                      | source           | SOURCE rows with bundled rule ids (quirk.python.weak-hash.md5, quirk.go.weak-cipher.des, quirk.java.ecb-mode, ...) |
 | 20022     | ssh-weak                   | ssh-weak         | SSH_WEAK_ALGORITHMS                                                                           |
-| 20100     | fuzz-target                | fuzz-target      | hsts_missing HIGH / alg_confusion CRITICAL                                                    |
+| 20100     | fuzz-target                | fuzz-target      | hsts_missing HIGH / http_creds MEDIUM / alg_confusion CRITICAL                                |
 | 20221     | hwcompat-ssh               | hwcompat         | vendor=Unknown (SSH banner)                                                                   |
 | 20222     | hwcompat-http              | hwcompat         | vendor=HPE model=iLO5 (HTTP mgmt), only on a probed port (see §3.22)                          |
 | 20223/udp | hwcompat-snmp              | hwcompat         | vendor=Cisco fingerprint_method=snmp confidence=medium                                        |

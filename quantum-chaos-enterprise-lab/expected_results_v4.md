@@ -483,6 +483,17 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > because the macOS host KDC already holds `*.88` and `lab.sh up` for this profile fails there with
 > "ports are not available ... bind: address already in use".
 
+> **IP-literal targets since Phase 266.** The 2026-10-23 measurements below that used an
+> IP-literal target ran the scanner with the address itself as the realm; they are kept as
+> history. The scanner no longer does that: for an IP target it sends one AS-REQ under the
+> placeholder realm `QUIRK-REALM-PROBE.INVALID` (a wrong-realm reply that names a realm is
+> adopted), then reads `defaultNamingContext` from this DC's rootDSE on port 389. Expected here:
+> `DC=quirk,DC=lab` gives realm `QUIRK.LAB`, and the target then gives the same `etype:18` row as
+> `dc.quirk.lab`. If neither step names a realm, the target gets one `kerberos-unreachable` row
+> with the reason "realm unknown: the target is an IP address, the KDC reply did not name a realm,
+> and the directory did not expose one; use the KDC's host name", counted as a scan error. Live KDC
+> measurement: UNMEASURED (not run against this lab yet; tracked as a Phase 266 human-UAT item).
+
 | Port | Service | Etype ID | Etype Name | Expected Row | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|
 | 88 | samba-dc | 18 | aes256-cts-hmac-sha1-96 | `etype:18:aes256-cts-hmac-sha1-96` KERBEROS endpoint, no finding | SAFE |
@@ -523,9 +534,10 @@ code path produces, and it has been removed.
 it. Set `connectors.enable_kerberos: true` and `connectors.kerberos_targets: ["dc.quirk.lab"]` in the
 scan config (it needs the `[identity]` extra; the target must be an FQDN whose last two labels
 give the realm `QUIRK.LAB`, and `dc.quirk.lab` needs a local hosts entry you add pointing at the
-lab host). Measured 2026-10-23: the IP-literal target `127.0.0.1` makes the scanner use `127.0.0.1`
-as the realm, and the KDC answers KRB_ERROR 6, so the scan yields
-`kerberos-etypes-unavailable-principal-unknown` and never the etypes. Then:
+lab host). Measured 2026-10-23, before Phase 266: the IP-literal target `127.0.0.1` made the scanner
+use `127.0.0.1` as the realm, and the KDC answered KRB_ERROR 6, so the scan yielded
+`kerberos-etypes-unavailable-principal-unknown` and never the etypes. Since Phase 266 an IP target
+discovers its realm instead (see the note above; not yet measured live). Then:
 ```
 docker compose --profile kerberos up -d && sleep 15
 quirk --config config.yaml
@@ -1474,12 +1486,12 @@ PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 | Port | Service | Probe | Expected Finding | Severity | Notes |
 |-----:|---------|-------|-----------------|----------|-------|
 | 20100 | fuzz-target | HSTS missing | HSTS_MISSING | HIGH | No `Strict-Transport-Security` header on any response — deliberate |
-| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | HIGH | OpenAPI spec declares `http://localhost:20100` server URL — deliberate |
+| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
 | 20100 | fuzz-target | TLS downgrade | TLS_DOWNGRADE | HIGH | Service binds plain HTTP only; TLS downgrade probe fires if TLS later configured |
 | 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | CRITICAL | `/probe` accepts forged HS256 token signed with RS256 public key — deliberate |
 
 **Weak-target design:**
-- `GET /openapi.json` — minimal OpenAPI 3.0 spec with `http://` server URL (HTTP-only cred probe target); schemathesis can consume this spec to enumerate `/probe`
+- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); schemathesis can consume this spec to enumerate `/probe`. Since Phase 266 the global `security` also means the OpenAPI scanner no longer reports `/probe` as an unauthenticated endpoint. Rebuild the image after upgrading (`docker compose build fuzz-target`), or the old spec without the security scheme is served
 - `GET /.well-known/jwks.json` — exposes RS256 public key (JWKS fetch for alg-confusion probe)
 - `GET /probe` — accepts ANY `Authorization: Bearer <token>` without algorithm verification (alg-confusion probe target — returns `200 OK` for both legitimate RS256 and forged HS256 tokens)
 - No `Strict-Transport-Security` header on any response (HSTS probe target)
