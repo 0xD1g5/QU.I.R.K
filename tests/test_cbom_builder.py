@@ -575,6 +575,26 @@ def test_make_algorithm_component_bare_name_uses_key_size():
     assert _prop(_make_algorithm_component("RSA", "rsa", key_size=2048)) == "approved"
 
 
+@pytest.mark.parametrize("sizes", [(4096, 1024), (1024, 4096), (None, 1024), (1024, None)])
+def test_bare_name_fips_status_is_worst_case_not_first_registration(sizes):
+    """263 review CR-02: a bare-name component's FIPS status must not depend on
+    endpoint order. Two CODE_SIGNING keys of one family, 4096 and 1024 bits, give
+    one `RSA` component; it must read non-approved (the weak key) in either order,
+    and its parameterSetIdentifier must name the key that drove that verdict.
+    """
+    eps = [
+        _tls_endpoint(
+            host=f"signer{i}.example.com", protocol="CODE_SIGNING",
+            cert_pubkey_alg="RSA", cert_pubkey_size=size, cipher_suite=None,
+        )
+        for i, size in enumerate(sizes)
+    ]
+    bom = build_cbom(eps)
+    assert _alg_fips(bom, "RSA") == "non-approved"
+    comp = next(c for c in bom.components if c.name == "RSA")
+    assert comp.crypto_properties.algorithm_properties.parameter_set_identifier == "1024"
+
+
 def test_report_inventory_fips_status_from_table():
     """CBOM-06 (D-04, Open Q3): suite strings read unknown; never certified."""
     from quirk.reports.html_renderer import build_algorithm_inventory

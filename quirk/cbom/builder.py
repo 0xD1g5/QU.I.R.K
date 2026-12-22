@@ -410,8 +410,8 @@ def _make_algorithm_component(
     # table (Phase 263 D-07), never from the NIST quantum level and never from
     # CMVP name matching. v4.10-D-01 still forbids the "certified" tier. Phase 81
     # CMVP-01 / D-81-R3: quirk:cmvp-coverage is an *additional* informational
-    # property alongside it. Note: the status of a bare name is fixed by the first
-    # registration's key_size (same as parameter_set_identifier).
+    # property alongside it. Note: when a bare name is registered several times,
+    # _register_algorithm keeps the worst-case status and its key_size (CR-02).
     # Imported here, not at module top: fips_approved imports quirk.cbom.classifier,
     # whose package __init__ imports this module, so a top-level import makes
     # `import quirk.compliance.fips_approved` fail in a fresh interpreter.
@@ -473,11 +473,34 @@ def _register_algorithm(
     registry: dict[str, Component],
     key_size: int | None = None,
 ) -> str:
-    """Ensure an algorithm component exists in registry; return its bom_ref key."""
+    """Ensure an algorithm component exists in registry; return its bom_ref key.
+
+    A bare name (``RSA``) registered again with a key_size whose FIPS verdict is
+    worse than the existing component's is rebuilt at that key_size, so the
+    component carries the worst-case status and the parameterSetIdentifier that
+    produced it, whatever the endpoint order (Phase 263 review CR-02).
+    """
     bom_ref_key = _normalize_bom_ref_key(name)
     if bom_ref_key not in registry:
         registry[bom_ref_key] = _make_algorithm_component(name, bom_ref_key, key_size)
+    elif key_size is not None:
+        from quirk.compliance.fips_approved import fips_status
+
+        existing = registry[bom_ref_key]
+        current = next(
+            (p.value for p in existing.properties if p.name == "quirk:fips140-3-status"),
+            None,
+        )
+        candidate = fips_status(existing.name, key_size)
+        if _FIPS_STATUS_RANK.get(candidate, 0) > _FIPS_STATUS_RANK.get(current, 0):
+            registry[bom_ref_key] = _make_algorithm_component(
+                existing.name, bom_ref_key, key_size
+            )
     return bom_ref_key
+
+
+# Worst verdict wins when one bare-name component stands for several keys.
+_FIPS_STATUS_RANK = {"approved": 0, "unknown": 1, "non-approved": 2}
 
 
 def _extract_fp(service_detail: str | None) -> str | None:
