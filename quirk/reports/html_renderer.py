@@ -60,14 +60,31 @@ def _collect_algorithm_names(endpoints: List[Any]) -> List[str]:
     return sorted(names)
 
 
+CMVP_HISTORICAL_LABEL = "Historical (not a current validation)"
+CMVP_NO_ACTIVE_LABEL = "No Active module in the CMVP catalog."
+CMVP_NOT_IN_CATALOG = "Not in CMVP catalog"
+
+
+def _cmvp_module_names(modules: Any) -> List[str]:
+    return [
+        (m.get("name") if isinstance(m, dict) else str(m))
+        for m in (modules or [])
+        if (isinstance(m, dict) and m.get("name")) or (not isinstance(m, dict))
+    ]
+
+
 def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
     """Build the `algorithms` template context (Phase 81 / CMVP-06).
 
-    Each row carries: name, nist_level, fips_status, cmvp_coverage.
+    Each row carries: name, nist_level, fips_status, cmvp_coverage (Active
+    names), cmvp_historical (Historical names), cmvp_cell (the one rendered string).
 
     `cmvp_coverage` is a comma-joined list of CMVP module names that cover the
-    algorithm, or None for empty matches (the template renders the literal
-    "Not in CMVP catalog" in that case).
+    algorithm (Active only, Phase 263 D-17), or None. `cmvp_cell` is computed once
+    here and rendered verbatim by the HTML, executive and technical reports:
+    Active names; Active names + ". Historical (not a current validation): ...";
+    "No Active module in the CMVP catalog. Historical (...): ..."; or the literal
+    "Not in CMVP catalog".
 
     Implementation notes:
     - `quirk.compliance.cmvp.coverage_for_algorithm` is imported LAZILY (inside
@@ -95,6 +112,12 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
             return []
 
     try:
+        from quirk.compliance.cmvp import historical_for_algorithm
+    except ImportError:
+        def historical_for_algorithm(_name: str):  # type: ignore[no-redef]
+            return []
+
+    try:
         from quirk.cbom.classifier import classify_algorithm
         from quirk.compliance.fips_approved import fips_status as _table_fips_status
     except ImportError:
@@ -117,17 +140,29 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
             coverage = coverage_for_algorithm(name) or []
         except Exception:
             coverage = []
-        module_names = [
-            (m.get("name") if isinstance(m, dict) else str(m))
-            for m in coverage
-            if (isinstance(m, dict) and m.get("name")) or (not isinstance(m, dict))
-        ]
+        module_names = _cmvp_module_names(coverage)
+        try:
+            historical = historical_for_algorithm(name) or []
+        except Exception:
+            historical = []
+        hist_names = _cmvp_module_names(historical)
         cmvp_coverage = ", ".join(module_names) if module_names else None
+        cmvp_historical = ", ".join(hist_names) if hist_names else None
+        if module_names and hist_names:
+            cmvp_cell = f"{cmvp_coverage}. {CMVP_HISTORICAL_LABEL}: {cmvp_historical}"
+        elif module_names:
+            cmvp_cell = cmvp_coverage
+        elif hist_names:
+            cmvp_cell = f"{CMVP_NO_ACTIVE_LABEL} {CMVP_HISTORICAL_LABEL}: {cmvp_historical}"
+        else:
+            cmvp_cell = CMVP_NOT_IN_CATALOG
         rows.append({
             "name": name,
             "nist_level": nist_level if nist_level is not None else "—",
             "fips_status": fips_status,
             "cmvp_coverage": cmvp_coverage,
+            "cmvp_historical": cmvp_historical,
+            "cmvp_cell": cmvp_cell,
         })
     return rows
 

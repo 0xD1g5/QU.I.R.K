@@ -38,7 +38,7 @@ from cyclonedx.model.crypto import (
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
 from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance.fips_approved import fips_status
-from quirk.compliance.cmvp import coverage_for_algorithm  # Phase 81 CMVP-01: informational coverage list
+from quirk.compliance.cmvp import coverage_for_algorithm, historical_for_algorithm  # Phase 81 CMVP-01 / 263 D-17
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
 
@@ -418,6 +418,12 @@ def _make_algorithm_component(
     if _cmvp_coverage:
         _module_names = ", ".join(m["name"] for m in _cmvp_coverage)
         properties.append(Property(name="quirk:cmvp-coverage", value=_module_names))
+    # Phase 263 D-17: quirk:cmvp-coverage is Active-only. Historical certificates
+    # are listed separately and are never current coverage. Revoked never appears.
+    _cmvp_historical = historical_for_algorithm(name)
+    if _cmvp_historical:
+        _hist_names = ", ".join(m["name"] for m in _cmvp_historical)
+        properties.append(Property(name="quirk:cmvp-historical", value=_hist_names))
     return Component(
         name=name,
         type=ComponentType.CRYPTOGRAPHIC_ASSET,
