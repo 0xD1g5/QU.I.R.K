@@ -414,26 +414,30 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
 # Public entry point
 # ---------------------------------------------------------------------------
 
-def scan_openapi_spec(
+def load_openapi_spec(
     path_or_url: str,
     *,
     cfg_targets: Optional[list] = None,
     allow_internal: bool = False,
     outcomes=None,
-) -> List[CryptoEndpoint]:
-    """Parse an OpenAPI spec from a local file or scope-gated URL and return findings.
+) -> dict:
+    """Read, parse and guard an OpenAPI spec; return the guarded spec dict.
+
+    266 D-09: this is the single load step for both the OpenAPI phase and the
+    REST fuzz phase, so a URL spec is fetched once per scan and the fuzzer sees
+    exactly the document the scope, SSRF and external-$ref guards accepted.
 
     Args:
         path_or_url: Local file path or HTTP/HTTPS URL to the spec.
-        cfg_targets: List of target base URLs from AppConfig.targets. Required when
+        cfg_targets: Target hosts from AppConfig.targets. Required when
             path_or_url is a URL (scope gate enforced). Safe to pass [] for local files.
-
-    Returns:
-        List of CryptoEndpoint(protocol="OPENAPI") rows.
+        allow_internal: Permit loopback/private spec URLs (SSRF gate).
+        outcomes: Optional TargetOutcomes sink with the spec location as its sole target.
 
     Raises:
-        SpecParsingError: On SSRF attempt, oversized spec, out-of-scope URL, or missing file.
-        Does NOT raise on missing optional dep — returns a degraded endpoint instead.
+        SpecParsingError: On SSRF attempt, oversized spec, out-of-scope URL,
+            missing file, parse failure or external $ref. The outcome is recorded
+            (when ``outcomes`` is given) before the raise.
 
     Security:
         - _assert_no_external_refs() called BEFORE _oas_validate() (SPEC-03 SSRF)
@@ -445,31 +449,7 @@ def scan_openapi_spec(
     # 235.3 D-05: the single target is the spec location (label contract).
     _outcome_target = outcomes.sole_target() if outcomes is not None else None
 
-    # Determine if input is a URL or a local file path
-    is_url = bool(path_or_url) and (
-        path_or_url.startswith("http://") or path_or_url.startswith("https://")
-    )
-
-    # Graceful degradation: missing optional dep → missing_extra endpoint, never raise.
-    # A URL is recorded without userinfo, query or fragment (D-10).
-    if not OPENAPI_AVAILABLE:
-        if not path_or_url:
-            degraded_host = "unknown"
-        elif is_url:
-            degraded_host = _redact_url_preview(path_or_url, max_len=64)
-        else:
-            degraded_host = path_or_url[:64]
-        return [CryptoEndpoint(
-            host=degraded_host,
-            port=0,
-            protocol="OPENAPI",
-            service_detail="openapi-spec-validator not installed",
-            severity="INFO",
-            scan_error_category="missing_extra",
-            scanned_at=_scanned_at(),
-        )]
-
-    if is_url:
+    if _is_spec_url(path_or_url):
         raw_bytes = _fetch_spec_bytes_from_url(
             path_or_url, _targets, allow_internal=allow_internal,
             outcomes=outcomes, outcome_target=_outcome_target,
@@ -496,6 +476,66 @@ def scan_openapi_spec(
         raise
     if outcomes is not None:
         outcomes.record(_outcome_target, OUTCOME_ANSWERED)
+    return spec_dict
+
+
+def _is_spec_url(path_or_url: str) -> bool:
+    return bool(path_or_url) and (
+        path_or_url.startswith("http://") or path_or_url.startswith("https://")
+    )
+
+
+def scan_openapi_spec(
+    path_or_url: str,
+    *,
+    cfg_targets: Optional[list] = None,
+    allow_internal: bool = False,
+    outcomes=None,
+    spec_dict: Optional[dict] = None,
+) -> List[CryptoEndpoint]:
+    """Parse an OpenAPI spec from a local file or scope-gated URL and return findings.
+
+    Args:
+        path_or_url: Local file path or HTTP/HTTPS URL to the spec.
+        cfg_targets: List of target base URLs from AppConfig.targets. Required when
+            path_or_url is a URL (scope gate enforced). Safe to pass [] for local files.
+        spec_dict: 266 D-09 seam. A dict already returned by load_openapi_spec();
+            when given, the load step (read/fetch, parse, guards, outcome
+            recording) is skipped and only validation and extraction run.
+
+    Returns:
+        List of CryptoEndpoint(protocol="OPENAPI") rows.
+
+    Raises:
+        SpecParsingError: On SSRF attempt, oversized spec, out-of-scope URL, or missing file.
+        Does NOT raise on missing optional dep — returns a degraded endpoint instead.
+
+    Security: see load_openapi_spec(), which performs every guarded step.
+    """
+    # Graceful degradation: missing optional dep → missing_extra endpoint, never raise.
+    # A URL is recorded without userinfo, query or fragment (D-10).
+    if not OPENAPI_AVAILABLE:
+        if not path_or_url:
+            degraded_host = "unknown"
+        elif _is_spec_url(path_or_url):
+            degraded_host = _redact_url_preview(path_or_url, max_len=64)
+        else:
+            degraded_host = path_or_url[:64]
+        return [CryptoEndpoint(
+            host=degraded_host,
+            port=0,
+            protocol="OPENAPI",
+            service_detail="openapi-spec-validator not installed",
+            severity="INFO",
+            scan_error_category="missing_extra",
+            scanned_at=_scanned_at(),
+        )]
+
+    if spec_dict is None:
+        spec_dict = load_openapi_spec(
+            path_or_url, cfg_targets=cfg_targets,
+            allow_internal=allow_internal, outcomes=outcomes,
+        )
 
     # Lenient structural validation (warns but does not block on ValidationError)
     _validate_spec_lenient(spec_dict)

@@ -1,4 +1,5 @@
 import argparse
+import copy
 import json
 import math
 import multiprocessing
@@ -4517,13 +4518,18 @@ def main():
         # ==============================
         # OpenAPI spec scan phase (Phase 94 SPEC-01/02/03)
         # ==============================
+        # 266 D-09: the guarded spec dict the OpenAPI phase loaded, handed to
+        # the fuzz phase so a URL spec is fetched once and fuzzed. Stays None
+        # when no spec was loaded (no path, missing extra, refused, unreadable).
+        _openapi_spec_cell = [None]
+
         def _run_openapi_phase():
             _recorder = run_stats["phase_records"]
             _spec_path = getattr(getattr(cfg, "scan", None), "openapi_spec_path", None)
             if not _spec_path:
                 return _recorder.skip("no-eligible-targets", "scan.openapi_spec_path is not set")
             from quirk.scanner.openapi_scanner import (
-                OPENAPI_AVAILABLE, scan_openapi_spec, SpecParsingError,
+                OPENAPI_AVAILABLE, load_openapi_spec, scan_openapi_spec, SpecParsingError,
             )
             if not OPENAPI_AVAILABLE:
                 # Review B-CR-02: the degraded row carries no scan_error and no
@@ -4537,11 +4543,22 @@ def main():
                 _target_list = list(getattr(cfg.targets, "fqdns", []) or [])
             _outcomes = TargetOutcomes([_spec_path])
             try:
+                # 266 D-09: load once (scope, SSRF and $ref guards, outcome
+                # recording), keep a copy for the fuzz phase, then extract
+                # rows from the same dict without a second read or fetch.
+                _spec_dict = load_openapi_spec(
+                    _spec_path,
+                    cfg_targets=_target_list,
+                    allow_internal=cfg.security.allow_internal_targets,
+                    outcomes=_outcomes,
+                )
+                _openapi_spec_cell[0] = copy.deepcopy(_spec_dict)
                 _rows = scan_openapi_spec(
                     _spec_path,
                     cfg_targets=_target_list,
                     allow_internal=cfg.security.allow_internal_targets,
                     outcomes=_outcomes,
+                    spec_dict=_spec_dict,
                 )
             except SpecParsingError as exc:
                 logger.error(f"OpenAPI spec parse error: {safe_str(exc)}")
@@ -4560,11 +4577,11 @@ def main():
         # 235.3 P-03: fuzz_scanning is interactive-only (--fuzz, not a cfg.connectors flag); exempt from the D-03 ran-vs-skipped rule
         def _run_fuzz_phase():
             _recorder = run_stats["phase_records"]
-            # Guard: --fuzz must be set and openapi_endpoints must exist (no spec → no fuzz)
+            # Guard: --fuzz must be set and the OpenAPI phase must have loaded a
+            # spec dict (266 D-09/D-10). The guard reads the dict, not the
+            # posture rows: a spec with zero rows is still fuzzed (Pitfall 6).
             if not getattr(args, "fuzz", False):
                 return _recorder.skip("disabled-by-config", "--fuzz not set")
-            if not openapi_endpoints:
-                return _recorder.skip("no-eligible-targets", "no OpenAPI endpoints discovered")
             _spec_path = getattr(getattr(cfg, "scan", None), "openapi_spec_path", None)
             if not _spec_path:
                 # Review IN-02: classified skip (was a bare `return []` that
@@ -4576,19 +4593,16 @@ def main():
             _fqdns = []
             if hasattr(cfg, "targets") and cfg.targets is not None:
                 _fqdns = list(getattr(cfg.targets, "fqdns", []) or [])
+            if _openapi_spec_cell[0] is None:
+                # 266 D-10: honest skip (was a file-only re-read whose failure
+                # on a URL spec returned a bare [] recorded as "ran").
+                return _recorder.skip(
+                    "no-eligible-targets", "OpenAPI spec was not loaded; nothing to fuzz",
+                )
             _base_url = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
-            # Re-parse spec dict for the fuzzer (same spec already security-validated above)
-            from quirk.scanner.openapi_scanner import (
-                _load_spec_bytes_from_file,
-                _parse_spec_dict,
-                SpecParsingError,
-            )
-            try:
-                _raw = _load_spec_bytes_from_file(_spec_path)
-                _spec_dict = _parse_spec_dict(_raw)
-            except (SpecParsingError, Exception) as exc:
-                logger.error(f"REST fuzz: spec re-parse error: {safe_str(exc)}")
-                return []
+            # 266 D-09: the OpenAPI phase's guarded dict, copied so the fuzzer
+            # cannot mutate the phase's own copy.
+            _spec_dict = copy.deepcopy(_openapi_spec_cell[0])
             from quirk.scanner.rest_fuzzer import run_fuzz_scan
             # Single gate call: run_fuzz_scan owns confirm_fuzz_gate internally.
             # The CLI passes prompt_fn=input and is_tty=sys.stdin.isatty() so the

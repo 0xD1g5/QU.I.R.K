@@ -605,13 +605,16 @@ def test_openapi_guard_no_spec_path_reports_no_eligible_targets_not_ran() -> Non
     assert row["reason"] == "no-eligible-targets"
 
 
-def _fuzz_guard(recorder, fuzz_flag: bool, openapi_endpoints: list):
-    """Mirrors run_scan.py's `_run_fuzz_phase` two classified guards exactly
-    (post Plan 04)."""
+def _fuzz_guard(recorder, fuzz_flag: bool, openapi_spec_dict):
+    """Mirrors run_scan.py's `_run_fuzz_phase` classified guards (266 D-09/D-10):
+    the guard reads the spec dict the OpenAPI phase loaded, not its posture
+    rows, so a loaded spec with zero rows is still fuzzed."""
     if not fuzz_flag:
         return recorder.skip("disabled-by-config", "--fuzz not set")
-    if not openapi_endpoints:
-        return recorder.skip("no-eligible-targets", "no OpenAPI endpoints discovered")
+    if openapi_spec_dict is None:
+        return recorder.skip(
+            "no-eligible-targets", "OpenAPI spec was not loaded; nothing to fuzz",
+        )
     return None
 
 
@@ -619,7 +622,7 @@ def test_fuzz_guard_flag_unset_reports_disabled_by_config() -> None:
     from run_scan import _PhaseRecorder, _PHASE_SKIPPED
 
     recorder = _PhaseRecorder()
-    result = _fuzz_guard(recorder, fuzz_flag=False, openapi_endpoints=[])
+    result = _fuzz_guard(recorder, fuzz_flag=False, openapi_spec_dict=None)
     assert result is _PHASE_SKIPPED
     recorder.record_skipped("fuzz_scanning")
     assert recorder.rows()[0]["reason"] == "disabled-by-config"
@@ -629,10 +632,13 @@ def test_fuzz_guard_no_openapi_endpoints_reports_no_eligible_targets() -> None:
     from run_scan import _PhaseRecorder, _PHASE_SKIPPED
 
     recorder = _PhaseRecorder()
-    result = _fuzz_guard(recorder, fuzz_flag=True, openapi_endpoints=[])
+    result = _fuzz_guard(recorder, fuzz_flag=True, openapi_spec_dict=None)
     assert result is _PHASE_SKIPPED
     recorder.record_skipped("fuzz_scanning")
     assert recorder.rows()[0]["reason"] == "no-eligible-targets"
+    assert recorder.rows()[0]["detail"] == "OpenAPI spec was not loaded; nothing to fuzz"
+    # A loaded spec (even one with zero posture rows) passes the guard.
+    assert _fuzz_guard(recorder, fuzz_flag=True, openapi_spec_dict={}) is None
 
 
 # ---------------------------------------------------------------------------
@@ -756,7 +762,7 @@ def test_all_skip_details_are_nonempty_strings() -> None:
         lambda: _jwt_guard(recorder, _mk_cfg(enable_jwt=True, jwt_targets=[])),
         lambda: _smime_guard(recorder, _mk_cfg(enable_smime=True, smime_targets=["x"]), True),
         lambda: _openapi_guard(recorder, spec_path=None),
-        lambda: _fuzz_guard(recorder, fuzz_flag=False, openapi_endpoints=[]),
+        lambda: _fuzz_guard(recorder, fuzz_flag=False, openapi_spec_dict=None),
         lambda: _s3_guard(recorder, enable_s3=True, boto3_available=False),
         lambda: _vault_guard(recorder, enable_vault=True, hvac_available=True, vault_addr=""),
         lambda: _email_guard(recorder, enable_email=False, cfg_email_skip=True, email_hosts=[]),
