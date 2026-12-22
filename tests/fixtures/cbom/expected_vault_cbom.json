@@ -4,6 +4,7 @@
       "asset_type": "algorithm",
       "bom_ref": "crypto/algorithm/rsa",
       "cipher_suite_names": [],
+      "fips_status": "approved",
       "name": "RSA",
       "protocol_type": null,
       "protocol_version": null,

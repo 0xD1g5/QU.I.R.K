@@ -184,6 +184,14 @@ def _normalize_bom_for_snapshot(bom) -> dict:
 
         type_value = c.type.value if getattr(c, "type", None) is not None else None
 
+        # Phase 263 D-18: record the FIPS status property (None for
+        # non-algorithm components). no other quirk: property is recorded.
+        fips_status_value = None
+        for prop in (getattr(c, "properties", None) or []):
+            if getattr(prop, "name", None) == "quirk:fips140-3-status":
+                fips_status_value = prop.value
+                break
+
         rows.append({
             "bom_ref": str(bom_ref_value),
             "name": c.name,
@@ -192,6 +200,7 @@ def _normalize_bom_for_snapshot(bom) -> dict:
             "protocol_type": protocol_type,
             "protocol_version": protocol_version,
             "cipher_suite_names": cipher_suite_names,
+            "fips_status": fips_status_value,
         })
     rows.sort(key=lambda r: r["bom_ref"])
     return {"components": rows}

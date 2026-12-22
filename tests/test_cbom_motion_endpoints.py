@@ -359,6 +359,19 @@ def _build_pki_lab_endpoints() -> list[CryptoEndpoint]:
             scan_error_category="coverage_gap",
             service_detail="pqc-hybrid-detected|advisory=openssl-too-old",
         ),
+        # Phase 263 D-18: phantom-row inputs proving CBOM-07 by absence (255 D-28 precedent)
+        CryptoEndpoint(
+            host="localhost", port=80, protocol="HTTP",
+            service_detail="HTTP/1.1 200", tls_version="HTTP/1.1 200",
+        ),
+        CryptoEndpoint(
+            host="localhost", port=9999, protocol="UNKNOWN",
+            service_detail="OPEN_NOT_TLS", tls_version="OPEN_NOT_TLS",
+        ),
+        CryptoEndpoint(
+            host="pki-scanner", port=0, protocol="ERROR",
+            scan_error="connection refused", scan_error_category="exception",
+        ),
     ]
 
 
