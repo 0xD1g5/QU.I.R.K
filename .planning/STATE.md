@@ -4,13 +4,13 @@ milestone: v5.33
 milestone_name: Evidence Truth
 status: planning
 last_updated: "2026-12-22T01:30:00.000Z"
-last_activity: "2026-12-21 -- v5.33 Evidence Truth opened (Phases 262-267, 29 requirements); next /gsd-discuss-phase 262"
+last_activity: "2026-12-22 -- Phase 262 Hardware Scan Scoping complete on v533-open (CI green 99ee92c4, verification human_needed 5/5); executing Phase 263 (autonomous, stacked branch)"
 progress:
   total_phases: 6
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 12
+  completed_plans: 12
+  percent: 17
 ---
 
 # Project State
@@ -1633,9 +1633,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: Not started (v5.33 roadmap defined, Phases 262–267)
-Plan: —
-Status: Ready to plan. 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
+Phase: 263 of 262–267 (CBOM and Compliance Assertion Truth) — executing; Phase 262 complete
+Plan: 263-01 of 9
+Status: Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
 Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images (ROADMAP `## Backlog` byte-identical); no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.32 Close Record — superseded as Current Position 2026-12-21 (v5.33 opened)
