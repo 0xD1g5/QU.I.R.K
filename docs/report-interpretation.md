@@ -679,6 +679,23 @@ The HTML report file itself stays collapsed.
 
 **Devices found only by the SNMP sweep (Phase 259).** A device that only the bulk SNMP sweep found, with no SSH endpoint, now gets the same catalog PQC status and confidence that fingerprinting gives the same `sysDescr`; before Phase 259 it stayed `unknown`. On the first scans after upgrading, such a device can record one `tier_crossing` event in Recent Lifecycle Changes (§10.10), for example a Palo Alto firewall moving from Tier 2 to Tier 1, and a vendor can record one `pqc_status_change` in Vendor PQC Status Trends (§10.13), for example `unknown` → `partial`. Both are one-time churn from the new rating, not a change on the device; the vendor trend event could also fire before Phase 259, when sweep and fingerprint ratings disagreed. No `cve_delta` event fires for an SNMP device because of the upgrade. See `docs/operators-guide.md` §9.7 and §9.10.
 
+### 10.0 Per-Scan and Fleet-Wide Hardware Views (Phase 262)
+
+Every hardware surface is either **per-scan** (it shows the devices one scan found) or **fleet-wide** (it shows every device on record across all scans). Before Phase 262 the two were mixed: a report could list a device that a different scan found. They are now separate.
+
+| Per-scan surfaces (one scan's own devices) | Fleet-wide surfaces (all scans) |
+|---|---|
+| The CLI report, including the PDF and DOCX built from it | The dashboard Hardware page |
+| The dashboard `/print` page and Export PDF | `GET /api/hardware/drift` and `GET /api/hardware/vendor-trends` |
+| The per-scan CBOM | The check-in re-probe (`--check-in`, `docs/operators-guide.md` §9.9) |
+| The merged sensor CBOM, over the union of its own sensor pushes | The Compare page's "Fleet-wide hardware changes between these two scans' dates" block |
+| Exposure-map hardware edges | |
+| The report's Recent Lifecycle Changes and Vendor PQC Status Trends sections | |
+
+**The rule for a per-scan report.** It shows only the devices that scan itself found with a successful probe. A device whose probe failed in this scan is absent from this scan's report; another scan's observation of it is never carried in. A sensor session's hardware is the devices that push reported, and the merged sensor CBOM covers the union of its own pushes only. The Hardware page is where you see a device across scans: a device missing from one scan's report but on the Hardware page was found by a different scan, a check-in or a sensor push, and the page's "Last seen in scan" column names which.
+
+**Legacy rows (before 5.33).** Hardware rows written before 5.33 carry no scan key. They appear only in fleet-wide views, labelled "Scan not recorded (before 5.33)". They never appear on a client deliverable (a scan report, `/print`, Export PDF or either CBOM). They are never deleted and never backfilled; the retention purge described in §10.9 is unchanged, and purging older rows is an operator decision, not a feature.
+
 ### 10.1 The DEVICE / FIRMWARE Component Hierarchy
 
 Each hardware device found during a scan is represented by two linked components in the CBOM:
@@ -875,6 +892,8 @@ matched CVE as a link to its NVD detail page plus the overall confidence label.
 
 **Where the firmware version comes from (Phase 259).** A device's version is read from its SNMP `sysDescr`, from HTTP management page text, or from its SSH banner, and also from the Modbus or BACnet probe for OT devices. Reach is partial: Cisco IOS and Juniper Junos versions are read from `sysDescr`; FortiOS and PAN-OS versions are not read from SNMP (their `sysDescr` carries none and the vendor version OIDs are not queried); an SSH banner almost never carries the OS release, for any of these vendors. A device whose version is not read, or whose version cannot be parsed, or that sits on a different train from a single-range boundary that names one, matches no version-ranged catalog entry. When the lookup reached such an entry for the device's vendor and OS family but could not compare the device's version with it, the CVEs cell reads "version not compared with curated catalog" on the HTML, DOCX and Export PDF reports and the dashboard, not "no CVE match in curated catalog". A Junos device on a release line the multi-branch entry does not list is compared (it is not on an affected line) and reads "no CVE match in curated catalog". Neither text is evidence the firmware is unaffected. `docs/operators-guide.md` §9.5 has the per-vendor, per-surface table.
 
+**Cisco IOS XE (Phase 262).** The catalog's two Cisco IOS entries were checked against the NVD for IOS XE coverage (2026-12-21). CVE-2017-12240: NVD lists no `cisco:ios_xe` vulnerable product, and the Cisco advisory names no IOS XE release, so no IOS XE entry was added. CVE-2016-6382: NVD lists 62 exact IOS XE versions (60 in the legacy 3.x.y numbering and 2 in the 16.x numbering) and no version ranges, so no range boundary could be written and no entry was added. Neither result says IOS XE is unaffected. Limit: IOS XE ISR 4000 and ASR 1000 devices report an IOSd version in 15.x through SNMP `sysDescr`, which is not the XE release number, so they read "version not compared with curated catalog" against any XE-numbered entry. Follow-up ledger rows: `261221-hw-cve-iosd-to-iosxe-release-mapping` and `261221-hw-cve-exact-version-membership`.
+
 **Confidence vocabulary:**
 
 | Confidence | Meaning |
@@ -943,15 +962,18 @@ data's 30-day cadence).
 
 ### 10.9 Last-Known-Good Current-State Projection (Phase 154)
 
-As of Phase 154, every Hardware Inventory surface (HTML/DOCX report, dashboard `/hardware`
-tab, CBOM DEVICE/FIRMWARE hierarchy) shows each device's most recent **successful** observation,
-not simply the most recent scan run. If a device's latest probe fails — the device is offline,
-the port stopped responding, or the probe errored — that device still appears with its
-previous, last-known-good vendor/model/tier data instead of vanishing from the inventory or
-flipping to a spurious `Unknown` row. All four surfaces were rewritten together in Phase 154
-specifically to keep this behavior consistent across the report writer, the merge/CBOM path,
-and both dashboard hardware queries — a device is never present on one surface and missing
-from another because of a single failed probe.
+As of Phase 154, the dashboard Hardware page shows each device's most recent **successful**
+observation across all scans, not simply the most recent scan run. If a device's latest probe
+fails — the device is offline, the port stopped responding, or the probe errored — that device
+still appears with its previous, last-known-good vendor/model/tier data instead of vanishing from
+the inventory or flipping to a spurious `Unknown` row.
+
+**Last-known-good carry-forward is a fleet-wide behaviour only (Phase 262).** Phase 154 applied
+it to every surface, so a report could show a device that a different scan found. Phase 262
+keeps it for the fleet-wide Hardware page (§10.0) and removes it from per-scan surfaces. The
+HTML/DOCX/PDF report, `/print`, Export PDF and the CBOMs use this scan's own newest successful
+row for each device, and a device whose probe failed in this scan is absent from them rather
+than filled in from an earlier scan.
 
 **Migration caveat — legacy rows are hidden, never deleted.** Devices last scanned before this
 release carry no `probe_status` value (the column did not exist yet, so those rows are `NULL`).
@@ -986,6 +1008,14 @@ As of Phase 156, HTML, PDF, and DOCX reports (and the dashboard `/hardware` and 
 pages — see `docs/operators-guide.md` §9.8) include a **Recent Lifecycle Changes** section
 surfacing the drift events Phase 155's reconciliation engine (`docs/operators-guide.md` §9.7) persists to
 `hardware_drift_events`.
+
+**Per-scan scope (Phase 262).** In a scan's report this section lists only drift events for that
+scan's own devices, taken at the newest `scanned_at` of those devices. Known limit: a scan stamps
+each device with its own probe time, so a device probed in an earlier second of the same scan than
+the newest one shows no events in that report (ledger row
+`261221-report-drift-section-single-timestamp-scope`). The dashboard Hardware page heads the same
+content "Fleet-wide recent lifecycle changes", and the Compare page heads its block "Fleet-wide
+hardware changes between these two scans' dates"; both cover all scans.
 
 **Structurally separate from the current-state inventory.** This section is deliberately not a
 column added to the Hardware Inventory table described in §10.1–§10.9 above. The inventory table
@@ -1143,11 +1173,15 @@ is the banner text below. The report banner:
 
 **How to read it.** The banner means some displayed hardware rows or drift events were written by
 a check-in re-probe of already-known devices, not by a discovery pass. A check-in run writes no
-report and no score, so every report comes from a full scan. A check-in row appears in that report
-only when it is still a device's most recent successful observation, for example because the full
-scan did not probe that device or its probe failed. Such a row is therefore **older** than the rest
-of the report: the quantum-readiness score and every non-hardware section, Key Reuse (§21)
-included, come from the full scan that wrote the report.
+report and no score, so every report comes from a full scan.
+
+**Per-scan reports carry only full-scan observations (Phase 262).** A check-in row carries its own
+run id and belongs to no scan's report, so it no longer appears in a per-scan report as a
+carried-forward row. The Partial re-probe banner and the **Check-in** badge therefore apply to the
+fleet-wide views (the Hardware page and the drift feeds, §10.0), where check-in rows are shown.
+The check-in command's own summary states that it re-probes the whole fleet, not one scan's
+devices. The quantum-readiness score and every non-hardware section, Key Reuse (§21) included,
+come from the full scan that wrote the report.
 
 **`/compare`'s hardware-drift list still includes check-in-sourced events — badged, not
 hidden.** By design (D-159-I), a drift event written by a check-in run appears in
@@ -1207,12 +1241,16 @@ vocabulary. `quirk/reports/writer.py`, which loads the rows for the reports, is 
 it also computes the score, so it imports the scoring engine. The guard strips `#`-comment-only
 lines before searching, so a comment line naming `SCORE_WEIGHTS` does not count.
 
-**When the section is absent.** The reports do not scope this section to the current run. They
-read the newest 50 rows of `vendor_pqc_trend_events` from the whole database (the table has no
-run column), the same feed the dashboard uses. So the HTML, DOCX and CLI report render no heading
-and no empty table only when the database holds no vendor trend events at all. A run that recorded
-no events of its own still shows the section if an earlier run in the same database recorded
-some. Once the `/hardware` page has loaded, the dashboard shows the section card; with no events
+**Report scope (Phase 262).** The table has no run column, so a report cannot scope it to the run
+directly. Instead the reports filter the events to vendors present in this scan's own devices,
+before applying the newest-50 limit. The dashboard Hardware page shows the unfiltered feed under
+"Fleet-wide vendor PQC status trends".
+
+**When the section is absent.** The reports read `vendor_pqc_trend_events` from the whole database
+and keep the events for this scan's vendors. So the HTML, DOCX and CLI report render no heading
+and no empty table when the database holds no vendor trend events for any vendor in this scan. A
+run that recorded no events of its own still shows the section if an earlier run in the same
+database recorded events for one of this scan's vendors. Once the `/hardware` page has loaded, the dashboard shows the section card; with no events
 it shows a "No vendor PQC status trends recorded" empty state instead of rows, and if the card's
 own request fails it shows the error instead. In the reports the section is gated independently
 of §10.10 and §10.11, so a scan with zero device drift events and no EOL forecast can still show
