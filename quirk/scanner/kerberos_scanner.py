@@ -43,6 +43,7 @@ import ipaddress  # Phase 77 D-06 — closes scanners-protocol/IN-06
 import unicodedata
 import json
 import logging
+import re
 import secrets
 import socket
 import struct
@@ -279,6 +280,21 @@ def _wire_name(target: str) -> str:
     return raw.encode("idna").decode("ascii")
 
 
+# 266-06 D-20: one label of a name the resolver would read as a short-form
+# IPv4 address (decimal, octal-looking, or 0x hex).  Matched with fullmatch
+# semantics via the anchors; case-insensitive for "0X7F".
+_SHORT_FORM_IPV4_LABEL = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$", re.IGNORECASE)
+
+
+def _is_full_dotted_ipv4(name: str) -> bool:
+    """True when ``name`` is a strict four-octet dotted IPv4 address."""
+    try:
+        ipaddress.IPv4Address(name)
+    except ValueError:
+        return False
+    return True
+
+
 def _invalid_target_reason(target):
     """Why ``target`` is not a usable KDC host name, or None if it is.
 
@@ -373,7 +389,18 @@ def _invalid_target_reason(target):
         return "KDC target must be a bare host name or IP address (the port is always 88)"
     # R16 WR-01: one trailing dot (an absolute name) is allowed, not more.
     name = wire[:-1] if wire.endswith(".") else wire
-    if any(not label for label in name.split(".")):
+    # 266-06 D-20 (RESEARCH M6, Pitfall 11): ipaddress refused it, but the
+    # resolver's inet_aton still reads an all-numeric name as an IPv4 address
+    # ("0" -> 0.0.0.0, "127.1" -> 127.0.0.1, "0x7f000001" -> 127.0.0.1, and
+    # "010.0.0.1" octal on glibc, decimal on macOS).  Refused before any probe.
+    # A full dotted address written as an absolute name ("10.0.0.1.") is not
+    # short-form and stays accepted (R18/R19 pin it).
+    labels = name.split(".")
+    if (all(_SHORT_FORM_IPV4_LABEL.match(label) for label in labels)
+            and not _is_full_dotted_ipv4(name)):
+        return ("KDC target looks like a short-form IPv4 address; write the full "
+                "dotted address or the host name")
+    if any(not label for label in labels):
         return "KDC target has an empty label"
     return None
 

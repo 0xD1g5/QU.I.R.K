@@ -1031,6 +1031,15 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
                 "connectors.kerberos_probe_principal must be a non-empty principal "
                 f"name (got {_kpp!r}); e.g. \"Administrator\"."
             )
+        # 266-06 D-21 (RESEARCH M8): impacket reads a backslash as an escape
+        # and drops it, so "CORP\\Administrator" was probed as
+        # "CORPAdministrator" while the row recorded the configured name.
+        if "\\" in _kpp:
+            raise ValueError(
+                "connectors.kerberos_probe_principal must not contain a backslash "
+                "(impacket reads it as an escape); use \"Administrator\" or "
+                "\"Administrator@REALM\""
+            )
         conn_raw["kerberos_probe_principal"] = _kpp.strip()
 
     # Phase 72 D-02 / WR-11: build connectors then stamp user-set field set so the

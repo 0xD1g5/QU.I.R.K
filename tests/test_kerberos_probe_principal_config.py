@@ -2058,3 +2058,49 @@ def test_ipv4_mapped_form_gets_the_ipv4_disposition(v4):
     the same way whether written as a.b.c.d or ::ffff:a.b.c.d."""
     assert (ks._invalid_target_reason(v4) is None) == \
         (ks._invalid_target_reason(f"::ffff:{v4}") is None)
+
+
+# --- 266-06 D-21: a backslash in the probe principal is refused (YAML + GUI) ---
+
+_BACKSLASH_PRINCIPALS = ["CORP\\Administrator", "Admin\\@x", "Administrator\\"]
+
+
+@pytest.mark.parametrize("bad", _BACKSLASH_PRINCIPALS)
+def test_backslash_probe_principal_rejected_at_load(tmp_path, bad):
+    """RESEARCH M8: impacket reads the backslash as an escape, so
+    CORP\\Administrator was probed as CORPAdministrator while the row recorded
+    the configured name."""
+    path = _write_cfg(tmp_path, {"kerberos_probe_principal": bad})
+    with pytest.raises(ValueError) as ei:
+        load_config(path)
+    msg = str(ei.value)
+    assert "connectors.kerberos_probe_principal" in msg
+    assert "backslash" in msg
+    assert '"Administrator"' in msg and '"Administrator@REALM"' in msg
+
+
+@pytest.mark.parametrize("good", ["Administrator", "Administrator@QUIRK.LAB"])
+def test_plain_and_realm_qualified_principals_load(tmp_path, good):
+    path = _write_cfg(tmp_path, {"kerberos_probe_principal": good})
+    assert load_config(path).connectors.kerberos_probe_principal == good
+
+
+@pytest.mark.parametrize("bad", _BACKSLASH_PRINCIPALS)
+def test_backslash_probe_principal_rejected_by_dashboard_overlay(bad):
+    """YAML-GUI parity: the settings overlay applies the same rule, names the
+    key, and does not echo the value."""
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+
+    with pytest.raises(ValueError) as ei:
+        validate_connectors_overlay({"kerberos_probe_principal": bad})
+    msg = str(ei.value)
+    assert "kerberos_probe_principal" in msg
+    assert "backslash" in msg
+    assert bad not in msg
+
+
+def test_realm_qualified_principal_accepted_by_dashboard_overlay():
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+
+    out = validate_connectors_overlay({"kerberos_probe_principal": "Administrator@QUIRK.LAB"})
+    assert out["kerberos_probe_principal"] == "Administrator@QUIRK.LAB"

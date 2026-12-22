@@ -1207,6 +1207,15 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
             # rather than failing late inside run_scan.
             if key == "kerberos_probe_principal" and not value.strip():
                 raise ValueError(f"{key!r} must be a non-empty principal")
+            # 266-06 D-21: same backslash rule as the YAML loader
+            # (config.py), so the GUI cannot set a principal impacket would
+            # probe under a different name.  The value is not echoed.
+            if key == "kerberos_probe_principal" and "\\" in value:
+                raise ValueError(
+                    f"{key!r} must not contain a backslash (impacket reads it "
+                    "as an escape); use \"Administrator\" or "
+                    "\"Administrator@REALM\""
+                )
         elif expected is list:
             if not isinstance(value, list):
                 raise ValueError(f"{key!r} must be a list")
