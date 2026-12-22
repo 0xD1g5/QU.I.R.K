@@ -32,11 +32,12 @@ Host assumed: `127.0.0.1`
 | 18000 | http-redirect | HTTP | HTTP_REDIRECT_302 | Should return 302 Location header |
 | 5556 | unknown-port-2 | UNKNOWN | UNKNOWN_OPEN_PORT_2 | Second unknown service |
 | 15432 | postgres-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_POSTGRES | TCP service, not HTTP/TLS by default |
-| 16379 | redis-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_REDIS | TCP service, not HTTP/TLS by default |
+| 16379 | redis-plain | REDIS-PLAIN (fingerprint PING reply) | DB_PLAINTEXT_REDIS; risk: "Plaintext Redis listener (no auth)" (HIGH) when 16379 is in the scanned port set | No TLS handshake blocked assessment (Phase 265 D-14) |
 | 15672 | rabbitmq-mgmt | HTTP | RABBITMQ_MGMT_HTTP | HTTP UI (proxy target for ingress) |
 
 **Notes**
-- For DB services (Postgres/Redis) the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That’s fine — it’s a datapoint for “non-HTTP services in inventory.”
+- For Postgres the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That’s fine — it’s a datapoint for “non-HTTP services in inventory.”
+- Since Phase 265 (D-14) the fingerprint stage sends one Redis `PING` to a non-TLS, non-HTTP port. A `+PONG`, `-NOAUTH` or `-DENIED` reply makes the port one `REDIS-PLAIN` row with HIGH "Plaintext Redis listener (no auth)", so 16379 is no longer `UNKNOWN` or a TLS candidate. Covered by `tests/test_redis_fingerprint_265.py::test_fingerprint_silent_redis_is_redis` and `tests/test_redis_plain_row_265.py::test_report_surface_plaintext_redis_high_no_handshake_blocked`.
 
 ---
 

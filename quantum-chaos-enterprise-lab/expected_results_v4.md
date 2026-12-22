@@ -51,11 +51,12 @@ PROFILE_ARGS="--profile phaseA" ./lab.sh up
 | 18000 | http-redirect | HTTP | HTTP_REDIRECT_302 | Should return 302 Location header |
 | 5556 | unknown-port-2 | UNKNOWN | UNKNOWN_OPEN_PORT_2 | Second unknown service |
 | 15432 | postgres-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_POSTGRES | TCP service, not HTTP/TLS by default |
-| 16379 | redis-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_REDIS | TCP service, not HTTP/TLS by default |
+| 16379 | redis-plain | REDIS-PLAIN (fingerprint PING reply) | DB_PLAINTEXT_REDIS; risk: "Plaintext Redis listener (no auth)" (HIGH) when 16379 is in the scanned port set | No TLS handshake blocked assessment (Phase 265 D-14) |
 | 15672 | rabbitmq-mgmt | HTTP | RABBITMQ_MGMT_HTTP | HTTP UI (proxy target for ingress) |
 
 **Notes**
-- For DB services (Postgres/Redis) the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That's fine — it's a datapoint for "non-HTTP services in inventory."
+- For Postgres the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That's fine — it's a datapoint for "non-HTTP services in inventory."
+- Since Phase 265 (D-14) the fingerprint stage sends one Redis `PING` to a non-TLS, non-HTTP port. A `+PONG`, `-NOAUTH` or `-DENIED` reply makes the port one `REDIS-PLAIN` row with HIGH "Plaintext Redis listener (no auth)", so 16379 is no longer `UNKNOWN` or a TLS candidate. Covered by `tests/test_redis_fingerprint_265.py::test_fingerprint_silent_redis_is_redis` and `tests/test_redis_plain_row_265.py::test_report_surface_plaintext_redis_high_no_handshake_blocked`.
 
 ### Phase A2 — TLS Chain Scenarios
 
@@ -654,7 +655,7 @@ so detection here is reproducible and the scoring-model change moved no finding.
 | 10.80.0.21 | mh-intranet-printsrv | plaintext HTTP | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.22 | mh-intranet-monitoring | plaintext HTTP | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.30 | mh-db-finance | Postgres 16.6, no TLS | _INFO only — no actionable finding_ | INFO:11 |
-| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | handshake blocked | MEDIUM:1 INFO:11 |
+| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | handshake blocked. Phase 265 note (2026-12-22): expected REDIS-PLAIN "Plaintext Redis listener (no auth)" HIGH instead of the handshake-blocked MEDIUM; severity counts not re-measured, see Series 265 HUMAN-UAT | MEDIUM:1 INFO:11 |
 | 10.80.0.40 | mh-identity-dc | OpenLDAP, 389 cleartext + 636 | _INFO only — no actionable finding_ | INFO:11 |
 | 10.80.0.41 | mh-saml-idp | simplesamlphp IdP metadata ⚠️ amd64-only image — see note below | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.50 | mh-storage-archive | S3 (moto); 1 SSE-S3 + 1 UNENCRYPTED bucket | **plaintext HTTP** | **HIGH:1** (OBSERVED 2026-10-01, scoped scan; see note below) |
@@ -886,9 +887,13 @@ implies:
 - `mh-edge-legacy` (10.80.0.10) — intended "TLS 1.0/1.1 + weak ciphers", but emits only a LOW
   `legacy ciphers`; no protocol-version finding. (Legacy TLS *does* reach the score — `Legacy TLS
   versions present, -9` is a v3 driver — so this is another (b)-class split.)
-- `mh-cache-session` (10.80.0.31) — cleartext Redis yields `TLS handshake blocked assessment`
-  (MEDIUM), **not** a cleartext-broker finding. The previous oracle claimed "cleartext broker
-  finding"; the count matched, the meaning did not.
+- `mh-cache-session` (10.80.0.31) — **moved out of this class by Phase 265.** Measured before it,
+  cleartext Redis yielded a MEDIUM handshake-blocked assessment, not a cleartext-broker finding
+  (the previous oracle claimed "cleartext broker finding"; the count matched, the meaning did not).
+  From Phase 265 (D-14), 6379 is in the multihost `ports_tls`, so the fingerprint stage's Redis
+  `PING` gets a `+PONG` and the host yields one `REDIS-PLAIN` row with the cleartext-broker
+  finding "Plaintext Redis listener (no auth)" (HIGH) and no handshake-blocked finding. Not
+  re-measured here; see Series 265 HUMAN-UAT.
 - `mh-db-hr` (10.80.0.111) — MySQL plaintext yields `Unknown open service` (MEDIUM).
 - `mh-app-crownjewel` (10.80.0.20) — the designated healthiest host emits findings **identical** to
   the three "legacy TLS" hosts. It is not distinguishable as the crown jewel from findings alone.
@@ -981,6 +986,27 @@ requirement LAB-03 ("smtp-starttls coverage"). The scanner emits
 port when the email profile is running. No standalone `smtp-starttls` service exists —
 this coverage is intentional per decision D-01 (already-covered closure). Requirement
 LAB-03 is closed as covered by the `email` profile.
+
+**Phase 265 email rules (D-01..D-09; not exercised by this lab):**
+- **Server answers but does not offer STARTTLS** (no `STARTTLS` in the EHLO list, no `STARTTLS`
+  in the IMAP CAPABILITY list, no `STLS` in the POP3 CAPA list, or EHLO rejected): the row is
+  assessed with `tls_blocker_reason=STARTTLS_NOT_OFFERED`, an empty TLS version and **no**
+  `scan_error`, and raises one HIGH "Mail service does not offer STARTTLS" on 25, 587, 143 or 110.
+- **Port unreachable** (no route, network or host down, DNS failure): `tls_blocker_reason=UNREACHABLE`,
+  counted as unanswered like a refused or timed-out port. It is never recorded as plaintext, adds no
+  CBOM component and no Data in Motion row.
+- **Email hosts:** the scanner probes the TLS-candidate hosts plus every other target host with an
+  open scanned port. Target hosts with no open scanned port are named in one INFO "Email scanner did
+  not probe some target hosts" (coverage gap; score- and confidence-neutral).
+- **This lab exercises neither failure case:** every Postfix and Dovecot STARTTLS port (30025,
+  30587, 30143, 30110) offers STARTTLS, and every port answers. The cases are covered by unit tests:
+  `tests/test_email_starttls_not_offered_265.py::test_smtp_ehlo_without_starttls_is_not_offered`,
+  `::test_imap_capability_without_starttls_is_not_offered`, `::test_pop3_capa_without_stls_is_not_offered`,
+  `tests/test_email_starttls_not_offered_finding_265.py::test_scanner_produced_row_raises_one_high_on_both_surfaces`,
+  `tests/test_email_unreachable_265.py::test_unreachable_errno_records_unreachable`,
+  `::test_dns_failure_records_unreachable`, `::test_cbom_emits_no_component_for_unreachable_row`,
+  `tests/test_email_host_derivation_265.py::test_three_host_fixture_probes_a_and_b_and_names_c` and
+  `tests/test_email_hosts_not_probed_finding_265.py::test_report_carries_the_notice_once`.
 
 ---
 
