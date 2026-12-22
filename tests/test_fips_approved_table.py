@@ -152,3 +152,27 @@ def test_classifier_does_not_import_fips_approved():
 def test_module_exposes_staleness_helpers():
     assert fips_approved.STALENESS_THRESHOLD_DAYS == 365
     assert fips_approved.FIPS_APPROVED_TABLE_META["last_verified"]
+
+
+@pytest.mark.parametrize(
+    "first_import",
+    ["quirk.compliance.fips_approved", "quirk.cbom", "quirk.cbom.builder"],
+)
+def test_fips_approved_imports_cleanly_in_a_fresh_interpreter(first_import):
+    """fips_approved imports quirk.cbom.classifier, whose package __init__
+    imports the builder. A module-level fips_status import in the builder made
+    ``import quirk.compliance.fips_approved`` fail when it was the first import
+    in a fresh interpreter; every import order must work."""
+    import sys
+
+    from tests.cli_helpers import run_fork_safe
+
+    code = (
+        f"import {first_import}\n"
+        "from quirk.compliance.fips_approved import fips_status\n"
+        "from quirk.cbom.builder import build_cbom\n"
+        "print(fips_status('RSA-1024'))\n"
+    )
+    result = run_fork_safe([sys.executable, "-c", code], timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "non-approved"

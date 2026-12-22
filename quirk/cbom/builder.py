@@ -37,7 +37,6 @@ from cyclonedx.model.crypto import (
 
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
 from quirk.cbom.classifier import classify_algorithm
-from quirk.compliance.fips_approved import fips_status
 from quirk.compliance.cmvp import coverage_for_algorithm, historical_for_algorithm  # Phase 81 CMVP-01 / 263 D-17
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
@@ -413,6 +412,11 @@ def _make_algorithm_component(
     # CMVP-01 / D-81-R3: quirk:cmvp-coverage is an *additional* informational
     # property alongside it. Note: the status of a bare name is fixed by the first
     # registration's key_size (same as parameter_set_identifier).
+    # Imported here, not at module top: fips_approved imports quirk.cbom.classifier,
+    # whose package __init__ imports this module, so a top-level import makes
+    # `import quirk.compliance.fips_approved` fail in a fresh interpreter.
+    from quirk.compliance.fips_approved import fips_status
+
     properties = [Property(name="quirk:fips140-3-status", value=fips_status(name, key_size))]
     _cmvp_coverage = coverage_for_algorithm(name)
     if _cmvp_coverage:
