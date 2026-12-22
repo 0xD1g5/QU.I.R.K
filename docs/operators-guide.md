@@ -3043,6 +3043,24 @@ not negotiated; they are not rewritten. See
 dashboard, including the important distinction between an intentional v2c-only scan and a
 genuine v3 credential failure (`v3-failed-fell-back`).
 
+### Per-scan reports vs the fleet-wide Hardware page (Phase 262)
+
+A scan's own outputs list only the devices that scan found: the CLI report (and the PDF and DOCX
+built from it), `/print`, Export PDF, the per-scan CBOM, the merged sensor CBOM (over its own
+pushes) and the exposure-map hardware edges. The dashboard Hardware page is fleet-wide. Its
+subtitle reads "Fleet-wide: every device with a successful observation on record, across all
+scans. Not limited to the selected scan."
+
+The page's device table has a "Last seen in scan" column right after Host:Port. Each row reads
+"Scan" (with the scan's id), "Check-in", "Sensor push", or "Scan not recorded (before 5.33)".
+The last label marks rows written before 5.33, which carry no scan key; they appear only on this
+page, are kept, and are never backfilled. Purging them is an operator decision (the
+`hardware_history_retention_days` clock still applies), not a feature. A device that is missing
+from one scan's report but listed on the Hardware page was found by a different scan, a check-in
+or a sensor push; the column says which. The page's lifecycle and vendor-trend cards are headed
+"Fleet-wide recent lifecycle changes" and "Fleet-wide vendor PQC status trends". See
+`docs/report-interpretation.md` §10.0 for the full per-scan and fleet-wide list.
+
 ---
 
 ### 9.2 CNSA 2.0 Remediation Tiers
@@ -3603,16 +3621,18 @@ connector defaults a profile sets are read by the check-in re-probe.
 
 ```
 [Check-in re-probe - partial scan, not scored]
+  Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.
   Devices re-probed: 4 | Success: 3 | Failed: 1 | Drift events: 2
   Not scored - run a full scan for an updated readiness score.
 ```
 
 **Where check-in-sourced data shows up afterward.** Devices and drift events written by a
-check-in carry `is_partial_scan=True`. They stay visible where the equivalent full-scan data
-would be — the `/hardware` and `/compare` dashboard pages, `GET /api/hardware/drift`, and
-`CompareResponse.hardware_drift` — marked rather than filtered out: drift events show a
-"Partial re-probe" badge on the dashboard, device rows on `/hardware` show a "Check-in" badge, and the HTML and DOCX reports and the executive
-summary add a partial re-probe banner when check-in device rows are present (see
+check-in carry `is_partial_scan=True`. A check-in re-probes the whole fleet, so its rows belong to
+no scan's report (Phase 262): they are not carried into the HTML, DOCX, PDF or CLI reports, `/print`,
+Export PDF or the CBOMs. They show on the fleet-wide views — the `/hardware` and `/compare`
+dashboard pages, `GET /api/hardware/drift`, and `CompareResponse.hardware_drift` — marked rather
+than filtered out: drift events show a "Partial re-probe" badge on the dashboard, and device rows
+on `/hardware` show a "Check-in" badge and "Check-in" in the "Last seen in scan" column (see
 `docs/report-interpretation.md`'s check-in section for the exact reader-facing wording). A
 check-in never writes a scan record (no `crypto_endpoints` rows), so it does not appear in the
 scan lists that feed `/api/scans` or `/api/trends`.
