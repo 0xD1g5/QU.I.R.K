@@ -94,7 +94,7 @@ def _compute_liveness_privilege_fallback(endpoints) -> bool:
     return False
 
 
-def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
+def _load_vendor_pqc_trends(db_path, scan_run_id, limit: int = 50) -> list:
     """Phase 161 HWLC-19: load the newest vendor-scoped PQC status trend rows.
 
     Mirrors `quirk/dashboard/api/routes/hardware_drift.py::get_vendor_pqc_trends`'s
@@ -102,14 +102,29 @@ def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
     database access in a broad try/except — a missing/corrupt database path
     (or any other failure) returns `[]` and logs a warning; this function
     must never raise, since it feeds report generation directly.
+
+    Phase 262 D-05: scoped to the vendors of this scan's own hardware devices
+    (filter applied before the limit). A falsy db_path or scan_run_id returns
+    [] and never the fleet (same idiom as ``_load_key_reuse``).
     """
+    if not db_path or not scan_run_id:
+        return []
     try:
         from quirk.db import get_session as _get_session
         from quirk.models import VendorPqcTrendEvent as _VendorPqcTrendEvent
+        from quirk.models_util import scan_hardware_devices as _scan_hw_devices
 
         with _get_session(db_path) as _trend_sess:
+            _vendors = {
+                _d.vendor
+                for _d in _scan_hw_devices(_trend_sess, scan_run_ids=(scan_run_id,))
+                if _d.vendor
+            }
+            if not _vendors:
+                return []
             _rows = (
                 _trend_sess.query(_VendorPqcTrendEvent)
+                .filter(_VendorPqcTrendEvent.vendor.in_(sorted(_vendors)))
                 .order_by(_VendorPqcTrendEvent.detected_at.desc(), _VendorPqcTrendEvent.id.desc())
                 .limit(limit)
                 .all()
@@ -482,7 +497,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     # markdown (built pre-score, below) and exec_content (populated
     # post-score, further down) — exactly one database read per run, and the
     # CLI report keeps its documented no-score-dependency property.
-    vendor_pqc_trends = _load_vendor_pqc_trends(getattr(cfg.output, "db_path", None))
+    vendor_pqc_trends = _load_vendor_pqc_trends(
+        getattr(cfg.output, "db_path", None), _scan_run_id
+    )
     # Phase 191 Plan 04 (SPKI-02): key reuse has no score dependency either —
     # loaded here alongside vendor_pqc_trends, single DB read feeding both
     # the CLI markdown (below) and exec_content (further down). Phase 258
@@ -689,8 +706,6 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     hardware_devices: list = []
     try:
         from quirk.db import get_session as _get_session
-        # Kept importable for the drift block below until 262-05 rescopes it.
-        from quirk.models_util import latest_successful_hardware_devices as _latest_hw_devices
         from quirk.models_util import scan_hardware_devices
         from quirk.scanner.hardware_projection import project_hardware_device
 
@@ -729,37 +744,46 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     # reproduced in the report. Advisory-only — non-fatal on read failure.
     hardware_drift_events: list = []
     try:
-        from sqlalchemy import func as _func
-        from quirk.models import HardwareDevice as _HardwareDevice, HardwareDriftEvent as _HardwareDriftEvent
+        from quirk.models import HardwareDriftEvent as _HardwareDriftEvent
+        from quirk.models_util import scan_hardware_devices as _scan_hw_devices
         from quirk.scanner import hardware_drift as _hardware_drift
 
         with _get_session(cfg.output.db_path) as _drift_sess:
-            # Phase 159 WR-01: scope to successful probes only — see matching
-            # rationale in quirk/dashboard/api/routes/hardware_drift.py.
-            _latest_ts = (
-                _drift_sess.query(_func.max(_HardwareDevice.scanned_at))
-                .filter(_HardwareDevice.probe_status == "success")
-                .scalar()
+            # Phase 262 D-05: scoped to THIS scan's device set (falsy scan id
+            # -> no rows, never the fleet). The event timestamp is the max
+            # scanned_at of those devices and only events for (host, port)
+            # keys in the set are kept. Known limit (ledger
+            # 261221-report-drift-section-single-timestamp-scope): devices
+            # probed in earlier seconds of the same scan show no drift events.
+            _scan_devs = (
+                _scan_hw_devices(_drift_sess, scan_run_ids=(_scan_run_id,))
+                if _scan_run_id
+                else []
             )
+            _keys = {(_d.host, _d.port) for _d in _scan_devs}
+            _latest_ts = max((_d.scanned_at for _d in _scan_devs), default=None)
             if _latest_ts is not None:
                 # Phase 159 WR-04: is_partial_scan is read directly off each
                 # HardwareDriftEvent row (set at insert time in
                 # reconcile_device_history()), not joined from current device
                 # state — a later scan must never flip an older event's badge.
                 _drift_lookup = {
-                    (_d.host, _d.port): (_d.vendor, _d.model)
-                    for _d in _latest_hw_devices(_drift_sess)
+                    (_d.host, _d.port): (_d.vendor, _d.model) for _d in _scan_devs
                 }
-                _drift_rows = (
-                    _drift_sess.query(_HardwareDriftEvent)
-                    .filter(_HardwareDriftEvent.detected_at == _latest_ts)
-                    .order_by(
-                        _HardwareDriftEvent.host,
-                        _HardwareDriftEvent.port,
-                        _HardwareDriftEvent.event_type,
+                _drift_rows = [
+                    _r
+                    for _r in (
+                        _drift_sess.query(_HardwareDriftEvent)
+                        .filter(_HardwareDriftEvent.detected_at == _latest_ts)
+                        .order_by(
+                            _HardwareDriftEvent.host,
+                            _HardwareDriftEvent.port,
+                            _HardwareDriftEvent.event_type,
+                        )
+                        .all()
                     )
-                    .all()
-                )
+                    if (_r.host, _r.port) in _keys
+                ]
                 for _row in _drift_rows:
                     if _row.event_type == "tier_crossing":
                         _raw_direction = _hardware_drift.tier_direction(_row.old_value, _row.new_value)
