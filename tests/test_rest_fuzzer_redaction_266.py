@@ -440,3 +440,33 @@ def test_redact_real_invalid_header_message_carries_no_secret():
         requests.Session().prepare_request(req)
     assert "shortkey" in str(excinfo.value)  # the library does render it
     assert "shortkey" not in ctx.redact(str(excinfo.value))
+
+
+# ---------------------------------------------------------------------------
+# Code review 266 WR-02: no server-set cookie rides on a later probe
+# ---------------------------------------------------------------------------
+
+def _cookie_setting_handler(default_cls):
+    class CookieHandler(default_cls):
+        def end_headers(self) -> None:
+            self.send_header("Set-Cookie", "sid=server-session; Path=/")
+            super().end_headers()
+
+    return CookieHandler
+
+
+def test_wire_server_set_cookie_is_not_replayed_on_later_probes(https_server_factory):
+    """A session cookie set by the target must not accompany later probes: the
+    forged-token probe shares the session, so a replayed cookie could authenticate
+    it and turn an ordinary rejection into a false acceptance."""
+    server, ca_path = https_server_factory(handler_factory=_cookie_setting_handler)
+    base = f"https://127.0.0.1:{server.server_address[1]}"
+
+    session, _ = _run(base, [f"{base}/a", f"{base}/b", f"{base}/c"],
+                      _ctx("bearer", SENTINEL), ca_path=ca_path)
+
+    assert len(server.seen) == 3
+    for path, headers in server.seen:
+        lower = {k.lower() for k in headers}
+        assert "cookie" not in lower, f"server-set cookie replayed on {path}"
+    assert len(session.cookies) == 0

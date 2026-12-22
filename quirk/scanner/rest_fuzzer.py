@@ -33,6 +33,7 @@ Threat mitigations:
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import logging
 import pathlib
@@ -776,6 +777,12 @@ def _run_fuzz_dispatch(
     allow_internal: bool = bool(getattr(getattr(cfg, "security", None), "allow_internal_targets", False))
 
     session = _session if _session is not None else requests.Session()
+    # Code review 266 WR-02: accept no cookies. Probes share one session, so a
+    # server-set session cookie would otherwise ride on every later probe (the
+    # forged-token probe included) and could make a rejection read as acceptance.
+    if isinstance(getattr(session, "cookies", None), http.cookiejar.CookieJar):
+        session.cookies.clear()
+        session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
     # Rate limiter — 5 req/s (FUZZ-02 guardrail 3)
     limiter = TokenBucket(rate_per_sec=FUZZ_RATE_DEFAULT, capacity=FUZZ_RATE_DEFAULT)
