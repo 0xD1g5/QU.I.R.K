@@ -2158,6 +2158,32 @@ validated-modules search page) and editing `last_verified` by hand; do not use
 empty algorithm list over the cache entries it could not parse (fixed from 5.15.0,
 commit `a7cf302`), and a hand check is the only re-verification the date attests.
 
+The cache is `schema_version` `1.1`. Every module carries two fields CSRC publishes per
+certificate: `status` (`Active`, `Historical` or `Revoked`, in CSRC's own words) and
+`sunset_date` (an ISO date for an Active certificate, `null` for the other two). The loader rejects
+a module with a missing or unknown `status`, so a hand edit that drops one fails loudly instead of
+quietly counting the certificate as current. Coverage in the CBOM and the reports counts **Active**
+certificates only. A Historical certificate is shown, labelled "Historical (not a current
+validation)", and is never counted; a Revoked certificate is shown nowhere.
+
+**Re-verifying by hand.** Never run `quirk compliance cmvp refresh` against the shipped cache.
+For each certificate in the cache, open its CSRC certificate page (the `source_url` of the
+cache leads to the search page; each module's own certificate number leads to its page), compare the
+module name, version, level, algorithms, `status` and sunset date with the cached entry, and edit
+only the field that differs. Bump `last_verified` only after every certificate has been re-read in
+that session; a partial read must leave the date alone.
+
+**The sunset gate.** `tests/test_cmvp_freshness.py::test_cmvp_active_sunset_not_passed_freshness`
+fails when an Active certificate carries a `sunset_date` earlier than today, because that
+certificate has moved to Historical on CSRC even though the cache still calls it Active. When it
+trips, re-read that certificate on CSRC, set its `status` to what CSRC now says (and `sunset_date`
+to `null` unless it is still Active), and re-verify the rest of the cache before moving
+`last_verified`.
+
+`quirk compliance cmvp status` prints the freshness line with **Active** and **Historical**
+columns, and `--format json` carries `module_count`, `active_module_count` and
+`historical_module_count` next to the existing keys.
+
 ---
 
 ## 8. Distributed Sensor Deployment
@@ -4779,7 +4805,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
-| `quirk compliance cmvp status` | Print CMVP cache freshness (read-only) | `--format` (`text` or `json`) | CLI only |
+| `quirk compliance cmvp status` | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | `--format` (`text` or `json`) | CLI only |
 | `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
 | `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
 | `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |

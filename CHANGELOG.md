@@ -6,6 +6,34 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Changed
+
+- CBOM consumers: the `quirk:fips140-3-status` property on algorithm components is no longer derived from the NIST
+  quantum security level. It is read from a sourced table (`quirk/compliance/fips_approved.py`: SP 800-140C/D, SP
+  800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203/204/205, SP 800-227 and the FIPS 140-3 Implementation Guidance)
+  and has three values, `approved`, `non-approved` and the new `unknown`. Values flip in both directions: RSA (2048
+  bits and up), ECDSA, EdDSA, SHA-2 and HMAC are now `approved`, where the old level rule called them
+  `non-approved`; ChaCha20-Poly1305, `sntrup761` and the Kyber round-3 draft hybrids are now `non-approved`, where
+  the old rule called them `approved`. The OpenSSH ML-KEM hybrids `mlkem768x25519-sha256`,
+  `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved` (the Implementation Guidance names
+  only the TLS 1.3 hybrids; under review). A name not in the table reads `unknown`. This is an algorithm-level
+  statement, not a CMVP module validation, and the report's algorithm inventory reads a whole cipher-suite string as
+  `unknown`.
+- CBOM consumers: HTTP, UNKNOWN and ERROR scan rows no longer produce a `protocol:tls` component (or a certificate or
+  algorithm component), so a CBOM no longer lists a TLS protocol for an endpoint that spoke plaintext HTTP or
+  returned no handshake. Plaintext HTTP leaves one `quirk:coverage-note` property on the root component, `plaintext
+  endpoint — HTTP service uses no TLS; no cryptographic material observed`, and remains a HIGH finding.
+- CBOM and report consumers: `quirk:cmvp-coverage` now names Active CMVP certificates only. Certificates CSRC lists
+  as Historical appear in a new `quirk:cmvp-historical` property, and the report's CMVP column labels them
+  "Historical (not a current validation)" or reads "No Active module in the CMVP catalog." when only Historical
+  certificates exist. Nothing counts a Historical certificate as current coverage.
+- `quirk/compliance/cmvp_cache.json` is now schema 1.1 (`schema_version` `1.1`): each module carries `status` and `sunset_date`,
+  re-read against CSRC for all 53 certificates (18 Active, 35 Historical). A new freshness test fails when an Active
+  certificate's `sunset_date` has passed.
+- `quirk compliance cmvp status` prints Active and Historical columns, and its JSON output gains
+  `active_module_count` and `historical_module_count`.
+- The CycloneDX specification version of the CBOM stays 1.6.
+
 ## [5.32.0] - 2026-12-10
 
 Report Truth. The report, the dashboard and the CBOM now say the same thing about the same scan. Scores from this
