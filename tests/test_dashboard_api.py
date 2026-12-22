@@ -95,7 +95,8 @@ from types import SimpleNamespace
 
 def _ep(**kw):
     defaults = dict(host="example.com", port=0, protocol="", tls_version=None,
-                    cipher_suite=None, cert_not_after=None)
+                    cipher_suite=None, cert_not_after=None,
+                    tls_blocker_reason=None, scan_error=None)
     defaults.update(kw)
     return SimpleNamespace(**defaults)
 
@@ -110,15 +111,22 @@ def test_derive_motion_findings_plaintext():
 
 
 def test_derive_motion_findings_starttls():
-    """DASH-05: starttls_warning=True only on port-25 SMTP-STARTTLS."""
+    """DASH-05: starttls_warning=True only on port-25 SMTP-STARTTLS.
+
+    Phase 265 D-16: only when TLS was actually negotiated on port 25 (the
+    evaluator's is_starttls_downgrade_row); an email row with no tls_version
+    is INFO "<protocol> TLS not confirmed", never "is using TLS".
+    """
     from quirk.dashboard.api.routes.scan import _derive_motion_findings
     out = _derive_motion_findings([
-        _ep(host="m", port=25,  protocol="SMTP-STARTTLS"),
+        _ep(host="m", port=25,  protocol="SMTP-STARTTLS", tls_version="TLSv1.2"),
         _ep(host="m", port=587, protocol="SMTP-STARTTLS"),
     ])
     by_port = {f.port: f for f in out}
     assert by_port[25].starttls_warning is True
     assert by_port[587].starttls_warning is False
+    assert by_port[587].severity == "INFO"
+    assert by_port[587].title == "SMTP-STARTTLS TLS not confirmed"
 
 
 def test_derive_motion_findings_azure():

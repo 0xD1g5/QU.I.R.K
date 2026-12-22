@@ -23,6 +23,17 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # than reimplementing it here. Two implementations of 'did the chain verify?'
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
+# Phase 265 D-16/D-17: the Motion tab's email rows use the evaluator's own
+# predicates and text source, so the two surfaces cannot disagree.
+from quirk.engine.findings_evaluator import (
+    BROKER_PROTOCOLS,
+    BROKER_TLS_PROTOCOLS,
+    EMAIL_PROTOCOLS,
+    is_starttls_downgrade_row,
+    is_starttls_not_offered_row,
+    starttls_not_offered_text,
+)
+from quirk.intelligence.evidence import is_unanswered_email_probe
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
     CbomComponent,
@@ -153,12 +164,11 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     verbatim — does NOT normalize "AMQPS/Azure-ServiceBus" (Phase 35 D-03).
     Per RESEARCH.md Pitfall 5, uses getattr() for cipher_suite/cert_not_after.
     """
-    EMAIL_PROTOS = {"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS",
-                    "POP3-STARTTLS", "POP3S"}
-    BROKER_PLAIN = {"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"}
-    BROKER_TLS = {"KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus",
-                  "HTTPS/AWS-SQS", "REDIS-TLS"}
-    MOTION_PROTOS = EMAIL_PROTOS | BROKER_PLAIN | BROKER_TLS
+    # Phase 265 RESEARCH OQ3: the protocol sets come from findings_evaluator
+    # (labels verbatim, e.g. "AMQPS/Azure-ServiceBus").
+    BROKER_PLAIN = BROKER_PROTOCOLS - BROKER_TLS_PROTOCOLS
+    BROKER_TLS = BROKER_TLS_PROTOCOLS
+    MOTION_PROTOS = EMAIL_PROTOCOLS | BROKER_PROTOCOLS
     LEGACY_TLS = {"TLSv1", "TLSv1.0", "TLSv1.1"}
 
     results: list[MotionFinding] = []
@@ -178,20 +188,33 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
                 and getattr(ep, "sslyze_fallback", None) == "api_error"
                 and not tls_version):
             continue
+        # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
+        # no answer, so it says nothing about TLS or stripping. It stays a
+        # probe record only and gets no Motion row.
+        if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
+            continue
         cipher_suite = getattr(ep, "cipher_suite", None) or None
         cert_dt = getattr(ep, "cert_not_after", None)
         cert_iso = stamp_utc_iso(cert_dt)
 
-        plaintext = proto in BROKER_PLAIN
-        starttls_warning = (port == 25 and proto == "SMTP-STARTTLS")
+        # Phase 265 D-16: the same predicates as the evaluator's EMAIL-08 and
+        # "Mail service does not offer STARTTLS" findings (parity test D-17).
+        starttls_warning = is_starttls_downgrade_row(ep)
+        not_offered = is_starttls_not_offered_row(ep)
+        plaintext = proto in BROKER_PLAIN or not_offered
 
         # Severity rules (per RESEARCH.md §"Pattern 2"):
-        if plaintext:
+        if proto in BROKER_PLAIN:
             severity = "HIGH"
             title = f"{proto} plaintext listener exposed"
             quantum_risk = "n/a (plaintext)"
             description = f"{proto} listener accepts plaintext traffic — credentials and message bodies traverse the network unencrypted."
             remediation = "Disable plaintext listener; require TLS-only with modern ciphers and plan PQC migration."
+        elif not_offered:
+            severity = "HIGH"
+            title = "Mail service does not offer STARTTLS"
+            quantum_risk = "n/a (plaintext)"
+            description, remediation = starttls_not_offered_text(ep)
         elif starttls_warning:
             severity = "MEDIUM"
             title = "SMTP STARTTLS susceptible to stripping (port 25)"
@@ -204,6 +227,16 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable"
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
+        elif proto in EMAIL_PROTOCOLS and not tls_version:
+            # Phase 265 D-16: the server answered but no TLS was negotiated;
+            # never call this row "is using TLS".
+            severity = "INFO"
+            title = f"{proto} TLS not confirmed"
+            quantum_risk = "unknown (TLS not confirmed)"
+            description = f"The {proto} probe on port {port} got an answer but TLS could not be confirmed."
+            if getattr(ep, "scan_error", None):
+                description += " The scan recorded an error for this endpoint; see the scan log."
+            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
         else:
             severity = "LOW"
             title = f"{proto} TLS endpoint"
