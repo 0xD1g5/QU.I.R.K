@@ -1135,26 +1135,42 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         rating = ""
         rating_cap_reason = None
         session_findings: list = []
+        score_error = False
         if eps:
-            # Phase 228 D-08: one recipe for every dashboard score (184.4 D-07 lineage).
-            session_findings = derive_dashboard_finding_items(eps)
-            evidence = build_evidence_summary(
-                eps, [f.model_dump() for f in session_findings]
-            )
-            score_dict = compute_readiness_score(
-                evidence, profile=cal_profile, weights=cal_weights,
-            )
-            # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
-            # UNCHANGED — None means "not computed" and must survive to the
-            # scan-history surface (ScanSession.score is Optional[float] as
-            # of Phase 199 / TRIAGE-10). Never coerce None to 0: that
-            # fabricated a worst-case 0/100 row beside rating "NOT_ASSESSED".
-            # The sibling `or 0` coercions that used to live in trends.py
-            # (timeline) and merge.py (segment gauges) were removed in
-            # Phase 199 / TRIAGE-10 — no fabrication sites remain.
-            score = score_dict["score"]
-            rating = score_dict.get("rating", "")
-            rating_cap_reason = score_dict.get("rating_cap_reason")
+            # Phase 264 D-06 (SENSOR-10): one session that fails to score must
+            # not fail the whole list. The row stays, flagged score_error, with
+            # score None and rating "". Its counts are not trusted, so they
+            # fall back to the zero default and the UI renders them as "—".
+            try:
+                # Phase 228 D-08: one recipe for every dashboard score (184.4 D-07 lineage).
+                session_findings = derive_dashboard_finding_items(eps)
+                evidence = build_evidence_summary(
+                    eps, [f.model_dump() for f in session_findings]
+                )
+                score_dict = compute_readiness_score(
+                    evidence, profile=cal_profile, weights=cal_weights,
+                )
+                # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
+                # UNCHANGED — None means "not computed" and must survive to the
+                # scan-history surface (ScanSession.score is Optional[float] as
+                # of Phase 199 / TRIAGE-10). Never coerce None to 0: that
+                # fabricated a worst-case 0/100 row beside rating "NOT_ASSESSED".
+                # The sibling `or 0` coercions that used to live in trends.py
+                # (timeline) and merge.py (segment gauges) were removed in
+                # Phase 199 / TRIAGE-10 — no fabrication sites remain.
+                score = score_dict["score"]
+                rating = score_dict.get("rating", "")
+                rating_cap_reason = score_dict.get("rating_cap_reason")
+            except Exception as exc:
+                logger.warning(
+                    "list_scans: scoring failed for session %s: %s",
+                    ts_str, safe_str(exc),
+                )
+                session_findings = []
+                score = None
+                rating = ""
+                rating_cap_reason = None
+                score_error = True
 
         # Finding counts (237 D-01/D-02): one count per derived finding, the same
         # derivation the Findings page shows, never the endpoint severity column.
@@ -1183,6 +1199,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 rating=rating,
                 rating_cap_reason=rating_cap_reason,
                 status=session_status(ts_str, _incomplete, _running),
+                score_error=score_error,
             )
         )
     return sessions

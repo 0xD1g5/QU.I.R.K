@@ -790,6 +790,11 @@ class ScanSession(BaseModel):
     # Phase 237 D-09: 'complete' | 'running' | 'incomplete', from
     # quirk/intelligence/scan_completion.py.
     status: str = "complete"
+    # Phase 264 D-06 (SENSOR-10): True when this session's scoring raised. It
+    # is a scoring failure, distinct from `status` (completion) and from
+    # `score=None` with no flag (not assessed). The row stays in the list with
+    # score None and rating "", and its counts are not trusted.
+    score_error: bool = False
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
@@ -993,8 +998,13 @@ class TrendTimelineResponse(BaseModel):
 
     sessions are returned newest-first per D-02; the frontend reverses
     before passing to Recharts.
+
+    Phase 264 D-08 (SENSOR-10): a session whose scoring raised is not plotted
+    (a None score already means "not assessed"); it is counted in
+    `unscored_sessions` instead.
     """
     sessions: List[TrendSessionPoint] = []
+    unscored_sessions: int = 0
 
 
 # Phase 197 / PARITY-05 / PARITY-06 / D-09: 38-entry hand-written type map for
