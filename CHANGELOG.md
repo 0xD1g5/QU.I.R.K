@@ -24,7 +24,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   after the session's last scan, not the newest merge. A session pushed after the newest merge reads balanced with the
   "Calibration not recorded for this scan; scored as balanced." note until a merge covers it, and then moves once.
   Past sensor scores can change when their covering merge recorded a different calibration from the newest one. The
-  scoring formula and `SCORING_VERSION` are unchanged; the merged view still uses the newest merge.
+  scoring formula and the scoring version (4.1) are unchanged; the merged view still uses the newest merge.
 - History and Trends keep working when one session fails to score: History shows that row as "Score unavailable" with
   `—` counts, and Trends leaves its point out and says how many sessions it could not plot. Before, the whole request
   failed.
