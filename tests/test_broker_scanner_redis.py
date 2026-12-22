@@ -51,17 +51,41 @@ def test_detect_redis_plaintext_noauth():
     assert result is True, f"Expected True for -NOAUTH response, got {result!r}"
 
 
-def test_detect_redis_plaintext_array_prefix():
-    """REDIS-02 *array: mock recv -> b'*1\\r\\n$4\\r\\nPING\\r\\n'; True."""
+def _detect_with_reply(reply: bytes) -> bool:
     mock_sock = MagicMock()
-    mock_sock.recv.return_value = b"*1\r\n$4\r\nPING\r\n"
+    mock_sock.recv.return_value = reply
     mock_sock.__enter__ = MagicMock(return_value=mock_sock)
     mock_sock.__exit__ = MagicMock(return_value=False)
-
     with patch("socket.create_connection", return_value=mock_sock):
-        result = _detect_redis_plaintext("r.example.com", 6379)
+        return _detect_redis_plaintext("r.example.com", 6379)
 
-    assert result is True, f"Expected True for *array RESP response, got {result!r}"
+
+def test_detect_redis_plaintext_array_prefix():
+    """Phase 265 D-13 (inverted): a '*' array reply is NOT plaintext Redis.
+
+    A plaintext finding needs a real reply to PING (+PONG, -NOAUTH or -DENIED),
+    the same rule Phase 257 D-36 applied to AMQP. Redis never answers an inline
+    PING with an array, so a '*' reply is some other line protocol.
+    """
+    result = _detect_with_reply(b"*1\r\n$4\r\nPING\r\n")
+    assert result is False, f"Expected False for *array reply, got {result!r}"
+
+
+def test_detect_redis_plaintext_pop3_greeting_is_not_redis():
+    """Phase 265 D-13: a POP3 '+OK' greeting is not a Redis PING reply."""
+    assert _detect_with_reply(b"+OK POP3 server ready\r\n") is False
+
+
+def test_detect_redis_plaintext_err_reply_is_not_redis():
+    """Phase 265 D-13: a generic '-ERR' line is not a Redis PING reply."""
+    assert _detect_with_reply(b"-ERR unknown command\r\n") is False
+
+
+def test_detect_redis_plaintext_denied_is_redis():
+    """Phase 265 D-13: protected-mode -DENIED is a real Redis PING reply."""
+    assert _detect_with_reply(
+        b"-DENIED Redis is running in protected mode\r\n"
+    ) is True
 
 
 def test_detect_redis_plaintext_garbage_data():
