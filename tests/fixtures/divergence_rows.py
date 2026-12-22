@@ -765,6 +765,17 @@ _ADVISORY_FAMILIES = {
 }
 
 
+# Phase 265 D-09: the email-hosts-not-probed notice is NOT a coverage skip.
+# Unlike the families above (dashboard silent, 256 D-16), the shared
+# scan_error_findings builder emits one INFO coverage_gap notice on BOTH
+# surfaces, so it is its own family, not a _COVERAGE_ADVISORY_CATEGORIES entry.
+def _email_hosts_not_probed():
+    return [_ep(_fam_host(127), port=0, protocol="ADVISORY",
+                scan_error=("2 target host(s) were not probed for mail: "
+                            "10.0.0.5, 10.0.0.6."),
+                scan_error_category="email_hosts_not_probed")]
+
+
 # (k) 256 review WR-02: several rows at one host:port that yield the same
 # finding. The report collapses them (_dedupe_findings); the dashboard must too.
 def _adcs_two_errored_rows():
@@ -1042,6 +1053,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
         _http_on_tls_port_with_blocked_and_mtls_siblings),
     # (s) Phase 265 D-02: mail server without STARTTLS, HIGH on both surfaces.
     "starttls_not_offered": _starttls_not_offered,
+    # (t) Phase 265 D-09: INFO coverage_gap notice on both surfaces.
+    "email_hosts_not_probed": _email_hosts_not_probed,
 }
 
 

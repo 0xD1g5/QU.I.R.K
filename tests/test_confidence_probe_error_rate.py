@@ -144,6 +144,7 @@ def test_advisory_set_is_one_object():
             "missing_extra", "missing_binary", REFUSED, "coverage_gap",
             "privilege_fallback",
             "invalid_input",  # Phase 247 D-13
+            "email_hosts_not_probed",  # Phase 265 D-09
         }
     )
 

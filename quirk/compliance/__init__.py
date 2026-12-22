@@ -565,6 +565,9 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 243 GUIDE-02 (D-06): coverage-gap advisory — no endpoint answered,
     # so this is scanner state, not a control violation.
     "Connector skipped — no target answered",
+    # Phase 265 D-09 (DETECT-10): coverage notice for target hosts the email
+    # scanner did not probe; scanner state, not a control violation.
+    "Email scanner did not probe some target hosts",
     # Phase 247 review WR-02: sibling for an invalid-config skip (every entry
     # refused before any probe); scanner state, not a control violation.
     "Connector skipped — configuration entries refused",

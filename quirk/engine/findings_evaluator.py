@@ -961,6 +961,26 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
         getattr(e, "scan_error_category", "") in LIVENESS_PREPASS_CATEGORIES
     ):
         return []
+    # Phase 265 D-09 (DETECT-10, RESEARCH Pattern 4): target hosts the email
+    # scanner did not probe. Built here, not in an evaluate_endpoints ADVISORY
+    # branch, so the report and the dashboard Findings page both show it. The
+    # hosts are "not probed": never call them safe, clean or passed.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") == "email_hosts_not_probed"
+    ):
+        adv = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Email scanner did not probe some target hosts",
+            description=scan_err,
+            recommendation=(
+                "Add the mail ports to scan.ports_tls for any host that "
+                "should be checked for mail, then re-scan."
+            ),
+        )
+        adv["category"] = "coverage_gap"
+        return [adv]
     err_cat = _error_category(scan_err)
     if is_post_handshake_failure(e):
         # Phase 256 D-17: checked BEFORE the handshake-failed branch. The
