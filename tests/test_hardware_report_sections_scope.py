@@ -157,3 +157,27 @@ def test_drift_without_scan_id_has_no_rows(tmp_path, monkeypatch):
     p = _db(tmp_path)
     _seed_drift(p)
     assert _write(tmp_path, p, None, monkeypatch) == []
+
+
+# ---- 262 review WR-02: the docs must state the drift-section limit -----
+
+
+def _section_10_0() -> str:
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "docs" / "report-interpretation.md").read_text(
+        encoding="utf-8"
+    )
+    start = text.index("### 10.0 Per-Scan and Fleet-Wide Hardware Views")
+    return text[start:text.index("### 10.1 ", start)]
+
+
+def test_doc_section_10_0_states_drift_events_cross_engagements_on_shared_address():
+    """D-05 scopes the report's drift section by (host, port) in this scan's
+    device set, and drift events carry no scan key (deferred). An event for an
+    address two engagements both probed can therefore carry the other
+    engagement's old value. §10.0 must say so, not claim the opposite."""
+    sec = _section_10_0()
+    assert "another scan's observation of it is never carried in." not in sec
+    assert "Known limit: the report's Recent Lifecycle Changes section." in sec
+    assert "one database per engagement" in sec
