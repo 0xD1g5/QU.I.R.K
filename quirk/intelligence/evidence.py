@@ -71,7 +71,10 @@ NON_ASSET_PROTOCOLS = _NON_ASSET_PROTOCOLS
 # against email_scanner.EMAIL_PORTS so a new email label cannot escape the predicate.
 _EMAIL_PROBE_PROTOCOLS = frozenset({"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS",
                                     "POP3-STARTTLS", "POP3S"})
-_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT"})
+# Phase 265 D-06: UNREACHABLE (no route, host/network down, DNS failure) counts like a
+# closed port. Rows stored before Phase 265 carry no UNREACHABLE blocker, so they
+# re-derive exactly as before.
+_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE"})
 
 # Phase 246 code review CR-01: broker TLS protocol literals (upper-cased, as
 # `proto` is below). A row here stamped sslyze_fallback == "api_error" with no

@@ -9,6 +9,7 @@ Reference: .planning/phases/32-email-scanner/32-RESEARCH.md (Pattern 1)
 Reuses _pubkey_info() and _extract_sans() from quirk.scanner.tls_scanner —
 does NOT duplicate them (D-10).
 """
+import errno
 import json
 import ssl
 import socket
@@ -42,6 +43,38 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # Phase 265 D-01: bound at import time. Tests @patch the whole poplib module, and
 # `except poplib.error_proto` would then become `except <MagicMock>` (TypeError).
 _POP3_ERROR_PROTO = poplib.error_proto
+
+
+# Phase 265 D-05 (DETECT-09): connect-time failures that mean nothing answered,
+# by errno constant (macOS and Linux number them differently; a name missing on
+# a platform is skipped). Windows socket codes come from the same errno module.
+_UNREACHABLE_ERRNOS = frozenset(
+    code for code in (
+        getattr(errno, name, None)
+        for name in (
+            "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN",
+            "WSAENETUNREACH", "WSAEHOSTUNREACH", "WSAENETDOWN", "WSAEHOSTDOWN",
+        )
+    )
+    if code is not None
+)
+_REFUSED_ERRNOS = frozenset(
+    code for code in (
+        getattr(errno, name, None) for name in ("ECONNREFUSED", "WSAECONNREFUSED")
+    )
+    if code is not None
+)
+
+
+def _is_unreachable(exc: BaseException) -> bool:
+    """True for a DNS failure or a no-route/host-down connect error (D-05).
+
+    socket.gaierror is checked by type first: its errno is an EAI_* code, which
+    can collide with an unrelated errno value.
+    """
+    if isinstance(exc, socket.gaierror):
+        return True
+    return getattr(exc, "errno", None) in _UNREACHABLE_ERRNOS
 
 
 class _StartTlsNotOffered(Exception):
@@ -532,8 +565,17 @@ def _scan_one_fallback_email(
         if logger:
             logger.v(f"Email fallback timeout {host}:{port}")
     except OSError as e:
-        # ECONNREFUSED via OSError (errno 111 / 113)
-        if getattr(e, "errno", None) in (111, 113):
+        # Phase 265 D-05: classified by exception type and errno constant, never
+        # by message text. ConnectionReset/Aborted and BrokenPipe mean something
+        # answered at TCP, so they keep their scan_error below.
+        if _is_unreachable(e):
+            ep.tls_blocker_reason = "UNREACHABLE"
+            if logger:
+                try:
+                    logger.debug(f"Email port {port} UNREACHABLE on {host}")
+                except AttributeError:
+                    pass
+        elif getattr(e, "errno", None) in _REFUSED_ERRNOS:
             ep.tls_blocker_reason = "CONNECTION_REFUSED"
             if logger:
                 try:
