@@ -1500,12 +1500,20 @@ def get_latest_scan(
     certificates.sort(key=_cert_expiry_key)
 
     cbom_components = _derive_cbom(endpoints)
-    # Phase 262 D-05/D-04: hardware is scoped to the resolved scan's own keys,
-    # derived from the resolved + segment-filtered endpoints (covers explicit
-    # scan_id, latest keyed, sensor/mixed push brackets; a legacy NULL-key
-    # session yields an empty scope and so no hardware).
-    _hw_run_ids = {ep.scan_run_id for ep in endpoints if ep.scan_run_id}
-    _hw_push_ids = {ep.push_payload_id for ep in endpoints if ep.push_payload_id}
+    # Phase 262 D-05/D-04: hardware is scoped to the resolved scan's own keys.
+    # A sensor-origin session is scoped by its endpoints' push_payload_ids
+    # ONLY; a local session by `_coverage_run_id` only. 262 review WR-03: the
+    # legacy/sensor SESSION_BRACKET window has no scan_run_id filter, so a
+    # keyed local scan that finished inside a later push's bracket lands in
+    # `endpoints`; deriving run ids from that list attached its hardware to
+    # the sensor session. A legacy NULL-key session gets an empty scope and
+    # so no hardware.
+    if is_sensor_origin(endpoints):
+        _hw_run_ids: set = set()
+        _hw_push_ids = {ep.push_payload_id for ep in endpoints if ep.push_payload_id}
+    else:
+        _hw_run_ids = {_coverage_run_id} if _coverage_run_id else set()
+        _hw_push_ids = set()
     hardware_devices = _derive_hw_components(  # Phase 134 CBOM-02
         db, latest_ts, scan_run_ids=_hw_run_ids, push_payload_ids=_hw_push_ids,
     )

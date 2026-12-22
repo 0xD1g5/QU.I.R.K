@@ -649,6 +649,69 @@ def test_two_engagement_scan_latest_legacy_session(two_client):
         assert needle not in resp.text
 
 
+def _client_for(path):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+
+    engine = create_engine(
+        f"sqlite:///{path}", connect_args={"check_same_thread": False}
+    )
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override
+    return TestClient(app, headers={"X-Quirk-Request": "1"}), engine
+
+
+def test_scan_latest_sensor_bracket_excludes_keyed_local_scan_hardware(tmp_path):
+    """262 review WR-03: a keyed local scan that finished inside the
+    SESSION_BRACKET of a later sensor push lands in the latest-session
+    endpoint list (the bracket has no scan_run_id filter). Its hardware must
+    not be listed on the sensor session: D-05 scopes a sensor-origin session
+    by its endpoints' push_payload_ids only."""
+    from quirk.models import Sensor, SensorPush
+
+    path = str(tmp_path / "bracket.db")
+    init_db(path)
+    t_local = _dt.datetime(2026, 12, 21, 11, 0, 0)
+    t_push = t_local + _dt.timedelta(minutes=2)
+    local_dev, sensor_dev = "10.50.1.1", "10.60.1.1"
+    with get_session(path) as s:
+        s.add(_ep("local.example.test", t_local, scan_run_id=RUN_A))
+        s.add(_hw(local_dev, vendor="Cisco", scanned_at=t_local, scan_run_id=RUN_A))
+        s.add(Sensor(sensor_id=SENSOR_ID, segment="seg", enrolled_at=t_push,
+                     expected_cadence_minutes=60))
+        s.add(SensorPush(payload_id=PUSH_ID, sensor_id=SENSOR_ID, received_at=t_push))
+        s.add(_ep("s.example.test", t_push, sensor_id=SENSOR_ID,
+                  push_payload_id=PUSH_ID))
+        s.add(_hw(sensor_dev, vendor="Juniper", scanned_at=t_push,
+                  push_payload_id=PUSH_ID))
+        s.commit()
+
+    client, engine = _client_for(path)
+    try:
+        resp = client.get("/api/scan/latest")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        # precondition: the bracket really did pull the keyed local endpoint in
+        assert body["meta"]["total_endpoints"] == 2
+        assert _hw_hosts(body) == ({sensor_dev}, {sensor_dev})
+        assert local_dev not in resp.text
+    finally:
+        engine.dispose()
+
+
 def test_two_engagement_fleet_lists_everything_labelled(two_client):
     resp = two_client.get("/api/hardware/fleet")
     assert resp.status_code == 200
