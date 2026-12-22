@@ -34,7 +34,7 @@ IP_TARGET_REALM = "QUIRK.LAB"
 
 
 def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False,
-               edata_suffix=b""):
+               edata_suffix=b"", crealm=None):
     """Build DER KRB_ERROR bytes; PA-ETYPE-INFO2 e-data only when etypes given.
 
     ``enc_ts_only`` builds e-data whose METHOD-DATA carries only a
@@ -57,6 +57,9 @@ def _krb_error(error_code=25, etypes=None, realm="LAB.TEST", enc_ts_only=False,
     err["sname"]["name-type"] = 2
     err["sname"]["name-string"][0] = "krbtgt"
     err["sname"]["name-string"][1] = realm
+    if crealm is not None:
+        # 266-11 D-18: KDC_ERR_WRONG_REALM (68) names the client's realm here.
+        err["crealm"] = crealm
     if etypes:
         info2 = ETYPE_INFO2()
         for i, et in enumerate(etypes):
@@ -210,6 +213,66 @@ class _FakeUdpKdc:
         self.sock.close()
 
 
+class _SeqKdc:
+    """266-11 D-18: loopback KDC that replies to each AS-REQ in turn.
+
+    Records every request's realm and whether the canonicalize KDC option
+    (bit 15) is set, decoded from the real bytes the scanner sent.  Replies
+    come from ``replies`` in order; past the end it answers code 6.
+    """
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.sock.settimeout(5)
+        self.port = self.sock.getsockname()[1]
+        self._t = threading.Thread(target=self._serve, daemon=True)
+        self._t.start()
+
+    def _recv_exact(self, c, n):
+        data = b""
+        while len(data) < n:
+            chunk = c.recv(n - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data
+
+    def _serve(self):
+        from pyasn1.codec.ber import decoder
+        from impacket.krb5.asn1 import AS_REQ
+
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except (OSError, socket.timeout):
+                return
+            try:
+                c.settimeout(5)
+                n = struct.unpack(">I", self._recv_exact(c, 4))[0]
+                msg = decoder.decode(self._recv_exact(c, n), asn1Spec=AS_REQ())[0]
+                body = msg["req-body"]
+                bits = list(body["kdc-options"])
+                self.requests.append({
+                    "realm": str(body["realm"]),
+                    "cname": str(body["cname"]["name-string"][0]),
+                    "canonicalize": len(bits) > 15 and bits[15] == 1,
+                })
+                i = len(self.requests) - 1
+                r = self.replies[i] if i < len(self.replies) else _krb_error(6)
+                c.sendall(struct.pack(">I", len(r)) + r)
+            except Exception:  # noqa: BLE001 - test server must never kill the thread
+                pass
+            finally:
+                c.close()
+
+    def close(self):
+        self.sock.close()
+
+
 @pytest.fixture
 def fake_udp_kdc_factory():
     made = []
@@ -262,14 +325,87 @@ def _row_etypes(rows):
 )
 class TestKerberosPreauthWire:
     @pytest.fixture(autouse=True)
-    def _pin_ip_target_realm(self, monkeypatch):
+    def _pin_ip_target_realm(self, request, monkeypatch):
         """266-07 D-18 migration: every scan of 127.0.0.1 in this class runs
         under IP_TARGET_REALM via the shared kwh.fixed_ip_realm stub (which
         fails the test if the placeholder-realm probe is reached).  FQDN
-        targets and direct ``_probe_kdc`` calls never touch it."""
+        targets and direct ``_probe_kdc`` calls never touch it.
+
+        266-11 D-18: the ``test_realm_chain_*`` tests exercise the real
+        discovery chain on the wire, so they are not pinned."""
         import quirk.scanner.kerberos_scanner as ks
 
+        if request.node.name.startswith("test_realm_chain_"):
+            return
         kwh.fixed_ip_realm(monkeypatch, ks, realm=IP_TARGET_REALM)
+
+    # -- 266-11 D-18: the realm chain on real Kerberos bytes ---------------
+
+    def test_realm_chain_wrong_realm_reply_is_adopted(self, monkeypatch):
+        """Placeholder AS-REQ answered with code 68 naming QUIRK.LAB in crealm:
+        the realm is adopted and the re-probe carries QUIRK.LAB."""
+        import quirk.scanner.kerberos_scanner as ks
+
+        kdc = _SeqKdc([
+            _krb_error(68, realm=ks.REALM_PROBE_PLACEHOLDER, crealm="QUIRK.LAB"),
+            _krb_error(25, ETYPES, realm="QUIRK.LAB"),
+        ])
+        ldap_calls = []
+        monkeypatch.setattr(
+            ks, "_probe_ldap_anon",
+            lambda host, *a, **k: ldap_calls.append(host) or {
+                "ldap_status": "skipped", "default_naming_context": ""})
+        try:
+            _redirect_kdc(monkeypatch, kdc.port)
+            rows, exc, _ = kwh.run_with_watchdog(
+                lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=3), 15)
+        finally:
+            kdc.close()
+        assert exc is None
+        assert [r["realm"] for r in kdc.requests] == [
+            ks.REALM_PROBE_PLACEHOLDER, "QUIRK.LAB"]
+        assert [r["cname"] for r in kdc.requests] == ["Administrator"] * 2
+        from impacket.krb5 import constants
+
+        if hasattr(constants.KDCOptions, "canonicalize"):
+            assert kdc.requests[0]["canonicalize"] is True
+        assert kdc.requests[1]["canonicalize"] is False
+        assert _row_etypes(rows) == ETYPES
+        assert json.loads(rows[0].kerberos_scan_json)["realm"] == "QUIRK.LAB"
+        assert ks.REALM_PROBE_PLACEHOLDER not in rows[0].kerberos_scan_json
+        # Step 1 named the realm: discovery sent no LDAP leg; the row
+        # builder's own LDAP leg is the only one.
+        assert ldap_calls == ["127.0.0.1"]
+
+    def test_realm_chain_placeholder_echo_falls_to_rootdse(self, monkeypatch):
+        """Placeholder echoed back (code 6, realm = placeholder): step 1 adopts
+        nothing, the rootDSE naming context DC=quirk,DC=lab gives QUIRK.LAB,
+        and the re-probe carries it.  One LDAP leg for the target."""
+        import quirk.scanner.kerberos_scanner as ks
+
+        kdc = _SeqKdc([
+            _krb_error(6, realm=ks.REALM_PROBE_PLACEHOLDER),
+            _krb_error(25, ETYPES, realm="QUIRK.LAB"),
+        ])
+        ldap_calls = []
+        monkeypatch.setattr(
+            ks, "_probe_ldap_anon",
+            lambda host, *a, **k: ldap_calls.append(host) or {
+                "ldap_status": "ok", "default_naming_context": "DC=quirk,DC=lab"})
+        try:
+            _redirect_kdc(monkeypatch, kdc.port)
+            rows, exc, _ = kwh.run_with_watchdog(
+                lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=3), 15)
+        finally:
+            kdc.close()
+        assert exc is None
+        assert [r["realm"] for r in kdc.requests] == [
+            ks.REALM_PROBE_PLACEHOLDER, "QUIRK.LAB"]
+        assert _row_etypes(rows) == ETYPES
+        sj = json.loads(rows[0].kerberos_scan_json)
+        assert sj["realm"] == "QUIRK.LAB"
+        assert sj["ldap"]["default_naming_context"] == "DC=quirk,DC=lab"
+        assert ldap_calls == ["127.0.0.1"]
 
     def test_preauth_required_reply_yields_etypes(self, fake_kdc_factory, monkeypatch):
         import quirk.scanner.kerberos_scanner as ks
