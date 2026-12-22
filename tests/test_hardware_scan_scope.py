@@ -302,3 +302,271 @@ def test_fleet_endpoint_projection_error_returns_empty():
         resp = client.get("/api/hardware/fleet")
     assert resp.status_code == 200
     assert resp.json() == {"devices": []}
+
+
+# ---------------------------------------------------------------------------
+# Phase 262 D-13: two-engagement integration suite
+#
+# One file-backed DB holds scan A (hardware), scan B (TLS only, later: the
+# LEDGER 261209 reproduction), a sensor push with hardware, legacy NULL-key
+# rows on other hosts, and a check-in row for one of scan A's devices written
+# after scan A. Every per-scan surface must list exactly its own devices; the
+# fleet must list them all.
+# ---------------------------------------------------------------------------
+
+import datetime as _dt
+import json as _json
+from types import SimpleNamespace as _NS
+
+RUN_A = "2026-12-21T10:00:00"
+RUN_B = "2026-12-21T10:03:00"
+RUN_CHECKIN = "2026-12-21T10:20:00"
+RUN_OTHER = "2026-11-02T09:00:00"
+PUSH_ID = "payload-262-sensor"
+SENSOR_ID = "00000000-0000-4000-8000-000000000262"
+
+T_A = _dt.datetime(2026, 12, 21, 10, 0, 5)
+T_B = _dt.datetime(2026, 12, 21, 10, 3, 0)
+T_LEGACY_HW = _dt.datetime(2026, 12, 21, 10, 10, 0)
+T_CHECKIN = _dt.datetime(2026, 12, 21, 10, 20, 5)
+T_SENSOR = _dt.datetime(2026, 12, 21, 9, 30, 0)
+T_LEGACY_EP = _dt.datetime(2026, 12, 1, 8, 0, 0)
+
+A_CISCO = "10.20.1.1"
+A_GATEWAY = "10.20.2.1"
+A_BACKEND = "10.20.2.2"
+SENSOR_DEV = "10.30.1.1"
+LEGACY_GATEWAY = "10.40.1.1"
+LEGACY_BACKEND = "10.40.1.2"
+
+A_HOSTS = {A_CISCO, A_GATEWAY, A_BACKEND}
+OTHER_HOSTS = {SENSOR_DEV, LEGACY_GATEWAY, LEGACY_BACKEND}
+LEGACY_LABEL = "Scan not recorded (before 5.33)"
+_EOL = _dt.date(2027, 6, 1)
+
+_IOS_SYSDESCR = "Cisco IOS Software, Version 15.2(4)M3, RELEASE SOFTWARE (fc2)"
+
+
+def _hw(host, *, port=22, vendor, pqc="unsupported", scanned_at, **kw):
+    base = dict(
+        host=host, port=port, vendor=vendor, pqc_status=pqc, confidence="high",
+        fingerprint_method="snmp_sysdescr", scanned_at=scanned_at,
+        probe_status="success", eol_date=_EOL,
+    )
+    base.update(kw)
+    return HardwareDevice(**base)
+
+
+def _ep(host, ts, **kw):
+    from quirk.models import CryptoEndpoint
+
+    base = dict(host=host, port=443, protocol="TLS", severity="LOW", scanned_at=ts)
+    base.update(kw)
+    return CryptoEndpoint(**base)
+
+
+def _seed_two_engagement_db(path: str) -> str:
+    from quirk.models import (
+        HardwareDriftEvent,
+        Sensor,
+        SensorPush,
+        VendorPqcTrendEvent,
+    )
+
+    init_db(path)
+    arp = _json.dumps([{"target_ip": A_BACKEND, "mac": "aa:bb:cc:dd:ee:01"}])
+    legacy_arp = _json.dumps([{"target_ip": LEGACY_BACKEND, "mac": "aa:bb:cc:dd:ee:02"}])
+    with get_session(path) as s:
+        # scan A: endpoints + three devices (Cisco IOS with CVE fields, and a
+        # gateway/backend pair that yields a confirmed hardware bridge edge)
+        s.add(_ep("a.example.test", T_A, scan_run_id=RUN_A))
+        s.add(_hw(A_CISCO, vendor="Cisco", pqc="partial", model="ModelA",
+                  scanned_at=T_A, scan_run_id=RUN_A,
+                  firmware_version="15.2(4)M3", firmware_os_family="IOS",
+                  snmp_sysdescr=_IOS_SYSDESCR))
+        s.add(_hw(A_GATEWAY, port=502, vendor="Schneider Electric", pqc="supported",
+                  scanned_at=T_A, scan_run_id=RUN_A, bridge_evidence_json=arp))
+        s.add(_hw(A_BACKEND, port=502, vendor="Legacy Corp", pqc="unsupported",
+                  model="BackendA", scanned_at=T_A, scan_run_id=RUN_A))
+        # an unrelated earlier engagement probed the same device in the SAME
+        # second and was inserted later (higher id): only the scan filter on
+        # the outer query keeps it from replacing scan A's row
+        s.add(_hw(A_BACKEND, port=502, vendor="Legacy Corp", pqc="unsupported",
+                  model="OtherEngagement", scanned_at=T_A, scan_run_id=RUN_OTHER))
+        # scan B: TLS only, later (the LEDGER 261209 reproduction)
+        s.add(_ep("b.example.test", T_B, scan_run_id=RUN_B))
+        # sensor push with hardware (push_payload_id), endpoints carry the key
+        s.add(Sensor(sensor_id=SENSOR_ID, segment="seg", enrolled_at=T_SENSOR,
+                     expected_cadence_minutes=60))
+        s.add(SensorPush(payload_id=PUSH_ID, sensor_id=SENSOR_ID, received_at=T_SENSOR))
+        s.add(_ep("s.example.test", T_SENSOR, sensor_id=SENSOR_ID,
+                  push_payload_id=PUSH_ID))
+        s.add(_hw(SENSOR_DEV, vendor="Juniper", pqc="partial",
+                  scanned_at=T_SENSOR + _dt.timedelta(seconds=1),
+                  push_payload_id=PUSH_ID))
+        # legacy NULL-key rows on other hosts, newer than scan A
+        s.add(_ep("old.example.test", T_LEGACY_EP))  # NULL scan_run_id/push id
+        s.add(_hw(LEGACY_GATEWAY, vendor="Fortinet", pqc="supported",
+                  scanned_at=T_LEGACY_HW, bridge_evidence_json=legacy_arp))
+        s.add(_hw(LEGACY_BACKEND, vendor="Palo Alto", pqc="unsupported",
+                  scanned_at=T_LEGACY_HW))
+        # check-in row for scan A's Cisco device, written after scan A
+        s.add(_hw(A_CISCO, vendor="Cisco", pqc="partial", model="ModelCheckin",
+                  scanned_at=T_CHECKIN, scan_run_id=RUN_CHECKIN,
+                  is_partial_scan=True))
+        # drift + vendor trend events: A's device, and vendors only the
+        # legacy rows (Fortinet) / the sensor push (Juniper) have
+        s.add(HardwareDriftEvent(host=A_CISCO, port=22, event_type="model_change",
+                                 old_value="x", new_value="y", detected_at=T_A))
+        s.add(HardwareDriftEvent(host=LEGACY_GATEWAY, port=22,
+                                 event_type="model_change", old_value="x",
+                                 new_value="y", detected_at=T_LEGACY_HW))
+        for vendor, ts in (("Cisco", T_A), ("Fortinet", T_LEGACY_HW),
+                           ("Juniper", T_SENSOR)):
+            s.add(VendorPqcTrendEvent(vendor=vendor, event_type="pqc_status_change",
+                                      old_value="a", new_value="b", detected_at=ts))
+        s.commit()
+    return path
+
+
+@pytest.fixture
+def two_db(tmp_path):
+    return _seed_two_engagement_db(str(tmp_path / "two.db"))
+
+
+def _write_scan(tmp_path, db_path, run_id, monkeypatch):
+    """Run the real writer for one scan; return (exec_content, outdir).
+
+    HTML/JSON/XML are rendered for real; PDF and DOCX are stubbed out (they
+    render from the same exec_content captured here).
+    """
+    import quirk.reports.writer as w
+
+    captured = {}
+    real_html = w.render_html_report
+
+    def _html(**kw):
+        captured["ec"] = kw["exec_content"]
+        return real_html(**kw)
+
+    monkeypatch.setattr(w, "render_html_report", _html)
+    monkeypatch.setattr(w, "render_pdf_report", lambda **kw: False)
+    monkeypatch.setattr(w, "render_docx_report", lambda *a, **kw: False)
+    outdir = tmp_path / ("out_" + re.sub(r"\W", "_", run_id))
+    cfg = _NS(
+        output=_NS(directory=str(outdir), db_path=db_path),
+        assessment=_NS(name="t", report_owner="o", data_classification="Internal",
+                       timezone="UTC"),
+        intelligence=_NS(profile="balanced", calibration_overrides=None),
+    )
+    w.write_reports(cfg, endpoints=[], findings=[], run_stats={"started_utc": run_id})
+    assert "ec" in captured, "report renderer was never reached"
+    return captured["ec"], outdir
+
+
+def _cbom_hw_hosts(path) -> set:
+    bom = _json.loads(Path(path).read_text(encoding="utf-8"))
+    hosts = set()
+    for comp in bom.get("components", []):
+        ref = comp.get("bom-ref", "")
+        if ref.startswith("hw/device/"):
+            hosts.add(ref[len("hw/device/"):].rsplit(":", 1)[0])
+    return hosts
+
+
+def _all_output_bytes(outdir: Path) -> dict:
+    files = [p for p in outdir.rglob("*") if p.is_file()]
+    assert files, "writer produced no output files"
+    return {p.name: p.read_bytes() for p in files}
+
+
+def _assert_no_forbidden(blobs: dict, forbidden):
+    for name, data in blobs.items():
+        for needle in forbidden:
+            assert needle.encode() not in data, f"{needle!r} leaked into {name}"
+
+
+def _cbom_path(outdir: Path) -> Path:
+    found = sorted(outdir.rglob("*.cbom.json")) or sorted(outdir.rglob("*cbom*.json"))
+    assert found, "no CBOM json written"
+    return found[0]
+
+
+def test_two_engagement_writer_scan_a_lists_only_scan_a_devices(
+    tmp_path, two_db, monkeypatch
+):
+    ec, outdir = _write_scan(tmp_path, two_db, RUN_A, monkeypatch)
+    assert {d["host"] for d in ec.hardware_devices} == A_HOSTS
+    # EOL forecast is built from the same set: only the 3 scan-A devices
+    assert ec.eol_forecast["total_devices_with_eol"] == 3
+    # Cisco carries its CVE fields from scan A's own row (not the check-in)
+    cisco = next(d for d in ec.hardware_devices if d["host"] == A_CISCO)
+    assert cisco["model"] == "ModelA"
+    backend = next(d for d in ec.hardware_devices if d["host"] == A_BACKEND)
+    assert backend["model"] == "BackendA"  # not the same-second other-engagement row
+    assert cisco["cve_matches"], "CVE correlation lost on the per-scan advisory"
+    # drift + vendor trends: A's device and vendor only
+    assert {r["host"] for r in ec.hardware_drift_events} == {A_CISCO}
+    assert {r["vendor"] for r in ec.vendor_pqc_trends} == {"Cisco"}
+    # per-scan CBOM DEVICE components: exactly A's devices
+    assert _cbom_hw_hosts(_cbom_path(outdir)) == A_HOSTS
+    blobs = _all_output_bytes(outdir)
+    _assert_no_forbidden(blobs, sorted(OTHER_HOSTS) + [LEGACY_LABEL])
+
+
+def test_two_engagement_writer_scan_b_lists_no_hardware(
+    tmp_path, two_db, monkeypatch
+):
+    ec, outdir = _write_scan(tmp_path, two_db, RUN_B, monkeypatch)
+    assert ec.hardware_devices == []
+    assert ec.eol_forecast["total_devices_with_eol"] == 0
+    assert ec.hardware_drift_events == []
+    assert ec.vendor_pqc_trends == []
+    assert _cbom_hw_hosts(_cbom_path(outdir)) == set()
+    blobs = _all_output_bytes(outdir)
+    _assert_no_forbidden(blobs, sorted(A_HOSTS | OTHER_HOSTS) + [LEGACY_LABEL])
+
+
+def test_two_engagement_writer_without_scan_id_lists_no_hardware(
+    tmp_path, two_db, monkeypatch
+):
+    ec, outdir = _write_scan(tmp_path, two_db, "", monkeypatch)
+    assert ec.hardware_devices == []
+    assert ec.hardware_drift_events == []
+    assert _cbom_hw_hosts(_cbom_path(outdir)) == set()
+    _assert_no_forbidden(_all_output_bytes(outdir), sorted(A_HOSTS | OTHER_HOSTS))
+
+
+def test_two_engagement_merged_cbom_lists_only_union_devices(tmp_path, two_db):
+    from quirk.merge.scan import merge_scan
+
+    outdir = tmp_path / "merged"
+    outdir.mkdir()
+    with get_session(two_db) as db:
+        result = merge_scan(db, stale_days=30, output_dir=str(outdir))
+        db.commit()
+    path = result["cbom_json_path"]
+    assert path
+    # union = sensor push + scan A + scan B local rows: A's devices + the
+    # sensor device; never the legacy rows, never the check-in row's key
+    assert _cbom_hw_hosts(path) == A_HOSTS | {SENSOR_DEV}
+    text = Path(path).read_text(encoding="utf-8")
+    for needle in (LEGACY_GATEWAY, LEGACY_BACKEND, LEGACY_LABEL, "ModelCheckin"):
+        assert needle not in text
+
+
+def test_two_engagement_exposure_edges_scoped(two_db):
+    from quirk.intelligence.exposure_map import derive_exposure_map
+
+    def _hw_edges(run_id):
+        with get_session(two_db) as s:
+            m = derive_exposure_map(s, scan_run_id=run_id)
+        return [e for e in m["edges"] if e["edge_type"] == "hardware_bridge"]
+
+    assert _hw_edges(RUN_B) == []
+    a_edges = _hw_edges(RUN_A)
+    assert len(a_edges) == 1
+    assert {a_edges[0]["source"], a_edges[0]["target"]} == {A_GATEWAY, A_BACKEND}
+    for edge in a_edges:
+        assert LEGACY_GATEWAY not in edge["evidence"]
+        assert LEGACY_BACKEND not in edge["evidence"]
