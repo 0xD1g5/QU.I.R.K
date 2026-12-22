@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1506
-- Disposition counts: DEFERRED 50, FAIL 5, GAP 43, OBSOLETE 2, PASS 1327, SKIP_OTHER 79
-- Open GAP (drainable) cases: 56
+- Total case headings: 1519
+- Disposition counts: DEFERRED 50, FAIL 5, GAP 44, OBSOLETE 2, PASS 1339, SKIP_OTHER 79
+- Open GAP (drainable) cases: 57
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (56 cases, all series)
+## Open GAP Worklist (57 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -74,6 +74,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-262-14 | 262 | Live: scan A with SNMP then a TLS-only scan B into one database; B's report, print page and CBOM list no hardware while the Hardware page lists the Cisco device | no substitute coverage: live two-scan lab reproduction and PDF export owed to 262-HUMAN-UAT.md item 1 |
 | UAT-262-15 | 262 | Live: the fleet labels on the Hardware and Compare pages read correctly in the light and dark themes | no substitute coverage: on-screen legibility in both themes owed to 262-HUMAN-UAT.md item 2 |
 | UAT-264-17 | 264 | Human: the History badge, the Trends unscored line and the Sensors empty state read correctly in a browser | no substitute coverage: on-screen appearance in both themes not walked; presence is covered by the vitests cited in UAT-264-07, UAT-264-08 and UAT-264-13 |
+| UAT-266-11 | 266 | Live KDC answer to the placeholder-realm AS-REQ and the realm source step in the chaos lab | no substitute coverage: live KDC reply to the placeholder AS-REQ owed to 266-HUMAN-UAT.md item 1 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
