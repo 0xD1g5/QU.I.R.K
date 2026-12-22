@@ -97,7 +97,15 @@ PLAINTEXT_HTTP_COVERAGE_NOTE = (
 # Phase 263 D-11: labels that intentionally take the Pass-3 TLS default. Documentation
 # only, not used in build logic; tests/test_protocol_label_completeness.py enforces that
 # every protocol label assigned in quirk/ and run_scan.py is classified.
-TLS_FAMILY_PROTOCOLS: frozenset[str] = frozenset()
+TLS_FAMILY_PROTOCOLS: frozenset[str] = frozenset({
+    "TLS",
+    # Email (quirk/scanner/email_scanner.py EMAIL_PORTS)
+    "SMTPS", "SMTP-STARTTLS", "IMAPS", "IMAP-STARTTLS", "POP3S", "POP3-STARTTLS",
+    # Brokers over TLS (quirk/scanner/broker_scanner.py); the mixed-case Azure label
+    # is the one the scanner actually assigns, the upper-case one is an evidence.py key.
+    "KAFKA-TLS", "REDIS-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "AMQPS/AZURE-SERVICEBUS",
+    "HTTPS/AWS-SQS",
+})
 
 # Pass 2 (certificate components) skip set.
 CERT_PASS_SKIP_PROTOCOLS: frozenset[str] = frozenset({
