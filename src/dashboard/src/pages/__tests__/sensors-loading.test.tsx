@@ -41,10 +41,23 @@ describe("SensorsPage — loading / empty / populated states", () => {
 
     render(<SensorsPage />)
 
-    // The enroll-command copy from UI-SPEC copywriting contract
-    expect(
-      screen.getByText(/No sensors enrolled\. Run: quirk sensor enroll --console/i),
-    ).toBeDefined()
+    // 264 D-15 (UI-SPEC S4): the real two-step enrol, console first. The text
+    // spans <code> children, so match the card's textContent (getByText on a
+    // plain regex cannot see across elements).
+    const consoleCmd = "quirk console enroll --segment <label>"
+    const sensorCmd = "quirk sensor enroll <console-url> --segment <label> --sensor-id <id>"
+    const card = document.querySelector('[data-a11y-empty="sensor-registry"]')
+    expect(card).not.toBeNull()
+    const text = card?.textContent ?? ""
+    expect(text).toContain("No sensors enrolled.")
+    expect(text).toContain(consoleCmd)
+    expect(text).toContain(sensorCmd)
+    expect(text.indexOf(consoleCmd)).toBeLessThan(text.indexOf(sensorCmd))
+    // The dead --console flag is gone.
+    expect(text).not.toContain("--console ")
+    // Both commands render as monospace code elements.
+    const codes = Array.from(card?.querySelectorAll("code") ?? []).map((c) => c.textContent)
+    expect(codes).toEqual([consoleCmd, sensorCmd])
   })
 
   it("renders one table row per sensor with status text label present", () => {

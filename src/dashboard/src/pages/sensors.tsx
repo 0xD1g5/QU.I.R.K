@@ -123,7 +123,20 @@ export function SensorsPage() {
       <h1 style={{ fontSize: 20, fontWeight: 600 }}>Sensors</h1>
 
       {sensors.length === 0 ? (
-        <EmptyStateCard emptyFor="sensor-registry" message="No sensors enrolled. Run: quirk sensor enroll --console <url> to register a sensor." />
+        <EmptyStateCard
+          emptyFor="sensor-registry"
+          message={
+            <>
+              No sensors enrolled. On the console, run{" "}
+              <code className="font-mono">quirk console enroll --segment &lt;label&gt;</code>; then on the sensor
+              host run{" "}
+              <code className="font-mono">
+                quirk sensor enroll &lt;console-url&gt; --segment &lt;label&gt; --sensor-id &lt;id&gt;
+              </code>
+              .
+            </>
+          }
+        />
       ) : (
         <SensorsTable sensors={sensors} />
       )}
