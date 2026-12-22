@@ -35,6 +35,8 @@ from __future__ import annotations
 
 import json
 import logging
+import pathlib
+import re
 import ssl
 import socket
 import sys
@@ -86,6 +88,129 @@ FUZZ_RATE_DEFAULT: float = 5.0
 #: Number of consecutive failures (5xx responses OR connection/request exceptions)
 #: that trigger a cascade pause/abort (D-06 / TD-02).
 _CONSECUTIVE_5XX_LIMIT: int = 3
+
+
+# ---------------------------------------------------------------------------
+# Secret redaction at the logging boundary (Phase 266 FUZZ-05 / D-04)
+# ---------------------------------------------------------------------------
+
+class _RedactSecretFilter(logging.Filter):
+    """Rewrite any log record that renders the operator secret (D-04).
+
+    Value-based: asks ``CredentialContext.redact`` (raw, URL-encoded and Basic
+    base64 forms) rather than matching a shape, so a short ``api_key_query``
+    value that ``safe_str``'s 8+ char pattern misses is still caught in
+    urllib3's DEBUG request line. Exception tracebacks are rendered, redacted
+    into ``exc_text`` and ``exc_info`` is cleared. Never raises.
+    """
+
+    def __init__(self, cred_ctx: CredentialContext) -> None:
+        super().__init__()
+        self._ctx = cred_ctx
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+            redacted = self._ctx.redact(message)
+            if redacted != message:
+                record.msg = redacted
+                record.args = None
+            if record.exc_info:
+                text = logging.Formatter().formatException(record.exc_info)
+                record.exc_text = self._ctx.redact(text)
+                record.exc_info = None
+            elif record.exc_text:
+                record.exc_text = self._ctx.redact(record.exc_text)
+            if record.stack_info:
+                record.stack_info = self._ctx.redact(record.stack_info)
+        except Exception:  # noqa: BLE001 - a log filter must never break logging
+            pass
+        return True
+
+
+# Loggers known to emit records during a fuzz dispatch (urllib3 2.x modules that
+# call logging.getLogger(__name__)). Baseline for frozen builds that ship bytecode
+# only; _fuzz_logger_names() adds whatever the installed source actually names.
+_URLLIB3_LOGGER_BASELINE = (
+    "urllib3",
+    "urllib3.connection",
+    "urllib3.connectionpool",
+    "urllib3.poolmanager",
+    "urllib3.response",
+    "urllib3.util.retry",
+    "urllib3.contrib.pyopenssl",
+    "urllib3.http2.connection",
+)
+
+_GETLOGGER_DUNDER_RE = re.compile(r"getLogger\(\s*__name__\s*\)")
+_GETLOGGER_LITERAL_RE = re.compile(
+    r"""getLogger\(\s*["']((?:urllib3|requests)(?:\.[\w.]+)?)["']\s*\)"""
+)
+
+
+def _package_logger_names(package_name: str) -> set:
+    """Dotted names of every module in ``package_name`` that creates a logger."""
+    names: set = set()
+    try:
+        import importlib
+
+        pkg = importlib.import_module(package_name)
+        root = pathlib.Path(pkg.__file__).parent
+        for py in root.rglob("*.py"):
+            try:
+                src = py.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            names.update(_GETLOGGER_LITERAL_RE.findall(src))
+            if _GETLOGGER_DUNDER_RE.search(src):
+                parts = list(py.relative_to(root.parent).with_suffix("").parts)
+                if parts and parts[-1] == "__init__":
+                    parts = parts[:-1]
+                names.add(".".join(parts))
+    except Exception:  # noqa: BLE001 - enumeration must never break a scan
+        pass
+    return names
+
+
+def _fuzz_logger_names() -> set:
+    """Every logger that can render a fuzz request URL or its exception text.
+
+    ``Logger.addFilter`` filters only records created on that exact logger, not
+    records propagating up from children, so the filter must sit on each
+    emitting logger. Names come from the installed urllib3/requests source at
+    run time plus live loggers (a hand-written list alone is not a safeguard),
+    with a baseline for bytecode-only builds.
+    """
+    names = set(_URLLIB3_LOGGER_BASELINE) | {"requests", __name__}
+    for package_name in ("urllib3", "requests"):
+        names |= _package_logger_names(package_name)
+    for existing in list(logging.root.manager.loggerDict):
+        if existing.split(".", 1)[0] in ("urllib3", "requests"):
+            names.add(existing)
+    return names
+
+
+def _install_secret_filters(cred_ctx: CredentialContext) -> list:
+    """Attach one redaction filter for this run; return (logger, filter) pairs."""
+    flt = _RedactSecretFilter(cred_ctx)
+    installed = []
+    for name in sorted(_fuzz_logger_names()):
+        lg = logging.getLogger(name)
+        lg.addFilter(flt)
+        installed.append((lg, flt))
+    return installed
+
+
+def _remove_secret_filters(installed: list) -> None:
+    """Remove exactly the filter instances this run installed."""
+    for lg, flt in installed:
+        lg.removeFilter(flt)
+
+
+def _scrub(value: object, cred_ctx: Optional[CredentialContext]) -> str:
+    """safe_str plus value-based redaction of the operator secret (D-04)."""
+    text = safe_str(value)  # type: ignore[arg-type]
+    return cred_ctx.redact(text) if cred_ctx is not None else text
 
 
 # ---------------------------------------------------------------------------
@@ -550,6 +675,27 @@ def run_fuzz_scan(
             scanned_at=_now_utc(),
         )]
 
+    # Phase 266 D-04: redact the operator secret on every fuzz/urllib3/requests
+    # logger for exactly the duration of this run; the same instances are removed.
+    _installed = _install_secret_filters(cred_ctx) if cred_ctx is not None else []
+    try:
+        return _run_fuzz_dispatch(
+            spec_dict, base_url, cfg, cred_ctx, effective_budget, run_alg_confusion, _session,
+        )
+    finally:
+        _remove_secret_filters(_installed)
+
+
+def _run_fuzz_dispatch(
+    spec_dict: dict,
+    base_url: str,
+    cfg: Any,
+    cred_ctx: Optional[CredentialContext],
+    effective_budget: int,
+    run_alg_confusion: bool,
+    _session: Optional[requests.Session],
+) -> List[CryptoEndpoint]:
+    """Probe dispatch for run_fuzz_scan; only ever called after the CONFIRM gate."""
     findings: List[CryptoEndpoint] = []
     # Phase 266 D-01/D-02: materialise the operator credential once per run; it is
     # merged per request by attach_credential, never set on the session.
@@ -585,7 +731,7 @@ def run_fuzz_scan(
             try:
                 alg_confusion_bearer = cred_ctx._secret_buf.decode("utf-8")
             except Exception as exc:
-                logger.debug("Alg-confusion bearer decode failed: %s", safe_str(str(exc)))
+                logger.debug("Alg-confusion bearer decode failed: %s", _scrub(exc, cred_ctx))
                 alg_confusion_bearer = None
             alg_confusion_pub_pem = _fetch_jwks_public_key_pem(
                 base_url, session, allow_internal=allow_internal
@@ -616,7 +762,7 @@ def run_fuzz_scan(
     if parsed_base.scheme == "https" and not _probe_scope.ok:
         logger.warning(
             "Raw TLS probes skipped — target rejected by scope gate (%s): %s",
-            _probe_scope.reason, safe_str(host),
+            _probe_scope.reason, _scrub(host, cred_ctx),
         )
     elif parsed_base.scheme == "https":
         _pinned_ip = getattr(_probe_scope, "resolved_ip", "") or host
@@ -631,7 +777,7 @@ def run_fuzz_scan(
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
-                logger.debug("TLS downgrade probe error: %s", safe_str(str(exc)))
+                logger.debug("TLS downgrade probe error: %s", _scrub(exc, cred_ctx))
         if budget_used < effective_budget:
             limiter.acquire()
             budget_used += 1
@@ -643,7 +789,7 @@ def run_fuzz_scan(
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
-                logger.debug("Cipher probe error: %s", safe_str(str(exc)))
+                logger.debug("Cipher probe error: %s", _scrub(exc, cred_ctx))
 
     # AUDIT-02: per-scan dedup set — each finding type is emitted at most once per
     # run_fuzz_scan call, regardless of how many operations match.  Keyed by the
@@ -671,7 +817,7 @@ def run_fuzz_scan(
                 case = op.as_strategy().example()
                 kwargs = case.as_transport_kwargs(base_url=base_url)
             except Exception as exc:
-                logger.debug("Skipping operation (case generation failed): %s", safe_str(str(exc)))
+                logger.debug("Skipping operation (case generation failed): %s", _scrub(exc, cred_ctx))
                 continue
 
             url = kwargs.get("url", "")
@@ -682,7 +828,7 @@ def run_fuzz_scan(
                 logger.warning(
                     "Fuzz target URL rejected by scope gate (%s): %s",
                     scope_result.reason,
-                    safe_str(url),
+                    _scrub(url, cred_ctx),
                 )
                 continue  # skip — no budget consumed
 
@@ -715,7 +861,7 @@ def run_fuzz_scan(
                     "Fuzz request failed (failure %d/%d): %s",
                     consecutive_failures + 1,
                     _CONSECUTIVE_5XX_LIMIT,
-                    safe_str(str(exc)),
+                    _scrub(exc, cred_ctx),
                 )
                 consecutive_failures += 1
                 if consecutive_failures >= _CONSECUTIVE_5XX_LIMIT:
@@ -822,9 +968,9 @@ def run_fuzz_scan(
                                     scanned_at=_scanned_at,
                                 ))
                         except Exception as exc:
-                            logger.debug("Alg-confusion probe request failed: %s", safe_str(str(exc)))
+                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
 
     except Exception as exc:
-        logger.error("REST fuzz scan error: %s", safe_str(str(exc)))
+        logger.error("REST fuzz scan error: %s", _scrub(exc, cred_ctx))
 
     return findings
