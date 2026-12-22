@@ -68,6 +68,37 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   Active, is listed in the new `lapsed_active_certificates` / `lapsed_active_count` keys, and makes the command report
   STALE (exit 1).
 - The CycloneDX specification version of the CBOM stays 1.6.
+- A mail server that answers on an SMTP, IMAP or POP3 STARTTLS port (25, 587, 143 or 110) without offering STARTTLS
+  is now recorded as assessed and raises a new HIGH finding, "Mail service does not offer STARTTLS", on the report and
+  the dashboard. Before, the same server was stored with a scan error and raised no finding of its own. Measured on a
+  two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server, the score moves from 71 to 61 (one HIGH
+  limits it to the top of MODERATE), and scan confidence rises from 68 to 100 because the row is no longer a scan
+  error. A server that offers STARTTLS and then fails the handshake still records a scan error.
+- A mail port that cannot be reached (no route to the host, network or host down, or a DNS lookup failure) is now
+  recorded as unreachable, like a refused port. It no longer counts as plaintext mail or as missing STARTTLS, and it
+  is no longer a scan error (measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server,
+  71 -> 75).
+- The email scanner now probes every target host on which any scanned port answered, not only hosts with a TLS port,
+  so a mail-only host is assessed. Target hosts it did not probe (none of their scanned ports answered) are named, up
+  to ten, in a new INFO notice, "Email scanner did not probe some target hosts", on the report and the dashboard. The
+  notice changes neither the score nor the confidence (measured on a two-endpoint estate: the changed endpoint plus
+  one ordinary TLS 1.3 server, 75 -> 75); probing a mail-only host adds that host's own mail findings.
+- A resumed scan keeps every email and broker finding of the interrupted scan: all six email protocols, plaintext
+  Kafka, AMQP and Redis, the broker advisories and the new email notice. Before, a resumed report kept only one of the
+  six email protocols and silently dropped the rest.
+- Plaintext Redis on any scanned port is now found by the port fingerprint stage, which sends one PING, and is
+  reported as HIGH "Plaintext Redis listener (no auth)" instead of MEDIUM "TLS handshake blocked assessment" or
+  "Unknown open service" (measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server,
+  73 -> 61; confidence rises to 100). Only a real Redis reply to PING (`+PONG`, `-NOAUTH` or `-DENIED`) counts as
+  plaintext Redis, so another service on a port configured for Redis, such as a POP3 server greeting with `+OK`, no
+  longer raises that HIGH (measured on the same two-endpoint estate, 61 -> 75). A Redis listener found by the
+  fingerprint stage is recorded once, not a second time by the broker scanner.
+- The Data in Motion tab no longer lists a refused, timed-out or unreachable port 25 as a STARTTLS stripping risk; only
+  a port 25 on which TLS was negotiated is. It shows the new HIGH "Mail service does not offer STARTTLS", and an
+  email row on which TLS was not negotiated reads INFO "TLS not confirmed" instead of being shown as using TLS.
+- The readiness score version stays 4.1: no scoring rule changed, and a stored scan scores exactly as before (its
+  rows are not re-classified until the target is scanned again). The score movements above come from what new scans
+  record and which findings they raise.
 
 ## [5.32.0] - 2026-12-10
 
