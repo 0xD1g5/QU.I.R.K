@@ -17,7 +17,7 @@ Mirroring ``quirk/intelligence/key_reuse.py``'s conventions:
   scan-pipeline call site — it derives its edge set fresh, on every call,
   from source-of-truth tables (``CryptoEndpoint`` fingerprints via
   ``compute_key_reuse_clusters``, ``HardwareDevice`` rows via
-  ``latest_successful_hardware_devices``). There is no persisted exposure-map
+  ``scan_hardware_devices``). There is no persisted exposure-map
   table and no denormalized cache anywhere in this codebase (D-12).
 - This module never imports ``quirk.intelligence.scoring`` and the data it
   returns never reaches the quantum-readiness score (D-10) — enforced
@@ -44,7 +44,7 @@ from sqlalchemy import func
 
 from quirk.intelligence.key_reuse import compute_key_reuse_clusters
 from quirk.models import CryptoEndpoint
-from quirk.models_util import latest_successful_hardware_devices
+from quirk.models_util import scan_hardware_devices
 
 
 def _device_label(host: str, vendor: str | None, model: str | None) -> str:
@@ -121,7 +121,9 @@ def derive_key_reuse_edges(
     return edges
 
 
-def derive_hardware_bridge_edges(session: Any) -> List[Dict[str, Any]]:
+def derive_hardware_bridge_edges(
+    session: Any, scan_run_id: Any = None
+) -> List[Dict[str, Any]]:
     """Derive hardware crypto-bridge edges — STRICTLY ``upstream_mitigated``.
 
     ``partial_only`` (subnet co-location heuristic) NEVER produces an edge —
@@ -130,8 +132,11 @@ def derive_hardware_bridge_edges(session: Any) -> List[Dict[str, Any]]:
 
     Returns ``[]`` when there is no confirmed hardware bridge — never
     omitted, never fabricated.
+
+    Phase 262 D-05: scoped to ``scan_run_id`` like the key-reuse and shared-CA
+    edges; an empty scope yields no hardware edges, never the fleet.
     """
-    devices = latest_successful_hardware_devices(session)
+    devices = scan_hardware_devices(session, scan_run_ids=(scan_run_id,))
     if not devices:
         return []
 
@@ -416,12 +421,12 @@ def derive_exposure_map(
     ca_nodes, shared_ca_edges = derive_shared_ca_edges(
         session, scan_run_id=scan_run_id
     )
-    # derive_hardware_bridge_edges is deliberately NOT given scan_run_id: it
-    # reads HardwareDevice rows through latest_successful_hardware_devices(),
-    # which already resolves its own latest-per-host scope, and it already
-    # carries a seen_pairs dedupe. Measured 2026-09-14, every one of the 1225
-    # defective edges was key_reuse — this path contributed none of them.
-    hardware_bridge_edges = derive_hardware_bridge_edges(session)
+    # Phase 262 D-05: hardware-bridge edges use the same per-scan scope as the
+    # key-reuse and shared-CA edges above. The map is one per-scan surface, so
+    # it never reads another scan's (or the fleet's) hardware rows.
+    hardware_bridge_edges = derive_hardware_bridge_edges(
+        session, scan_run_id=scan_run_id
+    )
     edges = key_reuse_edges + shared_ca_edges + hardware_bridge_edges
 
     # Match on the HOST portion: a declaration names a system, not a port.
