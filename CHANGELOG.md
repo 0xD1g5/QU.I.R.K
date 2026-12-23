@@ -6,6 +6,14 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.33.0] - 2026-12-23
+
+Evidence Truth. Hardware, CBOM compliance properties, sensor history, mail and broker detection, and API and
+identity detection now record only what the scan observed. Scores keep scoring version 4.1 and stay comparable with
+5.32.0: a stored scan scores exactly as before, and a new scan can score differently because it records more, as
+measured under Changed and Fixed. The 5.32.0 advice to use one database per engagement is withdrawn: a scan's report
+lists only its own hardware.
+
 ### Added
 
 - Server Settings: new 'Require current sensor pushes' option (off by default).
@@ -17,6 +25,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   dashboard sends the selected scan.
 - Database: a nullable `sensor_pushes.scanned_at` column, added in place by the server at start-up or by
   `quirk db migrate`. Existing rows are not backfilled; they keep ordering by receipt time.
+- Database: nullable `hardware_devices.scan_run_id` (indexed) and `hardware_devices.push_payload_id` columns, added in
+  place by the server at start-up or by `quirk db migrate`. Existing rows are not backfilled.
 
 ### Changed
 
@@ -52,6 +62,11 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   bare-name algorithm component (for example `RSA` from code-signing or JWT keys) stands for keys of several sizes, it
   carries the worst status seen and the key size that produced it, whatever the endpoint order; between sizes with the
   same status it names the smaller key.
+- CBOM consumers: three judgement calls in the FIPS 140-3 table. X25519 on its own reads `non-approved`
+  (it is not an SP 800-56A Rev. 3 scheme), while the TLS 1.3 hybrid `X25519MLKEM768` reads `approved`, because the
+  Implementation Guidance accepts that hybrid's combiner. Diffie-Hellman group exchange in SSH reads `approved` on
+  the assumption that the negotiated group is a safe-prime group of 2048 bits or more: QUIRK does not record which
+  group was used.
 - CBOM consumers: HTTP, UNKNOWN and ERROR scan rows no longer produce a `protocol:tls` component (or a certificate or
   algorithm component), so a CBOM no longer lists a TLS protocol for an endpoint that spoke plaintext HTTP or
   returned no handshake. Plaintext HTTP leaves one `quirk:coverage-note` property on the root component, `plaintext
@@ -123,6 +138,17 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Fixed
 
+- A scan's report (HTML, PDF and DOCX), its CBOM, and the dashboard's per-scan hardware findings, print view and
+  Export PDF list only the hardware devices that scan found. Before, they listed every device recorded in the
+  database, including devices found by other scans and other engagements, the known defect in 5.32.0, so one database
+  per engagement is no longer needed. A device whose probe failed in a scan is left out of that scan's report rather
+  than taken from an earlier scan. The readiness score does not read hardware rows, so no score moves.
+- The Hardware page and its drift, re-probe and lifecycle views stay fleet-wide and now say so on screen, with a "Last
+  seen in scan" column. Hardware recorded before this release has no scan on record: those devices read "Scan not
+  recorded (before 5.33)" in the fleet views and are left out of every per-scan surface.
+- The merged sensor CBOM carries the same firmware CVE ids and confidence (`quirk:hw-cve-ids`) as a per-scan CBOM for
+  the same device, and lists only the hardware in the sensor pushes and scans that the merge covers. Before, it had
+  no firmware CVE ids and listed every device in the database.
 - REST fuzzing sends the operator's `--auth-*` credential on its ordinary probes, only over HTTPS to the configured
   base host, never on the forged alg-confusion probe and never over plaintext HTTP. Redirects are not followed, and
   the secret is redacted from every log record of the run, including the HTTP library's debug lines. Before, the
@@ -140,6 +166,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   KDC under a placeholder realm, then reads the realm from the directory's rootDSE, and when neither names one it
   records a "realm unknown" coverage row that counts as a scan error. Measured against the chaos-lab Samba DC (the
   realm comes from the rootDSE) and against a KDC that names no realm with no directory (the realm-unknown row).
+  Where the realm is found, an IP-address target can now show its encryption types. Measured offline on a model
+  estate: a target that used to read principal-unknown and turns out to offer RC4 moves from 75 to 61; one that offers
+  only AES stays at 75, and confidence rises from 82 to 100.
 - The Kerberos LDAP leg has one hard deadline of `kerberos_seconds`, so a directory that answers a byte at a time
   cannot stall a target. Short-form numeric IPv4 targets (`127.1`, `2130706433`) and a backslash in a target or in
   `connectors.kerberos_probe_principal` (YAML and dashboard Settings) are refused before any traffic, and a KDC reply
@@ -156,6 +185,21 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The dashboard Roadmap now shows the stored closure refusal (for example "Closure not computed: scan scope differs
   from the prior scan.") for a refused scan that stored no remediation items, the same sentence the report prints.
   Before, that scan read "Closure state was not computed for this scan." on the dashboard only.
+
+### Security
+
+- The six entries of the hardware firmware CVE catalog were checked again against their sources on 2026-12-23: each
+  against its NVD record, and the Juniper entry against its CNA record as well. Nothing changed. The CMVP validated-modules
+  cache was read again from CSRC on 2026-12-21 for all 53 certificates (see Changed), and the new FIPS 140-3 table was
+  built from its NIST sources on 2026-12-21.
+
+### Known defects
+
+- The firmware CVE catalog has no Cisco IOS XE entries. Of the two Cisco IOS entries, NVD names no IOS XE release for
+  one and lists the other only as 62 separate versions with no version range, so an IOS XE device gets no firmware CVE
+  match.
+- Merged, notification and Trends findings apply the console's current list of designated TLS ports, not the list a
+  scan ran with, so a scan run under another config can be titled differently there than in its own report.
 
 ## [5.32.0] - 2026-12-10
 

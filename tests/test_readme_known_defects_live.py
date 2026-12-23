@@ -154,6 +154,12 @@ def _pin_calibration_open(request, monkeypatch) -> None:
     if request.node.name.startswith("test_rule_") and "cal_done" not in request.node.name:
         import tests.test_readme_known_defects_live as me
         monkeypatch.setattr(me, "_requirement_open", lambda req_id: True)
+    # Same for the designated-ports ledger row, which closed as DONE in v5.33
+    # (267 release prep): the synthetic READMEs below name it as still open.
+    if request.node.name.startswith("test_rule_") and "ports_done" not in request.node.name:
+        import tests.test_readme_known_defects_live as me
+        monkeypatch.setattr(me, "_ledger_status",
+                            lambda row_id: "OPEN" if row_id == me._TLS_PORTS_ROW else None)
 
 
 def test_rule_cal_done_rejects_the_calibration_case(monkeypatch) -> None:
@@ -189,3 +195,12 @@ def test_rule_requires_hedge_and_names_when_a_divergence_is_live(monkeypatch) ->
     assert any("Synthetic finding title" in x for x in v)
     ok = _GOOD + " Synthetic finding title; other findings may also differ."
     assert me.readme_known_defects_violations(ok) == []
+
+
+def test_rule_ports_done_rejects_the_closed_ports_case(monkeypatch) -> None:
+    import tests.test_readme_known_defects_live as me
+    monkeypatch.setattr(me, "_requirement_open", lambda req_id: False)
+    monkeypatch.setattr(me, "_ledger_status", lambda row_id: "DONE")
+    assert any("closed but README still names it" in x
+               for x in me.readme_known_defects_violations(_GOOD_CAL_DONE))
+    assert me.readme_known_defects_violations("Known defect: none.") == []
