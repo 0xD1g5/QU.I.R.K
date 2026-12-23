@@ -1442,9 +1442,15 @@ def _realm_unknown_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoi
     A sibling of ``_not_probed_row``, not a use of it: Kerberos and LDAP
     traffic WAS sent here (the placeholder AS-REQ and the LDAP leg), so that
     row's "no traffic was sent" contract would be false.  Same
-    kerberos-unreachable shape, ``realm`` null, ``scan_error_category``
-    ``invalid_input`` (the target as written cannot be assessed), and the
-    reason names the steps tried.  The placeholder realm is never written.
+    kerberos-unreachable shape, ``realm`` null, and the reason names the
+    steps tried.  The placeholder realm is never written.
+
+    267-02 D-13: ``scan_error_category`` is ``exception``, the counted
+    category of the other probed-but-unassessable Kerberos rows
+    (``_krb_error_row``, ``_unrecognised_reply_row``), never the
+    advisory-only ``invalid_input``: every other writer of that category is a
+    never-probed config refusal, and it made this probed target read as
+    "refused as invalid configuration (never probed)".
     """
     ldap_result = ldap_result or {}
     row = CryptoEndpoint(
@@ -1456,7 +1462,7 @@ def _realm_unknown_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoi
         scanned_at=now,
         scan_error=(f"{_REALM_UNKNOWN_REASON}. Steps tried: KDC reply "
                     f"(placeholder realm), LDAP rootDSE."),
-        scan_error_category="invalid_input",
+        scan_error_category="exception",
     )
     row.kerberos_scan_json = json.dumps({
         "realm": None, "etypes": [], "etype_details": [],
@@ -1780,9 +1786,12 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
             realm, ldap_result, steps_tried = _discover_realm_for_ip(
                 target, timeout, logger, principal)
             if realm is None:
-                # Same outcome kind as a refused configured value: the target
-                # cannot be assessed as written (use the KDC's host name).
-                _rec(OUTCOME_INVALID_CONFIG, "realm-unknown", True)
+                # 267-02 D-13: a probed target whose result could not be
+                # assessed, recorded like a KRB_ERROR or unrecognised reply
+                # (the phase ran; its counted row carries the reason).  Not
+                # OUTCOME_INVALID_CONFIG: that kind means "refused before any
+                # probe", which is false here and hid the scan error.
+                _rec(OUTCOME_ANSWERED, "realm-unknown")
                 results.append(_realm_unknown_row(target, now, steps_tried,
                                                   ldap_result))
                 continue

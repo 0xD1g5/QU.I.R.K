@@ -77,8 +77,8 @@ describe("Executive merged view skipped surfaces (258 D-06)", () => {
     const section = screen.getByRole("region", { name: "Skipped surfaces (not scanned)" })
     const items = within(section).getAllByRole("listitem").map((li) => li.textContent)
     expect(items).toEqual([
-      "10.0.0.5 — missing credentials (segment dmz)",
-      "plc.ot.local — a required tool is not installed on the sensor (segment ot)",
+      "s1 — 10.0.0.5 — missing credentials (segment dmz)",
+      "s2 — plc.ot.local — a required tool is not installed on the sensor (segment ot)",
     ])
     // Raw category codes never reach the user.
     expect(section.textContent).not.toMatch(/missing_credentials|missing_binary/)

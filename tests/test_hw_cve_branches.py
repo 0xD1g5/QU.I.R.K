@@ -224,19 +224,21 @@ def test_untouched_entries_keep_2026_12_06():
     """Every entry other than CVE-2021-0283 carries its latest re-verification
     date (never bump a date without re-verification). 259-02 left these five
     at their 254-02 date, 2026-12-06; 261-09 re-read all six against NVD on
-    2026-12-10. The node name is historical and kept because UAT-259-04 and
+    2026-12-10; 267 D-01 re-read all six again on 2026-12-23. The node name
+    is historical and kept because UAT-259-04 and
     docs/uat-disposition-ledger.jsonl cite it."""
     for _vendor, _model, entry in _all_entries():
         if entry["cve_id"] == CVE_ID:
             continue
-        assert entry["last_verified"] == "2026-12-10", entry["cve_id"]
+        assert entry["last_verified"] == "2026-12-23", entry["cve_id"]
 
 
 def test_0283_last_verified_is_259_02_reverification_date():
     """259-02 read the CNA record and NVD (2026-12-09); 261-09 re-read NVD,
-    the CNA record and JSA11200 on 2026-12-10. Node name kept for the
+    the CNA record and JSA11200 on 2026-12-10; 267 D-01 re-read NVD and the
+    CNA record on 2026-12-23 (JSA11200 not re-read). Node name kept for the
     UAT-259-04 citation."""
-    assert _entry_0283()["last_verified"] == "2026-12-10"
+    assert _entry_0283()["last_verified"] == "2026-12-23"
 
 
 def test_cve_builder_requires_explicit_last_verified():

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,951 lines, in reading order.
+Five guides, 8,956 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5577,9 +5577,11 @@ bare IP address gave the principal-unknown row, never the etypes (measured again
    the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
    (`DC=corp,DC=local` gives `CORP.LOCAL`).
 3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
-   `realm` empty, `scan_error_category` `invalid_input`, and the reason "realm unknown: the target
+   `realm` empty, `scan_error_category` `exception`, and the reason "realm unknown: the target
    is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
-   the KDC's host name", followed by the steps it tried. That row counts as a scan error.
+   the KDC's host name", followed by the steps it tried. That row counts as a scan error for a
+   target that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
+   Trends like a KDC error reply. It is not reported as a refused configuration entry.
 
 There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
 by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads
@@ -6242,10 +6244,12 @@ own, so expect this between a push and the next merge. See `docs/report-interpre
 
 **Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
 are kept in the merge but never count as endpoints and do not change the score. The Executive
-page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
+page lists them under **Skipped surfaces (not scanned)**, one line per skipped surface: the sensor
+that skipped it, the host or scanner, the reason and the
 segment. A sensor whose latest push used an older schema is listed as "Sensor version does not
 report skipped surfaces", so an older sensor never reads as having skipped nothing. Upgrade
-sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
+sensors to get the list. A connector skip reads, for example,
+`sensor-a — db_scanner — failed or no target answered (segment dmz-east)`. Per-sensor phase records and a merged coverage or confidence summary are
 not shown yet.
 
 **Air-gapped results can be imported in any order.** The console orders each sensor's pushes by
@@ -8273,11 +8277,12 @@ empty block: it shows closed rows on the scan that observed the fixes. Check, in
   scans.", "...the target-set digest is absent.", or "...scan scope differs from the prior scan."
 
 The exported report (HTML and the PDF printed from it, and DOCX) states
-the refusal explicitly rather than showing an all-zero table. The dashboard Roadmap page does not
-read the refusal: a refused scan still stores its remediation fingerprints, so the page draws the
-burndown table with every item counted as Not Verified and no refusal statement. Read the reason
-from the exported report. If you see the refusal message, the fix is to rerun with a scope that
-matches the prior scan you want to compare against, not to look for a hidden toggle.
+the refusal explicitly rather than showing an all-zero table. The dashboard Roadmap page reads the
+closure outcome stored with the scan and shows the same refusal sentence in place of the burndown
+table, whether or not the scan stored remediation items. A scan stored before closure outcomes were
+recorded reads "Closure state was not recorded for this scan." If you see the refusal message, the
+fix is to rerun with a scope that matches the prior scan you want to compare against, not to look
+for a hidden toggle.
 
 #### There is no closure override
 

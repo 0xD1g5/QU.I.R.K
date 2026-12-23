@@ -76,7 +76,7 @@ In 5.28.0, the error recorded when source code scanning cannot run (see *Scan Co
 
 Identity Trust measures certificate and identity-protocol health. This subscore captures expired and self-signed certificates (which cause browser warnings and break trust chains), weak Kerberos, SAML, DNSSEC, S/MIME and AD CS configurations where those scanners ran, and rewards services that enforce mutual TLS (mTLS). A Kerberos result with no encryption-type data does not count as identity evidence: a placeholder row, an unreachable or never-probed KDC, or a KDC error reply leaves Identity Trust unassessed unless something else assesses it. The impact values in the §3.1–§3.4 tables are the default (balanced) profile weights.
 
-A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm, then reads it from the directory; when neither names one, the target gets a `kerberos-unreachable` coverage row whose reason begins "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" and lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `invalid_input`), so it lowers coverage and the scan-error count rather than the identity score. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
+A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm, then reads it from the directory; when neither names one, the target gets a `kerberos-unreachable` coverage row whose reason begins "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" and lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `exception`, the same as a KDC error reply), so it lowers coverage, confidence and the scan-error count, and adds a Trends outage, rather than lowering the identity score. The target was probed, so the Kerberos phase reads "ran" and the report does not say the entry was refused or never probed. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
 
 | Driver | Max Impact | Trigger |
 |--------|-----------|---------|
@@ -2563,8 +2563,8 @@ sole per-phase disclosure surface.
 ### Skipped surfaces in the merged view
 
 When sensors are merged, the dashboard's Executive page lists the surfaces the sensors did not
-scan under **Skipped surfaces (not scanned)**: one line per skipped surface, with its host, the
-reason in plain words (for example a database connector that could not reach its targets) and its
+scan under **Skipped surfaces (not scanned)**: one line per skipped surface, with the sensor that
+skipped it, its host (for a connector, the scanner name such as `db_scanner`), the reason in plain words (for example a database connector that could not reach its targets) and its
 segment. Sensors send these rows from push schema 1.2.0 on. A sensor whose latest push uses an
 older schema (1.1.0 pushes are still accepted) cannot report them, so the list names it with
 "Sensor version does not report skipped surfaces" rather than implying it skipped nothing. The
