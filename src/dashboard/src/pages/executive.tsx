@@ -737,7 +737,11 @@ export function ExecutivePage() {
               <ul className="space-y-1 text-sm">
                 {(merge.coverage_skips ?? []).map((skip, idx) => (
                   <li key={`skip-${idx}`}>
-                    {skip.host ?? "unknown host"} — {humanSkipCategory(skip.category)}
+                    {/* 267-02 D-14: a merged skip's host is the scanner label,
+                        so the sensor id comes first to say whose coverage it is. */}
+                    {(skip.sensor_id
+                      ? [skip.sensor_id, skip.host].filter(Boolean).join(" — ")
+                      : (skip.host ?? "unknown host"))} — {humanSkipCategory(skip.category)}
                     {skip.segment ? ` (segment ${skip.segment})` : ""}
                   </li>
                 ))}

@@ -2563,8 +2563,8 @@ sole per-phase disclosure surface.
 ### Skipped surfaces in the merged view
 
 When sensors are merged, the dashboard's Executive page lists the surfaces the sensors did not
-scan under **Skipped surfaces (not scanned)**: one line per skipped surface, with its host, the
-reason in plain words (for example a database connector that could not reach its targets) and its
+scan under **Skipped surfaces (not scanned)**: one line per skipped surface, with the sensor that
+skipped it, its host (for a connector, the scanner name such as `db_scanner`), the reason in plain words (for example a database connector that could not reach its targets) and its
 segment. Sensors send these rows from push schema 1.2.0 on. A sensor whose latest push uses an
 older schema (1.1.0 pushes are still accepted) cannot report them, so the list names it with
 "Sensor version does not report skipped surfaces" rather than implying it skipped nothing. The

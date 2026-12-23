@@ -150,6 +150,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   Kerberos phase now reads "ran", the "Connector skipped — configuration entries refused" finding no longer appears,
   and the row counts in confidence's probe-error rate and as one Trends outage. The readiness score does not move
   for one such target (it was already in the scan-error count); several in one scan can now lower confidence.
+- The Executive page's merged **Skipped surfaces (not scanned)** list now names the sensor that skipped each surface.
+  Before, a connector skip read only "db_scanner — failed or no target answered (segment dmz-east)", which did not
+  say whose coverage it was.
 
 ## [5.32.0] - 2026-12-10
 

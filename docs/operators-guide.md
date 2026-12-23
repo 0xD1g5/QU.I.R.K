@@ -2569,10 +2569,12 @@ own, so expect this between a push and the next merge. See `docs/report-interpre
 
 **Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
 are kept in the merge but never count as endpoints and do not change the score. The Executive
-page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
+page lists them under **Skipped surfaces (not scanned)**, one line per skipped surface: the sensor
+that skipped it, the host or scanner, the reason and the
 segment. A sensor whose latest push used an older schema is listed as "Sensor version does not
 report skipped surfaces", so an older sensor never reads as having skipped nothing. Upgrade
-sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
+sensors to get the list. A connector skip reads, for example,
+`sensor-a — db_scanner — failed or no target answered (segment dmz-east)`. Per-sensor phase records and a merged coverage or confidence summary are
 not shown yet.
 
 **Air-gapped results can be imported in any order.** The console orders each sensor's pushes by
