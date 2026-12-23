@@ -2,7 +2,7 @@
 
 **Filed:** 2026-09-17 (demo-prep, multihost connector coverage)
 **Priority:** P2 — silent empty results, and the operator-visible symptom points at the wrong thing
-**Status:** open (the multihost config is worked around; the general trap is unfixed)
+**Status:** resolved (see Resolution)
 
 ## The trap
 
@@ -47,3 +47,10 @@ as suspicious.
   configured targets' mail-bearing hosts.
 - At minimum, document the derivation in `docs/connector-field-reference.md` under Email — it is
   currently the one connector whose "no detail fields needed" note is true but misleading.
+
+## Resolution
+
+Fixed in Phase 265 Mail and Broker Detection Truth (DETECT-10): the email scanner now derives its hosts from every
+open target host, not only surviving TLS candidates, and a host it does not probe is named in an "Email scanner did
+not probe some target hosts" notice on both the CLI report and the dashboard (d8137b65, 6afc45b5, 3f79b95b).
+On `main` via PR #134 (merge fea98b96, 2026-12-23); the LEDGER.md row closed in the same commit as this move.
