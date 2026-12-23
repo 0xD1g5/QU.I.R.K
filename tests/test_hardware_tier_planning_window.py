@@ -197,12 +197,15 @@ def test_api_remediation_uses_planning_window() -> None:
                 fingerprint_method="ssh_banner",
                 scanned_at=scanned_at,
                 probe_status="success",
+                scan_run_id="262-W",  # Phase 262 D-05 scope key
                 remediation_tier=tier,
             )
         )
     session.commit()
     try:
-        findings = _derive_hardware_findings(session, scanned_at)
+        findings = _derive_hardware_findings(
+            session, scanned_at, scan_run_ids={"262-W"}
+        )
     finally:
         session.close()
     by_tier = {f.remediation_tier: f.remediation for f in findings}

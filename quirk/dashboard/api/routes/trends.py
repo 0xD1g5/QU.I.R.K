@@ -15,6 +15,7 @@ it was not recorded.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import List
 
@@ -43,6 +44,9 @@ from quirk.intelligence.trends import (
     compute_trend_report,
     list_session_timestamps,
 )
+from quirk.util.safe_exc import safe_str
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -159,26 +163,29 @@ def get_trends_timeline(
     """
     sessions = list_session_timestamps(db, limit=n, complete_only=True)
     if not sessions:
-        return TrendTimelineResponse(sessions=[])
+        return TrendTimelineResponse(sessions=[], unscored_sessions=0)
     points: List[TrendSessionPoint] = []
+    unscored = 0
     for ts in sessions:
         eps = _fetch_session_endpoints(db, ts)
         if not eps:
             continue
-        # Phase 228 D-08/D-12: derive dashboard findings; no try/except on purpose.
-        findings = derive_dashboard_scoring_findings(eps)
-        evidence = build_evidence_summary(eps, findings)
-        # Phase 258 D-02: this session's own calibration, never the newest one's.
-        cal_profile, cal_weights, cal_recorded = _session_calibration(db, eps)
-        score_dict = compute_readiness_score(
-            evidence, profile=cal_profile, weights=cal_weights,
-        )
-        sub = score_dict["subscores"]
-        # Phase 237 D-13: per-finding buckets of the same derived list the
-        # score above was computed from, never the raw endpoint severity.
-        counts = _count_findings_by_bucket(findings)
-        points.append(
-            TrendSessionPoint(
+        # Phase 264 D-08 (SENSOR-10): one session that fails to score is not
+        # plotted and is counted, rather than failing the whole timeline
+        # (Phase 228 D-08/D-12 had no handler here).
+        try:
+            findings = derive_dashboard_scoring_findings(eps)
+            evidence = build_evidence_summary(eps, findings)
+            # Phase 258 D-02: this session's own calibration, never the newest one's.
+            cal_profile, cal_weights, cal_recorded = _session_calibration(db, eps)
+            score_dict = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
+            sub = score_dict["subscores"]
+            # Phase 237 D-13: per-finding buckets of the same derived list the
+            # score above was computed from, never the raw endpoint severity.
+            counts = _count_findings_by_bucket(findings)
+            point = TrendSessionPoint(
                 session_ts=stamp_utc_iso(ts),
                 # Phase 199 / TRIAGE-10: score_dict["score"] may be None (zero
                 # domains assessed) or fractional (e.g. 71.4) — both pass
@@ -195,5 +202,12 @@ def get_trends_timeline(
                 calibration_recorded=cal_recorded,
                 calibration_note=calibration_note(cal_profile, cal_recorded),
             )
-        )
-    return TrendTimelineResponse(sessions=points)
+        except Exception as exc:
+            logger.warning(
+                "trends timeline: scoring failed for session %s: %s",
+                ts, safe_str(exc),
+            )
+            unscored += 1
+            continue
+        points.append(point)
+    return TrendTimelineResponse(sessions=points, unscored_sessions=unscored)

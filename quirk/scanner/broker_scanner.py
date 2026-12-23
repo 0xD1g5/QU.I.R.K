@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from cryptography import x509
 from cryptography.hazmat.backends import default_backend
@@ -985,19 +985,48 @@ def scan_rabbitmq_targets(
 
 REDIS_INLINE_TIMEOUT = 2
 
+# Phase 265 D-11 (broker half): every protocol label this module emits, by
+# family. run_scan.py's resume filter imports these; every emitted broker label
+# must be a member (tests/test_redis_fingerprint_265.py checks the union equals
+# findings_evaluator.BROKER_PROTOCOLS). Names end in _LABELS, not _PROTOCOLS, so
+# tests/test_protocol_label_completeness.py does not collect them a second time.
+KAFKA_PROTOCOL_LABELS = frozenset({"KAFKA-TLS", "KAFKA-PLAIN"})
+RABBIT_PROTOCOL_LABELS = frozenset({
+    "AMQPS", "AMQP-PLAIN", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS",
+})
+REDIS_PROTOCOL_LABELS = frozenset({"REDIS-TLS", "REDIS-PLAIN"})
+
 
 # ---------------------------------------------------------------------------
 # Redis: plaintext PING detection (REDIS-02)
 # ---------------------------------------------------------------------------
 
+# Phase 265 D-13: the only replies a Redis server gives to an inline PING.
+# +PONG (open), -NOAUTH (requirepass set) and -DENIED (protected mode).
+# -NOPERM is deliberately excluded: the locked D-13 set is these three.
+_REDIS_PING_REPLY_PREFIXES = (b"+PONG", b"-NOAUTH", b"-DENIED")
+
+
+def is_redis_ping_reply(data: bytes) -> bool:
+    """Phase 265 D-13. True only when ``data`` is a real Redis reply to PING.
+
+    A prefix rule over ``_REDIS_PING_REPLY_PREFIXES`` (so ``b"+PONGX"`` also
+    matches). A POP3 '+OK' greeting, any '-ERR' line and a '*' array reply are
+    other line protocols, not plaintext Redis (Phase 257 D-36 precedent: a
+    plaintext finding needs a well-formed reply from the protocol itself).
+    -NOPERM is deliberately not in the locked set.
+    """
+    return bool(data) and data.startswith(_REDIS_PING_REPLY_PREFIXES)
+
+
 def _detect_redis_plaintext(host: str, port: int, timeout: int = REDIS_INLINE_TIMEOUT) -> bool:
-    """REDIS-02. Send PING; +PONG / -NOAUTH / *<reply> all indicate plaintext Redis."""
+    """REDIS-02 / Phase 265 D-13. Send PING; only +PONG / -NOAUTH / -DENIED count."""
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
             sock.sendall(b"PING\r\n")
             sock.settimeout(timeout)
             data = sock.recv(64)
-            return data.startswith((b'+', b'-', b'*'))
+            return is_redis_ping_reply(data)
     except (ConnectionRefusedError, OSError, socket.timeout):
         return False
 
@@ -1088,6 +1117,24 @@ def _enrich_redis_config(host: str, port: int, logger=None, *, allow_cleartext: 
 
 
 # ---------------------------------------------------------------------------
+# Redis: shared REDIS-PLAIN row constructor (Phase 265 D-15a)
+# ---------------------------------------------------------------------------
+
+def build_redis_plain_endpoint(
+    host: str, port: int, session_start: Optional[datetime] = None,
+) -> CryptoEndpoint:
+    """Phase 265 D-15a. The one place a REDIS-PLAIN row is built.
+
+    Used by ``scan_one_redis`` and by run_scan.py for a fingerprint-born Redis
+    row, so both paths write identical protocol / service_detail / scanned_at.
+    """
+    ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-PLAIN")
+    ep.service_detail = f"REDIS-PLAIN:{port}"
+    ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
+    return ep
+
+
+# ---------------------------------------------------------------------------
 # Redis: per-host orchestrator (REDIS-01..03)
 # ---------------------------------------------------------------------------
 
@@ -1119,10 +1166,7 @@ def scan_one_redis(
 
     if is_plaintext:
         if _detect_redis_plaintext(host, port):
-            ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-PLAIN")
-            ep.service_detail = f"REDIS-PLAIN:{port}"
-            ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
-            return ep
+            return build_redis_plain_endpoint(host, port, session_start)
         return None
 
     ep = _probe_redis_tls(host, port, timeout)
@@ -1154,6 +1198,33 @@ def scan_one_redis(
 # Redis: top-level driver (REDIS-01..03)
 # ---------------------------------------------------------------------------
 
+REDIS_DEFAULT_PORTS: Tuple[int, ...] = (6379, 6380)
+
+
+def redis_probe_pairs(
+    hosts: List[str],
+    port_overrides: Optional[Dict[str, List[int]]] = None,
+) -> Set[Tuple[str, int]]:
+    """Phase 265 review WR-01: the (host, port) pairs ``scan_redis_targets``
+    probes in plaintext mode before ``skip_pairs`` is applied.
+
+    A fingerprint-born REDIS-PLAIN row on one of these pairs stands in for the
+    clean REDIS-PLAIN row the broker stage would have written itself, so the
+    probe-health evidence choice in ``run_scan`` treats it like a broker-born
+    row. TLS-mode pairs (6380, and the TLS leg of an override port) are left
+    out: a plaintext Redis there produced a REDIS-TLS row with a scan_error,
+    which never carried the health evidence (iteration-3 WR-01).
+    """
+    pairs = {(h, 6379) for h in hosts}
+    override_map = port_overrides or {}
+    for h in hosts:
+        for p in override_map.get(h, []):
+            if p in REDIS_DEFAULT_PORTS:
+                continue
+            pairs.add((h, p))
+    return pairs
+
+
 def scan_redis_targets(
     hosts: List[str],
     timeout: int = 5,
@@ -1163,6 +1234,7 @@ def scan_redis_targets(
     security=None,
     motion_concurrency: int = 50,
     port_overrides: Optional[Dict[str, List[int]]] = None,
+    skip_pairs: Optional[Set[Tuple[str, int]]] = None,
 ) -> List[CryptoEndpoint]:
     """REDIS-01..03. Probe Redis hosts on 6379 (plaintext) and 6380 (TLS) in parallel.
 
@@ -1170,10 +1242,14 @@ def scan_redis_targets(
     same map handed to all three drivers) is ADDITIVE to the 6379/6380 defaults. Each
     override port not already a default is probed in both plaintext and TLS modes.
     `port_overrides=None`/`{}` reproduces today's exact task list.
+
+    Phase 265 D-15a: `skip_pairs` (keyword-only) is a set of (host, port) pairs
+    that are not probed in any mode, e.g. ports the fingerprint stage already
+    recorded as REDIS-PLAIN. `skip_pairs=None` leaves the task list unchanged.
     """
     allow_cleartext = bool(security and getattr(security, "allow_cleartext_broker_probe", False))
     results: List[CryptoEndpoint] = []
-    ports = [6379, 6380]
+    ports = list(REDIS_DEFAULT_PORTS)
     tasks: List[Tuple[str, int, Optional[str]]] = [(h, p, None) for h in hosts for p in ports]
     override_map = port_overrides or {}
     for h in hosts:
@@ -1182,6 +1258,11 @@ def scan_redis_targets(
                 continue
             tasks.append((h, p, "plaintext"))
             tasks.append((h, p, "tls"))
+    if skip_pairs:
+        before = len(tasks)
+        tasks = [t for t in tasks if (t[0], t[1]) not in skip_pairs]
+        if logger and before != len(tasks):
+            logger.debug(f"Redis scans: skipped {before - len(tasks)} probes already recorded")
     if not tasks:
         return results
     if logger:

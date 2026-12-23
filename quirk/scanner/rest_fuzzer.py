@@ -33,8 +33,11 @@ Threat mitigations:
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import logging
+import pathlib
+import re
 import ssl
 import socket
 import sys
@@ -89,6 +92,129 @@ _CONSECUTIVE_5XX_LIMIT: int = 3
 
 
 # ---------------------------------------------------------------------------
+# Secret redaction at the logging boundary (Phase 266 FUZZ-05 / D-04)
+# ---------------------------------------------------------------------------
+
+class _RedactSecretFilter(logging.Filter):
+    """Rewrite any log record that renders the operator secret (D-04).
+
+    Value-based: asks ``CredentialContext.redact`` (raw, URL-encoded and Basic
+    base64 forms) rather than matching a shape, so a short ``api_key_query``
+    value that ``safe_str``'s 8+ char pattern misses is still caught in
+    urllib3's DEBUG request line. Exception tracebacks are rendered, redacted
+    into ``exc_text`` and ``exc_info`` is cleared. Never raises.
+    """
+
+    def __init__(self, cred_ctx: CredentialContext) -> None:
+        super().__init__()
+        self._ctx = cred_ctx
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+            redacted = self._ctx.redact(message)
+            if redacted != message:
+                record.msg = redacted
+                record.args = None
+            if record.exc_info:
+                text = logging.Formatter().formatException(record.exc_info)
+                record.exc_text = self._ctx.redact(text)
+                record.exc_info = None
+            elif record.exc_text:
+                record.exc_text = self._ctx.redact(record.exc_text)
+            if record.stack_info:
+                record.stack_info = self._ctx.redact(record.stack_info)
+        except Exception:  # noqa: BLE001 - a log filter must never break logging
+            pass
+        return True
+
+
+# Loggers known to emit records during a fuzz dispatch (urllib3 2.x modules that
+# call logging.getLogger(__name__)). Baseline for frozen builds that ship bytecode
+# only; _fuzz_logger_names() adds whatever the installed source actually names.
+_URLLIB3_LOGGER_BASELINE = (
+    "urllib3",
+    "urllib3.connection",
+    "urllib3.connectionpool",
+    "urllib3.poolmanager",
+    "urllib3.response",
+    "urllib3.util.retry",
+    "urllib3.contrib.pyopenssl",
+    "urllib3.http2.connection",
+)
+
+_GETLOGGER_DUNDER_RE = re.compile(r"getLogger\(\s*__name__\s*\)")
+_GETLOGGER_LITERAL_RE = re.compile(
+    r"""getLogger\(\s*["']((?:urllib3|requests)(?:\.[\w.]+)?)["']\s*\)"""
+)
+
+
+def _package_logger_names(package_name: str) -> set:
+    """Dotted names of every module in ``package_name`` that creates a logger."""
+    names: set = set()
+    try:
+        import importlib
+
+        pkg = importlib.import_module(package_name)
+        root = pathlib.Path(pkg.__file__).parent
+        for py in root.rglob("*.py"):
+            try:
+                src = py.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            names.update(_GETLOGGER_LITERAL_RE.findall(src))
+            if _GETLOGGER_DUNDER_RE.search(src):
+                parts = list(py.relative_to(root.parent).with_suffix("").parts)
+                if parts and parts[-1] == "__init__":
+                    parts = parts[:-1]
+                names.add(".".join(parts))
+    except Exception:  # noqa: BLE001 - enumeration must never break a scan
+        pass
+    return names
+
+
+def _fuzz_logger_names() -> set:
+    """Every logger that can render a fuzz request URL or its exception text.
+
+    ``Logger.addFilter`` filters only records created on that exact logger, not
+    records propagating up from children, so the filter must sit on each
+    emitting logger. Names come from the installed urllib3/requests source at
+    run time plus live loggers (a hand-written list alone is not a safeguard),
+    with a baseline for bytecode-only builds.
+    """
+    names = set(_URLLIB3_LOGGER_BASELINE) | {"requests", __name__}
+    for package_name in ("urllib3", "requests"):
+        names |= _package_logger_names(package_name)
+    for existing in list(logging.root.manager.loggerDict):
+        if existing.split(".", 1)[0] in ("urllib3", "requests"):
+            names.add(existing)
+    return names
+
+
+def _install_secret_filters(cred_ctx: CredentialContext) -> list:
+    """Attach one redaction filter for this run; return (logger, filter) pairs."""
+    flt = _RedactSecretFilter(cred_ctx)
+    installed = []
+    for name in sorted(_fuzz_logger_names()):
+        lg = logging.getLogger(name)
+        lg.addFilter(flt)
+        installed.append((lg, flt))
+    return installed
+
+
+def _remove_secret_filters(installed: list) -> None:
+    """Remove exactly the filter instances this run installed."""
+    for lg, flt in installed:
+        lg.removeFilter(flt)
+
+
+def _scrub(value: object, cred_ctx: Optional[CredentialContext]) -> str:
+    """safe_str plus value-based redaction of the operator secret (D-04)."""
+    text = safe_str(value)  # type: ignore[arg-type]
+    return cred_ctx.redact(text) if cred_ctx is not None else text
+
+
+# ---------------------------------------------------------------------------
 # Budget enforcement (FUZZ-02)
 # ---------------------------------------------------------------------------
 
@@ -102,10 +228,18 @@ def _resolve_budget(requested: int | None) -> int:
         The effective budget (>= 1 and <= MAX_FUZZ_BUDGET).
 
     Raises:
-        ValueError: If ``requested`` exceeds MAX_FUZZ_BUDGET. The message
-            includes the substring "hard maximum" so tests can match it.
+        ValueError: If the effective budget is below 1 (Phase 266 FUZZ-08 / D-12:
+            a budget of 0 or less would send no requests and report a silent clean
+            result; the message includes "below the minimum of 1"), or if it
+            exceeds MAX_FUZZ_BUDGET (the message includes the substring
+            "hard maximum" so tests can match it).
     """
     effective = requested if requested is not None else DEFAULT_FUZZ_BUDGET
+    if effective < 1:
+        raise ValueError(
+            f"Requested fuzz budget {effective} is below the minimum of 1; a budget of 0 "
+            f"or less sends no requests. Use a value from 1 to {MAX_FUZZ_BUDGET}."
+        )
     if effective > MAX_FUZZ_BUDGET:
         raise ValueError(
             f"Requested fuzz budget {effective} exceeds hard maximum {MAX_FUZZ_BUDGET}. "
@@ -275,9 +409,104 @@ def _is_http_url(url: str) -> bool:
     return urlparse(url).scheme == "http"
 
 
+def _spec_declares_http_creds(spec_dict: Any) -> bool:
+    """Return True when the spec sends authenticated requests to a plaintext server.
+
+    Phase 266 FUZZ-06 / D-07: a spec-level statement, derived from the spec alone
+    (never from a dispatched URL or the operator credential). True when a top-level
+    ``servers[].url`` uses ``http://`` AND the spec declares authentication: a
+    non-empty ``components.securitySchemes`` mapping, a non-empty
+    ``securityDefinitions`` mapping, or a non-empty top-level ``security`` list.
+
+    Reads top-level ``servers`` only, mirroring openapi_scanner's ``plaintext_server``;
+    Swagger 2.0 ``schemes``/``host`` is deliberately not counted. Malformed shapes
+    (non-dict spec, non-list servers, non-mapping schemes) return False.
+    """
+    if not isinstance(spec_dict, dict):
+        return False
+    servers = spec_dict.get("servers")
+    if not isinstance(servers, list):
+        return False
+    has_http_server = False
+    for srv in servers:
+        url = srv.get("url") if isinstance(srv, dict) else None
+        if not isinstance(url, str):
+            continue
+        try:
+            if urlparse(url.strip()).scheme.lower() == "http":
+                has_http_server = True
+                break
+        except ValueError:
+            continue
+    if not has_http_server:
+        return False
+    components = spec_dict.get("components")
+    schemes = components.get("securitySchemes") if isinstance(components, dict) else None
+    if isinstance(schemes, dict) and schemes:
+        return True
+    definitions = spec_dict.get("securityDefinitions")
+    if isinstance(definitions, dict) and definitions:
+        return True
+    security = spec_dict.get("security")
+    return isinstance(security, list) and bool(security)
+
+
 # ---------------------------------------------------------------------------
 # JWT alg-confusion probe helpers
 # ---------------------------------------------------------------------------
+
+def attach_credential(
+    kwargs: dict,
+    cred_headers: dict,
+    cred_query: Optional[tuple],
+    base_host: str,
+) -> dict:
+    """Return request kwargs carrying the operator credential (Phase 266 FUZZ-05).
+
+    D-01/D-06: the credential is attached only when the request's final URL is
+    ``https://`` and its host equals the validated ``base_host`` (compared
+    case-insensitively). Any other URL — plaintext ``http://``, another host, or
+    no URL — gets ``kwargs`` back unchanged, so no caller can send a credential
+    over plaintext HTTP or to a foreign host.
+
+    D-02: per-request only. A new dict is returned (the input and its nested
+    headers/params are never mutated); nothing is set on any session.
+
+    D-03: an operator header replaces a generated header of the same name,
+    compared case-insensitively; ``cred_query`` (name, value) replaces a
+    generated parameter of the same name in ``params`` (dict or list of pairs).
+    """
+    if not cred_headers and not cred_query:
+        return kwargs
+    try:
+        parsed = urlparse(str(kwargs.get("url", "") or ""))
+        scheme = (parsed.scheme or "").lower()
+        hostname = (parsed.hostname or "").lower()
+    except ValueError:
+        return kwargs
+    if scheme != "https" or not hostname or hostname != (base_host or "").lower():
+        return kwargs
+
+    out = dict(kwargs)
+    if cred_headers:
+        headers = dict(out.get("headers") or {})
+        for name, value in cred_headers.items():
+            for existing in [k for k in headers if str(k).lower() == name.lower()]:
+                del headers[existing]
+            headers[name] = value
+        out["headers"] = headers
+    if cred_query:
+        qname, qvalue = cred_query
+        params = out.get("params")
+        if isinstance(params, (list, tuple)):
+            new_params: Any = [p for p in params if not (len(p) == 2 and p[0] == qname)]
+            new_params.append((qname, qvalue))
+        else:
+            new_params = dict(params or {})
+            new_params[qname] = qvalue
+        out["params"] = new_params
+    return out
+
 
 def _forge_hs256_token(bearer_token: str, public_key_pem: bytes) -> bytes | None:
     """Forge an HS256 token using the RS256 public key as the HMAC secret.
@@ -450,7 +679,9 @@ def run_fuzz_scan(
 ) -> List[CryptoEndpoint]:
     """Run the active REST crypto-posture fuzz scan against a target.
 
-    Implements FUZZ-01 (TLS/cipher/HSTS/http-cred probes), FUZZ-02 (six
+    Implements FUZZ-01 (TLS/cipher/HSTS probes, plus the spec-level MEDIUM
+    ``http_creds`` row: spec declares an http:// server and authentication, declared
+    in the spec, not tested — Phase 266 D-07), FUZZ-02 (six
     guardrails), FUZZ-03 (gate-first), and FUZZ-04 (optional alg-confusion).
 
     Safety invariant: ``confirm_fuzz_gate`` is the FIRST executable statement.
@@ -460,7 +691,10 @@ def run_fuzz_scan(
         spec_dict:        Parsed OpenAPI spec dict (Phase 94 output).
         base_url:         Target base URL (e.g. "https://api.example.com").
         cfg:              QUIRK scan configuration (provides cfg.security.*).
-        cred_ctx:         Optional credential context (bearer token for alg-confusion).
+        cred_ctx:         Optional credential context. Its header/query credential is
+                          attached to every ordinary probe whose URL is https:// on
+                          the base host (never http://, another host or the forged
+                          alg-confusion probe); a bearer token also drives alg-confusion.
         budget:           Max requests to dispatch (None → DEFAULT_FUZZ_BUDGET).
         prompt_fn:        Injectable TTY prompt function (tests pass lambda).
         is_tty:           Override TTY detection (None = auto-detect).
@@ -482,6 +716,26 @@ def run_fuzz_scan(
     ):
         return []
 
+    # Phase 266 FUZZ-06 / D-07, D-08: http_creds is a spec-level MEDIUM statement,
+    # derived once per run from the spec (http:// top-level server AND declared
+    # authentication), never from a dispatched URL or the credential context, and no
+    # credential is ever sent to an http:// URL to test it (D-06; attach_credential
+    # refuses http). Display text (docs, 266-08): "Spec sends authenticated requests
+    # to a plaintext HTTP server (declared in the spec, not tested)". MEDIUM keeps it
+    # out of evidence's fuzz_finding_count (CRITICAL/HIGH only). Emitted here, after
+    # the CONFIRM gate and before the schemathesis check, so it appears either way.
+    spec_rows: List[CryptoEndpoint] = []
+    if _spec_declares_http_creds(spec_dict):
+        _parsed_base = urlparse(base_url)
+        spec_rows.append(CryptoEndpoint(
+            host=_parsed_base.hostname or "",
+            port=_parsed_base.port or (443 if _parsed_base.scheme == "https" else 80),
+            protocol="REST_FUZZ",
+            service_detail="http_creds",
+            severity="MEDIUM",
+            scanned_at=_now_utc(),
+        ))
+
     # Graceful degradation: schemathesis not installed → missing_extra finding
     if not SCHEMATHESIS_AVAILABLE:
         return [CryptoEndpoint(
@@ -492,12 +746,43 @@ def run_fuzz_scan(
             severity="INFO",
             scan_error_category="missing_extra",
             scanned_at=_now_utc(),
-        )]
+        )] + spec_rows
 
+    # Phase 266 D-04: redact the operator secret on every fuzz/urllib3/requests
+    # logger for exactly the duration of this run; the same instances are removed.
+    _installed = _install_secret_filters(cred_ctx) if cred_ctx is not None else []
+    try:
+        return spec_rows + _run_fuzz_dispatch(
+            spec_dict, base_url, cfg, cred_ctx, effective_budget, run_alg_confusion, _session,
+        )
+    finally:
+        _remove_secret_filters(_installed)
+
+
+def _run_fuzz_dispatch(
+    spec_dict: dict,
+    base_url: str,
+    cfg: Any,
+    cred_ctx: Optional[CredentialContext],
+    effective_budget: int,
+    run_alg_confusion: bool,
+    _session: Optional[requests.Session],
+) -> List[CryptoEndpoint]:
+    """Probe dispatch for run_fuzz_scan; only ever called after the CONFIRM gate."""
     findings: List[CryptoEndpoint] = []
+    # Phase 266 D-01/D-02: materialise the operator credential once per run; it is
+    # merged per request by attach_credential, never set on the session.
+    cred_headers: dict = cred_ctx.as_headers() if cred_ctx is not None else {}
+    cred_query: Optional[tuple] = cred_ctx.query_param() if cred_ctx is not None else None
     allow_internal: bool = bool(getattr(getattr(cfg, "security", None), "allow_internal_targets", False))
 
     session = _session if _session is not None else requests.Session()
+    # Code review 266 WR-02: accept no cookies. Probes share one session, so a
+    # server-set session cookie would otherwise ride on every later probe (the
+    # forged-token probe included) and could make a rejection read as acceptance.
+    if isinstance(getattr(session, "cookies", None), http.cookiejar.CookieJar):
+        session.cookies.clear()
+        session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
 
     # Rate limiter — 5 req/s (FUZZ-02 guardrail 3)
     limiter = TokenBucket(rate_per_sec=FUZZ_RATE_DEFAULT, capacity=FUZZ_RATE_DEFAULT)
@@ -525,7 +810,7 @@ def run_fuzz_scan(
             try:
                 alg_confusion_bearer = cred_ctx._secret_buf.decode("utf-8")
             except Exception as exc:
-                logger.debug("Alg-confusion bearer decode failed: %s", safe_str(str(exc)))
+                logger.debug("Alg-confusion bearer decode failed: %s", _scrub(exc, cred_ctx))
                 alg_confusion_bearer = None
             alg_confusion_pub_pem = _fetch_jwks_public_key_pem(
                 base_url, session, allow_internal=allow_internal
@@ -556,7 +841,7 @@ def run_fuzz_scan(
     if parsed_base.scheme == "https" and not _probe_scope.ok:
         logger.warning(
             "Raw TLS probes skipped — target rejected by scope gate (%s): %s",
-            _probe_scope.reason, safe_str(host),
+            _probe_scope.reason, _scrub(host, cred_ctx),
         )
     elif parsed_base.scheme == "https":
         _pinned_ip = getattr(_probe_scope, "resolved_ip", "") or host
@@ -571,7 +856,7 @@ def run_fuzz_scan(
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
-                logger.debug("TLS downgrade probe error: %s", safe_str(str(exc)))
+                logger.debug("TLS downgrade probe error: %s", _scrub(exc, cred_ctx))
         if budget_used < effective_budget:
             limiter.acquire()
             budget_used += 1
@@ -583,12 +868,12 @@ def run_fuzz_scan(
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
-                logger.debug("Cipher probe error: %s", safe_str(str(exc)))
+                logger.debug("Cipher probe error: %s", _scrub(exc, cred_ctx))
 
     # AUDIT-02: per-scan dedup set — each finding type is emitted at most once per
     # run_fuzz_scan call, regardless of how many operations match.  Keyed by the
-    # service_detail literal so hsts_missing and http_creds are deduplicated
-    # independently and cannot suppress each other.
+    # service_detail literal (hsts_missing; http_creds is spec-level and emitted once
+    # by run_fuzz_scan before dispatch, Phase 266 D-07).
     _dedup_seen: set = set()
 
     # Enumerate GET-only operations via schemathesis (FUZZ-02 guardrail 1)
@@ -611,7 +896,7 @@ def run_fuzz_scan(
                 case = op.as_strategy().example()
                 kwargs = case.as_transport_kwargs(base_url=base_url)
             except Exception as exc:
-                logger.debug("Skipping operation (case generation failed): %s", safe_str(str(exc)))
+                logger.debug("Skipping operation (case generation failed): %s", _scrub(exc, cred_ctx))
                 continue
 
             url = kwargs.get("url", "")
@@ -622,7 +907,7 @@ def run_fuzz_scan(
                 logger.warning(
                     "Fuzz target URL rejected by scope gate (%s): %s",
                     scope_result.reason,
-                    safe_str(url),
+                    _scrub(url, cred_ctx),
                 )
                 continue  # skip — no budget consumed
 
@@ -639,6 +924,9 @@ def run_fuzz_scan(
 
             # record the status; do not follow redirects (the pinned adapter covers only the validated URL)
             kwargs["allow_redirects"] = False
+            # Phase 266 D-01/D-02/D-06: operator credential on HTTPS base-host probes only,
+            # merged into this request's kwargs (never the session, never the forged probe).
+            kwargs = attach_credential(kwargs, cred_headers, cred_query, host)
             try:
                 response = session.request(**kwargs)
                 # Budget counter increments ONLY after successful dispatch (Pitfall 3)
@@ -652,7 +940,7 @@ def run_fuzz_scan(
                     "Fuzz request failed (failure %d/%d): %s",
                     consecutive_failures + 1,
                     _CONSECUTIVE_5XX_LIMIT,
-                    safe_str(str(exc)),
+                    _scrub(exc, cred_ctx),
                 )
                 consecutive_failures += 1
                 if consecutive_failures >= _CONSECUTIVE_5XX_LIMIT:
@@ -696,19 +984,8 @@ def run_fuzz_scan(
             # (TLS-downgrade + cipher probes are connection-level and run once before this
             # loop — see the CR-02 block above. Not repeated per request.)
 
-            # HTTP-only credential probe (AUDIT-02: emit at most once per scan via _dedup_seen):
-            # ONLY fires for spec-declared http:// endpoints (Open Question 2 resolution).
-            # NEVER downgrades https:// URLs to http://.
-            if _is_http_url(url) and cred_ctx is not None and "http_creds" not in _dedup_seen:
-                _dedup_seen.add("http_creds")
-                findings.append(CryptoEndpoint(
-                    host=host,
-                    port=port,
-                    protocol="REST_FUZZ",
-                    service_detail="http_creds",
-                    severity="HIGH",
-                    scanned_at=_scanned_at,
-                ))
+            # (http_creds is spec-level since Phase 266 D-07: emitted once by run_fuzz_scan
+            # from the spec before dispatch, never per dispatched URL.)
 
             # ---- Alg-confusion probe (FUZZ-04) ----
             if (
@@ -759,9 +1036,9 @@ def run_fuzz_scan(
                                     scanned_at=_scanned_at,
                                 ))
                         except Exception as exc:
-                            logger.debug("Alg-confusion probe request failed: %s", safe_str(str(exc)))
+                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
 
     except Exception as exc:
-        logger.error("REST fuzz scan error: %s", safe_str(str(exc)))
+        logger.error("REST fuzz scan error: %s", _scrub(exc, cred_ctx))
 
     return findings

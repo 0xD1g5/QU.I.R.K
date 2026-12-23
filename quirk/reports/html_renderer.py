@@ -1,6 +1,7 @@
 """Jinja2-based standalone HTML report renderer for QU.I.R.K. (Phase 7, D-08 to D-12)."""
 import base64
 import html as _html
+import logging
 import os
 import re
 import sys
@@ -39,42 +40,78 @@ def _score_color(band: str) -> str:
     }.get(band, "#aaaaaa")
 
 
-def _collect_algorithm_names(endpoints: List[Any]) -> List[str]:
-    """Derive the unique algorithm names observed in this scan from endpoints.
+def _collect_algorithm_key_sizes(endpoints: List[Any]) -> Dict[str, set]:
+    """Map each algorithm name observed in this scan to the key sizes seen for it.
 
-    Sources: cipher_suite, cert_pubkey_alg, tls_supported_ciphers_sample.
-    Returns a sorted list of unique non-empty algorithm/suite strings.
+    Sources: cipher_suite, cert_pubkey_alg (+ cert_pubkey_size),
+    tls_supported_ciphers_sample. A name with no recorded size maps to
+    ``{None}``.
+
+    The certificate key is named by ``quirk.cbom.classifier.sized_key_name``,
+    the same rule the CBOM builder's TLS branch uses: ``<alg>-<size>`` only when
+    that resolves to a sized family (``RSA-2048``), otherwise the bare name
+    (``RS256``, ``RSASHA256``, ``ssh-rsa``, ``ML-DSA-65``) with its size kept
+    here, so the FIPS Status column applies the key-size floor and agrees with
+    the CBOM (Phase 263 D-07; review CR-01, iterations 1 and 2).
     """
-    names: set = set()
+    try:
+        from quirk.cbom.classifier import sized_key_name
+    except ImportError:  # WR-05: the NIST column already logs this failure
+        def sized_key_name(alg, _size):  # type: ignore[no-redef]
+            return alg
+
+    names: Dict[str, set] = {}
     for ep in endpoints or []:
-        for attr in ("cipher_suite", "cert_pubkey_alg"):
-            val = getattr(ep, attr, "") or ""
-            if isinstance(val, str) and val.strip():
-                names.add(val.strip())
+        cs = getattr(ep, "cipher_suite", "") or ""
+        if isinstance(cs, str) and cs.strip():
+            names.setdefault(cs.strip(), set()).add(None)
+        alg = getattr(ep, "cert_pubkey_alg", "") or ""
+        if isinstance(alg, str) and alg.strip():
+            size = getattr(ep, "cert_pubkey_size", None) or None
+            names.setdefault(sized_key_name(alg.strip(), size), set()).add(size)
         sample = getattr(ep, "tls_supported_ciphers_sample", "") or ""
         if isinstance(sample, str) and sample.strip():
             for tok in sample.split(","):
                 tok = tok.strip()
                 if tok:
-                    names.add(tok)
-    return sorted(names)
+                    names.setdefault(tok, set()).add(None)
+    return names
+
+
+CMVP_HISTORICAL_LABEL = "Historical (not a current validation)"
+CMVP_NO_ACTIVE_LABEL = "No Active module in the CMVP catalog."
+CMVP_NOT_IN_CATALOG = "Not in CMVP catalog"
+
+
+def _cmvp_module_names(modules: Any) -> List[str]:
+    return [
+        (m.get("name") if isinstance(m, dict) else str(m))
+        for m in (modules or [])
+        if (isinstance(m, dict) and m.get("name")) or (not isinstance(m, dict))
+    ]
 
 
 def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
     """Build the `algorithms` template context (Phase 81 / CMVP-06).
 
-    Each row carries: name, nist_level, fips_status, cmvp_coverage.
+    Each row carries: name, nist_level, fips_status, cmvp_coverage (Active
+    names), cmvp_historical (Historical names), cmvp_cell (the one rendered string).
 
     `cmvp_coverage` is a comma-joined list of CMVP module names that cover the
-    algorithm, or None for empty matches (the template renders the literal
-    "Not in CMVP catalog" in that case).
+    algorithm (Active only, Phase 263 D-17), or None. `cmvp_cell` is computed once
+    here and rendered verbatim by the HTML, executive and technical reports:
+    Active names; Active names + ". Historical (not a current validation): ...";
+    "No Active module in the CMVP catalog. Historical (...): ..."; or the literal
+    "Not in CMVP catalog".
 
     Implementation notes:
     - `quirk.compliance.cmvp.coverage_for_algorithm` is imported LAZILY (inside
       this function body) so module-import-time isn't broken if Plan 81-02 has
       not yet committed the cmvp module.
     - `quirk.cbom.classifier.classify_algorithm` provides the NIST level used
-      by the existing _fips_status helper; both imports are deferred to keep
+      for the NIST Level column only; the FIPS Status column comes from the
+      sourced approved-algorithm table (Phase 263 D-07), independent of the
+      level. Cipher-suite strings read `unknown` (D-04). Imports are deferred to keep
       module-load cost low for non-HTML reporting paths.
     - NEVER emits any `certified` boolean — only informational coverage strings
       (v4.10-D-01 invariant).
@@ -93,36 +130,83 @@ def build_algorithm_inventory(endpoints: List[Any]) -> List[Dict[str, Any]]:
             return []
 
     try:
-        from quirk.cbom.classifier import classify_algorithm
-        from quirk.cbom.builder import _fips_status
+        from quirk.compliance.cmvp import historical_for_algorithm
     except ImportError:
+        def historical_for_algorithm(_name: str):  # type: ignore[no-redef]
+            return []
+
+    # 263 review WR-05: the two imports fail independently and never silently.
+    # A failed fips_approved import (an import cycle hit this in 53bf5ce5) must
+    # not also blank the NIST column; FIPS falls back to "unknown" (D-07).
+    try:
+        from quirk.cbom.classifier import classify_algorithm
+    except ImportError as exc:
+        logging.getLogger(__name__).warning(
+            "quirk.cbom.classifier failed to import (%s); the NIST Level column "
+            "will read — for every algorithm", safe_str(exc),
+        )
+
         def classify_algorithm(_name: str):  # type: ignore[no-redef]
             return (None, None, None)
 
-        def _fips_status(_lvl):  # type: ignore[no-redef]
-            return "non-approved"
+    try:
+        from quirk.compliance.fips_approved import fips_status as _table_fips_status
+    except ImportError as exc:
+        logging.getLogger(__name__).warning(
+            "quirk.compliance.fips_approved failed to import (%s); the FIPS Status "
+            "column will read unknown for every algorithm", safe_str(exc),
+        )
 
-    for name in _collect_algorithm_names(endpoints):
+        def _table_fips_status(_name, key_size=None):  # type: ignore[no-redef]
+            return "unknown"
+
+    try:
+        from quirk.compliance.fips_approved import FIPS_STATUS_RANK as _rank
+    except ImportError:
+        _rank = {}
+
+    key_sizes = _collect_algorithm_key_sizes(endpoints)
+    for name in sorted(key_sizes):
         try:
             _, nist_level, _ = classify_algorithm(name)
         except Exception:
             nist_level = None
-        fips_status = _fips_status(nist_level)  # IN-02: prior `... or True` made the else branch dead
+        # Worst verdict over every key size seen for the name, the rule the CBOM
+        # builder applies to one bare-name component (263 review CR-02).
+        try:
+            fips_status = max(
+                (_table_fips_status(name, size) for size in key_sizes[name]),
+                key=lambda status: _rank.get(status, 0),
+            )
+        except Exception:
+            fips_status = "unknown"
         try:
             coverage = coverage_for_algorithm(name) or []
         except Exception:
             coverage = []
-        module_names = [
-            (m.get("name") if isinstance(m, dict) else str(m))
-            for m in coverage
-            if (isinstance(m, dict) and m.get("name")) or (not isinstance(m, dict))
-        ]
+        module_names = _cmvp_module_names(coverage)
+        try:
+            historical = historical_for_algorithm(name) or []
+        except Exception:
+            historical = []
+        hist_names = _cmvp_module_names(historical)
         cmvp_coverage = ", ".join(module_names) if module_names else None
+        cmvp_historical = ", ".join(hist_names) if hist_names else None
+        if module_names and hist_names:
+            cmvp_cell = f"{cmvp_coverage}. {CMVP_HISTORICAL_LABEL}: {cmvp_historical}"
+        elif module_names:
+            cmvp_cell = cmvp_coverage
+        elif hist_names:
+            cmvp_cell = f"{CMVP_NO_ACTIVE_LABEL} {CMVP_HISTORICAL_LABEL}: {cmvp_historical}"
+        else:
+            cmvp_cell = CMVP_NOT_IN_CATALOG
         rows.append({
             "name": name,
             "nist_level": nist_level if nist_level is not None else "—",
             "fips_status": fips_status,
             "cmvp_coverage": cmvp_coverage,
+            "cmvp_historical": cmvp_historical,
+            "cmvp_cell": cmvp_cell,
         })
     return rows
 

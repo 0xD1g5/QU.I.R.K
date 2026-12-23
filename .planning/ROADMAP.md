@@ -49,6 +49,7 @@
 - ✅ **v5.30 Operator Path Truth** — Phases 241–247, 69 plans (**SHIPPED 2026-12-03 — tag `v5.30.0` on `f876b71c`, published to PyPI + GitHub Releases**; Phase 247 on main `83d63422`, unreleased; audit `tech_debt` after 247 closed W1–W5, 34/34 requirements, integration 25/26) → `.planning/milestones/v5.30-ROADMAP.md`
 - ✅ **v5.31 Settings Truth** — Phases 248–254, 83 plans (**SHIPPED 2026-12-04 → 2026-12-06 — tags `v5.30.1` on `85e47101` and `v5.31.0` on `8541b5be`, published to PyPI + GitHub Releases**; audit `tech_debt`, 32/32 requirements, phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7; merged to main via PRs #116–#123) → `.planning/milestones/v5.31-ROADMAP.md`
 - ✅ **v5.32 Report Truth** — Phases 255–261, 101 plans (**SHIPPED 2026-12-06 → 2026-12-21 — tag `v5.32.0` on `8f2f3234`, published to PyPI + GitHub Releases**; audit `tech_debt`, 51/51 requirements, phases 7/7, integration 25/27, flows 5/5, Nyquist 7/7; merged to main via PRs #125–#132) → `.planning/milestones/v5.32-ROADMAP.md`
+- 🚧 **v5.33 Evidence Truth** — Phases 262–267 (opened 2026-12-21, in progress)
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -104,6 +105,106 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267)
+
+**Goal:** every report, CBOM and score covers only the evidence that belongs to it: this scan's hardware, this
+session's calibration, and the protocol actually observed. Every scanner turns what it saw into an assessed result,
+not a scan error or a false finding, and 5.33.0 ships before `hw_cve` goes stale on 2027-01-09. Requirements are in
+`.planning/REQUIREMENTS.md` (29, all mapped). Every P2 candidate was re-checked against `main` at `190a9d0d`
+before scoping (`.planning/research/v5.33-PM-REVIEW.md`, Scope A).
+
+**Order:** 262 runs first (operator-locked): it closes the cross-engagement hardware disclosure, and its additive
+migration lands before any later phase reads the new hardware column. 263 depends on 262 so the CBOM golden fixtures
+settle once, after hardware scoping, in one `REGEN_CBOM_FIXTURES=1` regeneration. 264 is independent of the rest of
+the milestone. 263 → 265 → 266 run in sequence: 265 waits for 263's fixture regeneration, and 265 and 266 each change score inputs; each records the score movement it
+causes and a `SCORING_VERSION` decision, so no unmeasured number is frozen in a tag. 267 depends on 262–266 and
+changes no score code. Target: 262–266 merged by about 2027-01-05, 5.33.0 published by 2027-01-08. If the release
+slips past about 2027-01-05, the `hw_cve` re-verification lands first as a standalone `chore:` commit (never a bare
+date bump).
+
+- [x] **Phase 262: Hardware Scan Scoping** - Hardware rows record the scan that found them, every per-scan surface lists only that scan's devices, fleet views say they are fleet-wide, the merged sensor CBOM carries firmware CVE ids, and the IOS-XE catalog gap is settled against NVD (completed 2026-12-22 on stacked branch `v533-open` at 99ee92c4, CI green; verification human_needed 5/5: UAT-262-14/15 batched to the milestone checkpoint; reaches main with the milestone PR)
+- [x] **Phase 263: CBOM and Compliance Assertion Truth** - CBOM FIPS 140-3 status comes from an approved-algorithm table, HTTP and UNKNOWN rows emit no `protocol:tls` component, and Historical CMVP certificates never count as coverage (completed 2026-12-22 on stacked branch `v533-open` at d4c26085, CI green after a rerun of a runner port_bind flake; verification passed 6/6; reaches main with the milestone PR)
+- [x] **Phase 264: Sensor History Truth** - Each past sensor session keeps the calibration in force when it was scanned, History survives one bad session, air-gap pushes merge in scan order, the storyline lift works for sensor rows, enrolment guidance is right, and the private Phase 260 follow-up is resolved (completed 2026-12-22 on stacked branch `v533-open` at fd137e38, CI green; verification human_needed 6/6: UAT-264-17 batched to the milestone checkpoint; reaches main with the milestone PR)
+- [x] **Phase 265: Mail and Broker Detection Truth** - A mail host without STARTTLS is an assessed finding, unreachable mail ports are not plaintext, mail-only hosts are not silently skipped, resumed scans keep every label, plaintext Redis is not a blocked TLS handshake, and the Motion tab drops refused port-25 probes (completed 2026-12-22 on stacked branch `v533-open` at c0adfbfa, CI green on attempt 3 after a runner port-443 flake; verification human_needed 6/6: UAT-265-12 live lab batched; SCORING_VERSION stays 4.1; reaches main with the milestone PR)
+- [x] **Phase 266: API and Identity Detection Truth** - The REST fuzzer sends the operator's credential redacted, http_creds stops claiming an untested HIGH, URL specs are fuzzed, budgets are bounded, merged/notify/Trends findings use the designated TLS ports, and Kerberos gets a real realm with a bounded, hardened LDAP leg (completed 2026-12-22 on stacked branch `v533-open` at f7e8dde5, CI green; verification human_needed 5/5: live KDC realm + live authenticated fuzz batched; SCORING_VERSION stays 4.1; reaches main with the milestone PR)
+- [ ] **Phase 267: Release 5.33.0** - `hw_cve` and every catalog due near the tag are re-verified, the CBOM guidance watch is re-checked, the Phase 258 HUMAN-UAT items 1-7 are run, and 5.33.0 is published
+
+## Phase Details
+
+### Phase 262: Hardware Scan Scoping
+**Goal**: A client report lists only the hardware its own scan found. Every hardware row records the scan run that found it, so the CLI report, `/print`, Export PDF and the per-scan CBOM never show a device from another scan or another engagement; the fleet-wide views keep their cross-scan view and say so; the merged sensor CBOM carries the same firmware CVE ids as the per-scan CBOM; and the IOS-XE catalog gap is settled against NVD.
+**Depends on**: Nothing in this milestone (operator-locked first phase).
+**Requirements**: HWSCOPE-01, HWSCOPE-02, HWSCOPE-03, HWCVE-05
+**Success Criteria** (what must be TRUE):
+  1. In a database holding hardware from two scans (or two engagements), the CLI report, `/print`, Export PDF and per-scan CBOM for one scan list only the devices that scan found; rows recorded before the migration follow the policy in 262-CONTEXT.md.
+  2. An existing database upgrades in place through an additive `_ADDITIVE_MIGRATIONS` entry in `quirk/db.py` with no row lost, and every hardware row written by a new scan records its scan run.
+  3. The Hardware page, drift, re-probe and lifecycle views still show devices across scans and state on screen that they are fleet-wide, so neither can be read as the other.
+  4. For the same device, the merged sensor CBOM and the per-scan CBOM carry identical `quirk:hw-cve-ids` and confidence, built from one shared projection, and a parity test fails if either side drifts.
+  5. The IOS-XE gap is settled against NVD: either catalog entries exist only for CVEs NVD lists as affecting IOS XE, each with its own `last_verified`, the `hw_cve` staleness gate green and the hwcompat oracle listing the new rows, or the ledger row closes with the NVD evidence; `docs/report-interpretation.md` states which hardware surfaces are per-scan and which are fleet-wide.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 263: CBOM and Compliance Assertion Truth
+**Goal**: The CBOM and the compliance views assert only what is true about FIPS and CMVP. FIPS 140-3 status comes from an explicit approved-algorithm table rather than the post-quantum level, plaintext HTTP and UNKNOWN rows stop appearing as TLS components, and a Historical CMVP certificate is never presented as current coverage.
+**Depends on**: Phase 262 (the CBOM golden fixtures settle once, after hardware scoping)
+**Requirements**: CBOM-06, CBOM-07, CMVP-08
+**Success Criteria** (what must be TRUE):
+  1. A CBOM component for FIPS-approved RSA or ECDSA reads approved in `quirk:fips140-3-status`, a non-approved algorithm reads non-approved, and a test shows the status does not change when only the NIST post-quantum level changes (SP 800-140C/D table).
+  2. A scan with plaintext HTTP and UNKNOWN endpoint rows produces a CBOM with no `protocol:tls` component for them, modelled per 263-CONTEXT.md, and plaintext HTTP is still reported as a finding.
+  3. The CBOM golden fixtures are regenerated in one `REGEN_CBOM_FIXTURES=1` pass covering CBOM-06 and CBOM-07 together, and the fixture diff contains only those two changes.
+  4. Every CMVP certificate in `cmvp_cache.json` carries its CSRC status, entered by hand against NIST CSRC (never by `quirk compliance cmvp refresh`), the CMVP staleness gate stays green, and no report or dashboard surface counts a Historical certificate as current coverage; Historical certificates are shown labelled or excluded per 263-CONTEXT.md.
+  5. `docs/report-interpretation.md` explains where the CBOM FIPS status comes from and how Historical CMVP certificates are treated.
+**Plans**: TBD
+
+### Phase 264: Sensor History Truth
+**Goal**: Sensor history tells the truth about each past session. Every History row, Compare side, Trends point and headline scores a sensor session with the calibration in force when it was scanned, one bad session no longer fails the list, out-of-order air-gap pushes merge in scan order, the storyline drawer shows the roadmap's lift for sensor rows, and the enrolment guidance is correct. The privately tracked Phase 260 review follow-up is resolved here.
+**Depends on**: Nothing in this milestone.
+**Requirements**: SENSOR-09, SENSOR-10, SENSOR-11, SENSOR-12, SENSOR-13, SECG-08
+**Success Criteria** (what must be TRUE):
+  1. With two MergeRuns carrying different calibrations, a sensor session scanned before the later merge shows the earlier run's score on History, Compare, Trends and the headline (the first MergeRun with `merged_at` on or after its last `scanned_at`), and a session pushed after the newest merge gets the fallback in 264-CONTEXT.md, never a later run.
+  2. When one session raises during scoring, the History list still returns every other session and shows that one in an error state.
+  3. Importing two air-gap `.qpush` files in reverse scan order leaves the one with the later scan time as the latest push.
+  4. The finding storyline drawer shows the same score lift as the roadmap for a sensor row and for a legacy row with no scan run id.
+  5. The Sensors page empty state shows the real enrol command and `quirk sensor enroll` prints no unused token; the privately tracked Phase 260 review follow-up is resolved to its private acceptance criteria; any server option it adds is settable from dashboard Settings and documented in `docs/configuration.md`.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 265: Mail and Broker Detection Truth
+**Goal**: The mail and broker scanners report what they observed. A mail host without STARTTLS is an assessed finding instead of a scan error, an unreachable mail port is unreachable rather than plaintext, a mail-only host is scanned or reported as skipped, a resumed scan keeps every email and broker label, plaintext Redis is identified as plaintext Redis, and the Motion tab stops calling a refused port-25 probe STARTTLS stripping.
+**Depends on**: Phase 263 (its label and finding changes can reach the CBOM, so it waits for 263's single golden-fixture regeneration; score-moving, runs before 266 so each movement is measured against a settled baseline)
+**Requirements**: DETECT-08, DETECT-09, DETECT-10, DETECT-11, DETECT-12, DETECT-13
+**Success Criteria** (what must be TRUE):
+  1. A mail host that does not offer STARTTLS yields an assessed result with a finding at the severity in 265-CONTEXT.md, no `scan_error`, and no drop in scan confidence.
+  2. A mail port that fails with network or host unreachable, a DNS failure or a platform errno variant reads as unreachable and is never scored as plaintext mail; a host serving only mail ports in the target set is scanned by the email scanner, or the operator is told it was skipped.
+  3. A resumed scan keeps every email and broker protocol label (SMTP/SMTPS/submission, KAFKA-TLS/KAFKA-PLAIN, REDIS-TLS/REDIS-PLAIN, AMQP/AMQP-PLAIN), and the resume filter imports the scanners' own label sets, so a label added to a scanner cannot be dropped silently.
+  4. A plaintext Redis service on any port is identified as plaintext Redis with no "TLS handshake blocked" MEDIUM, and the dashboard Motion tab does not list a refused or unanswered port-25 probe as STARTTLS stripping.
+  5. The chaos-lab oracles (`expected_results*.md`, `labs/*/expected_results.md`) are updated for the changed plaintext-Redis and STARTTLS expectations (with `lab.sh` and the lab README if a profile changes), `docs/report-interpretation.md` and `docs/operators-guide.md` describe the new mail finding, and the score movement and `SCORING_VERSION` decision are recorded.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 266: API and Identity Detection Truth
+**Goal**: The API and identity scanners test what they claim and claim only what they test. The REST fuzzer uses the operator's credential and keeps it redacted, http_creds no longer reports an untested HIGH, a URL OpenAPI spec is fuzzed, fuzz budgets are bounded, merged/notification/Trends findings use the configured TLS-designated ports, and Kerberos gets a real realm with a time-bounded, hardened LDAP leg.
+**Depends on**: Phase 265 (score-moving phases run in sequence)
+**Requirements**: FUZZ-05, FUZZ-06, FUZZ-07, FUZZ-08, DETECT-14, IDENT-08, IDENT-09
+**Success Criteria** (what must be TRUE):
+  1. With `--auth-*` set, the REST fuzzer's ordinary probes carry the operator's credential and the forged-token probe does not, and a sentinel credential value never appears in logs, findings or error messages.
+  2. The http_creds finding is relabelled or re-severitised per 266-CONTEXT.md and no longer claims a tested HIGH, and no code path sends credentials over plaintext HTTP to test it.
+  3. `--fuzz` with an OpenAPI spec given as a URL fuzzes that spec, reusing the copy the OpenAPI phase already fetched within scope, and a zero or negative fuzz budget is rejected with an error at config load and at the CLI.
+  4. For the same endpoints and configured TLS-designated ports, the merged sensor view, notifications and Trends derive the same findings as the per-scan report.
+  5. A Kerberos target given as an IP literal is never used as the realm; the realm comes from the source in 266-CONTEXT.md and coverage rows name the real cause when it cannot be found; the LDAP leg returns within its deadline against an unresponsive server; short-form numeric IPv4, backslashes in names and decoder input with an unconsumed remainder are rejected; the score movement and `SCORING_VERSION` decision are recorded and `docs/operators-guide.md` and `docs/report-interpretation.md` reflect the fuzzer and http_creds changes.
+**Plans**: TBD
+
+### Phase 267: Release 5.33.0
+**Goal**: v5.33 ships. `hw_cve` and every catalog due within 30 days of the tag are re-verified against their sources before they go stale, the CBOM minimum-elements guidance watch is re-checked, the Phase 258 HUMAN-UAT items 1-7 are finally run, and 5.33.0 is published with release notes that name every score and CBOM output change.
+**Depends on**: Phases 262–266
+**Requirements**: REL-24, REL-25, REL-26
+**Success Criteria** (what must be TRUE):
+  1. `hw_cve.py` is re-verified against its sources before 2027-01-09 (as a standalone `chore:` commit if the release slips past about 2027-01-05, never a bare date bump), every other catalog due within 30 days of the tag is re-verified, and the staleness gates are green at the release commit.
+  2. The CISA/NIST CBOM minimum-elements guidance status is re-checked and recorded.
+  3. The Phase 258 HUMAN-UAT items 1-7 are run, with the script-judgeable legs automated (Playwright against a scratch DB, CLI checks) and the legibility and VoiceOver legs operator-led, and the UAT-258 dispositions and ledger row `261209-phase-258-human-uat-pending` are updated from the results.
+  4. `v5.33.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel, and the release notes name every score and CBOM output change with the `SCORING_VERSION` decisions from 265 and 266.
+**Plans**: TBD
 
 ## Previous Milestone: v5.32 Report Truth — SHIPPED 2026-12-06 → 2026-12-21 (tag `v5.32.0`)
 

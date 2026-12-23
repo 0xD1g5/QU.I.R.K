@@ -13,6 +13,13 @@ These tests FAIL against the current codebase (v5.7) because:
   that fires the credential probe.
 
 Wave 2 Plan 130-02 makes them pass.
+
+Phase 266 FUZZ-06 / D-07, D-08 (plan 266-03): ``http_creds`` is now a spec-level
+MEDIUM row derived once per run from the spec (http:// top-level server AND declared
+authentication), never from a dispatched URL or the credential context. The two
+http_creds tests below keep their qualnames (registered in tests/skip_registry.py) but
+assert the spec-level trigger: exactly one MEDIUM row however many http:// operations
+are dispatched.
 """
 from __future__ import annotations
 
@@ -32,8 +39,14 @@ def _make_cfg(allow_internal: bool = True) -> MagicMock:
     return cfg
 
 
-def _make_multi_path_spec(n_paths: int = 5, base: str = "http://example.com") -> dict:
-    """Return an OpenAPI spec with n_paths GET operations, all on an http:// base URL."""
+def _make_multi_path_spec(
+    n_paths: int = 5, base: str = "http://example.com", with_auth: bool = False,
+) -> dict:
+    """Return an OpenAPI spec with n_paths GET operations, all on an http:// base URL.
+
+    ``with_auth`` adds a bearer securityScheme and a global security requirement, which
+    with the http:// server makes the spec qualify for the spec-level http_creds row.
+    """
     paths = {}
     for i in range(n_paths):
         paths[f"/endpoint{i}"] = {
@@ -41,12 +54,16 @@ def _make_multi_path_spec(n_paths: int = 5, base: str = "http://example.com") ->
                 "responses": {"200": {"description": "OK"}},
             }
         }
-    return {
+    spec = {
         "openapi": "3.0.0",
         "info": {"title": "DeduplicationTestAPI", "version": "1.0.0"},
         "servers": [{"url": base}],
         "paths": paths,
     }
+    if with_auth:
+        spec["components"] = {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}}
+        spec["security"] = [{"bearerAuth": []}]
+    return spec
 
 
 def _build_schema_mock_http(num_ops: int, base_url: str = "http://example.com") -> MagicMock:
@@ -158,9 +175,10 @@ class TestHttpCredsDedup:
     """AUDIT-02: at most ONE http_creds finding per scan regardless of operation count."""
 
     def test_multi_path_http_creds_produces_single_finding(self) -> None:
-        """4 http:// operations with cred_ctx — must emit at most 1 http_creds finding (AUDIT-02).
+        """4 http:// operations, spec declares auth — exactly 1 MEDIUM http_creds row.
 
-        Currently FAILS: the fuzzer emits one http_creds per matching operation.
+        Phase 266 D-07/D-08: the row is spec-level, emitted once per run however many
+        http:// operations are dispatched.
         """
         from quirk.scanner.rest_fuzzer import run_fuzz_scan, SCHEMATHESIS_AVAILABLE
 
@@ -189,7 +207,7 @@ class TestHttpCredsDedup:
             mock_validate.return_value = SimpleNamespace(ok=True, reason="", resolved_ip="")
 
             findings = run_fuzz_scan(
-                spec_dict=_make_multi_path_spec(n_ops, base_url),
+                spec_dict=_make_multi_path_spec(n_ops, base_url, with_auth=True),
                 base_url=base_url,
                 cfg=_make_cfg(),
                 budget=n_ops + 5,
@@ -208,6 +226,13 @@ class TestHttpCredsDedup:
             f"findings for a {n_ops}-operation spec — expected at most 1. "
             "Per-scan deduplication is required."
         )
+        assert len(http_creds_findings) == 1, (
+            f"D-07: a spec with an http:// server and declared auth must give exactly one "
+            f"http_creds row, got {len(http_creds_findings)}"
+        )
+        assert http_creds_findings[0].severity == "MEDIUM", (
+            "D-07: http_creds is a spec-level statement (not tested) and is MEDIUM"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +243,11 @@ class TestDedupDoesNotCollapseDifferentTypes:
     """AUDIT-02: dedup must be per service_detail; hsts_missing and http_creds remain distinct."""
 
     def test_hsts_and_http_creds_both_capped_individually_after_dedup(self) -> None:
-        """When both HSTS and http_creds fire for N ops, each is capped at 1 (AUDIT-02)."""
+        """When both HSTS and http_creds fire for N ops, each is capped at 1 (AUDIT-02).
+
+        Phase 266 D-07: run without a credential context; http_creds still fires once
+        because it is derived from the spec (http:// server + declared auth).
+        """
         from quirk.scanner.rest_fuzzer import run_fuzz_scan, SCHEMATHESIS_AVAILABLE
 
         if not SCHEMATHESIS_AVAILABLE:
@@ -232,7 +261,8 @@ class TestDedupDoesNotCollapseDifferentTypes:
         session_mock = MagicMock()
         session_mock.request.side_effect = responses
 
-        cred_ctx = _make_bearer_cred_ctx()
+        # Phase 266 D-07: no credential context — the spec-level row does not need one.
+        cred_ctx = None
 
         with (
             patch("quirk.scanner.rest_fuzzer.schemathesis") as mock_st,
@@ -245,7 +275,7 @@ class TestDedupDoesNotCollapseDifferentTypes:
             mock_validate.return_value = SimpleNamespace(ok=True, reason="", resolved_ip="")
 
             findings = run_fuzz_scan(
-                spec_dict=_make_multi_path_spec(n_ops, base_url),
+                spec_dict=_make_multi_path_spec(n_ops, base_url, with_auth=True),
                 base_url=base_url,
                 cfg=_make_cfg(),
                 budget=n_ops + 5,
@@ -266,3 +296,6 @@ class TestDedupDoesNotCollapseDifferentTypes:
         assert http_creds_count <= 1, (
             f"http_creds deduplicated count should be <= 1, got {http_creds_count}"
         )
+        # Neither type suppresses the other: both fire exactly once (D-07 spec-level row).
+        assert hsts_count == 1, f"expected exactly 1 hsts_missing, got {hsts_count}"
+        assert http_creds_count == 1, f"expected exactly 1 http_creds, got {http_creds_count}"

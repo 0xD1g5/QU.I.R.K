@@ -493,6 +493,9 @@ def test_parse_preauth_etypes_non_pyasn1_error_is_no_etypes(monkeypatch, exc, wh
 
 def _scan_over_loopback(monkeypatch, handler, timeout, budget):
     monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    # 266-07 D-18: pin the IP target's realm so the only TCP leg is the probe
+    # under test (no placeholder-realm AS-REQ).
+    kwh.fixed_ip_realm(monkeypatch, ks)
     listener = kwh.RawPeer(handler)
     tcp_calls = []
 
@@ -710,6 +713,9 @@ def _real_probe_scan(monkeypatch, handler, timeout, budget, gai_for_name=None,
                      no_ipv6=False, target="127.0.0.1"):
     """Scan ``target`` through the REAL ``_probe_kdc`` against a loopback peer."""
     monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    # 266-07 D-18: an IP target's realm is pinned, so ``conns``/``connects``
+    # count only the probe under test; an FQDN target never reaches the stub.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     _stub_as_req_builders(monkeypatch)
     conns = []
 
@@ -994,6 +1000,8 @@ def _udp_scan(monkeypatch, handler=None, port=None, tcp_exc=None, timeout=0.6,
     """Run the real scan with the TCP probe raising ``tcp_exc`` and the real
     UDP leg aimed at a loopback UdpPeer (or ``port`` when given)."""
     classify_calls = _install_token_classifier(monkeypatch)
+    # 266-07 D-18: pin the IP target's realm; no placeholder probe over TCP.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     peer = kwh.UdpPeer(handler) if handler is not None else None
     monkeypatch.setattr(ks, "KDC_PORT", peer.port if peer else port)
 
@@ -1268,6 +1276,9 @@ def test_no_preauth_iff_matching_as_rep(monkeypatch, tcp, udp):
 
     probe, terminal, tcp_match, tcp_expected = _TCP_OUTCOMES[tcp]
     _install_token_classifier(monkeypatch)
+    # 266-07 D-18: pin the IP target's realm; ``ldap_calls`` and the socket
+    # tracker see only the legs under test.
+    kwh.fixed_ip_realm(monkeypatch, ks)
     monkeypatch.setattr(ks, "_probe_kdc", lambda *a, **k: probe())
     peer = None
     if udp is not None:
@@ -1446,7 +1457,8 @@ def test_tcp_exchange_unencodable_host_is_a_connect_oserror():
     # 230-REVIEW-R10 WR-05: a trailing-dot FQDN used to give "LOCAL.".
     ("dc.corp.local.", "CORP.LOCAL"),
     # 230-REVIEW-R11 IN-05: the dot goes before the IP-literal check.
-    ("10.0.0.1.", "10.0.0.1"),
+    # 266-07 D-17: and an IP literal is never the realm.
+    ("10.0.0.1.", None),
     # 230-REVIEW-R12 IN-01: IDNA's other full stops are label separators too.
     ("dc.corp.local\u3002", "CORP.LOCAL"),
     ("dc\uff0ecorp\uff61local", "CORP.LOCAL"),
@@ -1673,7 +1685,7 @@ def _install_fake_ldap3(monkeypatch, *, bind_ok=True, enc_value=None,
         def bind(self):
             return bind_ok
 
-        def search(self, base, flt, attributes=()):
+        def search(self, base, flt, search_scope="SUBTREE", attributes=()):
             if search_error is not None:
                 raise RuntimeError(search_error)
             if base == "":
@@ -1698,7 +1710,7 @@ def _install_fake_ldap3(monkeypatch, *, bind_ok=True, enc_value=None,
 
     Connection.__init__ = _init
     mod = types.SimpleNamespace(Server=Server, Connection=Connection,
-                                ANONYMOUS="ANONYMOUS", NONE="NONE")
+                                ANONYMOUS="ANONYMOUS", NONE="NONE", BASE="BASE")
     monkeypatch.setitem(sys.modules, "ldap3", mod)
     return calls
 
@@ -2058,3 +2070,49 @@ def test_ipv4_mapped_form_gets_the_ipv4_disposition(v4):
     the same way whether written as a.b.c.d or ::ffff:a.b.c.d."""
     assert (ks._invalid_target_reason(v4) is None) == \
         (ks._invalid_target_reason(f"::ffff:{v4}") is None)
+
+
+# --- 266-06 D-21: a backslash in the probe principal is refused (YAML + GUI) ---
+
+_BACKSLASH_PRINCIPALS = ["CORP\\Administrator", "Admin\\@x", "Administrator\\"]
+
+
+@pytest.mark.parametrize("bad", _BACKSLASH_PRINCIPALS)
+def test_backslash_probe_principal_rejected_at_load(tmp_path, bad):
+    """RESEARCH M8: impacket reads the backslash as an escape, so
+    CORP\\Administrator was probed as CORPAdministrator while the row recorded
+    the configured name."""
+    path = _write_cfg(tmp_path, {"kerberos_probe_principal": bad})
+    with pytest.raises(ValueError) as ei:
+        load_config(path)
+    msg = str(ei.value)
+    assert "connectors.kerberos_probe_principal" in msg
+    assert "backslash" in msg
+    assert '"Administrator"' in msg and '"Administrator@REALM"' in msg
+
+
+@pytest.mark.parametrize("good", ["Administrator", "Administrator@QUIRK.LAB"])
+def test_plain_and_realm_qualified_principals_load(tmp_path, good):
+    path = _write_cfg(tmp_path, {"kerberos_probe_principal": good})
+    assert load_config(path).connectors.kerberos_probe_principal == good
+
+
+@pytest.mark.parametrize("bad", _BACKSLASH_PRINCIPALS)
+def test_backslash_probe_principal_rejected_by_dashboard_overlay(bad):
+    """YAML-GUI parity: the settings overlay applies the same rule, names the
+    key, and does not echo the value."""
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+
+    with pytest.raises(ValueError) as ei:
+        validate_connectors_overlay({"kerberos_probe_principal": bad})
+    msg = str(ei.value)
+    assert "kerberos_probe_principal" in msg
+    assert "backslash" in msg
+    assert bad not in msg
+
+
+def test_realm_qualified_principal_accepted_by_dashboard_overlay():
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+
+    out = validate_connectors_overlay({"kerberos_probe_principal": "Administrator@QUIRK.LAB"})
+    assert out["kerberos_probe_principal"] == "Administrator@QUIRK.LAB"

@@ -1,6 +1,6 @@
 """Phase 228 (XSURF-06/07, D-08/D-20/D-23): one dashboard scoring-findings helper.
 
-Every dashboard score site (list_scans, lift_context_for_scan, get_latest_scan,
+Every dashboard score site (list_scans, lift_context_for_endpoints, get_latest_scan,
 compare_scans) derives findings through `derive_dashboard_finding_items` /
 `derive_dashboard_scoring_findings`, which adopt the report's email, broker and
 code-signing evaluators and the identity findings.
@@ -134,7 +134,7 @@ def test_score_sites_use_the_single_helper():
     tree = ast.parse((_REPO / "quirk/dashboard/api/routes/scan.py").read_text())
     funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     helpers = {"derive_dashboard_finding_items", "derive_dashboard_scoring_findings"}
-    for name in ("list_scans", "lift_context_for_scan", "get_latest_scan", "compare_scans"):
+    for name in ("list_scans", "lift_context_for_endpoints", "get_latest_scan", "compare_scans"):
         called = {
             getattr(c.func, "id", getattr(c.func, "attr", None))
             for c in ast.walk(funcs[name]) if isinstance(c, ast.Call)

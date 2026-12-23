@@ -9,8 +9,8 @@ plus an ADVISORY row on one host:port emitted two
 
 These tests count components as a LIST (not a set of bom_refs), because the
 builder does not dedup bom_refs and a duplicate is exactly the defect.
-HTTP / UNKNOWN rows are out of scope (D-27); their output is pinned below as
-literal bom_refs captured at 7f25b459 so the guard cannot widen silently.
+HTTP / UNKNOWN rows were pinned here (D-27) at 7f25b459; Phase 263 D-09/D-10
+deliberately changed that contract: they now emit no component at all.
 """
 from __future__ import annotations
 
@@ -116,33 +116,24 @@ def test_answered_smtp_starttls_row_still_yields_one_protocol_component():
 
 
 # --------------------------------------------------------------------------- #
-# D-27: HTTP / UNKNOWN unchanged (pinned literals captured at 7f25b459)        #
+# Phase 263 D-09/D-10: HTTP / UNKNOWN rows emit no component (was D-27 pin)    #
 # --------------------------------------------------------------------------- #
-
-_FULL_ROW_REFS_8080 = sorted([
-    "crypto/algorithm/aes-256-gcm",
-    "crypto/algorithm/rsa",
-    "crypto/algorithm/rsa-2048",
-    "crypto/algorithm/sha-384",
-    "crypto/algorithm/sha256withrsaencryption",
-    "crypto/algorithm/x25519",
-    "crypto/certificate/h.example:8080",
-    "crypto/protocol/tls/h.example:8080",
-])
 
 
 def test_http_rows_unchanged():
+    """Phase 263 D-09/D-10: HTTP/UNKNOWN rows emit no component; the name is kept for the Series 255 UAT citation."""
     full = _tls_endpoint(host="h.example", port=8080, protocol="HTTP")
     bare = CryptoEndpoint(host="h.example", port=8081, protocol="HTTP")
-    assert sorted(_refs([full])) == _FULL_ROW_REFS_8080
-    assert _refs([bare]) == ["crypto/protocol/tls/h.example:8081"]
+    assert _refs([full]) == []
+    assert _refs([bare]) == []
 
 
 def test_unknown_rows_unchanged():
+    """Phase 263 D-09/D-10: HTTP/UNKNOWN rows emit no component; the name is kept for the Series 255 UAT citation."""
     full = _tls_endpoint(host="h.example", port=8080, protocol="UNKNOWN")
     bare = CryptoEndpoint(host="h.example", port=8081, protocol="UNKNOWN")
-    assert sorted(_refs([full])) == _FULL_ROW_REFS_8080
-    assert _refs([bare]) == ["crypto/protocol/tls/h.example:8081"]
+    assert _refs([full]) == []
+    assert _refs([bare]) == []
 
 
 # --------------------------------------------------------------------------- #

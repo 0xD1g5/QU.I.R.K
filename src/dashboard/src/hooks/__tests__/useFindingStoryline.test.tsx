@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest"
 import { renderHook, waitFor, act } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { ScanContext } from "@/context/ScanContext"
 import { setupServer } from "msw/node"
 import { http, HttpResponse, delay } from "msw"
 import { useFindingStoryline } from "../useFindingStoryline"
@@ -236,5 +238,79 @@ describe("useFindingStoryline", () => {
     // Still an error, still null data, and the same fixed copy — not blanked.
     expect(result.current.error).toBe(firstError)
     expect(result.current.data).toBeNull()
+  })
+
+  // Phase 264 D-13: the drawer asks for the lift of the scan the dashboard
+  // has selected, the same scan the roadmap shows.
+  function withScan(selectedScanId: string | null) {
+    return function Wrapper({ children }: { children: ReactNode }) {
+      return (
+        <ScanContext.Provider value={{ selectedScanId, setSelectedScanId: () => {} }}>
+          {children}
+        </ScanContext.Provider>
+      )
+    }
+  }
+
+  it("sends the selected scan_id, percent-encoded", async () => {
+    const { result } = renderHook(
+      () => useFindingStoryline({ id: 7, title: "Certificate expired" }),
+      { wrapper: withScan("2026-12-03T10:00:00+00:00") },
+    )
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(requestedUrls).toHaveLength(1)
+    expect(requestedUrls[0]).toContain("scan_id=2026-12-03T10%3A00%3A00%2B00%3A00")
+    expect(new URL(requestedUrls[0]).searchParams.get("scan_id")).toBe(
+      "2026-12-03T10:00:00+00:00",
+    )
+  })
+
+  it("omits scan_id when no scan is selected (latest)", async () => {
+    const { result } = renderHook(
+      () => useFindingStoryline({ id: 7, title: "Certificate expired" }),
+      { wrapper: withScan(null) },
+    )
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(requestedUrls).toHaveLength(1)
+    expect(new URL(requestedUrls[0]).searchParams.has("scan_id")).toBe(false)
+  })
+
+  it("re-fetches when the selected scan changes", async () => {
+    let scan: string | null = "2026-12-03T10:00:00"
+    function Wrapper({ children }: { children: ReactNode }) {
+      return (
+        <ScanContext.Provider value={{ selectedScanId: scan, setSelectedScanId: () => {} }}>
+          {children}
+        </ScanContext.Provider>
+      )
+    }
+    const finding = { id: 7, title: "Certificate expired" }
+    const { result, rerender } = renderHook(() => useFindingStoryline(finding), {
+      wrapper: Wrapper,
+    })
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+    expect(requestedUrls).toHaveLength(1)
+
+    scan = "2026-12-07T10:00:00"
+    rerender()
+
+    await waitFor(() => {
+      expect(requestedUrls).toHaveLength(2)
+    })
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+    expect(new URL(requestedUrls[1]).searchParams.get("scan_id")).toBe("2026-12-07T10:00:00")
   })
 })

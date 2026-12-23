@@ -457,10 +457,14 @@ def test_persists_via_chokepoint() -> None:
 
     assert mock_persist.call_count == 1
     call = mock_persist.call_args
-    # positional args: (session, devices, cfg, logger) — no extra kwargs
+    # positional args: (session, devices, cfg, logger); the only kwarg is the
+    # check-in's own run id (Phase 262 D-02) so check-in rows belong to no scan.
     assert call.args[1] is devices
     assert call.args[2] is cfg
-    assert call.kwargs == {}
+    assert set(call.kwargs) == {"scan_run_id"}
+    assert call.kwargs["scan_run_id"]
+    logged = " ".join(str(c) for c in logger.info.call_args_list)
+    assert f"[Check-in {call.kwargs['scan_run_id']}]" in logged
 
 
 def test_marker_set_on_persisted_devices() -> None:
@@ -508,6 +512,24 @@ def test_summary_reports_drift_count() -> None:
     logged_args = logger.info.call_args[0]
     formatted = logged_args[0] % tuple(logged_args[1:])
     assert "3" in formatted
+
+
+def test_summary_states_fleet_wide_scope(caplog) -> None:
+    """Phase 262 D-08: the check-in summary says it re-probes the whole fleet."""
+    import logging
+
+    log = logging.getLogger("quirk.test.check_in_scope")
+    with caplog.at_level(logging.INFO, logger=log.name):
+        run_scan._print_check_in_summary([_persisted_device()], [], log)
+        empty_records = len(caplog.records)
+        run_scan._print_check_in_summary([], [], log)
+    assert len(caplog.records) == empty_records  # no-devices path logs nothing
+    lines = caplog.records[0].getMessage().split("\n")
+    assert lines[1] == (
+        "  Scope: fleet-wide - re-probes every known device from all scans, "
+        "not one scan's devices."
+    )
+    assert lines[1].isascii()
 
 
 def test_check_in_flag_parses(capsys) -> None:

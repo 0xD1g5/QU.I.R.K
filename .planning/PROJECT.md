@@ -2,11 +2,17 @@
 
 ## Current State (updated 2026-12-21)
 
+**v5.33 Evidence Truth is OPEN (2026-12-21, Phases 262–267).** See `## Current Milestone` below.
+It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.33-PM-REVIEW.md`, Scope A). That
+review re-checked every open P2 row and P2 umbrella member against `main` at `190a9d0d` and found none already
+fixed. Its ledger corrections are commit `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3). The milestone-boundary
+version-drift audit was clean: 5.32.0 in `pyproject.toml`, README, UAT-1-02 and CHANGELOG.
+
 **v5.32 Report Truth CLOSED 2026-12-21, shipped as `v5.32.0`.** 7 phases (255–261), 101 plans, **51/51
 requirements**. Audit `tech_debt`, no blockers: phases 7/7 (258 `human_needed`), integration 25/27, flows 5/5,
 Nyquist 7/7. The operator completed the milestone and accepted the audit's tech debt. Archive:
-`.planning/milestones/v5.32-ROADMAP.md`. No milestone is open; the next is chosen at `/gsd-new-milestone` after
-the PM review of `.planning/LEDGER.md`.
+`.planning/milestones/v5.32-ROADMAP.md`. v5.33 opened 2026-12-21, after PR #133 carried the close and archive
+to `main` (`190a9d0d`).
 
 **Release:** `v5.32.0` (2026-12-21, annotated tag `e11fdb7f` on `8f2f3234`, PR #132, release run 50832095737), on
 PyPI as `quirk-scanner` 5.32.0 with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS
@@ -708,6 +714,43 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267)
+
+**Goal:** every report, CBOM and score covers only the evidence that belongs to it (this scan's hardware, this
+session's calibration, the protocol actually observed), and every scanner turns what it saw into an assessed
+result, not a scan error or a false finding. 5.33.0 ships before `hw_cve` goes stale on 2027-01-09.
+
+**Target features:**
+- **Hardware scan scoping (262, operator-locked first phase):** hardware rows carry the scan they were found in.
+  The CLI report, /print, Export PDF and the per-scan CBOM list only that scan's devices
+  (`261209-scan-report-lists-hardware-from-other-scans`, a cross-engagement disclosure). The merged sensor CBOM
+  carries firmware CVE ids (W-3, `261221-merged-cbom-drops-hardware-cve-ids`). The IOS-XE catalog gap is
+  re-verified against NVD (`261209-hw-cve-catalog-has-no-ios-xe-entries`).
+- **CBOM and compliance assertion truth (263):** the CBOM FIPS 140-3 status comes from an approved-algorithm
+  table, not the post-quantum level. HTTP and UNKNOWN rows emit no `protocol:tls` component. Historical CMVP
+  certificates are labelled and do not count as coverage, re-verified by hand and never by `cmvp refresh`.
+- **Sensor history truth (264):** each past sensor session is scored with the merge calibration in force when
+  it was scanned (`261208-a05-…`, the operator's 2026-12-21 decision). The History list survives one bad
+  session. Air-gap pushes merge in scan order. The storyline lift works for sensor rows (`999.111`). One
+  privately tracked hardening item from the Phase 260 review is also scheduled here; any server option it adds
+  gets dashboard Settings parity.
+- **Mail and broker detection truth (265, `999.131`, `999.136`):** a mail host without STARTTLS is an assessed
+  finding, not a scan error. Unreachable mail ports are not scored as plaintext. Mail-only hosts are not
+  silently skipped. Resumed scans keep every email and broker label. Plaintext Redis is not reported as a blocked
+  TLS handshake. The Motion tab drops refused port-25 probes.
+- **API and identity detection truth (266, `999.136`):** the REST fuzzer sends the operator's credential. The
+  http_creds finding no longer claims an untested HIGH. A URL OpenAPI spec is fuzzed. Fuzz budgets are bounded
+  both ways. The merged and notify findings use the configured TLS-designated ports. Kerberos gets its realm
+  from the KDC, not an IP literal, with a time-bounded LDAP leg and hardened input parsing.
+- **Release 5.33.0 (267):** `hw_cve` re-verified against its sources before 2027-01-09, and the CBOM-guidance
+  watch re-checked. The Phase 258 HUMAN-UAT items 1-7 are run, automated where a script can judge them and
+  operator-led for legibility and VoiceOver. 5.33.0 is published.
+
+**Out of this milestone (ledger-owned):** Scope B Operator Surfaces (dashboard state-truth S items, `999.135`
+notifications and ticketing, the OT/ICS log line, `999.123` generated references), the v5.34 candidate; Scope C
+Lab Truth (`999.119`, 261012, 261023, 261105, 261109, 261110, 261111), Docker-bound; `999.118` colour
+decisions; `261208-sensor-phase-record-push-and-merged-coverage-chips` (L, wire bump); the cloud-init VM boot.
 
 ## Previous Milestone: v5.32 Report Truth — SHIPPED 2026-12-06 → 2026-12-21 (tag `v5.32.0`; opened 2026-12-06, Phases 255–261)
 
@@ -1600,14 +1643,17 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-**v5.29 Surface Agreement is open** (see Current Milestone above; requirements in
+**v5.33 Evidence Truth is open** (see Current Milestone above; requirements in
 `.planning/REQUIREMENTS.md`):
 
-- [ ] Dashboard and report give the same readiness score and severities for the same scan
-- [ ] Scan History, Trends, Compare and the Executive badges count every finding and skip
-- [ ] Weak JWKS algorithms, non-metadata SAML answers, mTLS under TLS 1.3 and SHA-1 certificates produce findings
-- [ ] Connector targets cannot bypass the trust gate
-- [ ] v5.29.0 tagged and published to PyPI + GitHub Releases
+- [ ] A scan's reports and CBOM list only that scan's hardware, and the merged CBOM carries firmware CVE ids
+- [ ] The CBOM states FIPS status, protocol components and CMVP coverage truthfully
+- [ ] Each past sensor session is scored with its own merge calibration
+- [ ] Mail, broker, API and Kerberos scanners record assessed results instead of scan errors or false findings
+- [ ] v5.33.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (2027-01-09)
+
+(The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
+`## Previous Milestone` section.)
 
 The v5.27-era paragraph below is kept as history; the open items it names now live in
 `.planning/LEDGER.md`.
@@ -2421,7 +2467,7 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Complete v5.32 and accept the audit's five integration warnings as ledger rows, moving the 258 HUMAN-UAT items to v5.33 (operator, 2026-12-21) | No blocker and no broken flow; each warning is a partial leg, and the 258 items are visual confirmations of tested behaviour | — Pending; W-3 (P2), four P3 rows and `261209-phase-258-human-uat-pending` stay open for v5.33 |
 
 ---
-*Last updated: 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

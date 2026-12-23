@@ -797,11 +797,13 @@
     {% endif %}
 
     {# ── Phase 81 / CMVP-06 — Algorithm Inventory with FIPS 140-3 CMVP coverage.
-         Every scanner-controlled cell wraps with `| sanitize` per the Phase 78
-         chokepoint contract (see comment at line 176). The literal
-         `Not in CMVP catalog` is template-static and not sanitized.
-         v4.10-D-01 forbids active certification claims — use the "Not in CMVP catalog"
-         literal only; do not introduce alternative wording. #}
+         The CMVP cell text is computed ONCE in build_algorithm_inventory
+         (cmvp_cell) and shared with executive.md and technical.md. Module names
+         come from the committed cache and scanner names are untrusted, so every
+         cell wraps with `| sanitize` per the Phase 78 chokepoint contract.
+         "Historical (not a current validation)" is a status label from NIST CSRC,
+         not a certification claim; Phase 263 D-17 keeps Historical out of current
+         coverage. v4.10-D-01 still forbids any active certification claim. #}
     <h2>Algorithm Inventory (FIPS 140-3 Coverage)</h2>
     {% if algorithms %}
     <table>
@@ -812,7 +814,7 @@
         <td>{{ a.name | sanitize }}</td>
         <td>{{ a.nist_level }}</td>
         <td>{{ a.fips_status | sanitize }}</td>
-        <td>{{ a.cmvp_coverage | sanitize if a.cmvp_coverage else 'Not in CMVP catalog' }}</td>
+        <td>{{ a.cmvp_cell | sanitize }}</td>
       </tr>
       {% endfor %}
       </tbody>

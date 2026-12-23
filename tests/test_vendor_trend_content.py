@@ -101,14 +101,26 @@ def test_build_tech_markdown_unknown_event_type_falls_back_to_raw():
 import datetime as _dt
 
 from quirk.db import get_session, init_db
-from quirk.models import VendorPqcTrendEvent
+from quirk.models import HardwareDevice, VendorPqcTrendEvent
 from quirk.reports.writer import _load_vendor_pqc_trends
+
+
+_RUN = "2026-12-21T10:00:00+00:00"
 
 
 def _seed_db(tmp_path, rows):
     db_path = str(tmp_path / "vendor_trends.db")
     init_db(db_path)
     with get_session(db_path) as sess:
+        # Phase 262 D-05: trends are scoped to this scan's device vendors.
+        for i, v in enumerate(sorted({r["vendor"] for r in rows})):
+            sess.add(HardwareDevice(
+                host=f"10.9.0.{i + 1}", port=443, vendor=v,
+                pqc_status="unsupported", confidence="high",
+                fingerprint_method="banner",
+                scanned_at=_dt.datetime(2026, 12, 21, 10, 0, 0),
+                probe_status="success", scan_run_id=_RUN,
+            ))
         for r in rows:
             sess.add(VendorPqcTrendEvent(**r))
         sess.commit()
@@ -127,7 +139,7 @@ def test_load_vendor_pqc_trends_returns_dicts_with_expected_keys(tmp_path):
             "confirmed_at": None,
         },
     ])
-    rows = _load_vendor_pqc_trends(db_path)
+    rows = _load_vendor_pqc_trends(db_path, _RUN)
     assert len(rows) == 1
     row = rows[0]
     assert set(row.keys()) == {
@@ -145,7 +157,7 @@ def test_load_vendor_pqc_trends_newest_first(tmp_path):
         {"vendor": "New", "event_type": "pqc_status_change", "old_value": "a",
          "new_value": "b", "detected_at": t2, "confirmed_at": None},
     ])
-    rows = _load_vendor_pqc_trends(db_path)
+    rows = _load_vendor_pqc_trends(db_path, _RUN)
     assert [r["vendor"] for r in rows] == ["New", "Old"]
 
 
@@ -163,10 +175,10 @@ def test_load_vendor_pqc_trends_capped_at_50(tmp_path):
         for i in range(60)
     ]
     db_path = _seed_db(tmp_path, seed_rows)
-    rows = _load_vendor_pqc_trends(db_path)
+    rows = _load_vendor_pqc_trends(db_path, _RUN)
     assert len(rows) == 50
 
 
 def test_load_vendor_pqc_trends_missing_db_returns_empty_no_raise():
-    rows = _load_vendor_pqc_trends("/nonexistent/does-not-exist.db")
+    rows = _load_vendor_pqc_trends("/nonexistent/does-not-exist.db", _RUN)
     assert rows == []

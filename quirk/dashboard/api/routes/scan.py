@@ -23,8 +23,17 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # than reimplementing it here. Two implementations of 'did the chain verify?'
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
-from quirk.scanner.hardware_tier import TIER_ORDER as _TIER_ORDER  # Phase 155 D-04: shared tier ordering
-from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW  # Phase 253 D-11: one planning-window source
+# Phase 265 D-16/D-17: the Motion tab's email rows use the evaluator's own
+# predicates and text source, so the two surfaces cannot disagree.
+from quirk.engine.findings_evaluator import (
+    BROKER_PROTOCOLS,
+    BROKER_TLS_PROTOCOLS,
+    EMAIL_PROTOCOLS,
+    is_starttls_downgrade_row,
+    is_starttls_not_offered_row,
+    starttls_not_offered_text,
+)
+from quirk.intelligence.evidence import is_unanswered_email_probe
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
     CbomComponent,
@@ -55,7 +64,6 @@ from quirk.dashboard.api.schemas import (
     SubScores,
     SubscoreDelta,
 )
-from quirk.cbom.bridge import _confirm_upstream_mitigation, _detect_crypto_bridges
 from quirk.dashboard.api.routes.hardware_drift import build_device_lookup, serialize_drift_event
 from quirk.models import (
     CryptoEndpoint,
@@ -66,7 +74,11 @@ from quirk.models import (
     ScanClosureState,
     ScanJob,
 )
-from quirk.models_util import latest_successful_hardware_devices
+from quirk.dashboard.api.hardware_findings import (
+    project_hardware_components,
+    project_hardware_findings,
+)
+from quirk.models_util import scan_hardware_devices
 from quirk.intelligence.closure_disclosure import (
     CLOSURE_NOT_RECORDED,
     closure_refusal_from_reason_key,
@@ -74,8 +86,8 @@ from quirk.intelligence.closure_disclosure import (
 from quirk.intelligence.calibration import (
     calibration_note,
     is_sensor_origin,
-    resolve_merge_calibration,
     resolve_scan_calibration,
+    resolve_sensor_session_calibration,
 )
 from quirk.intelligence.evidence import build_evidence_summary
 from quirk.intelligence.score_lift import compute_item_lifts, compute_projected_score
@@ -152,12 +164,11 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     verbatim — does NOT normalize "AMQPS/Azure-ServiceBus" (Phase 35 D-03).
     Per RESEARCH.md Pitfall 5, uses getattr() for cipher_suite/cert_not_after.
     """
-    EMAIL_PROTOS = {"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS",
-                    "POP3-STARTTLS", "POP3S"}
-    BROKER_PLAIN = {"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"}
-    BROKER_TLS = {"KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus",
-                  "HTTPS/AWS-SQS", "REDIS-TLS"}
-    MOTION_PROTOS = EMAIL_PROTOS | BROKER_PLAIN | BROKER_TLS
+    # Phase 265 RESEARCH OQ3: the protocol sets come from findings_evaluator
+    # (labels verbatim, e.g. "AMQPS/Azure-ServiceBus").
+    BROKER_PLAIN = BROKER_PROTOCOLS - BROKER_TLS_PROTOCOLS
+    BROKER_TLS = BROKER_TLS_PROTOCOLS
+    MOTION_PROTOS = EMAIL_PROTOCOLS | BROKER_PROTOCOLS
     LEGACY_TLS = {"TLSv1", "TLSv1.0", "TLSv1.1"}
 
     results: list[MotionFinding] = []
@@ -177,20 +188,33 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
                 and getattr(ep, "sslyze_fallback", None) == "api_error"
                 and not tls_version):
             continue
+        # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
+        # no answer, so it says nothing about TLS or stripping. It stays a
+        # probe record only and gets no Motion row.
+        if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
+            continue
         cipher_suite = getattr(ep, "cipher_suite", None) or None
         cert_dt = getattr(ep, "cert_not_after", None)
         cert_iso = stamp_utc_iso(cert_dt)
 
-        plaintext = proto in BROKER_PLAIN
-        starttls_warning = (port == 25 and proto == "SMTP-STARTTLS")
+        # Phase 265 D-16: the same predicates as the evaluator's EMAIL-08 and
+        # "Mail service does not offer STARTTLS" findings (parity test D-17).
+        starttls_warning = is_starttls_downgrade_row(ep)
+        not_offered = is_starttls_not_offered_row(ep)
+        plaintext = proto in BROKER_PLAIN or not_offered
 
         # Severity rules (per RESEARCH.md §"Pattern 2"):
-        if plaintext:
+        if proto in BROKER_PLAIN:
             severity = "HIGH"
             title = f"{proto} plaintext listener exposed"
             quantum_risk = "n/a (plaintext)"
             description = f"{proto} listener accepts plaintext traffic — credentials and message bodies traverse the network unencrypted."
             remediation = "Disable plaintext listener; require TLS-only with modern ciphers and plan PQC migration."
+        elif not_offered:
+            severity = "HIGH"
+            title = "Mail service does not offer STARTTLS"
+            quantum_risk = "n/a (plaintext)"
+            description, remediation = starttls_not_offered_text(ep)
         elif starttls_warning:
             severity = "MEDIUM"
             title = "SMTP STARTTLS susceptible to stripping (port 25)"
@@ -203,6 +227,18 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable"
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
+        elif proto in EMAIL_PROTOCOLS and not tls_version:
+            # Phase 265 D-16: no TLS was negotiated; never call this row "is
+            # using TLS". Review WR-04: nor claim the host answered. A stored
+            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
+            # re-interpreted) lands here with a scan_error and no blocker.
+            severity = "INFO"
+            title = f"{proto} TLS not confirmed"
+            quantum_risk = "unknown (TLS not confirmed)"
+            description = f"TLS was not negotiated on the {proto} probe of port {port}."
+            if getattr(ep, "scan_error", None):
+                description += " The scan recorded an error for this endpoint; see the scan log."
+            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
         else:
             severity = "LOW"
             title = f"{proto} TLS endpoint"
@@ -472,226 +508,50 @@ def _dar_vault(host, port, severity, dat):
 
 
 # ---- Hardware Findings (Phase 128 HWCOMPAT-07) ----
-
-_TIER_SEVERITY = {
-    "Tier 1": "HIGH",
-    "Tier 2": "MEDIUM",
-    "Tier 3": "LOW",
-    "Tier N/A": "INFO",
-}
-
-_METHOD_LABEL = {
-    "ssh_banner": "SSH Banner",
-    "http_mgmt": "HTTP Mgmt",
-}
+# Phase 262 D-09: the per-device projection lives in the scoring-free
+# quirk/dashboard/api/hardware_findings.py (shared with the fleet route).
+# These wrappers only resolve the scan-scoped device list (D-05).
 
 
-def _derive_hardware_findings(db: Session, latest_ts: datetime) -> list[HardwareFinding]:
-    """Synthesize HardwareFinding list from HardwareDevice rows for the latest scan.
+def _derive_hardware_findings(
+    db: Session,
+    latest_ts: datetime | None = None,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+) -> list[HardwareFinding]:
+    """HardwareFinding list for exactly the given scan scope (never the fleet).
 
-    Advisory-only (Phase 128 HWCOMPAT-SCORE-LOCK) — wrapped in try/except so
-    any DB or mapping error is non-fatal and returns an empty list.
-
-    Phase 154 D-13/D-14: projects each device's per-(host, port) latest row
-    with `probe_status == "success"` — a currently-failing re-probe never
-    displaces a device's last-known-good state; the device stays present with
-    its most recent successful observation instead of vanishing. Pre-Phase-154
-    rows (`probe_status IS NULL`) are excluded until the device is re-scanned
-    (D-06 append-only; no backfill). Scope is therefore "every device with a
-    successful observation on record", not just this scan run — bounded by
-    `scan.hardware_history_retention_days`'s retention purge (Plan 04). This is
-    one of four identical projection sites (D-14); see quirk/merge/scan.py and
-    quirk/reports/writer.py for the CBOM/report-path twins.
+    Advisory-only: any DB or mapping error is non-fatal and returns [].
+    ``latest_ts`` is accepted for call-site compatibility and unused.
     """
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        devices = latest_successful_hardware_devices(db)
-        if not devices:
-            return []
-
-        # Phase 140 BRIDGE-03: bridge-pairing + evidence-gated promotion pipeline.
-        # Stays inside this try/except so a pairing error degrades to
-        # advisory-empty (return []), never a 500.
-        bridge_dicts = [
-            {
-                "host": getattr(d, "host", "") or "",
-                "pqc_status": getattr(d, "pqc_status", "unknown") or "unknown",
-                "bridge_evidence_json": getattr(d, "bridge_evidence_json", None),
-            }
-            for d in devices
-        ]
-        confirmed = _confirm_upstream_mitigation(_detect_crypto_bridges(bridge_dicts))
-        bridge_status_by_host = {c["host"]: c.get("bridge_status") for c in confirmed}
-
-        results: list[HardwareFinding] = []
-        for d in devices:
-            tier = getattr(d, "remediation_tier", None) or "Tier N/A"
-            vendor = getattr(d, "vendor", "Unknown") or "Unknown"
-            model = getattr(d, "model", None) or None
-            pqc_status = getattr(d, "pqc_status", "unknown") or "unknown"
-            confidence = getattr(d, "confidence", "unknown") or "unknown"
-            fp_method = getattr(d, "fingerprint_method", "unknown") or "unknown"
-            eol_raw = getattr(d, "eol_date", None)
-            eol_iso = stamp_utc_iso(eol_raw)
-            host = getattr(d, "host", "") or ""
-            port = getattr(d, "port", 0) or 0
-
-            severity = _TIER_SEVERITY.get(tier, "INFO")
-            title = f"{vendor} {model or 'Device'} - Hardware PQC Advisory"
-            description = (
-                f"PQC status: {pqc_status}. "
-                f"Confidence: {confidence}. "
-                f"Method: {_METHOD_LABEL.get(fp_method, fp_method)}."
-            )
-            remediation = TIER_PLANNING_WINDOW.get(tier, "Review device PQC roadmap")
-            quantum_risk = (
-                "quantum-safe" if pqc_status == "supported" else "quantum-vulnerable"
-            )
-
-            # Phase 142 CVE-01/D-03/Pitfall 4: skip correlation entirely for
-            # unidentified vendors — call-site gate, never inside correlate_device().
-            cve_matches = None
-            cve_confidence = None
-            cve_attempted = None
-            cve_not_compared = None
-            if vendor and vendor != "Unknown":
-                # 259 review WR-06: one device's correlation error leaves
-                # that device's CVE cell not attempted; it never drops the
-                # whole advisory (the outer except returns []).
-                try:
-                    cve_firmware = hw_cve.firmware_for_correlation(d)
-                    cve_result = hw_cve.correlate_device(
-                        vendor, model, cve_firmware,
-                        os_family=hw_cve.os_family_for_correlation(d),
-                    )
-                    cve_matches = [
-                        {
-                            "cve_id": m["cve_id"],
-                            "severity": m["severity"],
-                            "source_url": m.get("source_url") or hw_cve.nvd_url(m["cve_id"]),
-                        }
-                        for m in cve_result.matches
-                    ]
-                    cve_confidence = cve_result.confidence
-                    cve_attempted = cve_result.attempted
-                    cve_not_compared = cve_result.not_compared
-                except Exception:
-                    logger.exception(
-                        "CVE correlation failed for one hardware device (advisory-only, skipped)"
-                    )
-                    cve_matches = cve_confidence = cve_attempted = None
-                    cve_not_compared = None
-
-            results.append(HardwareFinding(
-                host=host,
-                port=port,
-                severity=severity,
-                title=title,
-                description=description,
-                remediation=remediation,
-                quantum_risk=quantum_risk,
-                vendor=vendor,
-                model=model,
-                pqc_status=pqc_status,
-                remediation_tier=tier,
-                confidence=confidence,
-                fingerprint_method=fp_method,
-                eol_date=eol_iso,
-                snmp_version=getattr(d, "snmp_version", None),  # Phase 139 SNMPV3-02
-                bridge_status=bridge_status_by_host.get(host),  # Phase 140 BRIDGE-03
-                # Phase 141 OTICS-05: nullable Modbus/BACnet fingerprint fields
-                modbus_vendor=getattr(d, "modbus_vendor", None),
-                modbus_model=getattr(d, "modbus_model", None),
-                modbus_firmware=getattr(d, "modbus_firmware", None),
-                modbus_probe_state=getattr(d, "modbus_probe_state", None),
-                bacnet_vendor=getattr(d, "bacnet_vendor", None),
-                bacnet_model=getattr(d, "bacnet_model", None),
-                bacnet_firmware=getattr(d, "bacnet_firmware", None),
-                bacnet_probe_state=getattr(d, "bacnet_probe_state", None),
-                # Phase 142 CVE-01: per-device curated CVE correlation
-                cve_matches=cve_matches,
-                cve_confidence=cve_confidence,
-                cve_attempted=cve_attempted,
-                cve_not_compared=cve_not_compared,  # 259 review WR-05
-                # Phase 253 D-06: check-in marker; NULL reads False.
-                is_partial_scan=bool(getattr(d, "is_partial_scan", False)),
-            ))
-
-        results.sort(key=lambda f: _TIER_ORDER.get(f.remediation_tier, 99))
-        return results
+        devices = scan_hardware_devices(
+            db, scan_run_ids=scan_run_ids, push_payload_ids=push_payload_ids,
+        )
+        return project_hardware_findings(devices)
     except Exception:
         logger.exception("_derive_hardware_findings failed (advisory-only, skipping)")
         return []
 
 
-def _derive_hw_components(db: Session, latest_ts: datetime) -> list[HardwareComponent]:
-    """Build HardwareComponent list from HardwareDevice rows for the latest scan.
-
-    Advisory-only (CBOM-02) — wrapped in try/except so any DB or mapping error
-    is non-fatal and returns an empty list.
-
-    Phase 154 D-13/D-14: projects each device's per-(host, port) latest row
-    with `probe_status == "success"` — a currently-failing re-probe never
-    displaces a device's last-known-good state; the device stays present with
-    its most recent successful observation instead of vanishing. Pre-Phase-154
-    rows (`probe_status IS NULL`) are excluded until the device is re-scanned
-    (D-06 append-only; no backfill). Scope is therefore "every device with a
-    successful observation on record", not just this scan run — bounded by
-    `scan.hardware_history_retention_days`'s retention purge (Plan 04). This is
-    one of four identical projection sites (D-14); see quirk/merge/scan.py and
-    quirk/reports/writer.py for the CBOM/report-path twins.
-    """
+def _derive_hw_components(
+    db: Session,
+    latest_ts: datetime | None = None,
+    *,
+    scan_run_ids=(),
+    push_payload_ids=(),
+) -> list[HardwareComponent]:
+    """HardwareComponent list for exactly the given scan scope (never the fleet)."""
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        devices = latest_successful_hardware_devices(db)
-        if not devices:
-            return []
-
-        # Phase 140 BRIDGE-03: bridge-pairing + evidence-gated promotion pipeline.
-        # Stays inside this try/except so a pairing error degrades to
-        # advisory-empty (return []), never a 500.
-        bridge_dicts = [
-            {
-                "host": getattr(d, "host", "") or "",
-                "pqc_status": getattr(d, "pqc_status", "unknown") or "unknown",
-                "bridge_evidence_json": getattr(d, "bridge_evidence_json", None),
-            }
-            for d in devices
-        ]
-        confirmed = _confirm_upstream_mitigation(_detect_crypto_bridges(bridge_dicts))
-        bridge_status_by_host = {c["host"]: c.get("bridge_status") for c in confirmed}
-
-        results: list[HardwareComponent] = []
-        for d in devices:
-            host = getattr(d, "host", "") or ""
-            results.append(HardwareComponent(
-                host=host,
-                port=getattr(d, "port", 0) or 0,
-                vendor=getattr(d, "vendor", "Unknown") or "Unknown",
-                model=getattr(d, "model", None) or "Unknown",
-                pqc_status=getattr(d, "pqc_status", "unknown") or "unknown",
-                remediation_tier=getattr(d, "remediation_tier", None) or "Tier N/A",
-                snmp_version=getattr(d, "snmp_version", None),
-                snmp_auth_protocol=getattr(d, "snmp_auth_protocol", None),
-                snmp_priv_protocol=getattr(d, "snmp_priv_protocol", None),
-                bridge_status=bridge_status_by_host.get(host),  # Phase 140 BRIDGE-03
-                # Phase 141 OTICS-05: nullable Modbus/BACnet fingerprint fields
-                modbus_vendor=getattr(d, "modbus_vendor", None),
-                modbus_model=getattr(d, "modbus_model", None),
-                modbus_firmware=getattr(d, "modbus_firmware", None),
-                modbus_probe_state=getattr(d, "modbus_probe_state", None),
-                bacnet_vendor=getattr(d, "bacnet_vendor", None),
-                bacnet_model=getattr(d, "bacnet_model", None),
-                bacnet_firmware=getattr(d, "bacnet_firmware", None),
-                bacnet_probe_state=getattr(d, "bacnet_probe_state", None),
-            ))
-        results.sort(key=lambda c: _TIER_ORDER.get(c.remediation_tier, 99))
-        return results
+        devices = scan_hardware_devices(
+            db, scan_run_ids=scan_run_ids, push_payload_ids=push_payload_ids,
+        )
+        return project_hardware_components(devices)
     except Exception:
         logger.exception("_derive_hw_components failed (advisory-only, skipping)")
         return []
+
 
 
 def _qs_for_alg(alg: str) -> str:
@@ -721,6 +581,12 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
     """Build CBOM components from endpoints by aggregating algorithm usage."""
     algo_map: dict[str, dict] = {}  # algorithm -> {quantum_safety, source_systems: set}
 
+    # Phase 263 D-12: rows whose tls_version holds probe detail (HTTP/UNKNOWN) or
+    # that are not assets must not surface as a "TLS-<detail>" protocol entry.
+    # Function-local imports (never copied sets), matching the classify_algorithm style.
+    from quirk.cbom.builder import NON_TLS_TRANSPORT_PROTOCOLS
+    from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS
+
     for ep in endpoints:
         # Normalize segment: accept only str values; anything else (None, mock,
         # unexpected type) is treated as unattributed (None).
@@ -739,7 +605,11 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
             algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
             algo_map[alg]["segments"].add(ep_segment)
 
-        if ep.tls_version:
+        if (
+            ep.tls_version
+            and ep.protocol not in NON_TLS_TRANSPORT_PROTOCOLS
+            and ep.protocol not in NON_ASSET_PROTOCOLS
+        ):
             alg = f"TLS-{ep.tls_version}"
             if alg not in algo_map:
                 algo_map[alg] = {
@@ -922,73 +792,42 @@ def _derive_roadmap(
     return RoadmapData(nodes=nodes, edges=edges)
 
 
-def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, int]:
-    """Per-slug score lifts for one scan, computed exactly as the roadmap
-    surface computes them.
+def lift_context_for_endpoints(
+    db: Session,
+    endpoints: list[CryptoEndpoint],
+    coverage_run_id: Optional[str],
+) -> dict[str, int]:
+    """Per-slug score lifts for a resolved endpoint set, computed exactly as
+    the roadmap surface computes them.
 
-    PARTIALLY RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12; previously
-    202-REVIEW.md WR-02(b), accepted, not fixed in that pass): the endpoint
-    set this function scores is resolved via a STRICT
-    `CryptoEndpoint.scan_run_id == scan_run_id` equality filter (below), and
-    it short-circuits to `{}` whenever `scan_run_id` is falsy — including the
-    legacy case where `ep.scan_run_id is None`. `get_latest_scan`'s
-    no-`scan_id` branch NOW resolves "the latest scan"'s endpoint set by that
-    same `scan_run_id` equality whenever the most recent row has one — it no
-    longer merges endpoints across distinct `scan_run_id` values as it once
-    did, so for any scan whose rows share one non-NULL `scan_run_id`, this
-    function's `theme_score_lift` and the roadmap surface's `score_lift` for
-    the same slug can no longer diverge for that reason. The ONE remaining
-    case is the legacy one: when the most recent row's `scan_run_id` IS NULL,
-    `get_latest_scan` still falls back to the `SESSION_BRACKET` time window
-    (D-10 — legacy rows must stay reachable), while this function still
-    short-circuits to `{}` for a falsy `scan_run_id`. That narrower
-    divergence is unchanged by this phase. See
-    `test_scan_run_id_divergence_between_storyline_and_roadmap_surfaces` in
-    `tests/test_dashboard_finding_storyline.py`, which locks down exactly
-    that legacy-NULL case (it does not exercise the now-fixed multi-run
-    merge). A shared-resolution refactor for the legacy-NULL case (making
-    both call sites resolve identically when `scan_run_id` is NULL) is still
-    judged too large a blast radius to take here — `get_latest_scan`'s
-    window/fallback tree is exercised by several other pinned tests this
-    function's callers do not want to risk. Revisit if that narrower
-    divergence is ever reported live rather than only demonstrated in a test.
-
-    Phase 202 Plan 05 (STORY-02): this is the SAME pipeline `get_latest_scan`
-    runs to feed `_derive_roadmap`'s `compute_item_lifts` call — endpoints ->
-    `_derive_findings` + identity findings -> `build_evidence_summary` ->
+    Phase 264 D-13: this is the SAME pipeline `get_latest_scan` runs to feed
+    `_derive_roadmap`'s `compute_item_lifts` call: endpoints ->
+    `derive_dashboard_finding_items` -> `build_evidence_summary` ->
     calibration resolution -> `compute_readiness_score` -> raw items via
     `build_phased_roadmap` -> `compute_item_lifts(evidence, items,
-    profile=..., weights=...)`. It is extracted here (rather than threading a
-    return value out of `_derive_roadmap`) because `_derive_roadmap`'s
-    2-argument call sites are a pinned pre-existing contract exercised by
+    profile=..., weights=...)`. The calibration choice mirrors the headline:
+    `resolve_sensor_session_calibration` when the set includes a pushed
+    sensor row (`is_sensor_origin`, Phase 264 D-02), else
+    `resolve_scan_calibration(db, coverage_run_id)`; a resolver failure
+    scores as balanced, as the headline does. The endpoint set comes from the
+    caller, normally `_resolve_scan_endpoints`, so the storyline drawer and
+    the roadmap score the same rows.
+
+    It is extracted here (rather than threading a return value out of
+    `_derive_roadmap`) because `_derive_roadmap`'s 2-argument call sites are
+    a pinned pre-existing contract exercised by
     `tests/test_dashboard_closure_burndown.py` and
-    `tests/test_roadmap_categorization_unification.py` — forcing a new
-    return shape through it would be a behaviour change those call sites
-    never asked for. Numeric equality between this helper's output and
-    `_derive_roadmap`'s own node-level `score_lift` is instead proven by a
-    same-scan, same-slug test (202-05 Task 3) that compares two live API
-    responses.
+    `tests/test_roadmap_categorization_unification.py`. Numeric equality with
+    `_derive_roadmap`'s node-level `score_lift` is proven by tests that
+    compare two live API responses (`tests/test_dashboard_finding_storyline.py`,
+    `tests/test_storyline_lift_parity_264.py`).
 
-    Phase 258 D-02: the profile AND the overrides come from
-    `resolve_scan_calibration(db, scan_run_id)`, the same resolver the
-    headline uses. This closes the Phase 201 asymmetry (profile only, read
-    from the newest intelligence file on disk rather than from this scan).
-
-    Advisory-only, same posture as `_derive_roadmap`'s own lift computation
-    (:1219-1228 above): any exception anywhere in this pipeline is
-    `logger.exception`'d and the helper returns `{}` — a lift-computation
-    failure must never raise past this function into a caller that expects
-    only a dict.
+    Advisory-only, same posture as `_derive_roadmap`'s own lift computation:
+    any exception anywhere in this pipeline is `logger.exception`'d and the
+    function returns `{}`. A lift-computation failure must never raise past
+    this function into a caller that expects only a dict.
     """
     try:
-        if not scan_run_id:
-            return {}
-
-        endpoints: list[CryptoEndpoint] = (
-            db.query(CryptoEndpoint)
-            .filter(CryptoEndpoint.scan_run_id == scan_run_id)
-            .all()
-        )
         if not endpoints:
             return {}
 
@@ -999,8 +838,22 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
         except Exception:
             evidence = {}
 
-        # Phase 258 D-02: this scan's own calibration, never the newest file.
-        cal_profile, cal_weights, _recorded = resolve_scan_calibration(db, scan_run_id)
+        # Phase 258 D-02 / Phase 264 D-02: the headline's calibration choice,
+        # never the newest file on disk and never the newest MergeRun.
+        try:
+            if is_sensor_origin(endpoints):
+                cal_profile, cal_weights, _recorded = resolve_sensor_session_calibration(
+                    db, endpoints,
+                )
+            else:
+                cal_profile, cal_weights, _recorded = resolve_scan_calibration(
+                    db, coverage_run_id,
+                )
+        except Exception:
+            logger.exception(
+                "lift_context_for_endpoints: calibration resolution failed; scoring as balanced"
+            )
+            cal_profile, cal_weights = "balanced", None
         score_raw = compute_readiness_score(
             evidence, profile=cal_profile, weights=cal_weights,
         )
@@ -1013,8 +866,48 @@ def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, 
             evidence, items_list, profile=cal_profile, weights=cal_weights,
         )
     except Exception:
+        logger.exception(
+            "lift_context_for_endpoints: lift computation failed (advisory-only, skipping)"
+        )
+        return {}
+
+
+def lift_context_for_scan(db: Session, scan_run_id: Optional[str]) -> dict[str, int]:
+    """Per-slug score lifts for one keyed scan (`scan_run_id` equality).
+
+    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12, completed by Phase 264
+    D-13 / D-14; previously 202-REVIEW.md WR-02(b)): this is now a thin
+    wrapper over `lift_context_for_endpoints`. It still returns `{}` for a
+    falsy `scan_run_id`, so it is not what the storyline drawer uses any
+    more: the drawer resolves its scan through `_resolve_scan_endpoints`
+    (the headline's own resolution tree, including the `SESSION_BRACKET`
+    fallback for legacy and sensor rows with a NULL `scan_run_id`) and calls
+    `lift_context_for_endpoints` directly, so the drawer and the roadmap
+    agree for those rows too. See
+    `test_storyline_lift_matches_roadmap_for_legacy_null_row` in
+    `tests/test_dashboard_finding_storyline.py` and
+    `tests/test_storyline_lift_parity_264.py`.
+
+    For a non-NULL `scan_run_id` every matched row carries that key, so
+    `is_sensor_origin` is False and the calibration is
+    `resolve_scan_calibration(db, scan_run_id)`, exactly as before Phase 264
+    (Phase 258 D-02).
+    """
+    try:
+        if not scan_run_id:
+            return {}
+
+        endpoints: list[CryptoEndpoint] = (
+            db.query(CryptoEndpoint)
+            .filter(CryptoEndpoint.scan_run_id == scan_run_id)
+            .all()
+        )
+        if not endpoints:
+            return {}
+    except Exception:
         logger.exception("lift_context_for_scan: lift computation failed (advisory-only, skipping)")
         return {}
+    return lift_context_for_endpoints(db, endpoints, scan_run_id)
 
 
 def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optional[ClosureBurndown]:
@@ -1258,11 +1151,12 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         # ScanJob clone field (DASH-06 / UI-HIST-01: None for CLI sessions);
         # ScanJob.profile is the scan DEPTH vocabulary and is never a score input.
         # A-05 (258 review WR-04): a session of pushed sensor rows is merged
-        # data and scores under the latest MergeRun's recorded calibration,
-        # the same as its headline, Compare and Trends.
+        # data and scores under a MergeRun's recorded calibration, the same as
+        # its headline, Compare and Trends. Phase 264 D-02: the first MergeRun
+        # at or after the session's last sensor scan, never the newest one.
         try:
             if is_sensor_origin(eps):
-                cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+                cal_profile, cal_weights, cal_recorded = resolve_sensor_session_calibration(db, eps)
             else:
                 cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(db, ts_str)
         except Exception as exc:
@@ -1276,26 +1170,42 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
         rating = ""
         rating_cap_reason = None
         session_findings: list = []
+        score_error = False
         if eps:
-            # Phase 228 D-08: one recipe for every dashboard score (184.4 D-07 lineage).
-            session_findings = derive_dashboard_finding_items(eps)
-            evidence = build_evidence_summary(
-                eps, [f.model_dump() for f in session_findings]
-            )
-            score_dict = compute_readiness_score(
-                evidence, profile=cal_profile, weights=cal_weights,
-            )
-            # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
-            # UNCHANGED — None means "not computed" and must survive to the
-            # scan-history surface (ScanSession.score is Optional[float] as
-            # of Phase 199 / TRIAGE-10). Never coerce None to 0: that
-            # fabricated a worst-case 0/100 row beside rating "NOT_ASSESSED".
-            # The sibling `or 0` coercions that used to live in trends.py
-            # (timeline) and merge.py (segment gauges) were removed in
-            # Phase 199 / TRIAGE-10 — no fabrication sites remain.
-            score = score_dict["score"]
-            rating = score_dict.get("rating", "")
-            rating_cap_reason = score_dict.get("rating_cap_reason")
+            # Phase 264 D-06 (SENSOR-10): one session that fails to score must
+            # not fail the whole list. The row stays, flagged score_error, with
+            # score None and rating "". Its counts are not trusted, so they
+            # fall back to the zero default and the UI renders them as "—".
+            try:
+                # Phase 228 D-08: one recipe for every dashboard score (184.4 D-07 lineage).
+                session_findings = derive_dashboard_finding_items(eps)
+                evidence = build_evidence_summary(
+                    eps, [f.model_dump() for f in session_findings]
+                )
+                score_dict = compute_readiness_score(
+                    evidence, profile=cal_profile, weights=cal_weights,
+                )
+                # Phase 188 SCORE-06 / 188 review CR-04: pass the score through
+                # UNCHANGED — None means "not computed" and must survive to the
+                # scan-history surface (ScanSession.score is Optional[float] as
+                # of Phase 199 / TRIAGE-10). Never coerce None to 0: that
+                # fabricated a worst-case 0/100 row beside rating "NOT_ASSESSED".
+                # The sibling `or 0` coercions that used to live in trends.py
+                # (timeline) and merge.py (segment gauges) were removed in
+                # Phase 199 / TRIAGE-10 — no fabrication sites remain.
+                score = score_dict["score"]
+                rating = score_dict.get("rating", "")
+                rating_cap_reason = score_dict.get("rating_cap_reason")
+            except Exception as exc:
+                logger.warning(
+                    "list_scans: scoring failed for session %s: %s",
+                    ts_str, safe_str(exc),
+                )
+                session_findings = []
+                score = None
+                rating = ""
+                rating_cap_reason = None
+                score_error = True
 
         # Finding counts (237 D-01/D-02): one count per derived finding, the same
         # derivation the Findings page shows, never the endpoint severity column.
@@ -1324,6 +1234,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
                 rating=rating,
                 rating_cap_reason=rating_cap_reason,
                 status=session_status(ts_str, _incomplete, _running),
+                score_error=score_error,
             )
         )
     return sessions
@@ -1384,34 +1295,26 @@ def _load_partial_failures(db: Session, scan_run_id_str: str) -> list[PartialFai
         return []
 
 
-@router.get("/scan/latest", response_model=ScanLatestResponse)
-def get_latest_scan(
-    scan_id: Optional[str] = Query(default=None, description="ISO timestamp scan_id to load; omit for latest"),
-    segment: Optional[str] = Query(default=None, description="Filter by segment label; omit for all", min_length=1),
-    db: Session = Depends(get_db),
-) -> ScanLatestResponse:
-    """GET /api/scan/latest — returns a scan session's full results.
+def _resolve_scan_endpoints(
+    db: Session, scan_id: Optional[str],
+) -> tuple[list[CryptoEndpoint], datetime, Optional[str]]:
+    """Resolve one scan session's endpoint set, the way the headline does.
 
-    Without ?scan_id=: returns the most recent scan (MAX scanned_at).
-    With ?scan_id=<ISO timestamp>: returns that specific scan session.
-    With ?segment=<label>: filters findings/CBOM to that segment only.
-      Omitting the segment param leaves NULL-segment local scans unaffected (Trap T4).
+    Phase 264 D-13: moved verbatim out of `get_latest_scan` so the storyline
+    drawer (`routes/storyline.py`) scores the same rows the roadmap does.
+    Returns `(endpoints, latest_ts, coverage_run_id)`:
 
-    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12; previously
-    202-REVIEW.md WR-02(b), accepted): the no-`scan_id` branch below now
-    resolves the `scan_run_id` of the `MAX(scanned_at)` row and, when that
-    value is non-NULL, filters endpoints by strict `scan_run_id` equality —
-    exactly as the `scan_id is not None` branch above already does. It can
-    no longer merge endpoints across distinct `scan_run_id` values. The
-    `SESSION_BRACKET` time window survives only as the fallback for the
-    legacy case where that row's `scan_run_id` IS NULL (D-10) — no
-    migration, no backfill. Because this branch and the storyline drawer's
-    `lift_context_for_scan` (this module) now both resolve by the same
-    single `scan_run_id` equality whenever one is available, the `score_lift`
-    vs `theme_score_lift` divergence this block used to predict cannot occur
-    by construction for any scan whose rows share one `scan_run_id`. See
-    `lift_context_for_scan`'s docstring for the remaining legacy-NULL case,
-    which is unchanged by this fix.
+    - `scan_id` given: exact `scan_run_id` match, then the legacy 1-second
+      window over NULL-key rows, then the owning job's lifetime window over
+      NULL-key rows; 400 on a non-ISO value, 404 when nothing matches.
+      `coverage_run_id` is `scan_id`.
+    - `scan_id` omitted: the `MAX(scanned_at)` row of a complete scan; its
+      `scan_run_id` when non-NULL, else the `SESSION_BRACKET` window (legacy
+      and sensor rows). 404 when there are no rows.
+      `coverage_run_id` is that row's `scan_run_id` (None for legacy/sensor).
+
+    Raises the same HTTPExceptions the headline always raised; callers that
+    must not fail (the drawer) catch them.
     """
     _coverage_run_id: Optional[str] = None
     if scan_id is not None:
@@ -1528,6 +1431,36 @@ def get_latest_scan(
     if not endpoints:
         raise HTTPException(status_code=404, detail=format_error("DASHBOARD-006"))
 
+    return endpoints, latest_ts, _coverage_run_id
+
+
+@router.get("/scan/latest", response_model=ScanLatestResponse)
+def get_latest_scan(
+    scan_id: Optional[str] = Query(default=None, description="ISO timestamp scan_id to load; omit for latest"),
+    segment: Optional[str] = Query(default=None, description="Filter by segment label; omit for all", min_length=1),
+    db: Session = Depends(get_db),
+) -> ScanLatestResponse:
+    """GET /api/scan/latest — returns a scan session's full results.
+
+    Without ?scan_id=: returns the most recent scan (MAX scanned_at).
+    With ?scan_id=<ISO timestamp>: returns that specific scan session.
+    With ?segment=<label>: filters findings/CBOM to that segment only.
+      Omitting the segment param leaves NULL-segment local scans unaffected (Trap T4).
+
+    RESOLVED (Phase 210 / XSURF-03 / D-09 / D-12, completed by Phase 264
+    D-13 / D-14; previously 202-REVIEW.md WR-02(b)): the endpoint set comes
+    from `_resolve_scan_endpoints`. With no `scan_id` it takes the
+    `scan_run_id` of the `MAX(scanned_at)` row and filters by strict
+    equality when that value is non-NULL, so distinct runs never merge; the
+    `SESSION_BRACKET` window is the fallback for legacy and sensor rows with
+    a NULL `scan_run_id` (D-10, no migration, no backfill). The storyline
+    drawer resolves its scan through the same function and scores it with
+    `lift_context_for_endpoints`, using the same calibration choice as this
+    headline, so the drawer's `theme_score_lift` equals this roadmap's
+    `score_lift` for the same slug, including legacy and sensor rows.
+    """
+    endpoints, latest_ts, _coverage_run_id = _resolve_scan_endpoints(db, scan_id)
+
     # Phase 111 DASH-01: NULL-safe segment filter.
     # Applied BEFORE all _derive_* calls so all views share the same filtered list.
     # The `if segment is not None:` guard is MANDATORY (Trap T4): without it, an
@@ -1559,12 +1492,15 @@ def get_latest_scan(
     # the no-scan_id branch, which is not the key calibration rows use).
     # A-03 / A-05 (258 review WR-04): pushed sensor rows carry no scan_run_id,
     # so a view that includes them (even mixed with a local scan's rows in
-    # the 5-minute bracket, review-2 WR-01) uses the latest MergeRun's
-    # recorded calibration (D-04) with or without `?segment=`. Rows of one local scan keep that scan's own
+    # the 5-minute bracket, review-2 WR-01) uses the recorded calibration of
+    # the first MergeRun at or after the bracket's last sensor row (Phase 264
+    # D-02; only the sensor rows set that time) with or without `?segment=`. Rows of one local scan keep that scan's own
     # calibration even under `?segment=`: a query parameter never changes it.
     try:
         if is_sensor_origin(endpoints):
-            cal_profile, cal_weights, cal_recorded = resolve_merge_calibration(db)
+            cal_profile, cal_weights, cal_recorded = resolve_sensor_session_calibration(
+                db, endpoints,
+            )
         else:
             cal_profile, cal_weights, cal_recorded = resolve_scan_calibration(
                 db, _coverage_run_id,
@@ -1675,7 +1611,23 @@ def get_latest_scan(
     certificates.sort(key=_cert_expiry_key)
 
     cbom_components = _derive_cbom(endpoints)
-    hardware_devices = _derive_hw_components(db, latest_ts)   # Phase 134 CBOM-02
+    # Phase 262 D-05/D-04: hardware is scoped to the resolved scan's own keys.
+    # A sensor-origin session is scoped by its endpoints' push_payload_ids
+    # ONLY; a local session by `_coverage_run_id` only. 262 review WR-03: the
+    # legacy/sensor SESSION_BRACKET window has no scan_run_id filter, so a
+    # keyed local scan that finished inside a later push's bracket lands in
+    # `endpoints`; deriving run ids from that list attached its hardware to
+    # the sensor session. A legacy NULL-key session gets an empty scope and
+    # so no hardware.
+    if is_sensor_origin(endpoints):
+        _hw_run_ids: set = set()
+        _hw_push_ids = {ep.push_payload_id for ep in endpoints if ep.push_payload_id}
+    else:
+        _hw_run_ids = {_coverage_run_id} if _coverage_run_id else set()
+        _hw_push_ids = set()
+    hardware_devices = _derive_hw_components(  # Phase 134 CBOM-02
+        db, latest_ts, scan_run_ids=_hw_run_ids, push_payload_ids=_hw_push_ids,
+    )
 
     # identity, not instant (SCORE-03/D-05): scan_id the UI round-trips back via
     # useScanData.ts:31 — must stay byte-unchanged, never stamped.
@@ -1777,7 +1729,9 @@ def get_latest_scan(
         identity_findings=identity_findings,
         motion_findings=_derive_motion_findings(endpoints),   # NEW — Phase 36 DASH-05
         dar_findings=_derive_dar_findings(endpoints),          # Phase 39 GAP-04
-        hardware_findings=_derive_hardware_findings(db, latest_ts),  # Phase 128 HWCOMPAT-07
+        hardware_findings=_derive_hardware_findings(  # Phase 128 HWCOMPAT-07
+            db, latest_ts, scan_run_ids=_hw_run_ids, push_payload_ids=_hw_push_ids,
+        ),
         hardware_devices=hardware_devices,                     # Phase 134 CBOM-02
         partial_failures=partial_failures,                     # Phase 67 RESUME-02
         burndown=_derive_closure_burndown(db, _closure_scan_run_id),  # Phase 181 SURF-03
@@ -1862,13 +1816,14 @@ def compare_scans(
     # calibration from the resolver, so a side's number here equals that
     # scan's headline and history number. Never one side's profile for both.
     # A-05 (258 review WR-04): a side made of pushed sensor rows uses the
-    # latest MergeRun's recorded calibration, as its headline does.
+    # recorded calibration of the first MergeRun at or after its last sensor
+    # scan (Phase 264 D-02), as its headline does.
     if is_sensor_origin(eps_a):
-        cal_a = resolve_merge_calibration(db)
+        cal_a = resolve_sensor_session_calibration(db, eps_a)
     else:
         cal_a = resolve_scan_calibration(db, a)
     if is_sensor_origin(eps_b):
-        cal_b = resolve_merge_calibration(db)
+        cal_b = resolve_sensor_session_calibration(db, eps_b)
     else:
         cal_b = resolve_scan_calibration(db, b)
     sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])

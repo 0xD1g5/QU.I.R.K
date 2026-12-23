@@ -535,7 +535,10 @@ def test_persist_and_reconcile_signature_and_arity_unchanged(tmp_path) -> None:
     from quirk.scanner.hardware_drift import persist_and_reconcile
 
     sig = inspect.signature(persist_and_reconcile)
-    assert list(sig.parameters) == ["session", "devices", "cfg", "logger", "owns_session"]
+    assert list(sig.parameters) == [
+        "session", "devices", "cfg", "logger", "owns_session",
+        "scan_run_id", "push_payload_id",  # Phase 262 D-02, keyword-only
+    ]
 
     db_path = str(tmp_path / "vendor_trend_arity.db")
     init_db(db_path)

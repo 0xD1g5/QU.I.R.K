@@ -428,6 +428,15 @@ COMPLIANCE_MAP: Dict[str, List[Dict[str, Any]]] = {
         _soc2("CC6.7"), _iso("8.26"),
     ],
     "Non-PFS cipher suite on email TLS endpoint": [_pci("4.2.1"), _soc2("CC6.7"), _iso("8.26")],
+    # Phase 265 D-02: a mail server that answers on a STARTTLS port without
+    # offering STARTTLS. Mirrors the plaintext-broker transmission-encryption
+    # controls below and carries THEIR existing verification date through the
+    # helpers. This is not a fresh attestation: the control text was not
+    # re-read for this title, and no date constant was bumped for it.
+    "Mail service does not offer STARTTLS": [
+        _pci("4.2.1"), _hipaa("§164.312(e)(1)"),
+        _soc2("CC6.7"), _iso("8.26"),
+    ],
     # ── Broker plaintext / weak family
     "Plaintext Kafka listener detected": [
         _pci("4.2.1"), _hipaa("§164.312(e)(1)"),
@@ -556,6 +565,9 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 243 GUIDE-02 (D-06): coverage-gap advisory — no endpoint answered,
     # so this is scanner state, not a control violation.
     "Connector skipped — no target answered",
+    # Phase 265 D-09 (DETECT-10): coverage notice for target hosts the email
+    # scanner did not probe; scanner state, not a control violation.
+    "Email scanner did not probe some target hosts",
     # Phase 247 review WR-02: sibling for an invalid-config skip (every entry
     # refused before any probe); scanner state, not a control violation.
     "Connector skipped — configuration entries refused",

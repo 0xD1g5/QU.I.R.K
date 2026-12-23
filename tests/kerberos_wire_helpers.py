@@ -238,3 +238,43 @@ def udp_reply_from_other_port(blob):
 def udp_empty(sock, data, addr, stop):
     """Replies with a zero-length datagram."""
     sock.sendto(b"", addr)
+
+
+def ldap_slow_drip(c, stop):
+    """266-06 D-19: an LDAP peer that answers one byte every 0.4 s, forever.
+
+    No Kerberos length prefix.  The bytes open a BER SEQUENCE with a large
+    declared length, so the client keeps reading; every single recv completes
+    well inside a 1 s per-recv timeout, which is what stretched ldap3's
+    ``receive_timeout`` to tens of seconds (RESEARCH M4).
+    """
+    head = b"\x30\x84\x00\x10\x00\x00"
+    i = 0
+    while not stop.wait(0.4):
+        c.sendall(head[i:i + 1] if i < len(head) else b"\x00")
+        i += 1
+
+
+def fixed_ip_realm(monkeypatch, ks, realm="QUIRK.LAB", ldap_result=None):
+    """266-07 D-18: pin the realm an IP-literal Kerberos target is scanned under.
+
+    Since 266-07 D-17 an IP literal is never the realm: the scanner first sends
+    a placeholder-realm AS-REQ and may read the LDAP rootDSE
+    (``ks._discover_realm_for_ip``).  Tests whose subject is not that chain
+    stub it here, so the loopback peer sees only the probe the test is about
+    and the realm is a known name.  ``ldap_result=None`` keeps every row
+    builder calling ``ks._probe_ldap_anon`` (and the test's own mock of it)
+    exactly as before.  The placeholder probe fails the test if it is reached.
+    """
+    calls = []
+
+    def discover(target, timeout, logger, principal):
+        calls.append(target)
+        return realm, ldap_result, ["stubbed"]
+
+    def no_placeholder(*a, **k):
+        raise AssertionError("fixed_ip_realm: the placeholder realm probe was reached")
+
+    monkeypatch.setattr(ks, "_discover_realm_for_ip", discover)
+    monkeypatch.setattr(ks, "_probe_kdc_placeholder", no_placeholder)
+    return calls

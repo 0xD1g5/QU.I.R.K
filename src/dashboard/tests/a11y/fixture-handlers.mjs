@@ -122,6 +122,13 @@ export const FIXTURE_HANDLERS = Object.freeze([
     loading: { hold: true },
   },
   {
+    id: "hardware-fleet",
+    match: { prefix: "/api/hardware/fleet" },
+    default: { file: "fixture-hardware-fleet.json" },
+    empty: { body: { devices: [] } },
+    loading: { hold: true },
+  },
+  {
     id: "hardware-drift",
     match: { prefix: "/api/hardware/drift" },
     default: { file: "fixture-hardware-drift.json" },

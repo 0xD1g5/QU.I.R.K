@@ -528,13 +528,17 @@ def severity_outranks(new: Any, old: Any) -> bool:
 
 def report_endpoint_findings(e: Any) -> List[Dict[str, Any]]:
     """The report's ``evaluate_endpoints`` findings for one row on its own,
-    with the default designated TLS ports (``derive_report_findings(cfg=None)``).
+    with the console's designated TLS ports (Phase 266 D-15:
+    ``console_tls_designated_ports()``, memoized, so cheap per endpoint).
 
     Used by the dashboard to read the report's recommendation for a finding
     its own builders emit with different text (256 review iteration 2 WR-01).
     """
+    from quirk.util.server_config import console_tls_designated_ports
+
     return evaluate_endpoints(
-        SimpleNamespace(scan=SimpleNamespace(tls_designated_ports=[])), [e])
+        SimpleNamespace(scan=SimpleNamespace(
+            tls_designated_ports=console_tls_designated_ports())), [e])
 
 
 def _dedupe_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -593,6 +597,77 @@ def is_handshake_blocked_row(e: Any) -> bool:
         getattr(e, "protocol", None) == "TLS"
         and scan_error_is_terminal(e)
         and _error_category(getattr(e, "scan_error", "") or "") in _BLOCKED_TLS_CATEGORIES
+    )
+
+
+def is_starttls_downgrade_row(e: Any) -> bool:
+    """True when a row raises EMAIL-08 "STARTTLS downgrade risk on SMTP": an
+    SMTP-STARTTLS row on port 25 on which TLS was actually negotiated.
+
+    Phase 265 D-16: read by ``evaluate_email_endpoints`` and by the Motion
+    tab (``routes/scan.py::_derive_motion_findings``) so both apply one rule.
+    A refused, timed-out, unreachable or not-offered port 25 has no
+    tls_version, so it is never a stripping risk.
+    """
+    try:
+        port = int(getattr(e, "port", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    return (
+        port == 25
+        and getattr(e, "protocol", None) == "SMTP-STARTTLS"
+        and bool(getattr(e, "tls_version", None))
+    )
+
+
+def is_starttls_not_offered_row(e: Any) -> bool:
+    """True when a mail server answered on a STARTTLS port without offering
+    STARTTLS (the 265-01 ``STARTTLS_NOT_OFFERED`` row): a ``*-STARTTLS`` row
+    with that blocker and no negotiated tls_version.
+
+    Phase 265 D-02/D-16: read by ``evaluate_email_endpoints`` (the HIGH
+    "Mail service does not offer STARTTLS") and by the Motion tab
+    (``routes/scan.py::_derive_motion_findings``).
+    """
+    protocol = getattr(e, "protocol", None) or ""
+    return (
+        isinstance(protocol, str)
+        and protocol.endswith("-STARTTLS")
+        and getattr(e, "tls_blocker_reason", None) == "STARTTLS_NOT_OFFERED"
+        and not getattr(e, "tls_version", None)
+    )
+
+
+_STARTTLS_CLIENT_LABELS = {
+    "SMTP-STARTTLS": "SMTP submission",
+    "IMAP-STARTTLS": "IMAP",
+    "POP3-STARTTLS": "POP3",
+}
+
+
+def starttls_not_offered_text(e: Any) -> Tuple[str, str]:
+    """(description, recommendation) for a STARTTLS_NOT_OFFERED row.
+
+    Phase 265 D-02: the one text source for the evaluator finding and the
+    Motion tab row, so both surfaces say the same thing. Port 25 is relay
+    traffic between servers; every other STARTTLS port carries client
+    credentials and message content.
+    """
+    port = int(getattr(e, "port", 0) or 0)
+    protocol = getattr(e, "protocol", "") or ""
+    if port == 25 and protocol == "SMTP-STARTTLS":
+        return (
+            "Mail between servers on port 25 travels in cleartext because "
+            "this server does not offer STARTTLS.",
+            "Enable STARTTLS and publish MTA-STS or DANE so sending servers "
+            "require it.",
+        )
+    label = _STARTTLS_CLIENT_LABELS.get(protocol, protocol.replace("-STARTTLS", ""))
+    return (
+        "User credentials and message content on port %d (%s) travel in "
+        "cleartext because this server does not offer STARTTLS." % (port, label),
+        "Enable STARTTLS and require it, or move clients to the implicit-TLS "
+        "port (465, 993 or 995).",
     )
 
 
@@ -890,6 +965,26 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
         getattr(e, "scan_error_category", "") in LIVENESS_PREPASS_CATEGORIES
     ):
         return []
+    # Phase 265 D-09 (DETECT-10, RESEARCH Pattern 4): target hosts the email
+    # scanner did not probe. Built here, not in an evaluate_endpoints ADVISORY
+    # branch, so the report and the dashboard Findings page both show it. The
+    # hosts are "not probed": never call them safe, clean or passed.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") == "email_hosts_not_probed"
+    ):
+        adv = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Email scanner did not probe some target hosts",
+            description=scan_err,
+            recommendation=(
+                "Add the mail ports to scan.ports_tls for any host that "
+                "should be checked for mail, then re-scan."
+            ),
+        )
+        adv["category"] = "coverage_gap"
+        return [adv]
     err_cat = _error_category(scan_err)
     if is_post_handshake_failure(e):
         # Phase 256 D-17: checked BEFORE the handshake-failed branch. The
@@ -1536,13 +1631,28 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
-        protocol = getattr(e, "protocol", "") or ""
         cipher = (getattr(e, "cipher_suite", "") or "").upper()
         tls_version = getattr(e, "tls_version", "") or ""
         pfs = getattr(e, "tls_pfs_supported", None)
 
-        # EMAIL-08: STARTTLS downgrade risk — port 25 ONLY, only when TLS actually negotiated
-        if port == 25 and protocol == "SMTP-STARTTLS" and tls_version:
+        # Phase 265 D-02: a mail server that answered on a STARTTLS port
+        # without offering STARTTLS. Same rating as plaintext HTTP and
+        # plaintext broker listeners; text shared with the Motion tab (D-16).
+        if is_starttls_not_offered_row(e):
+            desc, rec = starttls_not_offered_text(e)
+            findings.append(_build_finding(
+                severity="HIGH",
+                host=host,
+                port=port,
+                title="Mail service does not offer STARTTLS",
+                description=desc,
+                recommendation=rec,
+                quantum_vulnerable=False,
+            ))
+
+        # EMAIL-08: STARTTLS downgrade risk — port 25 ONLY, only when TLS
+        # actually negotiated (predicate shared with the Motion tab, D-16).
+        if is_starttls_downgrade_row(e):
             findings.append(_build_finding(
                 severity="MEDIUM",
                 host=host,
@@ -2703,9 +2813,14 @@ def evaluate_container_endpoints(endpoints) -> List[Dict[str, Any]]:
 def derive_report_findings(endpoints, cfg=None) -> List[Dict[str, Any]]:
     """The report headline finding composition (Phase 228 D-25).
 
-    Default deriver for the merge and notify paths (D-09). Limitation: with
-    ``cfg=None`` only WELL_KNOWN_TLS_PORTS are designated TLS ports (same class
-    as backlog 999.131).
+    Default deriver for the merge and notify paths (D-09). With ``cfg=None``
+    only WELL_KNOWN_TLS_PORTS are designated TLS ports; the cfg-less callers
+    (the merge and trends default derivers, Phase 266 D-15) now pass a cfg
+    holding the console's ``scan.tls_designated_ports``
+    (``quirk.util.server_config.console_tls_designated_ports``). Limitation
+    (D-15): a scan run with a per-job overlay or a different ``--config`` is
+    re-derived on those surfaces with the console's ports, since no per-scan
+    config is stored.
     """
     eps = list(endpoints)
     if cfg is None:

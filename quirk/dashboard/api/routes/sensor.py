@@ -242,6 +242,7 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
     from quirk.db import get_session, init_db
     from quirk.intelligence.calibration import load_console_calibration
     from quirk.merge.scan import merge_scan
+    from quirk.util.server_config import console_tls_designated_ports
 
     # Mirror _cmd_merge exactly (D-02)
     init_db(db_path)
@@ -267,9 +268,12 @@ def run_auto_merge(db_path: str, config_path: str) -> None:
             # balanced but recorded as not recorded (D-03 note), never as a
             # configured balanced.
             cal_profile, cal_weights, cal_from_config = load_console_calibration(config_path)
+            # Phase 266 D-15: same config file for the designated TLS ports.
+            designated = console_tls_designated_ports(config_path)
             result = merge_scan(
                 db, profile=cal_profile, weights=cal_weights, output_dir=output_dir,
                 calibration_recorded=cal_from_config,
+                tls_designated_ports=designated,
             )
             # get_session commit-on-exit persists MergeRun (merge_scan used flush)
 
@@ -326,6 +330,7 @@ def get_sensor_registry(db: Session = Depends(get_db)) -> dict:
             sensor_version=s.sensor_version,
             last_push_at=s.last_push_at,
             status=_sensor_status(s, now),
+            legacy_input_accepted=s.v2_push_at is None,
         )
         for s in sensors
     ]
@@ -558,7 +563,7 @@ async def sensor_push(
     # and run_auto_merge all read from the same file (WR-01).
     ingest_config_path = os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
     try:
-        _ingest_envelope(
+        tag_ok = _ingest_envelope(
             # WR-02 (Phase 158 review): pass the validated/coerced Pydantic
             # model's dump, not the original unvalidated envelope_dict --
             # today they happen to agree (a hardware_devices type mismatch
@@ -611,7 +616,9 @@ async def sensor_push(
         destination="sensor_push",
         status="ok",
         attempted_at=now_audit,
-        error_summary=None,
+        # Accepted without the per-sensor push value: still "ok", but marked
+        # so the audit table tells it apart from a verified push.
+        error_summary=None if tag_ok else "legacy_push_accepted",
         **_origin(request),
     )
     db.add(ok_row)

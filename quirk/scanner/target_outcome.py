@@ -118,6 +118,13 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
         # never-probed row (container_scanner, source_scanner,
         # kerberos_scanner), so it is a config fact, not a probe failure.
         "invalid_input",
+        # Phase 265 D-09 (DETECT-10): target hosts the email scanner did not
+        # probe because none of their scanned ports answered. A configuration
+        # limit of the scan (mail ports not in scan.ports_tls), not a failed
+        # probe. Deliberately NOT in COVERAGE_SKIP_ADVISORY_CATEGORIES or
+        # LIVENESS_PREPASS_CATEGORIES: scan_error_findings shows it on both
+        # surfaces as one INFO coverage_gap notice.
+        "email_hosts_not_probed",
     }
 )
 

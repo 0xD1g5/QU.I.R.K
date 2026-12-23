@@ -57,7 +57,13 @@ def _make_session():
     return Session(), engine
 
 
-def _seed_hardware_pair(session, *, gateway_evidence_json: str | None) -> None:
+_RUN = "2026-12-21T10:00:00+00:00"
+_OTHER_RUN = "2026-12-20T10:00:00+00:00"
+
+
+def _seed_hardware_pair(
+    session, *, gateway_evidence_json: str | None, scan_run_id: str | None = _RUN
+) -> None:
     """Seed one PQC-capable gateway + one legacy backend on the same /24.
 
     When *gateway_evidence_json* is None, the pair can only ever be detected
@@ -78,6 +84,7 @@ def _seed_hardware_pair(session, *, gateway_evidence_json: str | None) -> None:
                 fingerprint_method="modbus_probe",
                 scanned_at=scanned_at,
                 probe_status="success",
+                scan_run_id=scan_run_id,
                 bridge_evidence_json=gateway_evidence_json,
             ),
             HardwareDevice(
@@ -90,6 +97,7 @@ def _seed_hardware_pair(session, *, gateway_evidence_json: str | None) -> None:
                 fingerprint_method="modbus_probe",
                 scanned_at=scanned_at,
                 probe_status="success",
+                scan_run_id=scan_run_id,
             ),
         ]
     )
@@ -110,6 +118,7 @@ def test_every_exposure_map_edge_has_evidence() -> None:
                     cert_subject="CN=example.com",
                     cert_pubkey_alg="RSA",
                     cert_pubkey_size=2048,
+                    scan_run_id=_RUN,
                 ),
                 CryptoEndpoint(
                     host="b.example.com",
@@ -119,6 +128,7 @@ def test_every_exposure_map_edge_has_evidence() -> None:
                     cert_subject="CN=example.com",
                     cert_pubkey_alg="RSA",
                     cert_pubkey_size=2048,
+                    scan_run_id=_RUN,
                 ),
             ]
         )
@@ -127,7 +137,7 @@ def test_every_exposure_map_edge_has_evidence() -> None:
             gateway_evidence_json=json.dumps([{"target_ip": "10.0.5.2", "mac": "aa:bb:cc:dd:ee:ff"}]),
         )
 
-        result = derive_exposure_map(session)
+        result = derive_exposure_map(session, scan_run_id=_RUN)
 
         assert result["edges"], "expected both a key-reuse and a hardware-bridge edge"
         edge_types = {e["edge_type"] for e in result["edges"]}
@@ -153,7 +163,7 @@ def test_partial_only_devices_produce_zero_edges() -> None:
     session, engine = _make_session()
     try:
         _seed_hardware_pair(session, gateway_evidence_json=None)
-        edges = derive_hardware_bridge_edges(session)
+        edges = derive_hardware_bridge_edges(session, scan_run_id=_RUN)
         assert edges == [], (
             f"partial_only hardware devices must never produce an edge (D-03/Pitfall 2): {edges}"
         )
@@ -169,12 +179,39 @@ def test_partial_only_devices_produce_zero_edges() -> None:
             session,
             gateway_evidence_json=json.dumps([{"target_ip": "10.0.5.2", "mac": "aa:bb:cc:dd:ee:ff"}]),
         )
-        edges = derive_hardware_bridge_edges(session)
+        edges = derive_hardware_bridge_edges(session, scan_run_id=_RUN)
         assert len(edges) == 1, (
             f"expected exactly one upstream_mitigated edge, got {len(edges)}: {edges}"
         )
         assert edges[0]["edge_type"] == "hardware_bridge"
         assert edges[0].get("evidence"), "upstream_mitigated edge must carry evidence"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_hardware_bridge_edges_are_scoped_to_scan() -> None:
+    """Phase 262 D-05: no scope -> []; another scan's and legacy NULL rows
+    never produce edges; derive_exposure_map carries the same scoped set."""
+    ev = json.dumps([{"target_ip": "10.0.5.2", "mac": "aa:bb:cc:dd:ee:ff"}])
+    session, engine = _make_session()
+    try:
+        _seed_hardware_pair(session, gateway_evidence_json=ev, scan_run_id=_RUN)
+        assert derive_hardware_bridge_edges(session) == []
+        assert derive_hardware_bridge_edges(session, scan_run_id=_OTHER_RUN) == []
+        scoped = derive_hardware_bridge_edges(session, scan_run_id=_RUN)
+        assert len(scoped) == 1
+        full = derive_exposure_map(session, scan_run_id=_RUN)
+        assert [e for e in full["edges"] if e["edge_type"] == "hardware_bridge"] == scoped
+    finally:
+        session.close()
+        engine.dispose()
+
+    session, engine = _make_session()
+    try:
+        _seed_hardware_pair(session, gateway_evidence_json=ev, scan_run_id=None)
+        assert derive_hardware_bridge_edges(session, scan_run_id=_RUN) == []
+        assert derive_hardware_bridge_edges(session) == []
     finally:
         session.close()
         engine.dispose()

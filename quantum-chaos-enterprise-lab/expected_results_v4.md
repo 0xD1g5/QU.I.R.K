@@ -51,11 +51,12 @@ PROFILE_ARGS="--profile phaseA" ./lab.sh up
 | 18000 | http-redirect | HTTP | HTTP_REDIRECT_302 | Should return 302 Location header |
 | 5556 | unknown-port-2 | UNKNOWN | UNKNOWN_OPEN_PORT_2 | Second unknown service |
 | 15432 | postgres-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_POSTGRES | TCP service, not HTTP/TLS by default |
-| 16379 | redis-plain | UNKNOWN (non-HTTP) | DB_PLAINTEXT_REDIS | TCP service, not HTTP/TLS by default |
+| 16379 | redis-plain | REDIS-PLAIN (fingerprint PING reply) | DB_PLAINTEXT_REDIS; risk: "Plaintext Redis listener (no auth)" (HIGH) when 16379 is in the scanned port set | No TLS handshake blocked assessment (Phase 265 D-14) |
 | 15672 | rabbitmq-mgmt | HTTP | RABBITMQ_MGMT_HTTP | HTTP UI (proxy target for ingress) |
 
 **Notes**
-- For DB services (Postgres/Redis) the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That's fine — it's a datapoint for "non-HTTP services in inventory."
+- For Postgres the classifier may label as `UNKNOWN` unless you implement protocol-specific probing. That's fine — it's a datapoint for "non-HTTP services in inventory."
+- Since Phase 265 (D-14) the fingerprint stage sends one Redis `PING` to a non-TLS, non-HTTP port. A `+PONG`, `-NOAUTH` or `-DENIED` reply makes the port one `REDIS-PLAIN` row with HIGH "Plaintext Redis listener (no auth)", so 16379 is no longer `UNKNOWN` or a TLS candidate. Covered by `tests/test_redis_fingerprint_265.py::test_fingerprint_silent_redis_is_redis` and `tests/test_redis_plain_row_265.py::test_report_surface_plaintext_redis_high_no_handshake_blocked`.
 
 ### Phase A2 — TLS Chain Scenarios
 
@@ -482,6 +483,22 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > because the macOS host KDC already holds `*.88` and `lab.sh up` for this profile fails there with
 > "ports are not available ... bind: address already in use".
 
+> **IP-literal targets since Phase 266.** The 2026-10-23 measurements below that used an
+> IP-literal target ran the scanner with the address itself as the realm; they are kept as
+> history. The scanner no longer does that: for an IP target it sends one AS-REQ under the
+> placeholder realm `QUIRK-REALM-PROBE.INVALID` (a wrong-realm reply that names a realm is
+> adopted), then reads `defaultNamingContext` from this DC's rootDSE on port 389. Expected here:
+> `DC=quirk,DC=lab` gives realm `QUIRK.LAB`, and the target then gives the same `etype:18` row as
+> `dc.quirk.lab`. If neither step names a realm, the target gets one `kerberos-unreachable` row
+> with the reason "realm unknown: the target is an IP address, the KDC reply did not name a realm,
+> and the directory did not expose one; use the KDC's host name", counted as a scan error. Live KDC
+> measurement, 2026-12-22, target `127.0.0.1` with the KDC on the scratch override `127.0.0.1:18088`:
+> the KDC answers the placeholder AS-REQ with KRB_ERROR 6 echoing the placeholder, so step 1 names
+> no realm; the rootDSE gives `DC=quirk,DC=lab`, so the realm is `QUIRK.LAB` (3 of 3 runs), and a
+> full scan stored the `etype:18` row under `QUIRK.LAB`. The first live run the same day got a
+> realm-unknown row because the rootDSE read used a subtree search, which Samba rejects; it is now a
+> base-scope search.
+
 | Port | Service | Etype ID | Etype Name | Expected Row | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|
 | 88 | samba-dc | 18 | aes256-cts-hmac-sha1-96 | `etype:18:aes256-cts-hmac-sha1-96` KERBEROS endpoint, no finding | SAFE |
@@ -522,9 +539,10 @@ code path produces, and it has been removed.
 it. Set `connectors.enable_kerberos: true` and `connectors.kerberos_targets: ["dc.quirk.lab"]` in the
 scan config (it needs the `[identity]` extra; the target must be an FQDN whose last two labels
 give the realm `QUIRK.LAB`, and `dc.quirk.lab` needs a local hosts entry you add pointing at the
-lab host). Measured 2026-10-23: the IP-literal target `127.0.0.1` makes the scanner use `127.0.0.1`
-as the realm, and the KDC answers KRB_ERROR 6, so the scan yields
-`kerberos-etypes-unavailable-principal-unknown` and never the etypes. Then:
+lab host). Measured 2026-10-23, before Phase 266: the IP-literal target `127.0.0.1` made the scanner
+use `127.0.0.1` as the realm, and the KDC answered KRB_ERROR 6, so the scan yielded
+`kerberos-etypes-unavailable-principal-unknown` and never the etypes. Since Phase 266 an IP target
+discovers its realm instead (see the note above; not yet measured live). Then:
 ```
 docker compose --profile kerberos up -d && sleep 15
 quirk --config config.yaml
@@ -654,7 +672,7 @@ so detection here is reproducible and the scoring-model change moved no finding.
 | 10.80.0.21 | mh-intranet-printsrv | plaintext HTTP | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.22 | mh-intranet-monitoring | plaintext HTTP | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.30 | mh-db-finance | Postgres 16.6, no TLS | _INFO only — no actionable finding_ | INFO:11 |
-| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | handshake blocked | MEDIUM:1 INFO:11 |
+| 10.80.0.31 | mh-cache-session | Redis 7.4.1, no TLS/auth | handshake blocked. Phase 265 note (2026-12-22): expected REDIS-PLAIN "Plaintext Redis listener (no auth)" HIGH instead of the handshake-blocked MEDIUM; severity counts not re-measured, see Series 265 HUMAN-UAT | MEDIUM:1 INFO:11 |
 | 10.80.0.40 | mh-identity-dc | OpenLDAP, 389 cleartext + 636 | _INFO only — no actionable finding_ | INFO:11 |
 | 10.80.0.41 | mh-saml-idp | simplesamlphp IdP metadata ⚠️ amd64-only image — see note below | **plaintext HTTP** | **HIGH:1** INFO:10 |
 | 10.80.0.50 | mh-storage-archive | S3 (moto); 1 SSE-S3 + 1 UNENCRYPTED bucket | **plaintext HTTP** | **HIGH:1** (OBSERVED 2026-10-01, scoped scan; see note below) |
@@ -886,9 +904,15 @@ implies:
 - `mh-edge-legacy` (10.80.0.10) — intended "TLS 1.0/1.1 + weak ciphers", but emits only a LOW
   `legacy ciphers`; no protocol-version finding. (Legacy TLS *does* reach the score — `Legacy TLS
   versions present, -9` is a v3 driver — so this is another (b)-class split.)
-- `mh-cache-session` (10.80.0.31) — cleartext Redis yields `TLS handshake blocked assessment`
-  (MEDIUM), **not** a cleartext-broker finding. The previous oracle claimed "cleartext broker
-  finding"; the count matched, the meaning did not.
+- `mh-cache-session` (10.80.0.31) — **moved out of this class by Phase 265.** Measured before it,
+  cleartext Redis yielded a MEDIUM handshake-blocked assessment, not a cleartext-broker finding
+  (the previous oracle claimed "cleartext broker finding"; the count matched, the meaning did not).
+  From Phase 265 (D-14), 6379 is in the multihost `ports_tls`, so the fingerprint stage's Redis
+  `PING` gets a `+PONG` and the host yields one `REDIS-PLAIN` row with the cleartext-broker
+  finding "Plaintext Redis listener (no auth)" (HIGH) and no handshake-blocked finding. The host
+  stays in the broker scanner's host list (Phase 265 review WR-02), so the broker stage still
+  probes its default broker ports (6380, Kafka, AMQP) and skips 6379. Not re-measured here; see
+  Series 265 HUMAN-UAT.
 - `mh-db-hr` (10.80.0.111) — MySQL plaintext yields `Unknown open service` (MEDIUM).
 - `mh-app-crownjewel` (10.80.0.20) — the designated healthiest host emits findings **identical** to
   the three "legacy TLS" hosts. It is not distinguishable as the crown jewel from findings alone.
@@ -981,6 +1005,27 @@ requirement LAB-03 ("smtp-starttls coverage"). The scanner emits
 port when the email profile is running. No standalone `smtp-starttls` service exists —
 this coverage is intentional per decision D-01 (already-covered closure). Requirement
 LAB-03 is closed as covered by the `email` profile.
+
+**Phase 265 email rules (D-01..D-09; not exercised by this lab):**
+- **Server answers but does not offer STARTTLS** (no `STARTTLS` in the EHLO list, no `STARTTLS`
+  in the IMAP CAPABILITY list, no `STLS` in the POP3 CAPA list, or EHLO rejected): the row is
+  assessed with `tls_blocker_reason=STARTTLS_NOT_OFFERED`, an empty TLS version and **no**
+  `scan_error`, and raises one HIGH "Mail service does not offer STARTTLS" on 25, 587, 143 or 110.
+- **Port unreachable** (no route, network or host down, DNS failure): `tls_blocker_reason=UNREACHABLE`,
+  counted as unanswered like a refused or timed-out port. It is never recorded as plaintext, adds no
+  CBOM component and no Data in Motion row.
+- **Email hosts:** the scanner probes the TLS-candidate hosts plus every other target host with an
+  open scanned port. Target hosts with no open scanned port are named in one INFO "Email scanner did
+  not probe some target hosts" (coverage gap; score- and confidence-neutral).
+- **This lab exercises neither failure case:** every Postfix and Dovecot STARTTLS port (30025,
+  30587, 30143, 30110) offers STARTTLS, and every port answers. The cases are covered by unit tests:
+  `tests/test_email_starttls_not_offered_265.py::test_smtp_ehlo_without_starttls_is_not_offered`,
+  `::test_imap_capability_without_starttls_is_not_offered`, `::test_pop3_capa_without_stls_is_not_offered`,
+  `tests/test_email_starttls_not_offered_finding_265.py::test_scanner_produced_row_raises_one_high_on_both_surfaces`,
+  `tests/test_email_unreachable_265.py::test_unreachable_errno_records_unreachable`,
+  `::test_dns_failure_records_unreachable`, `::test_cbom_emits_no_component_for_unreachable_row`,
+  `tests/test_email_host_derivation_265.py::test_three_host_fixture_probes_a_and_b_and_names_c` and
+  `tests/test_email_hosts_not_probed_finding_265.py::test_report_carries_the_notice_once`.
 
 ---
 
@@ -1446,12 +1491,12 @@ PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 | Port | Service | Probe | Expected Finding | Severity | Notes |
 |-----:|---------|-------|-----------------|----------|-------|
 | 20100 | fuzz-target | HSTS missing | HSTS_MISSING | HIGH | No `Strict-Transport-Security` header on any response — deliberate |
-| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | HIGH | OpenAPI spec declares `http://localhost:20100` server URL — deliberate |
+| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
 | 20100 | fuzz-target | TLS downgrade | TLS_DOWNGRADE | HIGH | Service binds plain HTTP only; TLS downgrade probe fires if TLS later configured |
 | 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | CRITICAL | `/probe` accepts forged HS256 token signed with RS256 public key — deliberate |
 
 **Weak-target design:**
-- `GET /openapi.json` — minimal OpenAPI 3.0 spec with `http://` server URL (HTTP-only cred probe target); schemathesis can consume this spec to enumerate `/probe`
+- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); schemathesis can consume this spec to enumerate `/probe`. Since Phase 266 the global `security` also means the OpenAPI scanner no longer reports `/probe` as an unauthenticated endpoint. Rebuild the image after upgrading (`docker compose build fuzz-target`), or the old spec without the security scheme is served
 - `GET /.well-known/jwks.json` — exposes RS256 public key (JWKS fetch for alg-confusion probe)
 - `GET /probe` — accepts ANY `Authorization: Bearer <token>` without algorithm verification (alg-confusion probe target — returns `200 OK` for both legitimate RS256 and forged HS256 tokens)
 - No `Strict-Transport-Security` header on any response (HSTS probe target)

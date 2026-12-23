@@ -281,6 +281,14 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
         "the requested value was rejected, not clamped.",
         fix=f"Reduce --fuzz-budget to {MAX_FUZZ_BUDGET} or lower.",
     ),
+    # Phase 266 D-12: the floor. A budget of 0 or less sends no requests, so
+    # the fuzz phase would report no findings and read as a clean API.
+    "FUZZ-003": ErrorEntry(
+        code="FUZZ-003",
+        cause="--fuzz-budget must be at least 1; a budget of 0 or less sends no requests "
+        "and would read as a clean API.",
+        fix=f"Use a value from 1 to {MAX_FUZZ_BUDGET}.",
+    ),
 
     # --- Reserved per-domain exception fallback codes (NNN-099) ---
     # Reserved for explicit callers (none raise them today). There is no render-time

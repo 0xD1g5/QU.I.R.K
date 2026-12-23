@@ -8,6 +8,11 @@ INTENTIONAL WEAKNESSES (this is a controlled lab target — never use in product
      (alg-confusion probe target — simulates a server that accepts forged HS256 tokens).
   4. /.well-known/jwks.json exposes the RS256 public key (JWKS fetch for alg-confusion).
 
+Phase 266 D-07: the spec declares authentication (components.securitySchemes
+bearerAuth + a global security requirement) alongside the http:// server, so QUIRK's
+spec-level http_creds row (MEDIUM, "declared in the spec, not tested") fires. After
+this change the image needs a rebuild: `docker compose build fuzz-target`.
+
 THREAT: T-96-11 — Intentional vulnerable lab target; isolated compose profile, off by
 default, documented as deliberately weak (RESEARCH A2). Never run in production.
 """
@@ -69,6 +74,14 @@ _OPENAPI_SPEC = {
     },
     # DELIBERATE: http:// (not https://) — HTTP-only credential probe target
     "servers": [{"url": "http://localhost:20100"}],
+    # Phase 266 D-07: declared authentication + the http:// server above is what
+    # QUIRK's spec-level http_creds (MEDIUM) keys on.
+    "components": {
+        "securitySchemes": {
+            "bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
+        },
+    },
+    "security": [{"bearerAuth": []}],
     "paths": {
         "/probe": {
             "get": {

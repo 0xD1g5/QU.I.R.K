@@ -94,7 +94,7 @@ def _compute_liveness_privilege_fallback(endpoints) -> bool:
     return False
 
 
-def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
+def _load_vendor_pqc_trends(db_path, scan_run_id, limit: int = 50) -> list:
     """Phase 161 HWLC-19: load the newest vendor-scoped PQC status trend rows.
 
     Mirrors `quirk/dashboard/api/routes/hardware_drift.py::get_vendor_pqc_trends`'s
@@ -102,14 +102,29 @@ def _load_vendor_pqc_trends(db_path, limit: int = 50) -> list:
     database access in a broad try/except — a missing/corrupt database path
     (or any other failure) returns `[]` and logs a warning; this function
     must never raise, since it feeds report generation directly.
+
+    Phase 262 D-05: scoped to the vendors of this scan's own hardware devices
+    (filter applied before the limit). A falsy db_path or scan_run_id returns
+    [] and never the fleet (same idiom as ``_load_key_reuse``).
     """
+    if not db_path or not scan_run_id:
+        return []
     try:
         from quirk.db import get_session as _get_session
         from quirk.models import VendorPqcTrendEvent as _VendorPqcTrendEvent
+        from quirk.models_util import scan_hardware_devices as _scan_hw_devices
 
         with _get_session(db_path) as _trend_sess:
+            _vendors = {
+                _d.vendor
+                for _d in _scan_hw_devices(_trend_sess, scan_run_ids=(scan_run_id,))
+                if _d.vendor
+            }
+            if not _vendors:
+                return []
             _rows = (
                 _trend_sess.query(_VendorPqcTrendEvent)
+                .filter(_VendorPqcTrendEvent.vendor.in_(sorted(_vendors)))
                 .order_by(_VendorPqcTrendEvent.detected_at.desc(), _VendorPqcTrendEvent.id.desc())
                 .limit(limit)
                 .all()
@@ -482,7 +497,9 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     # markdown (built pre-score, below) and exec_content (populated
     # post-score, further down) — exactly one database read per run, and the
     # CLI report keeps its documented no-score-dependency property.
-    vendor_pqc_trends = _load_vendor_pqc_trends(getattr(cfg.output, "db_path", None))
+    vendor_pqc_trends = _load_vendor_pqc_trends(
+        getattr(cfg.output, "db_path", None), _scan_run_id
+    )
     # Phase 191 Plan 04 (SPKI-02): key reuse has no score dependency either —
     # loaded here alongside vendor_pqc_trends, single DB read feeding both
     # the CLI markdown (below) and exec_content (further down). Phase 258
@@ -681,96 +698,21 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
     _json_dump(intelligence_path, intelligence)
 
     # Phase 128 D-08: load HardwareDevice rows for hardware advisory section.
-    # Phase 154 D-13/D-14: per-(host, port) latest probe_status="success" row
-    # — a failed re-probe never displaces a device's last-known-good state, so
-    # the device stays present in the CLI/PDF/DOCX advisory instead of
-    # vanishing. Pre-Phase-154 rows (probe_status IS NULL) are excluded until
-    # re-scanned (D-06 append-only; no backfill). This is one of four
-    # identical projection sites (D-14); see quirk/dashboard/api/routes/scan.py
-    # and quirk/merge/scan.py for the dashboard/merge-path twins.
+    # Phase 262 D-05/D-03: only THIS scan's own successful rows (scan_run_id
+    # scope); no carry-forward from another scan, and a falsy _scan_run_id
+    # yields no hardware, never the fleet. Per-device dict + CVE block come
+    # from the shared fastapi-free projection (D-09).
     # Advisory-only — non-fatal; uses advisory path (NOT _build_finding / findings_evaluator).
     hardware_devices: list = []
     try:
         from quirk.db import get_session as _get_session
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        from quirk.models_util import latest_successful_hardware_devices as _latest_hw_devices
+        from quirk.models_util import scan_hardware_devices
+        from quirk.scanner.hardware_projection import project_hardware_device
 
         with _get_session(cfg.output.db_path) as _hw_sess:
-            _hw_rows = _latest_hw_devices(_hw_sess)
-            if _hw_rows:
-                for _d in _hw_rows:
-                    _tier = getattr(_d, "remediation_tier", "Tier N/A") or "Tier N/A"
-                    # Phase 142 CVE-01/D-03: skip correlation entirely for
-                    # unidentified vendors — no cve_* keys are set, so the
-                    # renderer emits no CVE cell (call-site gate, D-03/Pitfall 4).
-                    _cve_matches = None
-                    _cve_confidence = None
-                    _cve_attempted = None
-                    _cve_not_compared = None
-                    if _d.vendor and _d.vendor != "Unknown":
-                        # 259 review WR-06: one device's correlation error
-                        # leaves that device's CVE cell not attempted; it
-                        # never skips the whole advisory section.
-                        try:
-                            _cve_firmware = hw_cve.firmware_for_correlation(_d)
-                            _cve_result = hw_cve.correlate_device(
-                                _d.vendor, _d.model, _cve_firmware,
-                                os_family=hw_cve.os_family_for_correlation(_d),
-                            )
-                            _cve_matches = _cve_result.matches
-                            _cve_confidence = _cve_result.confidence
-                            _cve_attempted = _cve_result.attempted
-                            _cve_not_compared = _cve_result.not_compared
-                        except Exception:
-                            import logging as _log
-                            _log.getLogger(__name__).warning(
-                                "CVE correlation failed for one hardware device (non-fatal)",
-                                exc_info=True,
-                            )
-                            _cve_matches = _cve_confidence = _cve_attempted = None
-                            _cve_not_compared = None
-                    hardware_devices.append({
-                        "vendor":             _d.vendor,
-                        "model":              _d.model,
-                        "host":               _d.host,
-                        "port":               _d.port,
-                        "pqc_status":         _d.pqc_status,
-                        "remediation_tier":   _tier,
-                        "confidence":         _d.confidence,
-                        "fingerprint_method": _d.fingerprint_method,
-                        "eol_date":           _d.eol_date.isoformat() if _d.eol_date else None,
-                        # SNMP-02 / Phase 133: nullable SNMP fingerprint fields
-                        "snmp_sysdescr":      getattr(_d, "snmp_sysdescr", None),
-                        "snmp_sysname":       getattr(_d, "snmp_sysname", None),
-                        "snmp_sysobjectid":   getattr(_d, "snmp_sysobjectid", None),
-                        "snmp_vendor":        getattr(_d, "snmp_vendor", None),
-                        # SNMPV3-02 / Phase 139: nullable SNMPv3 negotiation fields
-                        "snmp_version":       getattr(_d, "snmp_version", None),
-                        "snmp_auth_protocol": getattr(_d, "snmp_auth_protocol", None),
-                        "snmp_priv_protocol": getattr(_d, "snmp_priv_protocol", None),
-                        "bridge_evidence_json": getattr(_d, "bridge_evidence_json", None),
-                        "bridge_confirmed_at": getattr(_d, "bridge_confirmed_at", None),
-                        # OTICS-06 / Phase 141: nullable Modbus/BACnet fingerprint fields
-                        "modbus_vendor":       getattr(_d, "modbus_vendor", None),
-                        "modbus_model":        getattr(_d, "modbus_model", None),
-                        "modbus_firmware":     getattr(_d, "modbus_firmware", None),
-                        "modbus_probe_state":  getattr(_d, "modbus_probe_state", None),
-                        "bacnet_vendor":       getattr(_d, "bacnet_vendor", None),
-                        "bacnet_model":        getattr(_d, "bacnet_model", None),
-                        "bacnet_firmware":     getattr(_d, "bacnet_firmware", None),
-                        "bacnet_probe_state":  getattr(_d, "bacnet_probe_state", None),
-                        # Phase 142 CVE-01: per-device curated CVE correlation
-                        "cve_matches":         _cve_matches,
-                        "cve_confidence":      _cve_confidence,
-                        "cve_attempted":       _cve_attempted,
-                        # 259 review WR-05: > 0 with no match -> "not compared"
-                        "cve_not_compared":    _cve_not_compared,
-                        # Phase 159 HWLC-13/D-159-M: check-in re-probe marker. The column
-                        # is nullable with no DDL default, so NULL must read as False —
-                        # bool(getattr(...)) is mandatory, never a bare attribute read.
-                        "is_partial_scan":     bool(getattr(_d, "is_partial_scan", False)),
-                    })
+            _hw_rows = scan_hardware_devices(_hw_sess, scan_run_ids=(_scan_run_id,))
+            for _d in _hw_rows:
+                hardware_devices.append(project_hardware_device(_d))
     except Exception:
         import logging as _log
         _log.getLogger(__name__).warning("hardware advisory section skipped (non-fatal)", exc_info=True)
@@ -796,61 +738,65 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
         )
     exec_content.eol_forecast = eol_forecast
 
-    # Phase 156 D-11/HWLC-10: hardware lifecycle drift events — read-and-serialize block
-    # only; Phase 155 owns drift computation. Scoped to the latest-scan slice (Pitfall 5) —
-    # the bounded historical disclosure (D-09/D-10) is a dashboard-only affordance, not
-    # reproduced in the report. Advisory-only — non-fatal on read failure.
+    # Phase 156 D-11/HWLC-10: hardware lifecycle drift events. Phase 155's
+    # compute_drift_candidates() owns the drift rules; since the Phase 262 D-05
+    # amendment the report applies them to this scan's own rows instead of
+    # reading the fleet-wide hardware_drift_events table. The bounded historical
+    # disclosure (D-09/D-10) is a dashboard-only affordance, not reproduced in
+    # the report. Advisory-only — non-fatal on read failure.
     hardware_drift_events: list = []
     try:
-        from sqlalchemy import func as _func
-        from quirk.models import HardwareDevice as _HardwareDevice, HardwareDriftEvent as _HardwareDriftEvent
+        from quirk.models_util import scan_hardware_devices as _scan_hw_devices
+        from quirk.models_util import scan_hardware_rows as _scan_hw_rows
         from quirk.scanner import hardware_drift as _hardware_drift
 
         with _get_session(cfg.output.db_path) as _drift_sess:
-            # Phase 159 WR-01: scope to successful probes only — see matching
-            # rationale in quirk/dashboard/api/routes/hardware_drift.py.
-            _latest_ts = (
-                _drift_sess.query(_func.max(_HardwareDevice.scanned_at))
-                .filter(_HardwareDevice.probe_status == "success")
-                .scalar()
+            # Phase 262 D-05 amendment (2026-12-22, review WR-02): drift is
+            # derived here from THIS scan's own rows, never read from the
+            # fleet-wide hardware_drift_events table, whose old_value can come
+            # from another engagement that probed the same host:port. Each
+            # device is diffed against its own in-scope history with the same
+            # N-of-M rules as reconcile_device_history(), at that device's own
+            # newest scanned_at. A falsy scan id yields no rows, never the
+            # fleet; legacy NULL-key rows never match (D-04).
+            _scan_devs = (
+                _scan_hw_devices(_drift_sess, scan_run_ids=(_scan_run_id,))
+                if _scan_run_id
+                else []
             )
-            if _latest_ts is not None:
-                # Phase 159 WR-04: is_partial_scan is read directly off each
-                # HardwareDriftEvent row (set at insert time in
-                # reconcile_device_history()), not joined from current device
-                # state — a later scan must never flip an older event's badge.
-                _drift_lookup = {
-                    (_d.host, _d.port): (_d.vendor, _d.model)
-                    for _d in _latest_hw_devices(_drift_sess)
-                }
-                _drift_rows = (
-                    _drift_sess.query(_HardwareDriftEvent)
-                    .filter(_HardwareDriftEvent.detected_at == _latest_ts)
-                    .order_by(
-                        _HardwareDriftEvent.host,
-                        _HardwareDriftEvent.port,
-                        _HardwareDriftEvent.event_type,
-                    )
-                    .all()
+            for _d in sorted(_scan_devs, key=lambda _x: (_x.host, _x.port)):
+                _hist = _scan_hw_rows(
+                    _drift_sess, _d.host, _d.port,
+                    scan_run_ids=(_scan_run_id,), limit=_hardware_drift.DEFAULT_M,
                 )
-                for _row in _drift_rows:
-                    if _row.event_type == "tier_crossing":
-                        _raw_direction = _hardware_drift.tier_direction(_row.old_value, _row.new_value)
+                if len(_hist) < 2:
+                    continue
+                # Phase 159 WR-04: is_partial_scan comes from the row that
+                # produced the change (the newest in-scope row).
+                _is_partial = bool(getattr(_hist[0], "is_partial_scan", False))
+                _candidates = sorted(
+                    (
+                        _c for _c in _hardware_drift.compute_drift_candidates(_hist)
+                        if _c.event_type in _hardware_drift.EVENT_TYPES
+                    ),
+                    key=lambda _c: _c.event_type,
+                )
+                for _c in _candidates:
+                    if _c.event_type == "tier_crossing":
+                        _raw_direction = _hardware_drift.tier_direction(_c.old_value, _c.new_value)
                         _direction = _raw_direction if _raw_direction in ("improved", "worsened") else "neutral"
                     else:
                         _direction = "neutral"
-                    _vendor, _model = _drift_lookup.get((_row.host, _row.port), (None, None))
-                    _is_partial = bool(getattr(_row, "is_partial_scan", False))
                     hardware_drift_events.append({
-                        "host":         _row.host,
-                        "port":         _row.port,
-                        "event_type":   _row.event_type,
-                        "old_value":    _row.old_value,
-                        "new_value":    _row.new_value,
+                        "host":         _d.host,
+                        "port":         _d.port,
+                        "event_type":   _c.event_type,
+                        "old_value":    _c.old_value,
+                        "new_value":    _c.new_value,
                         "direction":    _direction,
-                        "detected_at":  _row.detected_at.isoformat(),
-                        "vendor":       _vendor,
-                        "model":        _model,
+                        "detected_at":  _hist[0].scanned_at.isoformat(),
+                        "vendor":       _d.vendor,
+                        "model":        _d.model,
                         "is_partial_scan": _is_partial,
                     })
     except Exception:

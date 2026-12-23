@@ -13,14 +13,16 @@ import pathlib
 from quirk.scanner.kerberos_scanner import _derive_realm
 
 
-def test_ipv4_address_returned_uppercased_unchanged() -> None:
-    assert _derive_realm("10.0.0.1") == "10.0.0.1"
+def test_ipv4_address_is_never_a_realm() -> None:
+    # 266-07 D-17: an IP literal is recognised (Phase 77 D-06) and is never
+    # used as the realm; the scanner discovers the realm instead.
+    assert _derive_realm("10.0.0.1") is None
 
 
-def test_ipv6_address_is_now_recognised_and_returned_as_is() -> None:
-    # Pre-fix: isdigit() failed on ":", so this fell through to the
-    # "len(parts) >= 2" branch and produced the wrong result.
-    assert _derive_realm("::1") == "::1"
+def test_ipv6_address_is_recognised_and_never_a_realm() -> None:
+    # Pre-Phase-77: isdigit() failed on ":", so this fell through to the
+    # "len(parts) >= 2" branch.  266-07 D-17: recognised, and not a realm.
+    assert _derive_realm("::1") is None
 
 
 def test_fqdn_yields_last_two_labels_uppercase() -> None:

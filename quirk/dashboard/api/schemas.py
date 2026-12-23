@@ -401,6 +401,29 @@ class HardwareFinding(BaseModel):
     is_partial_scan: bool = False
 
 
+class FleetHardwareFinding(HardwareFinding):
+    """One fleet-wide hardware device (Phase 262 D-07/D-08).
+
+    Read-only and advisory-only: never feeds the readiness score. Adds the
+    per-row provenance the per-scan ``HardwareFinding`` deliberately lacks.
+    ``last_seen_kind`` "unrecorded" means the row was written before 5.33
+    (no scan or push key stamped, D-04).
+    """
+    last_seen_kind: Literal["scan", "check_in", "sensor_push", "unrecorded"]
+    scan_run_id: Optional[str] = None
+    push_payload_id: Optional[str] = None
+    scanned_at: Optional[str] = None
+
+
+class FleetHardwareResponse(BaseModel):
+    """GET /api/hardware/fleet response body (Phase 262 D-07).
+
+    Read-only, advisory-only, fleet-wide (newest successful row per
+    host/port across all scans); never feeds the readiness score.
+    """
+    devices: List[FleetHardwareFinding] = []
+
+
 # ---- Hardware Lifecycle Drift (Phase 156 HWLC-10/11) ----
 
 # V5 input-validation: the three direction literals a drift event may carry.
@@ -767,6 +790,11 @@ class ScanSession(BaseModel):
     # Phase 237 D-09: 'complete' | 'running' | 'incomplete', from
     # quirk/intelligence/scan_completion.py.
     status: str = "complete"
+    # Phase 264 D-06 (SENSOR-10): True when this session's scoring raised. It
+    # is a scoring failure, distinct from `status` (completion) and from
+    # `score=None` with no flag (not assessed). The row stays in the list with
+    # score None and rating "", and its counts are not trusted.
+    score_error: bool = False
     # Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
     # under, from quirk.intelligence.calibration's resolver. `calibration_recorded`
     # False means not from the scan's stored row; `calibration_note` then carries
@@ -970,8 +998,13 @@ class TrendTimelineResponse(BaseModel):
 
     sessions are returned newest-first per D-02; the frontend reverses
     before passing to Recharts.
+
+    Phase 264 D-08 (SENSOR-10): a session whose scoring raised is not plotted
+    (a None score already means "not assessed"); it is counted in
+    `unscored_sessions` instead.
     """
     sessions: List[TrendSessionPoint] = []
+    unscored_sessions: int = 0
 
 
 # Phase 197 / PARITY-05 / PARITY-06 / D-09: 38-entry hand-written type map for
@@ -1174,6 +1207,15 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
             # rather than failing late inside run_scan.
             if key == "kerberos_probe_principal" and not value.strip():
                 raise ValueError(f"{key!r} must be a non-empty principal")
+            # 266-06 D-21: same backslash rule as the YAML loader
+            # (config.py), so the GUI cannot set a principal impacket would
+            # probe under a different name.  The value is not echoed.
+            if key == "kerberos_probe_principal" and "\\" in value:
+                raise ValueError(
+                    f"{key!r} must not contain a backslash (impacket reads it "
+                    "as an escape); use \"Administrator\" or "
+                    "\"Administrator@REALM\""
+                )
         elif expected is list:
             if not isinstance(value, list):
                 raise ValueError(f"{key!r} must be a list")
@@ -1696,6 +1738,8 @@ class SensorRegistryItem(BaseModel):
     sensor_version: Optional[str] = None
     last_push_at: Optional[UTCDateTime] = None
     status: str  # "current" | "stale" | "unknown"
+    # True until the sensor has sent a verified push (Sensors page "Push check").
+    legacy_input_accepted: bool = True
 
 
 class SensorRegistryResponse(BaseModel):

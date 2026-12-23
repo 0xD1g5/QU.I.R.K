@@ -43,12 +43,15 @@ import ipaddress  # Phase 77 D-06 — closes scanners-protocol/IN-06
 import unicodedata
 import json
 import logging
+import re
 import secrets
 import socket
 import struct
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+from typing import Optional
 
 from quirk.errors import format_error
 
@@ -78,12 +81,17 @@ DEFAULT_PROBE_PRINCIPAL = "Administrator"
 KDC_PORT = 88
 
 # 249-01 D-02/A-08: worst-case wall time for ONE target, as a multiple of
-# ``scan.timeouts.kerberos_seconds``.  Four legs each get the configured
-# timeout: (1) the TCP deadline covering send + reply, including the one
-# retry; (2) the UDP fallback send + recv; (3) the anonymous LDAP
-# ``connect_timeout``; (4) the LDAP ``receive_timeout``.  The per-target worst
-# case is therefore 4 x kerberos_seconds.  Recorded rather than tightened: the
-# transport code carries 15 review rounds of history.
+# ``scan.timeouts.kerberos_seconds``.  Each leg gets one slice of the
+# configured timeout: (1) the TCP deadline covering send + reply, including
+# the one retry; (2) the UDP fallback send + recv; (3) the anonymous LDAP
+# leg, which since 266-06 D-19 is ONE hard deadline covering connect, bind
+# and both searches (a worker thread joined against a monotonic deadline;
+# before that, ldap3's per-recv ``receive_timeout`` let a slow-drip peer
+# stretch it without bound).  That is three slices in the FQDN worst case;
+# the fourth is the IP-target placeholder-realm probe (266-07 D-17: one TCP
+# attempt; its LDAP fallback is the same leg (3), shared with the rows, not
+# a second one).  Recorded rather
+# than tightened: the transport code carries 15 review rounds of history.
 KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4
 
 # 230-REVIEW-R2 CR-01: largest framed TCP reply the probe will read.  The
@@ -142,6 +150,10 @@ class KerberosPrincipalUnknown(Exception):
         )
         self.principal = principal
         self.error_code = error_code
+
+
+# 266-06 D-22: reason for a reply with bytes after the decoded message.
+_TRAILING_BYTES_REASON = "KDC reply has trailing bytes after the message"
 
 
 class KerberosUnrecognisedReply(Exception):
@@ -203,10 +215,13 @@ KERBEROS_ETYPE_MAP: dict = {
 ALL_ETYPES = [17, 18, 20, 23, 1, 3]
 
 
-def _derive_realm(host: str) -> str:
+def _derive_realm(host: str) -> Optional[str]:
     """Derive Kerberos realm from FQDN by uppercasing domain portion (per D-06).
 
-    For IP addresses (IPv4 or IPv6), returns the address uppercased as-is.
+    For IP addresses (IPv4 or IPv6), returns None (266-07 D-17): an IP literal
+    is never a realm, so a KDC asked for ``krbtgt/10.0.0.1`` answered
+    principal-unknown every time and hid its etypes.  The scan loop discovers
+    the realm instead (``_discover_realm_for_ip``).
     For single-label hostnames, returns uppercased hostname.
     For FQDNs with >= 2 labels, returns the last two labels uppercased.
 
@@ -218,11 +233,11 @@ def _derive_realm(host: str) -> str:
     """
     # 230-REVIEW-R10 WR-05 / R11 IN-05: a trailing dot marks an absolute name;
     # it is not part of the realm, and goes before the IP-literal check so
-    # "10.0.0.1." gives the realm "10.0.0.1".
+    # "10.0.0.1." is recognised as an IP literal too.
     stripped = host.strip().rstrip(".")
     try:
         ipaddress.ip_address(stripped)
-        return stripped.upper()
+        return None
     except ValueError:
         pass
     # 230-REVIEW-R9 WR-01: RFC 4120 §5.2.1 KerberosString should hold IA5
@@ -240,6 +255,89 @@ def _derive_realm(host: str) -> str:
     if len(parts) >= 2:
         return ".".join(parts[-2:]).upper()
     return stripped.upper()
+
+
+# 266-07 D-17: realm named in the one AS-REQ sent to an IP-literal target to
+# learn its real realm.  ".invalid" is reserved by RFC 6761, so no real realm
+# can collide with it.  Never reported, stored, or used as a row's realm.
+REALM_PROBE_PLACEHOLDER = "QUIRK-REALM-PROBE.INVALID"
+
+# A realm label: ASCII letters, digits, "-" and "_" (AD NetBIOS-style names
+# can carry "_").  Anything else (space, "/", "@", "\\") is not adopted.
+_REALM_LABEL = re.compile(r"^[A-Za-z0-9_-]+$")
+
+# Upper bound on an adopted realm, which comes from an untrusted peer.
+_MAX_REALM_LEN = 255
+
+
+def realm_is_valid(name) -> bool:
+    """True when ``name`` may be used as a Kerberos realm (266-07 D-17).
+
+    ASCII only, no empty label, not an IP literal.  One trailing dot (an
+    absolute DNS name) is tolerated.  Never raises.
+    """
+    if not isinstance(name, str):
+        return False
+    stripped = name[:-1] if name.endswith(".") else name
+    if not stripped or len(stripped) > _MAX_REALM_LEN or not stripped.isascii():
+        return False
+    try:
+        ipaddress.ip_address(stripped)
+        return False
+    except ValueError:
+        pass
+    return all(_REALM_LABEL.match(label) for label in stripped.split("."))
+
+
+def _normalise_realm(name):
+    """``name`` uppercased without a trailing dot when valid, else None."""
+    if not realm_is_valid(name):
+        return None
+    return (name[:-1] if name.endswith(".") else name).upper()
+
+
+def adopt_realm_from_krb_error(error_code, realm_field, crealm_field,
+                               placeholder) -> Optional[str]:
+    """The realm a KRB_ERROR names for an IP-literal target, or None (D-17).
+
+    ``crealm`` is preferred, then ``realm``.  A field is adopted only when it is
+    a valid realm (``realm_is_valid``) that differs from ``placeholder``
+    case-insensitively; a reply that only echoes the placeholder adopts
+    nothing.  Applies to KDC_ERR_WRONG_REALM (68) and to any other code that
+    names a differing valid realm.  Returned uppercased.  Never raises: every
+    input comes from an untrusted peer.
+    """
+    try:
+        del error_code  # either qualifying case reduces to "names a differing realm"
+        ph = str(placeholder).rstrip(".").upper()
+        for field in (crealm_field, realm_field):
+            adopted = _normalise_realm(field)
+            if adopted is not None and adopted != ph:
+                return adopted
+    except Exception:  # noqa: BLE001 - untrusted input, never raises
+        return None
+    return None
+
+
+def realm_from_naming_context(dn) -> Optional[str]:
+    """Realm from an LDAP ``defaultNamingContext`` DN, or None (D-17 step 2).
+
+    The ``DC=`` components, in order, joined with "." and uppercased:
+    ``DC=quirk,DC=lab`` gives ``QUIRK.LAB`` (AD and Samba realms are the
+    uppercased DNS domain).  Attribute names are case-insensitive; other RDNs
+    (``OU=``, ``CN=``) are skipped.  The result must pass ``realm_is_valid``.
+    Never raises.
+    """
+    if not isinstance(dn, str) or not dn:
+        return None
+    labels = []
+    for rdn in dn.split(","):
+        attr, sep, value = rdn.partition("=")
+        if sep and attr.strip().lower() == "dc":
+            labels.append(value.strip())
+    if not labels:
+        return None
+    return _normalise_realm(".".join(labels))
 
 
 # 230-REVIEW-R19/R20: address blocks a KDC target may not be in, by explicit
@@ -273,6 +371,21 @@ def _wire_name(target: str) -> str:
     except ValueError:
         pass
     return raw.encode("idna").decode("ascii")
+
+
+# 266-06 D-20: one label of a name the resolver would read as a short-form
+# IPv4 address (decimal, octal-looking, or 0x hex).  Matched with fullmatch
+# semantics via the anchors; case-insensitive for "0X7F".
+_SHORT_FORM_IPV4_LABEL = re.compile(r"^(0x[0-9a-f]*|[0-9]+)$", re.IGNORECASE)
+
+
+def _is_full_dotted_ipv4(name: str) -> bool:
+    """True when ``name`` is a strict four-octet dotted IPv4 address."""
+    try:
+        ipaddress.IPv4Address(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _invalid_target_reason(target):
@@ -369,13 +482,31 @@ def _invalid_target_reason(target):
         return "KDC target must be a bare host name or IP address (the port is always 88)"
     # R16 WR-01: one trailing dot (an absolute name) is allowed, not more.
     name = wire[:-1] if wire.endswith(".") else wire
-    if any(not label for label in name.split(".")):
+    # 266-06 D-20 (RESEARCH M6, Pitfall 11): ipaddress refused it, but the
+    # resolver's inet_aton still reads an all-numeric name as an IPv4 address
+    # ("0" -> 0.0.0.0, "127.1" -> 127.0.0.1, "0x7f000001" -> 127.0.0.1, and
+    # "010.0.0.1" octal on glibc, decimal on macOS).  Refused before any probe.
+    # A full dotted address written as an absolute name ("10.0.0.1.") is not
+    # short-form and stays accepted (R18/R19 pin it).
+    labels = name.split(".")
+    if (all(_SHORT_FORM_IPV4_LABEL.match(label) for label in labels)
+            and not _is_full_dotted_ipv4(name)):
+        return ("KDC target looks like a short-form IPv4 address; write the full "
+                "dotted address or the host name")
+    if any(not label for label in labels):
         return "KDC target has an empty label"
     return None
 
 
-def _build_request(principal: str, realm: str):
+# 266-07: the "no canonicalize option" DEBUG line is logged once per process.
+_CANONICALIZE_MISSING_LOGGED = False
+
+
+def _build_request(principal: str, realm: str, canonicalize: bool = False):
     """``(client_name, encoded AS-REQ)`` for one probe (230-REVIEW-R9 WR-01).
+
+    ``canonicalize`` sets the canonicalize KDC option; only the 266-07
+    placeholder-realm probe asks for it.
 
     230-REVIEW-R11 CR-01: every build step is covered, not only the encode.
     ``Principal()`` raises KerberosException for a principal impacket rejects
@@ -391,7 +522,8 @@ def _build_request(principal: str, realm: str):
             f"krbtgt/{realm}", type=constants.PrincipalNameType.NT_SRV_INST.value
         )
         return client_name, encoder.encode(
-            _build_as_req(client_name, server_name, realm))
+            _build_as_req(client_name, server_name, realm,
+                          canonicalize=canonicalize))
     except (PyAsn1Error, UnicodeError, KerberosException) as exc:
         raise KerberosRequestBuildError(
             f"cannot build AS-REQ for principal {principal[:80]!r} in realm "
@@ -418,12 +550,22 @@ def _resolve_udp(host: str, port: int):
     return infos[0][0], infos[0][4]
 
 
-def _build_as_req(client_name, server_name, realm: str):
+def _build_as_req(client_name, server_name, realm: str, canonicalize: bool = False):
     """Build an unauthenticated AS-REQ advertising all known etypes.
 
     Returns an AS_REQ ASN.1 object ready for encoding and transmission.
     Per D-01, D-03: advertises ALL_ETYPES so the KDC returns its full support list.
+
+    266-07 D-17: ``canonicalize`` adds the canonicalize KDC option (asks the
+    KDC to name its own realm), only when impacket exposes it; otherwise it is
+    left out with one DEBUG log and the request is still built.
     """
+    global _CANONICALIZE_MISSING_LOGGED
+    can_canon = canonicalize and hasattr(constants.KDCOptions, "canonicalize")
+    if canonicalize and not can_canon and not _CANONICALIZE_MISSING_LOGGED:
+        _CANONICALIZE_MISSING_LOGGED = True
+        logger.debug("impacket exposes no canonicalize KDC option; the realm "
+                     "probe is sent without it")
     as_req = AS_REQ()
     as_req['pvno'] = 5
     as_req['msg-type'] = int(constants.ApplicationTagNumbers.AS_REQ.value)
@@ -438,9 +580,10 @@ def _build_as_req(client_name, server_name, realm: str):
     # expects) and fall back to the legacy bit-flag constructor call when
     # encodeFlags is absent (impacket <0.13.0).
     if hasattr(constants, "encodeFlags"):
-        req_body['kdc-options'] = constants.encodeFlags(
-            [constants.KDCOptions.forwardable.value]
-        )
+        flags = [constants.KDCOptions.forwardable.value]
+        if can_canon:
+            flags.append(constants.KDCOptions.canonicalize.value)
+        req_body['kdc-options'] = constants.encodeFlags(flags)
     else:
         req_body['kdc-options'] = constants.KDCOptions(  # impacket <0.13.0 fallback
             constants.KDCOptions.forwardable
@@ -472,22 +615,31 @@ def _parse_preauth_etypes(error_pkt) -> list:
     """
     try:
         method_data_raw = bytes(error_pkt['e-data'])
-        method_data = decoder.decode(method_data_raw, asn1Spec=MethodData())[0]
+        # 266-06 D-22: the same remainder rule inside the e-data.  Raised in
+        # this try on purpose: any undecodable e-data is the no-etype-info
+        # case (KerberosPreauthNoEtypes), never an etype list.
+        method_data, rest = decoder.decode(method_data_raw, asn1Spec=MethodData())
+        if rest:
+            raise ValueError("METHOD-DATA has trailing bytes")
         etypes = []
         for method in method_data:
             ptype = int(method['padata-type'])
             if ptype == int(constants.PreAuthenticationDataTypes.PA_ETYPE_INFO2.value):
-                info2 = decoder.decode(
+                info2, rest = decoder.decode(
                     bytes(method['padata-value']),
                     asn1Spec=ETYPE_INFO2()
-                )[0]
+                )
+                if rest:
+                    raise ValueError("ETYPE-INFO2 has trailing bytes")
                 for entry in info2:
                     etypes.append(int(entry['etype']))
             elif ptype == int(constants.PreAuthenticationDataTypes.PA_ETYPE_INFO.value):
-                info1 = decoder.decode(
+                info1, rest = decoder.decode(
                     bytes(method['padata-value']),
                     asn1Spec=ETYPE_INFO()
-                )[0]
+                )
+                if rest:
+                    raise ValueError("ETYPE-INFO has trailing bytes")
                 for entry in info1:
                     etypes.append(int(entry['etype']))
     except Exception as exc:  # noqa: BLE001 - untrusted bytes (230-REVIEW-R3 WR-01)
@@ -678,21 +830,28 @@ def _classify_kdc_reply(reply: bytes, realm: str, client_name, principal: str) -
     # decoding it (pyasn1 raises IndexError, not only PyAsn1Error, on some
     # malformed indefinite-length input) means "not a KRB_ERROR"; the exception
     # types are deliberately not enumerated.
+    #
+    # 266-06 D-22 (RESEARCH M9): pyasn1 returns any bytes after the message as
+    # a silent remainder.  The remainder is kept, and a non-empty one is
+    # rejected AFTER the decode ``try`` (Pitfall 10: raised inside it, the bare
+    # ``except`` would swallow it and fall through to the AS-REP branch).
     try:
-        err = decoder.decode(r, asn1Spec=KRB_ERROR())[0]
+        err, rest = decoder.decode(r, asn1Spec=KRB_ERROR())
         code = int(err['error-code'])
     except Exception:  # noqa: BLE001 - untrusted bytes
         # Not a KRB_ERROR.  Conclude "no pre-auth required" only if the reply
         # positively decodes as an AS-REP (230-REVIEW WR-01); garbage, a
         # truncated reply or a non-Kerberos service raises instead.
         try:
-            rep = decoder.decode(r, asn1Spec=AS_REP())[0]
+            rep, rep_rest = decoder.decode(r, asn1Spec=AS_REP())
             rep_realm = str(rep['crealm'])
             rep_cname = [str(c) for c in rep['cname']['name-string']]
         except Exception as exc:  # noqa: BLE001 - untrusted bytes
             raise KerberosUnrecognisedReply(
                 "KDC reply decodes as neither KRB_ERROR nor AS-REP"
             ) from exc
+        if rep_rest:
+            raise KerberosUnrecognisedReply(_TRAILING_BYTES_REASON)
         # 230-REVIEW-R2 IN-04: only an AS-REP that answers THIS probe proves
         # "no pre-auth required".  Case-insensitive on both: realms are
         # conventionally upper-case, and AD matches principal names without
@@ -704,6 +863,8 @@ def _classify_kdc_reply(reply: bytes, realm: str, client_name, principal: str) -
                 "AS-REP does not answer the probe (realm or principal mismatch)"
             )
         return []
+    if rest:
+        raise KerberosUnrecognisedReply(_TRAILING_BYTES_REASON)
     if code == preauth_required:
         return _parse_preauth_etypes(err)
     if code == principal_unknown:
@@ -813,69 +974,112 @@ def _enc_types_int(value):
     return None
 
 
-def _probe_ldap_anon(host: str, timeout: int, logger=None) -> dict:
-    """Attempt anonymous LDAP bind on port 389 to read msDS-SupportedEncryptionTypes.
+def _ldap_scalar(value):
+    """One attribute value, whether ldap3 formatted it or not (266-06 D-19).
 
-    Returns dict with 'ldap_status' key. Always succeeds (never raises), and
-    every value is JSON-serialisable (230-REVIEW-R12 CR-02).
-    Per KERB-03: gracefully degrades if unreachable or auth required.
-    The connection is unbound on every path (R12 WR-02).
+    With ``get_info`` set to ``ldap3.NONE`` ldap3 has no schema, so it returns every
+    attribute as a list of raw values; a schema-formatted single value is a
+    scalar.  A one-element list is unwrapped; anything else is returned as is.
+    """
+    if isinstance(value, (list, tuple)):
+        return value[0] if len(value) == 1 else None
+    return value
+
+
+def _read_naming_context(conn) -> str:
+    """The rootDSE ``defaultNamingContext`` as a str, or "" when absent.
+
+    The rootDSE is the empty DN read with BASE scope (RFC 4512 5.1).  ldap3's
+    default scope is SUBTREE, which Samba AD answers with operationsError and
+    no entry, so a real DC looked like one that exposes no naming context
+    (UAT-266-11, ledger 261222-kerberos-rootdse-read-subtree-scope).
+    """
+    import ldap3
+    conn.search('', '(objectClass=*)', search_scope=ldap3.BASE,
+                attributes=['defaultNamingContext'])
+    if conn.entries:
+        entry = conn.entries[0]
+        if hasattr(entry, 'defaultNamingContext'):
+            value = _ldap_scalar(entry.defaultNamingContext.value)
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "replace")
+            if isinstance(value, str):
+                # Peer-supplied text, bounded (230-REVIEW-R12 IN-03).
+                return value[:512]
+    return ""
+
+
+def _ldap_anon_body(host: str, timeout: int, logger, port: int, box: dict) -> None:
+    """The anonymous LDAP probe itself; runs in ``_probe_ldap_anon``'s worker.
+
+    Stores the live connection in ``box["conn"]`` as soon as it exists, so the
+    caller can close its socket at the deadline, and the result in
+    ``box["result"]``.  Never raises.
     """
     conn = None
     try:
         import ldap3
         # 230-REVIEW-R15 CR-03: follow no referral.  ldap3 defaults to
         # following one to any host, which the trusted-targets gate never
-        # checked.
-        server = ldap3.Server(host, port=389, connect_timeout=timeout,
-                              allowed_referral_hosts=[])
+        # checked.  266-06 D-19: get_info=NONE drops ldap3's schema/DSA-info
+        # round trips; the rootDSE read below is an explicit search.
+        server = ldap3.Server(host, port=port, connect_timeout=timeout,
+                              allowed_referral_hosts=[], get_info=ldap3.NONE)
         conn = ldap3.Connection(
             server, authentication=ldap3.ANONYMOUS, receive_timeout=timeout,
             auto_referrals=False,
         )
+        box["conn"] = conn
         if not conn.bind():
-            return {
+            result = {
                 "ldap_status": "anonymous-bind-rejected",
                 # 230-REVIEW-R12 IN-03: peer-supplied text, bounded.
                 "ldap_error": str(conn.last_error)[:200],
+                "default_naming_context": "",
             }
+            # 266-06 D-19 (RESEARCH A4): a server that refuses the anonymous
+            # bind may still answer a rootDSE read; tried inside the same
+            # deadline, and a failure keeps the honest "".
+            try:
+                result["default_naming_context"] = _read_naming_context(conn)
+            except Exception:  # noqa: BLE001 - untrusted peer, best effort
+                pass
+            box["result"] = result
+            return
 
-        # Try to read defaultNamingContext
-        conn.search('', '(objectClass=*)', attributes=['defaultNamingContext'])
-        base_dn = ""
-        if conn.entries:
-            entry = conn.entries[0]
-            if hasattr(entry, 'defaultNamingContext'):
-                base_dn = str(entry.defaultNamingContext.value)
-
+        base_dn = _read_naming_context(conn)
+        enc_types_val = None
         if base_dn:
+            # The domain NC head itself, so BASE scope (261222 rootDSE fix):
+            # a SUBTREE walk of the whole directory is unbounded work for
+            # one attribute of one entry.
             conn.search(
                 base_dn,
                 '(objectClass=domain)',
+                search_scope=ldap3.BASE,
                 attributes=['msDS-SupportedEncryptionTypes'],
             )
-            if conn.entries:
-                enc_types_val = None
-                if 'msDS-SupportedEncryptionTypes' in conn.entries[0]:
-                    enc_types_val = _enc_types_int(
-                        conn.entries[0]['msDS-SupportedEncryptionTypes'].value)
-                return {
-                    "ldap_status": "ok",
-                    "msDS-SupportedEncryptionTypes": enc_types_val,
-                }
-
-        return {"ldap_status": "ok", "msDS-SupportedEncryptionTypes": None}
+            if conn.entries and 'msDS-SupportedEncryptionTypes' in conn.entries[0]:
+                enc_types_val = _enc_types_int(_ldap_scalar(
+                    conn.entries[0]['msDS-SupportedEncryptionTypes'].value))
+        box["result"] = {
+            "ldap_status": "ok",
+            "msDS-SupportedEncryptionTypes": enc_types_val,
+            "default_naming_context": base_dn,
+        }
     except ImportError:
-        if logger:
+        if logger and not box.get("expired"):
             logger.warning("ldap3 not available; skipping LDAP probe for %s", host)
-        return {"ldap_status": "skipped", "ldap_error": "ldap3 not installed"}
-    except Exception as exc:
-        if logger:
+        box["result"] = {"ldap_status": "skipped", "ldap_error": "ldap3 not installed",
+                         "default_naming_context": ""}
+    except Exception as exc:  # noqa: BLE001 - untrusted peer, never raises
+        if logger and not box.get("expired"):
             logger.warning(
                 "Kerberos LDAP probe failed for %s: %s (skipped)", host,
                 safe_str(exc)[:200],
             )
-        return {"ldap_status": "skipped", "ldap_error": safe_str(exc)[:200]}
+        box["result"] = {"ldap_status": "skipped", "ldap_error": safe_str(exc)[:200],
+                         "default_naming_context": ""}
     finally:
         if conn is not None:
             try:
@@ -884,8 +1088,77 @@ def _probe_ldap_anon(host: str, timeout: int, logger=None) -> dict:
                 pass
 
 
+def _close_ldap_from_caller(conn) -> None:
+    """Best-effort close of a timed-out LDAP connection (266-06 D-19).
+
+    Shutting the socket down unblocks the worker's ``recv``; each step is
+    separate and none raises.  The worker thread is a daemon and ends on its
+    own once its socket errors (Pitfall 9): wall time, not thread exit, is
+    the guarantee.
+    """
+    if conn is None:
+        return
+    try:
+        sock = getattr(conn, "socket", None)
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except Exception:  # noqa: BLE001 - best effort
+        pass
+    try:
+        strategy = getattr(conn, "strategy", None)
+        if strategy is not None:
+            strategy.close()
+    except Exception:  # noqa: BLE001 - best effort
+        pass
+
+
+def _probe_ldap_anon(host: str, timeout: int, logger=None, *, port: int = 389) -> dict:
+    """Attempt anonymous LDAP bind on ``port`` (389) to read msDS-SupportedEncryptionTypes.
+
+    Returns dict with 'ldap_status' key. Always succeeds (never raises), and
+    every value is JSON-serialisable (230-REVIEW-R12 CR-02).
+    Per KERB-03: gracefully degrades if unreachable or auth required.
+    The connection is unbound on every path (R12 WR-02).
+
+    266-06 D-19: ldap3's ``receive_timeout`` bounds each ``recv``, not the
+    leg, so a peer answering one byte every 0.4 s stretched a 1 s timeout to
+    71.8 s (RESEARCH M4).  The probe body now runs in a daemon worker thread
+    joined against ONE monotonic deadline of ``timeout`` seconds from leg
+    start, covering connect, bind and both searches.  On expiry the caller
+    closes the socket best-effort and returns a ``skipped`` result.
+
+    The result also carries ``default_naming_context`` (the rootDSE value, ""
+    when absent) for the realm chain (266-07 D-17).
+    """
+    deadline = time.monotonic() + timeout
+    box: dict = {}
+    worker = threading.Thread(
+        target=_ldap_anon_body, args=(host, timeout, logger, port, box),
+        name=f"quirk-kerberos-ldap-{host}", daemon=True,
+    )
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if worker.is_alive():
+        box["expired"] = True
+        _close_ldap_from_caller(box.get("conn"))
+        if logger:
+            logger.warning("Kerberos LDAP probe for %s exceeded its %s s deadline "
+                           "(skipped)", host, timeout)
+        return {
+            "ldap_status": "skipped",
+            "ldap_error": f"LDAP probe exceeded its {timeout} s deadline",
+            "default_naming_context": "",
+        }
+    result = box.get("result")
+    if result is None:  # pragma: no cover - the body always stores one
+        result = {"ldap_status": "skipped", "ldap_error": "LDAP probe returned no result",
+                  "default_naming_context": ""}
+    return result
+
+
 def _preauth_no_etypes_row(target: str, realm: str, timeout: int, logger,
-                           principal: str, now) -> CryptoEndpoint:
+                           principal: str, now, *,
+                           ldap_result: Optional[dict] = None) -> CryptoEndpoint:
     """Build the honest row for a code-25 reply that named no etypes (CR-02)."""
     row = CryptoEndpoint(
         host=target,
@@ -895,7 +1168,8 @@ def _preauth_no_etypes_row(target: str, realm: str, timeout: int, logger,
         service_detail="kerberos-etypes-unavailable-preauth-no-etype-info",
         scanned_at=now,
     )
-    ldap_result = _probe_ldap_anon(target, timeout, logger)
+    if ldap_result is None:
+        ldap_result = _probe_ldap_anon(target, timeout, logger)
     row.kerberos_scan_json = json.dumps({
         "realm": realm,
         "etypes": [],
@@ -933,7 +1207,8 @@ def _unrecognised_reply_reason(exc) -> str:
 
 
 def _unrecognised_reply_row(target: str, realm: str, timeout: int, logger,
-                            principal: str, now, exc) -> CryptoEndpoint:
+                            principal: str, now, exc, *,
+                            ldap_result: Optional[dict] = None) -> CryptoEndpoint:
     """Honest row for a port-88 peer that answered, but not as a KDC.
 
     230-REVIEW-R2 WR-01: the reply decoded as neither KRB_ERROR nor AS-REP, or
@@ -953,7 +1228,8 @@ def _unrecognised_reply_row(target: str, realm: str, timeout: int, logger,
         scan_error=safe_str(exc),
         scan_error_category="exception",
     )
-    ldap_result = _probe_ldap_anon(target, timeout, logger)
+    if ldap_result is None:
+        ldap_result = _probe_ldap_anon(target, timeout, logger)
     row.kerberos_scan_json = json.dumps({
         "realm": realm,
         "etypes": [],
@@ -989,7 +1265,8 @@ def _not_probed_row(host: str, realm, now, reason: str) -> CryptoEndpoint:
 
 
 def _principal_unknown_row(target: str, realm: str, timeout: int, logger,
-                           principal: str, now) -> CryptoEndpoint:
+                           principal: str, now, *,
+                           ldap_result: Optional[dict] = None) -> CryptoEndpoint:
     """Honest row for KDC_ERR_C_PRINCIPAL_UNKNOWN (6), on either transport.
 
     Phase 230 D-25: the KDC answered but returns no etype data for this
@@ -1004,7 +1281,8 @@ def _principal_unknown_row(target: str, realm: str, timeout: int, logger,
         service_detail="kerberos-etypes-unavailable-principal-unknown",
         scanned_at=now,
     )
-    ldap_result = _probe_ldap_anon(target, timeout, logger)
+    if ldap_result is None:
+        ldap_result = _probe_ldap_anon(target, timeout, logger)
     gap_ep.kerberos_scan_json = json.dumps({
         "realm": realm,
         "etypes": [],
@@ -1044,7 +1322,8 @@ def _krb_error_reason(exc) -> str:
 
 
 def _krb_error_row(target: str, realm: str, timeout: int, logger,
-                   principal: str, now, exc) -> CryptoEndpoint:
+                   principal: str, now, exc, *,
+                   ldap_result: Optional[dict] = None) -> CryptoEndpoint:
     """Honest row for a KRB_ERROR other than 25 and 6 (230-08 D-29).
 
     The KDC answered, so "kerberos-unreachable" would be false, and an error
@@ -1061,7 +1340,8 @@ def _krb_error_row(target: str, realm: str, timeout: int, logger,
         scan_error=safe_str(exc),
         scan_error_category="exception",
     )
-    ldap_result = _probe_ldap_anon(target, timeout, logger)
+    if ldap_result is None:
+        ldap_result = _probe_ldap_anon(target, timeout, logger)
     row.kerberos_scan_json = json.dumps({
         "realm": realm,
         "etypes": [],
@@ -1072,6 +1352,379 @@ def _krb_error_row(target: str, realm: str, timeout: int, logger,
         "etypes_unavailable_reason": _krb_error_reason(exc),
     })
     return row
+
+
+def _krb_error_field(err, name):
+    """A KRB_ERROR string field (``realm``/``crealm``) or None when absent."""
+    try:
+        value = err.getComponentByName(name, instantiate=False)
+        if value is None or not value.hasValue():
+            return None
+        return str(value)
+    except Exception:  # noqa: BLE001 - untrusted bytes
+        return None
+
+
+def _probe_kdc_placeholder(host: str, timeout, principal: str) -> Optional[tuple]:
+    """One AS-REQ under ``REALM_PROBE_PLACEHOLDER`` to learn an IP target's realm.
+
+    266-07 D-17 step 1.  TCP only, a single attempt (no retry, no UDP) inside
+    one deadline, to ``KDC_PORT`` read at call time (the wire tests' seam),
+    with the canonicalize KDC option.  Returns ``(error_code, realm_field,
+    crealm_field)`` from a KRB_ERROR reply, or None on any build, transport or
+    decode failure, or a reply that is not a whole KRB_ERROR (266-06 D-22
+    remainder rule).  Never raises.
+    """
+    try:
+        _client, message = _build_request(principal, REALM_PROBE_PLACEHOLDER,
+                                          canonicalize=True)
+        reply = _kdc_tcp_exchange(host, KDC_PORT, message, timeout)
+        err, rest = decoder.decode(reply, asn1Spec=KRB_ERROR())
+        if rest:
+            return None
+        return (int(err['error-code']), _krb_error_field(err, 'realm'),
+                _krb_error_field(err, 'crealm'))
+    except Exception as exc:  # noqa: BLE001 - best effort, never raises
+        logger.debug("Kerberos realm probe to %r gave no realm: %s", host,
+                     safe_str(exc)[:200])
+        return None
+
+
+# 266-07 D-17 step 3: the cause, named on the honest row.
+_REALM_UNKNOWN_REASON = (
+    "realm unknown: the target is an IP address, the KDC reply did not name a "
+    "realm, and the directory did not expose one; use the KDC's host name"
+)
+
+
+def _discover_realm_for_ip(target: str, timeout, logger, principal: str) -> tuple:
+    """Find the realm of an IP-literal KDC target (266-07 D-17).
+
+    Returns ``(realm or None, ldap_result or None, steps_tried)``.  Step 1:
+    the KDC's reply to one placeholder-realm AS-REQ
+    (``adopt_realm_from_krb_error``).  Step 2, only when step 1 adopts
+    nothing: the LDAP rootDSE ``defaultNamingContext`` from the bounded LDAP
+    leg (``realm_from_naming_context``); that LDAP result is returned so the
+    target's rows reuse it (one LDAP leg per target).  ``steps_tried`` names
+    each step and its outcome for the realm-unknown row.  An adopted realm
+    only selects the realm of the next probe to the SAME target.
+    """
+    steps = []
+    reply = _probe_kdc_placeholder(target, timeout, principal)
+    if reply is None:
+        steps.append("KDC reply (placeholder realm): no KRB_ERROR reply")
+    else:
+        code, realm_field, crealm_field = reply
+        adopted = adopt_realm_from_krb_error(code, realm_field, crealm_field,
+                                             REALM_PROBE_PLACEHOLDER)
+        if adopted is not None:
+            if logger:
+                logger.info("Kerberos target %s: realm %s named by the KDC reply",
+                            target, adopted)
+            return adopted, None, ["KDC reply (placeholder realm): realm named"]
+        steps.append(f"KDC reply (placeholder realm): error {code}, no realm named")
+    ldap_result = _probe_ldap_anon(target, timeout, logger)
+    adopted = realm_from_naming_context(ldap_result.get("default_naming_context"))
+    if adopted is not None:
+        if logger:
+            logger.info("Kerberos target %s: realm %s from the LDAP rootDSE",
+                        target, adopted)
+        steps.append("LDAP rootDSE: realm named")
+        return adopted, ldap_result, steps
+    steps.append(f"LDAP rootDSE: no usable defaultNamingContext "
+                 f"(ldap_status {ldap_result.get('ldap_status', 'skipped')})")
+    return None, ldap_result, steps
+
+
+def _realm_unknown_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoint:
+    """Honest coverage row for an IP target whose realm was not found (D-17).
+
+    A sibling of ``_not_probed_row``, not a use of it: Kerberos and LDAP
+    traffic WAS sent here (the placeholder AS-REQ and the LDAP leg), so that
+    row's "no traffic was sent" contract would be false.  Same
+    kerberos-unreachable shape, ``realm`` null, ``scan_error_category``
+    ``invalid_input`` (the target as written cannot be assessed), and the
+    reason names the steps tried.  The placeholder realm is never written.
+    """
+    ldap_result = ldap_result or {}
+    row = CryptoEndpoint(
+        host=host,
+        port=88,
+        protocol="KERBEROS",
+        cert_pubkey_alg="kerberos-unreachable",
+        service_detail="kerberos-unreachable",
+        scanned_at=now,
+        scan_error=(f"{_REALM_UNKNOWN_REASON}. Steps tried: KDC reply "
+                    f"(placeholder realm), LDAP rootDSE."),
+        scan_error_category="invalid_input",
+    )
+    row.kerberos_scan_json = json.dumps({
+        "realm": None, "etypes": [], "etype_details": [],
+        "ldap": ldap_result,
+        "ldap_status": ldap_result.get("ldap_status", "skipped"),
+        "realm_discovery": list(steps_tried),
+    })
+    return row
+
+
+def _probe_target(target: str, realm: str, timeout, logger, principal: str, now,
+                  _rec, ldap_result: Optional[dict] = None) -> list:
+    """Probe one KDC target under ``realm``; return its rows (266-07).
+
+    The TCP-then-UDP ladder, unchanged, moved out of ``scan_kerberos_targets``
+    so it runs once per target under either the derived realm (FQDN) or the
+    realm the IP-target discovery chain found (RESEARCH Pattern 7).
+    ``ldap_result`` is the discovery leg's LDAP result when it already ran;
+    every row builder then reuses it instead of probing LDAP a second time.
+    """
+    rows = []
+    # 230-08 D-29: None, never [].  Every path below assigns it; a path
+    # that does not must read as unreachable.  [] means "matching AS-REP"
+    # and nothing else.
+    etypes = None
+    tcp_error = None
+    udp_error = None
+
+    # TCP primary (per D-01; QUIRK-framed TCP since 230-REVIEW-R2 CR-01).
+    # AUDIT-03: If the TCP probe raises (connection refused, timeout, or any
+    # transport failure), control falls through to _probe_kdc_udp below.  This
+    # TCP→UDP downgrade is intentional standard Kerberos behaviour per
+    # RFC 4120 §7.2.1 ("Kerberos clients SHOULD support both UDP and TCP; a
+    # client MAY retry over TCP/UDP on failure") — it is NOT a defect.  The
+    # UDP answer goes through the same classifier as TCP (230-08 D-29).
+    try:
+        try:
+            etypes = _probe_kdc(target, realm, timeout, principal=principal)
+        except KerberosTransportError as exc:
+            if not _is_retryable_tcp_drop(exc):
+                raise
+            # 230-REVIEW-R3 IN-01: one TCP retry after a zero-byte drop,
+            # inside the first attempt's deadline (230-REVIEW-R4 WR-01),
+            # to the one address that answered (230-REVIEW-R5 WR-01/WR-02).
+            left = (exc.deadline - time.monotonic()
+                    if exc.deadline is not None else 0.0)
+            if exc.peer is None:
+                if logger:
+                    logger.info("Kerberos TCP probe to %s dropped (%s) and "
+                                "the peer address is unknown; not retrying",
+                                target, exc)
+                raise
+            if left < MIN_TCP_RETRY_S:
+                if logger:
+                    logger.info("Kerberos TCP probe to %s dropped (%s) with "
+                                "%.2fs of its deadline left; not retrying",
+                                target, exc, max(left, 0.0))
+                raise
+            if logger:
+                logger.info("Kerberos TCP probe to %s dropped (%s); retrying "
+                            "once to %s within the remaining %.2fs",
+                            target, exc, _fmt_peer(exc.peer), left)
+            etypes = _probe_kdc(target, realm, timeout, principal=principal,
+                                deadline=exc.deadline, peer=exc.peer)
+    except KerberosPreauthNoEtypes:
+        # 230-REVIEW CR-02: code 25 proves pre-auth IS required, but the
+        # KDC named no etypes.  Honest gap row like D-25: no UDP fallback,
+        # no scan_error, no finding, never "kerberos-no-preauth".
+        _rec(OUTCOME_ANSWERED, "preauth_no_etypes")
+        rows.append(_preauth_no_etypes_row(target, realm, timeout, logger,
+                                           principal, now,
+                                           ldap_result=ldap_result))
+        return rows
+    except KerberosRequestBuildError as exc:
+        # 230-REVIEW-R10 WR-02/WR-03: nothing was sent; UDP would fail to
+        # build the same request.  Not probed: no UDP, no LDAP.
+        # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
+        _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
+        rows.append(_not_probed_row(target, realm, now, safe_str(exc)))
+        return rows
+    except KerberosPrincipalUnknown:
+        # Phase 230 D-25: the KDC answered (code 6) but returns no etype data
+        # for this principal.  An assessment gap, not a transport failure:
+        # no UDP fallback, no scan_error, and never "kerberos-no-preauth".
+        _rec(OUTCOME_ANSWERED, "principal_unknown")
+        rows.append(_principal_unknown_row(target, realm, timeout, logger,
+                                           principal, now,
+                                           ldap_result=ldap_result))
+        return rows
+    except KerberosUnrecognisedReply as exc:
+        # 230-REVIEW-R2 WR-01: the peer answered with non-Kerberos bytes.
+        # A positive answer, not a transport failure: no UDP fallback.
+        _rec(OUTCOME_ANSWERED, "unrecognised_reply")
+        rows.append(_unrecognised_reply_row(target, realm, timeout, logger,
+                                            principal, now, exc,
+                                            ldap_result=ldap_result))
+        return rows
+    except (OSError, KerberosError, KerberosTransportError) as exc:
+        if isinstance(exc, KerberosTransportError) and exc.answered:
+            # WR-01: bytes arrived but broke the framing (short read,
+            # implausible length prefix such as unframed HTTP, a stall or
+            # reset mid-reply).  Same honest row, no UDP fallback.
+            _rec(OUTCOME_ANSWERED, "unrecognised_reply")
+            rows.append(_unrecognised_reply_row(target, realm, timeout,
+                                                logger, principal, now, exc,
+                                                ldap_result=ldap_result))
+            return rows
+        tcp_error = exc
+        # 230-REVIEW-R3 WR-01: UDP fallback ONLY for these three: OSError
+        # (connect refused, timed out or unreachable, the name does not
+        # resolve, or the retry's connect failed or ran out of time),
+        # KerberosTransportError with no reply byte (kind "timeout":
+        # silent peer, including a retry that ran out of the remaining
+        # deadline; "send"; "error": any other socket error before the
+        # first reply byte; "eof"/"reset": a zero-byte close/reset after
+        # the one retry, or with too little time left or no known peer
+        # address to retry), and
+        # KerberosError for KRB_ERROR codes other than 25/6.  The guide
+        # and the lab oracle list exactly this set (230-REVIEW-R4 WR-02)
+        # (RFC 4120 §7.2.1).
+        #
+        # 230-08 D-29: the UDP reply is classified exactly as a TCP reply
+        # is.  No UDP failure reads as "no pre-auth": only a matching AS-REP
+        # returns [].
+        try:
+            etypes = _probe_kdc_udp(target, realm, timeout, principal=principal)
+        except KerberosRequestBuildError as udp_exc:
+            # 230-REVIEW-R11 IN-01: nothing was sent on this leg either.
+            # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
+            _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
+            rows.append(_not_probed_row(target, realm, now,
+                                        safe_str(udp_exc)))
+            return rows
+        except KerberosPreauthNoEtypes:
+            _rec(OUTCOME_ANSWERED, "preauth_no_etypes")
+            rows.append(_preauth_no_etypes_row(target, realm, timeout, logger,
+                                               principal, now,
+                                               ldap_result=ldap_result))
+            return rows
+        except KerberosPrincipalUnknown:
+            _rec(OUTCOME_ANSWERED, "principal_unknown")
+            rows.append(_principal_unknown_row(target, realm, timeout, logger,
+                                               principal, now,
+                                               ldap_result=ldap_result))
+            return rows
+        except KerberosUnrecognisedReply as udp_exc:
+            _rec(OUTCOME_ANSWERED, "unrecognised_reply")
+            rows.append(_unrecognised_reply_row(target, realm, timeout, logger,
+                                                principal, now, udp_exc,
+                                                ldap_result=ldap_result))
+            return rows
+        except KerberosError as udp_exc:
+            _rec(OUTCOME_ANSWERED, "krb_error")
+            rows.append(_krb_error_row(target, realm, timeout, logger,
+                                       principal, now, udp_exc,
+                                       ldap_result=ldap_result))
+            return rows
+        except OSError as udp_exc:
+            if isinstance(tcp_error, KerberosError):
+                # The KDC answered over TCP with a KRB_ERROR; a dead UDP leg
+                # does not make it unreachable.
+                _rec(OUTCOME_ANSWERED, "krb_error")
+                rows.append(_krb_error_row(target, realm, timeout, logger,
+                                           principal, now, tcp_error,
+                                           ldap_result=ldap_result))
+                return rows
+            etypes = None  # both paths failed
+            udp_error = udp_exc
+        except Exception as udp_exc:  # noqa: BLE001 - not a reply we can read
+            etypes = None
+            udp_error = udp_exc
+    except Exception as exc:  # noqa: BLE001 - see below
+        # 230-REVIEW-R3 WR-01: anything else the TCP probe raises is not a
+        # transport failure (a decoder failure on untrusted reply bytes),
+        # so this gets the honest row instead of a UDP retry.
+        _rec(OUTCOME_ANSWERED, "unrecognised_reply")
+        rows.append(_unrecognised_reply_row(target, realm, timeout, logger,
+                                            principal, now, exc,
+                                            ldap_result=ldap_result))
+        return rows
+
+    # Graceful failure: both TCP and UDP failed
+    if etypes is None:
+        _rec(OUTCOME_UNREACHABLE,
+             safe_str(tcp_error if tcp_error is not None else udp_error)
+             if (tcp_error is not None or udp_error is not None) else "kerberos-unreachable",
+             True)
+        unreachable_ep = CryptoEndpoint(
+            host=target,
+            port=88,
+            protocol="KERBEROS",
+            cert_pubkey_alg="kerberos-unreachable",
+            service_detail="kerberos-unreachable",
+            scanned_at=now,
+            # IN-01: thread the TCP failure into the endpoint for operator
+            # diagnostics instead of leaving tcp_error as dead state.
+            scan_error=safe_str(tcp_error) if tcp_error is not None else None,
+            scan_error_category="exception" if tcp_error is not None else None,
+        )
+        if ldap_result is None:
+            ldap_result = _probe_ldap_anon(target, timeout, logger)
+        unreachable_doc = {
+            "realm": realm,
+            "etypes": [],
+            "etype_details": [],
+            "ldap": ldap_result,
+            "ldap_status": ldap_result.get("ldap_status", "skipped"),
+        }
+        if udp_error is not None:
+            unreachable_doc["udp_error"] = safe_str(udp_error)
+        unreachable_ep.kerberos_scan_json = json.dumps(unreachable_doc)
+        rows.append(unreachable_ep)
+        return rows
+
+    _rec(OUTCOME_ANSWERED)
+
+    # Build per-etype CryptoEndpoints
+    target_endpoints = []
+    etype_details = []
+    # 230-REVIEW-R12 WR-03: e-data with both PA-ETYPE-INFO2 and PA-ETYPE-INFO
+    # names an etype twice; one row each, so the weak count is not doubled.
+    etypes = list(dict.fromkeys(etypes))
+    for etype in etypes:
+        name, severity = KERBEROS_ETYPE_MAP.get(
+            etype, (f"unknown-etype-{etype}", "MEDIUM")
+        )
+        etype_details.append({"etype": etype, "name": name, "severity": severity})
+        ep = CryptoEndpoint(
+            host=target,
+            port=88,
+            protocol="KERBEROS",
+            cert_pubkey_alg=name,
+            service_detail=f"etype:{etype}:{name}:{severity}",
+            scanned_at=now,
+        )
+        target_endpoints.append(ep)
+
+    # LDAP probe (KERB-03: always runs, never aborts scan on failure).
+    # 266-07 D-17: an IP target's discovery leg already ran it; reused.
+    if ldap_result is None:
+        ldap_result = _probe_ldap_anon(target, timeout, logger)
+
+    # Build kerberos_scan_json and attach to the first endpoint for this target
+    scan_json = json.dumps({
+        "realm": realm,
+        "etypes": etypes,
+        "etype_details": etype_details,
+        "ldap": ldap_result,
+        "ldap_status": ldap_result.get("ldap_status", "skipped"),
+    })
+
+    if target_endpoints:
+        target_endpoints[0].kerberos_scan_json = scan_json
+    else:
+        # No etypes discovered (AS-REP without preauth) -- create a placeholder
+        placeholder = CryptoEndpoint(
+            host=target,
+            port=88,
+            protocol="KERBEROS",
+            cert_pubkey_alg=None,
+            service_detail="kerberos-no-preauth",
+            scanned_at=now,
+        )
+        placeholder.kerberos_scan_json = scan_json
+        target_endpoints.append(placeholder)
+
+    rows.extend(target_endpoints)
+    return rows
 
 
 def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session_start=None,
@@ -1119,238 +1772,21 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
         # the trusted-targets gate resolved.
         target = _wire_name(target)
         realm = _derive_realm(target)
-        # 230-08 D-29: None, never [].  Every path below assigns it; a path
-        # that does not must read as unreachable.  [] means "matching AS-REP"
-        # and nothing else.
-        etypes = None
-        tcp_error = None
-        udp_error = None
-
-        # TCP primary (per D-01; QUIRK-framed TCP since 230-REVIEW-R2 CR-01).
-        # AUDIT-03: If the TCP probe raises (connection refused, timeout, or any
-        # transport failure), control falls through to _probe_kdc_udp below.  This
-        # TCP→UDP downgrade is intentional standard Kerberos behaviour per
-        # RFC 4120 §7.2.1 ("Kerberos clients SHOULD support both UDP and TCP; a
-        # client MAY retry over TCP/UDP on failure") — it is NOT a defect.  The
-        # UDP answer goes through the same classifier as TCP (230-08 D-29).
-        try:
-            try:
-                etypes = _probe_kdc(target, realm, timeout, principal=principal)
-            except KerberosTransportError as exc:
-                if not _is_retryable_tcp_drop(exc):
-                    raise
-                # 230-REVIEW-R3 IN-01: one TCP retry after a zero-byte drop,
-                # inside the first attempt's deadline (230-REVIEW-R4 WR-01),
-                # to the one address that answered (230-REVIEW-R5 WR-01/WR-02).
-                left = (exc.deadline - time.monotonic()
-                        if exc.deadline is not None else 0.0)
-                if exc.peer is None:
-                    if logger:
-                        logger.info("Kerberos TCP probe to %s dropped (%s) and "
-                                    "the peer address is unknown; not retrying",
-                                    target, exc)
-                    raise
-                if left < MIN_TCP_RETRY_S:
-                    if logger:
-                        logger.info("Kerberos TCP probe to %s dropped (%s) with "
-                                    "%.2fs of its deadline left; not retrying",
-                                    target, exc, max(left, 0.0))
-                    raise
-                if logger:
-                    logger.info("Kerberos TCP probe to %s dropped (%s); retrying "
-                                "once to %s within the remaining %.2fs",
-                                target, exc, _fmt_peer(exc.peer), left)
-                etypes = _probe_kdc(target, realm, timeout, principal=principal,
-                                    deadline=exc.deadline, peer=exc.peer)
-        except KerberosPreauthNoEtypes:
-            # 230-REVIEW CR-02: code 25 proves pre-auth IS required, but the
-            # KDC named no etypes.  Honest gap row like D-25: no UDP fallback,
-            # no scan_error, no finding, never "kerberos-no-preauth".
-            _rec(OUTCOME_ANSWERED, "preauth_no_etypes")
-            results.append(_preauth_no_etypes_row(target, realm, timeout, logger,
-                                                  principal, now))
-            continue
-        except KerberosRequestBuildError as exc:
-            # 230-REVIEW-R10 WR-02/WR-03: nothing was sent; UDP would fail to
-            # build the same request.  Not probed: no UDP, no LDAP.
-            # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
-            _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
-            results.append(_not_probed_row(target, realm, now, safe_str(exc)))
-            continue
-        except KerberosPrincipalUnknown:
-            # Phase 230 D-25: the KDC answered (code 6) but returns no etype data
-            # for this principal.  An assessment gap, not a transport failure:
-            # no UDP fallback, no scan_error, and never "kerberos-no-preauth".
-            _rec(OUTCOME_ANSWERED, "principal_unknown")
-            results.append(_principal_unknown_row(target, realm, timeout, logger,
-                                                  principal, now))
-            continue
-        except KerberosUnrecognisedReply as exc:
-            # 230-REVIEW-R2 WR-01: the peer answered with non-Kerberos bytes.
-            # A positive answer, not a transport failure: no UDP fallback.
-            _rec(OUTCOME_ANSWERED, "unrecognised_reply")
-            results.append(_unrecognised_reply_row(target, realm, timeout, logger,
-                                                   principal, now, exc))
-            continue
-        except (OSError, KerberosError, KerberosTransportError) as exc:
-            if isinstance(exc, KerberosTransportError) and exc.answered:
-                # WR-01: bytes arrived but broke the framing (short read,
-                # implausible length prefix such as unframed HTTP, a stall or
-                # reset mid-reply).  Same honest row, no UDP fallback.
-                _rec(OUTCOME_ANSWERED, "unrecognised_reply")
-                results.append(_unrecognised_reply_row(target, realm, timeout,
-                                                       logger, principal, now, exc))
+        # 266-07 D-17: an IP literal is never the realm.  Discover it from
+        # the KDC reply or the directory; when neither names one, emit the
+        # honest realm-unknown row and send nothing more.
+        ldap_result = None
+        if realm is None:
+            realm, ldap_result, steps_tried = _discover_realm_for_ip(
+                target, timeout, logger, principal)
+            if realm is None:
+                # Same outcome kind as a refused configured value: the target
+                # cannot be assessed as written (use the KDC's host name).
+                _rec(OUTCOME_INVALID_CONFIG, "realm-unknown", True)
+                results.append(_realm_unknown_row(target, now, steps_tried,
+                                                  ldap_result))
                 continue
-            tcp_error = exc
-            # 230-REVIEW-R3 WR-01: UDP fallback ONLY for these three: OSError
-            # (connect refused, timed out or unreachable, the name does not
-            # resolve, or the retry's connect failed or ran out of time),
-            # KerberosTransportError with no reply byte (kind "timeout":
-            # silent peer, including a retry that ran out of the remaining
-            # deadline; "send"; "error": any other socket error before the
-            # first reply byte; "eof"/"reset": a zero-byte close/reset after
-            # the one retry, or with too little time left or no known peer
-            # address to retry), and
-            # KerberosError for KRB_ERROR codes other than 25/6.  The guide
-            # and the lab oracle list exactly this set (230-REVIEW-R4 WR-02)
-            # (RFC 4120 §7.2.1).
-            #
-            # 230-08 D-29: the UDP reply is classified exactly as a TCP reply
-            # is.  No UDP failure reads as "no pre-auth": only a matching AS-REP
-            # returns [].
-            try:
-                etypes = _probe_kdc_udp(target, realm, timeout, principal=principal)
-            except KerberosRequestBuildError as udp_exc:
-                # 230-REVIEW-R11 IN-01: nothing was sent on this leg either.
-                # Phase 247 D-20 (SCORE-14): configured input refused, nothing sent.
-                _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
-                results.append(_not_probed_row(target, realm, now,
-                                               safe_str(udp_exc)))
-                continue
-            except KerberosPreauthNoEtypes:
-                _rec(OUTCOME_ANSWERED, "preauth_no_etypes")
-                results.append(_preauth_no_etypes_row(target, realm, timeout, logger,
-                                                      principal, now))
-                continue
-            except KerberosPrincipalUnknown:
-                _rec(OUTCOME_ANSWERED, "principal_unknown")
-                results.append(_principal_unknown_row(target, realm, timeout, logger,
-                                                      principal, now))
-                continue
-            except KerberosUnrecognisedReply as udp_exc:
-                _rec(OUTCOME_ANSWERED, "unrecognised_reply")
-                results.append(_unrecognised_reply_row(target, realm, timeout, logger,
-                                                       principal, now, udp_exc))
-                continue
-            except KerberosError as udp_exc:
-                _rec(OUTCOME_ANSWERED, "krb_error")
-                results.append(_krb_error_row(target, realm, timeout, logger,
-                                              principal, now, udp_exc))
-                continue
-            except OSError as udp_exc:
-                if isinstance(tcp_error, KerberosError):
-                    # The KDC answered over TCP with a KRB_ERROR; a dead UDP leg
-                    # does not make it unreachable.
-                    _rec(OUTCOME_ANSWERED, "krb_error")
-                    results.append(_krb_error_row(target, realm, timeout, logger,
-                                                  principal, now, tcp_error))
-                    continue
-                etypes = None  # both paths failed
-                udp_error = udp_exc
-            except Exception as udp_exc:  # noqa: BLE001 - not a reply we can read
-                etypes = None
-                udp_error = udp_exc
-        except Exception as exc:  # noqa: BLE001 - see below
-            # 230-REVIEW-R3 WR-01: anything else the TCP probe raises is not a
-            # transport failure (a decoder failure on untrusted reply bytes),
-            # so this gets the honest row instead of a UDP retry.
-            _rec(OUTCOME_ANSWERED, "unrecognised_reply")
-            results.append(_unrecognised_reply_row(target, realm, timeout, logger,
-                                                   principal, now, exc))
-            continue
-
-        # Graceful failure: both TCP and UDP failed
-        if etypes is None:
-            _rec(OUTCOME_UNREACHABLE,
-                 safe_str(tcp_error if tcp_error is not None else udp_error)
-                 if (tcp_error is not None or udp_error is not None) else "kerberos-unreachable",
-                 True)
-            unreachable_ep = CryptoEndpoint(
-                host=target,
-                port=88,
-                protocol="KERBEROS",
-                cert_pubkey_alg="kerberos-unreachable",
-                service_detail="kerberos-unreachable",
-                scanned_at=now,
-                # IN-01: thread the TCP failure into the endpoint for operator
-                # diagnostics instead of leaving tcp_error as dead state.
-                scan_error=safe_str(tcp_error) if tcp_error is not None else None,
-                scan_error_category="exception" if tcp_error is not None else None,
-            )
-            ldap_result = _probe_ldap_anon(target, timeout, logger)
-            unreachable_doc = {
-                "realm": realm,
-                "etypes": [],
-                "etype_details": [],
-                "ldap": ldap_result,
-                "ldap_status": ldap_result.get("ldap_status", "skipped"),
-            }
-            if udp_error is not None:
-                unreachable_doc["udp_error"] = safe_str(udp_error)
-            unreachable_ep.kerberos_scan_json = json.dumps(unreachable_doc)
-            results.append(unreachable_ep)
-            continue
-
-        _rec(OUTCOME_ANSWERED)
-
-        # Build per-etype CryptoEndpoints
-        target_endpoints = []
-        etype_details = []
-        # 230-REVIEW-R12 WR-03: e-data with both PA-ETYPE-INFO2 and PA-ETYPE-INFO
-        # names an etype twice; one row each, so the weak count is not doubled.
-        etypes = list(dict.fromkeys(etypes))
-        for etype in etypes:
-            name, severity = KERBEROS_ETYPE_MAP.get(
-                etype, (f"unknown-etype-{etype}", "MEDIUM")
-            )
-            etype_details.append({"etype": etype, "name": name, "severity": severity})
-            ep = CryptoEndpoint(
-                host=target,
-                port=88,
-                protocol="KERBEROS",
-                cert_pubkey_alg=name,
-                service_detail=f"etype:{etype}:{name}:{severity}",
-                scanned_at=now,
-            )
-            target_endpoints.append(ep)
-
-        # LDAP probe (KERB-03: always runs, never aborts scan on failure)
-        ldap_result = _probe_ldap_anon(target, timeout, logger)
-
-        # Build kerberos_scan_json and attach to the first endpoint for this target
-        scan_json = json.dumps({
-            "realm": realm,
-            "etypes": etypes,
-            "etype_details": etype_details,
-            "ldap": ldap_result,
-            "ldap_status": ldap_result.get("ldap_status", "skipped"),
-        })
-
-        if target_endpoints:
-            target_endpoints[0].kerberos_scan_json = scan_json
-        else:
-            # No etypes discovered (AS-REP without preauth) -- create a placeholder
-            placeholder = CryptoEndpoint(
-                host=target,
-                port=88,
-                protocol="KERBEROS",
-                cert_pubkey_alg=None,
-                service_detail="kerberos-no-preauth",
-                scanned_at=now,
-            )
-            placeholder.kerberos_scan_json = scan_json
-            target_endpoints.append(placeholder)
-
-        results.extend(target_endpoints)
+        results.extend(_probe_target(target, realm, timeout, logger, principal,
+                                     now, _rec, ldap_result=ldap_result))
 
     return results

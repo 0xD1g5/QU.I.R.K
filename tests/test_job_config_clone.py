@@ -369,6 +369,7 @@ def test_server_block_registry_names_every_admin_owned_key() -> None:
         "remediation_aliases", "notifications",
         "security.allow_internal_targets", "security.trusted_targets",
         "security.allow_cleartext_broker_probe", "security.allow_insecure_jwks",
+        "security.require_current_sensor_push",
         "scan.hardware_history_retention_days",
         "scan.hardware_drift_event_retention_days",
     } <= set(_SERVER_BLOCK_KEYS)

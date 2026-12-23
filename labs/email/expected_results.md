@@ -3,7 +3,7 @@
 **Lab:** Postfix + Dovecot (Docker Compose profile `email`)
 **Phase:** 32 — Email TLS Scanner
 **Requirements covered:** EMAIL-01 through EMAIL-12
-**Last updated:** 2026-04-27
+**Last updated:** 2026-12-22 (Phase 265 STARTTLS/unreachable rules; live capture 2026-04-27)
 **Captured against:** sslyze 6.3.1 (primary path), Python 3.14, OpenSSL 3.x
 
 ## Lab Setup
@@ -89,6 +89,53 @@ Email rows get only the `evaluate_email_endpoints` findings above, on the report
 dashboard alike. Since Phase 228 the generic TLS certificate checks (self-signed, legacy TLS
 version, undersized RSA key and so on) run only on `TLS` rows on both surfaces, so an email port
 yields no self-signed finding even though its lab certificate is self-signed.
+
+## STARTTLS Not Offered and Unreachable Ports (Phase 265)
+
+This lab exercises **neither** case below: every Postfix and Dovecot STARTTLS port
+(30025, 30587, 30143, 30110; see the Port Map) offers STARTTLS, and every port answers.
+The expectations are stated here so a live run against a different mail server is
+judged correctly, and the unit tests that substitute for a live lab are named.
+
+**STARTTLS not offered (D-01..D-04).** The scanner checks the server's own capability
+list before upgrading: `STARTTLS` in the SMTP EHLO reply, `STARTTLS` in the IMAP
+CAPABILITY list, `STLS` in the POP3 CAPA list. If it is missing (or EHLO is rejected,
+or CAPA returns `-ERR`), the endpoint is recorded as:
+
+| Field                | Value                  |
+| -------------------- | ---------------------- |
+| `tls_blocker_reason` | `STARTTLS_NOT_OFFERED` |
+| `tls_version`        | empty                  |
+| `scan_error`         | none (no scan error)   |
+
+It counts as assessed and raises one finding:
+
+| Severity | Title                                 | Ports               |
+| -------- | ------------------------------------- | ------------------- |
+| HIGH     | Mail service does not offer STARTTLS  | 25, 587, 143 or 110 |
+
+**Unreachable port (D-05..D-07).** No route to host, network or host down, or a DNS
+failure is recorded as `tls_blocker_reason: UNREACHABLE` with no scan_error. It is
+unanswered, like `CONNECTION_REFUSED` and `TIMEOUT`: never recorded as plaintext, no
+finding, no CBOM component and no Data in Motion row.
+
+**Email hosts (D-08/D-09).** The email scanner probes the TLS-candidate hosts plus every
+other target host with an open scanned port. Target hosts with no open scanned port are
+named in one INFO "Email scanner did not probe some target hosts" (coverage gap; no
+score or confidence change).
+
+**Substitute unit tests:**
+
+- `tests/test_email_starttls_not_offered_265.py::test_smtp_ehlo_without_starttls_is_not_offered`
+- `tests/test_email_starttls_not_offered_265.py::test_imap_capability_without_starttls_is_not_offered`
+- `tests/test_email_starttls_not_offered_265.py::test_pop3_capa_without_stls_is_not_offered`
+- `tests/test_email_starttls_not_offered_265.py::test_smtp_offering_starttls_still_negotiates_tls`
+- `tests/test_email_starttls_not_offered_finding_265.py::test_scanner_produced_row_raises_one_high_on_both_surfaces`
+- `tests/test_email_unreachable_265.py::test_unreachable_errno_records_unreachable`
+- `tests/test_email_unreachable_265.py::test_dns_failure_records_unreachable`
+- `tests/test_email_unreachable_265.py::test_cbom_emits_no_component_for_unreachable_row`
+- `tests/test_email_host_derivation_265.py::test_three_host_fixture_probes_a_and_b_and_names_c`
+- `tests/test_email_hosts_not_probed_finding_265.py::test_report_carries_the_notice_once`
 
 ## Caveats
 

@@ -21,11 +21,12 @@ process after deliberately removing a config file.
 """
 from __future__ import annotations
 
+import logging
 import os
 import stat
 import threading
 from dataclasses import dataclass, field
-from typing import Mapping, Optional
+from typing import List, Mapping, Optional
 
 import yaml
 
@@ -49,6 +50,93 @@ class TokenState:
 
 def server_config_path() -> str:
     return os.environ.get("QUIRK_CONFIG_PATH", "./config.yaml")
+
+
+logger = logging.getLogger(__name__)
+
+# Phase 266 D-14: memo for console_tls_designated_ports, keyed by
+# (realpath, st_mtime_ns, st_size) so an edited file is re-read.
+_designated_ports_memo: dict = {}
+_designated_ports_lock = threading.Lock()
+
+
+def console_tls_designated_ports(
+    config_path: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> List[int]:
+    """The console's ``scan.tls_designated_ports`` (Phase 266 D-14).
+
+    Uses the exact path rule of
+    ``quirk.intelligence.calibration.load_console_calibration``: the explicit
+    path, else ``QUIRK_CONFIG_PATH``, else ./config.yaml only when
+    ``db_pairs_with_cwd_config(db_path)``. Only ``scan.tls_designated_ports``
+    is read, validated like the scan loader (``quirk.config._as_int_list``).
+    Never raises: a missing, unreadable or non-mapping file, or a bad port
+    list, gives ``[]`` (bad values log a WARNING naming the key and path
+    only). Results are memoized per file version, so cfg-less derivations
+    can call this per endpoint. Returns a fresh list each call.
+    """
+    from quirk.intelligence.calibration import db_pairs_with_cwd_config
+
+    try:
+        if (
+            not config_path
+            and not os.environ.get("QUIRK_CONFIG_PATH")
+            and not db_pairs_with_cwd_config(db_path)
+        ):
+            return []
+        effective = config_path or server_config_path()
+        if not effective or not os.path.isfile(effective):
+            return []
+        st = os.stat(effective)
+        key = (os.path.realpath(effective), st.st_mtime_ns, st.st_size)
+    except Exception:  # noqa: BLE001 - never raise to a derivation
+        return []
+    with _designated_ports_lock:
+        cached = _designated_ports_memo.get(key)
+    if cached is not None:
+        return list(cached)
+    ports = _parse_designated_ports(effective)
+    with _designated_ports_lock:
+        _designated_ports_memo[key] = tuple(ports)
+    return list(ports)
+
+
+def _parse_designated_ports(path: str) -> List[int]:
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = safe_load_strict(fh)
+    except DuplicateKeyError as exc:
+        # Phase 260 D-06: a repeated key is named, never silently swallowed.
+        logger.warning(
+            "scan.tls_designated_ports: console config %s has a repeated key "
+            "(%s); using no designated ports", path, exc,
+        )
+        return []
+    except Exception as exc:  # noqa: BLE001 - any parse failure is "no ports"
+        logger.warning(
+            "scan.tls_designated_ports: cannot read console config %s (%s); "
+            "using no designated ports", path, type(exc).__name__,
+        )
+        return []
+    if not isinstance(raw, dict):
+        return []
+    scan = raw.get("scan")
+    if not isinstance(scan, dict):
+        return []
+    value = scan.get("tls_designated_ports")
+    if value is None:
+        return []
+    try:
+        from quirk.config import _as_int_list
+
+        return list(_as_int_list(value, field_name="scan.tls_designated_ports"))
+    except Exception as exc:  # noqa: BLE001 - coded QRK-CONFIG-001 and friends
+        logger.warning(
+            "scan.tls_designated_ports in %s is invalid (%s); using no "
+            "designated ports", path, type(exc).__name__,
+        )
+        return []
 
 
 def notifications_config_path() -> Optional[str]:

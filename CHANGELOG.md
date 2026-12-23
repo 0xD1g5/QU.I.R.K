@@ -6,6 +6,144 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- Server Settings: new 'Require current sensor pushes' option (off by default).
+- Sensors page: new Push check column.
+- API consumers: `GET /api/scans` sessions gain `score_error` (`ScanSession.score_error`, default `false`), and
+  `GET /api/trends/timeline` gains `unscored_sessions` (`TrendTimelineResponse.unscored_sessions`, default `0`). Both are
+  additive.
+- API consumers: `GET /api/findings/{id}/storyline` accepts an optional `scan_id` query parameter (additive). The
+  dashboard sends the selected scan.
+- Database: a nullable `sensor_pushes.scanned_at` column, added in place by the server at start-up or by
+  `quirk db migrate`. Existing rows are not backfilled; they keep ordering by receipt time.
+
+### Changed
+
+- Sensor sessions on History, Compare, Trends and the headline are scored with the calibration of the first merge at or
+  after the session's last scan, not the newest merge. A session pushed after the newest merge reads balanced with the
+  "Calibration not recorded for this scan; scored as balanced." note until a merge covers it, and then moves once.
+  Past sensor scores can change when their covering merge recorded a different calibration from the newest one. The
+  scoring formula and the scoring version (4.1) are unchanged; the merged view still uses the newest merge.
+- History and Trends keep working when one session fails to score: History shows that row as "Score unavailable" with
+  `—` counts, and Trends leaves its point out and says how many sessions it could not plot. Before, the whole request
+  failed.
+- The finding storyline drawer's score lift now equals the remediation roadmap's lift for the selected scan, including
+  rows pushed by sensors and older rows with no scan run id, which used to show no lift.
+- Sensor pushes and air-gap `.qpush` imports are ordered by scan time, not by receipt time, so an older file imported
+  late no longer replaces a sensor's newer push. Receipt time breaks ties. A sensor's last-seen time is unchanged.
+- `quirk sensor enroll` no longer generates or prints an unused "Enrollment token". It prints one stderr line that
+  points at the token from `quirk console enroll`. The Sensors page empty state names both enrol steps, console first.
+- CBOM consumers: the `quirk:fips140-3-status` property on algorithm components is no longer derived from the NIST
+  quantum security level. It is read from a sourced table (`quirk/compliance/fips_approved.py`: SP 800-140C/D, SP
+  800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203/204/205, SP 800-227 and the FIPS 140-3 Implementation Guidance)
+  and has three values, `approved`, `non-approved` and the new `unknown`. Values flip in both directions: RSA (2048
+  bits and up), ECDSA, EdDSA, SHA-2 and HMAC are now `approved`, where the old level rule called them
+  `non-approved`; ChaCha20-Poly1305, `sntrup761` and the Kyber round-3 draft hybrids are now `non-approved`, where
+  the old rule called them `approved`. The OpenSSH ML-KEM hybrids `mlkem768x25519-sha256`,
+  `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved` (the Implementation Guidance names
+  only the TLS 1.3 hybrids; under review). A name not in the table reads `unknown`. This is an algorithm-level
+  statement, not a CMVP module validation, and the report's algorithm inventory reads a whole cipher-suite string as
+  `unknown`. The report's algorithm inventory now names a TLS certificate key with its size (`RSA-2048`, `RSA-1024`),
+  as the CBOM does, so a 1024-bit RSA key reads `non-approved` in the report as well as in the CBOM. Only an RSA, ECDSA,
+  EC, Ed25519, Ed448 or DSA key takes the size suffix; other key names (`RS256`, `RSASHA256`, `ssh-rsa`, `ML-DSA-65`)
+  keep their bare name and are judged at the smallest size seen. For keys found outside TLS (JWT, DNSSEC, SSH) the
+  report and the CBOM can name the same key differently, but both reach the same FIPS status. When one
+  bare-name algorithm component (for example `RSA` from code-signing or JWT keys) stands for keys of several sizes, it
+  carries the worst status seen and the key size that produced it, whatever the endpoint order; between sizes with the
+  same status it names the smaller key.
+- CBOM consumers: HTTP, UNKNOWN and ERROR scan rows no longer produce a `protocol:tls` component (or a certificate or
+  algorithm component), so a CBOM no longer lists a TLS protocol for an endpoint that spoke plaintext HTTP or
+  returned no handshake. Plaintext HTTP leaves one `quirk:coverage-note` property on the root component, `plaintext
+  endpoint — HTTP service uses no TLS; no cryptographic material observed`, and remains a HIGH finding.
+- CBOM and report consumers: `quirk:cmvp-coverage` now names Active CMVP certificates only. Certificates CSRC lists
+  as Historical appear in a new `quirk:cmvp-historical` property, and the report's CMVP column labels them
+  "Historical (not a current validation)" or reads "No Active module in the CMVP catalog." when only Historical
+  certificates exist. Nothing counts a Historical certificate as current coverage.
+- `quirk/compliance/cmvp_cache.json` is now schema 1.1 (`schema_version` `1.1`): each module carries `status` and `sunset_date`,
+  re-read against CSRC for all 53 certificates (18 Active, 35 Historical). A new freshness test fails when an Active
+  certificate's `sunset_date` has passed.
+- `quirk compliance cmvp status` prints Active and Historical columns, and its JSON output gains
+  `active_module_count` and `historical_module_count`. An Active certificate past its sunset date is not counted as
+  Active, is listed in the new `lapsed_active_certificates` / `lapsed_active_count` keys, and makes the command report
+  STALE (exit 1).
+- The CycloneDX specification version of the CBOM stays 1.6.
+- A mail server that answers on an SMTP, IMAP or POP3 STARTTLS port (25, 587, 143 or 110) without offering STARTTLS
+  is now recorded as assessed and raises a new HIGH finding, "Mail service does not offer STARTTLS", on the report and
+  the dashboard. Before, the same server was stored with a scan error and raised no finding of its own. Measured on a
+  two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server, the score moves from 71 to 61 (one HIGH
+  limits it to the top of MODERATE), and scan confidence rises from 68 to 100 because the row is no longer a scan
+  error. A server that offers STARTTLS and then fails the handshake still records a scan error, and so does an SMTP
+  server that answers EHLO with a temporary reply such as "421 too many connections" or rejects both EHLO and HELO.
+  The CBOM no longer lists a TLS protocol component for a mail port that does not offer STARTTLS.
+- A mail port that cannot be reached (no route to the host, network or host down, or a DNS lookup failure) is now
+  recorded as unreachable, like a refused port. It no longer counts as plaintext mail or as missing STARTTLS, and it
+  is no longer a scan error (measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server,
+  71 -> 75).
+- The email scanner now probes every target host on which any scanned port answered, not only hosts with a TLS port,
+  so a mail-only host is assessed. Target hosts it did not probe (none of their scanned ports answered) are named, up
+  to ten, in a new INFO notice, "Email scanner did not probe some target hosts", on the report and the dashboard. The
+  notice changes neither the score nor the confidence (measured on a two-endpoint estate: the changed endpoint plus
+  one ordinary TLS 1.3 server, 75 -> 75); probing a mail-only host adds that host's own mail findings.
+- A resumed scan keeps every email and broker finding of the interrupted scan: all six email protocols, plaintext
+  Kafka, AMQP and Redis, the broker advisories and the new email notice. Before, a resumed report kept only one of the
+  six email protocols and silently dropped the rest.
+- Plaintext Redis on any scanned port is now found by the port fingerprint stage, which sends one PING, and is
+  reported as HIGH "Plaintext Redis listener (no auth)" instead of MEDIUM "TLS handshake blocked assessment" or
+  "Unknown open service" (measured on a two-endpoint estate: the changed endpoint plus one ordinary TLS 1.3 server,
+  73 -> 61; confidence rises to 100). Only a real Redis reply to PING (`+PONG`, `-NOAUTH` or `-DENIED`) counts as
+  plaintext Redis, so another service on a port configured for Redis, such as a POP3 server greeting with `+OK`, no
+  longer raises that HIGH (measured on the same two-endpoint estate, 61 -> 75). A Redis listener found by the
+  fingerprint stage is recorded once, not a second time by the broker scanner, and its host stays in the broker
+  scanner's host list, so the broker scanner still probes that host's default broker ports (Redis TLS on 6380,
+  Kafka, AMQP) as it did when the Redis port was treated as a TLS candidate.
+- The Data in Motion tab no longer lists a refused, timed-out or unreachable port 25 as a STARTTLS stripping risk; only
+  a port 25 on which TLS was negotiated is. It shows the new HIGH "Mail service does not offer STARTTLS", and an
+  email row on which TLS was not negotiated reads INFO "TLS not confirmed" instead of being shown as using TLS.
+- The readiness score version stays 4.1: no scoring rule changed, and a stored scan scores exactly as before (its
+  rows are not re-classified until the target is scanned again). The score movements above come from what new scans
+  record and which findings they raise.
+- REST fuzzing: `http_creds` is now one MEDIUM, spec-level row, "Spec sends authenticated requests to a plaintext
+  HTTP server (declared in the spec, not tested)". It fires when the spec's top-level `servers` list has an `http://`
+  URL and the spec declares authentication, whether or not a credential was given; Swagger 2.0 `schemes`/`host` are
+  not counted. It used to be HIGH and fire only when a dispatched URL was `http://` and a credential existed. As a
+  MEDIUM row it no longer counts toward the fuzz posture score input.
+- Chaos lab: the `fuzz-target` fixture's spec declares a bearer security scheme, so it still produces `http_creds`.
+  Rebuild the image (`docker compose build fuzz-target`). Its global `security` also means the OpenAPI scanner no
+  longer reports `/probe` there as an unauthenticated endpoint.
+- Pinned HTTPS connections (the REST fuzzer, its JWKS fetch and the alg-confusion probe) now check the server
+  certificate against the original host name and send it as SNI and `Host`, while still connecting only to the
+  address QUIRK validated. A certificate valid only for the IP address no longer passes.
+- Score inputs from these changes (the scoring version stays 4.1; no weight, curve or formula changed): `http_creds`
+  leaves the fuzz posture count (no movement on the CLI path, which produced no such row before); authenticated fuzz
+  probes can now surface `hsts_missing` and `alg_confusion` where a 401 used to hide them; merge, notifications,
+  Trends and the dashboard per-scan views apply the console's designated TLS ports, which moves a plaintext HTTP row
+  on such a port to "HTTP on TLS-designated port" (no movement when the console sets no ports); IP-address Kerberos
+  targets can now show etype rows, so weak etypes can appear; and a Kerberos realm-unknown row counts as a scan error.
+
+### Fixed
+
+- REST fuzzing sends the operator's `--auth-*` credential on its ordinary probes, only over HTTPS to the configured
+  base host, never on the forged alg-confusion probe and never over plaintext HTTP. Redirects are not followed, and
+  the secret is redacted from every log record of the run, including the HTTP library's debug lines. Before, the
+  fuzzer sent no credential, so a protected API answered 401 and looked clean.
+- `--fuzz` with a spec given as an in-scope URL now fuzzes that spec: the fuzz phase reuses the copy the OpenAPI
+  phase fetched, with no second fetch. Before, a URL spec was silently not fuzzed. When no spec was loaded the fuzz
+  phase records "OpenAPI spec was not loaded; nothing to fuzz".
+- `--fuzz-budget` below 1 is refused with `QRK-FUZZ-003` and exit 2. Before, 0 or a negative budget sent no probes
+  and read as a clean API.
+- The merged sensor view, notifications, Trends and the dashboard per-scan views now read the console's
+  `scan.tls_designated_ports`, so a plaintext HTTP service on a designated port is "HTTP on TLS-designated port"
+  there as in the per-scan report. Known limit: these surfaces use the console's current ports, not those of the
+  config a scan ran with.
+- A Kerberos target written as an IP address is no longer scanned with the address as its realm. The scanner asks the
+  KDC under a placeholder realm, then reads the realm from the directory's rootDSE, and when neither names one it
+  records a "realm unknown" coverage row that counts as a scan error. Not yet measured against a live KDC.
+- The Kerberos LDAP leg has one hard deadline of `kerberos_seconds`, so a directory that answers a byte at a time
+  cannot stall a target. Short-form numeric IPv4 targets (`127.1`, `2130706433`) and a backslash in a target or in
+  `connectors.kerberos_probe_principal` (YAML and dashboard Settings) are refused before any traffic, and a KDC reply
+  with bytes after the message is reported as an unrecognised reply.
+
 ## [5.32.0] - 2026-12-10
 
 Report Truth. The report, the dashboard and the CBOM now say the same thing about the same scan. Scores from this

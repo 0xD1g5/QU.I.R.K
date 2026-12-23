@@ -284,6 +284,22 @@ export interface HardwareFinding {
   is_partial_scan?: boolean
 }
 
+// Phase 262 D-04 / D-07 — GET /api/hardware/fleet. Each item is the existing
+// HardwareFinding wire shape plus provenance fields (last_seen_kind is derived
+// server-side; "unrecorded" is a legacy row with no scan or sensor key).
+export type LastSeenKind = "scan" | "check_in" | "sensor_push" | "unrecorded"
+
+export interface FleetHardwareFinding extends HardwareFinding {
+  last_seen_kind: LastSeenKind
+  scan_run_id: string | null
+  push_payload_id: string | null
+  scanned_at: string | null
+}
+
+export interface FleetHardwareResponse {
+  devices: FleetHardwareFinding[]
+}
+
 // Phase 39 GAP-04
 export interface DarFinding {
   host: string
@@ -333,6 +349,9 @@ export interface ScanSession {
   rating_cap_reason?: string | null
   // Phase 237 D-09: absent (older server) is treated as "complete".
   status?: "complete" | "running" | "incomplete"
+  // 264 D-06: scoring raised for this session (distinct from status and
+  // from a null score, which means not assessed).
+  score_error?: boolean
   // Phase 250 D-09: the owning job id; absent for CLI-run scans (no config to clone).
   job_id?: string | null
   // Phase 258 CAL-01 D-02 / D-03: the calibration this score was computed
@@ -581,6 +600,8 @@ export interface TrendSessionPoint {
 
 export interface TrendTimeline {
   sessions: TrendSessionPoint[]
+  // 264 D-08: sessions whose scoring failed; they are not plotted.
+  unscored_sessions?: number
 }
 
 // ============== QRAMM (Phase 54) ==============
@@ -816,6 +837,8 @@ export interface SensorRegistryItem {
   sensor_version?: string | null
   last_push_at?: string | null  // ISO datetime string
   status: "current" | "stale" | "unknown"
+  // True until the sensor has sent a verified push. Absent is read as true.
+  legacy_input_accepted?: boolean
 }
 
 export interface SensorRegistryResponse {

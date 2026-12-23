@@ -3,8 +3,10 @@ the push that delivered them, on both the HTTPS and import-results paths."""
 from __future__ import annotations
 from quirk.cli.console_cmd import SKIP_PUSH_CHECK_FOR_TESTS
 
+import hashlib
 import inspect
 import json
+import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -13,7 +15,7 @@ import zstandard
 
 from quirk.cli.console_cmd import _ingest_envelope
 from quirk.db import get_session, init_db
-from quirk.models import CryptoEndpoint, Sensor
+from quirk.models import CryptoEndpoint, Sensor, SensorToken
 
 
 def _seed_sensor(db_path: str, sensor_id: str, segment: str = "dmz") -> None:
@@ -24,6 +26,14 @@ def _seed_sensor(db_path: str, sensor_id: str, segment: str = "dmz") -> None:
                 segment=segment,
                 enrolled_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 expected_cadence_minutes=60,
+            )
+        )
+        # Enrolled the way production enroll does: with a token row.
+        session.add(
+            SensorToken(
+                sensor_id=sensor_id,
+                token_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
         )
         session.commit()

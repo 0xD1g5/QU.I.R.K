@@ -53,7 +53,7 @@ from quirk.sensor_wire import (
     WIRE_DECOMPRESS_LIMIT_BYTES,
     encode_endpoint,
 )
-from quirk.tokens import PUSH_TAG_FIELD, PUSH_TAG_HEADER, mint_token, push_tag, token_hash
+from quirk.tokens import PUSH_TAG_FIELD, PUSH_TAG_HEADER, push_tag, token_hash
 from quirk.util.hosts import is_loopback_host
 from quirk.util.no_redirect import _NoRedirectHandler          # STAB-02 prerequisite
 from quirk.util.url_allowlist import validate_external_url
@@ -385,11 +385,6 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
             # enroll. Only a duplicate key refuses (handled above).
             pass
 
-    # One-time enrollment token (T-108-05: raw token printed once, never stored)
-    raw_token = mint_token()
-    # token_hash is available for context/logging only — console-side storage is Phase 109
-    _token_hash = hashlib.sha256(raw_token.encode()).hexdigest()  # noqa: F841
-
     # Persistent push credentials
     hmac_key = secrets.token_bytes(32).hex()
 
@@ -412,9 +407,13 @@ def _cmd_enroll(args: argparse.Namespace) -> None:
     # Atomic write
     _write_sensor_config(config_path, sensor_cfg)
 
-    # Print the one-time enrollment token — shown once, never written to disk
-    print(f"Enrollment token (shown once — save it now):\n{raw_token}", flush=True)
-    print("WARNING: this token will not be shown again.", file=sys.stderr)
+    # D-16: the sensor side mints no token. The push credential is the token
+    # `quirk console enroll` prints; point the operator at it.
+    print(
+        "Push credential: put the token printed by `quirk console enroll` "
+        "in console_api_token (or pass --api-token).",
+        file=sys.stderr,
+    )
     print(f"Sensor config written to: {config_path}", file=sys.stderr)
 
     sys.exit(0)
@@ -1221,6 +1220,11 @@ def _cmd_merge(args: argparse.Namespace) -> None:
     # --config has been refused, so "no merge was run" leaves no DB behind.
     init_db(db_path)
     output_dir = os.path.dirname(os.path.abspath(db_path))
+    # Phase 266 D-15: findings derived with the console's designated TLS
+    # ports, from the same config path the calibration was read from.
+    from quirk.util.server_config import console_tls_designated_ports
+
+    designated = console_tls_designated_ports(explicit_config, db_path=db_path)
     with get_session(db_path) as db:
         result = merge_scan(
             db,
@@ -1229,6 +1233,7 @@ def _cmd_merge(args: argparse.Namespace) -> None:
             weights=cal_weights,
             output_dir=output_dir,
             calibration_recorded=cal_from_config,
+            tls_designated_ports=designated,
         )
 
     print(f"Merged scan_id: {result['scan_id']}")

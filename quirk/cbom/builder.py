@@ -36,8 +36,8 @@ from cyclonedx.model.crypto import (
 )
 
 from quirk import __version__ as PLATFORM_VERSION  # closes cbom-intel-reports/IN-01 (Phase 77 D-07)
-from quirk.cbom.classifier import classify_algorithm
-from quirk.compliance.cmvp import coverage_for_algorithm  # Phase 81 CMVP-01: informational coverage list
+from quirk.cbom.classifier import classify_algorithm, sized_key_name
+from quirk.compliance.cmvp import coverage_for_algorithm, historical_for_algorithm  # Phase 81 CMVP-01 / 263 D-17
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
 
@@ -79,6 +79,56 @@ DAR_SKIP_PROTOCOLS: frozenset[str] = frozenset({
 
 HARDWARE_PROTOCOLS: frozenset[str] = frozenset({
     "HARDWARE",  # defensive sentinel — HWCOMPAT-05 (Phase 129)
+})
+
+# Phase 263 D-09/D-10: rows that carry no TLS and no cryptographic material.
+# They previously fell through to the Pass-1/2/3 TLS default and became phantom
+# crypto/protocol/tls/* components. Pass 1 registers nothing for them (HTTP only
+# leaves PLAINTEXT_HTTP_COVERAGE_NOTE). NON_ASSET_PROTOCOLS in
+# quirk/intelligence/evidence.py is deliberately NOT widened (it drives scan-error
+# and assessable counts; no score may move).
+NON_TLS_TRANSPORT_PROTOCOLS: frozenset[str] = frozenset({"HTTP", "UNKNOWN", "ERROR"})
+
+# Literal only (T-88-03): never interpolate host or port into a coverage note.
+PLAINTEXT_HTTP_COVERAGE_NOTE = (
+    "plaintext endpoint \u2014 HTTP service uses no TLS; no cryptographic material observed"
+)
+
+# Phase 263 D-11: labels that intentionally take the Pass-3 TLS default. Documentation
+# only, not used in build logic; tests/test_protocol_label_completeness.py enforces that
+# every protocol label assigned in quirk/ and run_scan.py is classified.
+TLS_FAMILY_PROTOCOLS: frozenset[str] = frozenset({
+    "TLS",
+    # Email (quirk/scanner/email_scanner.py EMAIL_PORTS)
+    "SMTPS", "SMTP-STARTTLS", "IMAPS", "IMAP-STARTTLS", "POP3S", "POP3-STARTTLS",
+    # Brokers over TLS (quirk/scanner/broker_scanner.py); the mixed-case Azure label
+    # is the one the scanner actually assigns, the upper-case one is an evidence.py key.
+    "KAFKA-TLS", "REDIS-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "AMQPS/AZURE-SERVICEBUS",
+    "HTTPS/AWS-SQS",
+})
+
+# Pass 2 (certificate components) skip set.
+CERT_PASS_SKIP_PROTOCOLS: frozenset[str] = frozenset({
+    "SSH", "BEARER_TOKEN", "JWT", "CONTAINER", "SOURCE", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS",
+    "CODE_SIGNING",
+    "REST_FUZZ",  # Phase 96 FUZZ-01: no X.509 cert — active fuzz findings carry no TLS metadata
+    "OPENAPI",    # Phase 94 SPEC-01: spec findings carry no X.509 cert — algorithm registered in Pass-1
+    *DAR_SKIP_PROTOCOLS,
+    *MOTION_PLAINTEXT_PROTOCOLS,
+    *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
+    *NON_TLS_TRANSPORT_PROTOCOLS,  # Phase 263 D-10
+})
+
+# Pass 3 (protocol components) skip set.
+PROTOCOL_PASS_SKIP_PROTOCOLS: frozenset[str] = frozenset({
+    "JWT", "BEARER_TOKEN", "CONTAINER", "SOURCE", "AWS", "AZURE",
+    "DNSSEC", "SAML", "KERBEROS", "SMIME", "ADCS", "CODE_SIGNING",
+    "REST_FUZZ",  # Phase 96 FUZZ-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
+    "OPENAPI",    # Phase 94 SPEC-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
+    *DAR_SKIP_PROTOCOLS,
+    *MOTION_PLAINTEXT_PROTOCOLS,
+    *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
+    *NON_TLS_TRANSPORT_PROTOCOLS,  # Phase 263 D-10
 })
 
 
@@ -341,20 +391,6 @@ def _normalize_bom_ref_key(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]", "_", name).lower()
 
 
-def _fips_status(nist_level: int | None) -> str:
-    """Return FIPS 140-3 approval status from NIST quantum security level.
-
-    Per Phase 52 D-02:
-        nist_level >= 1    -> "approved"     (quantum-safe or NIST-approved classical)
-        nist_level == 0    -> "non-approved" (quantum-vulnerable: RSA, 3DES, etc.)
-        nist_level is None -> "non-approved" (unknown algorithm)
-
-    The "certified" tier is reserved for a future phase with CMVP attestation
-    support (Phase 52 D-01) and is intentionally never emitted in v4.7.
-    """
-    return "approved" if (nist_level is not None and nist_level >= 1) else "non-approved"
-
-
 def _make_algorithm_component(
     name: str,
     bom_ref_key: str,
@@ -370,16 +406,28 @@ def _make_algorithm_component(
         execution_environment=CryptoExecutionEnvironment.SOFTWARE_PLAIN_RAM,
         parameter_set_identifier=str(key_size) if key_size is not None else None,
     )
-    # Phase 81 CMVP-01 / D-81-R3: attach an *additional* informational property
-    # listing CMVP modules that cover this algorithm family. NEVER mutate
-    # _fips_status() — v4.10-D-01 forbids activating the "certified" tier from
-    # algorithm-name matching alone. This Property is alongside, not inside,
-    # the existing quirk:fips140-3-status property.
-    properties = [Property(name="quirk:fips140-3-status", value=_fips_status(nist_level))]
+    # quirk:fips140-3-status comes from the sourced FIPS 140-3 approved-algorithm
+    # table (Phase 263 D-07), never from the NIST quantum level and never from
+    # CMVP name matching. v4.10-D-01 still forbids the "certified" tier. Phase 81
+    # CMVP-01 / D-81-R3: quirk:cmvp-coverage is an *additional* informational
+    # property alongside it. Note: when a bare name is registered several times,
+    # _register_algorithm keeps the worst-case status and its key_size (CR-02).
+    # Imported here, not at module top: fips_approved imports quirk.cbom.classifier,
+    # whose package __init__ imports this module, so a top-level import makes
+    # `import quirk.compliance.fips_approved` fail in a fresh interpreter.
+    from quirk.compliance.fips_approved import fips_status
+
+    properties = [Property(name="quirk:fips140-3-status", value=fips_status(name, key_size))]
     _cmvp_coverage = coverage_for_algorithm(name)
     if _cmvp_coverage:
         _module_names = ", ".join(m["name"] for m in _cmvp_coverage)
         properties.append(Property(name="quirk:cmvp-coverage", value=_module_names))
+    # Phase 263 D-17: quirk:cmvp-coverage is Active-only. Historical certificates
+    # are listed separately and are never current coverage. Revoked never appears.
+    _cmvp_historical = historical_for_algorithm(name)
+    if _cmvp_historical:
+        _hist_names = ", ".join(m["name"] for m in _cmvp_historical)
+        properties.append(Property(name="quirk:cmvp-historical", value=_hist_names))
     return Component(
         name=name,
         type=ComponentType.CRYPTOGRAPHIC_ASSET,
@@ -425,11 +473,55 @@ def _register_algorithm(
     registry: dict[str, Component],
     key_size: int | None = None,
 ) -> str:
-    """Ensure an algorithm component exists in registry; return its bom_ref key."""
+    """Ensure an algorithm component exists in registry; return its bom_ref key.
+
+    A bare name (``RSA``) registered again with a key_size whose FIPS verdict is
+    worse than the existing component's is rebuilt at that key_size (Phase 263
+    review CR-02). On an equal verdict the smaller key_size wins (review
+    iteration 2 WR-02). The component therefore carries the worst-case status
+    and the weakest key's parameterSetIdentifier, whatever the endpoint order.
+    """
     bom_ref_key = _normalize_bom_ref_key(name)
     if bom_ref_key not in registry:
         registry[bom_ref_key] = _make_algorithm_component(name, bom_ref_key, key_size)
+    elif key_size is not None:
+        from quirk.compliance.fips_approved import FIPS_STATUS_RANK, fips_status
+
+        existing = registry[bom_ref_key]
+        current = next(
+            (p.value for p in existing.properties if p.name == "quirk:fips140-3-status"),
+            None,
+        )
+        candidate = fips_status(existing.name, key_size)
+        cur_rank = FIPS_STATUS_RANK.get(current, 0)
+        cand_rank = FIPS_STATUS_RANK.get(candidate, 0)
+        cur_size = existing.crypto_properties.algorithm_properties.parameter_set_identifier
+        if cand_rank > cur_rank or (
+            cand_rank == cur_rank and _is_smaller_key(key_size, cur_size)
+        ):
+            registry[bom_ref_key] = _make_algorithm_component(
+                existing.name, bom_ref_key, key_size
+            )
     return bom_ref_key
+
+
+def _is_smaller_key(candidate, current) -> bool:
+    """True when ``candidate`` names a smaller key than ``current`` (WR-02).
+
+    ``current`` is a parameterSetIdentifier string or None; None loses to any
+    size. A value that is not a whole number never replaces, so a malformed size
+    from a connector cannot raise here.
+    """
+    try:
+        cand = int(candidate)
+    except (TypeError, ValueError):
+        return False
+    if current is None:
+        return True
+    try:
+        return cand < int(current)
+    except (TypeError, ValueError):
+        return False
 
 
 def _extract_fp(service_detail: str | None) -> str | None:
@@ -548,16 +640,22 @@ def _is_non_inventory_row(ep) -> bool:
     TIMEOUT with no negotiated TLS version) would otherwise fall through to the
     default TLS branches and emit phantom algorithm, certificate and
     ``crypto/protocol/tls/...`` components.
+
+    Phase 265 review WR-05: a ``STARTTLS_NOT_OFFERED`` row is a positive
+    observation that TLS is not offered on that mail port (the report raises a
+    HIGH for it), so it registers no component either, like the plaintext broker
+    rows; otherwise Pass 3 declared a TLS protocol asset the scanner says is absent.
     """
     # A-04: imported here, not at module level. evidence.py imports
     # quirk.engine.findings_evaluator at module level, and the evaluator imports this
     # builder (function-locally since 255-06); a module-level import here would let
     # the CBOM module pull the evaluator in at import time and reopen that cycle.
+    from quirk.engine.findings_evaluator import is_starttls_not_offered_row
     from quirk.intelligence.evidence import NON_ASSET_PROTOCOLS, is_unanswered_email_probe
 
     if str(getattr(ep, "protocol", "") or "").upper() in NON_ASSET_PROTOCOLS:
         return True
-    return is_unanswered_email_probe(ep)
+    return is_unanswered_email_probe(ep) or is_starttls_not_offered_row(ep)
 
 
 def _make_vex_entry(item: dict) -> Optional[Vulnerability]:
@@ -837,6 +935,14 @@ def build_cbom(
             # D-08: Plaintext broker subfamilies: no encryption to catalog (the absence IS the finding)
             pass
 
+        elif ep.protocol in NON_TLS_TRANSPORT_PROTOCOLS:
+            # Phase 263 D-09/D-10: no TLS, no crypto material; register nothing.
+            if (
+                ep.protocol == "HTTP"
+                and PLAINTEXT_HTTP_COVERAGE_NOTE not in coverage_notes
+            ):
+                coverage_notes.append(PLAINTEXT_HTTP_COVERAGE_NOTE)
+
         else:
             # TLS (default for backwards compatibility with existing protocol values)
             if ep.cipher_suite and ep.cipher_suite.upper() not in ("SSH", ""):
@@ -845,9 +951,9 @@ def build_cbom(
 
             # Certificate public key algorithm
             if ep.cert_pubkey_alg:
-                pubkey_name = ep.cert_pubkey_alg
-                if ep.cert_pubkey_size:
-                    pubkey_name = f"{ep.cert_pubkey_alg}-{ep.cert_pubkey_size}"
+                # 263 review iteration 2 CR-01: one shared naming rule with the
+                # report inventory; only a sized family takes the -<size> suffix.
+                pubkey_name = sized_key_name(ep.cert_pubkey_alg, ep.cert_pubkey_size)
                 _register_algorithm(pubkey_name, algo_registry, key_size=ep.cert_pubkey_size)
 
             # Certificate signature algorithm
@@ -860,15 +966,7 @@ def build_cbom(
     for ep in endpoints:
         if _is_non_inventory_row(ep):
             continue  # Phase 255 CBOM-05 D-26: not an asset
-        if ep.protocol in (
-            "SSH", "BEARER_TOKEN", "JWT", "CONTAINER", "SOURCE", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS",
-            "CODE_SIGNING",
-            "REST_FUZZ",  # Phase 96 FUZZ-01: no X.509 cert — active fuzz findings carry no TLS metadata
-            "OPENAPI",    # Phase 94 SPEC-01: spec findings carry no X.509 cert — algorithm registered in Pass-1
-            *DAR_SKIP_PROTOCOLS,
-            *MOTION_PLAINTEXT_PROTOCOLS,
-            *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
-        ):
+        if ep.protocol in CERT_PASS_SKIP_PROTOCOLS:
             # BEARER_TOKEN (Phase 94 TOKEN-02) and JWT have no X.509 cert components —
             # their algorithm was already registered in Pass 1.
             # CODE_SIGNING (Phase 95 CSIGN-03): cert components emitted in the fingerprint
@@ -1063,15 +1161,7 @@ def build_cbom(
             )
             protocol_components.append(proto_component)
 
-        elif ep.protocol in (
-            "JWT", "BEARER_TOKEN", "CONTAINER", "SOURCE", "AWS", "AZURE",
-            "DNSSEC", "SAML", "KERBEROS", "SMIME", "ADCS", "CODE_SIGNING",
-            "REST_FUZZ",  # Phase 96 FUZZ-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
-            "OPENAPI",    # Phase 94 SPEC-01: no ProtocolProperties; skipped to prevent phantom protocol:tls components
-            *DAR_SKIP_PROTOCOLS,
-            *MOTION_PLAINTEXT_PROTOCOLS,
-            *HARDWARE_PROTOCOLS,  # HWCOMPAT-05: defensive skip for hardware endpoints (Phase 129)
-        ):
+        elif ep.protocol in PROTOCOL_PASS_SKIP_PROTOCOLS:
             # These are not TLS/SSH network protocols — no ProtocolProperties component.
             # Their cryptographic assets are captured in Pass 1 (algorithms) and Pass 2 (certificates).
             # BEARER_TOKEN added Phase 94 TOKEN-02: no ProtocolProperties (bearer is not a transport protocol).
@@ -1278,7 +1368,7 @@ def build_cbom(
     )
 
     # D-06 / SCORE-CBOM-01: attach affirmative no-crypto markers accumulated during Pass-1
-    for note in coverage_notes:
+    for note in dict.fromkeys(coverage_notes):  # Phase 263: attach each note once
         _emit_coverage_note(root_component, note)
 
     metadata = BomMetaData(

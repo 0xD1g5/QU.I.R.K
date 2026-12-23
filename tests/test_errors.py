@@ -113,3 +113,21 @@ def test_fuzz_002_cause_agrees_with_max_fuzz_budget():
     assert str(MAX_FUZZ_BUDGET) in entry.fix, (
         f"FUZZ-002 fix does not mention MAX_FUZZ_BUDGET ({MAX_FUZZ_BUDGET}): {entry.fix!r}"
     )
+
+
+def test_fuzz_003_fix_mentions_max_fuzz_budget():
+    """266 D-12/D-13: FUZZ-003 (the --fuzz-budget floor) names the valid range,
+    and its upper end derives from MAX_FUZZ_BUDGET rather than a literal.
+
+    Falsifiability: change MAX_FUZZ_BUDGET without touching errors.py while the
+    fix string holds a hard-coded number, and this fails; delete FUZZ-003 and
+    the registry lookup raises KeyError.
+    """
+    from quirk.scanner.rest_fuzzer import MAX_FUZZ_BUDGET
+
+    entry = ERROR_REGISTRY["FUZZ-003"]
+    assert str(MAX_FUZZ_BUDGET) in entry.fix, (
+        f"FUZZ-003 fix does not mention MAX_FUZZ_BUDGET ({MAX_FUZZ_BUDGET}): {entry.fix!r}"
+    )
+    assert "at least 1" in entry.cause
+    assert "clean API" in entry.cause

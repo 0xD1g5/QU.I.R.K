@@ -25,7 +25,18 @@ def src() -> str:
 
 
 def test_run_scan_imports_email_scanner(src: str):
-    assert "from quirk.scanner.email_scanner import scan_email_targets" in src
+    # Phase 265-05 widened the import (EMAIL_PROTOCOL_LABELS joined it), so
+    # check the import by AST rather than by one exact source line.
+    import ast
+
+    imported = {
+        alias.name
+        for node in ast.parse(src).body
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "quirk.scanner.email_scanner"
+        for alias in node.names
+    }
+    assert "scan_email_targets" in imported
 
 
 def test_run_scan_imports_evaluate_email_endpoints(src: str):

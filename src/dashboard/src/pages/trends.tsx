@@ -207,6 +207,12 @@ export function TrendsPage() {
             Run two or more scans to see the score &amp; pillar timeline.
           </p>
         )}
+        {/* 264 D-08: sessions whose scoring failed are not plotted; say how many. */}
+        {!timelineLoading && !timelineError && (timelineData?.unscored_sessions ?? 0) > 0 && (
+          <p className="text-muted-foreground text-sm" data-unscored-sessions="">
+            {timelineData?.unscored_sessions} session(s) could not be scored and are not plotted.
+          </p>
+        )}
       </section>
 
       <Card>

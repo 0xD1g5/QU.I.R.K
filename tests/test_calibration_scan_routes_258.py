@@ -274,7 +274,9 @@ def _sensor_evidence(Session) -> dict:
 @pytest.fixture()
 def sensor_env(env):
     """Pushed sensor rows (scan_run_id NULL by design, sensor_id set) are the
-    newest session; two MergeRuns, the latest recorded lenient + O_MERGE."""
+    newest session; two MergeRuns, the latest recorded lenient + O_MERGE.
+    Phase 264 D-05: the sensor row is scanned before the lenient run, so the
+    first MergeRun at or after the session's last scan is also the newest."""
     client, Session, decoy = env
     db = Session()
     db.add(_endpoint(None, TS_S, segment="s1", sensor_id="sensor-1"))
@@ -301,8 +303,9 @@ def test_segment_headline_uses_the_latest_merge_run_calibration(sensor_env):
 
 
 # ---------------------------------------------------------------------------
-# 258 review WR-04 / A-05: merged sensor rows get the latest MergeRun's recorded
-# calibration on every surface, with or without ?segment=; rows from one
+# 258 review WR-04 / A-05: merged sensor rows get the recorded calibration of
+# the first MergeRun at or after the session's last scan (here also the newest,
+# Phase 264 D-05) on every surface, with or without ?segment=; rows from one
 # local scan keep that scan's own calibration even under ?segment=.
 # ---------------------------------------------------------------------------
 
@@ -461,7 +464,8 @@ def test_legacy_history_row_never_borrows_a_prefix_matched_scans_calibration(env
 # 258 review-2 WR-01 / A-05: the latest-headline window is SESSION_BRACKET
 # wide and has no origin filter, so it can hold sensor rows AND a local scan
 # that ran within 5 minutes. A scored set that includes sensor rows is a
-# merged view and uses the latest MergeRun's calibration, so the unsegmented
+# merged view and uses the calibration of the first MergeRun at or after the
+# session's last scan (here also the newest), so the unsegmented
 # headline, ?segment= and the History row never disagree on calibration.
 # ---------------------------------------------------------------------------
 

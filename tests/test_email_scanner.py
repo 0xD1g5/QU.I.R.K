@@ -348,11 +348,18 @@ def test_fallback_smtp_starttls_returns_tls_metadata(mock_smtplib, mock_sslyze):
     smtp_instance.__enter__ = MagicMock(return_value=smtp_instance)
     smtp_instance.__exit__ = MagicMock(return_value=False)
     smtp_instance.sock = ssock
+    # Phase 265 D-01: the helper checks the EHLO feature list before STARTTLS.
+    # Review WR-03: smtplib's ehlo() returns (code, msg); the helper reads it.
+    smtp_instance.ehlo.return_value = (250, b"mail.example.com")
+    smtp_instance.has_extn.return_value = True
     mock_smtplib.SMTP.return_value = smtp_instance
 
     ep = _scan_one_fallback_email(
         "mail.example.com", 25, "SMTP-STARTTLS", timeout=5
     )
+    assert ep.tls_blocker_reason is None
+    assert ep.scan_error is None
+    assert ep.tls_version == "TLSv1.2"
 
     assert ep is not None, "Fallback must return a CryptoEndpoint"
     # At minimum, fallback should attempt STARTTLS — not raise
@@ -363,6 +370,26 @@ def test_fallback_smtp_starttls_returns_tls_metadata(mock_smtplib, mock_sslyze):
 
 
 @patch("quirk.scanner.email_scanner._scan_one_sslyze_email", return_value=None)
+@patch("quirk.scanner.email_scanner.smtplib")
+def test_fallback_smtp_without_starttls_extension_is_not_offered(mock_smtplib, mock_sslyze):
+    """Phase 265 D-01: no STARTTLS in the EHLO features -> STARTTLS_NOT_OFFERED."""
+    smtp_instance = MagicMock()
+    smtp_instance.ehlo.return_value = (250, b"mail.example.com")
+    smtp_instance.has_extn.return_value = False
+    mock_smtplib.SMTP.return_value = smtp_instance
+
+    ep = _scan_one_fallback_email(
+        "mail.example.com", 25, "SMTP-STARTTLS", timeout=5
+    )
+
+    assert ep.tls_blocker_reason == "STARTTLS_NOT_OFFERED"
+    assert ep.scan_error is None
+    assert not ep.tls_version
+    smtp_instance.starttls.assert_not_called()
+    smtp_instance.has_extn.assert_called_with("starttls")
+
+
+@patch("quirk.scanner.email_scanner._scan_one_sslyze_email", return_value=None)
 @patch("quirk.scanner.email_scanner.imaplib")
 def test_fallback_imap_starttls_returns_tls_metadata(mock_imaplib, mock_sslyze):
     """EMAIL-07: When sslyze returns None, imaplib fallback runs IMAP STARTTLS path."""
@@ -370,6 +397,8 @@ def test_fallback_imap_starttls_returns_tls_metadata(mock_imaplib, mock_sslyze):
 
     imap_instance = MagicMock()
     imap_instance.sock = ssock
+    # Phase 265 D-01: the helper reads the CAPABILITY list before upgrading.
+    imap_instance.capabilities = ("IMAP4REV1", "STARTTLS")
     imap_instance.starttls.return_value = ("OK", [b"Begin TLS negotiation"])
     mock_imaplib.IMAP4.return_value = imap_instance
 
@@ -378,6 +407,29 @@ def test_fallback_imap_starttls_returns_tls_metadata(mock_imaplib, mock_sslyze):
     )
 
     assert ep is not None, "Fallback must return a CryptoEndpoint for IMAP-STARTTLS"
+    # Phase 265: tightened so the test cannot pass vacuously through the new
+    # STARTTLS_NOT_OFFERED branch.
+    assert ep.tls_blocker_reason is None
+    assert ep.scan_error is None
+    assert ep.tls_version == "TLSv1.2"
+
+
+@patch("quirk.scanner.email_scanner._scan_one_sslyze_email", return_value=None)
+@patch("quirk.scanner.email_scanner.imaplib")
+def test_fallback_imap_without_starttls_capability_is_not_offered(mock_imaplib, mock_sslyze):
+    """Phase 265 D-01: no STARTTLS in CAPABILITY -> assessed STARTTLS_NOT_OFFERED."""
+    imap_instance = MagicMock()
+    imap_instance.capabilities = ("IMAP4REV1", "AUTH=PLAIN")
+    mock_imaplib.IMAP4.return_value = imap_instance
+
+    ep = _scan_one_fallback_email(
+        "mail.example.com", 143, "IMAP-STARTTLS", timeout=5
+    )
+
+    assert ep.tls_blocker_reason == "STARTTLS_NOT_OFFERED"
+    assert ep.scan_error is None
+    assert not ep.tls_version
+    imap_instance.starttls.assert_not_called()
 
 
 @patch("quirk.scanner.email_scanner._scan_one_sslyze_email", return_value=None)
@@ -388,6 +440,8 @@ def test_fallback_pop3_starttls_returns_tls_metadata(mock_poplib, mock_sslyze):
 
     pop3_instance = MagicMock()
     pop3_instance.sock = ssock
+    # Phase 265 D-01: the helper reads CAPA before STLS.
+    pop3_instance.capa.return_value = {"STLS": [], "USER": []}
     pop3_instance.stls.return_value = b"+OK Begin TLS"
     mock_poplib.POP3.return_value = pop3_instance
 
@@ -396,6 +450,29 @@ def test_fallback_pop3_starttls_returns_tls_metadata(mock_poplib, mock_sslyze):
     )
 
     assert ep is not None, "Fallback must return a CryptoEndpoint for POP3-STARTTLS"
+    # Phase 265: tightened so the test cannot pass vacuously through the new
+    # STARTTLS_NOT_OFFERED branch.
+    assert ep.tls_blocker_reason is None
+    assert ep.scan_error is None
+    assert ep.tls_version == "TLSv1.2"
+
+
+@patch("quirk.scanner.email_scanner._scan_one_sslyze_email", return_value=None)
+@patch("quirk.scanner.email_scanner.poplib")
+def test_fallback_pop3_without_stls_capability_is_not_offered(mock_poplib, mock_sslyze):
+    """Phase 265 D-01: no STLS in CAPA -> assessed STARTTLS_NOT_OFFERED."""
+    pop3_instance = MagicMock()
+    pop3_instance.capa.return_value = {"USER": [], "UIDL": []}
+    mock_poplib.POP3.return_value = pop3_instance
+
+    ep = _scan_one_fallback_email(
+        "mail.example.com", 110, "POP3-STARTTLS", timeout=5
+    )
+
+    assert ep.tls_blocker_reason == "STARTTLS_NOT_OFFERED"
+    assert ep.scan_error is None
+    assert not ep.tls_version
+    pop3_instance.stls.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

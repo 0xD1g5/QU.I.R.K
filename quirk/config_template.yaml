@@ -162,7 +162,7 @@ connectors:
   # vault_transit_mount: "transit"  # default transit mount path
   # vault_tls_verify: true          # set false for self-signed HTTPS Vault
   # -- Email scanner (Phase 32) --
-  enable_email: true  # on: requires-targets - has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener; already on by default via the standard profile, written explicitly so the value is authoritative
+  enable_email: true  # on: requires-targets - has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port; already on by default via the standard profile, written explicitly so the value is authoritative
   # -- Broker scanner (optional, requires: pip install 'quirk-scanner[kafka,redis]') --
   # Broker scanner (Phase 33 — D-10/D-01)
   enable_broker: true  # on: requires-targets - like email, probes every host where the port scan found a TLS listener, plus any broker_targets hosts; broker_azure_namespaces / broker_sqs_regions ADD cloud-broker probes, they do not narrow the host sweep

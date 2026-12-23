@@ -19,7 +19,10 @@ Each disposition is then checked structurally, not just listed:
     The call passes both ``profile=`` and ``weights=``, and the root name of
     each value is bound in the enclosing function from a call to
     ``resolve_scan_calibration``, ``resolve_merge_calibration`` or a resolver
-    helper (``_session_calibration``) whose own body calls one of them.
+    helper (``_session_calibration``, ``resolve_sensor_session_calibration``)
+    whose own body calls one of them. Phase 264 D-02: a
+    ``resolve_merge_calibration`` call that passes neither a run nor
+    ``as_of=`` (the newest-run path) is red outside calibration.py.
 ``recorder``
     ``reports/writer.py`` / ``reports/executive.py``: values bound from
     ``calibration_from_cfg``, the same function ``run_scan.py`` records the
@@ -88,7 +91,7 @@ ENTRY_POINTS = frozenset(
 RESOLVERS = frozenset({"resolve_scan_calibration", "resolve_merge_calibration"})
 # Resolver helpers: accepted only if their own body calls a RESOLVERS name
 # (checked in _check_resolver_helpers, not trusted from this set).
-RESOLVER_HELPERS = frozenset({"_session_calibration"})
+RESOLVER_HELPERS = frozenset({"_session_calibration", "resolve_sensor_session_calibration"})
 RECORDER_SOURCE = "calibration_from_cfg"
 CONSOLE_SOURCE = "load_console_calibration"
 
@@ -99,8 +102,8 @@ DISPOSITIONS: Dict[Site, str] = {
     ("quirk/dashboard/api/routes/sensor.py", "run_auto_merge", "merge_scan"): "console",
     ("quirk/dashboard/api/routes/merge.py", "get_merge_latest", "compute_readiness_score"): "resolver",
     ("quirk/dashboard/api/routes/scan.py", "_derive_roadmap", "compute_item_lifts"): "pass-through",
-    ("quirk/dashboard/api/routes/scan.py", "lift_context_for_scan", "compute_readiness_score"): "resolver",
-    ("quirk/dashboard/api/routes/scan.py", "lift_context_for_scan", "compute_item_lifts"): "resolver",
+    ("quirk/dashboard/api/routes/scan.py", "lift_context_for_endpoints", "compute_readiness_score"): "resolver",
+    ("quirk/dashboard/api/routes/scan.py", "lift_context_for_endpoints", "compute_item_lifts"): "resolver",
     ("quirk/dashboard/api/routes/scan.py", "list_scans", "compute_readiness_score"): "resolver",
     ("quirk/dashboard/api/routes/scan.py", "get_latest_scan", "compute_readiness_score"): "resolver",
     ("quirk/dashboard/api/routes/scan.py", "get_latest_scan", "compute_projected_score"): "resolver",
@@ -674,3 +677,86 @@ def test_mutation_recorded_default_true_is_red() -> None:
         "calibration_recorded: bool = True,",
     )
     assert any("merge_scan" in b for b in _recorded_defaults(sources))
+
+
+# ---------------------------------------------------------------------------
+# Phase 264 D-02: no bare newest-run merge calibration outside the resolver
+# ---------------------------------------------------------------------------
+
+CALIBRATION_MODULE = "quirk/intelligence/calibration.py"
+
+
+def _bare_merge_calibration_calls(sources: Dict[str, str]) -> List[str]:
+    """``path:line`` of every ``resolve_merge_calibration`` call in quirk/,
+    outside calibration.py, that passes neither a run (second positional or
+    ``merge_run=``) nor ``as_of=``. Such a call scores with the newest
+    MergeRun, which is right only for the merged view (D-04), and that view
+    passes its run explicitly. A sensor session goes through
+    resolve_sensor_session_calibration."""
+    out: List[str] = []
+    for rel, src in sorted(sources.items()):
+        if not rel.startswith("quirk/") or rel == CALIBRATION_MODULE:
+            continue
+        for node in ast.walk(ast.parse(src, filename=rel)):
+            if not isinstance(node, ast.Call):
+                continue
+            if _call_name(node) != "resolve_merge_calibration":
+                continue
+            if len(node.args) >= 2:
+                continue
+            if any(kw.arg in ("merge_run", "as_of") for kw in node.keywords):
+                continue
+            out.append(f"{rel}:{node.lineno}")
+    return out
+
+
+def test_no_bare_merge_calibration_call() -> None:
+    sources = _load_sources()
+    bare = _bare_merge_calibration_calls(sources)
+    assert not bare, (
+        "resolve_merge_calibration called with neither a run nor as_of "
+        f"(scores a sensor session with the newest merge): {bare}"
+    )
+    # The session helper is a real resolver helper (its body calls a resolver).
+    assert "resolve_sensor_session_calibration" in _resolver_names(_Tree(sources))
+    # Non-vacuity: the scan sees the live, allowed calls.
+    calls = [
+        rel for rel, src in sources.items() if rel.startswith("quirk/")
+        for node in ast.walk(ast.parse(src, filename=rel))
+        if isinstance(node, ast.Call)
+        and _call_name(node) == "resolve_merge_calibration"
+    ]
+    assert "quirk/dashboard/api/routes/merge.py" in calls, calls
+
+
+def test_mutation_bare_merge_calibration_call_is_red() -> None:
+    sources = dict(_load_sources())
+    sources["quirk/_gate_scratch_264.py"] = (
+        "from quirk.intelligence import calibration as cal\n"
+        "from quirk.intelligence.calibration import resolve_merge_calibration\n\n"
+        "def history(db):\n"
+        "    a = resolve_merge_calibration(db)\n"
+        "    return a, cal.resolve_merge_calibration(db)\n"
+    )
+    bare = _bare_merge_calibration_calls(sources)
+    assert bare == ["quirk/_gate_scratch_264.py:5", "quirk/_gate_scratch_264.py:6"], bare
+    # A reintroduced bare call at a live site is red too.
+    live = _mutated(
+        "quirk/intelligence/trends.py",
+        "return resolve_sensor_session_calibration(db, endpoints)",
+        "return resolve_merge_calibration(db)",
+    )
+    assert any(b.startswith("quirk/intelligence/trends.py:") for b in
+               _bare_merge_calibration_calls(live))
+
+
+def test_mutation_bare_call_with_merge_run_kw_is_green() -> None:
+    sources = dict(_load_sources())
+    sources["quirk/_gate_scratch_264.py"] = (
+        "from quirk.intelligence.calibration import resolve_merge_calibration\n\n"
+        "def view(db, r, t):\n"
+        "    resolve_merge_calibration(db, r)\n"
+        "    resolve_merge_calibration(db, merge_run=r)\n"
+        "    return resolve_merge_calibration(db, as_of=t)\n"
+    )
+    assert _bare_merge_calibration_calls(sources) == []

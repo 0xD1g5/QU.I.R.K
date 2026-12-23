@@ -72,8 +72,10 @@ def test_derive_realm_two_labels():
 
 
 def test_derive_realm_ip_address():
-    """D-06: IPv4 address has no domain portion -- return uppercased as-is."""
-    assert _derive_realm("10.0.0.1") == "10.0.0.1"
+    """D-06 / 266-07 D-17: an IPv4 address is never the realm (None); the scan
+    discovers it from the KDC reply or the LDAP rootDSE instead."""
+    assert _derive_realm("10.0.0.1") is None
+    assert _derive_realm("::1") is None
 
 
 def test_derive_realm_single_label():
@@ -164,13 +166,16 @@ def test_as_req_tcp_primary():
     assert any(ep.cert_pubkey_alg == "rc4-hmac" for ep in results)
 
 
-def test_as_req_udp_fallback():
+def test_as_req_udp_fallback(monkeypatch):
     """KERB-01: When TCP fails (socket.error), UDP fallback is attempted.
 
     _probe_kdc raises socket.error; _probe_kdc_udp is then called and its
-    etypes are used.
+    etypes are used.  266-07 D-18: the IP target's realm is pinned by
+    fixed_ip_realm, so no placeholder probe reaches 10.0.0.1.
     """
     import quirk.scanner.kerberos_scanner as kmod
+    from tests.kerberos_wire_helpers import fixed_ip_realm
+    fixed_ip_realm(monkeypatch, kmod)
     ldap_ok = {"ldap_status": "skipped"}
     with patch.object(kmod, "IMPACKET_AVAILABLE", True), \
          _patch_probe_kdc_raises(kmod, OSError("Connection refused")) as mock_tcp, \
@@ -451,8 +456,11 @@ def test_kerberos_session_start_stamps_all_endpoints():
 # Phase 235.3 D-05: per-target outcomes (stubbed transport; no impacket needed)
 # ---------------------------------------------------------------------------
 
-def test_outcome_both_transports_down_is_unreachable_row_kept():
+def test_outcome_both_transports_down_is_unreachable_row_kept(monkeypatch):
     import quirk.scanner.kerberos_scanner as kmod
+    from tests.kerberos_wire_helpers import fixed_ip_realm
+    # 266-07 D-18: realm pinned; no placeholder probe reaches 10.0.0.1.
+    fixed_ip_realm(monkeypatch, kmod)
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["10.0.0.1"])
     with patch.object(kmod, "IMPACKET_AVAILABLE", True), \
@@ -506,3 +514,74 @@ def test_outcome_label_contract_violation_propagates():
          _patch_probe_ldap(kmod, {"ldap_status": "skipped"}):
         with pytest.raises(TargetOutcomeContractError):
             scan_kerberos_targets(["kdc.example.com"], timeout=5, outcomes=sink)
+
+
+# ---------------------------------------------------------------------------
+# 266-06 D-20 / D-21 / D-23: refused targets are refused before any traffic
+# ---------------------------------------------------------------------------
+
+_SHORT_FORM_REASON = (
+    "KDC target looks like a short-form IPv4 address; write the full dotted "
+    "address or the host name"
+)
+
+# RESEARCH M6: every value below passed validation before 266-06 and the
+# resolver read it as an IPv4 address ("0" -> 0.0.0.0, "127.1" -> 127.0.0.1,
+# "123" -> 0.0.0.123; "010.0.0.1" is decimal on macOS, octal on glibc).
+_SHORT_FORM_TARGETS = [
+    "0", "127.1", "10.1", "2130706433", "0x7f.1", "0x7f000001", "010.0.0.1",
+    "123", "0X7F.1", "127.1.",
+]
+
+
+def _refuse_all_traffic(monkeypatch):
+    import quirk.scanner.kerberos_scanner as kmod
+
+    monkeypatch.setattr(kmod, "IMPACKET_AVAILABLE", True)
+    for name in ("_probe_kdc", "_probe_kdc_udp", "_probe_ldap_anon"):
+        monkeypatch.setattr(
+            kmod, name,
+            lambda *a, _n=name, **k: pytest.fail(f"{_n} called for a refused target"))
+    return kmod
+
+
+@pytest.mark.parametrize("target", _SHORT_FORM_TARGETS)
+def test_short_form_ipv4_target_is_refused(target):
+    from quirk.scanner.kerberos_scanner import _invalid_target_reason
+
+    assert _invalid_target_reason(target) == _SHORT_FORM_REASON
+
+
+@pytest.mark.parametrize("target", ["12.34.example", "10.0.0.1", "dc.quirk.lab", "::1",
+                                    "0x7f.example", "dc1.10.lab"])
+def test_short_form_rule_keeps_real_names_and_dotted_addresses(target):
+    from quirk.scanner.kerberos_scanner import _invalid_target_reason
+
+    assert _invalid_target_reason(target) is None
+
+
+@pytest.mark.parametrize("target", _SHORT_FORM_TARGETS)
+def test_short_form_ipv4_target_sends_no_traffic(monkeypatch, target):
+    kmod = _refuse_all_traffic(monkeypatch)
+    rows = kmod.scan_kerberos_targets([target], timeout=1)
+    assert len(rows) == 1
+    assert rows[0].service_detail == "kerberos-unreachable"
+    assert rows[0].scan_error_category == "invalid_input"
+    assert rows[0].scan_error == _SHORT_FORM_REASON
+
+
+@pytest.mark.parametrize("target", ["dc\\", "\\dc", "QUIRK\\dc", "d\\c.lab",
+                                    "dc.quirk.lab\\"])
+def test_backslash_target_is_refused_and_sends_no_traffic(monkeypatch, target):
+    from quirk.scanner.kerberos_scanner import _invalid_target_reason
+
+    reason = _invalid_target_reason(target)
+    # RESEARCH M7: the trusted-targets gate (parse_target) already refuses
+    # these; the reason names the gate, and the port rule.
+    assert reason == ("KDC target must be a bare host name or IP address; the "
+                      "trusted-targets gate does not read it as one host (the "
+                      "port is always 88)")
+    kmod = _refuse_all_traffic(monkeypatch)
+    rows = kmod.scan_kerberos_targets([target], timeout=1)
+    assert [(r.service_detail, r.scan_error_category, r.scan_error) for r in rows] == [
+        ("kerberos-unreachable", "invalid_input", reason)]

@@ -512,3 +512,62 @@ def test_openapi_url_valid_spec_records_answered():
                return_value=_fake_http_resp(200, json.dumps(spec).encode())):
         _scan_spec(_SPEC_URL, cfg_targets=["api.example.com"], outcomes=sink)
     assert [r.kind for r in sink.resolved()] == ["answered"]
+
+
+# ---------------------------------------------------------------------------
+# 266 D-09: load_openapi_spec split and the spec_dict seam
+# ---------------------------------------------------------------------------
+
+_SEAM_SPEC = {
+    "openapi": "3.0.0", "info": {"title": "t", "version": "1"},
+    "servers": [{"url": "http://api.example.com"}],
+    "components": {"securitySchemes": {"jwt": {
+        "type": "http", "scheme": "bearer", "bearerFormat": "RS256"}}},
+    "paths": {"/a": {"get": {"responses": {"200": {"description": "ok"}}}}},
+}
+
+
+def _row_key(ep):
+    return (ep.host, ep.port, ep.protocol, ep.service_detail, ep.severity, ep.cert_pubkey_alg)
+
+
+def test_scan_rows_equal_extract_of_loaded_dict(tmp_path, monkeypatch):
+    # The [api] extra is absent from CI .[all]; the load/extract path does not
+    # need the validator, so pin availability rather than skipping.
+    from quirk.scanner import openapi_scanner as _oa
+
+    monkeypatch.setattr(_oa, "OPENAPI_AVAILABLE", True)
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(_SEAM_SPEC))
+    via_scan = [_row_key(e) for e in _oa.scan_openapi_spec(str(spec))]
+    via_load = [_row_key(e) for e in _oa.extract_crypto_posture(_oa.load_openapi_spec(str(spec)))]
+    assert via_scan == via_load
+    assert via_scan  # the fixture yields rows, so equality is not vacuous
+
+
+def test_scan_spec_dict_seam_skips_load_and_matches_rows(tmp_path, monkeypatch):
+    from quirk.scanner import openapi_scanner as _oa
+
+    monkeypatch.setattr(_oa, "OPENAPI_AVAILABLE", True)
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(_SEAM_SPEC))
+    expected = [_row_key(e) for e in _oa.scan_openapi_spec(str(spec))]
+
+    calls = []
+
+    def _spy(*a, **kw):
+        calls.append(a)
+        raise AssertionError("load step must not run when spec_dict is given")
+
+    monkeypatch.setattr(_oa, "_load_spec_bytes_from_file", _spy)
+    monkeypatch.setattr(_oa, "_fetch_spec_bytes_from_url", _spy)
+    sink = TargetOutcomes([str(spec)])
+    got = [_row_key(e) for e in _oa.scan_openapi_spec(
+        str(spec), outcomes=sink, spec_dict=json.loads(json.dumps(_SEAM_SPEC)),
+    )]
+    assert got == expected
+    assert calls == []
+    assert sink.items == {}  # the seam never records outcomes a second time
+    # A URL location with spec_dict also makes no fetch.
+    _oa.scan_openapi_spec("https://api.example.com/spec.json", spec_dict=dict(_SEAM_SPEC))
+    assert calls == []

@@ -22,7 +22,8 @@ Phase 202 / Plan 05 (STORY-02, D-06/D-08/D-09) fills in the six
 `theme_*`/`finding_position` fields via the fingerprint join described in
 `_theme_attribution_for_finding` below: `canonical_cli_title()` (202-01) ->
 `TicketingChannel.compute_fingerprint` -> `RemediationItemFingerprint` rows
--> D-08 tie-break -> `item_progress()` / `lift_context_for_scan()`. The join
+-> D-08 tie-break -> `item_progress()` / `lift_context_for_endpoints()`
+over the scan `_resolve_scan_endpoints()` resolves (Phase 264 D-13). The join
 is READ-ONLY — no row is ever added or persisted here — and degrades to honest
 `None` (never a 500) when the fingerprint table is absent or empty.
 """
@@ -38,7 +39,10 @@ from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.finding_derivation import finding_by_id_and_title
-from quirk.dashboard.api.routes.scan import lift_context_for_scan
+from quirk.dashboard.api.routes.scan import (
+    _resolve_scan_endpoints,
+    lift_context_for_endpoints,
+)
 from quirk.dashboard.api.schemas import FindingStoryline
 from quirk.intelligence.remediation import REMEDIATION_KIND_SLUGS, item_progress
 from quirk.models import RemediationItemFingerprint
@@ -69,7 +73,36 @@ _DETAIL_NO_SUCH_TITLE = "Finding not found for the given title"
 _DETAIL_INTERNAL_ERROR = "Storyline lookup failed"
 
 
-def _theme_attribution_for_finding(db: Session, ep: Any, finding: Any) -> Dict[str, Any]:
+def _theme_lift_for_scan(db: Session, ep: Any, slug: str, scan_id: Optional[str]) -> Optional[int]:
+    """Phase 264 D-13: the roadmap's lift for `slug` in the selected scan.
+
+    The scan is resolved exactly as the roadmap resolves it
+    (`_resolve_scan_endpoints`; latest when `scan_id` is None) and scored with
+    `lift_context_for_endpoints`, so the drawer and the roadmap agree for
+    keyed, legacy (NULL `scan_run_id`) and sensor rows. Unsegmented, like the
+    roadmap's lift (the Findings page filters segments client-side).
+
+    Returns None (A2, honest absence) when the scan cannot be resolved (a
+    stale or malformed `scan_id`, or no rows), or when the finding's own row
+    is not in the resolved set: the drawer never shows another session's
+    lift. The `scan_id` value is never logged or echoed (T-202-09).
+    """
+    try:
+        endpoints, _latest_ts, coverage_run_id = _resolve_scan_endpoints(db, scan_id)
+    except HTTPException:
+        logger.debug("Storyline lift: selected scan did not resolve (lift omitted)")
+        return None
+    except Exception:
+        logger.warning("Storyline lift: scan resolution failed (lift omitted)")
+        return None
+    if ep.id not in {row.id for row in endpoints}:
+        return None
+    return lift_context_for_endpoints(db, endpoints, coverage_run_id).get(slug)
+
+
+def _theme_attribution_for_finding(
+    db: Session, ep: Any, finding: Any, scan_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """The D-08/D-09 theme join, per <interfaces> in 202-05-PLAN.md.
 
     Read-only. Returns a dict of the six theme_*/finding_position fields,
@@ -166,8 +199,7 @@ def _theme_attribution_for_finding(db: Session, ep: Any, finding: Any) -> Dict[s
             result["theme_finding_count"] = total_count
             result["theme_closed_count"] = closed_count
 
-        lifts_by_slug = lift_context_for_scan(db, ep.scan_run_id)
-        result["theme_score_lift"] = lifts_by_slug.get(slug)  # A2 if absent — never substitute 0.
+        result["theme_score_lift"] = _theme_lift_for_scan(db, ep, slug, scan_id)
 
         return result
     except Exception:
@@ -193,6 +225,11 @@ def _theme_attribution_for_finding(db: Session, ep: Any, finding: Any) -> Dict[s
 def get_finding_storyline(
     finding_id: int,
     title: str = Query(..., min_length=1, max_length=512),
+    scan_id: Optional[str] = Query(
+        default=None,
+        max_length=64,
+        description="scan_id of the selected scan; omit for latest",
+    ),
     db: Session = Depends(get_db),
 ) -> FindingStoryline:
     """Return one finding's catalog-sourced storyline, keyed by (id, title).
@@ -201,6 +238,11 @@ def get_finding_storyline(
     `finding_id`; the required `Query(...)` yields 422 on an omitted
     `title`. Neither is hand-validated here — no custom validator that
     would risk echoing the value back into an error message.
+
+    Phase 264 D-13: optional `scan_id` (max 64 chars, 422 beyond) is the
+    scan the dashboard has selected, the same value the roadmap request
+    sends. The theme lift is computed over that scan's resolved endpoint
+    set; an unresolvable or stale `scan_id` gives a None lift with a 200.
     """
     try:
         ep, finding = finding_by_id_and_title(db, finding_id, title)
@@ -271,7 +313,7 @@ def get_finding_storyline(
         # theme_*/finding_position fields to None, never the narrative
         # fields already computed (UI-SPEC S6: the two data paths must not
         # take each other down).
-        theme_fields = _theme_attribution_for_finding(db, ep, finding)
+        theme_fields = _theme_attribution_for_finding(db, ep, finding, scan_id)
 
         return FindingStoryline(
             finding_id=finding_id,

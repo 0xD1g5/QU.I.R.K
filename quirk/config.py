@@ -455,10 +455,13 @@ class SecurityCfg:
       ssl_cert_reqs="none" Redis (CR-06).
     - allow_insecure_jwks: disable TLS certificate verification on JWKS fetches
       (CR-01).
+    - require_current_sensor_push: refuse sensor pushes and .qpush imports
+      that do not carry the per-sensor push value (Phase 264).
     """
     allow_internal_targets: bool = False
     allow_cleartext_broker_probe: bool = False
     allow_insecure_jwks: bool = False
+    require_current_sensor_push: bool = False
     api_token: str = ""  # Phase 58 / CR-03: bearer token for dashboard API; "" = auth disabled (D-02)
     cors_origins: list = dataclasses.field(default_factory=lambda: ["http://127.0.0.1", "http://localhost"])  # Phase 58 / HARDEN-API-02: CORS allowlist; overridden by QUIRK_CORS_ORIGINS env var (comma-separated)
     # Phase 143 / TAIL-02 / D-03,D-06: empty list = allow-all (backward compatible with every
@@ -943,6 +946,9 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         allow_internal_targets=bool(security_raw.get("allow_internal_targets", False)),
         allow_cleartext_broker_probe=bool(security_raw.get("allow_cleartext_broker_probe", False)),
         allow_insecure_jwks=bool(security_raw.get("allow_insecure_jwks", False)),
+        require_current_sensor_push=bool(
+            security_raw.get("require_current_sensor_push", False)
+        ),
         api_token=str(security_raw.get("api_token", "") or ""),
         cors_origins=list(security_raw.get("cors_origins") or []),
         trusted_targets=as_target_list(security_raw.get("trusted_targets")),
@@ -1024,6 +1030,15 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
             raise ValueError(
                 "connectors.kerberos_probe_principal must be a non-empty principal "
                 f"name (got {_kpp!r}); e.g. \"Administrator\"."
+            )
+        # 266-06 D-21 (RESEARCH M8): impacket reads a backslash as an escape
+        # and drops it, so "CORP\\Administrator" was probed as
+        # "CORPAdministrator" while the row recorded the configured name.
+        if "\\" in _kpp:
+            raise ValueError(
+                "connectors.kerberos_probe_principal must not contain a backslash "
+                "(impacket reads it as an escape); use \"Administrator\" or "
+                "\"Administrator@REALM\""
             )
         conn_raw["kerberos_probe_principal"] = _kpp.strip()
 

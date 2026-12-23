@@ -277,10 +277,11 @@ See [Configuration](configuration.md) for the other `QUIRK_*` environment variab
 
 ## 3.6 Server Settings (dashboard)
 
-An operator who runs `quirk serve` for a team can change eight server-wide scan-policy settings from the
+An operator who runs `quirk serve` for a team can change nine server-wide settings from the
 dashboard's **Server Settings** page (`/settings`) instead of editing `config.yaml` on the host: the four
 target-security switches (`security.allow_internal_targets`, `security.trusted_targets`,
-`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), notifications, remediation
+`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), the sensor-push switch
+(`security.require_current_sensor_push`), notifications, remediation
 aliases, and the two hardware retention periods. See [Operator's Guide §3.1.10](operators-guide.md) for the
 page itself and [Configuration](configuration.md) ("Dashboard parity") for the keys.
 

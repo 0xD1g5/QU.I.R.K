@@ -88,7 +88,7 @@
     "path": "/hardware",
     "contentMarker": "table tbody tr",
     "variantMarkers": {
-      "scan-latest": "table tbody tr",
+      "hardware-fleet": "table tbody tr",
       "hardware-drift": "[data-a11y-marker=\"hardware-drift\"]",
       "vendor-trends": "[data-a11y-marker=\"vendor-trends\"]"
     }

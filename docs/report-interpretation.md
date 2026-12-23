@@ -76,6 +76,8 @@ In 5.28.0, the error recorded when source code scanning cannot run (see *Scan Co
 
 Identity Trust measures certificate and identity-protocol health. This subscore captures expired and self-signed certificates (which cause browser warnings and break trust chains), weak Kerberos, SAML, DNSSEC, S/MIME and AD CS configurations where those scanners ran, and rewards services that enforce mutual TLS (mTLS). A Kerberos result with no encryption-type data does not count as identity evidence: a placeholder row, an unreachable or never-probed KDC, or a KDC error reply leaves Identity Trust unassessed unless something else assesses it. The impact values in the §3.1–§3.4 tables are the default (balanced) profile weights.
 
+A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm, then reads it from the directory; when neither names one, the target gets a `kerberos-unreachable` coverage row whose reason begins "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" and lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `invalid_input`), so it lowers coverage and the scan-error count rather than the identity score. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
+
 | Driver | Max Impact | Trigger |
 |--------|-----------|---------|
 | Expired certificates | −14 pts | Certificates past their `Not After` date |
@@ -108,6 +110,8 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
 | Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing |
 
+The REST fuzz row `http_creds` reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". It is MEDIUM since Phase 266, so it does not enter the fuzz posture count above. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
+
 The "High-impact findings ratio" driver that earlier scoring versions listed here no longer exists. Open CRITICAL and HIGH findings now limit the headline score through the ceilings described in §3.6, not through the agility subscore.
 
 > **Client Conversation — Agility Signals:**
@@ -125,6 +129,37 @@ scanners). Together with the four subscores in §3, these
 are the **six domains** referenced throughout §3.6 below. A scan that does not enable or reach
 these scanners simply does not assess these two domains — see §3.6 for what that means for the
 headline score.
+
+**What the dashboard Data in Motion tab lists for email (Phase 265).** The tab and the report
+apply the same rules to each email row:
+
+- A mail probe that was refused, timed out or could not reach the host is not listed. It is
+  treated like a closed port.
+- "SMTP STARTTLS susceptible to stripping (port 25)" (MEDIUM) appears only when TLS was actually
+  negotiated on port 25.
+- A mail server that answered without offering STARTTLS shows HIGH
+  "Mail service does not offer STARTTLS", with the same description and remediation as the report. Its TLS version and cipher
+  cells are blank.
+- An email row on which TLS was not negotiated for another reason shows INFO
+  "*protocol* TLS not confirmed" (for example "SMTP-STARTTLS TLS not confirmed"). It is never
+  described as using TLS, and its description does not claim the server answered: a scan stored
+  before Phase 265 can hold a no-route or DNS-failure row here, which never got an answer.
+
+**Hosts the email scanner did not probe (Phase 265).** The email scanner probes every host where
+the port scan found a TLS listener or any other open port. A target host with no scanned port that
+answered is not probed, and the scan names it in INFO
+"Email scanner did not probe some target hosts". Treat those hosts as not checked, not as clean. To include a mail-only host, add its mail
+ports to `scan.ports_tls` and re-scan.
+
+**Plaintext Redis on any scanned port (Phase 265).** The port-fingerprint stage sends a Redis
+PING to ports that do not complete a TLS handshake. A real Redis reply records the port as
+plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)", instead of MEDIUM
+"TLS handshake blocked assessment". This happens even when the broker scanner is off.
+
+These changes move the scores of estates that have a mail server without STARTTLS, an unreachable
+mail port or a plaintext Redis listener on a non-default port; the measured movement is in the
+CHANGELOG. The readiness score version stays 4.1, because the scoring formula did not change and
+rows stored before Phase 265 score exactly as before.
 
 ---
 
@@ -320,13 +355,26 @@ The merged (multi-sensor) view is scored as one estate with one calibration: the
 calibration as configured when the merge ran (`quirk sensor merge` or the automatic merge), which
 is recorded with the merge and used for the overall score, every per-segment gauge and every
 dashboard view of pushed sensor rows: the headline with or without a selected segment, their
-scan-history row, Trends and Compare. That includes a latest headline whose five-minute window
+scan-history row, Trends and Compare (a past session uses the merge that covers its scan, as
+described below). That includes a latest headline whose five-minute window
 also holds rows of a local scan that ran just before the push: the set includes sensor rows, so it
 is a merged view. Rows from local scans only keep each scan's own calibration,
 even when a segment is selected. A merge recorded before this release is scored balanced and
 carries the same not-recorded sentence. Sensors' own profiles are not used, because one score
 over a union scored under several profiles would mean nothing. There is no merged-view
 notification.
+
+**Sensor sessions use the merge in force at their scan (Phase 264).** A past sensor session in
+History, Compare, Trends or the headline is scored with the calibration of the first merge whose
+time is at or after that session's last scan, not with the newest merge. A session pushed after
+the newest merge shows "Calibration not recorded for this scan; scored as balanced." until a merge
+covers it. When that merge runs, the session's number moves once, to that merge's calibration, and
+the note disappears. This state is common: the automatic merge waits for all sensors by default,
+and air-gap imports never merge on their own. The merged view itself keeps using the newest merge.
+On the latest headline, a five-minute window that holds several pushes takes its time from the
+newest sensor row in it. History, Compare, Trends and the headline give one number for one session.
+Scores of past sensor sessions can therefore differ from earlier releases when their covering
+merge recorded a different calibration from the newest one; the scoring formula did not change.
 
 > **Client Conversation — Why the score dropped after an upgrade:**
 > "Your infrastructure didn't get worse and we didn't start grading harder for its own sake. The
@@ -367,8 +415,12 @@ trend timeline's per-session points, and the scan-history list's per-scan score 
 per-segment gauge, timeline point, or scan-history score showing `—` means that segment or session
 was not assessed, and it must never be read as a score of `0` or as worst-case risk. For a
 per-segment gauge this includes a segment whose scoring raised an exception (logged as a warning).
-On the trend timeline and the scan-history list a scoring exception fails the whole request
-instead of producing a `—`. Because scoring failures on one segment now surface as
+On the scan-history list a session whose scoring raised an exception stays in the list with
+a neutral "Score unavailable" badge and `—` in its three count cells, never `0`; the server log
+records the reason. On the trend timeline that session's point is left out, and a line under the
+chart says "{N} session(s) could not be scored and are not plotted." The other sessions on both
+surfaces keep their normal scores. A Compare that includes the failed session still fails for that
+request. Because scoring failures on one segment now surface as
 unassessed rather than a fabricated `0`, a single gauges row can legitimately show a mix of scored
 and unassessed segments side by side.
 
@@ -413,7 +465,7 @@ The table below maps common finding titles to their plain-English explanation an
 | Finding | Severity | Plain-English Explanation | Client Action |
 |---------|----------|--------------------------|---------------|
 | Plaintext HTTP service detected | HIGH | Service responding over HTTP with no TLS | Enable TLS, redirect HTTP → HTTPS |
-| HTTP on TLS-designated port | HIGH | HTTP found on a port expected to serve TLS (by default 443, 4433, 5001, 8443, 9443 or 10443) | Check service config — likely misconfigured |
+| HTTP on TLS-designated port | HIGH | HTTP found on a port expected to serve TLS (by default 443, 4433, 5001, 8443, 9443 or 10443, plus any `scan.tls_designated_ports` you configure) | Check service config — likely misconfigured |
 | Only legacy TLS versions offered (no TLS 1.2+) | HIGH | The highest TLS version the endpoint offers is TLS 1.1 or older, including servers that offer only SSLv2 or SSLv3; no modern protocol is available to negotiate | Enable TLS 1.2 or 1.3 and retire the legacy protocols |
 | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW | Server offers TLS 1.0/1.1 alongside TLS 1.2+; on the dashboard the same finding is titled "Legacy TLS versions offered alongside TLS 1.2+" | Disable TLS 1.0/1.1 in server config |
 | Weak TLS cipher suites accepted | HIGH | The endpoint accepts RC4, 3DES, NULL, EXPORT or MD5 cipher suites, or SSLv2/SSLv3 (the dashboard titles it "Weak cipher suites enabled") | Remove the weak suites from the server cipher list |
@@ -428,6 +480,10 @@ The table below maps common finding titles to their plain-English explanation an
 | DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY. A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. That answer must also carry the authoritative-answer (AA) flag, with or without `connectors.dnssec_resolver`: a configured resolver only locates the zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has NS records but none of whose nameserver names resolves to an address: the scanner then asks the configured resolver itself and trusts its answer without AA. A name with no NS records (for example `www.example.com`) is not a zone: it gives no row. Each of the zone's nameservers is asked in turn and the first authoritative NOERROR answer decides, so the result does not depend on nameserver order. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA (a referral or lame server), or no answer moves on to the next nameserver; only when none answers authoritatively is the zone a target that did not answer, not an unsigned zone: it gives no DNSSEC finding. When another zone answered, the failing zone gets an error row (an INFO "Informational protocol observation" that counts as one scan error and can lower confidence); when no zone answered, the connector is skipped (§22); MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
 | Plaintext Kafka listener detected | HIGH | A broker port answered a Kafka ApiVersions request without TLS, so topic data and SASL credentials cross the network unencrypted. The port must send back a Kafka reply: a port that only accepts the connection, or that answers as Redis, AMQP or TLS, is not reported. A Kafka broker older than 0.10 has no ApiVersions request and is not detected | Disable the PLAINTEXT listener or restrict access to it; require SSL or SASL_SSL |
 | Plaintext AMQP listener detected | HIGH | A broker port answered the AMQP protocol header with an AMQP reply (a Connection.Start frame, or the AMQP header a broker sends back when it does not support the requested version) without TLS. A port that sends a TLS alert, a Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or nothing is not reported | Disable plaintext AMQP; require AMQPS for every client |
+| Plaintext Redis listener (no auth) | HIGH | A port answered a Redis PING with a real Redis reply (`+PONG`, `-NOAUTH` or `-DENIED`) without TLS. Since Phase 265 the port-fingerprint stage also sends this PING, so plaintext Redis is found on any scanned port, not only on the broker scanner's default ports; it used to read MEDIUM "TLS handshake blocked assessment" or "Unknown open service" there. One row per host and port. A POP3 `+OK` greeting, a `-ERR` line or an array reply is not Redis | Enable TLS and require AUTH; bind the plaintext port to localhost only, or disable it |
+| Mail service does not offer STARTTLS | HIGH | (Phase 265) A mail server answered on port 25, 587, 143 or 110 but did not offer STARTTLS. On port 25, mail between servers travels in cleartext. On 587, 143 and 110, user credentials and message content travel in cleartext. A server that offers STARTTLS and then fails the upgrade is a scan error instead, and an unreachable mail port raises nothing | Port 25: enable STARTTLS and publish MTA-STS or DANE so sending servers require it. Other ports: enable STARTTLS and require it, or move clients to the implicit-TLS port (465, 993 or 995) |
+| STARTTLS downgrade risk on SMTP | MEDIUM | Port 25 negotiated TLS through STARTTLS, which an active attacker can strip. On the dashboard Data in Motion tab it reads "SMTP STARTTLS susceptible to stripping (port 25)". Raised only when TLS was actually negotiated | Enforce MTA-STS (RFC 8461) or DANE (RFC 7672) so sending servers cannot be stripped to plaintext |
+| Email scanner did not probe some target hosts | INFO | (Phase 265) Some target hosts had no scanned port that answered, so the email scanner had no evidence they are live and did not probe them for mail. The finding names up to ten hosts. Those hosts were not probed; it does not mean they are clean or run no mail service. It is a coverage notice and does not move the score or confidence | Add the mail ports (25, 465, 587, 143, 993, 110, 995) to `scan.ports_tls` for any host that should be checked for mail, then re-scan |
 | S/MIME certificate uses a weak signature hash | HIGH | An S/MIME certificate published in the directory is signed with SHA-1 or MD5. The finding names the certificate holder's distinguished name (sanitised). The scanner reads the directory and no mail | Reissue the certificate from a CA that signs with SHA-256 or stronger |
 | S/MIME certificate uses undersized RSA key | HIGH | An S/MIME certificate has an RSA key below 2048 bits | Reissue with an RSA key of at least 2048 bits and revoke the old certificate |
 | S/MIME certificate expired | MEDIUM | An S/MIME certificate published in the directory is past its end date | Renew it or remove it from the directory |
@@ -473,6 +529,29 @@ label's meaning changed, only its legibility.
 
 > **Client Conversation — CBOM Quantum Labels:**
 > "The CBOM — Cryptographic Bill of Materials — is an inventory of the cryptographic algorithms we found in use in your environment. Each algorithm is labeled quantum-safe, quantum-vulnerable, or unknown. Quantum-vulnerable doesn't mean you're at risk today — it means these algorithms would be broken by a large-scale quantum computer, and NIST's draft transition guidance (NIST IR 8547) schedules RSA and elliptic-curve algorithms to be disallowed after 2035. The CBOM gives you a roadmap of what to migrate."
+
+### 6.1 Algorithm Inventory: FIPS Status and CMVP Coverage
+
+The CBOM and the Technical Appendix's algorithm inventory each carry a **FIPS Status** for every algorithm. It has three values, written literally: `approved`, `non-approved` and `unknown`.
+
+**Where the status comes from.** It is read from a sourced table, `quirk/compliance/fips_approved.py`, built from NIST SP 800-140C and SP 800-140D, SP 800-131A Rev. 2, FIPS 186-5, SP 800-186, FIPS 203, FIPS 204, FIPS 205, SP 800-227 and the FIPS 140-3 Implementation Guidance. It is a statement about the algorithm, not about a product: it is **not a CMVP validation**, and a server that offers an `approved` algorithm has not thereby been validated. The status does not depend on the quantum-safety label above. RSA reads `approved` at 2048 bits and up (below that, `non-approved`), even though it is quantum-vulnerable; ChaCha20-Poly1305 reads `non-approved` even though it is a modern cipher. The table states two assumptions: an ECDSA key size implies the matching NIST P-curve, and Diffie-Hellman group exchange uses safe primes. An algorithm name the table does not list reads `unknown`; that means "not assessed", not "failed".
+
+**SSH ML-KEM hybrids.** The OpenSSH names `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` read `non-approved`, because the Implementation Guidance names only the TLS 1.3 hybrids. This reading is under review. `x25519mlkem768` reads `approved`.
+
+**Cipher-suite strings read `unknown`.** In the report's algorithm inventory a row whose name is a whole cipher-suite string, such as `TLS_AES_256_GCM_SHA384` or `ECDHE-RSA-AES256-GCM-SHA384`, reads `unknown`, because the report does not split a suite into its parts. The CBOM does split a negotiated suite into algorithm components, and each component carries its own status. An ECDHE suite registers an X25519 key-agreement component, which is `non-approved` for key agreement, whatever curve the handshake actually negotiated; read that row as the builder's assumption, not as an observation of the curve.
+
+**CMVP coverage.** The CMVP column of the inventory names validated modules from the bundled CMVP cache. Only **Active** certificates count as coverage. The cell reads one of these:
+
+| Cell | Meaning |
+|------|---------|
+| Module names only | One or more Active modules cover the algorithm |
+| Active names, then "Historical (not a current validation)" and names | Active modules exist, and older Historical certificates are listed after them for information |
+| "No Active module in the CMVP catalog." then "Historical (not a current validation)" and names | Only Historical certificates exist: the algorithm has no current validation in the catalog |
+| "Not in CMVP catalog" | The catalog has no certificate of any status for the algorithm |
+
+A Historical certificate is never counted as current coverage and is never described as certified. The CBOM carries the same split: `quirk:cmvp-coverage` names Active modules only, and `quirk:cmvp-historical` names Historical ones. Revoked certificates appear in neither.
+
+**Rows that are not TLS.** A row for a plaintext HTTP service, a service whose protocol could not be identified (`UNKNOWN`) or a probe that errored (`ERROR`) adds no protocol component to the CBOM, so the CBOM no longer shows a `protocol:tls` entry for them. For plaintext HTTP the CBOM carries one coverage note instead (`quirk:coverage-note`), and plaintext HTTP remains a HIGH finding in the findings table and the score.
 
 ---
 
@@ -556,9 +635,13 @@ depends on the order rows were stored in. Several rows at one host and port that
 same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
 recommendation), so two undersized RSA keys of different sizes, or TLS 1.0 and TLS 1.1 rows, at one address are one
 finding even though the dashboard's text names each row's own key size or version. A skipped scanner or connector is a coverage gap
-in the report and adds nothing to the dashboard Findings page. One case is still known to
-differ: merged-sensor and notification scores ignore a customized list of TLS-designated ports
-(`scan.tls_ports`). An endpoint whose TLS handshake failed raises only "TLS
+in the report and adds nothing to the dashboard Findings page. A customized list of
+TLS-designated ports (`scan.tls_designated_ports`) now applies on every surface (Phase 266): the
+merged-sensor view, notifications, Trends and the dashboard's per-scan views read the console's
+config and show "HTTP on TLS-designated port" as the report does. One case can still differ: those
+surfaces re-derive with the console's current ports, so a scan run with a per-job config override
+or another `--config` whose designated ports differ shows the finding in its own report but not
+there (or the reverse). An endpoint whose TLS handshake failed raises only "TLS
 handshake blocked assessment"; one whose scan failed after a completed handshake keeps the findings it observed (a
 legacy version, an expired or self-signed certificate, and so on, which can be HIGH or CRITICAL) beside "TLS
 capability enumeration incomplete", on both surfaces. The scheduled-scan drift notification now uses the Trends
@@ -678,6 +761,25 @@ The HTML report file itself stays collapsed.
 **The dashboard Export PDF carries the Hardware PQC Advisory too (Phase 259).** The Export PDF (the `/print` page, §26) now has a Hardware PQC Advisory section. It starts on a new page after the Migration Roadmap and before the QRAMM section (§9). It is built from the `hardware_findings` list in `/api/scan/latest`, and it matches the CLI report's section: the same heading, the "not included in readiness score" label, the advisory caption, the same 13 columns (Tier, Vendor, Model, Host:Port, PQC Status, Confidence, EOL Date, Planning Window, SNMP, Modbus, BACnet, Bridge Status, CVEs), the same tier order, and the same conditional notes: the bridge caveat when a device is `upstream_mitigated`, the OT probe-abort caveat, the CVE note when a CVE lookup ran, and the partial re-probe banner for a check-in scan. When the firmware CVE catalog is past its 30-day window, the section shows the same staleness caveat with the catalog's `last_verified` date (`/api/scan/latest` now carries `cve_snapshot_stale` and `cve_last_verified` for this). A scan with no hardware findings has no Hardware PQC Advisory section in the Export PDF, as in the CLI report. A test pins the shared wording and columns to the CLI report's.
 
 **Devices found only by the SNMP sweep (Phase 259).** A device that only the bulk SNMP sweep found, with no SSH endpoint, now gets the same catalog PQC status and confidence that fingerprinting gives the same `sysDescr`; before Phase 259 it stayed `unknown`. On the first scans after upgrading, such a device can record one `tier_crossing` event in Recent Lifecycle Changes (§10.10), for example a Palo Alto firewall moving from Tier 2 to Tier 1, and a vendor can record one `pqc_status_change` in Vendor PQC Status Trends (§10.13), for example `unknown` → `partial`. Both are one-time churn from the new rating, not a change on the device; the vendor trend event could also fire before Phase 259, when sweep and fingerprint ratings disagreed. No `cve_delta` event fires for an SNMP device because of the upgrade. See `docs/operators-guide.md` §9.7 and §9.10.
+
+### 10.0 Per-Scan and Fleet-Wide Hardware Views (Phase 262)
+
+Every hardware surface is either **per-scan** (it shows the devices one scan found) or **fleet-wide** (it shows every device on record across all scans). Before Phase 262 the two were mixed: a report could list a device that a different scan found. They are now separate.
+
+| Per-scan surfaces (one scan's own devices) | Fleet-wide surfaces (all scans) |
+|---|---|
+| The CLI report, including the PDF and DOCX built from it | The dashboard Hardware page |
+| The dashboard `/print` page and Export PDF | `GET /api/hardware/drift` and `GET /api/hardware/vendor-trends` |
+| The per-scan CBOM | The check-in re-probe (`--check-in`, `docs/operators-guide.md` §9.9) |
+| The merged sensor CBOM, over the union of its own sensor pushes | The Compare page's "Fleet-wide hardware changes between these two scans' dates" block |
+| Exposure-map hardware edges | |
+| The report's Recent Lifecycle Changes and Vendor PQC Status Trends sections | |
+
+**The rule for a per-scan report.** It shows only the devices that scan itself found with a successful probe. A device whose probe failed in this scan is absent from this scan's report; another scan's observation of it is never carried into the device list. A sensor session's hardware is the devices reported by the pushes behind that session's endpoint rows, and the merged sensor CBOM covers the union of its own pushes only (a push that carried hardware but no endpoint rows is not included). The Hardware page is where you see a device across scans: a device missing from one scan's report but on the Hardware page was found by a different scan, a check-in or a sensor push, and the page's "Last seen in scan" column names which.
+
+**The report's Recent Lifecycle Changes section compares this scan's own rows only.** It does not read the fleet-wide drift events, which are computed across every scan on record for an address. It applies the same change rules (§10.10) to the rows this scan itself wrote for each device. So if two engagements in one database probed the same address and port (for example the same private address `10.0.0.1:22` at two clients), neither engagement's report shows a change whose old value came from the other engagement's observation. The cost is that the section lists a change only when this scan recorded a device more than once; a scan that saw each device once shows no changes there. Changes across scans are on the dashboard Hardware page, which is fleet-wide.
+
+**Legacy rows (before 5.33).** Hardware rows written before 5.33 carry no scan key. They appear only in fleet-wide views, labelled "Scan not recorded (before 5.33)". They never appear on a client deliverable (a scan report, `/print`, Export PDF or either CBOM). They are never deleted and never backfilled; the retention purge described in §10.9 is unchanged, and purging older rows is an operator decision, not a feature.
 
 ### 10.1 The DEVICE / FIRMWARE Component Hierarchy
 
@@ -875,6 +977,8 @@ matched CVE as a link to its NVD detail page plus the overall confidence label.
 
 **Where the firmware version comes from (Phase 259).** A device's version is read from its SNMP `sysDescr`, from HTTP management page text, or from its SSH banner, and also from the Modbus or BACnet probe for OT devices. Reach is partial: Cisco IOS and Juniper Junos versions are read from `sysDescr`; FortiOS and PAN-OS versions are not read from SNMP (their `sysDescr` carries none and the vendor version OIDs are not queried); an SSH banner almost never carries the OS release, for any of these vendors. A device whose version is not read, or whose version cannot be parsed, or that sits on a different train from a single-range boundary that names one, matches no version-ranged catalog entry. When the lookup reached such an entry for the device's vendor and OS family but could not compare the device's version with it, the CVEs cell reads "version not compared with curated catalog" on the HTML, DOCX and Export PDF reports and the dashboard, not "no CVE match in curated catalog". A Junos device on a release line the multi-branch entry does not list is compared (it is not on an affected line) and reads "no CVE match in curated catalog". Neither text is evidence the firmware is unaffected. `docs/operators-guide.md` §9.5 has the per-vendor, per-surface table.
 
+**Cisco IOS XE (Phase 262).** The catalog's two Cisco IOS entries were checked against the NVD for IOS XE coverage (2026-12-21). CVE-2017-12240: NVD lists no `cisco:ios_xe` vulnerable product, and the Cisco advisory names no IOS XE release, so no IOS XE entry was added. CVE-2016-6382: NVD lists 62 exact IOS XE versions (60 in the legacy 3.x.y numbering and 2 in the 16.x numbering) and no version ranges, so no range boundary could be written and no entry was added. Neither result says IOS XE is unaffected. Limit: IOS XE ISR 4000 and ASR 1000 devices report an IOSd version in 15.x through SNMP `sysDescr`, which is not the XE release number, so they read "version not compared with curated catalog" against any XE-numbered entry. Follow-up ledger rows: `261221-hw-cve-iosd-to-iosxe-release-mapping` and `261221-hw-cve-exact-version-membership`.
+
 **Confidence vocabulary:**
 
 | Confidence | Meaning |
@@ -943,15 +1047,18 @@ data's 30-day cadence).
 
 ### 10.9 Last-Known-Good Current-State Projection (Phase 154)
 
-As of Phase 154, every Hardware Inventory surface (HTML/DOCX report, dashboard `/hardware`
-tab, CBOM DEVICE/FIRMWARE hierarchy) shows each device's most recent **successful** observation,
-not simply the most recent scan run. If a device's latest probe fails — the device is offline,
-the port stopped responding, or the probe errored — that device still appears with its
-previous, last-known-good vendor/model/tier data instead of vanishing from the inventory or
-flipping to a spurious `Unknown` row. All four surfaces were rewritten together in Phase 154
-specifically to keep this behavior consistent across the report writer, the merge/CBOM path,
-and both dashboard hardware queries — a device is never present on one surface and missing
-from another because of a single failed probe.
+As of Phase 154, the dashboard Hardware page shows each device's most recent **successful**
+observation across all scans, not simply the most recent scan run. If a device's latest probe
+fails — the device is offline, the port stopped responding, or the probe errored — that device
+still appears with its previous, last-known-good vendor/model/tier data instead of vanishing from
+the inventory or flipping to a spurious `Unknown` row.
+
+**Last-known-good carry-forward is a fleet-wide behaviour only (Phase 262).** Phase 154 applied
+it to every surface, so a report could show a device that a different scan found. Phase 262
+keeps it for the fleet-wide Hardware page (§10.0) and removes it from per-scan surfaces. The
+HTML/DOCX/PDF report, `/print`, Export PDF and the CBOMs use this scan's own newest successful
+row for each device, and a device whose probe failed in this scan is absent from them rather
+than filled in from an earlier scan.
 
 **Migration caveat — legacy rows are hidden, never deleted.** Devices last scanned before this
 release carry no `probe_status` value (the column did not exist yet, so those rows are `NULL`).
@@ -986,6 +1093,14 @@ As of Phase 156, HTML, PDF, and DOCX reports (and the dashboard `/hardware` and 
 pages — see `docs/operators-guide.md` §9.8) include a **Recent Lifecycle Changes** section
 surfacing the drift events Phase 155's reconciliation engine (`docs/operators-guide.md` §9.7) persists to
 `hardware_drift_events`.
+
+**Per-scan scope (Phase 262).** In a scan's report this section does not read the persisted
+`hardware_drift_events`. It applies the same change rules to that scan's own rows for each of its
+devices, dated at each device's own newest `scanned_at` in the scan, so no old value can come from
+another scan or engagement (§10.0). A device this scan recorded only once has nothing to compare
+against in the report. The dashboard Hardware page heads the persisted, cross-scan content
+"Fleet-wide recent lifecycle changes", and the Compare page heads its block "Fleet-wide hardware
+changes between these two scans' dates"; both cover all scans.
 
 **Structurally separate from the current-state inventory.** This section is deliberately not a
 column added to the Hardware Inventory table described in §10.1–§10.9 above. The inventory table
@@ -1143,11 +1258,15 @@ is the banner text below. The report banner:
 
 **How to read it.** The banner means some displayed hardware rows or drift events were written by
 a check-in re-probe of already-known devices, not by a discovery pass. A check-in run writes no
-report and no score, so every report comes from a full scan. A check-in row appears in that report
-only when it is still a device's most recent successful observation, for example because the full
-scan did not probe that device or its probe failed. Such a row is therefore **older** than the rest
-of the report: the quantum-readiness score and every non-hardware section, Key Reuse (§21)
-included, come from the full scan that wrote the report.
+report and no score, so every report comes from a full scan.
+
+**Per-scan reports carry only full-scan observations (Phase 262).** A check-in row carries its own
+run id and belongs to no scan's report, so it no longer appears in a per-scan report as a
+carried-forward row. The Partial re-probe banner and the **Check-in** badge therefore apply to the
+fleet-wide views (the Hardware page and the drift feeds, §10.0), where check-in rows are shown.
+The check-in command's own summary states that it re-probes the whole fleet, not one scan's
+devices. The quantum-readiness score and every non-hardware section, Key Reuse (§21) included,
+come from the full scan that wrote the report.
 
 **`/compare`'s hardware-drift list still includes check-in-sourced events — badged, not
 hidden.** By design (D-159-I), a drift event written by a check-in run appears in
@@ -1207,12 +1326,16 @@ vocabulary. `quirk/reports/writer.py`, which loads the rows for the reports, is 
 it also computes the score, so it imports the scoring engine. The guard strips `#`-comment-only
 lines before searching, so a comment line naming `SCORE_WEIGHTS` does not count.
 
-**When the section is absent.** The reports do not scope this section to the current run. They
-read the newest 50 rows of `vendor_pqc_trend_events` from the whole database (the table has no
-run column), the same feed the dashboard uses. So the HTML, DOCX and CLI report render no heading
-and no empty table only when the database holds no vendor trend events at all. A run that recorded
-no events of its own still shows the section if an earlier run in the same database recorded
-some. Once the `/hardware` page has loaded, the dashboard shows the section card; with no events
+**Report scope (Phase 262).** The table has no run column, so a report cannot scope it to the run
+directly. Instead the reports filter the events to vendors present in this scan's own devices,
+before applying the newest-50 limit. The dashboard Hardware page shows the unfiltered feed under
+"Fleet-wide vendor PQC status trends".
+
+**When the section is absent.** The reports read `vendor_pqc_trend_events` from the whole database
+and keep the events for this scan's vendors. So the HTML, DOCX and CLI report render no heading
+and no empty table when the database holds no vendor trend events for any vendor in this scan. A
+run that recorded no events of its own still shows the section if an earlier run in the same
+database recorded events for one of this scan's vendors. Once the `/hardware` page has loaded, the dashboard shows the section card; with no events
 it shows a "No vendor PQC status trends recorded" empty state instead of rows, and if the card's
 own request fails it shows the error instead. In the reports the section is gated independently
 of §10.10 and §10.11, so a scan with zero device drift events and no EOL forecast can still show
@@ -1746,11 +1869,16 @@ them) and would silently under-count any protocol missing from that list. The ru
   counted at all** — neither as assessed nor as an endpoint in the coverage ratio, the same as a
   closed port, and it does not count as plaintext in the data-in-motion subscore. A server that
   accepts the connection and then errors (for example, one that sends nothing) records a scan
-  error and is not assessed. A server that answers but does not offer STARTTLS is also not assessed today: the probe records the mail
-  client's "STARTTLS extension not supported by server" error as a scan error, so the endpoint
-  leaves the numerator like any other errored probe, produces only an INFO "Informational protocol
-  observation" finding, and counts against the data-in-motion subscore as an email endpoint with
-  no TLS. This is a known defect: the rule was meant to count such hosts as assessed.
+  error and is not assessed.
+- **A mail port QU.I.R.K. could not reach is treated like a closed port (Phase 265).** No route,
+  a network or host that is down, or a DNS failure is recorded as unreachable. It counts like a
+  closed or refused port: not assessed, never plaintext, and no CBOM component.
+- **A mail server that answers but does not offer STARTTLS is assessed (Phase 265).** Its
+  EHLO or CAPABILITY reply has no STARTTLS, or its POP3 CAPA reply has no STLS. The endpoint
+  counts as assessed, records no scan error, and raises HIGH
+  "Mail service does not offer STARTTLS" on ports 25, 587, 143 and 110 (see §5). A server that offers STARTTLS and then fails
+  the upgrade still records a scan error and is not assessed. Before Phase 265 a server without
+  STARTTLS was recorded as a scan error and never assessed.
 
 **`scan_error_ratio` (weight 0.30).** Numerator: scanned endpoints whose probe raised a scan
 error, as a fraction of `assessable_endpoint_count`. Points awarded scale with
@@ -2694,6 +2822,15 @@ for it. The dashboard never emits that title, so the drawer was never affected.
 The attribution panel (theme, lift, closure) is independent of the narrative and always renders in
 full even when the narrative is absent — an absent narrative never hides or blanks the attribution.
 
+### The drawer's lift matches the roadmap (Phase 264)
+
+The drawer computes the theme's lift for the scan chosen in the dashboard's scan selector (the
+latest scan when none is chosen), over the same findings and with the same calibration as the
+remediation roadmap. So the drawer's lift equals the roadmap's lift for that theme, including for
+rows pushed by sensors and for older rows recorded without a scan run id. Earlier releases showed
+no lift for those rows. When the chosen scan does not include the finding, the drawer shows
+"Score lift could not be modelled for this theme in this scan." rather than another scan's number.
+
 ### The one-theme rule
 
 A finding can, in the underlying data, belong to more than one remediation theme at once. When that
@@ -2790,19 +2927,19 @@ differently on the two pipelines. If you re-run an older scan and its Modern TLS
 subscore differs from what was previously reported for the same estate, that is this contributor
 change, not a regression.
 
-**What this gate does not claim.** One title-vocabulary gap is known and deliberately left open:
-the finding title `"HTTP on TLS-designated port"` has no dashboard emission site at all, so it
-cannot be bridged the way the two fixed counts were (the title bridge records it as an
-unbridgeable latent divergence). On an estate where a plaintext-HTTP service happens to run on a
-TLS-designated port, the dashboard pipeline counts it as ordinary plaintext HTTP, while the report
-counts it under the separate "HTTP on TLS-designated ports" Hygiene contributor. The two contributors
-weigh differently, so the headline scores diverge, a Hygiene-category divergence identical in shape
-to the two closed ones.
+**What this gate does not claim.** The finding title `"HTTP on TLS-designated port"` is now
+emitted by the dashboard pipeline too, including for ports in the console's
+`scan.tls_designated_ports` (Phase 266). The remaining gap is per-scan configuration: the dashboard
+and the other derived surfaces use the console's current ports, not the ports of the config a scan
+ran with. If those differ, the dashboard counts the service as ordinary plaintext HTTP (or the
+reverse) while the report counts it under the separate "HTTP on TLS-designated ports" Hygiene
+contributor. The two contributors weigh differently, so the headline scores diverge.
 
 **What this means in practice:** the two pipelines' headline scores agree for the fixtures the
 regression tests cover. If you ever see the headline score, a subscore, the CRITICAL count, or the
 certificate count differ across the two pipelines for the same scan, check the known cause
-first: a report-side `"HTTP on TLS-designated port"` finding. The calibration is no longer a cause:
+first: a report-side `"HTTP on TLS-designated port"` finding on a scan whose config designated
+different ports from the console's. The calibration is no longer a cause:
 both pipelines score a scan with the profile and `intelligence.calibration_overrides` it recorded
 when it ran (§3.6, "One scan, one calibration"), whichever scan you are viewing. Any other
 divergence is a defect to report, not an expected artifact difference.

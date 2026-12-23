@@ -16,6 +16,8 @@ _REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 
 _OPS_GUIDE = "docs/operators-guide.md"
 _SCAN_ROUTES = "quirk/dashboard/api/routes/scan.py"
+# Phase 262-06 moved the hardware projection (and _TIER_SEVERITY) out of routes/scan.py.
+_HW_FINDINGS = "quirk/dashboard/api/hardware_findings.py"
 
 # OPS-01: §9.1 Enable SNMP Scanning
 _OPS01_SECTIONS: tuple[str, ...] = (
@@ -170,18 +172,18 @@ def test_section9_deferred_topics_absent():
 
 def test_tier_table_matches_live_scan_py_constants():
     """Cross-check: the §9.2 Severity strings must match the live _TIER_SEVERITY
-    dict in scan.py, and the Planning window strings must match
+    dict in hardware_findings.py, and the Planning window strings must match
     quirk.scanner.hardware_tier.TIER_PLANNING_WINDOW (the one source every
     surface reads since Phase 253 D-11), so a future change to either is caught
     as doc drift here."""
     from quirk.scanner.hardware_tier import TIER_PLANNING_WINDOW
 
-    scan_py_src = _read_raw(_SCAN_ROUTES)
+    scan_py_src = _read_raw(_HW_FINDINGS)
 
     severity_match = re.search(
         r"_TIER_SEVERITY\s*=\s*\{(.*?)\}", scan_py_src, re.DOTALL
     )
-    assert severity_match, "_TIER_SEVERITY dict not found in scan.py — has it been renamed/removed?"
+    assert severity_match, "_TIER_SEVERITY dict not found in hardware_findings.py — has it been renamed/removed?"
 
     # Extract "key": "value" pairs from the severity dict literal.
     pair_re = re.compile(r'"([^"]+)"\s*:\s*"([^"]+)"')

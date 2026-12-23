@@ -61,7 +61,14 @@ def _build_endpoints() -> list:
         CryptoEndpoint(host="host4.example.com", port=80, protocol="HTTP"),
         # D-04: reached-but-no-crypto SMTP-STARTTLS endpoint — one of the six protocols
         # _PROTOCOL_KEYS cannot see. Stays in the numerator regardless of tls_version.
-        CryptoEndpoint(host="host5.example.com", port=587, protocol="SMTP-STARTTLS"),
+        # Phase 265 D-04: built the way the scanner now emits a server that answered
+        # without offering STARTTLS (blocker STARTTLS_NOT_OFFERED, no scan_error).
+        # Before 265 the scanner stored that server with a scan_error, which this
+        # fixture (no scan_error) could not see.
+        CryptoEndpoint(
+            host="host5.example.com", port=587, protocol="SMTP-STARTTLS",
+            tls_blocker_reason="STARTTLS_NOT_OFFERED", scan_error=None,
+        ),
         # D-06: ADVISORY is a scanner self-report, not a scanned asset — excluded from
         # both numerator and denominator.
         CryptoEndpoint(
@@ -95,6 +102,11 @@ class EvidenceCoverageRegressionTests(unittest.TestCase):
         evidence = build_evidence_summary(_build_endpoints(), [])
         self.assertEqual(evidence["assessed_crypto_count"], 5)
         self.assertEqual(evidence["assessable_endpoint_count"], 7)
+        # Phase 265 D-03/D-04: the STARTTLS_NOT_OFFERED row is assessed, is not a
+        # probe error (only host9's scan_error is), and still ticks the
+        # STARTTLS-missing motion counter.
+        self.assertEqual(evidence["probe_error"]["count"], 1)
+        self.assertEqual(evidence["motion_email_starttls_missing_count"], 1)
 
         confidence = compute_confidence(evidence)
         self.assertEqual(

@@ -13,6 +13,7 @@ import {
 import type { CompareFinding, CompareEndpoint } from "@/types/api"
 import { LifecycleEventList } from "@/components/LifecycleEventList"
 import { CalibrationNote } from "@/components/CalibrationNote"
+import { COMPARE_FLEET_DRIFT_HEADING } from "@/pages/hardware-fleet-strings"
 
 const SEVERITY_STYLES: Record<string, string> = {
   CRITICAL: "bg-[hsl(var(--status-critical))] text-white",
@@ -328,6 +329,7 @@ export function ComparePage() {
       <div className="mt-8">
         <LifecycleEventList
           emptyFor="compare"
+          heading={COMPARE_FLEET_DRIFT_HEADING}
           events={data.hardware_drift}
           historicalEvents={[]}
           hasPriorScan={true}

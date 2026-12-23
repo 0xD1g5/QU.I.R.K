@@ -84,6 +84,7 @@ describe("ServerSettingsPage states", () => {
     const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     expect(heads).toEqual([
       "Target security",
+      "Sensor pushes",
       "Remediation aliases",
       "Notifications",
       "Hardware data retention",

@@ -530,12 +530,97 @@ def test_dnssec_endpoint_no_certificate():
 # ---------------------------------------------------------------------------
 
 def test_fips_status_helper():
-    """COMPLY-10 (D-04): _fips_status() maps nist_level correctly."""
-    from quirk.cbom.builder import _fips_status
-    assert _fips_status(1) == "approved"
-    assert _fips_status(3) == "approved"
-    assert _fips_status(0) == "non-approved"
-    assert _fips_status(None) == "non-approved"
+    """COMPLY-10 / CBOM-06 (D-07): FIPS status comes from the approved-algorithm table.
+
+    UAT-COMPLY-52-01 cites this node by name. The level-derived ``_fips_status``
+    helper is gone; the builder and the report inventory call
+    ``quirk.compliance.fips_approved.fips_status``.
+    """
+    import pytest
+    from quirk.compliance.fips_approved import fips_status
+    assert fips_status("RSA-2048") == "approved"
+    assert fips_status("ECDSA-256") == "approved"
+    assert fips_status("ChaCha20-Poly1305") == "non-approved"
+    assert fips_status("X25519") == "non-approved"
+    assert fips_status("PSK") == "unknown"
+    with pytest.raises(ImportError):
+        from quirk.cbom.builder import _fips_status  # noqa: F401
+
+
+def _alg_fips(bom, name):
+    for c in bom.components:
+        cp = c.crypto_properties
+        if cp is not None and cp.asset_type is not None and cp.asset_type.value == "algorithm" and c.name == name:
+            return next(p.value for p in c.properties if p.name == "quirk:fips140-3-status")
+    raise AssertionError(f"no algorithm component {name}")
+
+
+def test_cert_key_components_read_table_status():
+    """CBOM-06 (D-01): RSA-2048 / ECDSA-256 approved; RSA-1024 non-approved."""
+    assert _alg_fips(build_cbom([_tls_endpoint()]), "RSA-2048") == "approved"
+    ep = _tls_endpoint(cert_pubkey_alg="RSA", cert_pubkey_size=1024)
+    assert _alg_fips(build_cbom([ep]), "RSA-1024") == "non-approved"
+    ep = _tls_endpoint(cert_pubkey_alg="ECDSA", cert_pubkey_size=256)
+    assert _alg_fips(build_cbom([ep]), "ECDSA-256") == "approved"
+
+
+def _prop(comp):
+    return next(p.value for p in comp.properties if p.name == "quirk:fips140-3-status")
+
+
+def test_make_algorithm_component_bare_name_uses_key_size():
+    """CBOM-06: bare name + key_size reaches fips_status (RSA 1024 floor)."""
+    from quirk.cbom.builder import _make_algorithm_component
+    assert _prop(_make_algorithm_component("RSA", "rsa", key_size=1024)) == "non-approved"
+    assert _prop(_make_algorithm_component("RSA", "rsa", key_size=2048)) == "approved"
+
+
+@pytest.mark.parametrize("sizes", [(4096, 1024), (1024, 4096), (None, 1024), (1024, None)])
+def test_bare_name_fips_status_is_worst_case_not_first_registration(sizes):
+    """263 review CR-02: a bare-name component's FIPS status must not depend on
+    endpoint order. Two CODE_SIGNING keys of one family, 4096 and 1024 bits, give
+    one `RSA` component; it must read non-approved (the weak key) in either order,
+    and its parameterSetIdentifier must name the key that drove that verdict.
+    """
+    eps = [
+        _tls_endpoint(
+            host=f"signer{i}.example.com", protocol="CODE_SIGNING",
+            cert_pubkey_alg="RSA", cert_pubkey_size=size, cipher_suite=None,
+        )
+        for i, size in enumerate(sizes)
+    ]
+    bom = build_cbom(eps)
+    assert _alg_fips(bom, "RSA") == "non-approved"
+    comp = next(c for c in bom.components if c.name == "RSA")
+    assert comp.crypto_properties.algorithm_properties.parameter_set_identifier == "1024"
+
+
+def test_report_inventory_fips_status_from_table():
+    """CBOM-06 (D-04, Open Q3): suite strings read unknown; never certified."""
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    ep = _tls_endpoint()
+    rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
+    assert rows["RSA-2048"]["fips_status"] == "approved"
+    assert rows["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]["fips_status"] == "unknown"
+    assert all(r["fips_status"] != "certified" for r in rows.values())
+
+
+def test_report_inventory_fips_status_honours_key_size_and_matches_cbom():
+    """263 review CR-01: an RSA-1024 cert must not read `approved` in the report.
+
+    The report inventory uses the same sized name as the CBOM's TLS branch, so
+    the FIPS Status column and the CBOM component agree for the same scan.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    ep = _tls_endpoint(cert_pubkey_alg="RSA", cert_pubkey_size=1024)
+    rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
+    assert "RSA" not in rows
+    assert rows["RSA-1024"]["fips_status"] == "non-approved"
+    assert rows["RSA-1024"]["fips_status"] == _alg_fips(build_cbom([ep]), "RSA-1024")
+    # A cert with no recorded size keeps the bare family name, as the CBOM does.
+    ep = _tls_endpoint(cert_pubkey_alg="RSA", cert_pubkey_size=None)
+    rows = {r["name"]: r for r in build_algorithm_inventory([ep])}
+    assert rows["RSA"]["fips_status"] == _alg_fips(build_cbom([ep]), "RSA")
 
 
 def test_algorithm_component_has_fips_property():
@@ -556,8 +641,8 @@ def test_algorithm_component_has_fips_property():
             f"Algorithm component '{comp.name}' missing quirk:fips140-3-status property"
         )
         fips_val = next(p.value for p in comp.properties if p.name == "quirk:fips140-3-status")
-        assert fips_val in ("approved", "non-approved"), (
-            f"quirk:fips140-3-status must be 'approved' or 'non-approved', got '{fips_val}'"
+        assert fips_val in ("approved", "non-approved", "unknown"), (
+            f"quirk:fips140-3-status must be approved/non-approved/unknown, got '{fips_val}'"
         )
 
 
@@ -725,3 +810,128 @@ def test_codesign_surrogate_attaches_to_correct_sensor_cert():
     assert "quirk:code-signing-eku" not in prop_names_b, (
         f"sensor-b cert must NOT have quirk:code-signing-eku (CR-02 collision); props={prop_names_b}"
     )
+
+
+def test_report_inventory_fips_import_failure_is_logged_and_keeps_nist(monkeypatch, caplog):
+    """263 review WR-05: a failed fips_approved import must not also blank the
+    NIST column, and must not be silent. FIPS stays `unknown` (D-07)."""
+    import logging
+    import sys
+
+    from quirk.reports.html_renderer import build_algorithm_inventory
+
+    monkeypatch.setitem(sys.modules, "quirk.compliance.fips_approved", None)
+    with caplog.at_level(logging.WARNING, logger="quirk.reports.html_renderer"):
+        rows = {r["name"]: r for r in build_algorithm_inventory([_tls_endpoint()])}
+    assert rows["RSA-2048"]["fips_status"] == "unknown"
+    assert rows["RSA-2048"]["nist_level"] not in (None, "—")
+    assert any("fips_approved" in r.getMessage() for r in caplog.records)
+
+
+def _cbom_algorithm_verdicts(bom):
+    out = {}
+    for c in bom.components:
+        cp = c.crypto_properties
+        if cp is None or cp.asset_type is None or cp.asset_type.value != "algorithm":
+            continue
+        level = cp.algorithm_properties.nist_quantum_security_level
+        out[c.name] = (level if level is not None else "—", _prop(c))
+    return out
+
+
+@pytest.mark.parametrize(
+    "protocol,alg,size",
+    [
+        ("JWT", "RS256", 2048),
+        ("JWT", "ES256", 256),
+        ("JWT", "HS256", 256),
+        ("JWT", "EdDSA", 256),
+        ("JWT", "ML-DSA-65", 1952),
+        ("DNSSEC", "RSASHA256", 2048),
+        ("DNSSEC", "ECDSAP256SHA256", 256),
+        ("SSH", "ssh-rsa", 3072),
+        ("SSH", "ssh-ed25519", 256),
+        (None, "RSA", 1024),
+        (None, "RSA", 2048),
+        (None, "ECDSA", 256),
+        (None, "Ed25519", 256),
+        (None, "ML-DSA-65", None),
+    ],
+)
+def test_report_inventory_matches_cbom_for_every_sized_key_kind(protocol, alg, size):
+    """263 review iteration 2 CR-01: the report inventory names, levels and FIPS
+    status of a certificate/token/host key must equal the CBOM's for the same
+    endpoint, for TLS family keys and for non-family names (JWT, DNSSEC, SSH,
+    PQC) that also carry a size. A size suffix on a non-family name (RS256-2048)
+    resolves to nothing and read NIST — / FIPS unknown.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    ep = _tls_endpoint(
+        protocol=protocol, cert_pubkey_alg=alg, cert_pubkey_size=size,
+        cipher_suite=None, cert_sig_alg=None, tls_version=None,
+    )
+    cbom = _cbom_algorithm_verdicts(build_cbom([ep]))
+    assert cbom, "the CBOM registered no component for the key"
+    report = {
+        r["name"]: (r["nist_level"], r["fips_status"])
+        for r in build_algorithm_inventory([ep])
+    }
+    assert report == cbom
+    assert all(fips != "unknown" for _, fips in report.values())
+
+
+@pytest.mark.parametrize("sizes", [(2048, 1024), (1024, 2048)])
+def test_report_inventory_bare_name_takes_worst_case_size_like_cbom(sizes):
+    """263 review iteration 2 CR-01: a non-family name seen at two sizes is one
+    report row with the CBOM component's worst-case verdict, in either order.
+    """
+    from quirk.reports.html_renderer import build_algorithm_inventory
+    eps = [
+        _tls_endpoint(
+            host=f"jwt{i}.example.com", protocol="JWT", cert_pubkey_alg="RS256",
+            cert_pubkey_size=size, cipher_suite=None, cert_sig_alg=None,
+            tls_version=None,
+        )
+        for i, size in enumerate(sizes)
+    ]
+    report = {
+        r["name"]: (r["nist_level"], r["fips_status"])
+        for r in build_algorithm_inventory(eps)
+    }
+    assert report == _cbom_algorithm_verdicts(build_cbom(eps))
+    assert report["RS256"][1] == "non-approved"
+
+
+@pytest.mark.parametrize(
+    "pair,expected_status,expected_size",
+    [
+        ((2048, 4096), "approved", "2048"),
+        ((1024, 512), "non-approved", "512"),
+        ((4096, 1024), "non-approved", "1024"),
+        ((None, 2048), "approved", "2048"),
+    ],
+)
+def test_bare_name_component_is_order_independent_within_a_tier(
+    pair, expected_status, expected_size
+):
+    """263 review iteration 2 WR-02: when two key sizes share a verdict, the
+    component must still not depend on endpoint order. Ties go to the smaller
+    key, so the component always describes the weakest key, in either order.
+    """
+    def component(sizes):
+        eps = [
+            _tls_endpoint(
+                host=f"signer{i}.example.com", protocol="CODE_SIGNING",
+                cert_pubkey_alg="RSA", cert_pubkey_size=size, cipher_suite=None,
+            )
+            for i, size in enumerate(sizes)
+        ]
+        comp = next(c for c in build_cbom(eps).components if c.name == "RSA")
+        return (
+            _prop(comp),
+            comp.crypto_properties.algorithm_properties.parameter_set_identifier,
+        )
+
+    forward = component(pair)
+    assert forward == component(tuple(reversed(pair)))
+    assert forward == (expected_status, expected_size)

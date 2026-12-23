@@ -236,6 +236,7 @@ _PROTOCOL_DISPOSITIONS: dict[tuple[str, str, str], tuple[str, str]] = {
     ("quirk/scanner/email_scanner.py", "SMTP-STARTTLS", "table_assigned_variable"): ("asset", _ASSET_REASON),
     ("quirk/scanner/email_scanner.py", "SMTPS", "table_assigned_variable"): ("asset", _ASSET_REASON),
     ("quirk/scanner/fingerprint.py", "HTTP", "positional_arg"): ("asset", _ASSET_REASON),
+    ("quirk/scanner/fingerprint.py", "REDIS", "positional_arg"): ("asset", _ASSET_REASON),
     ("quirk/scanner/fingerprint.py", "SSH", "positional_arg"): ("asset", _ASSET_REASON),
     ("quirk/scanner/fingerprint.py", "TLS", "positional_arg"): ("asset", _ASSET_REASON),
     (

@@ -9,6 +9,7 @@ Public surface:
   CredentialContext.from_cli(...)  -> Optional[CredentialContext]
   CredentialContext.as_headers()   -> dict[str, str]
   CredentialContext.query_param()  -> tuple[str, str] | None
+  CredentialContext.redact(text)   -> str   # Phase 266 D-04 value-based scrub
   CredentialContext.bearer_alg_state() -> tuple[str, str | None]   # Phase 230 DETECT-05
   CredentialContext.close()        -> None
 """
@@ -19,6 +20,7 @@ import getpass
 import os
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import quote, quote_plus
 
 from quirk.util.targets import (
     load_targets_file,
@@ -90,6 +92,45 @@ class CredentialContext:
         # once per _get, i.e. once per endpoint per scan. (D-05)
         secret = self._secret_buf.decode("utf-8")
         return (self._query_param or "api_key", secret)
+
+    def redact(self, text: object) -> str:
+        """Replace every rendering of the live secret in ``text`` with ``REDACTED``.
+
+        Phase 266 D-04 (redaction by value, not by shape). Covers the raw secret,
+        its ``quote_plus`` and ``quote(safe="")`` URL forms, its ``repr()``-escaped
+        form and whitespace-trimmed forms (code review 266 WR-01) and, for ``basic``,
+        the base64 token exactly as ``as_headers()`` builds it. Longest variant
+        first, so a form that contains another is replaced whole.
+
+        After ``close()`` (buffer all ``\\x00``) or with an empty secret the text is
+        returned unchanged. Nothing is cached on the object: the secret is decoded
+        inside this call only (same accepted D-05 str-copy caveat as as_headers).
+        Non-str input is ``str()``-ed first.
+        """
+        text = text if isinstance(text, str) else str(text)
+        buf = self._secret_buf
+        if not buf or not any(buf):
+            return text
+        try:
+            raw = buf.decode("utf-8")
+        except UnicodeDecodeError:
+            return text
+        variants = {raw, quote_plus(raw), quote(raw, safe="")}
+        # Library error text may render the value escaped (``repr()``), and a
+        # secret read from an env var or prompt can carry surrounding whitespace
+        # or control characters, so the escaped and trimmed forms count too.
+        stripped = raw.strip()
+        variants.update({
+            repr(raw)[1:-1],
+            stripped,
+            quote_plus(stripped),
+            quote(stripped, safe=""),
+        })
+        if self.scheme == "basic":
+            variants.add(base64.b64encode(raw.encode("utf-8")).decode("ascii"))
+        for variant in sorted((v for v in variants if v), key=len, reverse=True):
+            text = text.replace(variant, "REDACTED")
+        return text
 
     def bearer_declared_alg(self) -> Optional[str]:
         """Return the DECLARED JWT algorithm of a bearer token, or None (Phase 94 TOKEN-02).

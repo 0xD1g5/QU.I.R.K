@@ -1259,14 +1259,22 @@ def test_fingerprint_reclass_protocols_pinned_to_fingerprint_source():
     quirk/scanner/fingerprint.py at run time, never trusted as a hand-written list.
     ``fingerprint_service`` emits SSH/TLS/HTTP/UNKNOWN for an open port; the
     reclassification set is that minus HTTP (the finding's own family) and UNKNOWN
-    (unclassified)."""
+    (unclassified).
+
+    Phase 265 D-14 added a REDIS fingerprint. It is excluded here by decision, not by
+    drift: run_scan.py turns it into a ``REDIS-PLAIN`` broker row (D-15a), never a row
+    whose protocol is ``REDIS``, and Phase 265 does not change closure, so a port that
+    moves from plaintext HTTP to Redis still refuses closure as before (ledger row
+    261222-closure-http-to-redis-reclassification). Any other new fingerprint protocol
+    still turns this red."""
     from quirk.intelligence import closure
 
     src = Path(inspect.getsourcefile(__import__("quirk.scanner.fingerprint", fromlist=["x"]))).read_text(
         encoding="utf-8")
     emitted = set(re.findall(r'Fingerprint\(\s*True\s*,\s*"([A-Z_]+)"', src))
     assert emitted and "HTTP" in emitted, emitted
-    assert emitted - {"HTTP", "UNKNOWN"} == set(closure._FINGERPRINT_RECLASS_PROTOCOLS)
+    assert "REDIS" in emitted, emitted
+    assert emitted - {"HTTP", "UNKNOWN", "REDIS"} == set(closure._FINGERPRINT_RECLASS_PROTOCOLS)
 
 
 def test_host_port_rechecked_pure_cases():

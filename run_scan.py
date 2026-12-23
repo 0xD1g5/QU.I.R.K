@@ -1,4 +1,5 @@
 import argparse
+import copy
 import json
 import math
 import multiprocessing
@@ -86,10 +87,13 @@ from quirk.scanner.aws_connector import scan_aws_targets
 from quirk.scanner.azure_connector import scan_azure_targets
 from quirk.scanner.gcp_connector import scan_gcp_targets
 from quirk.scanner.dnssec_scanner import scan_dnssec_targets
-from quirk.scanner.email_scanner import scan_email_targets
+from quirk.scanner.email_scanner import EMAIL_PROTOCOL_LABELS, scan_email_targets
 from quirk.scanner.broker_scanner import (
     scan_kafka_targets, scan_rabbitmq_targets, scan_redis_targets,
     build_unreached_target_advisories,
+    build_redis_plain_endpoint,
+    redis_probe_pairs,
+    KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
 from quirk.discovery.nmap_provider import (
@@ -591,6 +595,284 @@ def _broker_evidence_row(broker_eps):
         ),
         None,
     )
+
+
+def _restore_broker_email_rows(resumed):
+    """Phase 265 D-11/D-12: split resumed rows into the broker_email stage lists.
+
+    Returns ``(email, kafka, rabbit, redis)``. Each list is filtered on the
+    label set its scanner exports (``EMAIL_PROTOCOL_LABELS`` and the three
+    broker ``*_PROTOCOL_LABELS``), never on a hand-written copy. Broker ADVISORY
+    rows (``service_detail`` starting ``BROKER/``: cleartext management API,
+    credential probe, unreached target) go into the rabbit list, which is where
+    the live broker stage carries them. The email stage's ADVISORY row of
+    category ``email_hosts_not_probed`` (Phase 265 D-09) goes into the email
+    list, which is where the live email stage carries it, so a resumed report
+    keeps the "Email scanner did not probe some target hosts" notice.
+
+    Before Phase 265 the resume branch compared against labels the scanners
+    never emit ("SMTP", "EMAIL", "KAFKA", "REDIS", bare "AMQP"): it kept 1 of 6
+    email labels, no Kafka or Redis row, dropped AMQP-PLAIN, and never restored
+    the BROKER/ advisories, so a resumed report silently lost those findings.
+    """
+    email, kafka, rabbit, redis = [], [], [], []
+    for e in resumed or ():
+        proto = getattr(e, "protocol", None) or ""
+        if proto in EMAIL_PROTOCOL_LABELS:
+            email.append(e)
+        elif proto in KAFKA_PROTOCOL_LABELS:
+            kafka.append(e)
+        elif proto in RABBIT_PROTOCOL_LABELS:
+            rabbit.append(e)
+        elif proto in REDIS_PROTOCOL_LABELS:
+            redis.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "service_detail", None) or ""
+        ).startswith("BROKER/"):
+            rabbit.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "scan_error_category", None) == EMAIL_HOSTS_NOT_PROBED_CATEGORY
+        ):
+            email.append(e)
+    return email, kafka, rabbit, redis
+
+
+# Phase 265 D-09: advisory-only scan_error_category (265-03 added it to
+# target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES and builds the INFO notice in
+# findings_evaluator.scan_error_findings).
+EMAIL_HOSTS_NOT_PROBED_CATEGORY = "email_hosts_not_probed"
+_EMAIL_NOT_PROBED_MAX_LISTED = 10
+
+
+def _confirmed_open_ports_from_resumed(resumed) -> Dict[str, set]:
+    """Phase 141 Plan 08 (D-04): rebuild confirmed_open_ports on resume.
+
+    Any resumed endpoint whose protocol is not "CLOSED" was confirmed open by
+    the original port/service scan (this captures a resumed-open 502/UNKNOWN
+    endpoint as well as SSH/TLS/HTTP ports). Extracted in Phase 265 (D-10) so
+    the email-host derivation's resume variant is tested against the same
+    logic ``main()`` runs.
+    """
+    confirmed: Dict[str, set] = {}
+    for e in resumed or ():
+        if getattr(e, "protocol", "") != "CLOSED":
+            _host = getattr(e, "host", "")
+            _port = int(getattr(e, "port", 0) or 0)
+            confirmed.setdefault(_host, set()).add(_port)
+    return confirmed
+
+
+def _derive_email_hosts(tls_targets, confirmed_open_ports, targets):
+    """Phase 265 D-08: the hosts the email scanner probes.
+
+    Returns ``(email_hosts, not_probed_hosts)``. ``email_hosts`` is the
+    TLS-candidate hosts in ``tls_targets`` order, then every other host of
+    ``targets`` (in target order) that the fingerprint stage found open on any
+    port (SSH, HTTP, UNKNOWN, REDIS, ...). A mail server whose SMTP banner
+    fingerprints as UNKNOWN is therefore probed. A host with no open scanned
+    port is not added: the scan has no evidence it is live.
+    ``not_probed_hosts`` is every target host (first-seen order) left out.
+
+    ``targets`` is the post-liveness (host, port) list the fingerprint stage
+    consumed, so liveness-skipped hosts keep their own disclosure and are not
+    reported twice. No config key (no dashboard Settings parity owed).
+    """
+    open_ports = confirmed_open_ports or {}
+    email_hosts = list(dict.fromkeys(h for h, _ in (tls_targets or ())))
+    seen = set(email_hosts)
+    target_hosts = list(dict.fromkeys(h for h, _ in (targets or ())))
+    for host in target_hosts:
+        if host not in seen and open_ports.get(host):
+            email_hosts.append(host)
+            seen.add(host)
+    not_probed = [h for h in target_hosts if h not in seen]
+    return email_hosts, not_probed
+
+
+def _email_not_probed_text(not_probed_hosts) -> str:
+    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
+    hosts = list(not_probed_hosts)
+    shown = ", ".join(hosts[:_EMAIL_NOT_PROBED_MAX_LISTED])
+    extra = len(hosts) - _EMAIL_NOT_PROBED_MAX_LISTED
+    if extra > 0:
+        shown = f"{shown} and {extra} more"
+    return (
+        f"{len(hosts)} target host(s) were not probed for mail: {shown}. "
+        "None of their scanned ports answered, so the email scanner had no "
+        "evidence they are live. To probe a mail-only host, add its mail ports "
+        "25, 465, 587, 143, 993, 110 and 995 to scan.ports_tls."
+    )
+
+
+def _build_email_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoint]:
+    """Phase 265 D-09: one ADVISORY row naming the unprobed target hosts.
+
+    Follows the ``liveness-prepass`` precedent (pseudo-host, port 0). The
+    category is advisory-only, so the row adds no probe_error and moves no
+    confidence; 265-03 turns it into one INFO coverage_gap finding on the
+    report and the dashboard. These hosts are "not probed", never safe or
+    clean. Returns None when every target host was probed.
+    """
+    hosts = list(not_probed_hosts or ())
+    if not hosts:
+        return None
+    return CryptoEndpoint(
+        host="email-scanner",
+        port=0,
+        protocol="ADVISORY",
+        scan_error=_email_not_probed_text(hosts),
+        scan_error_category=EMAIL_HOSTS_NOT_PROBED_CATEGORY,
+    )
+
+
+def _redis_plain_pairs(rows):
+    """Phase 265 D-15a: the (host, port) set of REDIS-PLAIN rows.
+
+    Built from the fingerprint stage's rows (live or restored on resume) and
+    passed to ``scan_redis_targets(skip_pairs=...)`` so the broker stage never
+    writes a second row for a Redis listener the fingerprint stage recorded.
+    """
+    pairs = set()
+    for e in rows or ():
+        if getattr(e, "protocol", None) == "REDIS-PLAIN":
+            pairs.add((getattr(e, "host", None), int(getattr(e, "port", 0) or 0)))
+    return pairs
+
+
+def _broker_seed_targets(tls_targets, rows):
+    """Phase 265 review WR-02: the (host, port) seed for the broker host union.
+
+    Before D-15a a plaintext Redis port fingerprinted TLS/TIMEOUT and put its
+    host into ``tls_targets``, so the broker stage probed that host's default
+    ports (REDIS-TLS 6380, Kafka, AMQP). D-15a rightly stops treating the
+    Redis port as a TLS candidate; this keeps the pre-phase host set by
+    appending the fingerprint-born REDIS-PLAIN pairs after ``tls_targets``.
+    ``skip_pairs`` still stops a second row for the Redis port itself.
+    """
+    seed = list(tls_targets)
+    for e in rows or ():
+        if getattr(e, "protocol", None) == "REDIS-PLAIN":
+            seed.append((getattr(e, "host", None), int(getattr(e, "port", 0) or 0)))
+    return seed
+
+
+def _dedupe_redis_plain_rows(rows):
+    """Phase 265 D-15a: keep exactly one REDIS-PLAIN row per (host, port).
+
+    Modelled on ``_dedupe_broker_api_error_rows``. A resumed scan whose
+    inventory and broker_email stages are both complete restores a
+    fingerprint-born REDIS-PLAIN row through both filters (it is the same DB
+    row). The kept row is the one carrying ``broker_scan_json`` (the broker
+    family's probe-health evidence), else the first; it stays at its own
+    position. Every other row, and the order, is untouched. Idempotent.
+    """
+    rows = list(rows or ())
+    winners = {}
+    for ep in rows:
+        if getattr(ep, "protocol", None) != "REDIS-PLAIN":
+            continue
+        key = (getattr(ep, "host", None), int(getattr(ep, "port", 0) or 0))
+        cur = winners.get(key)
+        if cur is None or (
+            not getattr(cur, "broker_scan_json", None)
+            and getattr(ep, "broker_scan_json", None)
+        ):
+            winners[key] = ep
+    out = []
+    emitted = set()
+    for ep in rows:
+        if getattr(ep, "protocol", None) == "REDIS-PLAIN":
+            key = (getattr(ep, "host", None), int(getattr(ep, "port", 0) or 0))
+            if winners[key] is not ep or key in emitted:
+                continue
+            emitted.add(key)
+        out.append(ep)
+    return out
+
+
+def _attach_broker_scan_json(
+    kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
+    fingerprint_redis=(), redis_probe_pairs=frozenset(),
+):
+    """broker_scan_json aggregation (Phase 33 / D-12, D-14). Returns the row
+    that now carries it, or None.
+
+    Phase 246 code review WR-01: broker_scan_json is the broker family's
+    probe-health evidence field, so it goes on the first row without a
+    scan_error (``_broker_evidence_row``). When every row is an error row
+    (e.g. a broken sslyze), nothing carries it and the family reads
+    unhealthy instead of healthy.
+
+    Phase 265 D-15a (RESEARCH Pitfall 8): ``fingerprint_redis`` are the
+    fingerprint-born REDIS-PLAIN rows. The broker stage skips their pairs, so
+    without them as candidates a Redis that exists only on a non-default port
+    is "seen" by the broker family but carries no evidence and reads
+    unhealthy. They are listed in the payload's "redis" list.
+
+    Which fingerprint rows may carry the evidence (review WR-01, iterations 1
+    to 3): ``redis_probe_pairs`` is the broker stage's pre-skip plaintext-mode
+    Redis task set (``broker_scanner.redis_probe_pairs``). A fingerprint row
+    on one of those pairs (e.g. 6379 on a broker host) is a plaintext probe
+    the broker stage delegated through ``skip_pairs``, so it counts exactly
+    like the clean broker-born row it replaces. Any other fingerprint row
+    (e.g. 16379 with no override, or 6380, which the broker stage TLS-probes
+    and which never yielded a clean row for a plaintext Redis) is a fallback
+    only when the broker stage produced no health-family row at all, so an
+    all-error broker stage stays unhealthy.
+    """
+    broker_ids = {id(e) for e in redis_endpoints}
+    fp_rows = [e for e in (fingerprint_redis or ()) if id(e) not in broker_ids]
+    all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
+    if not (all_broker_eps or fp_rows):
+        return None
+
+    def _ep_dict(ep):
+        return {
+            "host": getattr(ep, "host", None),
+            "port": getattr(ep, "port", None),
+            "protocol": getattr(ep, "protocol", None),
+            "tls_version": getattr(ep, "tls_version", None),
+            "cipher_suite": getattr(ep, "cipher_suite", None),
+            "cert_pubkey_alg": getattr(ep, "cert_pubkey_alg", None),
+            "cert_subject": getattr(ep, "cert_subject", None),
+            "scan_error": getattr(ep, "scan_error", None),
+            "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
+        }
+    azure_eps = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "AMQPS/Azure-ServiceBus"]
+    sqs_eps   = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "HTTPS/AWS-SQS"]
+    rabbit_self = [e for e in rabbit_endpoints if e not in azure_eps and e not in sqs_eps]
+    payload = {
+        "kafka":            [_ep_dict(e) for e in kafka_endpoints],
+        "rabbitmq":         [_ep_dict(e) for e in rabbit_self],
+        "redis":            [_ep_dict(e) for e in list(redis_endpoints) + fp_rows],
+        "azure_servicebus": [_ep_dict(e) for e in azure_eps],
+        "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
+        "session_start":    session_start.isoformat() if session_start else None,
+    }
+    # Phase 265 review WR-01 (iterations 1 and 2): a fingerprint row on a pair
+    # the broker stage delegated through skip_pairs counts like a broker-born
+    # row. Any other fingerprint row is a fallback only when the broker stage
+    # produced no health-family rows of its own, so it never overrides an
+    # all-error broker result (e.g. a broken sslyze), which has to leave the
+    # family unhealthy (Phase 246 WR-01).
+    from quirk.intelligence.scope_signature import family_for_protocol
+
+    probe_pairs = redis_probe_pairs or frozenset()
+    delegated = [
+        e for e in fp_rows
+        if (getattr(e, "host", None), int(getattr(e, "port", 0) or 0)) in probe_pairs
+    ]
+    delegated_ids = {id(e) for e in delegated}
+    extra = [e for e in fp_rows if id(e) not in delegated_ids]
+    evidence_ep = _broker_evidence_row(all_broker_eps + delegated)
+    if evidence_ep is None and not any(
+        family_for_protocol(getattr(e, "protocol", None)) == "broker"
+        for e in all_broker_eps
+    ):
+        evidence_ep = _broker_evidence_row(extra)
+    if evidence_ep is not None:
+        setattr(evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
+    return evidence_ep
 
 
 def _classify_connector_outcomes(scanner_label, outcomes, rows, error_endpoints, recorder):
@@ -1455,7 +1737,9 @@ def run_ot_supplemental_and_persist(
                 # reconcile are all delegated to the shared
                 # persist_and_reconcile() helper (D-158-A/D-158-B) — no
                 # inline purge/commit/reconcile block here anymore.
-                _purged, _ = persist_and_reconcile(_hw_sess, hw_batch, cfg, logger)
+                _purged, _ = persist_and_reconcile(_hw_sess, hw_batch, cfg, logger,
+                    scan_run_id=(run_stats or {}).get("started_utc"),
+                )
             logger.info(f"Hardware fingerprint: {len(hw_batch)} device(s) recorded")
             if _purged:
                 logger.info(f"Hardware history retention: {_purged} stale device row(s) purged")
@@ -1804,7 +2088,9 @@ def run_snmp_sweep_and_persist(
             with get_session(db_path) as _snmp_sess:
                 # A-08: ONE call; updated rows are re-attached by session.add()
                 # so their in-place changes are UPDATEd.
-                persist_and_reconcile(_snmp_sess, _snmp_new_batch + _snmp_updated, cfg, logger)
+                persist_and_reconcile(_snmp_sess, _snmp_new_batch + _snmp_updated, cfg, logger,
+                    scan_run_id=(run_stats or {}).get("started_utc"),
+                )
         except Exception as _snmp_db_err:
             logger.warning(
                 f"SNMP fingerprint DB write failed (advisory-only, non-fatal): "
@@ -1881,7 +2167,9 @@ def run_check_in(cfg, args, logger) -> int:
             devices = check_in_fingerprint_devices(
                 known, cfg=cfg, timeout=hw_timeout, logger=logger,
             )
-            _purged, drift_events = persist_and_reconcile(sess, devices, cfg, logger)
+            _purged, drift_events = persist_and_reconcile(
+                sess, devices, cfg, logger, scan_run_id=run_id
+            )
             if _purged:
                 logger.info(f"Hardware history retention: {_purged} stale device row(s) purged")
             _print_check_in_summary(devices, drift_events, logger)
@@ -1900,6 +2188,7 @@ def _print_check_in_summary(devices: list, drift_events: list, log) -> None:
     Format::
 
         [Check-in re-probe - partial scan, not scored]
+          Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.
           Devices re-probed: N | Success: X | Failed: Y | Drift events: Z
           Not scored - run a full scan for an updated readiness score.
 
@@ -1916,6 +2205,7 @@ def _print_check_in_summary(devices: list, drift_events: list, log) -> None:
     failed = len(devices) - success
     log.info(
         "[Check-in re-probe - partial scan, not scored]\n"
+        "  Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.\n"
         "  Devices re-probed: %d | Success: %d | Failed: %d | Drift events: %d\n"
         "  Not scored - run a full scan for an updated readiness score.",
         len(devices),
@@ -2058,6 +2348,16 @@ def _fuzz_budget_exceeds_ceiling(budget: int) -> bool:
     from quirk.scanner.rest_fuzzer import MAX_FUZZ_BUDGET
 
     return budget > MAX_FUZZ_BUDGET
+
+
+def _fuzz_budget_below_floor(budget: int) -> bool:
+    """Phase 266 D-12: True if *budget* is below the floor of 1.
+
+    A budget of 0 or less sends no requests, so the fuzz phase would report
+    nothing and read as a clean API. Reject, never clamp; the caller exits 2
+    with FUZZ-003.
+    """
+    return budget < 1
 
 
 def _stdin_is_tty() -> bool:
@@ -3031,8 +3331,9 @@ def main():
             print(format_error("TARGET-003"), file=sys.stderr)
             sys.exit(2)
 
-    # Phase 172 D-01/D-02: --fuzz safety refusals fire at argument-validation
-    # time, before any config load, banner, or scan phase machinery runs.
+    # Phase 172 D-01/D-02 (and Phase 266 D-12, FUZZ-003 budget floor): --fuzz
+    # safety refusals fire at argument-validation time, before any config
+    # load, banner, or scan phase machinery runs.
     # This is structural (order-independent) and closes both the
     # gate-fired-but-exit-0 path and the out-of-scope-spec-URL silent-skip
     # path -- an argparse-time refusal does not depend on _run_fuzz_phase's
@@ -3040,8 +3341,15 @@ def main():
     # in quirk/scanner/rest_fuzzer.py are unmodified and remain a second,
     # independent defence-in-depth layer.
     if getattr(args, "fuzz", False):
-        # Budget check FIRST (fail-fast, TTY-independent, per D-02's ordering).
+        # Budget checks FIRST (fail-fast, TTY-independent, per D-02's ordering):
+        # the FUZZ-003 floor (Phase 266 D-12), then the FUZZ-002 ceiling.
         fuzz_budget = getattr(args, "fuzz_budget", 50)
+        if _fuzz_budget_below_floor(fuzz_budget):
+            print(
+                f"{format_error('FUZZ-003')} (requested: {fuzz_budget})",
+                file=sys.stderr,
+            )
+            sys.exit(2)
         if _fuzz_budget_exceeds_ceiling(fuzz_budget):
             # Phase 172 code review WR-01: append the caller-supplied value so
             # the operator sees both the ceiling and what they actually asked
@@ -3765,7 +4073,9 @@ def main():
     # Phase 67 RESUME-01: if inventory stage was completed in a prior run, restore
     # inventory_endpoints, tls_targets, and ssh_targets from the DB snapshot.
     if _stage_completed(_completed_stages, "inventory"):
-        _inv_protocols = ("CLOSED", "HTTP", "UNKNOWN", "TCP", "UDP", "FINGERPRINT", "NMAP", "HOST")
+        # Phase 265 D-15a: REDIS-PLAIN is a fingerprint-born inventory row.
+        _inv_protocols = ("CLOSED", "HTTP", "UNKNOWN", "TCP", "UDP", "FINGERPRINT", "NMAP", "HOST",
+                          "REDIS-PLAIN")
         inventory_endpoints = [
             e for e in _resumed_endpoints
             if getattr(e, "protocol", "") in _inv_protocols
@@ -3783,14 +4093,8 @@ def main():
             if getattr(e, "protocol", "") == "SSH"
         ]
         # Phase 141 Plan 08 (D-04): reconstruct confirmed_open_ports from the
-        # resumed endpoints — any endpoint whose protocol is not "CLOSED" was
-        # confirmed open by the original port/service scan (this captures a
-        # resumed-open 502/UNKNOWN endpoint as well as SSH/TLS/HTTP ports).
-        for e in _resumed_endpoints:
-            if getattr(e, "protocol", "") != "CLOSED":
-                _host = getattr(e, "host", "")
-                _port = int(getattr(e, "port", 0) or 0)
-                confirmed_open_ports.setdefault(_host, set()).add(_port)
+        # resumed endpoints (any non-CLOSED row was confirmed open).
+        confirmed_open_ports = _confirmed_open_ports_from_resumed(_resumed_endpoints)
         logger.info(
             f"Resuming: skipping inventory/fingerprint stage "
             f"({len(inventory_endpoints)} inventory, {len(tls_targets)} tls, {len(ssh_targets)} ssh from DB)"
@@ -3865,6 +4169,18 @@ def main():
                 ep.tls_version = detail
                 inventory_endpoints.append(ep)
                 logger.v(f"🌐 HTTP {host}:{port} ({detail})")
+                continue
+
+            if proto == "REDIS":
+                # Phase 265 D-15a: a Redis PING reply (265-02) is plaintext
+                # Redis, never a TLS candidate. Built by the broker scanner's
+                # shared constructor, stamped like the HTTP row above, and kept
+                # whether or not enable_broker is on (the core fingerprint
+                # stage observed it). The port is already in
+                # confirmed_open_ports via is_open.
+                ep = build_redis_plain_endpoint(host, port, session_start=ep.scanned_at)
+                inventory_endpoints.append(ep)
+                logger.v(f"🧰 REDIS-PLAIN {host}:{port} ({detail})")
                 continue
 
             if proto == "TLS":
@@ -4220,13 +4536,18 @@ def main():
         # ==============================
         # OpenAPI spec scan phase (Phase 94 SPEC-01/02/03)
         # ==============================
+        # 266 D-09: the guarded spec dict the OpenAPI phase loaded, handed to
+        # the fuzz phase so a URL spec is fetched once and fuzzed. Stays None
+        # when no spec was loaded (no path, missing extra, refused, unreadable).
+        _openapi_spec_cell = [None]
+
         def _run_openapi_phase():
             _recorder = run_stats["phase_records"]
             _spec_path = getattr(getattr(cfg, "scan", None), "openapi_spec_path", None)
             if not _spec_path:
                 return _recorder.skip("no-eligible-targets", "scan.openapi_spec_path is not set")
             from quirk.scanner.openapi_scanner import (
-                OPENAPI_AVAILABLE, scan_openapi_spec, SpecParsingError,
+                OPENAPI_AVAILABLE, load_openapi_spec, scan_openapi_spec, SpecParsingError,
             )
             if not OPENAPI_AVAILABLE:
                 # Review B-CR-02: the degraded row carries no scan_error and no
@@ -4240,11 +4561,22 @@ def main():
                 _target_list = list(getattr(cfg.targets, "fqdns", []) or [])
             _outcomes = TargetOutcomes([_spec_path])
             try:
+                # 266 D-09: load once (scope, SSRF and $ref guards, outcome
+                # recording), keep a copy for the fuzz phase, then extract
+                # rows from the same dict without a second read or fetch.
+                _spec_dict = load_openapi_spec(
+                    _spec_path,
+                    cfg_targets=_target_list,
+                    allow_internal=cfg.security.allow_internal_targets,
+                    outcomes=_outcomes,
+                )
+                _openapi_spec_cell[0] = copy.deepcopy(_spec_dict)
                 _rows = scan_openapi_spec(
                     _spec_path,
                     cfg_targets=_target_list,
                     allow_internal=cfg.security.allow_internal_targets,
                     outcomes=_outcomes,
+                    spec_dict=_spec_dict,
                 )
             except SpecParsingError as exc:
                 logger.error(f"OpenAPI spec parse error: {safe_str(exc)}")
@@ -4263,11 +4595,11 @@ def main():
         # 235.3 P-03: fuzz_scanning is interactive-only (--fuzz, not a cfg.connectors flag); exempt from the D-03 ran-vs-skipped rule
         def _run_fuzz_phase():
             _recorder = run_stats["phase_records"]
-            # Guard: --fuzz must be set and openapi_endpoints must exist (no spec → no fuzz)
+            # Guard: --fuzz must be set and the OpenAPI phase must have loaded a
+            # spec dict (266 D-09/D-10). The guard reads the dict, not the
+            # posture rows: a spec with zero rows is still fuzzed (Pitfall 6).
             if not getattr(args, "fuzz", False):
                 return _recorder.skip("disabled-by-config", "--fuzz not set")
-            if not openapi_endpoints:
-                return _recorder.skip("no-eligible-targets", "no OpenAPI endpoints discovered")
             _spec_path = getattr(getattr(cfg, "scan", None), "openapi_spec_path", None)
             if not _spec_path:
                 # Review IN-02: classified skip (was a bare `return []` that
@@ -4279,19 +4611,16 @@ def main():
             _fqdns = []
             if hasattr(cfg, "targets") and cfg.targets is not None:
                 _fqdns = list(getattr(cfg.targets, "fqdns", []) or [])
+            if _openapi_spec_cell[0] is None:
+                # 266 D-10: honest skip (was a file-only re-read whose failure
+                # on a URL spec returned a bare [] recorded as "ran").
+                return _recorder.skip(
+                    "no-eligible-targets", "OpenAPI spec was not loaded; nothing to fuzz",
+                )
             _base_url = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
-            # Re-parse spec dict for the fuzzer (same spec already security-validated above)
-            from quirk.scanner.openapi_scanner import (
-                _load_spec_bytes_from_file,
-                _parse_spec_dict,
-                SpecParsingError,
-            )
-            try:
-                _raw = _load_spec_bytes_from_file(_spec_path)
-                _spec_dict = _parse_spec_dict(_raw)
-            except (SpecParsingError, Exception) as exc:
-                logger.error(f"REST fuzz: spec re-parse error: {safe_str(exc)}")
-                return []
+            # 266 D-09: the OpenAPI phase's guarded dict, copied so the fuzzer
+            # cannot mutate the phase's own copy.
+            _spec_dict = copy.deepcopy(_openapi_spec_cell[0])
             from quirk.scanner.rest_fuzzer import run_fuzz_scan
             # Single gate call: run_fuzz_scan owns confirm_fuzz_gate internally.
             # The CLI passes prompt_fn=input and is_tty=sys.stdin.isatty() so the
@@ -5102,13 +5431,11 @@ def main():
     # ── Email + Broker stage (Phase 32 + 33) ─────────────────────
     _err_before_broker = len(error_endpoints)  # Phase 67 RESUME-02
     # Phase 67 RESUME-01: skip broker_email stage if already completed in a prior run.
-    _broker_email_protocols = ("KAFKA", "AMQP", "AMQPS", "REDIS", "SMTP", "SMTPS",
-                                "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "EMAIL")
     if _stage_completed(_completed_stages, "broker_email"):
-        email_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") in ("SMTP", "SMTPS", "EMAIL")]
-        kafka_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "KAFKA"]
-        rabbit_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") in ("AMQP", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS")]
-        redis_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "REDIS"]
+        # Phase 265 D-11: filter on the scanners' own exported label sets.
+        email_endpoints, kafka_endpoints, rabbit_endpoints, redis_endpoints = (
+            _restore_broker_email_rows(_resumed_endpoints)
+        )
         all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
         logger.info(
             f"Resuming: skipping broker_email stage "
@@ -5137,16 +5464,32 @@ def main():
         # Phase 67 / D-04: email phase now uses _wrapped_phase for uniform error capture.
         # cfg_email_skip and _emit_missing_extra_advisory() call above remain before the
         # _run_email_phase def — correct ordering preserved.
-        # 235.3 P-03: email_scanning probes speculative default ports on hosts derived from TLS targets; exempt from the D-03 ran-vs-skipped rule
+        # Phase 265 D-08: email hosts are the TLS-candidate hosts plus every other
+        # target host with an open scanned port (_derive_email_hosts). D-09: target
+        # hosts left out are disclosed by one ADVISORY row (email_hosts_not_probed).
+        # That row travels in email_endpoints, never error_endpoints: an
+        # error_endpoints row here would be counted by
+        # _collect_stage_partial_failures and mark broker_email `partial`, and a
+        # configuration limit is not a failed probe. It is kept in a holder so it
+        # survives the skip sentinel when no host is eligible.
+        _email_not_probed_rows: List[CryptoEndpoint] = []
+
+        # 235.3 P-03: email_scanning probes speculative default ports; exempt from the D-03 ran-vs-skipped rule.
         def _run_email_phase():
             _recorder = run_stats["phase_records"]
             if not cfg.connectors.enable_email:
                 return _recorder.skip("disabled-by-config", "enable_email is false")
             if cfg_email_skip:
                 return _recorder.skip("missing-extra", "sslyze failed to import (a core dependency; reinstall quirk-scanner)")
-            email_hosts = list(dict.fromkeys(h for h, _ in tls_targets))
+            email_hosts, not_probed_hosts = _derive_email_hosts(
+                tls_targets, confirmed_open_ports, targets,
+            )
+            _not_probed = _build_email_not_probed_advisory(not_probed_hosts)
+            if _not_probed is not None:
+                logger.warning(_not_probed.scan_error)
+                _email_not_probed_rows.append(_not_probed)
             if not email_hosts:
-                return _recorder.skip("no-eligible-targets", "no TLS-scanned hosts to derive email hosts from")
+                return _recorder.skip("no-eligible-targets", "no live hosts found by the port scan to probe for mail")
             eps = scan_email_targets(
                 hosts=email_hosts,
                 timeout=cfg.scan.timeouts.email_seconds,
@@ -5154,12 +5497,13 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
             )
-            logger.info(f"Email scan: {len(eps)} endpoints from {len(email_hosts)} hosts")
+            _n_eps = sum(1 for e in eps if getattr(e, "protocol", None) != "ADVISORY")
+            logger.info(f"Email scan: {_n_eps} endpoints from {len(email_hosts)} hosts")
             return eps
-        email_endpoints = _wrapped_phase(
+        email_endpoints = (_wrapped_phase(
             run_stats, "email_scanning", "email_scanner",
             _run_email_phase, error_endpoints, logger,
-        ) or []
+        ) or []) + _email_not_probed_rows
 
         # ── Broker TLS scanning (Phase 33) ────────────────────────
         kafka_endpoints = []
@@ -5177,6 +5521,10 @@ def main():
         cfg_broker_skip = _broker_missing_extra(
             cfg.connectors.enable_broker, error_endpoints,
         )
+        # Phase 265 review iteration 2 WR-01: the Redis (host, port) pairs the
+        # broker stage would probe before skip_pairs, filled once its host
+        # list is known; read by _attach_broker_scan_json below.
+        _redis_task_pairs = set()
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
@@ -5191,14 +5539,18 @@ def main():
             # explicit connectors.broker_targets hosts, so a host declared ONLY in
             # broker_targets (contributing no tls_targets entry) still reaches the
             # drivers — additive, not exclusive.
+            # Phase 265 review WR-02: fingerprint-born REDIS-PLAIN hosts join
+            # the union, so a Redis-only host keeps its default-port probes.
             broker_hosts, port_overrides, explicit_reachable_pairs = _build_broker_scan_inputs(
-                tls_targets, cfg.connectors.broker_targets,
+                _broker_seed_targets(tls_targets, inventory_endpoints),
+                cfg.connectors.broker_targets,
             )
             if not broker_hosts:
                 return _recorder.skip(
                     "no-eligible-targets",
                     "no TLS-scanned hosts and connectors.broker_targets is empty",
                 )
+            _redis_task_pairs.update(redis_probe_pairs(broker_hosts, port_overrides))
             k = scan_kafka_targets(
                 hosts=broker_hosts,
                 timeout=cfg.scan.timeouts.broker_seconds,
@@ -5227,6 +5579,9 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                # Phase 265 D-15a: pairs the fingerprint stage already
+                # recorded as REDIS-PLAIN are not probed a second time.
+                skip_pairs=_redis_plain_pairs(inventory_endpoints),
             )
             # Review CR-01: one api-error row per (host, port) across the
             # drivers, on the ran path as well as the skip path.
@@ -5263,43 +5618,26 @@ def main():
             kafka_endpoints, rabbit_endpoints, redis_endpoints = _broker_result
         # else: BaseException captured — error_endpoints already records the failure.
 
-        # broker_scan_json aggregation (Phase 33 / D-12, D-14)
+        # broker_scan_json aggregation (Phase 33 / D-12, D-14; Phase 265 D-15a)
         all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
-        if all_broker_eps:
-            def _ep_dict(ep):
-                return {
-                    "host": getattr(ep, "host", None),
-                    "port": getattr(ep, "port", None),
-                    "protocol": getattr(ep, "protocol", None),
-                    "tls_version": getattr(ep, "tls_version", None),
-                    "cipher_suite": getattr(ep, "cipher_suite", None),
-                    "cert_pubkey_alg": getattr(ep, "cert_pubkey_alg", None),
-                    "cert_subject": getattr(ep, "cert_subject", None),
-                    "scan_error": getattr(ep, "scan_error", None),
-                    "sslyze_fallback": getattr(ep, "sslyze_fallback", None),
-                }
-            azure_eps = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "AMQPS/Azure-ServiceBus"]
-            sqs_eps   = [e for e in rabbit_endpoints if getattr(e, "protocol", "") == "HTTPS/AWS-SQS"]
-            rabbit_self = [e for e in rabbit_endpoints if e not in azure_eps and e not in sqs_eps]
-            payload = {
-                "kafka":            [_ep_dict(e) for e in kafka_endpoints],
-                "rabbitmq":         [_ep_dict(e) for e in rabbit_self],
-                "redis":            [_ep_dict(e) for e in redis_endpoints],
-                "azure_servicebus": [_ep_dict(e) for e in azure_eps],
-                "aws_sqs":          [_ep_dict(e) for e in sqs_eps],
-                "session_start":    session_start.isoformat() if session_start else None,
-            }
-            # Phase 246 code review WR-01: broker_scan_json is the broker
-            # family's probe-health evidence field, so it goes on the first
-            # row without a scan_error. When every row is an error row (e.g.
-            # a broken sslyze), nothing carries it and the family reads
-            # unhealthy instead of healthy.
-            _evidence_ep = _broker_evidence_row(all_broker_eps)
-            if _evidence_ep is not None:
-                setattr(_evidence_ep, "broker_scan_json", json.dumps(payload, default=str))
+        # Phase 265 D-15a: fingerprint-born REDIS-PLAIN rows are evidence
+        # candidates only when the broker stage actually ran.
+        _fp_redis_rows = (
+            [e for e in inventory_endpoints if getattr(e, "protocol", None) == "REDIS-PLAIN"]
+            if isinstance(_broker_result, tuple) else []
+        )
+        _evidence_ep = _attach_broker_scan_json(
+            kafka_endpoints, rabbit_endpoints, redis_endpoints, session_start,
+            fingerprint_redis=_fp_redis_rows,
+            redis_probe_pairs=frozenset(_redis_task_pairs),
+        )
 
         # Phase 67 RESUME-01: flush broker_email stage endpoints
         _broker_email_eps = email_endpoints + kafka_endpoints + rabbit_endpoints + redis_endpoints
+        # Phase 265 D-15a: a fingerprint-born row chosen as the evidence row is
+        # re-flushed so its DB row gains broker_scan_json (merge by id).
+        if _evidence_ep is not None and any(_evidence_ep is e for e in _fp_redis_rows):
+            _broker_email_eps = _broker_email_eps + [_evidence_ep]
         _flush_stage_endpoints(cfg.output.db_path, _broker_email_eps, scan_run_id)
         _broker_pf = _collect_stage_partial_failures(run_stats, "broker_email", error_endpoints, _err_before_broker)
         if _ckpt_db:
@@ -5332,6 +5670,10 @@ def main():
                  # Phase 41 / D-12 + D-14: missing-extra advisory rows and
                  # BaseException-captured rows flow into reports / DB persist.
                  + error_endpoints)
+    # Phase 265 D-15a: one REDIS-PLAIN row per (host, port) on the live and
+    # the resume path (a both-complete resume restores the fingerprint row
+    # through the inventory and the broker filter).
+    endpoints = _dedupe_redis_plain_rows(endpoints)
 
     # ==============================
     # Findings + persistence + reports

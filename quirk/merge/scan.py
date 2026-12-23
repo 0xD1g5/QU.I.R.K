@@ -30,11 +30,23 @@ from quirk.models import CryptoEndpoint, MergeRun, Sensor, SensorPush
 FindingsDeriver = Callable[[Sequence[Any]], List[Mapping[str, Any]]]
 
 
-def _default_report_deriver(endpoints: Sequence[Any]) -> List[Mapping[str, Any]]:
-    """Report-composer default deriver (lazy import avoids an import cycle)."""
+def _default_report_deriver(
+    endpoints: Sequence[Any],
+    tls_designated_ports: Optional[Sequence[int]] = None,
+) -> List[Mapping[str, Any]]:
+    """Report-composer default deriver (lazy import avoids an import cycle).
+
+    Phase 266 D-15: ``tls_designated_ports`` is the console's
+    ``scan.tls_designated_ports`` resolved by the merge entry point; None keeps
+    the well-known ports only (library callers unchanged).
+    """
+    from types import SimpleNamespace
+
     from quirk.engine.findings_evaluator import derive_report_findings
 
-    return derive_report_findings(endpoints)
+    cfg = SimpleNamespace(scan=SimpleNamespace(
+        tls_designated_ports=list(tls_designated_ports or [])))
+    return derive_report_findings(endpoints, cfg)
 
 # Redefined locally to avoid importing from the dashboard layer (D-06 seam).
 # Phase 210 / D-11: this is DELIBERATELY no longer the same contract as
@@ -105,17 +117,45 @@ def _build_coverage_warning(
     }
 
 
+def latest_push_per_sensor(db: Session) -> Dict[str, Any]:
+    """Phase 264 SENSOR-11 D-11: each sensor's latest push, by scan time.
+
+    The one "latest push" selection. Key, greatest wins:
+    (coalesce(scanned_at, received_at), received_at, id). So the push with the
+    latest scan wins even when it was ingested first (an older air-gap file
+    imported late, or a late HTTPS push); a scan-time tie goes to the later
+    receipt; pre-264 rows (scanned_at NULL) order by receipt time as before.
+    Compared in Python so no ordering depends on SQLite text comparison.
+    Returns {sensor_id: row} where row has sensor_id, payload_id,
+    schema_version, scanned_at, received_at and id. Read-only.
+    """
+    best: Dict[str, Any] = {}
+    best_key: Dict[str, tuple] = {}
+    for row in db.query(
+        SensorPush.sensor_id,
+        SensorPush.payload_id,
+        SensorPush.schema_version,
+        SensorPush.scanned_at,
+        SensorPush.received_at,
+        SensorPush.id,
+    ).all():
+        key = (row.scanned_at or row.received_at, row.received_at, row.id)
+        if row.sensor_id not in best_key or key > best_key[row.sensor_id]:
+            best_key[row.sensor_id] = key
+            best[row.sensor_id] = row
+    return best
+
+
 def _assemble_union(
     db: Session,
 ) -> List[CryptoEndpoint]:
     """Assemble the union of:
-    1. Every row of each sensor's latest push (FIND-13, D-13): the SensorPush
-       with max received_at (tie: max id) names a payload_id, and rows are
-       selected on sensor_id AND push_payload_id. A sensor with no tagged rows
-       (legacy, pre-Phase-229 ingest) falls back to rows within _SESSION_BRACKET
-       of its max scanned_at. A latest push with zero endpoints yields zero rows.
-       "Latest" is the last-ingested push, so an out-of-order air-gap import
-       counts as latest (documented limitation).
+    1. Every row of each sensor's latest push (FIND-13, D-13): the push chosen
+       by latest_push_per_sensor (latest scan time; receipt time breaks ties
+       and orders pre-264 rows) names a payload_id, and rows are selected on
+       sensor_id AND push_payload_id. A sensor with no tagged rows (legacy,
+       pre-Phase-229 ingest) falls back to rows within _SESSION_BRACKET of its
+       max scanned_at. A latest push with zero endpoints yields zero rows.
     2. NULL-sensor local rows within _SESSION_BRACKET of the latest local scanned_at.
 
     Order is deterministic: sensors sorted, rows by CryptoEndpoint.id, local rows
@@ -124,13 +164,9 @@ def _assemble_union(
     union: List[CryptoEndpoint] = []
 
     # --- Part 1: Latest push per enrolled sensor ----------------------------
-    latest: Dict[str, str] = {}
-    for sid, pid in (
-        db.query(SensorPush.sensor_id, SensorPush.payload_id)
-        .order_by(SensorPush.sensor_id, SensorPush.received_at, SensorPush.id)
-        .all()
-    ):
-        latest[sid] = pid  # last wins
+    latest: Dict[str, str] = {
+        sid: row.payload_id for sid, row in latest_push_per_sensor(db).items()
+    }
 
     tagged_sensors = {
         r[0]
@@ -220,6 +256,7 @@ def merge_scan(
     output_dir: Optional[str] = None,
     findings_deriver: Optional[FindingsDeriver] = None,
     calibration_recorded: bool = False,
+    tls_designated_ports: Optional[list] = None,
 ) -> Dict[str, Any]:
     """Run the cross-sensor merge pipeline and return a result dict.
 
@@ -331,51 +368,32 @@ def merge_scan(
     # into MergeRun.score (unchanged, correct) — only the READ transport
     # (MergeLatestData.score/per_segment_scores) was widened to
     # Optional[float]; no code here changed.
-    derive = findings_deriver or _default_report_deriver
+    # Phase 266 D-15: the default deriver uses the console's designated TLS
+    # ports passed by the entry point (None -> well-known ports only).
+    derive = findings_deriver or (
+        lambda eps: _default_report_deriver(eps, tls_designated_ports)
+    )
     evidence = build_evidence_summary(union, derive(union))
     score_result = compute_readiness_score(evidence, profile=cal_profile, weights=weights)
 
     # 5. Build CBOM over the full union and write artifacts (CR-01)
     # Phase 129 HWCOMPAT-03/05: load HardwareDevice rows for bridge detection + CBOM Pass 4.
-    # Mirrors writer.py lines 209-248 pattern. Convert to dicts INSIDE this scope to
-    # avoid DetachedInstanceError (Pitfall 6 in RESEARCH.md).
+    # Phase 262 D-06: scoped to this merge's own union (the push_payload_ids of
+    # its sensor rows plus the scan_run_ids of its local rows); legacy NULL rows
+    # are excluded (D-04). The per-device dict, including the cve_* keys, comes
+    # from the shared fastapi-free projection (D-09). Convert to dicts INSIDE
+    # this scope to avoid DetachedInstanceError (Pitfall 6 in RESEARCH.md).
     hw_devices_for_cbom: list[dict] = []
     try:
-        # Phase 154 WR-02: shared helper — see quirk/models_util.py for the
-        # subquery/join/tie-break-dedupe contract every projection site relies on.
-        from quirk.models_util import latest_successful_hardware_devices as _latest_hw_devices
+        from quirk.models_util import scan_hardware_devices
+        from quirk.scanner.hardware_projection import project_hardware_device
 
-        _hw_rows = _latest_hw_devices(db)
-        if _hw_rows:
-            for _d in _hw_rows:
-                _tier = getattr(_d, "remediation_tier", "Tier N/A") or "Tier N/A"
-                hw_devices_for_cbom.append({
-                    "vendor": _d.vendor,
-                    "model": _d.model,
-                    "host": _d.host,
-                    "port": _d.port,
-                    "pqc_status": _d.pqc_status,
-                    "remediation_tier": _tier,
-                    "confidence": _d.confidence,
-                    "snmp_sysdescr": getattr(_d, "snmp_sysdescr", None),
-                    "snmp_sysname": getattr(_d, "snmp_sysname", None),
-                    "snmp_sysobjectid": getattr(_d, "snmp_sysobjectid", None),
-                    "snmp_vendor": getattr(_d, "snmp_vendor", None),
-                    "snmp_version": getattr(_d, "snmp_version", None),
-                    "snmp_auth_protocol": getattr(_d, "snmp_auth_protocol", None),
-                    "snmp_priv_protocol": getattr(_d, "snmp_priv_protocol", None),
-                    "bridge_evidence_json": getattr(_d, "bridge_evidence_json", None),
-                    "bridge_confirmed_at": getattr(_d, "bridge_confirmed_at", None),
-                    # OTICS-06 / Phase 141: nullable Modbus/BACnet fingerprint fields
-                    "modbus_vendor": getattr(_d, "modbus_vendor", None),
-                    "modbus_model": getattr(_d, "modbus_model", None),
-                    "modbus_firmware": getattr(_d, "modbus_firmware", None),
-                    "modbus_probe_state": getattr(_d, "modbus_probe_state", None),
-                    "bacnet_vendor": getattr(_d, "bacnet_vendor", None),
-                    "bacnet_model": getattr(_d, "bacnet_model", None),
-                    "bacnet_firmware": getattr(_d, "bacnet_firmware", None),
-                    "bacnet_probe_state": getattr(_d, "bacnet_probe_state", None),
-                })
+        _run_ids = {ep.scan_run_id for ep in union if getattr(ep, "scan_run_id", None)}
+        _push_ids = {ep.push_payload_id for ep in union if getattr(ep, "push_payload_id", None)}
+        for _d in scan_hardware_devices(
+            db, scan_run_ids=_run_ids, push_payload_ids=_push_ids
+        ):
+            hw_devices_for_cbom.append(project_hardware_device(_d))
     except Exception as _hw_exc:
         logger.warning(
             "hw_devices load for CBOM skipped (non-fatal): %s",

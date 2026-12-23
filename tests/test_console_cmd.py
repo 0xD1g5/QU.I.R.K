@@ -59,7 +59,10 @@ def _enroll_default(sensor_id: str, segment: str = "air-gap") -> None:
 
     from quirk.dashboard.api.deps import _default_db_path
     from quirk.db import init_db
-    from quirk.models import Sensor
+    import hashlib
+    import secrets
+
+    from quirk.models import Sensor, SensorToken
 
     engine = init_db(_default_db_path())
     Session = sessionmaker(bind=engine)
@@ -74,6 +77,14 @@ def _enroll_default(sensor_id: str, segment: str = "air-gap") -> None:
                 last_push_at=None,
                 expected_cadence_minutes=1440,
                 sensor_version="5.4.0",
+            ))
+            # Enrolled the way production enroll does: with a token row.
+            db.add(SensorToken(
+                sensor_id=sensor_id,
+                token_hash=hashlib.sha256(
+                    secrets.token_urlsafe(32).encode()
+                ).hexdigest(),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
             ))
             db.commit()
     finally:

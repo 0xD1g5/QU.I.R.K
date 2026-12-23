@@ -217,6 +217,7 @@ def test_yaml_only_reasons_and_keys():
         "security.trusted_targets",
         "security.allow_cleartext_broker_probe",
         "security.allow_insecure_jwks",
+        "security.require_current_sensor_push",
         "notifications",
         "scan.hardware_history_retention_days",
         "scan.hardware_drift_event_retention_days",

@@ -68,6 +68,7 @@ Wire format: `[QRK-<DOMAIN>-NNN] <cause> Fix: <fix>`
 |------|-------|-----|
 | QRK-FUZZ-001 | --fuzz was supplied but stdin is not a TTY (non-interactive / headless context); REST fuzzing requires interactive confirmation and cannot be authorized unattended. | Run from an interactive terminal to confirm the fuzz gate, or drop --fuzz for unattended/scheduled runs. |
 | QRK-FUZZ-002 | --fuzz-budget exceeds the hard maximum of 500 requests; the requested value was rejected, not clamped. | Reduce --fuzz-budget to 500 or lower. |
+| QRK-FUZZ-003 | --fuzz-budget must be at least 1; a budget of 0 or less sends no requests and would read as a clean API. | Use a value from 1 to 500. |
 
 ## INSTALL
 

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,782 lines, in reading order.
+Five guides, 8,951 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -989,9 +989,10 @@ How each slot bounds a probe:
   deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
   across every redirect hop of the metadata fetch.
 - **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
-  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP, LDAP connect and LDAP
-  receive legs). The LDAP legs' bound is not verified in CI, because `ldap3` is absent there; the CI test
-  covers the TCP and UDP legs only.
+  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP and LDAP legs, and for a
+  target written as an IP address a fourth for the realm probe). The LDAP leg has one hard deadline of
+  `kerberos_seconds` covering connect, bind and its directory reads (Phase 266). Name resolution is not
+  bounded on any leg.
 - **Not bounded by the SAML deadline:** a peer that drip-feeds bytes (the HTTP read timeout restarts on
   every chunk) and hostname resolution during URL validation (`socket.getaddrinfo`). Neither is capped
   by `saml_seconds`.
@@ -1228,8 +1229,8 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `jwt_targets` | list[str] | `[]` | `enable_jwt` | REST endpoint URLs for the JWT/API scanner |
 | `container_targets` | list[str] | `[]` | `enable_container` | Docker image refs for the container/binary scanner |
 | `source_targets` | list[str] | `[]` | `enable_source` | Local repository directory paths for the source scanner (URLs are rejected — clone first) |
-| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased, and an IP address is used as the realm as-is, which a real KDC rejects |
-| `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string |
+| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased. An IP address is never used as the realm: the scanner asks the KDC, then the directory's rootDSE, and if neither names a realm the target gets a "realm unknown" coverage row. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
+| `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string with no backslash (write `Administrator` or `Administrator@REALM`) |
 | `saml_targets` | list[str] | `[]` | `enable_saml` | SAML IdP/SP metadata URLs |
 | `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture |
 | `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver host used for DNSSEC lookups |
@@ -1354,7 +1355,7 @@ The table lists the 25 `enable_*` flags plus `broker_targets`.
 | `enable_source` | `true` | `requires-targets` | target-guarded, inert until `source_targets` set |
 | `enable_dnssec` | `true` | `requires-targets` | target-guarded, no extras install needed at all |
 | `enable_saml` | `true` | `requires-targets` | target-guarded, inert until `saml_targets` set |
-| `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener; already on via the `standard` profile, written explicitly so the value is authoritative |
+| `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port (a mail-only host needs one of its mail ports in `scan.ports_tls`, otherwise it is named in the INFO "Email scanner did not probe some target hosts"); already on via the `standard` profile, written explicitly so the value is authoritative |
 | `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener, plus any `broker_targets` hosts; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
 | `broker_targets` | `[]` | `requires-targets` | (Phase 190, TRIAGE-06) an explicit list of `host` / `host:port` / `[ipv6]:port` entries probed **in addition to** each broker family's hardcoded default ports — see "`connectors.broker_targets` — explicit broker ports" below |
 | `enable_kerberos` | `false` | `requires-extra-install` | `quirk-scanner[identity]` (impacket) is not in `[all]`: impacket pulls in pyOpenSSL, which can leave an incrementally-installed environment with an inconsistent `cryptography` version (re-resolve and run `pip check`) |
@@ -1729,8 +1730,11 @@ target. When the target's OIDC discovery document names a `jwks_uri` on a differ
 fetches that URL without the credential and logs one WARNING naming both origins. A JWT target
 given as `http://` still receives the credential, in cleartext, and QUIRK logs one WARNING that
 names the origin (never the secret).
-The REST fuzzer does not attach the credential to its probes. It uses a bearer token only to forge
-the `--fuzz-jwt-alg-confusion` test token. Credentials are never
+The REST fuzzer attaches the credential to its ordinary probes only over HTTPS and only to the
+configured base host, never over plaintext HTTP and never on the forged `--fuzz-jwt-alg-confusion`
+token probe (it uses a bearer token to forge that token). It replaces any auth placeholder the spec
+generator would send, does not follow redirects, and keeps the secret out of logs, findings and
+error messages (Phase 266). Credentials are never
 persisted to SQLite, the CBOM, log files, or the dashboard — they live only in-process for the
 duration of the run.
 
@@ -1868,9 +1872,9 @@ install lightweight. Running `--fuzz` without `[api]` installed sends no fuzz re
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source) naming a local spec file: with a URL spec the fuzz phase cannot re-read the spec and sends no fuzz requests. Also requires an interactive `CONFIRM` prompt before any request is sent. |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source): a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. Also requires an interactive `CONFIRM` prompt before any request is sent. |
 | `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. |
-| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent). |
+| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent; values below 1 are rejected with `QRK-FUZZ-003`). |
 
 #### CONFIRM gate and non-TTY hard-abort (FUZZ-01, FUZZ-03)
 
@@ -1915,6 +1919,8 @@ argument-validation time when `--fuzz` is set, before any config load or scan ph
 `--fuzz-budget` above the hard max is **rejected with an error, not silently clamped down to 500**. The
 boundary is inclusive: `500` is accepted, `501` is rejected. A request that exceeds the
 ceiling prints coded error `QRK-FUZZ-002` and exits `2`. The default of `50` is unchanged.
+Since Phase 266 the floor is checked the same way: `0` or a negative value prints `QRK-FUZZ-003`
+and exits `2`, because a budget that sends no requests would read as a clean API.
 See [docs/error-codes.md](error-codes.md) for the `FUZZ` error domain's full cause/fix
 text.
 
@@ -1928,7 +1934,7 @@ standard findings table:
 | TLS downgrade accepted | HIGH | Server accepted a downgraded TLS version on a REST endpoint |
 | Weak cipher accepted | HIGH | Server negotiated a weak cipher suite on a REST endpoint |
 | HSTS header missing | HIGH | `Strict-Transport-Security` header absent on an HTTPS endpoint |
-| HTTP-only credential transmission | HIGH | The spec declares a plain `http://` endpoint and the scan was given an `--auth-*` credential. QUIRK does not send the credential to test whether the endpoint accepts it — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
+| HTTP-only credential transmission (`http_creds`) | MEDIUM | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested). One row per run when a top-level `servers` URL is `http://` and the spec declares authentication (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential to an `http://` URL. Being MEDIUM, it does not feed `agility_fuzz_crypto_posture_ratio` |
 | JWT alg-confusion acceptance | CRITICAL | Server accepted an RS256→HS256 forged token (requires `--fuzz-jwt-alg-confusion`) — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
@@ -2436,7 +2442,7 @@ While `trusted_targets` is set, a connector target value that does not read as e
 
 #### `security:` block reference
 
-The optional top-level `security:` block has six keys. An absent block, or an absent key, takes the
+The optional top-level `security:` block has seven keys. An absent block, or an absent key, takes the
 default shown; unknown keys under `security:` are ignored.
 
 | Key | Type | Default | Description |
@@ -2446,9 +2452,10 @@ default shown; unknown keys under `security:` are ignored.
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
 | `cors_origins` | list of strings | `[]` | Dashboard CORS allowlist. Empty falls back to the port-aware loopback default; `QUIRK_CORS_ORIGINS` overrides it. See CORS Allowlist. |
+| `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. If the server settings cannot be read, the console treats this option as on and logs an ERROR naming it. Also settable on the Server Settings page (Sensor pushes). |
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
-*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
+*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
 
 ---
 
@@ -2466,10 +2473,10 @@ Every key in the config model has exactly one home, and a test enforces it. A ke
 #### Server Settings: the admin layer (Phase 250, ADMIN-04)
 
 The Server Settings page (sidebar item "Server Settings", route `/settings`, API `/api/settings`) edits
-eight server-wide settings. Their effective value is resolved in this order:
+nine server-wide settings. Their effective value is resolved in this order:
 
 1. **Environment**: shown only where an environment variable already exists for a setting. None of
-   the eight settings has one today and Phase 250 added none, so the page shows no environment source
+   the nine settings has one today and Phase 250 added none, so the page shows no environment source
    for them; the layer is there so a future setting that does have one is labelled and locked.
 2. **Admin setting**: the value saved on the page, stored in the QUIRK database.
 3. **`config.yaml`**: the value in the server's config file.
@@ -2485,6 +2492,7 @@ row (key, old value, new value, time, and a fingerprint of the token that made i
 | `security.trusted_targets` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. |
 | `security.allow_cleartext_broker_probe` | Permits broker management-API probes over plain HTTP and Redis probes with certificate checks off. Loosens a safety default; confirmation required. |
 | `security.allow_insecure_jwks` | Disables TLS certificate verification for JWKS fetches. Loosens a safety default; confirmation required. |
+| `security.require_current_sensor_push` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Shown in its own **Sensor pushes** section; turning it on tightens acceptance, so no confirmation is asked. |
 | `notifications` | Slack, email and webhook settings. Secrets are never stored: only the names of environment variables (see below). |
 | `scan.hardware_history_retention_days` | Whole days, 1 to 3650 (default 180). |
 | `scan.hardware_drift_event_retention_days` | Whole days, 1 to 3650 (default 365). |
@@ -2609,9 +2617,9 @@ Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in t
 | `--auth-basic [REF]` | none | HTTP Basic credential reference; the resolved value must be `user:password` (QUIRK base64-encodes it; do not pre-encode; a value with no colon is rejected); same reference forms. The header is sent with the JWKS request |
 | `--openapi-spec FILE_OR_URL` | none | Local OpenAPI/Swagger spec file, or an HTTP(S) URL within the configured scan targets (scope gate enforced before any fetch). Overrides `scan.openapi_spec_path` |
 | `--inventory-code-signing` | `false` | Inventory code-signing certificates from LDAP `userCertificate` attributes (Phase 95 CSIGN-01) and from the Code Signing EKU on leaf certificates the TLS phase captured |
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs a local OpenAPI spec file from `--openapi-spec` or `scan.openapi_spec_path`; a URL spec is not fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs an OpenAPI spec from `--openapi-spec` or `scan.openapi_spec_path`: a local file, or an in-scope URL that is fetched once and fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
 | `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance = CRITICAL |
-| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped) |
+| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped, and values below 1 are rejected with `QRK-FUZZ-003`) |
 | `--enable-snmp` | `false` | Enable SNMP hardware fingerprinting: probes discovered hosts on UDP/161 with SNMP v2c for `sysDescr`/`sysName`/`sysObjectID`. Needs the `quirk-scanner[hw]` extra |
 | `--enable-modbus` | `false` | Enable Modbus/TCP fingerprinting (one read-only Read Device Identification request to port 502). Targets PLCs and RTUs: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
 | `--enable-bacnet` | `false` | Enable BACnet/IP fingerprinting (a directed-unicast Who-Is over the standard BACnet/IP UDP port, then two ReadProperty requests, for model name and firmware revision, to a device that answers). Targets building-automation controllers: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
@@ -2931,6 +2939,7 @@ security:
   allow_insecure_jwks: false
   api_token: ""
   cors_origins: []
+  require_current_sensor_push: false
   trusted_targets: []
 
 remediation_aliases: {}
@@ -3577,10 +3586,12 @@ checked at any time with `quirk doctor` or `quirk compliance status`.
 - `CC6.7` — Transmission encryption (cipher, protocol and transport findings)
 
 CBOM algorithm components carry a `quirk:fips140-3-status` property
-(`approved` or `non-approved`) derived from the NIST quantum security level.
+(`approved`, `non-approved` or `unknown`) read from the sourced table in
+`quirk/compliance/fips_approved.py`, not from the NIST quantum security level.
 The CBOM never emits a `certified` value; CMVP module coverage is reported
-separately in a `quirk:cmvp-coverage` property when a validated module is known
-for the algorithm.
+separately in a `quirk:cmvp-coverage` property when an Active validated module
+is known for the algorithm. Historical certificates appear only in a separate
+`quirk:cmvp-historical` property and never count as coverage.
 
 ### Firmware CVE Catalog Staleness Cadence (Phase 142)
 
@@ -3738,7 +3749,7 @@ everything else ships **off with a stated reason**:
   empty target list — they do nothing until you populate `jwt_targets`, `container_targets`,
   `source_targets`, `dnssec_targets`, or `saml_targets` respectively.
 - **Email and broker connectors (`enable_email`, `enable_broker`) are on, and unlike the five
-  above they are NOT inert.** Both probe every host on which port fingerprinting found a TLS candidate port (skipped as `no-eligible-targets` when there is none). Email has no
+  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
   dedicated target list; broker now does — **`connectors.broker_targets`** (Phase 190, TRIAGE-06)
   lets you name explicit `host`/`host:port` entries that are probed *in addition to* each broker
   family's hardcoded default ports (`broker_azure_namespaces`/`broker_sqs_regions` similarly
@@ -4462,12 +4473,24 @@ both surfaces: a plaintext-HTTP service on a TLS-designated port is HIGH on the 
 dashboard. An HTTP service on a TLS port that also answers over mutual TLS is an INFO "mTLS required"
 note on both, not a HIGH "Unencrypted HTTP service".
 
+**Designated TLS ports apply on every surface (Phase 266).** The merged sensor view (both
+`quirk sensor merge` and the dashboard's auto-merge), scheduled-scan notifications, Trends and the
+dashboard's per-scan views (the scan's findings list and a finding's detail) read
+`scan.tls_designated_ports` from the console's config, the same file the dashboard reads
+(`QUIRK_CONFIG_PATH`, else `./config.yaml` when the database sits beside it, else the `--config`
+given to `quirk sensor merge`). A plaintext HTTP service on a port listed there is "HTTP on
+TLS-designated port" on all of them, as in the per-scan report. Known limit: no per-scan config is
+stored, so these surfaces re-derive with the console's current ports. A scan run with a per-job
+config override, or with another `--config` whose designated ports differ from the console's, shows
+the finding in its own report but is re-titled with the console's ports on these surfaces, and a
+later edit to the console config re-titles older scans there too.
+
 This agreement is regression-gated for a scan scored with the default calibration, not a guarantee
 the two pipelines can never diverge. If an operator observes the **headline score, a subscore, the
 CRITICAL count, or the certificate count** differing between a downloaded report and the
 dashboard's live view for the same scan, check first for the known cause of a score difference:
-the scan config sets a customized list of TLS-designated ports, which a merged or
-notification score ignores. The calibration is no longer a cause. A scan records its profile and
+the scan ran with a list of TLS-designated ports that differs from the console's, which the
+merged, notification, Trends and dashboard views do not use (see above). The calibration is no longer a cause. A scan records its profile and
 `intelligence.calibration_overrides` when it runs, and the report, the Executive view (including
 an older scan opened by scan id), Scan History, both sides of Compare, Trends and the scheduled-scan
 notification all score it with those recorded values. A scan stored before this was recorded is
@@ -4506,6 +4529,12 @@ keeps showing **Running** until you restart the server or open the job's status 
 (ledger 261116-dead-dashboard-job-shows-running). The Executive page, the sidebar scan date, Trends and
 notify all keep reading the **last completed scan** while a newer one runs. Scans recorded before 5.29 have no
 checkpoints and read as complete.
+
+**Sessions that could not be scored (Phase 264).** If scoring one session raises an error, Scan
+History and Trends still load. Scan History keeps the row and shows a neutral **Score unavailable**
+badge with `—` in its count cells (never `0`); its Compare box stays enabled. Trends leaves that
+session's point off the chart and adds a line under it: "{N} session(s) could not be scored and are
+not plotted." The server log records the reason for each such session.
 
 **Checkpoints on every scan path.** CLI and scheduled scans now write checkpoint rows the way dashboard scans do, so
 `--list-resumable` also lists interrupted CLI and scheduled runs (see section 13) and History shows them as
@@ -4562,7 +4591,7 @@ outcome code; the raw reason slug appears only in the Scan Coverage detail table
 
 #### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
-**Server Settings** (the seventeenth sidebar item, route `/settings`) edits eight server-wide settings
+**Server Settings** (the seventeenth sidebar item, route `/settings`) edits nine server-wide settings
 without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
 change scan policy on the running server.
 
@@ -4572,10 +4601,10 @@ need the CSRF header the dashboard already sends.
 
 **Layout.** Each setting shows its effective value and a **source badge**: an admin setting saved on this
 page, the value from `config.yaml`, or the default. (An `environment` source and a locked control appear
-only for a setting that has an environment variable; none of the eight has one today, so you will not see
-it yet.) The page has four editable cards, each saved on its own: **Target security**
+only for a setting that has an environment variable; none of the nine has one today, so you will not see
+it yet.) The page has five editable cards, each saved on its own: **Target security**
 (`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`),
-**Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
+**Sensor pushes** (`require_current_sensor_push`, see §8.6), **Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
 retention, whole days from 1 to 3650). Below them are **Change history** and **Set in config.yaml only**.
 
 **Trade-offs.** Each security switch shows its trade-off beside it. Turning on `allow_internal_targets`
@@ -4656,7 +4685,8 @@ never served unauthenticated). It returns `{"checks": [{"name", "status", "detai
 #### 3.2 Active REST fuzzing (`--fuzz`) — interactive-only by design
 
 `--fuzz` enables active REST crypto-posture probing against discovered OpenAPI endpoints. It
-requires an OpenAPI spec (`--openapi-spec`) and the `[api]` extra (see
+requires an OpenAPI spec (`--openapi-spec`, a local file or an in-scope HTTP(S) URL) and the
+`[api]` extra (see
 [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes) for the full
 flag reference and guardrail table). Three things every operator scheduling QU.I.R.K. runs needs
 to know before wiring `--fuzz` into automation:
@@ -4673,7 +4703,7 @@ to know before wiring `--fuzz` into automation:
   non-interactive `--fuzz` invocation complete with exit code 0 and fuzzing disabled, with only a
   stderr line saying so. Since 5.18.0 a non-interactive run refuses to start (`FUZZ-001`, exit 2).
   In an interactive session the scan does start, and fuzzing still needs something to fuzz: with
-  no `--openapi-spec` (or no OpenAPI endpoints discovered) the fuzz phase is skipped with no console
+  no `--openapi-spec` (or the OpenAPI spec could not be loaded) the fuzz phase is skipped with no console
   message and the scan exits 0. The skip is recorded only as a `no-eligible-targets` entry in the
   scan's Scan Coverage disclosure. Answering the `CONFIRM` prompt with anything else also skips
   fuzzing while the rest of the scan continues.
@@ -4681,13 +4711,32 @@ to know before wiring `--fuzz` into automation:
   default is 50 requests; with `--fuzz`, values above the hard ceiling documented in
   [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes)
   are rejected up front with coded error `FUZZ-002` and exit 2 — the scan does not
-  silently reduce an over-budget request down to the ceiling and proceed. There is no lower
-  bound check: `0` or a negative value passes the budget check, and the fuzzer then dispatches no
-  budgeted probe requests (with `--fuzz-jwt-alg-confusion` it can still fetch the target's JWKS
-  once, which is not counted against the budget).
+  silently reduce an over-budget request down to the ceiling and proceed. Values below 1 are
+  refused too: `0` or a negative value fails with coded error `QRK-FUZZ-003` and exit 2, before
+  the scan starts, because a budget that sends no requests would read as a clean API.
+- **A spec given as a URL is fuzzed.** The OpenAPI phase fetches the spec once, inside scope and
+  through the SSRF guard, and the fuzz phase reuses that same copy; there is no second fetch. When
+  no spec was loaded (the file or URL could not be read, or the URL was out of scope), the fuzz
+  phase records a `no-eligible-targets` skip with the reason "OpenAPI spec was not loaded; nothing
+  to fuzz".
+- **The fuzzer uses your `--auth-*` credential, under a narrow rule.** It sends the credential on
+  its ordinary probes only, only over HTTPS, and only to the configured base host. It never sends
+  it over plaintext HTTP, never to another host, and never on the forged-token probe of
+  `--fuzz-jwt-alg-confusion`. Where the spec generator would send its own auth placeholder (a
+  header or query parameter of the same name), the credential replaces it. Redirects are not
+  followed. The secret is kept out of the scan's logs, findings and error messages, including the
+  HTTP library's own debug lines. Pinned HTTPS connections check the server certificate against
+  the host name while the connection stays on the address QUIRK validated.
+- **`http_creds` is a statement about the spec, not a test result.** It is one MEDIUM row per
+  run, emitted when the spec's top-level `servers` list has an `http://` URL and the spec declares
+  authentication (`components.securitySchemes`, Swagger 2.0 `securityDefinitions`, or a top-level
+  `security` list). It does not depend on whether you passed a credential, and no credential is
+  ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not counted:
+  only top-level `servers` are read, the same rule the OpenAPI scanner uses for its
+  `plaintext_server` row. Being MEDIUM, it does not count toward the fuzz posture score input.
 
 See [`docs/error-codes.md`](error-codes.md) for the full `FUZZ` error-domain cause/fix
-text for `FUZZ-001` and `FUZZ-002`.
+text for `FUZZ-001`, `FUZZ-002` and `FUZZ-003`.
 
 #### 3.3 Report Branding, Templates, and Profiles (Phase 200, first released in 5.25.0 — RPT-01..RPT-04)
 
@@ -5375,7 +5424,10 @@ report and on the dashboard. Requires `quirk-scanner[identity]` (`impacket`).
 The probe names a client principal in its AS-REQ, set by `connectors.kerberos_probe_principal`
 (default `Administrator`, which exists by default on Active Directory and Samba AD DC). It is a
 principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon,
-so the probe carries no lockout risk. A KDC that requires pre-authentication answers that
+so the probe carries no lockout risk. A target written as an IP address adds one more AS-REQ of
+the same kind, under a reserved placeholder realm (`QUIRK-REALM-PROBE.INVALID`), so the domain
+controller's logs show one extra failed ticket request per IP target; see the realm rules below.
+A KDC that requires pre-authentication answers that
 request with an error that lists its supported encryption types, and the scanner now reads
 that list. This was observed against a real Samba AD DC KDC on 2026-10-23 (lab `kerberos`
 profile, reached on a remapped host port because the macOS KDC holds port 88): the default
@@ -5421,7 +5473,8 @@ retry.
 
 If something answers on port 88 but not as a KDC, the scanner emits the row
 `kerberos-etypes-unavailable-unrecognised-reply` and records the error on it. This covers a reply
-that decodes as neither a Kerberos error nor an AS-REP (any decoding failure counts), an AS-REP
+that decodes as neither a Kerberos error nor an AS-REP (any decoding failure counts), a reply with
+bytes left over after the Kerberos message, an AS-REP
 for a different realm or principal than the probe's (realm and principal are compared without
 regard to case), a reply that breaks Kerberos TCP framing (an HTTP or other non-Kerberos service,
 or a declared reply length over 64 KiB), and a reply that is cut off or stalls partway through.
@@ -5468,18 +5521,22 @@ and times out as unreachable. UDP uses the address family the name resolves to, 
 is probed over IPv6 (an IPv4 address is preferred when a name has both).
 
 Every leg is bounded, so a silent or misbehaving listener cannot stall the scan. With the
-Kerberos timeout (a fixed 10 s), the TCP connect may take up to 10 s for each address the
-target resolves to, and the request and reply then share one 10 s deadline that starts after
-the connect. The zero-byte retry connects only to the address the first attempt reached and
-gets only the time left before that deadline for its connect, request and reply, so it never
-makes the TCP leg longer than one attempt. A UDP fallback
-adds up to another 10 s, and the LDAP probe that follows has its own 10 s connect and receive
-timeouts. Name resolution is not covered by these bounds: each leg that connects to a host name
-resolves it first (the TCP retry does not; it reuses the address), and only the system resolver
-limits how long that takes. The LDAP probe follows no referral, so a directory cannot redirect it to a
+Kerberos timeout (`scan.timeouts.kerberos_seconds`, default 10 s), the TCP connect may take up to
+10 s for each address the target resolves to, and the request and reply then share one 10 s
+deadline that starts after the connect. The zero-byte retry connects only to the address the first
+attempt reached and gets only the time left before that deadline for its connect, request and
+reply, so it never makes the TCP leg longer than one attempt. A UDP fallback
+adds up to another 10 s. The LDAP probe that follows has one hard 10 s deadline covering its
+connect, bind and directory reads; a directory that answers slowly, a byte at a time, is cut off at
+that deadline and the row records the LDAP leg as skipped ("LDAP probe exceeded its 10 s
+deadline"). For an IP-address target the placeholder-realm probe is one more TCP attempt with the
+same bound. The per-target budget is 4 x `kerberos_seconds`: one slice each for TCP, UDP and LDAP,
+and for an IP-address target a fourth for the realm probe. Name resolution is not covered by these bounds
+on any leg: each leg that connects to a host name resolves it first (the TCP retry does not; it
+reuses the address), and only the system resolver limits how long that takes. The LDAP probe follows no referral, so a directory cannot redirect it to a
 host the trusted-targets check did not see.
 
-Kerberos targets need an FQDN whose last two labels are the realm (for example
+For a host-name target, the realm is the FQDN's last two labels (for example
 `dc01.corp.local` gives realm `CORP.LOCAL`; a deeper name keeps only the last two, so
 `dc.corp.example.com` gives `EXAMPLE.COM`). An internationalised name's realm is its IDNA
 A-label (`kdc.пример` gives `KDC.XN--E1AFMKFD`), because RFC 4120 says a Kerberos realm string
@@ -5493,7 +5550,9 @@ whitespace, a name IDNA cannot encode, a name with an empty label or more than o
 dot, an IPv6 link-local address (`fe80::/10`) or any IPv6 address with a zone id such as
 `fe80::1%en0` (use the KDC's host name or a global address instead), the unspecified address
 (`0.0.0.0` or `::`; the kernel would probe the scanning host itself) or anything else in
-`0.0.0.0/8`, a multicast or broadcast address, or any form the
+`0.0.0.0/8`, a multicast or broadcast address, a short-form numeric IPv4 address such as `127.1`,
+`10.1`, `2130706433`, `0x7f000001` or `010.0.0.1` (write the full dotted address or the host
+name; `10.0.0.1.` with one trailing dot is still accepted), a name containing a backslash, or any form the
 trusted-targets check would read as a different host, such as `host:port`, `[v6]` or a URL,
 since the KDC port is always 88) is never probed, over Kerberos or LDAP. Neither is a
 target whose request cannot be built, for example because impacket rejects the configured
@@ -5502,10 +5561,29 @@ target whose request cannot be built, for example because impacket rejects the c
 treatment as its IPv4 form. A single target may be written as a YAML scalar
 (`kerberos_targets: dc01.corp.local`); it is read as a one-item list, and any other value that
 is not a list (a number, a mapping) is one target that is not a host name, so it is not probed. An etype the KDC lists
-twice gives one row. An IP-literal target is used as the
-realm as-is, and a real KDC answers that the principal is unknown in that realm, so a bare
-IP address yields the principal-unknown row, never the etypes (measured against Samba on
-2026-10-23). There is no separate realm setting; this is tracked as an open todo.
+twice gives one row. `connectors.kerberos_probe_principal` may not contain a backslash, in YAML or
+in the dashboard's Settings (impacket reads it as an escape); write `Administrator` or
+`Administrator@REALM`.
+
+An IP address is never used as the realm (Phase 266). Before that, an IP-literal target's address
+was itself the realm, and a real KDC answered that the principal was unknown in that realm, so a
+bare IP address gave the principal-unknown row, never the etypes (measured against Samba on
+2026-10-23). For an IP-address target the scanner now finds the realm in this order:
+
+1. It sends one AS-REQ under the reserved placeholder realm. If the KDC answers with a
+   wrong-realm error, or an error that names a different valid realm, that realm is adopted and
+   the normal probe runs once under it. The placeholder is never reported or used as a row's realm.
+2. Otherwise it reads `defaultNamingContext` from the directory's rootDSE (a base-scope read of
+   the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
+   (`DC=corp,DC=local` gives `CORP.LOCAL`).
+3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
+   `realm` empty, `scan_error_category` `invalid_input`, and the reason "realm unknown: the target
+   is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
+   the KDC's host name", followed by the steps it tried. That row counts as a scan error.
+
+There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
+by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads
+`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`.
 
 ##### SAML scanner
 
@@ -5531,6 +5609,22 @@ only, when TLS was actually negotiated), "Weak cipher suite on email TLS endpoin
 "Non-PFS cipher suite on email TLS endpoint". Requires no extra — `sslyze` is a core
 dependency.
 
+From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
+STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
+A server that offers STARTTLS and then fails the upgrade is still a scan error. A mail port
+that cannot be reached (no route, network or host down, DNS failure) counts like a closed port:
+it raises nothing and is never counted as plaintext.
+
+**Which hosts it probes.** The email scanner probes every host where the port scan found a TLS
+listener, plus every other target host where the port scan found any open port. A mail server
+whose banner the port scan could not identify is therefore still probed. A target host with no
+scanned port that answered is not probed. The scan names those hosts in one INFO
+"Email scanner did not probe some target hosts" (up to ten hosts, then a count) and logs the
+same warning. The
+hosts were not checked; the notice does not mean they are clean. To probe a mail-only host, add
+its mail ports (25, 465, 587, 143, 993, 110, 995) to `scan.ports_tls` and re-scan. When no host
+qualifies, the email phase is skipped as `no-eligible-targets`.
+
 ##### Broker scanner
 
 Probes message-broker endpoints across five protocol families: Kafka (configurable
@@ -5551,6 +5645,15 @@ frame or with the AMQP header a broker sends back for an unsupported version; a 
 Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or silence is
 not AMQP. Both rules apply to new scans; stored rows keep
 their findings until re-scanned.
+
+Plaintext Redis is reported only when the port answers a Redis PING with a real Redis reply
+(`+PONG`, `-NOAUTH` or `-DENIED`). A POP3 `+OK` greeting, a `-ERR` line or an array reply is not
+Redis. From Phase 265 the port-fingerprint stage also sends this PING to a port that does not
+complete a TLS handshake, so plaintext Redis is found on any scanned port, not only on the broker
+scanner's default and `broker_targets` ports. Such a port reads HIGH
+"Plaintext Redis listener (no auth)" instead of MEDIUM "TLS handshake blocked assessment". The row is recorded even when
+the broker scanner is off, and there is one row per host and port. A fingerprint cache entry
+written before the upgrade keeps its old classification until the cache is refreshed.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
@@ -5633,8 +5736,8 @@ spec.
 
 `--fuzz` (with `--openapi-spec`) sends a bounded number of live requests to the API:
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
-(`cipher_weak`), a missing HSTS header (`hsts_missing`) and, when credentials are
-supplied, a spec-declared `http://` endpoint they would be sent to (`http_creds`), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
+(`cipher_weak`), a missing HSTS header (`hsts_missing`), a spec that declares authentication
+and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
 (`alg_confusion`). It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
 interactive-only, is in §3.2. Needs `quirk-scanner[api]`.
@@ -5822,6 +5925,35 @@ validated-modules search page) and editing `last_verified` by hand; do not use
 empty algorithm list over the cache entries it could not parse (fixed from 5.15.0,
 commit `a7cf302`), and a hand check is the only re-verification the date attests.
 
+The cache is `schema_version` `1.1`. Every module carries two fields CSRC publishes per
+certificate: `status` (`Active`, `Historical` or `Revoked`, in CSRC's own words) and
+`sunset_date` (an ISO date for an Active certificate, `null` for the other two). The loader rejects
+a module with a missing or unknown `status`, so a hand edit that drops one fails loudly instead of
+quietly counting the certificate as current. Coverage in the CBOM and the reports counts **Active**
+certificates only. A Historical certificate is shown, labelled "Historical (not a current
+validation)", and is never counted; a Revoked certificate is shown nowhere.
+
+**Re-verifying by hand.** Never run `quirk compliance cmvp refresh` against the shipped cache.
+For each certificate in the cache, open its CSRC certificate page (the `source_url` of the
+cache leads to the search page; each module's own certificate number leads to its page), compare the
+module name, version, level, algorithms, `status` and sunset date with the cached entry, and edit
+only the field that differs. Bump `last_verified` only after every certificate has been re-read in
+that session; a partial read must leave the date alone.
+
+**The sunset gate.** `tests/test_cmvp_freshness.py::test_cmvp_active_sunset_not_passed_freshness`
+fails when an Active certificate carries a `sunset_date` earlier than today, because that
+certificate has moved to Historical on CSRC even though the cache still calls it Active. When it
+trips, re-read that certificate on CSRC, set its `status` to what CSRC now says (and `sunset_date`
+to `null` unless it is still Active), and re-verify the rest of the cache before moving
+`last_verified`.
+
+`quirk compliance cmvp status` prints the freshness line with **Active** and **Historical**
+columns, and `--format json` carries `module_count`, `active_module_count` and
+`historical_module_count` next to the existing keys. An Active certificate whose
+`sunset_date` has passed is left out of the Active count, named in
+`lapsed_active_certificates` (with `lapsed_active_count`), and turns the verdict to
+STALE (exit 1) until it is re-verified by hand as described above.
+
 ---
 
 ### 8. Distributed Sensor Deployment
@@ -5991,9 +6123,10 @@ flag prints a warning and is remembered in `sensor.yaml` as `allow_insecure_cons
 `false`), and `quirk sensor push` applies the same rule to an existing `sensor.yaml`: re-enroll
 with an `https://` URL, or with the flag. `--allow-insecure-console` is separate from
 `--allow-internal-console` (scheme versus address range). `quirk sensor enroll` then generates the sensor's HMAC key and writes `sensor.yaml`.
-It also prints an "Enrollment
-token" of its own; that value is generated locally, stored nowhere and is not the push
-credential, so ignore it and use the token that `quirk console enroll` printed. Running
+It prints no token of its own. Instead it prints one line to stderr: "Push credential: put the
+token printed by `quirk console enroll` in console_api_token (or pass --api-token)." Enrol on the
+console first and then on the sensor host, the same order the Sensors page shows when no sensor
+is enrolled. Running
 `enroll` again with the same `--sensor-id` leaves an existing `sensor.yaml` untouched.
 
 If an existing `sensor.yaml` has the same field written twice, `enroll` refuses it with
@@ -6101,6 +6234,12 @@ merge already recorded. A merge recorded before this release is scored `balanced
 says "Calibration not recorded for this scan; scored as balanced." There is no merged-view
 notification; the scheduled-scan notification covers single scans only.
 
+A past sensor session is scored with the first merge whose time is at or after that session's last
+scan, not the newest merge. A session pushed after the newest merge reads balanced with the same
+"Calibration not recorded" note until a merge covers it; its score then moves once and the note
+goes. The automatic merge waits for all sensors by default and air-gap imports never merge on their
+own, so expect this between a push and the next merge. See `docs/report-interpretation.md` §3.6.
+
 **Skipped surfaces in the merged view.** Coverage-skip rows pushed by sensors (push schema 1.2.0)
 are kept in the merge but never count as endpoints and do not change the score. The Executive
 page lists them under **Skipped surfaces (not scanned)**, one line per host and reason, with its
@@ -6109,9 +6248,13 @@ report skipped surfaces", so an older sensor never reads as having skipped nothi
 sensors to get the list. Per-sensor phase records and a merged coverage or confidence summary are
 not shown yet.
 
-**Import air-gapped results in order.** When you carry results to the console as `.qpush` files,
-import them oldest first. The most recently imported file becomes that sensor's latest push, even
-if it is older than one you imported before it, and the merge then uses the older data.
+**Air-gapped results can be imported in any order.** The console orders each sensor's pushes by
+scan time: the latest finding time in the file, or the file's push time when it has no findings.
+An older `.qpush` file imported after a newer one never replaces it as that sensor's latest push,
+and the same holds for a late HTTPS push. Receipt time breaks ties, and it also orders pushes
+received before this release, which carry no scan time (the `sensor_pushes.scanned_at` column is
+added in place by the server at start-up or by `quirk db migrate`, and existing rows are not
+backfilled). A sensor's "last seen" still means the last time the console received anything from it.
 
 With no endpoints at all (no sensor has pushed), the command prints `Score: None (None)` and
 writes no CBOM. Its warning names any sensor enrolled within the last `--stale-days` days
@@ -6208,6 +6351,11 @@ over a channel you trust. Run `quirk sensor merge` afterwards to produce the uni
 
 A sensor enrolled without `--api-token` still exports, and `export-results` prints a WARNING;
 add `console_api_token` to its `sensor.yaml` so the console can check its files.
+Once that sensor has sent a current-version push, the console refuses its files that lack the
+per-sensor push value. Files from a sensor with no enrollment token on record are refused: enroll it
+again as a new sensor (`quirk console enroll`, then `quirk sensor enroll` with the new id and
+token). Files it already exported under the old id are not imported. To refuse such files from every sensor, turn on
+**Require current sensor pushes** in Server Settings (the **Sensor pushes** section).
 
 ---
 
@@ -6706,6 +6854,24 @@ not negotiated; they are not rewritten. See
 `docs/report-interpretation.md` for the distinct labels this produces in reports and the
 dashboard, including the important distinction between an intentional v2c-only scan and a
 genuine v3 credential failure (`v3-failed-fell-back`).
+
+#### Per-scan reports vs the fleet-wide Hardware page (Phase 262)
+
+A scan's own outputs list only the devices that scan found: the CLI report (and the PDF and DOCX
+built from it), `/print`, Export PDF, the per-scan CBOM, the merged sensor CBOM (over its own
+pushes) and the exposure-map hardware edges. The dashboard Hardware page is fleet-wide. Its
+subtitle reads "Fleet-wide: every device with a successful observation on record, across all
+scans. Not limited to the selected scan."
+
+The page's device table has a "Last seen in scan" column right after Host:Port. Each row reads
+"Scan" (with the scan's id), "Check-in", "Sensor push", or "Scan not recorded (before 5.33)".
+The last label marks rows written before 5.33, which carry no scan key; they appear only on this
+page, are kept, and are never backfilled. Purging them is an operator decision (the
+`hardware_history_retention_days` clock still applies), not a feature. A device that is missing
+from one scan's report but listed on the Hardware page was found by a different scan, a check-in
+or a sensor push; the column says which. The page's lifecycle and vendor-trend cards are headed
+"Fleet-wide recent lifecycle changes" and "Fleet-wide vendor PQC status trends". See
+`docs/report-interpretation.md` §10.0 for the full per-scan and fleet-wide list.
 
 ---
 
@@ -7267,16 +7433,18 @@ connector defaults a profile sets are read by the check-in re-probe.
 
 ```
 [Check-in re-probe - partial scan, not scored]
+  Scope: fleet-wide - re-probes every known device from all scans, not one scan's devices.
   Devices re-probed: 4 | Success: 3 | Failed: 1 | Drift events: 2
   Not scored - run a full scan for an updated readiness score.
 ```
 
 **Where check-in-sourced data shows up afterward.** Devices and drift events written by a
-check-in carry `is_partial_scan=True`. They stay visible where the equivalent full-scan data
-would be — the `/hardware` and `/compare` dashboard pages, `GET /api/hardware/drift`, and
-`CompareResponse.hardware_drift` — marked rather than filtered out: drift events show a
-"Partial re-probe" badge on the dashboard, device rows on `/hardware` show a "Check-in" badge, and the HTML and DOCX reports and the executive
-summary add a partial re-probe banner when check-in device rows are present (see
+check-in carry `is_partial_scan=True`. A check-in re-probes the whole fleet, so its rows belong to
+no scan's report (Phase 262): they are not carried into the HTML, DOCX, PDF or CLI reports, `/print`,
+Export PDF or the CBOMs. They show on the fleet-wide views — the `/hardware` and `/compare`
+dashboard pages, `GET /api/hardware/drift`, and `CompareResponse.hardware_drift` — marked rather
+than filtered out: drift events show a "Partial re-probe" badge on the dashboard, and device rows
+on `/hardware` show a "Check-in" badge and "Check-in" in the "Last seen in scan" column (see
 `docs/report-interpretation.md`'s check-in section for the exact reader-facing wording). A
 check-in never writes a scan record (no `crypto_endpoints` rows), so it does not appear in the
 scan lists that feed `/api/scans` or `/api/trends`.
@@ -8423,7 +8591,7 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
 | `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
-| `quirk compliance cmvp status` | Print CMVP cache freshness (read-only) | `--format` (`text` or `json`) | CLI only |
+| `quirk compliance cmvp status` | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | `--format` (`text` or `json`) | CLI only |
 | `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
 | `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
 | `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
@@ -8843,10 +9011,11 @@ See [Configuration](#configuration) for the other `QUIRK_*` environment variable
 
 ### 3.6 Server Settings (dashboard)
 
-An operator who runs `quirk serve` for a team can change eight server-wide scan-policy settings from the
+An operator who runs `quirk serve` for a team can change nine server-wide settings from the
 dashboard's **Server Settings** page (`/settings`) instead of editing `config.yaml` on the host: the four
 target-security switches (`security.allow_internal_targets`, `security.trusted_targets`,
-`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), notifications, remediation
+`security.allow_cleartext_broker_probe`, `security.allow_insecure_jwks`), the sensor-push switch
+(`security.require_current_sensor_push`), notifications, remediation
 aliases, and the two hardware retention periods. See [Operator's Guide §3.1.10](#operators-guide) for the
 page itself and [Configuration](#configuration) ("Dashboard parity") for the keys.
 

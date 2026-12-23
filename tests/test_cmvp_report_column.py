@@ -257,3 +257,164 @@ def test_html_never_emits_certified_true_literal(tmp_path) -> None:
     assert not pattern.search(html), (
         "v4.10-D-01 violation — rendered HTML contains 'certified: true'"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 263 D-17 / CMVP-08 — Historical certificates are labelled, never current
+# ---------------------------------------------------------------------------
+HIST = "Historical (not a current validation)"
+NOACT = "No Active module in the CMVP catalog."
+
+_WORDING_CASES = [
+    ([{"name": "ActiveMod"}], [], "ActiveMod"),
+    ([{"name": "ActiveMod"}], [{"name": "OldMod"}], f"ActiveMod. {HIST}: OldMod"),
+    ([], [{"name": "Old1"}, {"name": "Old2"}], f"{NOACT} {HIST}: Old1, Old2"),
+    ([], [], "Not in CMVP catalog"),
+]
+
+
+def _patch_cmvp(active, historical):
+    return (
+        patch("quirk.compliance.cmvp.coverage_for_algorithm", return_value=active),
+        patch("quirk.compliance.cmvp.historical_for_algorithm", return_value=historical),
+    )
+
+
+@pytest.mark.parametrize("active,historical,expected", _WORDING_CASES)
+def test_inventory_cmvp_cell_wording(active, historical, expected) -> None:
+    from quirk.reports.html_renderer import build_algorithm_inventory
+
+    pa, ph = _patch_cmvp(active, historical)
+    with pa, ph:
+        rows = build_algorithm_inventory([_aes_endpoint()])
+    assert rows
+    for row in rows:
+        assert row["cmvp_cell"] == expected
+        assert {"name", "nist_level", "fips_status", "cmvp_coverage",
+                "cmvp_historical", "cmvp_cell"} <= set(row)
+        assert "certified" not in row
+        assert "certified" not in {str(v).lower() for v in row.values()}
+        assert row["cmvp_coverage"] == (", ".join(m["name"] for m in active) or None)
+        assert row["cmvp_historical"] == (", ".join(m["name"] for m in historical) or None)
+
+
+def test_html_historical_only_row_is_labelled(tmp_path) -> None:
+    pa, ph = _patch_cmvp([], [{"name": "Old1"}])
+    p1, p2, p3, p4 = _patches()
+    with pa, ph, p1, p2, p3, p4:
+        html = _run_reports(tmp_path, [_aes_endpoint()])
+    assert f"{NOACT} {HIST}:" in html
+
+
+def _md_reports(tmp_path, endpoints):
+    from quirk.reports.executive import build_exec_markdown
+    from quirk.reports.technical import build_tech_markdown
+
+    cfg = _make_cfg(tmp_path)
+    p1, p2, p3, p4 = _patches()
+    with p1, p2, p3, p4:
+        return (
+            build_exec_markdown(cfg, endpoints, []),
+            build_tech_markdown(cfg, endpoints, []),
+        )
+
+
+def _cmvp_cells_md(md: str) -> list[str]:
+    cells = []
+    in_table = False
+    for line in md.splitlines():
+        if line.startswith("| Algorithm | NIST Level | FIPS Status | CMVP Coverage |"):
+            in_table = True
+            continue
+        if in_table:
+            if not line.startswith("|"):
+                break
+            if line.startswith("|---"):
+                continue
+            cells.append(line.rstrip("|").rsplit("|", 1)[1].strip())
+    return cells
+
+
+def _cmvp_cells_html(html: str) -> list[str]:
+    import re
+
+    start = html.index("Algorithm Inventory")
+    seg = html[start:html.index("</table>", start)]
+    return [
+        c.strip() for c in
+        (re.findall(r"<tr>\s*<td>.*?</td>\s*<td>.*?</td>\s*<td>.*?</td>\s*<td>(.*?)</td>", seg, re.S))
+    ]
+
+
+@pytest.mark.parametrize("active,historical,expected", _WORDING_CASES)
+def test_three_report_surfaces_render_identical_cmvp_cell(
+    tmp_path, active, historical, expected
+) -> None:
+    pa, ph = _patch_cmvp(active, historical)
+    with pa, ph:
+        eps = [_aes_endpoint()]
+        exec_md, tech_md = _md_reports(tmp_path, eps)
+        p1, p2, p3, p4 = _patches()
+        with p1, p2, p3, p4:
+            html = _run_reports(tmp_path, eps)
+    ex = _cmvp_cells_md(exec_md)
+    te = _cmvp_cells_md(tech_md)
+    ht = _cmvp_cells_html(html)
+    assert ex and ex == te == ht
+    assert all(c == expected for c in ex)
+
+
+def test_historical_module_name_xss_is_escaped(tmp_path) -> None:
+    pa, ph = _patch_cmvp([], [{"name": XSS_PAYLOAD + "|x"}])
+    with pa, ph:
+        exec_md, tech_md = _md_reports(tmp_path, [_aes_endpoint()])
+        p1, p2, p3, p4 = _patches()
+        with p1, p2, p3, p4:
+            html = _run_reports(tmp_path, [_aes_endpoint()])
+    assert XSS_PAYLOAD not in html
+    assert "\\|x" in exec_md and "\\|x" in tech_md
+
+
+def _cbom_props(active, historical):
+    from quirk.cbom import builder
+
+    with patch.object(builder, "coverage_for_algorithm", return_value=active), \
+         patch.object(builder, "historical_for_algorithm", return_value=historical):
+        comp = builder._make_algorithm_component("AES-256-GCM", "aes-256-gcm", 256)
+    return {p.name: p.value for p in comp.properties}
+
+
+def test_cbom_lists_active_and_historical_separately() -> None:
+    props = _cbom_props([{"name": "A1"}], [{"name": "H1"}, {"name": "H2"}])
+    assert props["quirk:cmvp-coverage"] == "A1"
+    assert props["quirk:cmvp-historical"] == "H1, H2"
+    assert "certified" not in " ".join(props).lower()
+
+
+def test_cbom_historical_only_has_no_coverage_property() -> None:
+    props = _cbom_props([], [{"name": "H1"}])
+    assert "quirk:cmvp-coverage" not in props
+    assert props["quirk:cmvp-historical"] == "H1"
+
+
+def test_cbom_neither_has_neither_property() -> None:
+    props = _cbom_props([], [])
+    assert "quirk:cmvp-coverage" not in props
+    assert "quirk:cmvp-historical" not in props
+
+
+def test_renderer_importable_when_historical_import_fails() -> None:
+    import builtins
+
+    from quirk.reports.html_renderer import build_algorithm_inventory
+
+    real = builtins.__import__
+
+    def fake(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "quirk.compliance.cmvp" and "historical_for_algorithm" in (fromlist or ()):
+            raise ImportError("simulated")
+        return real(name, globals, locals, fromlist, level)
+
+    with patch("builtins.__import__", side_effect=fake):
+        rows = build_algorithm_inventory([_aes_endpoint()])
+    assert rows and all(r["cmvp_historical"] is None for r in rows)

@@ -983,3 +983,175 @@ def test_phase260_sensors_column_migration_idempotent(tmp_path: Path) -> None:
 
     again = run_additive_migration(engine, dry_run=False)
     assert {(r.table, r.column): r.status for r in again}.get(col_id) == "already-present"
+
+
+# ---------------------------------------------------------------------------
+# Phase 262 HWSCOPE-01 (D-01/D-04): hardware_devices per-scan keys
+# ---------------------------------------------------------------------------
+
+
+def test_phase262_scope_columns_registered() -> None:
+    from quirk.db import _PHASE262_HW_SCOPE_COLUMNS
+
+    assert _PHASE262_HW_SCOPE_COLUMNS == (
+        ("scan_run_id", "VARCHAR(64)"),
+        ("push_payload_id", "VARCHAR(64)"),
+    )
+    assert ("hardware_devices", _PHASE262_HW_SCOPE_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase262_model_columns_nullable_and_bounded() -> None:
+    from sqlalchemy import Integer, String
+
+    from quirk.models import HardwareDevice
+
+    cols = HardwareDevice.__table__.c
+    for name in ("scan_run_id", "push_payload_id"):
+        assert cols[name].nullable is True
+        assert isinstance(cols[name].type, String)
+        assert cols[name].type.length == 64
+    assert cols.scan_run_id.index is True
+    assert not cols.push_payload_id.index
+    assert "scan_id" in cols
+    assert isinstance(cols.scan_id.type, Integer)
+
+
+def test_phase262_pre262_db_upgrades_in_place(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "p262_legacy.db"
+    init_db(str(db_path)).dispose()
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        # SQLite refuses to drop an indexed column: drop the index first.
+        conn.execute("DROP INDEX ix_hardware_devices_scan_run_id")
+        conn.execute("ALTER TABLE hardware_devices DROP COLUMN scan_run_id")
+        conn.execute("ALTER TABLE hardware_devices DROP COLUMN push_payload_id")
+        for i in range(3):
+            conn.execute(
+                "INSERT INTO hardware_devices (host, port, vendor, pqc_status,"
+                " confidence, fingerprint_method, scanned_at, remediation_tier)"
+                " VALUES (?, 443, 'Acme', 'unknown', 'low', 'banner',"
+                " '2026-01-01 00:00:00', 'Tier N/A')",
+                (f"10.0.0.{i}",),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    init_db(str(db_path)).dispose()
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT scan_run_id, push_payload_id FROM hardware_devices"
+        ).fetchall()
+        idx = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+            " AND name='ix_hardware_devices_scan_run_id'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 3
+    assert all(r == (None, None) for r in rows)
+    assert idx == [("ix_hardware_devices_scan_run_id",)]
+
+
+def test_phase262_migration_idempotent(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "p262_idem.db"
+    init_db(str(db_path)).dispose()
+    init_db(str(db_path)).dispose()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        idx = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+            " AND name='ix_hardware_devices_scan_run_id'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(idx) == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 264 SENSOR-11 D-10: scanned_at on sensor_pushes. Nullable, additive,
+# never backfilled (pre-264 rows order by received_at).
+# ---------------------------------------------------------------------------
+
+
+def _phase264_names():
+    import quirk.db as qdb
+
+    return qdb._PHASE264_SENSOR_PUSH_COLUMNS
+
+
+def test_phase264_columns_registered() -> None:
+    push_cols = _phase264_names()
+    assert push_cols == (("scanned_at", "DATETIME"),)
+    assert ("sensor_pushes", push_cols) in _ADDITIVE_MIGRATIONS
+
+
+def _seed_pre264(db_path: Path) -> None:
+    """A pre-264 database: sensor_pushes with schema_version but no scanned_at,
+    holding one accepted push."""
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "CREATE TABLE sensor_pushes (id INTEGER PRIMARY KEY, payload_id VARCHAR(64) NOT NULL, "
+            "sensor_id VARCHAR(36) NOT NULL, received_at DATETIME NOT NULL, "
+            "schema_version VARCHAR(16))"
+        )
+        conn.execute(
+            "INSERT INTO sensor_pushes (payload_id, sensor_id, received_at, schema_version) "
+            "VALUES ('p1', 's1', '2026-12-01 00:00:00', '1.2.0')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_phase264_pre264_db_gains_column_via_init_db(tmp_path: Path) -> None:
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p264_legacy_init.db"
+    _seed_pre264(db_path)
+    engine = init_db(str(db_path))
+    insp = sa_inspect(engine)
+    cols = {c["name"]: c for c in insp.get_columns("sensor_pushes")}
+    assert "scanned_at" in cols
+    assert cols["scanned_at"]["nullable"] is True
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute(
+            "SELECT payload_id, received_at, scanned_at FROM sensor_pushes"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == ("p1", "2026-12-01 00:00:00", None)  # kept, not backfilled
+
+
+def test_phase264_pre264_db_migrate_dry_run_then_apply_idempotent(tmp_path: Path) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    db_path = tmp_path / "p264_legacy_migrate.db"
+    _seed_pre264(db_path)
+    engine = get_engine(str(db_path))
+    key = ("sensor_pushes", "scanned_at")
+
+    dry = run_additive_migration(engine, dry_run=True)
+    assert {(r.table, r.column): r.status for r in dry}.get(key) == "added"
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("sensor_pushes")}
+    assert "scanned_at" not in cols  # dry-run wrote nothing
+
+    run_additive_migration(engine, dry_run=False)
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("sensor_pushes")}
+    assert "scanned_at" in cols
+
+    again = run_additive_migration(engine, dry_run=False)
+    assert {(r.table, r.column): r.status for r in again}.get(key) == "already-present"

@@ -1,8 +1,12 @@
 import { useMemo } from "react"
-import { useScanData } from "@/hooks/useScanData"
+import { useHardwareFleet } from "@/hooks/useHardwareFleet"
 import { useHardwareDrift } from "@/hooks/useHardwareDrift"
 import { useVendorPqcTrends } from "@/hooks/useVendorPqcTrends"
-import type { HardwareFinding } from "@/types/api"
+import type { FleetHardwareFinding } from "@/types/api"
+import {
+  FLEET_SUBTITLE, FLEET_LAST_SEEN_COLUMN, FLEET_LIFECYCLE_HEADING, FLEET_VENDOR_TRENDS_HEADING,
+  FLEET_EMPTY, lastSeenLabel,
+} from "./hardware-fleet-strings"
 import { cveNoMatchText, modbusLabel, bacnetLabel, bridgeLabel, snmpLabel } from "./hardware-badge-labels"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
@@ -129,12 +133,12 @@ const CHECKIN_BADGE_STYLE = "bg-[hsl(var(--status-neutral))] text-white"
 const CHECKIN_BADGE_TITLE = "Partial re-probe — check-in scan; not a full assessment."
 
 export function HardwarePage() {
-  const { data, loading, error } = useScanData()
+  const { data, loading, error } = useHardwareFleet()
   const { data: drift, loading: driftLoading, error: driftError } = useHardwareDrift()
   const { data: vendorTrends, loading: vendorTrendsLoading, error: vendorTrendsError } = useVendorPqcTrends()
 
-  const sorted: HardwareFinding[] = useMemo(() => {
-    const findings = data?.hardware_findings ?? []
+  const sorted: FleetHardwareFinding[] = useMemo(() => {
+    const findings = data?.devices ?? []
     return [...findings].sort(
       (a, b) =>
         (TIER_ORDER[a.remediation_tier] ?? 99) - (TIER_ORDER[b.remediation_tier] ?? 99) ||
@@ -165,14 +169,15 @@ export function HardwarePage() {
     )
   }
 
-  if (error) return <p className="text-muted-foreground text-sm">{error}</p>
+  // hook error is FLEET_ERROR, or the specific 401/403/429 copy
+  if (error) return <EmptyStateCard tone="error" message={error} />
 
   return (
     <div className="space-y-6">
       <div>
         <h1 style={{ fontSize: 20, fontWeight: 600 }}>Hardware Compatibility</h1>
         <p className="text-muted-foreground text-sm mt-1">
-          PQC readiness of identified network devices
+          {FLEET_SUBTITLE}
         </p>
       </div>
 
@@ -193,7 +198,7 @@ export function HardwarePage() {
       )}
 
       {sorted.length === 0 ? (
-        <EmptyStateCard emptyFor="scan-latest" message="No hardware devices detected. Run a scan with SSH targets to fingerprint hardware." />
+        <EmptyStateCard emptyFor="hardware-fleet" message={FLEET_EMPTY} />
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -204,6 +209,7 @@ export function HardwarePage() {
                   <TableHead scope="col" className="text-xs font-semibold">Vendor</TableHead>
                   <TableHead scope="col" className="text-xs font-semibold">Model</TableHead>
                   <TableHead scope="col" className="text-xs font-semibold">Host:Port</TableHead>
+                  <TableHead scope="col" className="text-xs font-semibold">{FLEET_LAST_SEEN_COLUMN}</TableHead>
                   <TableHead scope="col" className="text-xs font-semibold">PQC Status</TableHead>
                   <TableHead scope="col" className="text-xs font-semibold">Confidence</TableHead>
                   <TableHead scope="col" className="text-xs font-semibold">EOL Date</TableHead>
@@ -232,6 +238,12 @@ export function HardwarePage() {
                           Check-in
                         </Badge>
                       )}
+                    </TableCell>
+                    <TableCell
+                      className={`text-sm${f.last_seen_kind === "unrecorded" ? " text-muted-foreground" : ""}`}
+                      title={f.last_seen_kind === "sensor_push" ? (f.push_payload_id ?? undefined) : undefined}
+                    >
+                      {lastSeenLabel(f)}
                     </TableCell>
                     <TableCell className="text-sm">
                       <Badge className={`${PQC_STYLES[f.pqc_status] ?? "bg-muted text-muted-foreground"} font-semibold text-xs`}>
@@ -371,6 +383,7 @@ export function HardwarePage() {
 
       <LifecycleEventList
         emptyFor="hardware-drift"
+        heading={FLEET_LIFECYCLE_HEADING}
         events={drift?.latest_events ?? []}
         historicalEvents={drift?.historical_events ?? []}
         historicalTruncated={drift?.historical_truncated ?? false}
@@ -382,6 +395,7 @@ export function HardwarePage() {
 
       <VendorTrendList
         emptyFor="vendor-trends"
+        heading={FLEET_VENDOR_TRENDS_HEADING}
         events={vendorTrends?.events ?? []}
         truncated={vendorTrends?.truncated ?? false}
         loading={vendorTrendsLoading}

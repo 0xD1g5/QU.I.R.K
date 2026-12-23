@@ -236,8 +236,11 @@ def test_drift_report_modules_have_no_score_weights_reference() -> None:
     # import failure in an unrelated dashboard dependency cannot take the
     # guard down.
     import quirk.dashboard.api.routes.hardware_drift as hardware_drift_route_module
+    import quirk.dashboard.api.hardware_findings as hardware_findings_module
+    import quirk.scanner.hardware_projection as hardware_projection_module
 
-    for module in (html_renderer_module, docx_renderer_module, hardware_drift_route_module):
+    for module in (html_renderer_module, docx_renderer_module, hardware_drift_route_module,
+                   hardware_findings_module, hardware_projection_module):
         source = _strip_comment_lines(pathlib.Path(module.__file__).read_text())
         assert "SCORE_WEIGHTS" not in source, (
             f"{module.__file__} must never reference SCORE_WEIGHTS (T-156-04)"
@@ -253,8 +256,11 @@ def test_drift_report_modules_do_not_import_scoring() -> None:
     import quirk.reports.html_renderer as html_renderer_module
     import quirk.reports.docx_renderer as docx_renderer_module
     import quirk.dashboard.api.routes.hardware_drift as hardware_drift_route_module
+    import quirk.dashboard.api.hardware_findings as hardware_findings_module
+    import quirk.scanner.hardware_projection as hardware_projection_module
 
-    for module in (html_renderer_module, docx_renderer_module, hardware_drift_route_module):
+    for module in (html_renderer_module, docx_renderer_module, hardware_drift_route_module,
+                   hardware_findings_module, hardware_projection_module):
         source = _strip_comment_lines(pathlib.Path(module.__file__).read_text())
         for forbidden in ("quirk.intelligence.scoring", "quirk.assessment.readiness_score"):
             assert forbidden not in source, (

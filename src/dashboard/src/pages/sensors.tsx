@@ -62,6 +62,31 @@ function SensorStatusBadge({ status }: { status: SensorRegistryItem["status"] })
   )
 }
 
+// Push check badge per UI-SPEC S5. "Verified" only when the registry says so;
+// an absent field renders the conservative state.
+function PushCheckBadge({ legacy }: { legacy: SensorRegistryItem["legacy_input_accepted"] }) {
+  if (legacy === false) {
+    return (
+      <Badge
+        className="bg-[hsl(var(--quantum-safe))] text-[hsl(var(--quantum-safe-foreground))] text-xs"
+        aria-label="push check: Verified"
+      >
+        Verified
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="text-xs"
+      aria-label="push check: Not yet verified"
+      title="This sensor has not yet sent a verified push. Upgrade it and set console_api_token."
+    >
+      Not yet verified
+    </Badge>
+  )
+}
+
 function SensorsTable({ sensors }: { sensors: SensorRegistryItem[] }) {
   return (
     <Card>
@@ -74,6 +99,7 @@ function SensorsTable({ sensors }: { sensors: SensorRegistryItem[] }) {
               <TableHead scope="col" className="text-xs font-semibold">Version</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">Last Seen</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">Status</TableHead>
+              <TableHead scope="col" className="text-xs font-semibold">Push check</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -91,6 +117,9 @@ function SensorsTable({ sensors }: { sensors: SensorRegistryItem[] }) {
                 </TableCell>
                 <TableCell>
                   <SensorStatusBadge status={s.status} />
+                </TableCell>
+                <TableCell>
+                  <PushCheckBadge legacy={s.legacy_input_accepted} />
                 </TableCell>
               </TableRow>
             ))}
@@ -123,7 +152,20 @@ export function SensorsPage() {
       <h1 style={{ fontSize: 20, fontWeight: 600 }}>Sensors</h1>
 
       {sensors.length === 0 ? (
-        <EmptyStateCard emptyFor="sensor-registry" message="No sensors enrolled. Run: quirk sensor enroll --console <url> to register a sensor." />
+        <EmptyStateCard
+          emptyFor="sensor-registry"
+          message={
+            <>
+              No sensors enrolled. On the console, run{" "}
+              <code className="font-mono">quirk console enroll --segment &lt;label&gt;</code>; then on the sensor
+              host run{" "}
+              <code className="font-mono">
+                quirk sensor enroll &lt;console-url&gt; --segment &lt;label&gt; --sensor-id &lt;id&gt;
+              </code>
+              .
+            </>
+          }
+        />
       ) : (
         <SensorsTable sensors={sensors} />
       )}

@@ -113,7 +113,7 @@ class TestBuildCbomPqcHybridKem:
         assert level == 3, f"Expected NIST level 3 (L3); got {level}"
 
     def test_fips_status_property_is_approved(self):
-        """nist_level=3 => quirk:fips140-3-status must be 'approved'."""
+        """X25519MLKEM768 => 'approved' via the FIPS table (IG D.S AC 8a), not nist_level."""
         alg = next(
             c for c in self._algorithm_components()
             if c.name == "X25519MLKEM768"

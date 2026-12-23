@@ -155,6 +155,14 @@ def test_budget_hard_ceiling_accepts_1() -> None:
     assert _resolve_budget(1) == 1
 
 
+def test_budget_floor_rejects_zero_and_negative() -> None:
+    """Phase 266 FUZZ-08 / D-12 (library layer): a budget below 1 raises ValueError."""
+    with pytest.raises(ValueError, match="below the minimum of 1"):
+        _resolve_budget(0)
+    with pytest.raises(ValueError, match="below the minimum of 1"):
+        _resolve_budget(-5)
+
+
 def test_budget_none_resolves_to_default() -> None:
     """_resolve_budget(None) returns DEFAULT_FUZZ_BUDGET (50)."""
     assert _resolve_budget(None) == DEFAULT_FUZZ_BUDGET

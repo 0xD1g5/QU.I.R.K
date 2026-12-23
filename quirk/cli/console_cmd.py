@@ -101,8 +101,8 @@ def run_console(argv: list[str]) -> None:
     import_p.add_argument("file", help="Path to .qpush file")
     import_p.add_argument(
         "--config",
-        default="config.yaml",
-        help="Console config.yaml path",
+        default=None,
+        help="Console config.yaml path (default: QUIRK_CONFIG_PATH, else ./config.yaml)",
     )
 
     enroll_p = sub.add_parser(
@@ -358,7 +358,8 @@ def _cmd_import_results(args: argparse.Namespace) -> None:
     payload_id dedup is preserved — Phase 109 will enforce uniqueness.
     """
     file_path: str = args.file
-    config_path: str = getattr(args, "config", "config.yaml")
+    # None resolves to the server's config file, as the push route does.
+    config_path: str | None = getattr(args, "config", None)
 
     # Read .qpush file (IN-01: use context manager to ensure fd is closed promptly)
     try:
@@ -483,12 +484,34 @@ class PushRefusedError(Exception):
     """Raised when a push/import fails the per-sensor push value check."""
 
 
+def _require_current_push(db, config_path: str | None) -> bool:
+    """Effective ``security.require_current_sensor_push`` (admin > config.yaml).
+
+    A read failure logs ERROR and counts as on: pushes without the value are
+    refused, pushes carrying a matching value still ingest (the caller
+    returns on a match before asking).
+    """
+    from quirk.util import server_settings
+    from quirk.util.safe_exc import safe_str
+
+    key = "security.require_current_sensor_push"
+    try:
+        resolved = server_settings.resolve_server_settings(db, config_path or None)
+        if resolved.error:
+            raise ValueError(resolved.error)
+        return bool(resolved.values[key])
+    except Exception as exc:
+        logger.error("Could not read %s; treating it as on: %s", key, safe_str(exc))
+        return True
+
+
 def _check_push_tag(
     db,
     sensor_id: str,
     body: bytes,
     tag: object,
     token_hashes: list[str] | None,
+    config_path: str | None = None,
 ) -> bool:
     """Phase 260 SECG-03: check the per-sensor push value for one push/import.
 
@@ -498,7 +521,8 @@ def _check_push_tag(
 
     Returns True when ``tag`` is a matching push value, False for a push
     without one from a sensor that has not yet sent one (accepted, WARNING).
-    Raises PushRefusedError otherwise.
+    Raises PushRefusedError otherwise, and for any push without the value
+    when ``security.require_current_sensor_push`` is on.
     """
     from quirk.models import Sensor, SensorToken
     from quirk.tokens import push_tag_matches
@@ -508,6 +532,20 @@ def _check_push_tag(
         active = [r for r in rows if r.revoked_at is None]
         if rows and not active:
             raise PushRefusedError("revoked")
+        if not rows:
+            # Production enroll always records a token. An enrolled sensor
+            # without one must be re-enrolled before its files are imported.
+            # An unenrolled id falls through to the UnknownSensorError path.
+            enrolled = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
+            if enrolled is not None:
+                logger.error(
+                    "Sensor has no enrollment token on record (sensor_id=%s); "
+                    "its files are refused. Enroll it again as a new sensor "
+                    "(quirk console enroll, then quirk sensor enroll with the "
+                    "new id and token)",
+                    enrolled.sensor_id,
+                )
+                raise PushRefusedError("no token")
         token_hashes = [r.token_hash for r in active]
 
     if tag is not None:
@@ -515,13 +553,24 @@ def _check_push_tag(
             return True
         raise PushRefusedError("no match")
 
+    if _require_current_push(db, config_path):
+        raise PushRefusedError("current version required")
     sensor_row = db.query(Sensor).filter(Sensor.sensor_id == sensor_id).first()
     if sensor_row is not None and sensor_row.v2_push_at is not None:
         raise PushRefusedError("current version required")
-    logger.warning(
-        "Sensor push accepted without the per-sensor push value; "
-        "upgrade the sensor and set console_api_token in its sensor.yaml"
-    )
+    if sensor_row is not None:
+        # Named from the enrolled Sensor row.
+        logger.warning(
+            "Sensor push accepted without the per-sensor push value "
+            "(sensor_id=%s); upgrade the sensor and set console_api_token "
+            "in its sensor.yaml",
+            sensor_row.sensor_id,
+        )
+    else:
+        logger.warning(
+            "Sensor push accepted without the per-sensor push value; "
+            "upgrade the sensor and set console_api_token in its sensor.yaml"
+        )
     return False
 
 
@@ -578,15 +627,18 @@ SKIP_PUSH_CHECK_FOR_TESTS = object()
 
 def _ingest_envelope(
     envelope: dict,
-    config_path: str,
+    config_path: str | None,
     skip_replay_window: bool = False,
     qpush_sig: str | None = None,
     db=None,  # Session | None — injected by HTTPS route; created internally for CLI
     push_body: object = _PUSH_BODY_UNSET,
     push_tag: object = None,
     token_hashes: list[str] | None = None,
-) -> None:
+) -> bool:
     """Shared ingest path for HTTPS push and air-gap import.
+
+    Returns True when the push carried a matching per-sensor push value,
+    False when it was accepted without one (or the check was skipped).
 
     Performs:
     - sensor_pushes dedup (payload_id UNIQUE → DuplicatePayloadError on replay)
@@ -599,8 +651,10 @@ def _ingest_envelope(
         Decoded push envelope dict (must contain payload_id, sensor_id, segment,
         findings).
     config_path:
-        Console config.yaml path (accepted for CLI parity; not currently parsed
-        here — DB path resolved via _default_db_path()).
+        Console config.yaml path; None means the server's config file
+        (QUIRK_CONFIG_PATH, else ./config.yaml). Its server settings, under
+        the admin layer, decide whether a push without the per-sensor push
+        value is accepted. DB path resolved via _default_db_path().
     skip_replay_window:
         When True the ±15-min clock-window is bypassed (air-gap D-15 carve-out).
         Replay-window enforcement lives in the HTTPS route, not here.
@@ -655,7 +709,9 @@ def _ingest_envelope(
 
         tag_ok = False
         if push_body is not SKIP_PUSH_CHECK_FOR_TESTS:
-            tag_ok = _check_push_tag(db, sensor_id, push_body, push_tag, token_hashes)
+            tag_ok = _check_push_tag(
+                db, sensor_id, push_body, push_tag, token_hashes, config_path
+            )
 
         # --- Dedup: insert SensorPush row; flush to trigger UNIQUE constraint ---
         # SQLite enforces PRAGMA foreign_keys=ON (quirk/db.py), so an unenrolled
@@ -668,12 +724,13 @@ def _ingest_envelope(
             # tell "this sensor reports skips" (>= 1.2.0) from "not reported".
             # Informational only, never gates acceptance (T-258-21/22).
             _schema = envelope.get("schema_version")
-            db.add(SensorPush(
+            push_row = SensorPush(
                 payload_id=payload_id,
                 sensor_id=sensor_id,
                 received_at=now,
                 schema_version=_schema[:16] if isinstance(_schema, str) else None,
-            ))
+            )
+            db.add(push_row)
             db.flush()
         except IntegrityError as exc:
             db.rollback()
@@ -697,13 +754,24 @@ def _ingest_envelope(
                 sensor_row.v2_push_at = now
 
         # --- Persist CryptoEndpoint rows (envelope sensor_id/segment are authoritative) ---
+        max_scanned_at = None
         for finding in findings:
             if not isinstance(finding, dict):
                 continue
+            decoded = decode_finding(finding)
+            _found_at = decoded.get("scanned_at")
+            if _found_at is not None and _found_at > now:
+                # A sensor clock running ahead must not date a row in the
+                # future (the dashboard's latest scan reads row scan times).
+                _found_at = decoded["scanned_at"] = now
+            if _found_at is not None and (
+                max_scanned_at is None or _found_at > max_scanned_at
+            ):
+                max_scanned_at = _found_at
             # ** is safe: decode_finding iterates the allowlisted PUSHED_COLUMNS,
             # never the finding's keys (D-158-H anti-mass-assignment).
             ep = CryptoEndpoint(
-                **decode_finding(finding),
+                **decoded,
                 # Envelope top-level values override per-finding sensor_id/segment
                 # (forward-compat — older sensors may emit None in per-finding dict)
                 sensor_id=sensor_id,
@@ -715,6 +783,16 @@ def _ingest_envelope(
                 push_payload_id=payload_id,
             )
             db.add(ep)
+
+        # Phase 264 SENSOR-11 D-10: the push's scan time orders "latest push"
+        # (quirk.merge.scan.latest_push_per_sensor). Latest finding scan time,
+        # else the envelope's pushed_at, else NULL (receipt-time ordering).
+        # Capped at receipt time: a sensor clock running ahead must not keep a
+        # push "latest" until real time catches up with it.
+        _scan_time = max_scanned_at or _parse_dt(envelope.get("pushed_at"))
+        if _scan_time is not None and _scan_time > now:
+            _scan_time = now
+        push_row.scanned_at = _scan_time
 
         # --- Persist sensor-supplied hardware devices (Phase 158 HWLC-15) ---
         # `hw_dicts` is read with a None-preserving accessor — NOT `or []` like
@@ -821,7 +899,12 @@ def _ingest_envelope(
             # this point, so the inconsistency window is not practically
             # reachable; worst case is advisory-only data committing early.
             persist_and_reconcile(
-                db, hw_rows, None, logger, owns_session=_own_session
+                db,
+                hw_rows,
+                None,
+                logger,
+                owns_session=_own_session,
+                push_payload_id=payload_id,
             )
 
         if _own_session:
@@ -829,6 +912,7 @@ def _ingest_envelope(
         else:
             # Injected session: flush so rows are visible; caller owns final commit
             db.flush()
+        return tag_ok
 
     except PushRefusedError:
         if _own_session:
@@ -853,8 +937,9 @@ def _ingest_envelope(
         # Rollback already done at the FK catch above.
         if _own_session:
             # Air-gap path: surface as operator message
+            # The id comes from an untrusted file; it is not echoed.
             print(
-                f"ERROR: sensor not enrolled: {envelope.get('sensor_id', '')}",
+                "ERROR: the file names a sensor that is not enrolled on this console",
                 file=sys.stderr,
             )
             sys.exit(1)

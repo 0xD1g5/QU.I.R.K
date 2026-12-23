@@ -92,14 +92,16 @@ scan:
   timeout_seconds: 5
   concurrency: 200
   # 465/993/995 (implicit-TLS mail) added 2026-09-17 alongside mh-postfix (.120) and
-  # mh-dovecot (.121). They are NOT decorative: those two hosts serve ONLY mail ports, so
-  # with no mail port in this list they never survive fingerprinting as TLS candidates —
-  # and run_scan.py:3893 derives the email scanner's host list from the surviving TLS
-  # candidates (`email_hosts = list(dict.fromkeys(h for h, _ in tls_targets))`), not from
-  # targets.cidrs. Observed before the fix: "email TLS scans: 147 tasks (21 hosts x 7
-  # ports)", 0/147 successful — the scanner probed 21 non-mail hosts while the two real
-  # mail servers were absent. Adding a host to targets.cidrs and setting enable_email is
-  # NOT sufficient; the host must first earn a TLS candidacy.
+  # mh-dovecot (.121). They are NOT decorative: those two hosts serve ONLY mail ports.
+  # History: at the time, the email scanner's host list came only from the hosts that
+  # survived fingerprinting as TLS candidates, so with no mail port in this list the two
+  # real mail servers were absent. Observed before that fix: "email TLS scans: 147 tasks
+  # (21 hosts x 7 ports)", 0/147 successful.
+  # Since Phase 265 (D-08) the email scanner probes the TLS-candidate hosts plus every
+  # target host with ANY open port in this list. 465/993/995 are what make mh-postfix and
+  # mh-dovecot open (and so probed) here. A target host with none of its ports in this
+  # list is not probed, and the scan names it in an INFO "Email scanner did not probe
+  # some target hosts" notice (D-09) instead of dropping it silently.
   ports_tls: [443,80,389,636,2222,3306,5432,6379,8080,9000,9001,465,993,995]
   include_sni: true
 

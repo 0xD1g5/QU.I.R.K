@@ -540,8 +540,8 @@ def build_exec_markdown(
         lines.append("| Algorithm | NIST Level | FIPS Status | CMVP Coverage |")
         lines.append("|---|---|---|---|")
         for a in algorithms:
-            cov = a.get("cmvp_coverage")
-            cov_cell = md_cell(cov) if cov else "Not in CMVP catalog"
+            # Phase 263 D-17: one string computed in build_algorithm_inventory.
+            cov_cell = md_cell(a["cmvp_cell"])
             lines.append(
                 f"| {md_cell(a['name'])} | {a['nist_level']} | {md_cell(a['fips_status'])} | {cov_cell} |"
             )
