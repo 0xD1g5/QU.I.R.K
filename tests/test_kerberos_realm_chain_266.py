@@ -239,7 +239,7 @@ def test_chain_step1_echo_falls_to_rootdse_and_ldap_runs_once(monkeypatch):
 
 def test_chain_neither_gives_one_honest_row(monkeypatch):
     import json
-    from quirk.scanner.target_outcome import OUTCOME_INVALID_CONFIG, TargetOutcomes
+    from quirk.scanner.target_outcome import OUTCOME_ANSWERED, TargetOutcomes
 
     legs = _Legs(monkeypatch, placeholder=None, ldap=LDAP_NO_NC)
     outcomes = TargetOutcomes(["10.0.0.1"])
@@ -250,7 +250,9 @@ def test_chain_neither_gives_one_honest_row(monkeypatch):
     row = rows[0]
     assert row.service_detail == "kerberos-unreachable"
     assert row.cert_pubkey_alg == "kerberos-unreachable"
-    assert row.scan_error_category == "invalid_input"
+    # 267-02 D-13: a counted probe failure, not the advisory-only invalid_input
+    # (test_kerberos_realm_unknown_counted_267.py drives it end to end).
+    assert row.scan_error_category == "exception"
     assert row.scan_error.startswith(
         "realm unknown: the target is an IP address, the KDC reply did not name a "
         "realm, and the directory did not expose one; use the KDC's host name")
@@ -259,7 +261,7 @@ def test_chain_neither_gives_one_honest_row(monkeypatch):
     doc = json.loads(row.kerberos_scan_json)
     assert doc["realm"] is None
     assert PH not in row.kerberos_scan_json and PH not in row.scan_error
-    assert outcomes.items["10.0.0.1"][0][0] == OUTCOME_INVALID_CONFIG
+    assert outcomes.items["10.0.0.1"][0][0] == OUTCOME_ANSWERED
 
 
 def test_chain_fqdn_target_runs_no_discovery(monkeypatch):

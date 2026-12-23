@@ -1902,9 +1902,11 @@ bare IP address gave the principal-unknown row, never the etypes (measured again
    the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
    (`DC=corp,DC=local` gives `CORP.LOCAL`).
 3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
-   `realm` empty, `scan_error_category` `invalid_input`, and the reason "realm unknown: the target
+   `realm` empty, `scan_error_category` `exception`, and the reason "realm unknown: the target
    is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
-   the KDC's host name", followed by the steps it tried. That row counts as a scan error.
+   the KDC's host name", followed by the steps it tried. That row counts as a scan error for a
+   target that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
+   Trends like a KDC error reply. It is not reported as a refused configuration entry.
 
 There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
 by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads

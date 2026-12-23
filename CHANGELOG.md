@@ -138,11 +138,18 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   config a scan ran with.
 - A Kerberos target written as an IP address is no longer scanned with the address as its realm. The scanner asks the
   KDC under a placeholder realm, then reads the realm from the directory's rootDSE, and when neither names one it
-  records a "realm unknown" coverage row that counts as a scan error. Not yet measured against a live KDC.
+  records a "realm unknown" coverage row that counts as a scan error. Measured against the chaos-lab Samba DC (the
+  realm comes from the rootDSE) and against a KDC that names no realm with no directory (the realm-unknown row).
 - The Kerberos LDAP leg has one hard deadline of `kerberos_seconds`, so a directory that answers a byte at a time
   cannot stall a target. Short-form numeric IPv4 targets (`127.1`, `2130706433`) and a backslash in a target or in
   `connectors.kerberos_probe_principal` (YAML and dashboard Settings) are refused before any traffic, and a KDC reply
   with bytes after the message is reported as an unrecognised reply.
+- A Kerberos target whose realm cannot be found now counts as a scan error on every surface, as the release notes
+  said. Before, the report called it a configuration entry "refused as invalid configuration (never probed)" and
+  said it did not lower confidence, although QUIRK had sent it Kerberos and LDAP traffic and confidence did drop. The
+  Kerberos phase now reads "ran", the "Connector skipped — configuration entries refused" finding no longer appears,
+  and the row counts in confidence's probe-error rate and as one Trends outage. The readiness score does not move
+  for one such target (it was already in the scan-error count); several in one scan can now lower confidence.
 
 ## [5.32.0] - 2026-12-10
 
