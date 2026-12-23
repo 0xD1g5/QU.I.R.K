@@ -4602,11 +4602,12 @@ empty block: it shows closed rows on the scan that observed the fixes. Check, in
   scans.", "...the target-set digest is absent.", or "...scan scope differs from the prior scan."
 
 The exported report (HTML and the PDF printed from it, and DOCX) states
-the refusal explicitly rather than showing an all-zero table. The dashboard Roadmap page does not
-read the refusal: a refused scan still stores its remediation fingerprints, so the page draws the
-burndown table with every item counted as Not Verified and no refusal statement. Read the reason
-from the exported report. If you see the refusal message, the fix is to rerun with a scope that
-matches the prior scan you want to compare against, not to look for a hidden toggle.
+the refusal explicitly rather than showing an all-zero table. The dashboard Roadmap page reads the
+closure outcome stored with the scan and shows the same refusal sentence in place of the burndown
+table, whether or not the scan stored remediation items. A scan stored before closure outcomes were
+recorded reads "Closure state was not recorded for this scan." If you see the refusal message, the
+fix is to rerun with a scope that matches the prior scan you want to compare against, not to look
+for a hidden toggle.
 
 ### There is no closure override
 

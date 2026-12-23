@@ -153,6 +153,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The Executive page's merged **Skipped surfaces (not scanned)** list now names the sensor that skipped each surface.
   Before, a connector skip read only "db_scanner — failed or no target answered (segment dmz-east)", which did not
   say whose coverage it was.
+- The dashboard Roadmap now shows the stored closure refusal (for example "Closure not computed: scan scope differs
+  from the prior scan.") for a refused scan that stored no remediation items, the same sentence the report prints.
+  Before, that scan read "Closure state was not computed for this scan." on the dashboard only.
 
 ## [5.32.0] - 2026-12-10
 

@@ -923,12 +923,14 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
     zero-filled table being rendered as if it were a measured clean result.
     Zero rows yields `unavailable_reason` and an empty bucket list instead.
 
-    Phase 258 CAL-05 D-10: with fingerprints present, the scan's persisted
-    `scan_closure_state` row decides the payload, never a burndown table
-    beside a refusal:
+    Phase 258 CAL-05 D-10: the scan's persisted `scan_closure_state` row
+    decides the payload, never a burndown table beside a refusal:
     - a scan-level refusal key -> no buckets, `unavailable_reason` is the
       `closure_disclosure` sentence the reports print, `refusal_reason_key`
-      is the key;
+      is the key. 267-02 D-15: read before the fingerprint count, so this
+      holds with zero fingerprints too.
+    With fingerprints present (zero fingerprints otherwise reads "not
+    computed"):
     - no row -> no buckets, "Closure state was not recorded for this scan.";
     - a NULL reason_key (closure ran comparably) -> the buckets below;
     - any other key -> treated as not computed, never a table.
@@ -943,6 +945,19 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
                 unavailable_reason="Closure state was not computed for this scan.",
             )
 
+        # 267-02 D-15: a stored scan-level refusal is read before the
+        # fingerprint count, so a refused scan with no fingerprints gives the
+        # same sentence as the CLI report, not the generic "not computed".
+        state_row = db.get(ScanClosureState, scan_run_id)
+        if state_row is not None and state_row.reason_key is not None:
+            refusal = closure_refusal_from_reason_key(state_row.reason_key)
+            if refusal:
+                return ClosureBurndown(
+                    buckets=[],
+                    unavailable_reason=refusal["statement"],
+                    refusal_reason_key=refusal["reason_key"],
+                )
+
         fingerprint_count = (
             db.query(RemediationItemFingerprint)
             .filter(RemediationItemFingerprint.scan_run_id == scan_run_id)
@@ -954,17 +969,11 @@ def _derive_closure_burndown(db: Session, scan_run_id: Optional[str]) -> Optiona
                 unavailable_reason="Closure state was not computed for this scan.",
             )
 
-        state_row = db.get(ScanClosureState, scan_run_id)
         if state_row is None:
             return ClosureBurndown(buckets=[], unavailable_reason=CLOSURE_NOT_RECORDED)
         if state_row.reason_key is not None:
-            refusal = closure_refusal_from_reason_key(state_row.reason_key)
-            if refusal:
-                return ClosureBurndown(
-                    buckets=[],
-                    unavailable_reason=refusal["statement"],
-                    refusal_reason_key=refusal["reason_key"],
-                )
+            # A scan-level refusal already returned above; any other key is
+            # treated as not computed, never a table.
             return ClosureBurndown(
                 buckets=[],
                 unavailable_reason="Closure state was not computed for this scan.",

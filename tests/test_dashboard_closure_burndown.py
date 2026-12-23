@@ -529,17 +529,75 @@ def test_non_scan_level_reason_key_is_never_a_table():
         engine.dispose()
 
 
-def test_zero_fingerprints_keep_not_computed_even_with_a_refusal_row():
+def test_zero_fingerprints_with_a_refusal_row_read_the_refusal():
+    """267-02 D-15: the stored refusal is read before the fingerprint count.
+
+    A scan stored as refused_scope_mismatch with no remediation fingerprints
+    showed the generic "not computed" sentence on the dashboard while the CLI
+    report printed the refusal (258 UAT re-run). Both now give the refusal.
+    """
     engine, TestingSession = _make_session()
     db = TestingSession()
     try:
-        _closure_ran(db, "scan-z", "refused_no_prior")
-        db.commit()
-        result = _derive_closure_burndown(db, "scan-z")
-        assert result.buckets == []
-        assert result.unavailable_reason == "Closure state was not computed for this scan."
+        for sid, key, sentence in (
+            ("scan-z", "refused_no_prior",
+             "Closure not computed: no comparable prior scan exists."),
+            ("scan-s", "refused_scope_mismatch",
+             "Closure not computed: scan scope differs from the prior scan."),
+        ):
+            _closure_ran(db, sid, key)
+            db.commit()
+            result = _derive_closure_burndown(db, sid)
+            assert result.buckets == []
+            assert result.unavailable_reason == sentence
+            assert result.refusal_reason_key == key
     finally:
         db.close()
+        engine.dispose()
+
+
+def test_zero_fingerprints_without_a_refusal_keep_not_computed():
+    """267-02 D-15: only a stored scan-level refusal moves ahead of the count.
+
+    No row, a NULL reason (closure ran comparably, nothing to close) or a
+    non-scan-level key with zero fingerprints keep the generic sentence.
+    """
+    engine, TestingSession = _make_session()
+    db = TestingSession()
+    try:
+        _closure_ran(db, "scan-null", None)
+        _closure_ran(db, "scan-x0", "refused_missing_snapshot")
+        db.commit()
+        for sid in ("scan-none", "scan-null", "scan-x0"):
+            result = _derive_closure_burndown(db, sid)
+            assert result.buckets == []
+            assert result.unavailable_reason == "Closure state was not computed for this scan."
+            assert result.refusal_reason_key is None
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_scan_latest_route_zero_fingerprints_carries_the_stored_refusal():
+    """267-02 D-15: the route gives the CLI's sentence for the 258 UAT shape."""
+    client, TestingSession, engine = _client_and_session()
+    try:
+        scanned_at = datetime.datetime(2026, 9, 1, 16, 0, 0)
+        scan_run_id = scanned_at.isoformat()
+        _seed_scan(TestingSession, scan_run_id, scanned_at, with_fingerprint=False)
+        db = TestingSession()
+        _closure_ran(db, scan_run_id, "refused_scope_mismatch")
+        db.commit()
+        db.close()
+
+        burndown = client.get("/api/scan/latest").json()["burndown"]
+        assert burndown["buckets"] == []
+        assert burndown["unavailable_reason"] == (
+            "Closure not computed: scan scope differs from the prior scan."
+        )
+        assert burndown["refusal_reason_key"] == "refused_scope_mismatch"
+    finally:
+        client.close()
         engine.dispose()
 
 
