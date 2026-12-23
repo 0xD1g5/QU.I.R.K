@@ -128,7 +128,7 @@ date bump).
 - [x] **Phase 264: Sensor History Truth** - Each past sensor session keeps the calibration in force when it was scanned, History survives one bad session, air-gap pushes merge in scan order, the storyline lift works for sensor rows, enrolment guidance is right, and the private Phase 260 follow-up is resolved (completed 2026-12-22 on stacked branch `v533-open` at fd137e38, CI green; verification human_needed 6/6: UAT-264-17 batched to the milestone checkpoint; reaches main with the milestone PR)
 - [x] **Phase 265: Mail and Broker Detection Truth** - A mail host without STARTTLS is an assessed finding, unreachable mail ports are not plaintext, mail-only hosts are not silently skipped, resumed scans keep every label, plaintext Redis is not a blocked TLS handshake, and the Motion tab drops refused port-25 probes (completed 2026-12-22 on stacked branch `v533-open` at c0adfbfa, CI green on attempt 3 after a runner port-443 flake; verification human_needed 6/6: UAT-265-12 live lab batched; SCORING_VERSION stays 4.1; reaches main with the milestone PR)
 - [x] **Phase 266: API and Identity Detection Truth** - The REST fuzzer sends the operator's credential redacted, http_creds stops claiming an untested HIGH, URL specs are fuzzed, budgets are bounded, merged/notify/Trends findings use the designated TLS ports, and Kerberos gets a real realm with a bounded, hardened LDAP leg (completed 2026-12-22 on stacked branch `v533-open` at f7e8dde5, CI green; verification human_needed 5/5: live KDC realm + live authenticated fuzz batched; SCORING_VERSION stays 4.1; reaches main with the milestone PR)
-- [ ] **Phase 267: Release 5.33.0** - `hw_cve` and every catalog due near the tag are re-verified, the CBOM guidance watch is re-checked, the Phase 258 HUMAN-UAT items 1-7 are run, and 5.33.0 is published
+- [x] **Phase 267: Release 5.33.0** - `hw_cve` and every catalog due near the tag are re-verified, the CBOM guidance watch is re-checked, the Phase 258 HUMAN-UAT items 1-7 are run, and 5.33.0 is published
 
 ## Phase Details
 
@@ -204,7 +204,7 @@ date bump).
   2. The CISA/NIST CBOM minimum-elements guidance status is re-checked and recorded.
   3. The Phase 258 HUMAN-UAT items 1-7 are run, with the script-judgeable legs automated (Playwright against a scratch DB, CLI checks) and the legibility and VoiceOver legs operator-led, and the UAT-258 dispositions and ledger row `261209-phase-258-human-uat-pending` are updated from the results.
   4. `v5.33.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel, and the release notes name every score and CBOM output change with the `SCORING_VERSION` decisions from 265 and 266.
-**Plans**: TBD
+**Plans**: 267-02 (three walkthrough fixes); release prep, publish and post-publish checks run inline (267-03-SUMMARY.md)
 
 ## Previous Milestone: v5.32 Report Truth — SHIPPED 2026-12-06 → 2026-12-21 (tag `v5.32.0`)
 

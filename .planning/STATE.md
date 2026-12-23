@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.33
 milestone_name: Evidence Truth
 status: planning
-last_updated: "2026-12-23T01:30:00.000Z"
-last_activity: "2026-12-23 -- v5.33 Phases 262-266 merged to main (PR #134, merge fea98b96); close commit on branch v533-phase-267 flips 31 ledger rows to DONE and 26 requirements to [x]; Phase 267 Release 5.33.0 next"
+last_updated: "2026-12-23T22:00:00.000Z"
+last_activity: "2026-12-23 -- 5.33.0 published (tag v5.33.0 on PR #135 merge 3a7d710e); Phase 267 closed on branch v533-close-267; v5.33 ready for milestone audit"
 progress:
   total_phases: 6
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 51
   completed_plans: 51
-  percent: 83
+  percent: 100
 ---
 
 # Project State
@@ -1633,9 +1633,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 267 of 262–267 (Release 5.33.0) — not started; Phases 262–266 complete and merged to `main`.
-Plan: —
-Status: PR #134 (`v533-open`) merged 2026-12-23 as merge commit fea98b96 (merge message generic for SECG-08; `af00f73b` keeps its operator-accepted neutral body, no history rewrite). Branch `v533-phase-267` cut from that merge commit; its first commit is the milestone close: 31 LEDGER rows to DONE with main evidence, 26 REQUIREMENTS [x] (REL-24..26 stay for 267), one todo moved, and the Phase 266 VERIFICATION `ci:` re-recorded on `main` at fea98b96. The PR's own pull_request run hit the chaos-lab runner flake a 5th time (3 `lab.sh up` timeouts, green on re-run). Live HUMAN-UAT 2026-12-22: UAT-262-14/15, 264-17, 265-12, 266-11 (after the rootDSE BASE-scope fix f493794b) all PASS. Earlier: Phase 266 closed 2026-12-22 at CI-green f7e8dde5 (Python CI 51128524257, Dashboard Quality 51128530529), verification human_needed 5/5. Phase 265 closed 2026-12-22 at CI-green c0adfbfa (Python CI 51086339072 attempt 3, Dashboard Quality 51086344663; 1c4d7926 red on unregistered skips fixed in c0adfbfa), verification human_needed 6/6 (UAT-265-12 batched). Phase 264 closed 2026-12-22 at CI-green fd137e38 (Python CI 51009201969, Dashboard Quality 51009206507), verification human_needed 6/6 (UAT-264-17 batched). Phase 263 closed 2026-12-22 at CI-green d4c26085 (Python CI 50985068524 attempt 2 after a runner port_bind flake on 8 chaos-lab idempotency nodes, Dashboard Quality 50985072302), verification passed 6/6. Autonomous run on stacked branch `v533-open` (operator decision 2026-12-21: one PR at the end; stop before 267 and before milestone audit/close). Phase 262 closed 2026-12-22 at CI-green 99ee92c4 (Python CI 50967733589, Dashboard Quality 50967737258), verification human_needed 5/5; UAT-262-14/15 batched to the milestone checkpoint; ledger rows stay OPEN until the milestone PR merges (LEDGER rule 3). Earlier: 29 requirements mapped to 6 phases (262 → 263 → 265 → 266 chain, 264 independent, 267 release). v5.33 Evidence Truth, Scope A of `.planning/research/v5.33-PM-REVIEW.md` (every open P2 row re-checked against `main` at `190a9d0d`; none already fixed). Ledger corrections `88e8afc3` (365 open: 0 P1, 52 P2, 313 P3).
+Phase: 267 of 262–267 (Release 5.33.0): CLOSED. All 6 phases (262–267) are CLOSED.
+
+Status: Milestone v5.33 ready for audit (`/gsd-audit-milestone v5.33`). 5.33.0 published 2026-12-23: tag `v5.33.0` on PR #135 merge 3a7d710e, release run 51424742614, both PyPI attestations OK, UAT-1-02 PASS on the published wheel. main CI green at 3a7d710e after re-running two known-flake jobs (chaos-lab port 443, storyline contrast; both ledgered). The Phase 267 close is the first commit on `v533-close-267`.
 Last activity: 2026-12-21 — Milestone v5.33 started on branch `v533-open` (from `origin/main` `190a9d0d`, upstream unset). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images (ROADMAP `## Backlog` byte-identical); no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.32 Close Record — superseded as Current Position 2026-12-21 (v5.33 opened)

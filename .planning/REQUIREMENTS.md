@@ -147,13 +147,13 @@ into a tracked file, and plan text that quotes it needs the whole-tree word chec
 
 ### Release 5.33.0 (REL)
 
-- [ ] **REL-24**: `hw_cve.py` is re-verified against its sources before 2027-01-09, as a standalone `chore:`
+- [x] **REL-24**: `hw_cve.py` is re-verified against its sources before 2027-01-09, as a standalone `chore:`
   commit if the release slips past about 2027-01-05, and never as a bare date bump. Every other catalog due
   within 30 days of the tag is re-verified too. The CBOM minimum-elements guidance watch is re-checked.
-- [ ] **REL-25**: The Phase 258 HUMAN-UAT items 1-7 are run. Script-judgeable legs are automated
+- [x] **REL-25**: The Phase 258 HUMAN-UAT items 1-7 are run. Script-judgeable legs are automated
   (Playwright against a scratch DB, CLI checks). Legibility and VoiceOver legs are operator-led. The
   UAT-258 dispositions and ledger row `261209-phase-258-human-uat-pending` are updated from the results.
-- [ ] **REL-26**: 5.33.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
+- [x] **REL-26**: 5.33.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
   passes on the published wheel.
 
 ## Future Requirements (v5.34+ candidates)
@@ -220,8 +220,8 @@ fast-vs-deep spike), `261208-sensor-phase-record-push-and-merged-coverage-chips`
 | DETECT-14 | Phase 266 | Complete |
 | IDENT-08 | Phase 266 | Complete |
 | IDENT-09 | Phase 266 | Complete |
-| REL-24 | Phase 267 | Pending |
-| REL-25 | Phase 267 | Pending |
-| REL-26 | Phase 267 | Pending |
+| REL-24 | Phase 267 | Complete |
+| REL-25 | Phase 267 | Complete |
+| REL-26 | Phase 267 | Complete |
 
 **Coverage:** 29 requirements, 29 mapped, 0 unmapped.
