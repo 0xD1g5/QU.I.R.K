@@ -77,4 +77,38 @@ describe("ComparePage finding identity (COUNT-03)", () => {
     const desc = view.getByText("Longer description")
     expect(desc.className).toContain("text-xs")
   })
+
+  it("shows two findings that differ only by instance as two distinguishable rows", async () => {
+    const base = { host: "h1", protocol: "HTTPS", severity: "HIGH", title: "Weak JWKS key", port: 443 }
+    const view = await renderCompare(
+      [
+        { ...base, instance: "a1b2c3d4e5f60718" },
+        { ...base, instance: "0f1e2d3c4b5a6978" },
+      ],
+      [],
+    )
+    const rows = Array.from(view.container.querySelectorAll("tbody tr"))
+    expect(rows).toHaveLength(2)
+    expect(rows[0].textContent).toContain("Instance: a1b2c3d4e5f60718")
+    expect(rows[1].textContent).toContain("Instance: 0f1e2d3c4b5a6978")
+    expect(rows[0].textContent).not.toBe(rows[1].textContent)
+  })
+
+  it("renders no instance line for a finding without an instance", async () => {
+    const view = await renderCompare(
+      [{ host: "h1", severity: "LOW", title: "Plain", port: 80 }],
+      [],
+    )
+    expect(view.container.textContent ?? "").not.toContain("Instance:")
+  })
+
+  it("logs no duplicate-key warning for findings identical in host, port, title and instance", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const dup = { host: "h1", severity: "LOW", title: "Same", port: 80, instance: "x" }
+    const view = await renderCompare([dup, { ...dup }], [])
+    expect(view.container.querySelectorAll("tbody tr")).toHaveLength(2)
+    const dupWarnings = errSpy.mock.calls.filter((c) => String(c[0]).includes("same key"))
+    errSpy.mockRestore()
+    expect(dupWarnings).toHaveLength(0)
+  })
 })

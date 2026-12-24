@@ -1,6 +1,7 @@
 {
   "scan_a": {
     "scan_id": "2026-04-23T09:00:00.000000",
+    "status": "complete",
     "scanned_at": "2026-04-23T09:00:00Z",
     "score": 55,
     "subscores": {
@@ -14,6 +15,7 @@
   },
   "scan_b": {
     "scan_id": "2026-04-30T12:00:00.000000",
+    "status": "incomplete",
     "scanned_at": "2026-04-30T12:00:00Z",
     "score": 62,
     "subscores": {
@@ -41,7 +43,8 @@
       "severity": "HIGH",
       "description": "SMTP server does not offer or enforce STARTTLS upgrade.",
       "title": "Missing STARTTLS enforcement",
-      "port": 25
+      "port": 25,
+      "instance": "a1b2c3d4e5f60718"
     }
   ],
   "removed_findings": [
