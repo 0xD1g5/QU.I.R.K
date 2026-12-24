@@ -144,9 +144,12 @@ def _find_two_sessions(db: Session) -> Tuple[Optional[datetime], Optional[dateti
     Thin wrapper over the shared list_session_timestamps() (Phase 229 D-10):
     sessions are identified by scan_run_id, not by a millisecond string key
     (FIND-12). NULL scanned_at rows excluded (D-13). Phase 237 D-08: running or
-    interrupted scans are skipped (complete_only=True).
+    interrupted scans are skipped (complete_only=True). Phase 270 D-08: sensor
+    pushes are never a session here (scan runs only).
     """
-    sessions = list_session_timestamps(db, limit=2, complete_only=True)
+    sessions = list_session_timestamps(
+        db, limit=2, complete_only=True, scan_runs_only=True
+    )
     current = sessions[0] if sessions else None
     previous = sessions[1] if len(sessions) > 1 else None
     return current, previous

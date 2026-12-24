@@ -140,3 +140,59 @@ def test_import_hygiene_no_fastapi_or_pydantic():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "import cost OK" in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# Phase 270 NOTIFY-11 (D-08/D-09): sensor pushes are never a notifier session
+# ---------------------------------------------------------------------------
+
+
+def _sensor_ep(ts, host="sensor.example", sensor_id="sensor-1", payload="p" * 64):
+    return CryptoEndpoint(
+        host=host, port=443, protocol="TLS", severity="LOW", scanned_at=ts,
+        scan_run_id=None, sensor_id=sensor_id, push_payload_id=payload,
+    )
+
+
+def _two_runs(db):
+    db.add(_ep(DAY0, "runA", "a.example"))
+    db.add(_ep(DAY1, "runB", "b.example"))
+    db.commit()
+
+
+def test_sensor_push_between_scan_runs_is_not_a_session(db):
+    _two_runs(db)
+    db.add(_sensor_ep(DAY0 + timedelta(hours=12)))
+    db.commit()
+    assert _find_two_sessions(db) == (DAY1, DAY0)
+
+
+def test_sensor_push_after_newest_scan_run_is_not_current(db):
+    _two_runs(db)
+    db.add(_sensor_ep(DAY2))
+    db.commit()
+    assert _find_two_sessions(db) == (DAY1, DAY0)
+
+
+def test_empty_string_sensor_id_counts_as_sensor_origin(db):
+    _two_runs(db)
+    db.add(_sensor_ep(DAY2, sensor_id="", payload=None))
+    db.commit()
+    assert _find_two_sessions(db) == (DAY1, DAY0)
+
+
+def test_legacy_null_run_local_rows_still_a_session_for_notifier(db):
+    db.add(_ep(DAY0, None, "old.example"))
+    db.add(_ep(DAY1, "runB", "b.example"))
+    db.commit()
+    assert list_session_timestamps(db, limit=10, scan_runs_only=True) == [DAY1, DAY0]
+    assert _find_two_sessions(db) == (DAY1, DAY0)
+
+
+def test_scan_runs_only_default_false_keeps_sensor_sessions(db):
+    _two_runs(db)
+    s_ts = DAY0 + timedelta(hours=12)
+    db.add(_sensor_ep(s_ts))
+    db.commit()
+    assert s_ts in list_session_timestamps(db, limit=10)
+    assert s_ts not in list_session_timestamps(db, limit=10, scan_runs_only=True)

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from quirk.models import CryptoEndpoint
@@ -207,7 +207,11 @@ class TrendReport:
 # ---------------------------------------------------------------------------
 
 def list_session_timestamps(
-    db: Session, limit: int = 10, *, complete_only: bool = False
+    db: Session,
+    limit: int = 10,
+    *,
+    complete_only: bool = False,
+    scan_runs_only: bool = False,
 ) -> List[datetime]:
     """Return up to `limit` most recent distinct session timestamps (newest first).
 
@@ -229,14 +233,29 @@ def list_session_timestamps(
     keys are always kept (D-07/D-14). The default False leaves every other
     importer's behaviour unchanged.
 
+    Phase 270 D-08: with ``scan_runs_only=True`` sensor-origin rows
+    (scan_run_id IS NULL AND (sensor_id IS NOT NULL OR push_payload_id IS NOT
+    NULL)) are dropped in SQL before grouping, so a sensor push is never a
+    session for the notifier. Legacy local rows with all three columns NULL stay
+    sessions. Trends keeps the default False (D-09).
+
     Shared by the dashboard routes and the notifier (Phase 229 D-08); it must
     stay free of dashboard-extra imports.
     """
-    rows = (
-        db.query(CryptoEndpoint.scanned_at, CryptoEndpoint.scan_run_id)
-        .filter(CryptoEndpoint.scanned_at.isnot(None))
-        .all()
+    query = db.query(CryptoEndpoint.scanned_at, CryptoEndpoint.scan_run_id).filter(
+        CryptoEndpoint.scanned_at.isnot(None)
     )
+    if scan_runs_only:
+        query = query.filter(
+            or_(
+                CryptoEndpoint.scan_run_id.isnot(None),
+                and_(
+                    CryptoEndpoint.sensor_id.is_(None),
+                    CryptoEndpoint.push_payload_id.is_(None),
+                ),
+            )
+        )
+    rows = query.all()
     earliest: dict = {}
     for row_ts, row_run_id in rows:
         if row_ts is None:
@@ -347,7 +366,7 @@ def finding_key(f: Mapping[str, Any]) -> tuple:
     Severity and the finding id are never part of the key (D-03).
     canonical_cli_title folds bridged titles; unbridged titles pass through.
     The 4th element is the optional instance discriminator (Phase 245 COUNT-08
-    D-02): only weak JWKS keys and SAML weak certificates set it, so several
+    D-02): only JWKS, SAML, S/MIME and ADCS findings set it, so several
     on one (host, port, title) stay distinct. It is "" for every finding that
     does not set it, so those key exactly as before.
     """
