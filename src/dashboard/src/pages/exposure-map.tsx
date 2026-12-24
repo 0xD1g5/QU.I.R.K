@@ -325,7 +325,15 @@ export function ExposureMapPage() {
         </p>
       </div>
 
-      {edges.length === 0 ? (
+      {data?.unavailable_reason?.trim() ? (
+        // D-17: the server could not compute the map (derivation failure, or no
+        // completed scan yet). Say so with the server's own sentence; never
+        // present this as an honest absence of paths.
+        <div className="space-y-2" data-exposure-unavailable="">
+          <h2 style={{ fontSize: 20, fontWeight: 600 }}>Exposure map could not be computed</h2>
+          <EmptyStateCard message={data.unavailable_reason} />
+        </div>
+      ) : edges.length === 0 ? (
         <div className="space-y-2">
           <h2 style={{ fontSize: 20, fontWeight: 600 }}>No path data available</h2>
           <EmptyStateCard message="No verified key-reuse clusters or confirmed hardware crypto-bridge chains were found in this scan. Nothing is fabricated or inferred here — check back after a scan surfaces reusable keys or hardware bridge evidence." />
