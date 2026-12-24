@@ -6,8 +6,13 @@ Usage:
   quirk ticket create [--input PATH] [--output-dir DIR] [--backend {jira,servicenow}]
 
 Exit codes:
-  0  Success — tickets created/updated for all findings.
-  2  Total failure — no findings processed (bad config, missing file, missing extra).
+  0  Every dispatch succeeded (including an empty findings list).
+  2  Every dispatch failed, or an error happened before dispatch (bad config,
+     missing file, missing extra, backend or audit-database init failure) or
+     audit persistence failed.
+  3  Partial failure — at least one dispatch succeeded and at least one failed.
+     Per-finding errors are in the integration_deliveries table.
+  (Exit 1 is unused.)
 """
 from __future__ import annotations
 
@@ -24,6 +29,11 @@ from quirk.util.safe_exc import safe_str
 # ---------------------------------------------------------------------------
 # Findings file discovery
 # ---------------------------------------------------------------------------
+
+
+def _one_line(exc: BaseException) -> str:
+    """Return safe_str(exc) with all whitespace collapsed to single spaces."""
+    return " ".join(safe_str(exc).split())
 
 
 def _find_latest_findings(output_dir: str) -> str | None:
@@ -43,8 +53,9 @@ def run_ticket(argv: list[str]) -> None:
     """quirk ticket entry point. argv is sys.argv[2:] (after the subcommand name).
 
     Exit codes:
-      0 — tickets created/updated for all findings
-      2 — total failure (missing extra, missing file, bad config, or dispatch error)
+      0 — every dispatch returned "ok" (including an empty findings list)
+      2 — every dispatch failed, or an error before dispatch / audit persistence failure
+      3 — partial failure (at least one ok and at least one failed)
     """
     parser = argparse.ArgumentParser(
         prog="quirk ticket",
@@ -142,6 +153,18 @@ def run_ticket(argv: list[str]) -> None:
     from quirk.cli._db_path import resolve_cli_db_path  # noqa: PLC0415
 
     db_path = resolve_cli_db_path(None)  # PKG-07
+    # Imported once here so no later branch makes these names function-local.
+    from quirk.db import get_session, init_db  # noqa: PLC0415
+
+    # D-13: a fresh install has no tables; create them so failed rows persist.
+    try:
+        init_db(db_path)
+    except Exception as exc:
+        print(
+            f"ERROR: ticket audit database could not be initialised: {_one_line(exc)}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     scan_id = Path(findings_path).stem[:64]  # drop .json, cap at String(64) (WR-03)
 
     if args.backend == "servicenow":
@@ -155,9 +178,9 @@ def run_ticket(argv: list[str]) -> None:
         try:
             from quirk.ticketing.servicenow import ServiceNowChannel  # noqa: PLC0415
             channel = ServiceNowChannel(cfg.servicenow)
-        except (ValueError, ImportError) as exc:
+        except Exception as exc:
             print(
-                f"ERROR: ticketing backend init failed: {safe_str(exc)}",
+                f"ERROR: ticketing backend init failed: {_one_line(exc)}",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -172,22 +195,28 @@ def run_ticket(argv: list[str]) -> None:
         try:
             from quirk.ticketing.jira import JiraChannel  # noqa: PLC0415
             channel = JiraChannel(cfg.jira)
-        except (ValueError, ImportError) as exc:
+        except Exception as exc:
             print(
-                f"ERROR: ticketing backend init failed: {safe_str(exc)}",
+                f"ERROR: ticketing backend init failed: {_one_line(exc)}",
                 file=sys.stderr,
             )
             sys.exit(2)
 
     # --- Dispatch findings through the constructed channel ---
+    ok = failed = 0
     try:
-        from quirk.db import get_session  # noqa: PLC0415
-
         with get_session(db_path) as db:
             for finding in findings:
-                channel.dispatch_finding(finding, db, scan_id=scan_id)
+                status = channel.dispatch_finding(finding, db, scan_id=scan_id)
+                if status == "ok":
+                    ok += 1
+                else:
+                    failed += 1
 
-        print(f"Ticket run complete: {len(findings)} finding(s) processed.")
+        print(
+            f"Ticket run complete: {len(findings)} finding(s): "
+            f"{ok} ok, {failed} failed."
+        )
     except SystemExit:
         raise
     except Exception as exc:
@@ -200,3 +229,11 @@ def run_ticket(argv: list[str]) -> None:
             file=sys.stderr,
         )
         sys.exit(2)
+
+    if failed:
+        print(
+            f"WARNING: {failed} ticket dispatch(es) failed; see the "
+            f"integration_deliveries table in {db_path} for each error.",
+            file=sys.stderr,
+        )
+        sys.exit(2 if ok == 0 else 3)

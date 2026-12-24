@@ -22,6 +22,14 @@ import pytest
 from quirk.cli.ticket_cmd import run_ticket
 
 
+@pytest.fixture(autouse=True)
+def _isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A-05: every test runs against a tmp QUIRK_DB_PATH, never the canonical DB."""
+    db = tmp_path / "q.db"
+    monkeypatch.setenv("QUIRK_DB_PATH", str(db))
+    return db
+
+
 # ---------------------------------------------------------------------------
 # Test 1: missing [tickets] extra
 # ---------------------------------------------------------------------------
@@ -72,6 +80,7 @@ def test_input_flag(tmp_path: Path) -> None:
     mock_cfg.jira = MagicMock()
 
     mock_channel = MagicMock()
+    mock_channel.dispatch_finding.return_value = "ok"
     mock_db_ctx = MagicMock()
     mock_db_ctx.__enter__ = MagicMock(return_value=MagicMock())
     mock_db_ctx.__exit__ = MagicMock(return_value=False)
@@ -125,6 +134,7 @@ def test_exit_0_all_dispatched(tmp_path: Path) -> None:
     mock_cfg.jira = MagicMock()
 
     mock_channel_instance = MagicMock()
+    mock_channel_instance.dispatch_finding.return_value = "ok"
     mock_channel_cls = MagicMock(return_value=mock_channel_instance)
 
     mock_db = MagicMock()
@@ -165,6 +175,7 @@ def test_backend_servicenow(tmp_path: Path) -> None:
     mock_cfg.servicenow = MagicMock()  # servicenow block is present
 
     mock_channel_instance = MagicMock()
+    mock_channel_instance.dispatch_finding.return_value = "ok"
     mock_channel_cls = MagicMock(return_value=mock_channel_instance)
 
     mock_db = MagicMock()
@@ -232,6 +243,7 @@ def test_default_backend_uses_jira(tmp_path: Path) -> None:
     mock_cfg.servicenow = MagicMock()  # present but must NOT be used
 
     mock_channel_instance = MagicMock()
+    mock_channel_instance.dispatch_finding.return_value = "ok"
     mock_channel_cls = MagicMock(return_value=mock_channel_instance)
 
     mock_snow_cls = MagicMock()
@@ -292,3 +304,165 @@ def test_servicenow_init_error_labelled_correctly(
     assert "audit-row persistence" not in captured.err, (
         f"'audit-row persistence' must not appear for an init error: {captured.err!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 270 (TICKET-05 / TICKET-06): exit codes, one-line errors, init_db
+# ---------------------------------------------------------------------------
+
+
+def _setup(tmp_path: Path, n: int, name: str = "findings-20260525-120000.json") -> Path:
+    findings = [
+        {"host": f"h{i}.example.com", "port": 443, "title": f"T{i}", "severity": "high"}
+        for i in range(n)
+    ]
+    f = tmp_path / name
+    f.write_text(json.dumps(findings), encoding="utf-8")
+    return f
+
+
+def _run_with_statuses(tmp_path: Path, statuses, n=None):
+    f = _setup(tmp_path, len(statuses) if n is None else n)
+    cfg = MagicMock()
+    cfg.jira = MagicMock()
+    chan = MagicMock()
+    chan.dispatch_finding.side_effect = list(statuses)
+    ctx = MagicMock()
+    ctx.__enter__ = MagicMock(return_value=MagicMock())
+    ctx.__exit__ = MagicMock(return_value=False)
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.db.get_session", return_value=ctx), \
+         patch("quirk.ticketing.jira.JiraChannel", MagicMock(return_value=chan)):
+        try:
+            run_ticket(["create", "--input", str(f)])
+        except SystemExit as e:
+            return e.code
+    return None
+
+
+def test_exit_3_when_some_dispatches_failed(tmp_path, capsys) -> None:
+    code = _run_with_statuses(tmp_path, ["ok", "failed", "ok"])
+    assert code == 3
+    cap = capsys.readouterr()
+    assert "3 finding(s): 2 ok, 1 failed" in cap.out
+    assert "integration_deliveries" in cap.err
+
+
+def test_exit_2_when_every_dispatch_failed(tmp_path, capsys) -> None:
+    code = _run_with_statuses(tmp_path, ["failed", "failed"])
+    assert code == 2
+    assert "0 ok, 2 failed" in capsys.readouterr().out
+
+
+def test_exit_0_on_empty_findings(tmp_path, capsys) -> None:
+    code = _run_with_statuses(tmp_path, [], n=0)
+    assert code is None
+    assert "0 finding(s): 0 ok, 0 failed" in capsys.readouterr().out
+
+
+def _jira_cfg():
+    from quirk.ticketing.config import JiraTicketingCfg
+
+    cfg = MagicMock()
+    cfg.jira = JiraTicketingCfg(
+        jira_url="https://jira.example.com",
+        jira_user_env="X_JIRA_USER",
+        jira_token_env="X_JIRA_TOKEN",
+        project_key="SEC",
+    )
+    return cfg
+
+
+def _run_real_jira(tmp_path, side_effect):
+    pytest.importorskip("jira")
+    f = _setup(tmp_path, 1)
+    ok_url = MagicMock()
+    ok_url.ok = True
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=_jira_cfg()), \
+         patch("quirk.ticketing.jira.validate_external_url", return_value=ok_url), \
+         patch("jira.JIRA", side_effect=side_effect):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    return ei.value.code
+
+
+def test_unreachable_backend_one_error_line_no_traceback(tmp_path, capsys) -> None:
+    import requests
+
+    code = _run_real_jira(tmp_path, requests.exceptions.ConnectionError("refused"))
+    assert code == 2
+    err = capsys.readouterr().err
+    assert err.count("ERROR:") == 1
+    assert "Traceback" not in err
+    assert len([ln for ln in err.splitlines() if ln.strip()]) == 1
+
+
+def test_jira_error_text_collapsed_to_one_line(tmp_path, capsys) -> None:
+    from jira.exceptions import JIRAError
+
+    exc = JIRAError(status_code=401, text="Unauthorized", url="https://jira.example.com/rest")
+    code = _run_real_jira(tmp_path, exc)
+    assert code == 2
+    err = capsys.readouterr().err
+    assert err.count("ERROR:") == 1
+    assert "\t" not in err
+    assert len([ln for ln in err.splitlines() if ln.strip()]) == 1
+
+
+def test_init_db_failure_one_error_line_before_dispatch(tmp_path, capsys) -> None:
+    f = _setup(tmp_path, 2)
+    cls = MagicMock()
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=MagicMock()), \
+         patch("quirk.db.init_db", side_effect=OSError("disk")), \
+         patch("quirk.ticketing.jira.JiraChannel", cls):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    assert ei.value.code == 2
+    err = capsys.readouterr().err
+    assert err.count("ERROR:") == 1
+    cls.assert_not_called()
+
+
+def test_uninitialised_db_failed_rows_persist(tmp_path, monkeypatch) -> None:
+    import sqlite3
+
+    from quirk.ticketing.base import TicketingChannel
+
+    db = tmp_path / "fresh" / "never-initialised.db"
+    db.parent.mkdir()
+    monkeypatch.setenv("QUIRK_DB_PATH", str(db))
+    assert not db.exists()
+
+    class _Stub(TicketingChannel):
+        destination = "jira"
+
+        def __init__(self, cfg):
+            pass
+
+        def find_by_fingerprint(self, fp):
+            raise RuntimeError("backend down")
+
+        def create_issue_from_finding(self, finding, fp, evidence):
+            raise RuntimeError("backend down")
+
+        def add_rediscovery_comment(self, issue_key, fp):
+            raise RuntimeError("backend down")
+
+    f = _setup(tmp_path, 2)
+    cfg = MagicMock()
+    cfg.jira = MagicMock()
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.ticketing.jira.JiraChannel", _Stub):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    assert ei.value.code == 2
+    conn = sqlite3.connect(str(db))
+    try:
+        rows = conn.execute("SELECT status FROM integration_deliveries").fetchall()
+    finally:
+        conn.close()
+    assert [r[0] for r in rows] == ["failed", "failed"]
