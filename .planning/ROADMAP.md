@@ -50,6 +50,7 @@
 - ✅ **v5.31 Settings Truth** — Phases 248–254, 83 plans (**SHIPPED 2026-12-04 → 2026-12-06 — tags `v5.30.1` on `85e47101` and `v5.31.0` on `8541b5be`, published to PyPI + GitHub Releases**; audit `tech_debt`, 32/32 requirements, phases 7/7, integration 20/25, flows 8/10, Nyquist 7/7; merged to main via PRs #116–#123) → `.planning/milestones/v5.31-ROADMAP.md`
 - ✅ **v5.32 Report Truth** — Phases 255–261, 101 plans (**SHIPPED 2026-12-06 → 2026-12-21 — tag `v5.32.0` on `8f2f3234`, published to PyPI + GitHub Releases**; audit `tech_debt`, 51/51 requirements, phases 7/7, integration 25/27, flows 5/5, Nyquist 7/7; merged to main via PRs #125–#132) → `.planning/milestones/v5.32-ROADMAP.md`
 - ✅ **v5.33 Evidence Truth** — Phases 262–267, 52 plans (**SHIPPED 2026-12-23 — tag `v5.33.0` on `3a7d710e`, published to PyPI + GitHub Releases**; audit `tech_debt`, 29/29 requirements, phases 6/6, integration 6/6, flows 7/8, Nyquist 6/6; merged to main via PRs #134–#136) → `.planning/milestones/v5.33-ROADMAP.md`
+- 🚧 **v5.34 Operator Surfaces Truth** — Phases 268–274 (opened 2026-12-24, in progress)
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -105,6 +106,115 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274)
+
+**Goal:** every surface an operator acts on (Export PDF, Compare, the dashboard pages and panels, notifications,
+tickets, the findings list) states what actually happened, and every REST fuzzer result reaches the findings it is
+documented to produce. 5.34.0 ships before `hw_cve` goes stale on 2027-01-22. Requirements are in
+`.planning/REQUIREMENTS.md` (41, all mapped). Every in-scope ledger row was re-checked against `main` at `851d00b6`
+before scoping (`.planning/research/v5.34-PM-REVIEW.md`, Scope "Operator Surfaces Truth").
+
+**Order:** 268, 269 and 270 are independent of each other and change surfaces, not scoring. 271 is the only
+score-moving phase: it records the movement and bumps `SCORING_VERSION` to 4.2. 272 depends on 271 so its
+`finding_key` covers the REST fuzz findings 271 adds. 273 depends on 268–272 so the generated CLI reference sees
+their final flags. 274 depends on all of them and changes no score code. Run order 268 → 274 on the stacked branch
+`v534-open`, `/gsd-autonomous` for 268–273, stopping before 274 (publish). If the release slips past about
+2027-01-18, the `hw_cve` re-verification lands first as a standalone `chore:` commit (never a bare date bump).
+
+- [ ] **Phase 268: Export & Compare Truth** - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
+- [ ] **Phase 269: Dashboard Text & State Truth** - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
+- [ ] **Phase 270: Notifications & Ticketing Truth** - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
+- [ ] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
+- [ ] **Phase 272: Finding Identity & Closure Truth** - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
+- [ ] **Phase 273: Generated CLI Reference** - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
+- [ ] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
+
+## Phase Details
+
+### Phase 268: Export & Compare Truth
+**Goal**: The two surfaces an operator hands to a client or uses to judge progress state what actually happened. Export PDF prints the scan on screen and reports a missing scan as missing; Compare never presents an Incomplete scan's numbers as final, never crashes on an empty or malformed body, and tells findings on one URL apart by instance; the /print and PDF coverage headline counts only phases that should have run, in plain words; and the exposure-map tab says it could not be computed, and why, instead of claiming no verified exposure.
+**Depends on**: Nothing in this milestone (independent of 269 and 270).
+**Requirements**: EXPORT-01, EXPORT-02, COMPARE-01, COMPARE-02, COVTRUTH-07, DASH-10
+**Success Criteria** (what must be TRUE):
+  1. With no scan selected, Export PDF prints the scan shown on screen even when a newer scan finishes before the export; for a scan id that no longer resolves it returns "scan not found" quickly without launching the browser, never mentions Playwright being missing, and a /print render error maps to a 4xx rather than DASHBOARD-012.
+  2. Compare with an Incomplete scan on either side shows it marked Incomplete and withholds or qualifies its score and finding diff per 268-CONTEXT.md, so neither reads as final; an empty or malformed API body shows Compare's error state, not a crash.
+  3. Compare's Added/Removed tables show two findings on the same URL that differ only by instance as two distinguishable rows.
+  4. The /print and PDF Scan Coverage headline counts only phases that should have run, with config-disabled phases counted separately; the section is not shown when only disabled phases are non-ran; and a parity test against `quirk/models.py` fails if any `SCAN_PHASE_SKIP_REASONS` value lacks plain-words wording.
+  5. When exposure-map computation fails, the tab states it could not be computed and the reason, never "no verified exposure"; `docs/report-interpretation.md` describes the changed coverage headline and Compare behaviour.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 269: Dashboard Text & State Truth
+**Goal**: Every dashboard label, warning and state in this phase matches the behaviour behind it. A NOT_ASSESSED verdict says nothing was assessed, New Scan panels and blank-credential warnings describe what the code does, overlay submit and preview validate alike without echoing input, the sidebar badge shows the selected scan, QRAMM load failures and the legacy Recalculate branch are honest, the storyline separates "cannot determine" from "no theme", and the sidebar, scanner-status table and Roadmap score are readable and reachable.
+**Depends on**: Nothing in this milestone (independent of 268 and 270).
+**Requirements**: DASH-11, DASH-12, DASH-13, DASH-14, DASH-15, DASH-16, QRAMM-21, QRAMM-22, STORY-03, A11Y-06, A11Y-07
+**Success Criteria** (what must be TRUE):
+  1. A NOT_ASSESSED scan's executive verdict says nothing was assessed (never "pre-v5.21 data"); the New Scan effective-config tab and TLS-designated-ports labels describe what the code does; the blank-credential warning covers Vault and promises only what each connector records; and an unbridged finding's storyline says its theme cannot be determined, worded differently from a finding with no theme.
+  2. Job submit and the connector-overlay preview accept or reject the same overlay (a float where an int is expected is rejected by both), and no validation rejection echoes the submitted values.
+  3. The sidebar scan-date badge shows the selected scan's date, updates when a scan finishes, and shows a load error instead of "No scan yet"; at a 877px-high viewport with the scan selector shown, a browser test reaches every sidebar link.
+  4. A QRAMM catalog load failure is shown to the operator, "Compliance map updated." is announced only after a successful reload, `coverage_status` is a closed type, and the Scorecard's legacy Recalculate branch is either reachable (a saved pre-4.x score hydrates on session load) or removed, per 269-CONTEXT.md.
+  5. At 1440px the Executive Scanner Status category cell does not overrun the detail column, and the Roadmap "Projected score" value meets 4.5:1 contrast in the light theme while other surfaces using the shared status token are unchanged; `docs/report-interpretation.md` and `docs/operators-guide.md` reflect any changed labels.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 270: Notifications & Ticketing Truth
+**Goal**: Notifications and tickets report what was delivered. A notify channel reaches an internal host only when YAML/server policy opts in (cloud metadata always refused, the dashboard showing the key read-only); config parse failures and skipped Slack deliveries are visible; drift notifications compare complete scan runs, not sensor pushes; `quirk ticket create` and `quirk export --siem` exit codes match the outcome; ticket fingerprints keep instances apart with honest docs; and the OT/ICS cadence strip reason reaches the scheduler's stderr.
+**Depends on**: Nothing in this milestone (independent of 268 and 269).
+**Requirements**: NOTIFY-08, NOTIFY-09, NOTIFY-10, NOTIFY-11, TICKET-05, TICKET-06, TICKET-07, TICKET-08, SIEM-03, OTICS-07
+**Success Criteria** (what must be TRUE):
+  1. An email, webhook or Slack channel with `allow_internal: true` in YAML delivers to an RFC1918 or loopback host, without it both are refused, and cloud-metadata addresses are refused either way; the dashboard shows the key read-only with a server-policy reason in the parity table, and `docs/configuration.md` documents it.
+  2. A `QUIRK_CONFIG_PATH` file that exists but fails to parse logs a WARNING naming the file and error class (no file content) and never raises; a Slack delivery skipped for a missing `slack_sdk` or unset webhook env var is recorded as skipped with its reason, never `ok`.
+  3. With sensor pushes stored between two complete scan runs, the drift notification compares those two scan runs.
+  4. `quirk ticket create` exits non-zero when every dispatch failed and with a distinct code when some failed, with failures counted in its summary; against an unreachable backend or uninitialised database it prints one `ERROR:` line, no traceback, exits non-zero, and failed rows persist; `quirk export --siem` exits zero once every event was delivered, with an audit-write failure reported as a warning.
+  5. Findings that differ only by `instance` get distinct ticket fingerprints while instance-less fingerprints are unchanged, a test pins container-image prefix normalisation against real evaluator titles, and the fingerprint docstring names the title families that actually re-key; a scheduled run that strips Modbus/BACnet below the cadence floor prints the reason on stderr with no logging configuration.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2
+**Goal**: Every REST fuzzer result at MEDIUM or above reaches the findings it is documented to produce. `http_creds`, `hsts_missing`, `cipher_weak`, `tls_downgrade_accepted` and `alg_confusion` rows become findings with documented titles and severities on the CLI evaluator, the dashboard deriver, the Executive/Technical reports and /print; INFO rows stay inventory-only; the docs say only what renders; and the score movement is measured and shipped as `SCORING_VERSION` 4.2. This is the milestone's only score-moving phase.
+**Depends on**: Nothing in this milestone strictly; runs after 268–270 in the stacked order so its score movement is measured against a settled baseline.
+**Requirements**: FUZZ-09, FUZZ-10, FUZZ-11, SCORE-28
+**Success Criteria** (what must be TRUE):
+  1. A scan whose REST_FUZZ rows include `http_creds`, `hsts_missing`, `cipher_weak`, `tls_downgrade_accepted` and `alg_confusion` lists one finding per row in the CLI findings evaluator, with the title and severity fixed in 271-CONTEXT.md; `probe_skipped` and missing-extra INFO rows produce no finding.
+  2. The dashboard finding deriver, the Executive and Technical reports and /print show the same REST fuzz findings as the CLI evaluator, and the cross-surface vocabulary parity tests fail if any surface drifts.
+  3. `SCORING_VERSION` reads 4.2, the before/after score movement on the fixture corpus is recorded in the phase artifacts, and any golden fixture is regenerated once.
+  4. No doc states a REST fuzz title, severity or placement the product does not render: `docs/report-interpretation.md`, `docs/configuration.md` and the regenerated `docs/quirk-master-guide.md` match the rendered findings, and the master-guide freshness gate is green.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 272: Finding Identity & Closure Truth
+**Goal**: Each finding can be named and closed on its own. Every derived finding, including the REST fuzz findings from 271 and findings with no endpoint id, carries a `finding_key` that is unique within a scan and stable across re-derivation; the storyline endpoint and dashboard resolve by it; email, broker and code-signing findings on `/api/scan/latest` carry provenance and open in the drawer; and two identical CLI scans close findings against each other even when idle fleet sensors exist.
+**Depends on**: Phase 271 (`finding_key` must cover the findings 271 adds)
+**Requirements**: FIND-14, FIND-15, XSURF-15, CLOSE-04
+**Success Criteria** (what must be TRUE):
+  1. Every derived finding in a scan carries a `finding_key` unique within that scan and identical across re-derivation, including findings with no endpoint id and the REST fuzz findings, and existing consumers of `id` keep working.
+  2. The finding storyline endpoint and the dashboard resolve a finding by `finding_key` alone, and the Storyline opens for a finding with no endpoint id.
+  3. Email, broker and code-signing findings on `/api/scan/latest` carry id, segment and compliance provenance and open in the finding detail drawer.
+  4. With fleet sensors registered that took no part in either scan, two identical CLI scans close findings against each other (sensor set scoped or dropped per 272-CONTEXT.md).
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 273: Generated CLI Reference
+**Goal**: The CLI reference cannot drift from the CLI. `docs/cli-reference.md` is generated from the CLI dispatch source and lists every command, subcommand and flag; a byte-match freshness gate in the Linux Full Suite keeps it current; and the hand-written flag tables link to it instead of restating defaults and descriptions.
+**Depends on**: Phases 268–272 (the generated reference sees their final flags)
+**Requirements**: DOCS-09, DOCS-10, DOCS-11
+**Success Criteria** (what must be TRUE):
+  1. A generator emits `docs/cli-reference.md` listing every top-level command, subcommand and flag, and a test that re-derives the command set from the CLI dispatch source at run time fails if any command is missing from the output.
+  2. A byte-match freshness gate running in the Linux Full Suite fails when the committed `docs/cli-reference.md` differs from the generator output, and CLAUDE.md's generator-drift table lists it with its regenerate command.
+  3. `docs/operators-guide.md` §21 and the `docs/configuration.md` CLI Flag Reference link to the generated reference instead of restating per-flag defaults and descriptions; retired doc-claim ledger rows are removed or re-anchored and the ledger gate is green.
+  4. `docs/quirk-master-guide.md` is regenerated with its freshness gate green, the new doc has a `generated` row in `docs/doc-classification.jsonl`, and `scripts/sync_vault_guides.py` maps or exempts it with `--check` passing.
+**Plans**: TBD
+
+### Phase 274: Release 5.34.0
+**Goal**: v5.34 ships before `hw_cve` goes stale. `hw_cve` and every catalog due within 30 days of the tag are re-verified against their sources, the CBOM minimum-elements guidance watch is re-checked, the port-443 CI ledger row is closed on evidence, and 5.34.0 is published with release notes naming the `SCORING_VERSION` 4.2 change.
+**Depends on**: Phases 268–273
+**Requirements**: REL-27, REL-28, REL-29
+**Success Criteria** (what must be TRUE):
+  1. `hw_cve.py` is re-verified against its sources before 2027-01-22 in a standalone `chore:` commit (never a bare date bump), every other catalog due within 30 days of the tag is re-verified, the staleness gates are green at the release commit, and the CBOM minimum-elements guidance status is re-checked and recorded.
+  2. Ledger row `261222-ci-chaos-lab-runner-port-443-held` is closed with the run ids of several green `main` runs after `851d00b6` that show no `port_bind` failure.
+  3. `v5.34.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.2 change and its measured movement.
+**Plans**: TBD
 
 ## Previous Milestone: v5.33 Evidence Truth — SHIPPED 2026-12-23 (tag `v5.33.0`)
 

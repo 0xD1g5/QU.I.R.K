@@ -191,3 +191,44 @@ Phase 274 cuts the tag and changes no score code.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| EXPORT-01 | Phase 268 | Pending |
+| EXPORT-02 | Phase 268 | Pending |
+| COMPARE-01 | Phase 268 | Pending |
+| COMPARE-02 | Phase 268 | Pending |
+| COVTRUTH-07 | Phase 268 | Pending |
+| DASH-10 | Phase 268 | Pending |
+| DASH-11 | Phase 269 | Pending |
+| DASH-12 | Phase 269 | Pending |
+| DASH-13 | Phase 269 | Pending |
+| DASH-14 | Phase 269 | Pending |
+| DASH-15 | Phase 269 | Pending |
+| DASH-16 | Phase 269 | Pending |
+| QRAMM-21 | Phase 269 | Pending |
+| QRAMM-22 | Phase 269 | Pending |
+| STORY-03 | Phase 269 | Pending |
+| A11Y-06 | Phase 269 | Pending |
+| A11Y-07 | Phase 269 | Pending |
+| NOTIFY-08 | Phase 270 | Pending |
+| NOTIFY-09 | Phase 270 | Pending |
+| NOTIFY-10 | Phase 270 | Pending |
+| NOTIFY-11 | Phase 270 | Pending |
+| TICKET-05 | Phase 270 | Pending |
+| TICKET-06 | Phase 270 | Pending |
+| TICKET-07 | Phase 270 | Pending |
+| TICKET-08 | Phase 270 | Pending |
+| SIEM-03 | Phase 270 | Pending |
+| OTICS-07 | Phase 270 | Pending |
+| FUZZ-09 | Phase 271 | Pending |
+| FUZZ-10 | Phase 271 | Pending |
+| FUZZ-11 | Phase 271 | Pending |
+| SCORE-28 | Phase 271 | Pending |
+| FIND-14 | Phase 272 | Pending |
+| FIND-15 | Phase 272 | Pending |
+| XSURF-15 | Phase 272 | Pending |
+| CLOSE-04 | Phase 272 | Pending |
+| DOCS-09 | Phase 273 | Pending |
+| DOCS-10 | Phase 273 | Pending |
+| DOCS-11 | Phase 273 | Pending |
+| REL-27 | Phase 274 | Pending |
+| REL-28 | Phase 274 | Pending |
+| REL-29 | Phase 274 | Pending |
