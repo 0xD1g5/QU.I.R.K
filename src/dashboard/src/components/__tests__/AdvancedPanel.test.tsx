@@ -164,6 +164,17 @@ describe("AdvancedPanel", () => {
     expect(screen.getAllByText("Ports must be numbers, ranges, or commas.").length).toBeGreaterThan(0)
   })
 
+  it("TLS-Designated Ports helper states what the field does and not the old override claim", () => {
+    render(<AdvancedPanel {...defaultProps()} />)
+    fireEvent.click(screen.getByText("Advanced"))
+    expect(
+      screen.getByText(
+        "Ports where you expect TLS. If plaintext HTTP answers on one of these ports, the finding is reported as 'HTTP on TLS-designated port' (HIGH), or as 'mTLS required' / 'TLS handshake blocked assessment' when the TLS probe on that port says so. Nothing is scanned differently. Comma-separated ports or ranges, e.g. 8443,9443.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/overrides the plaintext-on-TLS-port classifier/)).toBeNull()
+  })
+
   it("a set field shows the 'Set' badge and no group label carries a badge", () => {
     render(
       <AdvancedPanel {...defaultProps({ advanced: { timeout_broker_seconds: 45 } })} />,

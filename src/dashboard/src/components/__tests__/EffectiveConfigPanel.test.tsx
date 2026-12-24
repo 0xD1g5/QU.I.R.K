@@ -78,7 +78,7 @@ describe("EffectiveConfigPanel", () => {
 
     expect(screen.getByText("Effective config")).toBeInTheDocument()
     expect(screen.queryByText("Grouped")).not.toBeInTheDocument()
-    expect(screen.queryByText("Raw YAML")).not.toBeInTheDocument()
+    expect(screen.queryByText("Raw JSON")).not.toBeInTheDocument()
     expect(mockFetchApi).not.toHaveBeenCalled()
   })
 
@@ -133,7 +133,7 @@ describe("EffectiveConfigPanel", () => {
     expect(document.querySelector("input[type='text']#vault_token")).toBeNull()
   })
 
-  it("shows the same redaction placeholder on the Raw YAML tab as the Grouped tab", async () => {
+  it("shows the same redaction placeholder on the Raw JSON tab as the Grouped tab", async () => {
     const user = userEvent.setup()
     mockFetchApi.mockResolvedValue(jsonResponse(BASE_RESPONSE))
     render(<EffectiveConfigPanel {...defaultProps()} />)
@@ -143,10 +143,14 @@ describe("EffectiveConfigPanel", () => {
     // Radix Tabs' default "automatic" activation mode switches on focus, not
     // plain fireEvent.click (which does not move focus in jsdom) — userEvent
     // drives the same focus+click sequence a real browser click would.
-    await user.click(screen.getByText("Raw YAML"))
+    await user.click(screen.getByText("Raw JSON"))
 
     const pre = await screen.findByText((_, el) => el?.tagName.toLowerCase() === "pre")
     expect(pre.textContent).toContain("•••• (not set)")
+    expect(screen.queryByText("Raw YAML")).not.toBeInTheDocument()
+    expect(
+      screen.getByText("JSON is valid YAML, so this text can be pasted into a config file."),
+    ).toBeInTheDocument()
   })
 
   it("renders the unavailable notice on a failed fetch without blocking the form", async () => {

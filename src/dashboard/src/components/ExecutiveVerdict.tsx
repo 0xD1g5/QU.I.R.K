@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { ArrowRight, ShieldAlert, TrendingDown } from "lucide-react"
 import type { ScanLatestResponse } from "@/types/api"
+import scoreStrings from "@/lib/score-strings.json"
 
 /**
  * ExecutiveVerdict — Executive Verdict layer (VERDICT-01).
@@ -15,9 +16,10 @@ import type { ScanLatestResponse } from "@/types/api"
  *
  * Renders unconditionally on the executive page (D-06 — no flag gate).
  * Band/tone are driven exclusively by the API's authoritative `rating`
- * field (D-07), never re-derived from the raw score. A scan whose payload
- * carries no rating (pre-v5.21 data, or an unrecognized future band) renders
- * the honest-absence card instead of a headline (D-08).
+ * field (D-07), never re-derived from the raw score. A scan whose rating is
+ * NOT_ASSESSED, or carries no recognised rating, renders the honest-absence
+ * card instead of a headline (D-08), with the sentence naming which cause
+ * applies (Phase 269 D-01/D-02).
  */
 
 interface DriverRow {
@@ -135,7 +137,9 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
         aria-label="Quantum readiness verdict"
       >
         <div style={{ fontSize: 14, color: accent, fontWeight: 600 }}>
-          Verdict not available for this scan (pre-v5.21 data).
+          {data.score.rating === "NOT_ASSESSED"
+            ? scoreStrings.not_computed_statement
+            : "Verdict not available: no recognised rating was stored with this scan."}
         </div>
       </div>
     )

@@ -212,8 +212,11 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                 {renderSetBadge("tls_designated_ports")}
               </Label>
               <p className="text-xs text-muted-foreground mt-1">
-                Ports to treat as TLS even when plaintext is detected — overrides the
-                plaintext-on-TLS-port classifier. Comma-separated ports or ranges, e.g. 8443,9443.
+                Ports where you expect TLS. If plaintext HTTP answers on one of these ports, the
+                finding is reported as &apos;HTTP on TLS-designated port&apos; (HIGH), or as
+                &apos;mTLS required&apos; / &apos;TLS handshake blocked assessment&apos; when the
+                TLS probe on that port says so. Nothing is scanned differently. Comma-separated
+                ports or ranges, e.g. 8443,9443.
               </p>
               <Input
                 id="advanced-tls-designated-ports"
