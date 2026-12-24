@@ -23,6 +23,7 @@ function makeStoryline(overrides: Partial<FindingStoryline> = {}): FindingStoryl
     theme_score_lift: 4,
     theme_finding_count: 8,
     theme_closed_count: 6,
+    theme_status: "themed",
     finding_position: 1,
     ...overrides,
   }

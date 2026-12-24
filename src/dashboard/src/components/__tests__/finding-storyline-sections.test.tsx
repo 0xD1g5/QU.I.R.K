@@ -24,11 +24,14 @@ const baseStoryline: FindingStoryline = {
   theme_score_lift: 4,
   theme_finding_count: 8,
   theme_closed_count: 6,
+  theme_status: "themed",
   finding_position: 1,
 }
 
 const A1_TEXT =
   "Not mapped to a remediation theme — no score-lift attribution exists for this finding."
+const A1B_TEXT =
+  "This finding's type is not linked to a remediation theme in this build, so its theme, and any score-lift, cannot be determined."
 const A2_TEXT = "Score lift could not be modelled for this theme in this scan."
 const A3_TEXT =
   "The theme's constituent findings could not be counted in this scan, so the lift cannot be stated with its condition."
@@ -130,6 +133,7 @@ describe("StorylineSections — State Matrix S1-S6", () => {
       theme_score_lift: null,
       theme_finding_count: null,
       theme_closed_count: null,
+      theme_status: "no_theme",
       finding_position: null,
     })
     const panel = getAttributionPanel()
@@ -139,6 +143,34 @@ describe("StorylineSections — State Matrix S1-S6", () => {
     expect(panel.textContent).not.toMatch(/This finding is/)
     expect(panel.textContent).not.toMatch(/verified closed/)
     expect(screen.queryByText(DISCLAIMER_TEXT)).not.toBeInTheDocument()
+  })
+
+  it("renders A1a when the finding has no theme", () => {
+    renderStoryline({ theme_slug: null, theme_status: "no_theme" })
+    expect(screen.getByText(A1_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(A1B_TEXT)).not.toBeInTheDocument()
+  })
+
+  it("renders A1b when the theme cannot be determined", () => {
+    renderStoryline({ theme_slug: null, theme_status: "undeterminable" })
+    expect(screen.getByText(A1B_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(A1_TEXT)).not.toBeInTheDocument()
+  })
+
+  it("renders A1b for an unexpected theme_status value (a missing value is never A1a)", () => {
+    renderStoryline({
+      theme_slug: null,
+      theme_status: undefined as unknown as FindingStoryline["theme_status"],
+    })
+    expect(screen.getByText(A1B_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(A1_TEXT)).not.toBeInTheDocument()
+  })
+
+  it("theme_status is ignored when a theme slug exists", () => {
+    renderStoryline({ theme_status: "undeterminable" })
+    expect(screen.queryByText(A1_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(A1B_TEXT)).not.toBeInTheDocument()
+    expect(getAttributionPanel().textContent).toMatch(/Remediation theme: Disable legacy TLS versions/)
   })
 
   it("S3 A2 lift null: theme line + A2 sentence + position + closure; no number, no disclaimer", () => {
@@ -251,7 +283,7 @@ describe("StorylineSections — Invariant 1 (single-node condition)", () => {
 describe("StorylineSections — Invariant 2 (disclaimer co-presence, 8 states)", () => {
   it.each([
     ["S1 fully populated", {}, true],
-    ["S2 A1 theme unmapped", { theme_slug: null }, false],
+    ["S2 A1 theme unmapped", { theme_slug: null, theme_status: "no_theme" }, false],
     ["S3 A2 lift null", { theme_score_lift: null }, false],
     ["S4 A3 counts null", { theme_finding_count: null }, false],
     ["S5 A4 position null only", { finding_position: null }, true],

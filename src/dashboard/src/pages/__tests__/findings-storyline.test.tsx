@@ -73,6 +73,7 @@ const FULL_STORYLINE: FindingStoryline = {
   theme_score_lift: 4,
   theme_finding_count: 8,
   theme_closed_count: 2,
+  theme_status: "themed",
   finding_position: 1,
 }
 

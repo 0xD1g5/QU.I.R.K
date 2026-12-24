@@ -94,6 +94,9 @@ export interface FindingStoryline {
   theme_score_lift: number | null
   theme_finding_count: number | null
   theme_closed_count: number | null
+  // Phase 269 D-08: why theme_slug is null. REQUIRED (not `?:`): the server
+  // always serialises it and defaults it to "undeterminable".
+  theme_status: "themed" | "no_theme" | "undeterminable"
   finding_position: number | null
 }
 
