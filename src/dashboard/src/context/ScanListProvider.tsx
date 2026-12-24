@@ -25,11 +25,27 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
     return () => { mounted.current = false }
   }, [])
 
-  const load = useCallback(() => {
-    if (inFlight.current) return
+  // Review WR-06: a request made while a fetch is in flight is recorded and replayed
+  // once that fetch settles (a trailing refresh), so a navigation or refresh() during a
+  // slow fetch is never dropped. Requests during one fetch coalesce into ONE replay.
+  // `key` is the pathname for route-driven calls: a repeat for the pathname the
+  // in-flight fetch was started for (StrictMode's double effect) is not a new request.
+  const pending = useRef(false)
+  const pendingKey = useRef<string | null>(null)
+  const inFlightKey = useRef<string | null>(null)
+
+  const load = useCallback((key?: string) => {
+    if (inFlight.current) {
+      if (key === undefined || key !== inFlightKey.current || pending.current) {
+        pending.current = true
+        pendingKey.current = key ?? null
+      }
+      return
+    }
     inFlight.current = true
+    inFlightKey.current = key ?? null
     setFetching(true)
-    async function run() {
+    async function fetchOnce() {
       try {
         const resp = await fetchApi("/api/scans")
         if (!resp.ok) {
@@ -52,11 +68,22 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
           setError(err instanceof Error ? err.message : "Failed to load scan list")
         }
       } finally {
-        inFlight.current = false
-        if (mounted.current) {
-          setFetching(false)
-          setLoading(false)
+        if (mounted.current) setLoading(false)
+      }
+    }
+    async function run() {
+      try {
+        await fetchOnce()
+        while (pending.current && mounted.current) {
+          pending.current = false
+          inFlightKey.current = pendingKey.current
+          await fetchOnce()
         }
+      } finally {
+        inFlight.current = false
+        inFlightKey.current = null
+        pending.current = false
+        if (mounted.current) setFetching(false)
       }
     }
     void run()
@@ -65,7 +92,7 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
   // Initial fetch and one refetch per route change (declared first so it claims the
   // in-flight slot before the missing-id rule below sees it).
   useEffect(() => {
-    load()
+    load(pathname)
   }, [pathname, load])
 
   // Missing-id rule, re-evaluated whenever a fetch settles.
@@ -78,7 +105,7 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
   }, [selectedScanId, sessions, loading, fetching, load])
 
   return (
-    <ScanListContext.Provider value={{ sessions, loading, error, refresh: load }}>
+    <ScanListContext.Provider value={{ sessions, loading, error, refresh: () => load() }}>
       {children}
     </ScanListContext.Provider>
   )

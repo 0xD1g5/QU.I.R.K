@@ -163,4 +163,41 @@ describe("ScanListProvider — D-13 shared scan list", () => {
     await waitFor(() => expect(result.current.error).toBeTruthy())
     expect(result.current.sessions).toHaveLength(1)
   })
+
+  // Phase 269 review WR-06: a refresh requested while a fetch is in flight is replayed once
+  // after it, never dropped.
+  it("WR-06: a navigate during a delayed fetch produces exactly two requests", async () => {
+    const c = counting(() => [mk("a")], 80)
+    const { result } = renderHook(() => useScanList(), { wrapper })
+    act(() => nav("/findings"))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await waitFor(() => expect(c.n).toBe(2))
+    await settle()
+    await settle()
+    expect(c.n).toBe(2)
+  })
+
+  it("WR-06: several navigates during one in-flight fetch coalesce into one trailing request", async () => {
+    const c = counting(() => [mk("a")], 80)
+    const { result } = renderHook(() => useScanList(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    act(() => nav("/a"))
+    act(() => nav("/b"))
+    act(() => nav("/c"))
+    await waitFor(() => expect(c.n).toBe(3))
+    await settle()
+    await settle()
+    expect(c.n).toBe(3)
+  })
+
+  it("WR-06: refresh() during an in-flight fetch is replayed after it", async () => {
+    const c = counting(n => (n >= 2 ? [mk("a"), mk("cli")] : [mk("a")]), 80)
+    const { result } = renderHook(() => useScanList(), { wrapper })
+    act(() => result.current.refresh())
+    await waitFor(() => expect(c.n).toBe(2))
+    await waitFor(() => expect(result.current.sessions).toHaveLength(2))
+    await settle()
+    await settle()
+    expect(c.n).toBe(2)
+  })
 })
