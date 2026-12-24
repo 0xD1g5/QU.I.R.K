@@ -361,7 +361,7 @@ class IntegrationDelivery(Base):
     scan_id       = Column(String(64), nullable=False, index=True)  # ISO ts from current_session_ts
     finding_hash  = Column(String(64), nullable=True)               # SHA256 dedup key (future phases)
     destination   = Column(String(64), nullable=False)              # "slack" | "email" | "webhook"
-    status        = Column(String(16), nullable=False)              # "ok" | "failed"
+    status        = Column(String(16), nullable=False)              # "ok" | "failed" | "skipped" | "rate_limited"
     attempted_at  = Column(DateTime,   nullable=False)
     error_summary = Column(Text,       nullable=True)               # safe_str(exc) — never raw exc
     client_ip     = Column(String(64), nullable=True)               # source address of a sensor push

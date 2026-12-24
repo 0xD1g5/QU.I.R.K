@@ -328,6 +328,63 @@ def test_dispatch_email_channel_reaches_transport(tmp_path, monkeypatch):
     assert rows[0].status == "ok"
 
 
+def _run_slack_skip_case(tmp_path, monkeypatch, *, sdk_installed):
+    """Drive the real send_slack through the dispatcher; return Slack rows."""
+    import quirk.notify.channels.slack as slack_mod
+    from quirk.notify import dispatcher
+    from quirk.notify.config import NotifyCfg, SlackNotifyCfg
+
+    cfg = NotifyCfg(
+        trigger_score_floor=-5,
+        slack=SlackNotifyCfg(slack_webhook_env="QUIRK_SLACK_WEBHOOK"),
+    )
+    monkeypatch.setattr(dispatcher, "load_notifications_config", lambda: cfg)
+    monkeypatch.setattr(
+        dispatcher, "_find_two_sessions",
+        lambda db: (datetime(2026, 1, 2, 12), datetime(2026, 1, 1, 12)),
+    )
+    monkeypatch.setattr(
+        dispatcher, "compute_trend_report",
+        lambda cur, prev, db, **kw: _make_trend_report(
+            new_high=1, score_delta=-8, previous_score=80
+        ),
+    )
+    monkeypatch.setattr(
+        slack_mod, "find_spec", (lambda n: object()) if sdk_installed else (lambda n: None)
+    )
+    monkeypatch.delenv("QUIRK_SLACK_WEBHOOK", raising=False)
+
+    db_path = _make_db(tmp_path)
+    schedule = _add_schedule(db_path)
+    with get_session(db_path) as db:
+        run = ScheduledRun(
+            schedule_id=schedule.id,
+            dispatched_at=_utcnow_naive(),
+            status="completed",
+            scan_output_path=None,
+            scan_id=None,
+        )
+        db.add(run)
+        db.commit()
+        dispatcher.dispatch_notifications(run=run, schedule=schedule, db=db)
+        return [
+            (r.status, r.error_summary)
+            for r in db.query(IntegrationDelivery).filter_by(destination="slack").all()
+        ]
+
+
+def test_slack_skipped_missing_sdk_audited_skipped(tmp_path, monkeypatch):
+    """NOTIFY-10: a Slack send skipped for a missing slack_sdk is audited 'skipped'."""
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=False)
+    assert rows == [("skipped", "slack_sdk not installed")]
+
+
+def test_slack_skipped_env_unset_audited_skipped(tmp_path, monkeypatch):
+    """NOTIFY-10: a Slack send skipped for an unset webhook env var is audited 'skipped'."""
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=True)
+    assert rows == [("skipped", "env var QUIRK_SLACK_WEBHOOK not set")]
+
+
 def test_dispatch_delivery_failure_isolated(tmp_path, monkeypatch):
     """NOTIFY-07: A channel raising an exception records 'failed' row; other channels still run.
 

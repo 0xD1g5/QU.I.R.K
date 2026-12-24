@@ -43,6 +43,7 @@ from quirk.notify.config import (
     load_notifications_config,
     NotifyCfg,
 )
+from quirk.notify.errors import DeliverySkipped
 from quirk.notify.payload import (
     HardwareLifecycleSummary,
     build_drift_summary,
@@ -331,7 +332,7 @@ def dispatch_notifications(
     payload = to_integration_payload(report)
 
     # Fan out to each enabled channel with per-channel failure isolation.
-    # Each channel attempt produces one IntegrationDelivery row (status ok/failed).
+    # Each channel attempt produces one IntegrationDelivery row (status ok/failed/skipped).
     # All rows are collected first, then committed in a single db.commit() at the end
     # (WR-01): a per-channel db.commit() outside the try/except means a transient DB
     # error on one channel's commit propagates and skips subsequent channels entirely.
@@ -348,6 +349,10 @@ def dispatch_notifications(
         )
         try:
             _channel_send_slack(notify_cfg.slack, summary)
+        except DeliverySkipped as exc:
+            # NOTIFY-10: not sent, not failed; the channel already logged why.
+            row_slack.status = "skipped"
+            row_slack.error_summary = exc.reason
         except Exception as exc:
             row_slack.status = "failed"
             row_slack.error_summary = safe_str(exc)
