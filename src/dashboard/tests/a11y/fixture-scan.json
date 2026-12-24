@@ -217,6 +217,7 @@
       }
     ]
   },
+  "projected_score": 84,
   "identity_findings": [
     {
       "host": "chaos-lab.local",
