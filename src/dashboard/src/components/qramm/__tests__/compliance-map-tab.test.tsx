@@ -306,8 +306,10 @@ describe("ComplianceMapTab — Phase 269 pre-score caption", () => {
   const CAPTION = "Scores appear after Calculate Score."
 
   it("shows the caption above the table while there is no score and drops it once scored", async () => {
-    routeStub("ok", [UNSCORED_CONTRACT_ROWS])
-    const { rerender } = renderTab(1)
+    // Review WR-03: "scored" is what the table shows (rows carrying relevance_score after the
+    // post-Calculate reload), not client context.
+    routeStub("ok", [UNSCORED_CONTRACT_ROWS, CONTRACT_ROWS])
+    renderTab(1)
     await screen.findByText("Cryptographic Discovery & Inventory Management")
     const caption = screen.getByText(CAPTION)
     const table = screen.getByRole("table", { name: /QRAMM compliance framework coverage/ })
@@ -315,14 +317,29 @@ describe("ComplianceMapTab — Phase 269 pre-score caption", () => {
       caption.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
 
-    rerender(
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByText(CAPTION)).toBeNull())
+  })
+
+  it("269 review WR-03: no caption when the rows carry scores but the context has none", async () => {
+    routeStub("ok", [CONTRACT_ROWS])
+    renderTab(1)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    expect(screen.queryByText(CAPTION)).toBeNull()
+  })
+
+  it("269 review WR-03: the caption shows for unscored rows even when the context holds a score", async () => {
+    routeStub("ok", [UNSCORED_CONTRACT_ROWS])
+    render(
       <QRAMMContext.Provider
         value={ctxValue({ sessionId: 1, scoreResult: SCORE_RESPONSE as unknown as ScoreResult })}
       >
         <ComplianceMapTab />
       </QRAMMContext.Provider>
     )
-    expect(screen.queryByText(CAPTION)).toBeNull()
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    expect(screen.getByText(CAPTION)).toBeTruthy()
   })
 })
 

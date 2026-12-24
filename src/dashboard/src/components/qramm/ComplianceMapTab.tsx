@@ -245,7 +245,9 @@ export function ComplianceMapTab() {
               </div>
             ) : (
               <>
-                {ctx.scoreResult == null && (
+                {/* Review WR-03: keyed on what the table shows (the persisted
+                    relevance_score), not on client score state. */}
+                {isUnscored && rows.length > 0 && (
                   <p className="text-xs text-muted-foreground mb-2">
                     Scores appear after Calculate Score.
                   </p>
