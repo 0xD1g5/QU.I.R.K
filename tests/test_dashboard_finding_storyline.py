@@ -41,6 +41,7 @@ _ALL_TEN_KEYS = {
     "theme_finding_count",
     "theme_closed_count",
     "finding_position",
+    "theme_status",
 }
 
 
@@ -568,6 +569,7 @@ def test_catchall_only_renders_when_it_is_the_finding_only_theme():
     data = resp.json()
     assert data["theme_slug"] == "high-impact-findings"
     assert data["theme_title"] is not None
+    assert data["theme_status"] == "themed"
 
 
 def test_true_absence_untrusted_ca_constitutes_no_theme():
@@ -600,6 +602,7 @@ def test_true_absence_untrusted_ca_constitutes_no_theme():
     data = resp.json()
     for key in ("theme_slug", "theme_title", "theme_score_lift", "theme_finding_count", "theme_closed_count"):
         assert data[key] is None
+    assert data["theme_status"] == "no_theme"
 
 
 def test_unbridged_title_stays_null_and_never_reaches_fingerprint_compute(monkeypatch):
@@ -639,6 +642,7 @@ def test_unbridged_title_stays_null_and_never_reaches_fingerprint_compute(monkey
     data = resp.json()
     for key in ("theme_slug", "theme_title", "theme_score_lift", "theme_finding_count", "theme_closed_count"):
         assert data[key] is None
+    assert data["theme_status"] == "undeterminable"
     mock_fp.assert_not_called()
 
 
@@ -912,3 +916,27 @@ def test_theme_score_lift_null_when_no_modelable_delta(monkeypatch):
     assert data["theme_finding_count"] == 1
     assert data["theme_closed_count"] == 1
     assert data["theme_score_lift"] is None
+
+
+def test_theme_join_failure_is_undeterminable(monkeypatch):
+    """Phase 269 / D-08, A-10: an internal failure in the theme join is a
+    200 with theme_slug None and theme_status "undeterminable"."""
+    from quirk.dashboard.api.routes import storyline as storyline_route
+
+    client, TestingSession = _client_and_session()
+    ep_id = _seed_endpoint(
+        TestingSession, protocol="TLS", cert_pubkey_alg="RSA", cert_pubkey_size=1024,
+    )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated theme join failure")
+
+    monkeypatch.setattr(storyline_route.TicketingChannel, "compute_fingerprint", _boom)
+    resp = client.get(
+        f"/api/findings/{ep_id}/storyline",
+        params={"title": "TLS certificate uses undersized RSA key"},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["theme_slug"] is None
+    assert data["theme_status"] == "undeterminable"

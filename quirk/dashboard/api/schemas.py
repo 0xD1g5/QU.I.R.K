@@ -212,6 +212,11 @@ class FindingStoryline(BaseModel):
     theme_finding_count: Optional[int] = None
     theme_closed_count: Optional[int] = None
     finding_position: Optional[int] = None
+    # Phase 269 / D-08: closed; set only from the branches the theme join
+    # already has.  "no_theme" is a real absence (bridged title, no theme
+    # rows); "undeterminable" is an unbridged title or a failed join.  The
+    # default is the honest answer when nothing set it.
+    theme_status: Literal["themed", "no_theme", "undeterminable"] = "undeterminable"
 
 
 # ---- Certificates ----

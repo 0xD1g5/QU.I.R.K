@@ -133,6 +133,8 @@ def _theme_attribution_for_finding(
         "theme_finding_count": None,
         "theme_closed_count": None,
         "finding_position": None,  # UI-SPEC A4 — see docstring; never computed, always null.
+        # Phase 269 / D-08: undeterminable until a branch below proves otherwise.
+        "theme_status": "undeterminable",
     }
 
     try:
@@ -155,6 +157,7 @@ def _theme_attribution_for_finding(
         slugs = sorted({row.slug for row in rows if row.slug})
 
         if not slugs:
+            result["theme_status"] = "no_theme"
             return result  # A1 — genuinely no theme (e.g. untrusted-CA class).
 
         if len(slugs) == 1:
@@ -190,6 +193,7 @@ def _theme_attribution_for_finding(
                 )
 
         result["theme_slug"] = slug
+        result["theme_status"] = "themed"
         result["theme_title"] = _TITLE_FOR_SLUG.get(slug)
 
         closed_count, total_count = item_progress(db, scan_run_id=ep.scan_run_id, slug=slug)
@@ -215,6 +219,7 @@ def _theme_attribution_for_finding(
             "theme_finding_count": None,
             "theme_closed_count": None,
             "finding_position": None,
+            "theme_status": "undeterminable",
         }
 
 
