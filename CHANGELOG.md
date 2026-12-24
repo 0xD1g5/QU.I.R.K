@@ -87,6 +87,23 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - SIEM-03: `quirk export --siem` exits 0 once every event was delivered, an empty findings list included, and reports a
   failure to write the audit log as a warning instead of exit 2.
 - OTICS-07: the reason an OT/ICS probe was stripped from a scheduled run now reaches the scheduler's stderr.
+- `quirk export --siem` now sends every event when the audit database path cannot be used (for example a parent
+  directory that is a file), and exits by the delivery count with the audit-log WARNING. It used to send nothing and
+  exit 2.
+- A webhook URL pasted into `slack_webhook_env` by mistake is no longer stored in the audit log or written to the
+  log. The skip reason is `configured webhook env var name is invalid or not set`, and every skip reason is screened
+  for credentials before it is stored.
+- The Slack channel no longer follows HTTP redirects. A redirect is recorded as a failed delivery, as on the webhook
+  channel.
+- With `allow_internal: true` (notification channels) or `--allow-internal-targets` (URL-fetching scanners),
+  link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the AWS ECS and EKS credential, `fd00:ec2::/32` and OCI
+  `192.0.0.192` metadata addresses are now refused too. Before, only `169.254.169.254`, `fd00:ec2::254` and
+  `100.100.100.200` were refused when the option was on.
+- `quirk ticket create` counts a findings entry that is not a JSON object as one failed dispatch and goes on, instead
+  of stopping with exit 2. When audit rows cannot be saved after tickets were dispatched, the error gives the ok and
+  failed counts and no longer says that no audit records were saved.
+- `quirk ticket create` no longer creates the audit database when the chosen backend's block is missing from the
+  config.
 
 ## [5.33.0] - 2026-12-23
 
