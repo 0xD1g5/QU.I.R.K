@@ -50,6 +50,11 @@ def _finding(title: str, host: str = "10.0.0.1", port: int = 443) -> dict:
 def test_cert_expiry_fingerprint_stable_across_day_boundary():
     """Same cert, day 30 vs day 29, MUST yield the same fingerprint.
 
+    Covers the dashboard-title alias path ("Certificate expiring in {N}
+    day(s)" exists only in the dashboard deriver), NOT the ticket path: the
+    CLI finding title is the constant "TLS certificate expiring within 30
+    days", so this alias never fires on the ticket path (Phase 270 D-18).
+
     Today compute_fingerprint hashes the full interpolated title verbatim,
     so "...30 day(s)" and "...29 day(s)" hash to different digests. This
     means every daily re-scan mints a fresh Jira/ServiceNow ticket for the
@@ -286,3 +291,70 @@ def test_compute_fingerprint_unchanged_for_instance_bearing_finding():
     assert TicketingChannel.compute_fingerprint(with_inst) == (
         TicketingChannel.compute_fingerprint(without)
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 270-02 (D-18, D-19, A-03) — real-evaluator container pins
+# ---------------------------------------------------------------------------
+
+_REKEYED_PREFIXES = (
+    "End-of-life ",
+    "Severely outdated Python cryptography package (",
+    "Outdated Python cryptography package (",
+    "Outdated pyOpenSSL package (",
+    "Outdated libgcrypt (",
+)
+
+
+def _real_container_finding(name: str, version: str) -> dict:
+    from quirk.engine.findings_evaluator import _evaluate_container_package
+
+    f = _evaluate_container_package("10.0.0.1", 443, name, version)
+    assert f is not None, f"evaluator returned None for {name} {version}"
+    return f
+
+
+def test_container_family_prefixes_normalised_against_real_titles():
+    cases = [
+        ("openssl", "1.0.2k", "1.1.1w", "End-of-life "),
+        ("cryptography", "2.1", "2.9", "Severely outdated Python cryptography package ("),
+        ("cryptography", "38.0.0", "39.0.0", "Outdated Python cryptography package ("),
+        ("pyopenssl", "18.0", "19.0", "Outdated pyOpenSSL package ("),
+        ("libgcrypt20", "1.8.4", "1.8.5", "Outdated libgcrypt ("),
+    ]
+    for name, v1, v2, prefix in cases:
+        a = _real_container_finding(name, v1)
+        b = _real_container_finding(name, v2)
+        assert a["title"].startswith(prefix), a["title"]
+        assert b["title"].startswith(prefix), b["title"]
+        assert TicketingChannel.compute_ticket_fingerprint(a) == (
+            TicketingChannel.compute_ticket_fingerprint(b)
+        ), f"{name} {v1} vs {v2} should share a ticket fingerprint"
+
+
+def test_eol_openssl_releases_collapse_at_one_host_port_today():
+    a = _real_container_finding("openssl", "1.0.2k")
+    b = _real_container_finding("openssl", "3.0.0")
+    assert TicketingChannel.compute_ticket_fingerprint(a) == (
+        TicketingChannel.compute_ticket_fingerprint(b)
+    ), (
+        "End-of-life OpenSSL releases at one host:port share a ticket "
+        "fingerprint: Phase 178 normalisation policy, pinned as today's "
+        "behaviour. Phase 272's identity policy owns any change."
+    )
+
+
+def test_name_bearing_container_titles_stay_distinct():
+    base = "Container image uses quantum-vulnerable crypto library ("
+    a = _finding(base + "libssl1.1@1.1.1w)")
+    b = _finding(base + "libgcrypt20@1.8.5)")
+    assert TicketingChannel.compute_ticket_fingerprint(a) != (
+        TicketingChannel.compute_ticket_fingerprint(b)
+    )
+
+
+def test_compute_fingerprint_docstring_names_rekeyed_families():
+    doc = TicketingChannel.compute_fingerprint.__doc__ or ""
+    for prefix in _REKEYED_PREFIXES:
+        assert prefix in doc, prefix
+    assert "never fires on the ticket path" in doc

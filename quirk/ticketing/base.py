@@ -89,11 +89,18 @@ class TicketingChannel(ABC):
         Phase 105 inherits this staticmethod — NEVER override in subclasses.
 
         ONE-TIME RE-KEY: prior to Phase 178, this formula hashed the RAW
-        title, so any already-issued ticket for a title that now normalizes
-        differently (in practice, only the "Certificate expiring in {N}
-        day(s)" family — the only title whose classification changed) will
-        no longer match its old fingerprint. On the next scan/dispatch
-        cycle, the dedup lookup for that finding misses exactly ONCE:
+        title, so any already-issued ticket whose title now normalizes
+        differently no longer matches its old fingerprint. On the ticket
+        path that is the five container-image title families, whose
+        version-bearing parenthetical normalizes away: "End-of-life ",
+        "Severely outdated Python cryptography package (",
+        "Outdated Python cryptography package (",
+        "Outdated pyOpenSSL package (" and "Outdated libgcrypt (".
+        The "Certificate expiring in " alias never fires on the ticket path:
+        the CLI finding title is the constant "TLS certificate expiring
+        within 30 days", and the day-counting title exists only in the
+        dashboard deriver. For each re-keyed family the dedup lookup misses
+        exactly ONCE:
         Jira's ``find_by_fingerprint`` (quirk/ticketing/jira.py) matches on
         the fingerprint stored as an issue **label** (``labels: [fp]``,
         queried via ``JQL labels = "<fp>"``), and ServiceNow's
@@ -104,9 +111,11 @@ class TicketingChannel(ABC):
         After that one miss, the new fingerprint is stable and dedup works
         normally. No migration of already-issued tickets is performed;
         tracker readback/migration is explicitly out of scope per
-        REQUIREMENTS.md. Only the cert-expiry family is affected — it is
-        the only title whose fingerprint-relevant classification changed in
-        Phase 178.
+        REQUIREMENTS.md.
+
+        For findings that carry an ``instance`` (JWKS, SAML, S/MIME, ADCS)
+        the ticket path uses ``compute_ticket_fingerprint`` instead; this
+        method stays the remediation/closure identity.
         """
         host = str(finding.get("host") or "")
         port = str(finding.get("port") or "")
