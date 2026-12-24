@@ -1725,6 +1725,7 @@ def get_latest_scan(
     return ScanLatestResponse(
         meta=ScanMeta(
             scan_id=response_scan_id,
+            scan_run_id=_coverage_run_id,  # Phase 268 D-02
             scanned_at=latest_ts if isinstance(latest_ts, datetime) else None,
             total_endpoints=len(endpoints),
             total_findings=len(findings),
