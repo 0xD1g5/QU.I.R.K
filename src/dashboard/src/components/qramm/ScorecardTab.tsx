@@ -39,9 +39,11 @@ import type { QRAMMScoreResponse } from "@/types/api"
 interface ScorecardTabProps {
   /** Lookup map from question number to dimension string, derived from the catalog. */
   qnToDim: Map<number, string>
+  /** D-15: the question catalog failed to load, so per-dimension progress cannot be derived. */
+  questionsError?: boolean
 }
 
-export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
+export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabProps) {
   const ctx = useContext(QRAMMContext)
   const [calculating, setCalculating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,7 +78,8 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
       ) as Record<string, boolean>,
     [completionByDim],
   )
-  const notAssessedCount = DIMENSIONS.filter(d => !assessedByDim[d]).length
+  // D-15: with no catalog every dimension would read 0 answered; never report that as "Not assessed".
+  const notAssessedCount = questionsError ? 0 : DIMENSIONS.filter(d => !assessedByDim[d]).length
 
   // Phase 234 D-15/D-25: compare live answered counts with the counts saved with the score.
   // W2: an unscored session has nothing to be stale, so it keeps today's statuses (Python's
@@ -131,7 +134,7 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
       ) as Record<string, boolean>,
     [ctx.scoreResult, stateByDim],
   )
-  const anyStale = DIMENSIONS.some(d => staleByDim[d])
+  const anyStale = !questionsError && DIMENSIONS.some(d => staleByDim[d])
   // D-25/D-27: a legacy or stale score's overall never reads as a maturity level.
   const overallState = overallDisplayState(ctx.scoreResult, anyStale)
   const overallSuppressed = suppressedOverallLabel(overallState)
@@ -363,6 +366,11 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
           <CardTitle className="text-base">Dimension Summary</CardTitle>
         </CardHeader>
         <CardContent>
+          {questionsError ? (
+            <p className="text-sm text-muted-foreground">
+              The question catalog could not be loaded, so per-dimension progress is unavailable.
+            </p>
+          ) : (
           <Table>
             <TableHeader>
               <TableRow>
@@ -432,6 +440,7 @@ export function ScorecardTab({ qnToDim }: ScorecardTabProps) {
               })}
             </TableBody>
           </Table>
+          )}
         </CardContent>
       </Card>
     </div>

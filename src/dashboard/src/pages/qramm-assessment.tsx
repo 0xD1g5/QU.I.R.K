@@ -1,10 +1,11 @@
-import { useState, useEffect, useContext, useMemo } from "react"
+import { useState, useEffect, useContext, useMemo, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { fetchApi } from "@/lib/api"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Progress } from "@/components/ui/progress"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Loader2 } from "lucide-react"
 import { PageSpinner } from "@/components/PageSpinner"
 import { QRAMMContext, type AnswerState } from "@/context/QRAMMContext"
 import { useQRAMMSession } from "@/hooks/useQRAMMSession"
@@ -88,13 +89,19 @@ export function AssessmentPage() {
 
   const [questions, setQuestions] = useState<QuestionItem[]>([])
   const [questionsLoading, setQuestionsLoading] = useState(true)
+  // D-15: a failed catalog load is shown (with a retry), not swallowed.
+  const [questionsError, setQuestionsError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [reloading, setReloading] = useState(false)
+  const retryRef = useRef<HTMLButtonElement | null>(null)
+  const tabListRef = useRef<HTMLDivElement | null>(null)
+  const retryingRef = useRef(false)
   const [showNewAssessmentConfirm, setShowNewAssessmentConfirm] = useState(false)
   const [archiving, setArchiving] = useState(false)
 
   // Fetch question catalog on mount (cancellation guard pattern)
   useEffect(() => {
     let cancelled = false
-    setQuestionsLoading(true)
 
     fetchApi("/api/qramm/questions")
       .then((r) => {
@@ -104,17 +111,44 @@ export function AssessmentPage() {
       .then((data) => {
         if (!cancelled) {
           setQuestions(data)
+          setQuestionsError(false)
           setQuestionsLoading(false)
+          setReloading(false)
         }
       })
       .catch(() => {
-        if (!cancelled) setQuestionsLoading(false)
+        if (!cancelled) {
+          setQuestionsError(true)
+          setQuestionsLoading(false)
+          setReloading(false)
+        }
       })
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reloadKey])
+
+  // Focus rule (mirrors executive.tsx Reload Report List): after a Reload the
+  // strip either unmounts (focus the active tab trigger) or re-renders (focus
+  // the Reload button). Never left on a removed node.
+  useEffect(() => {
+    if (!retryingRef.current || reloading) return
+    retryingRef.current = false
+    if (questionsError) {
+      retryRef.current?.focus()
+    } else {
+      tabListRef.current
+        ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+        ?.focus()
+    }
+  }, [reloading, questionsError])
+
+  function handleReloadQuestions() {
+    retryingRef.current = true
+    setReloading(true)
+    setReloadKey((k) => k + 1)
+  }
 
   // Group questions by practice_area — recompute only when catalog changes
   const questionsByArea = useMemo(() => {
@@ -245,8 +279,32 @@ export function AssessmentPage() {
       </div>
 
       {/* 6-tab assessment layout: CVI, SGRM, DPE, ITR, Scorecard, Compliance Map — closes react-frontend/IN-01 (D-23) */}
+      {questionsError && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-4">
+          <span role="alert" className="text-sm text-destructive">
+            The question catalog could not be loaded. Select Reload Questions to try again.
+          </span>
+          <Button
+            ref={retryRef}
+            variant="outline"
+            size="sm"
+            disabled={reloading}
+            onClick={handleReloadQuestions}
+          >
+            {reloading ? (
+              <>
+                <Loader2 className="animate-spin mr-2 h-4 w-4" />
+                Reloading…
+              </>
+            ) : (
+              "Reload Questions"
+            )}
+          </Button>
+        </div>
+      )}
+
       <Tabs defaultValue="cvi">
-        <TabsList>
+        <TabsList ref={tabListRef}>
           <TabsTrigger value="cvi">CVI</TabsTrigger>
           <TabsTrigger value="sgrm">SGRM</TabsTrigger>
           <TabsTrigger value="dpe">DPE</TabsTrigger>
@@ -268,7 +326,7 @@ export function AssessmentPage() {
         ))}
 
         <TabsContent value="scorecard">
-          <ScorecardTab qnToDim={qnToDim} />
+          <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
         </TabsContent>
 
         <TabsContent value="compliance">
