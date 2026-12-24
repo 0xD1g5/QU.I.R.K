@@ -250,14 +250,14 @@ Plans:
   2. A byte-match freshness gate running in the Linux Full Suite fails when the committed `docs/cli-reference.md` differs from the generator output, and CLAUDE.md's generator-drift table lists it with its regenerate command.
   3. `docs/operators-guide.md` §21 and the `docs/configuration.md` CLI Flag Reference link to the generated reference instead of restating per-flag defaults and descriptions; retired doc-claim ledger rows are removed or re-anchored and the ledger gate is green.
   4. `docs/quirk-master-guide.md` is regenerated with its freshness gate green, the new doc has a `generated` row in `docs/doc-classification.jsonl`, and `scripts/sync_vault_guides.py` maps or exempts it with `--check` passing.
-**Plans**: 6 plans in 5 waves
+**Plans**: 6 plans in 6 waves
 Plans:
-- [ ] 273-01-PLAN.md — Generator (sentinel capture, action renderer, wizard constant, ticket create) + corrected --allow-* help strings (wave 1)
+- [ ] 273-01-PLAN.md — Generator (sentinel capture, action renderer, wizard constant, ticket create) + A-09 audit correcting every help string the ledger disproved (wave 1)
 - [ ] 273-02-PLAN.md — AST coverage gate, byte-match freshness gate, generated docs/cli-reference.md, classification row, vault mapping (wave 2)
 - [ ] 273-03-PLAN.md — operators-guide §21 links the reference, wizard claim fixed, 46 ledger re-anchors, master guide regenerated (wave 3)
-- [ ] 273-04-PLAN.md — configuration.md Scan/Serve flag tables become links, 49 ledger rows moved, guides guard test (wave 4)
+- [ ] 273-04-PLAN.md — configuration.md Scan/Serve flag tables become links, ledger rows REMOVED or re-anchored under the A-10 survival rule, REST-fuzzing rows corrected, guides guard test (wave 4)
 - [ ] 273-05-PLAN.md — CHANGELOG, CLAUDE.md drift table (on disk), DOC-REGISTRY (on disk) (wave 5)
-- [ ] 273-06-PLAN.md — UAT Series 273, LEDGER evidence + wizard --help row, vault sync, Obsidian phase note (wave 5)
+- [ ] 273-06-PLAN.md — UAT Series 273, LEDGER evidence + wizard --help row, vault sync, Obsidian phase note (wave 6)
 
 ### Phase 274: Release 5.34.0
 **Goal**: v5.34 ships before `hw_cve` goes stale. `hw_cve` and every catalog due within 30 days of the tag are re-verified against their sources, the CBOM minimum-elements guidance watch is re-checked, the port-443 CI ledger row is closed on evidence, and 5.34.0 is published with release notes naming the `SCORING_VERSION` 4.2 change.
