@@ -1,6 +1,26 @@
 import { useState, useEffect } from "react"
 import type { CompareResponse } from "@/types/api"
 import { fetchApi } from "@/lib/api"
+import { coerceErrorDetail } from "@/pages/executive-utils"
+
+function isObject(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x)
+}
+
+/** Phase 268 D-11: shape guard so a malformed body never reaches the page. */
+export function isCompareResponse(x: unknown): x is CompareResponse {
+  if (!isObject(x)) return false
+  for (const side of [x.scan_a, x.scan_b]) {
+    if (!isObject(side) || typeof side.scanned_at !== "string") return false
+  }
+  return (
+    Array.isArray(x.added_findings) &&
+    Array.isArray(x.removed_findings) &&
+    Array.isArray(x.changed_endpoints) &&
+    Array.isArray(x.endpoints_only_in_a) &&
+    Array.isArray(x.endpoints_only_in_b)
+  )
+}
 
 interface UseCompareDataResult {
   data: CompareResponse | null
@@ -39,15 +59,19 @@ export function useCompareData(
             }
             if (resp.status === 400) {
               const body = await resp.json().catch(() => ({}))
-              if (!cancelled) setError((body as { detail?: string })?.detail ?? "Bad request")
+              if (!cancelled) setError(coerceErrorDetail(body))
               return
             }
             if (!cancelled) setError(`API error: ${resp.status} ${resp.statusText}`)
           }
           return
         }
-        const result: CompareResponse = await resp.json()
-        if (!cancelled) setData(result)
+        const json: unknown = await resp.json()
+        if (!isCompareResponse(json)) {
+          if (!cancelled) setError("malformed")
+          return
+        }
+        if (!cancelled) setData(json)
       } catch (err) {
         if (!cancelled)
           setError(err instanceof Error ? err.message : "Failed to load comparison")
