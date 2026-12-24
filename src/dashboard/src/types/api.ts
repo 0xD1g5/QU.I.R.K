@@ -184,6 +184,10 @@ export interface ClosureBurndown {
 
 export interface ScanMeta {
   scan_id: string
+  // Phase 268 D-02: the run key the response was resolved from (round-trips
+  // as ?scan_id=; meta.scan_id does not). null for a NULL-key session; absent
+  // on older servers.
+  scan_run_id?: string | null
   scanned_at?: string
   total_endpoints: number
   total_findings: number
@@ -380,6 +384,10 @@ export interface CompareScanSummary {
   calibration_profile?: string | null
   calibration_recorded?: boolean | null
   calibration_note?: string | null
+  // Phase 268 D-08: per-side completion status. Phase 237 D-09: absent (older
+  // server) is treated as "complete". The server keeps sending numbers; the
+  // client withholds them for a non-complete side.
+  status?: "complete" | "running" | "incomplete"
 }
 
 // Phase 188 SCORE-06 / 199 review WR-02: null means the delta could not be
@@ -402,6 +410,8 @@ export interface CompareFinding {
   // Phase 237 D-04: additive identity fields; absent on older servers.
   port?: number | null
   title?: string | null
+  // Phase 268 D-12: finding instance (cert serial / JWKS kid / template CN).
+  instance?: string | null
 }
 
 export interface CompareEndpoint {
@@ -905,9 +915,11 @@ export interface ExposureEdge {
 export interface ExposureMapResponse {
   nodes: ExposureNode[]
   edges: ExposureEdge[]
-  // Phase 195 WR-02: set only when derivation/serialization failed, so a
-  // computation error is distinguishable from the honest-absence empty map
-  // (never presented as a positive "zero verified exposure" assertion).
+  // Set from two sources (Phase 268 D-17): (1) Phase 195 WR-02, a derivation
+  // or serialization failure, so a computation error is distinguishable from
+  // the honest-absence empty map; (2) Phase 237 WR-01, no completed scan yet
+  // (NO_COMPLETE_SCAN_REASON). Never presented as a positive "zero verified
+  // exposure" assertion.
   unavailable_reason?: string | null
 }
 

@@ -1884,6 +1884,7 @@ def compare_scans(
             port=f.get("port"),
             title=f.get("title"),
             description=f.get("description"),
+            instance=f.get("instance"),  # Phase 268 D-12
         )
 
     def _sort_key(f: dict):
@@ -1892,6 +1893,7 @@ def compare_scans(
             str(f.get("host") or ""),
             f.get("port") if f.get("port") is not None else -1,
             f.get("title") or "",
+            f.get("instance") or "",  # Phase 268 D-12
         )
 
     added_findings = [
@@ -1942,6 +1944,16 @@ def compare_scans(
         )
         hardware_drift = []
 
+    # Phase 268 D-08: per-side completion status, same rule as /api/scans
+    # (a/b strings straight into session_status). Fail-soft: a status-query
+    # failure reads "complete" and never 500s Compare.
+    try:
+        _incomplete = incomplete_scan_run_ids(db)
+        _running = running_scan_run_ids(db)
+    except Exception as exc:
+        logger.debug("Compare status lookup failed (non-fatal): %s", safe_str(exc))
+        _incomplete, _running = set(), set()
+
     # Phase 188 SCORE-06: SubScores fields are Optional[int] (a category may be
     # unassessed) -- pass sub_a/sub_b values through as-is (no int() coercion,
     # which would crash on None) rather than defaulting to 0, so an unassessed
@@ -1961,6 +1973,7 @@ def compare_scans(
             calibration_profile=cal_a[0],
             calibration_recorded=cal_a[2],
             calibration_note=calibration_note(cal_a[0], cal_a[2]),
+            status=session_status(a, _incomplete, _running),
         ),
         scan_b=CompareScanSummary(
             scan_id=b, scanned_at=ts_b, score=score_b, subscores=SubScores(
@@ -1976,6 +1989,7 @@ def compare_scans(
             calibration_profile=cal_b[0],
             calibration_recorded=cal_b[2],
             calibration_note=calibration_note(cal_b[0], cal_b[2]),
+            status=session_status(b, _incomplete, _running),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,
         subscore_deltas=subscore_deltas,

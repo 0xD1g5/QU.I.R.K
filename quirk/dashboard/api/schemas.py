@@ -932,6 +932,10 @@ class CompareScanSummary(BaseModel):
     calibration_profile: Optional[str] = None
     calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
+    # Phase 237 D-09 / 268 D-08: 'complete' | 'running' | 'incomplete', from
+    # quirk/intelligence/scan_completion.py. The client withholds numbers for a
+    # non-complete side; the server keeps sending them.
+    status: str = "complete"
 
 
 class SubscoreDelta(BaseModel):
@@ -954,6 +958,9 @@ class CompareFinding(BaseModel):
     # Phase 237 D-04: finding identity (additive, optional).
     port: Optional[int] = None
     title: Optional[str] = None
+    # Phase 268 D-12: finding instance (cert serial / JWKS kid / template CN),
+    # so same-title rows on one host:port are distinguishable. Additive.
+    instance: Optional[str] = None
 
 
 class CompareEndpoint(BaseModel):
