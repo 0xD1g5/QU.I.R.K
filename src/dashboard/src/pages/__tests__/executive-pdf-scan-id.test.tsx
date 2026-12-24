@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 // React state, so Export PDF must send it to the server or the PDF prints the latest scan.
 
 let selectedScanId: string | null = null
+let scanRunId: string | null = null
 vi.mock("@/hooks/useSelectedScan", () => ({
   useSelectedScan: () => ({ selectedScanId, setSelectedScanId: () => {} }),
 }))
@@ -12,7 +13,7 @@ vi.mock("@/hooks/useSelectedScan", () => ({
 vi.mock("@/hooks/useScanData", () => ({
   useScanData: () => ({
     data: {
-      meta: { scan_id: "1", scanned_at: "2026-11-19T22:59:00Z", total_endpoints: 0, total_findings: 0 },
+      meta: { scan_id: "2026-11-10T10:07:00", scan_run_id: scanRunId, scanned_at: "2026-11-19T22:59:00Z", total_endpoints: 0, total_findings: 0 },
       score: {
         score: 19, rating: "POOR",
         subscores: { hygiene: 0, modern_tls: 0, identity_trust: 0, agility_signals: 0, data_at_rest: 0, data_in_motion: 0 },
@@ -62,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   selectedScanId = null
+  scanRunId = null
   vi.unstubAllGlobals()
 })
 
@@ -85,8 +87,15 @@ describe("ExecutivePage — Export PDF carries the selected scan", () => {
     expect(await exportBody()).toEqual({ scan_id: "2026-11-19 22:59:41.123456" })
   })
 
-  it("sends no scan id when the latest scan is selected", async () => {
+  it("sends the run key of the scan on screen when no scan is selected", async () => {
     selectedScanId = null
-    expect(await exportBody()).toEqual({})
+    scanRunId = "2026-11-10T10:00:00.123456+00:00"
+    expect(await exportBody()).toEqual({ scan_id: "2026-11-10T10:00:00.123456+00:00" })
+  })
+
+  it("asks the server to check the latest scan when the scan on screen has no run key", async () => {
+    selectedScanId = null
+    scanRunId = null
+    expect(await exportBody()).toEqual({ expected_scan_id: "2026-11-10T10:07:00" })
   })
 })

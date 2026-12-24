@@ -190,7 +190,7 @@ export function ExecutivePage() {
   const { merge } = useMergeLatest()
   const vertical = useVertical()
   const [pdfExporting, setPdfExporting] = useState(false)
-  const [pdfMessage, setPdfMessage] = useState<string | null>(null)
+  const [pdfMessage, setPdfMessage] = useState<{ text: string; tone: "status" | "error" } | null>(null)
 
   // Phase 209 DELIV-02: report-download control state. Per-format loading is
   // a Set (not a single nullable string) — the concurrency leg requires two
@@ -295,12 +295,22 @@ export function ExecutivePage() {
 
   async function handleExportPdf() {
     setPdfExporting(true)
-    setPdfMessage("Generating PDF...")
+    setPdfMessage({ text: "Generating PDF...", tone: "status" })
     try {
       // 261120: the server renders /print in its own browser, so name the selected scan.
+      // Phase 268 D-02: with no selection, pin the scan on screen by its run key, or ask the
+      // server to check that the latest scan is still the one shown. The final {} is only
+      // reachable before data has loaded, when the Export button is not rendered.
+      const exportBodyJson = selectedScanId
+        ? { scan_id: selectedScanId }
+        : data?.meta.scan_run_id
+          ? { scan_id: data.meta.scan_run_id }
+          : data
+            ? { expected_scan_id: data.meta.scan_id }
+            : {}
       const resp = await fetchApi("/api/export/pdf", {
         method: "POST",
-        body: JSON.stringify(selectedScanId ? { scan_id: selectedScanId } : {}),
+        body: JSON.stringify(exportBodyJson),
       })
       if (resp.ok) {
         const blob = await resp.blob()
@@ -321,18 +331,31 @@ export function ExecutivePage() {
           blobUrlRef.current = null
           revokeTimerRef.current = null
         }, 100)
-        setPdfMessage(`PDF saved to ~/Downloads/quirk-report-${date}.pdf`)
+        setPdfMessage({ text: `PDF saved to ~/Downloads/quirk-report-${date}.pdf`, tone: "status" })
       } else {
         const body = await resp.json().catch(() => null)
         const detail = coerceErrorDetail(body)
-        // Preserve the operator-friendly Playwright hint when the API returned
-        // no actionable detail (null, {}, etc. — coercion yields a non-string-detail fallback).
+        // Phase 268 D-05: a string detail is always shown verbatim; otherwise say what the
+        // status means. The Playwright hint is only true for a 503 (browser unavailable).
         const looksUseful =
           body && typeof body === "object" && typeof (body as {detail?: unknown}).detail === 'string'
-        setPdfMessage(looksUseful ? detail : "PDF export failed. Ensure Playwright is installed: playwright install chromium")
+        let text: string
+        if (looksUseful) {
+          text = detail
+        } else if ([400, 404, 409, 422].includes(resp.status)) {
+          text = "The selected scan could not be exported. Reload the page, then export again."
+        } else if (resp.status === 503) {
+          text = "PDF export failed. Ensure Playwright is installed: playwright install chromium"
+        } else {
+          text = "PDF export failed on the server. Check the server log, then export again."
+        }
+        setPdfMessage({ text, tone: "error" })
       }
     } catch {
-      setPdfMessage("PDF export failed. Ensure Playwright is installed: `playwright install chromium`")
+      setPdfMessage({
+        text: "PDF export failed: the dashboard server could not be reached. Check that it is running, then export again.",
+        tone: "error",
+      })
     } finally {
       setPdfExporting(false)
     }
@@ -501,7 +524,9 @@ export function ExecutivePage() {
             <span role="alert" className="text-sm text-destructive">{downloadMessage}</span>
           )}
           {pdfMessage && (
-            <span className="text-sm text-muted-foreground">{pdfMessage}</span>
+            pdfMessage.tone === "error"
+              ? <span role="alert" className="text-sm text-destructive">{pdfMessage.text}</span>
+              : <span role="status" className="text-sm text-muted-foreground">{pdfMessage.text}</span>
           )}
           {/* Export PDF button — POST /api/export/pdf implemented in 05-06 (Wave 2, parallel).
                The endpoint exists by the time this plan executes. Button is fully wired. */}
