@@ -878,9 +878,12 @@ def _connectors_with_blank_credential_warnings(
     for the success response's `credential_warnings` key.
 
     Scoped to the flat `CREDENTIAL_REGISTRY` connector fields this plan wires
-    up (adcs/pg/mysql/snmp password fields) — broker/SNMPv3 per-host
-    credentials have no single enabled/disabled flag to key a warning off of
-    and are intentionally out of this helper's scope.
+    up (adcs/pg/mysql/snmp password fields and, since Phase 269 D-07, the
+    Vault token) — broker/SNMPv3 per-host credentials have no single
+    enabled/disabled flag to key a warning off of and are intentionally out
+    of this helper's scope (the panel still warns about them).
+
+    Messages name flags and field names only, never values.
     """
     from quirk.config_redaction import CREDENTIAL_REGISTRY, credential_is_set
 
@@ -893,6 +896,7 @@ def _connectors_with_blank_credential_warnings(
         "enable_adcs": ("adcs_password",),
         "enable_db": ("pg_scanner_password", "mysql_scanner_password"),
         "enable_snmp": ("snmp_community",),
+        "enable_vault": ("vault_token",),
     }
     warnings: list = []
     registry_names = {entry.name for entry in CREDENTIAL_REGISTRY if entry.section == "connectors"}
@@ -929,16 +933,19 @@ def _connectors_with_blank_credential_warnings(
                 break
         if not all_blank:
             continue
-        warnings.append(
-            {
-                "connector": flag,
-                "message": (
-                    f"{flag} is enabled but no credential was supplied for "
-                    f"{', '.join(repr(f) for f in applicable_fields)} — the "
-                    "scan will run with reduced access for this connector."
-                ),
-            }
-        )
+        if flag == "enable_vault":
+            message = (
+                "enable_vault is enabled but no vault_token was supplied; the "
+                "Vault phase will be skipped and recorded as missing credentials."
+            )
+        else:
+            message = (
+                f"{flag} is enabled but no credential was supplied for "
+                f"{', '.join(repr(f) for f in applicable_fields)}; the scan "
+                "will try this connector without credentials and report "
+                "whatever error it gets."
+            )
+        warnings.append({"connector": flag, "message": message})
     return warnings
 
 

@@ -365,3 +365,52 @@ def test_snmpv3_unknown_kind_raises_instead_of_defaulting_to_priv():
 
     with pytest.raises(ValueError, match="snmpv3 credential kind"):
         _build_credential_env({"snmpv3:host.example.com:bogus": "pw"})
+
+
+_CRED_ENV_VARS = (
+    "VAULT_TOKEN",
+    "QUIRK_ADCS_PASSWORD",
+    "QUIRK_PG_SCANNER_PASSWORD",
+    "QUIRK_MYSQL_SCANNER_PASSWORD",
+    "QUIRK_SNMP_COMMUNITY",
+)
+_FOUR_FLAGS = ("enable_adcs", "enable_db", "enable_snmp", "enable_vault")
+
+
+def _post_four_connectors(monkeypatch, credentials=None):
+    for name in _CRED_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        "quirk.dashboard.api.routes.jobs.subprocess.Popen", _RecordingPopen()
+    )
+    _patch_probe_available(monkeypatch, *_FOUR_FLAGS)
+    _app, tc, _Session = _app_with_db()
+    body = {
+        "targets": "example.com",
+        "profile": "quick",
+        "connectors": {flag: True for flag in _FOUR_FLAGS},
+    }
+    if credentials is not None:
+        body["credentials"] = credentials
+    return tc.post("/api/jobs", json=body, headers={"X-Quirk-Request": "1"})
+
+
+def test_blank_vault_token_warns_phase_skipped(monkeypatch):
+    """269 D-07: Vault is in the server warning map, and each message promises
+    only what that connector does."""
+    response = _post_four_connectors(monkeypatch)
+    assert response.status_code == 201, response.text
+    warnings = {w["connector"]: w["message"] for w in response.json()["credential_warnings"]}
+    assert set(warnings) == set(_FOUR_FLAGS)
+    assert "will be skipped and recorded as missing credentials" in warnings["enable_vault"]
+    for flag in ("enable_adcs", "enable_db", "enable_snmp"):
+        assert "will try this connector without credentials" in warnings[flag]
+    assert not any("reduced access" in m for m in warnings.values())
+
+
+def test_vault_warning_silenced_by_supplied_token(monkeypatch):
+    response = _post_four_connectors(monkeypatch, credentials={"vault_token": "x-sentinel-tok"})
+    assert response.status_code == 201, response.text
+    connectors_warned = {w["connector"] for w in response.json()["credential_warnings"]}
+    assert "enable_vault" not in connectors_warned
+    assert "x-sentinel-tok" not in response.text
