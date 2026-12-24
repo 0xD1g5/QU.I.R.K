@@ -472,7 +472,9 @@ export function RoadmapPage() {
           <h2 style={{ fontSize: 16, fontWeight: 600 }}>Projected Score</h2>
           <p>
             Projected score if all items resolved:{" "}
-            <span style={{ fontSize: 20, fontWeight: 600, color: "var(--ds-ok)" }}>
+            {/* A11Y-07 / Phase 269 D-23: --quantum-safe is 5.96:1 on white in
+                light theme (--ds-ok is 4.28:1) and equals --ds-ok in dark. */}
+            <span style={{ fontSize: 20, fontWeight: 600, color: "hsl(var(--quantum-safe))" }}>
               {formatScoreNumber(projectedScore)}
             </span>
           </p>
