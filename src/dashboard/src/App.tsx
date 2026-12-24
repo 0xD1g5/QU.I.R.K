@@ -1,3 +1,4 @@
+import { ScanListProvider } from "@/context/ScanListProvider"
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/context/AuthProvider"
@@ -90,6 +91,7 @@ export function AppShell() {
 
   // status === "authenticated" — render full dashboard
   return (
+    <ScanListProvider>
     <div className="flex min-h-screen bg-background text-foreground">
       <Sidebar />
       {/* Main content offset by sidebar width */}
@@ -131,6 +133,7 @@ export function AppShell() {
         </div>
       </main>
     </div>
+    </ScanListProvider>
   )
 }
 

@@ -3,7 +3,17 @@ import { renderHook, render, screen, waitFor } from "@testing-library/react"
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
 import { MemoryRouter } from "react-router-dom"
+import type { ReactNode } from "react"
 import { useScanList } from "../useScanList"
+import { ScanListProvider } from "@/context/ScanListProvider"
+
+function wrapper({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <ScanListProvider>{children}</ScanListProvider>
+    </MemoryRouter>
+  )
+}
 
 // Mock fetchApi to call native fetch so MSW intercepts.
 vi.mock("@/lib/api", () => ({
@@ -20,10 +30,20 @@ describe("useScanList — D-01 hook surface (WR-02 evidence)", () => {
     server.use(
       http.get("/api/scans", () => HttpResponse.json([])),
     )
-    const { result } = renderHook(() => useScanList())
+    const { result } = renderHook(() => useScanList(), { wrapper })
     expect(result.current).toHaveProperty("sessions")
     expect(result.current).toHaveProperty("loading")
     expect(result.current).toHaveProperty("error")
+  })
+
+  it("without a provider returns the inert default and makes no request", async () => {
+    let hits = 0
+    server.use(http.get("/api/scans", () => { hits++; return HttpResponse.json([]) }))
+    const { result } = renderHook(() => useScanList())
+    await new Promise(r => setTimeout(r, 30))
+    expect(hits).toBe(0)
+    expect(result.current.sessions).toEqual([])
+    expect(result.current.loading).toBe(true)
   })
 
   it("sets error to non-empty string AND sessions to [] on 500 response", async () => {
@@ -32,7 +52,7 @@ describe("useScanList — D-01 hook surface (WR-02 evidence)", () => {
         new HttpResponse(JSON.stringify({}), { status: 500, statusText: "Internal Server Error" }),
       ),
     )
-    const { result } = renderHook(() => useScanList())
+    const { result } = renderHook(() => useScanList(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.error).toBeTruthy()
     expect(typeof result.current.error).toBe("string")
@@ -44,7 +64,7 @@ describe("useScanList — D-01 hook surface (WR-02 evidence)", () => {
     server.use(
       http.get("/api/scans", () => new HttpResponse(null, { status: 401 })),
     )
-    const { result } = renderHook(() => useScanList())
+    const { result } = renderHook(() => useScanList(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.error).toBe("Authentication required")
   })
