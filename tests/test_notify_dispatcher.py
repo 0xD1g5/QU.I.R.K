@@ -12,6 +12,7 @@ Test DB setup mirrors test_scheduler_cmd.py (tmp_path + init_db pattern).
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from unittest.mock import MagicMock
 
@@ -20,6 +21,7 @@ import pytest
 from quirk.db import init_db, get_session
 from quirk.models import ScheduledScan, ScheduledRun, IntegrationDelivery
 from quirk.cli.scheduler_cmd import _utcnow_naive
+from quirk.notify.errors import DeliverySkipped
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +330,9 @@ def test_dispatch_email_channel_reaches_transport(tmp_path, monkeypatch):
     assert rows[0].status == "ok"
 
 
-def _run_slack_skip_case(tmp_path, monkeypatch, *, sdk_installed):
+def _run_slack_skip_case(
+    tmp_path, monkeypatch, *, sdk_installed, env_name="QUIRK_SLACK_WEBHOOK"
+):
     """Drive the real send_slack through the dispatcher; return Slack rows."""
     import quirk.notify.channels.slack as slack_mod
     from quirk.notify import dispatcher
@@ -336,7 +340,7 @@ def _run_slack_skip_case(tmp_path, monkeypatch, *, sdk_installed):
 
     cfg = NotifyCfg(
         trigger_score_floor=-5,
-        slack=SlackNotifyCfg(slack_webhook_env="QUIRK_SLACK_WEBHOOK"),
+        slack=SlackNotifyCfg(slack_webhook_env=env_name),
     )
     monkeypatch.setattr(dispatcher, "load_notifications_config", lambda: cfg)
     monkeypatch.setattr(
@@ -352,7 +356,7 @@ def _run_slack_skip_case(tmp_path, monkeypatch, *, sdk_installed):
     monkeypatch.setattr(
         slack_mod, "find_spec", (lambda n: object()) if sdk_installed else (lambda n: None)
     )
-    monkeypatch.delenv("QUIRK_SLACK_WEBHOOK", raising=False)
+    monkeypatch.delenv(env_name, raising=False)
 
     db_path = _make_db(tmp_path)
     schedule = _add_schedule(db_path)
@@ -383,6 +387,41 @@ def test_slack_skipped_env_unset_audited_skipped(tmp_path, monkeypatch):
     """NOTIFY-10: a Slack send skipped for an unset webhook env var is audited 'skipped'."""
     rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=True)
     assert rows == [("skipped", "env var QUIRK_SLACK_WEBHOOK not set")]
+
+
+_PASTED_URL = "https://hooks.slack.com/services/T000/B000/SENTINELsecret"
+
+
+def test_slack_skip_reason_never_stores_a_pasted_webhook_url(tmp_path, monkeypatch, caplog):
+    """WR-01 (270 review): a webhook URL pasted into slack_webhook_env is a secret.
+
+    It must never reach the audit row's error_summary or any log record.
+    """
+    with caplog.at_level(logging.DEBUG):
+        rows = _run_slack_skip_case(
+            tmp_path, monkeypatch, sdk_installed=True, env_name=_PASTED_URL
+        )
+    assert rows == [
+        ("skipped", "configured webhook env var name is invalid or not set")
+    ]
+    assert "SENTINELsecret" not in caplog.text
+    assert "hooks.slack.com" not in caplog.text
+
+
+def test_skip_reason_is_redacted_by_dispatcher(tmp_path, monkeypatch):
+    """WR-01: the dispatcher runs every skip reason through safe_str's redactor."""
+    from quirk.notify import dispatcher
+
+    def _skip(cfg, summary):
+        raise DeliverySkipped(f"env var {_PASTED_URL} not set")
+
+    monkeypatch.setattr(dispatcher, "_channel_send_slack", _skip)
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=True)
+    assert len(rows) == 1
+    status, summary = rows[0]
+    assert status == "skipped"
+    assert "SENTINELsecret" not in (summary or "")
+    assert "hooks.slack.com" not in (summary or "")
 
 
 def test_dispatch_delivery_failure_isolated(tmp_path, monkeypatch):

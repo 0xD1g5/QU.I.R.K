@@ -56,6 +56,22 @@ from quirk.util.safe_exc import safe_str
 
 logger = logging.getLogger(__name__)
 
+_REDACTED_SKIP_REASON = "skip reason withheld (credential-shaped)"
+
+
+def _safe_skip_reason(exc: DeliverySkipped) -> str:
+    """Return a DeliverySkipped reason that has passed safe_str's redactor.
+
+    270 review WR-01: the reason is persisted in ``error_summary``, so it gets
+    the same credential screen as a failure message. ``safe_str`` collapses a
+    credential-shaped message to the class name; that case stores a fixed
+    reason, never the original text.
+    """
+    screened = safe_str(exc)
+    if screened == type(exc).__name__:
+        return _REDACTED_SKIP_REASON
+    return str(exc.reason)
+
 
 # ---------------------------------------------------------------------------
 # Pluggable channel send functions (monkeypatched in tests)
@@ -352,7 +368,7 @@ def dispatch_notifications(
         except DeliverySkipped as exc:
             # NOTIFY-10: not sent, not failed; the channel already logged why.
             row_slack.status = "skipped"
-            row_slack.error_summary = exc.reason
+            row_slack.error_summary = _safe_skip_reason(exc)
         except Exception as exc:
             row_slack.status = "failed"
             row_slack.error_summary = safe_str(exc)

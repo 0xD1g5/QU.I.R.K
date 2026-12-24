@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from importlib.util import find_spec
 
 from quirk.notify.errors import DeliverySkipped
@@ -22,6 +23,10 @@ from quirk.notify.payload import like_for_like_line
 from quirk.util.url_allowlist import validate_external_url
 
 logger = logging.getLogger(__name__)
+
+# Same shape as quirk.util.server_settings._ENV_NAME_RE (the admin-layer check).
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_INVALID_ENV_NAME_REASON = "configured webhook env var name is invalid or not set"
 
 
 def send_slack(cfg, summary) -> None:
@@ -46,14 +51,22 @@ def send_slack(cfg, summary) -> None:
         )
         raise DeliverySkipped("slack_sdk not installed")
 
-    # Resolve the webhook URL from the named env var
-    url = os.environ.get(cfg.slack_webhook_env, "")
+    # Resolve the webhook URL from the named env var.
+    # 270 review WR-01: a webhook URL pasted into slack_webhook_env is a secret,
+    # so the configured value is echoed only when it is a valid env-var NAME.
+    env_name = cfg.slack_webhook_env
+    if not isinstance(env_name, str) or not _ENV_NAME_RE.match(env_name):
+        logger.warning(
+            "Slack notification skipped — %s", _INVALID_ENV_NAME_REASON
+        )
+        raise DeliverySkipped(_INVALID_ENV_NAME_REASON)
+    url = os.environ.get(env_name, "")
     if not url:
         logger.warning(
             "Slack notification skipped — env var %r not set",
-            cfg.slack_webhook_env,
+            env_name,
         )
-        raise DeliverySkipped(f"env var {cfg.slack_webhook_env} not set")
+        raise DeliverySkipped(f"env var {env_name} not set")
 
     # ISEC-01: SSRF validation at delivery time, before any connection
     result = validate_external_url(url, allow_internal=cfg.allow_internal)

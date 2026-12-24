@@ -2358,7 +2358,9 @@ Every delivery attempt — successful or failed — writes one row to the `integ
 | `error_summary` | `safe_str(exc)` on failure — credential-shaped messages are reduced to the exception class name; the reason on a `skipped` row |
 
 A Slack delivery that is skipped writes a row with `status="skipped"` and the reason in `error_summary`:
-`slack_sdk not installed` or `env var <NAME> not set`. A webhook delivery whose env var is unset stays
+`slack_sdk not installed` or `env var <NAME> not set`. When `slack_webhook_env` is not a valid env-var name (for
+example a webhook URL pasted in by mistake), the reason is `configured webhook env var name is invalid or not set`
+and the configured value is never stored or logged. A webhook delivery whose env var is unset stays
 `failed`. Hardware lifecycle alerts write `scan_id` as
 `host:port:event_type:event_id` instead of a timestamp.
 
