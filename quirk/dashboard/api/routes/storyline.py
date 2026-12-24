@@ -105,12 +105,14 @@ def _theme_attribution_for_finding(
 ) -> Dict[str, Any]:
     """The D-08/D-09 theme join, per <interfaces> in 202-05-PLAN.md.
 
-    Read-only. Returns a dict of the six theme_*/finding_position fields,
-    all `None` on any absence branch (A1: no CLI title, no fingerprint
-    match, or no theme; A2: no modelable lift; A3: item_progress total is
-    0) or on ANY internal failure (missing/empty
+    Read-only. Returns a dict of the seven theme_*/finding_position fields.
+    The six value fields are `None` on any absence branch (A1: no CLI title,
+    no fingerprint match, or no theme; A2: no modelable lift; A3:
+    item_progress total is 0) or on ANY internal failure (missing/empty
     `remediation_item_fingerprints` table, including a pre-Phase-179 DB
-    raising `OperationalError: no such table`) — the whole block is wrapped
+    raising `OperationalError: no such table`). The seventh,
+    `theme_status` (Phase 269 D-08), is never `None`: it is `themed`,
+    `no_theme`, or `undeterminable`. The whole block is wrapped
     in the same advisory try/except posture `_derive_roadmap` uses, so a
     fingerprint-join failure never turns a 200 into a 500 and never blanks
     the narrative section assembled independently by the caller.

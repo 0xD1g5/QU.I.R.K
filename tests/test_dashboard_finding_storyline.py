@@ -30,7 +30,7 @@ from quirk.models import Base, CryptoEndpoint, RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG
 from quirk.ticketing.base import TicketingChannel
 
-_ALL_TEN_KEYS = {
+_ALL_STORYLINE_KEYS = {
     "finding_id",
     "narrative",
     "quantum_impact",
@@ -193,7 +193,7 @@ def test_narrative_present_undersized_rsa_matches_catalog_verbatim():
     assert data["narrative"] == f"{risk_label} — {impact_sentence}"
     assert data["quantum_impact"] == quantum_risk_sentence
     assert data["remediation_guidance"] == REMEDIATION_CATALOG["RSA"]
-    assert set(data.keys()) == _ALL_TEN_KEYS
+    assert set(data.keys()) == _ALL_STORYLINE_KEYS
 
 
 def _seed_http_mtls_pair(TestingSession, *, http_at, tls_at, http_run=None, tls_run=None, port=443):
@@ -270,7 +270,7 @@ def test_narrative_absent_plaintext_http_returns_200_with_nulls():
     assert data["narrative"] is None
     assert data["quantum_impact"] is None
     assert data["remediation_guidance"] is None
-    assert set(data.keys()) == _ALL_TEN_KEYS
+    assert set(data.keys()) == _ALL_STORYLINE_KEYS
 
 
 def test_severity_gate_excludes_low_severity_even_with_keyword():
