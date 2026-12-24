@@ -438,9 +438,8 @@ delta-overlay path (`connectors` key of `POST /api/jobs` and `GET /api/config/ef
 accept these 37 additional non-secret fields, enforced by a single shared validator
 (`quirk.dashboard.api.schemas.validate_connectors_overlay`,
 `_CONNECTOR_DETAIL_KEY_TYPES`) called at all three enforcement points — submit, job-YAML merge,
-and preview — so submit and preview apply the same rules (PARITY-06). One exception: the submit
-request model converts a whole-number float such as `10.0` to an integer before that check, so
-submit accepts it where preview rejects it. See
+and preview — so submit and preview apply the same rules (PARITY-06). Submit and preview validate the
+overlay identically, so `10.0`, `"10"` and `true` for an integer key are rejected by both. See
 [`docs/operators-guide.md` §3.1.4](operators-guide.md#314-connectors-panel--enabling-connectors-and-supplying-credentials-from-the-dashboard-parity-02parity-03-phase-193-parity-05parity-06-phase-197)
 for how these fields render and behave from the New Scan page.
 
@@ -452,8 +451,8 @@ timeout is bounds-checked `1 <= value <= 300` seconds; a bare `true`/`false` is 
 where an `int` is expected (`type(value) is bool` is explicitly rejected for int fields, since
 Python's `bool` is a subtype of `int`). An unrecognized key, or a key with the wrong wire type,
 is rejected with an HTTP 422. The error message names only the offending key, not its value
-(T-197-03), but the `POST /api/jobs` 422 body also carries FastAPI's `input` field, which echoes
-the submitted overlay back to the caller.
+(T-197-03), and the 422 body lists only `type`, `loc` and `msg` for each entry: it never echoes the
+submitted overlay or any other submitted value back to the caller.
 
 **`gke_clusters` / `aks_clusters` object shape:** unlike every other list field (plain strings),
 these two are `list[dict]`. Each GKE element requires exactly `{"name": str, "location": str}`;

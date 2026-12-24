@@ -162,8 +162,9 @@ Three small operator-facing additions shipped in Phase 143:
   and the `/print` export page) shows a persistent "Latest scan: {date} {time}" (or "No scan yet")
   badge in the sidebar. When you pick an older scan in the scan selector it reads "Viewing scan:
   {date} {time}" instead, and "Scan list could not be loaded" in red if the list failed to load.
-  It refreshes on each page change and when a scan finishes, so it tells you which scan you are
-  looking at. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
+  It refreshes on each page change and when a scan finishes (it does not poll), so it tells you
+  which scan you are looking at. "No scan yet" appears only when the list loaded and holds no
+  complete scan. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
 - **`security.trusted_targets` scan-consent allowlist** — an opt-in list of exact hosts/IPs and
   CIDR ranges QUIRK is authorized to scan. Empty/absent = allow-all (backward compatible). The
   two entry points check the same inputs. The CLI checks the config's `targets.fqdns`,
@@ -189,6 +190,9 @@ Three small operator-facing additions shipped in Phase 143:
   unchanged). The signing step activates automatically, with no code changes, the moment a real
   certificate secret is configured; the release notes' unsigned-binary notice is static text and
   would then need editing.
+
+On a short browser window the sidebar's link list scrolls. A fade at its bottom edge means more links
+are below; it disappears once you reach the last link.
 
 ### 2.4.1 `GET /api/config/effective` — auth-gated, unlike `GET /api/config` (PARITY-01, Phase 192)
 
@@ -425,13 +429,14 @@ Two tabs render the same server response two ways:
   (the job config the form generates sets the value, rather than the built-in default) or
   "Preset: {profile}" (the scan profile's preset applied it, for example "Preset: standard"); a
   field with neither badge is a plain default.
-- **Raw YAML** — the identical redacted payload, rendered as indented JSON text under the "Raw
-  YAML" tab label (JSON is valid YAML), for operators who want to copy the exact config into a file.
+- **Raw JSON** — the identical redacted payload, rendered as indented JSON text under the "Raw
+  JSON" tab label (JSON is valid YAML, so the text can be pasted into a config file), for
+  operators who want to copy the exact config.
 
 **Credentials never leave the server.** Any credential-bearing field (e.g. `connectors.vault_token`,
 `security.api_token`) renders only the literal placeholder text `•••• (set)` or `•••• (not set)` —
 never a real value, in either tab, and never inside an editable input. If you ever see a real
-credential value in the Raw YAML tab, that is a redaction bypass and should be reported
+credential value in the Raw JSON tab, that is a redaction bypass and should be reported
 immediately.
 
 The preview shows `•••• (set)` for a credential field you have filled in on the New Scan form, even
@@ -511,8 +516,12 @@ default credentials) and have no dashboard-fillable secret.
 **Enabling a connector with no credential supplied is allowed, not blocked.** Submission succeeds
 rather than the job being rejected. Two checks run before launch, and both only warn. The panel
 shows a non-blocking amber note beneath a connector that is enabled with every credential field
-blank. At submit time the server also returns blank-credential warnings for AD CS, Database and
-SNMP (not Vault or Broker), and the job page repeats them. Neither warning stops you from submitting.
+blank. At submit time the server also returns blank-credential warnings (`credential_warnings`) for
+AD CS, Database, SNMP and Vault (not Broker), and the job page repeats them. Neither warning stops
+you from submitting. The wording says what will happen. For Vault, the panel reads "The Vault phase
+will be skipped and recorded as missing credentials" and the server's `enable_vault` warning says the
+same; for the others, the scan still tries the connector without credentials and reports whatever
+error it gets, for example a failed login.
 Once the scan is running, the Vault phase is the only one that skips for a missing credential: with
 Vault enabled, a Vault address set, and neither `vault_token` nor a `VAULT_TOKEN` environment
 variable, the scan records a `missing-credentials` skip for that phase in its Scan Coverage
@@ -624,8 +633,12 @@ Inside, the panel exposes 24 controls, in these groups:
   connector scanning.
 - **TLS-Designated Ports** — a second port/range field beside TLS Ports, overriding
   `scan.tls_designated_ports`: a plaintext HTTP service found on a port listed here is reported
-  as the HIGH "HTTP on TLS-designated port" finding, in addition to the well-known TLS ports. Same
-  comma-separated format and inline format validation as TLS Ports.
+  as the HIGH "HTTP on TLS-designated port" finding, in addition to the well-known TLS ports.
+  Nothing is scanned differently: the field only changes how a plaintext answer on those ports is
+  reported. Same comma-separated format and inline format validation as TLS Ports. The value you set
+  reaches that scan's own report; dashboard views of a scan (Findings, Trends, notifications) use the
+  console's configured list, not a per-scan one, so they can differ for a scan run with a different
+  list (ledger `261222-designated-ports-not-persisted-per-scan`).
 - **Data Classification** — a Public/Internal/Confidential/Regulated dropdown controlling
   `assessment.data_classification`; see D-21 in the configuration reference for why there is no
   fifth option.
@@ -5056,7 +5069,8 @@ A dimension counts as assessed as soon as one of its questions is answered. A sc
 - The Dimension Radar still plots an unanswered dimension at 0. That is unchanged in Phase 231.
 - An **Overall Maturity** card, shown once the session has a score, reads the overall score, the maturity level and "N of 4 dimensions assessed" (for example 0.67, Below Basic, "3 of 4 dimensions assessed"). With no dimension assessed it reads "—" and "Indeterminate". The level follows the QRAMM maturity levels (Basic from 1.0, Developing from 1.5, Established from 2.5, Advanced from 3.5, Optimizing from 3.95); an overall below 1.0 reads **Below Basic**, because it is under Basic's own floor. Partly answered dimensions often score 0.0, because a dimension's score is its weakest practice area and an unanswered practice scores 0, so a 0.x overall is common early in an assessment.
 - A dimension whose answers changed after the score was saved shows a **Stale — recalculate** badge, "—" for its Raw and Weighted Score, and is left out of the Maturity Distribution. The card's overall itself reads "Stale — recalculate", with no number, maturity level or "N of 4 dimensions assessed", because the saved overall no longer describes the answers either, and the card adds the line "Stale — recalculate: answers changed after this score was saved". Staleness is detected by comparing answered-question **counts**: changing the value of a question that was already answered does not mark the dimension stale, so run **Calculate Score** after any change to the answers.
-- A score saved before Phase 234 carries no answer counts, and its stored overall still averaged a Not assessed dimension in as 0. Its overall reads "Recalculate to apply the updated overall" instead of a maturity level, and every answered dimension reads "Stale — recalculate", because newer answers cannot be ruled out. Both clear when you run **Calculate Score**. Today you see this state on the print/PDF page, which reads the saved score; the Scorecard tab shows a score only after a fresh Calculate Score.
+- A score saved before Phase 234 carries no answer counts, and its stored overall still averaged a Not assessed dimension in as 0. Its overall reads "Recalculate to apply the updated overall" instead of a maturity level, and every answered dimension reads "Stale — recalculate", because newer answers cannot be ruled out. Both clear when you run **Calculate Score**. You see this state on the print/PDF page and on the Scorecard tab, since both read the saved score; the Scorecard loads the session's saved score when the page opens, and a score calculated during the current visit is never replaced by it.
+- If the question catalog fails to load, the page shows "The question catalog could not be loaded. Select Reload Questions to try again." with a **Reload Questions** button. The Scorecard then says "The question catalog could not be loaded, so per-dimension progress is unavailable." instead of listing every dimension as not assessed. The Dimension Radar labels a dimension that was not assessed "(not assessed)" under its name, and the Compliance Map tab shows "Scores appear after Calculate Score." until a score exists.
 
 ### Answering after scoring
 
