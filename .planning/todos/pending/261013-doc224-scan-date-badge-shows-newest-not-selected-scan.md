@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork A); ledge
 priority: low
 area: src/dashboard/src/components/ScanDateBadge.tsx, src/dashboard/src/hooks/useScanList.ts
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.137"
 ---
 

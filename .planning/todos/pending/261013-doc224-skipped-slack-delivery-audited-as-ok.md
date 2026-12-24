@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger part 224-13, docs/configuration.md Notificat
 priority: low
 area: quirk/notify/dispatcher.py, quirk/notify/channels/slack.py, quirk/cli/ticket_cmd.py
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork F); ledge
 priority: low
 area: quirk/intelligence/scope_signature.py (sensor_set derivation and digest fields)
 status: pending
-resolves_phase: null
+resolves_phase: 272
 owner: "999.133"
 ---
 

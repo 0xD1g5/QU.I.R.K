@@ -5,7 +5,7 @@ source: Phase 234 (residual (b), code review IN-07; decision record §10)
 priority: low
 area: src/dashboard/src/context/QRAMMProvider.tsx, src/dashboard/src/components/qramm/ScorecardTab.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.139"
 ---
 

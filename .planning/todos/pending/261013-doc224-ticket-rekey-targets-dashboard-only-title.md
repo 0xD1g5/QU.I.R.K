@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork B4); ledg
 priority: low
 area: quirk/ticketing/base.py (compute_fingerprint docstring), quirk/compliance/__init__.py (FINGERPRINT_TITLE_ALIASES), tests/test_ticketing_fingerprint_stability.py
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

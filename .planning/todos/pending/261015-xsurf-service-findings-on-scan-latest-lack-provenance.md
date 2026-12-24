@@ -5,7 +5,7 @@ source: Phase 228 code review (.planning/phases/228-cross-surface-score-parity/2
 priority: medium
 area: quirk/dashboard/api/routes/scan.py:425-436 (derive_dashboard_finding_items), :446-472 (finding_by_id_and_title)
 status: pending
-resolves_phase: null
+resolves_phase: 272
 owner: "999.137"
 ---
 

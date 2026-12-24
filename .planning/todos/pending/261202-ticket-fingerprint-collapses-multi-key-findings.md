@@ -6,6 +6,7 @@ source: "Phase 245 research, Open Questions"
 priority: low
 area: ticketing
 status: pending
+resolves_phase: 270
 ---
 
 # Ticket fingerprint still merges several weak JWKS keys / SAML certs on one endpoint into one ticket

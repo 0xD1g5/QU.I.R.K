@@ -5,7 +5,7 @@ source: Phase 229 (Finding & State Correctness) D-16 / Pitfall 7
 priority: low
 area: quirk/intelligence/trends.py (list_session_timestamps), quirk/cli/sensor_cmd.py
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

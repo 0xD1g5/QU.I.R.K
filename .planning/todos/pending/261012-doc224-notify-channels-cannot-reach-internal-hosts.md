@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (c
 priority: low
 area: quirk/notify/channels/email.py, webhook.py, slack.py (validate_external_url without allow_internal), quirk/notify/config.py
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

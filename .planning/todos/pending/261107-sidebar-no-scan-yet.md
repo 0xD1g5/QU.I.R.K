@@ -6,7 +6,7 @@ source: Phase 235.4 (5.28.2 release walkthrough and go/no-go)
 priority: low
 area: src/dashboard sidebar
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: null
 ---
 

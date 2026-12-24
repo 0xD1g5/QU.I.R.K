@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork B4); ledg
 priority: medium
 area: quirk/cli/scheduler_cmd.py (_materialize_scan_config suppression log), run_scan.py (no logging configuration)
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.136"
 security_screening: not-sensitive
 screened: 2026-12-09

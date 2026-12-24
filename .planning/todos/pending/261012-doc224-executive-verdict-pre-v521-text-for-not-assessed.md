@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger row DCL-REPORTINT-0179
 priority: low
 area: src/dashboard/src/components/ExecutiveVerdict.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.137"
 ---
 

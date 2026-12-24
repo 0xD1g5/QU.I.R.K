@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS; ledger rows DC
 priority: low
 area: src/dashboard/src/components/ConnectorsPanel.tsx (amber note text), quirk/dashboard/api/routes/jobs.py (_connectors_with_blank_credential_warnings)
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.137"
 ---
 

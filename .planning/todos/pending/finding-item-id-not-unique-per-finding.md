@@ -4,6 +4,7 @@ created: 2026-09-12
 source: phase-202 plan 01/02/06 (D-06); filed at plan 202-08 close
 priority: medium
 requirement: none (latent trap surfaced by STORY-01/STORY-02, not itself a requirement)
+resolves_phase: 272
 ---
 
 # `FindingItem.id` is not a unique finding identifier — a latent trap for any future per-finding feature

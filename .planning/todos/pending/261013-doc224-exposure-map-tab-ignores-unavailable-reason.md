@@ -5,7 +5,7 @@ source: Phase 224 GC3-R3 (part 05, docs/report-interpretation.md §23 honest-abs
 priority: medium
 area: src/dashboard/src/pages/exposure-map.tsx
 status: pending
-resolves_phase: null
+resolves_phase: 268
 owner: "999.137"
 ---
 

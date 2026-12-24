@@ -5,7 +5,7 @@ source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md C
 priority: low
 area: quirk/dashboard/api/schemas.py, quirk/dashboard/api/routes/config.py
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.137"
 ---
 

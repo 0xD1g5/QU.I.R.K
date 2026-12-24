@@ -6,6 +6,7 @@ source: "Phase 245 research, Open Questions"
 priority: low
 area: dashboard
 status: pending
+resolves_phase: 268
 ---
 
 # Compare's CompareFinding has no instance, so several added weak keys show as identical rows

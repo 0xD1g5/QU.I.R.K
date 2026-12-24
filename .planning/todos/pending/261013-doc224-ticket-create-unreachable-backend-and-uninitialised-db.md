@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS fork G; ledger 
 priority: low
 area: quirk/cli/ticket_cmd.py (channel construction, audit DB path)
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

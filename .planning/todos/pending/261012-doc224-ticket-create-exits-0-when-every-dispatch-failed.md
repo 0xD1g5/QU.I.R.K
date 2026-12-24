@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (c
 priority: medium
 area: quirk/cli/ticket_cmd.py, quirk/ticketing/base.py (dispatch_finding), quirk/cli/export_cmd.py
 status: pending
-resolves_phase: null
+resolves_phase: 270
 owner: "999.135"
 ---
 

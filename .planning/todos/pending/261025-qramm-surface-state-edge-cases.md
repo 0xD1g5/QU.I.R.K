@@ -5,7 +5,7 @@ source: Phase 231 review round R1 (WR-02, IN-01..04, IN-06), 231-REVIEW-R1.md; R
 priority: medium
 area: src/dashboard/src/components/qramm/ScorecardTab.tsx, src/dashboard/src/components/qramm/ComplianceMapTab.tsx, src/dashboard/src/lib/qramm-assessment.ts, src/dashboard/src/pages/print.tsx, quirk/dashboard/api/routes/qramm.py
 status: pending
-resolves_phase: null
+resolves_phase: 269
 owner: "999.137"
 ---
 
