@@ -75,6 +75,9 @@ const EMAIL_INTERNAL = (flag: boolean): Record<string, Record<string, unknown>> 
   },
 })
 
+const INTERNAL_REASON =
+  "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused."
+
 describe("ServerSettingsPage sections", () => {
   it("Save Target Security is disabled until the section changes", async () => {
     await open()
@@ -252,6 +255,14 @@ describe("ServerSettingsPage sections", () => {
     const sent = puts[0].notifications as Record<string, Record<string, unknown>>
     expect(sent.email.smtp_host).toBe("smtp2.corp.example")
     expect(JSON.stringify(puts[0])).not.toContain("allow_internal")
+  })
+
+  it("lists the three notification allow_internal keys in the config.yaml-only card with the server-policy reason", async () => {
+    await open()
+    for (const ch of ["email", "webhook", "slack"]) {
+      expect(screen.getByText(`notifications.${ch}.allow_internal`)).toBeDefined()
+    }
+    expect(screen.getAllByText(INTERNAL_REASON)).toHaveLength(3)
   })
 
   it("retention saves both day values", async () => {
