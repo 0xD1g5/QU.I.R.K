@@ -168,8 +168,11 @@ export function ScannerStatusCard({ failures }: { failures: PartialFailureEntry[
             </span>
             <span className="text-sm w-32 shrink-0">{entry.scanner}</span>
             {badgeElement(entry)}
-            <span className="text-muted-foreground text-sm w-28 shrink-0">
-              {entry.error_category}
+            <span
+              className="text-muted-foreground text-sm w-28 shrink-0 whitespace-normal break-words"
+              title={entry.error_category}
+            >
+              {humanSkipCategory(entry.error_category)}
             </span>
             <span
               className="text-sm truncate max-w-[60ch]"
