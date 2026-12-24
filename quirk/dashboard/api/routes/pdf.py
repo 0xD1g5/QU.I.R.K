@@ -1,6 +1,11 @@
 """POST /api/export/pdf — generates a PDF from the /print route using Playwright headless.
 
 Design:
+- Phase 268 D-05: a named scan is resolved with the same function /print's fetch uses
+  BEFORE the Playwright check or any launch, so an unknown id answers 404 (400 for a
+  non-ISO id) immediately, never "Playwright not installed".
+- Phase 268 D-06: the route waits for body[data-ready] (any value) and maps the
+  error status /print publishes (400/404/409/other) to the real 4xx/500.
 - Requires `playwright install chromium` (one-time ~150MB, user runs manually).
 - On success: returns PDF bytes as application/pdf response.
 - On missing chromium: returns HTTP 503 with actionable error message.
@@ -15,11 +20,14 @@ import os
 from typing import Optional
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 from quirk.errors import format_error
 
+from quirk.dashboard.api.deps import get_db
+from quirk.dashboard.api.routes.scan import _resolve_scan_endpoints
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
 
@@ -42,10 +50,40 @@ class ExportPdfRequest(BaseModel):
     # 261120: scan ids are ISO timestamps ("2026-11-19 23:42:32.617768") or scan_run_ids.
     # The allowlist keeps the value from adding a path, query or fragment to the /print URL.
     scan_id: Optional[str] = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9 .:+_-]+$")
+    # Phase 268 D-03: for a NULL-key scan the page has no run id to pin, so it sends the
+    # scan it displayed; /print compares it with the latest and publishes 409 on a mismatch.
+    # Same allowlist as scan_id. When both are present scan_id wins (A-01).
+    expected_scan_id: Optional[str] = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9 .:+_-]+$")
+
+
+def _json(status: int, detail: str) -> Response:
+    return Response(
+        content=json.dumps({"detail": detail}).encode(),
+        status_code=status,
+        media_type="application/json",
+    )
+
+
+def _map_print_error(status: int, had_scan_id: bool) -> Response:
+    """Map the terminal error /print published (data-error-status) to the request's answer.
+
+    Phase 268 D-06/D-07. Never DASHBOARD-012: that code stays for import failure and
+    real driver/browser/timeout failures. A server-side failure (5xx, 0, unknown) is 500.
+    """
+    if status == 400:
+        return _json(400, format_error("DASHBOARD-004"))
+    if status == 404:
+        return _json(404, format_error("DASHBOARD-005" if had_scan_id else "DASHBOARD-006"))
+    if status == 409:
+        return _json(409, format_error("DASHBOARD-016"))
+    return _json(500, format_error("DASHBOARD-013"))
 
 
 @router.post("/export/pdf")
-def export_pdf(body: Optional[ExportPdfRequest] = Body(default=None)) -> Response:
+def export_pdf(
+    body: Optional[ExportPdfRequest] = Body(default=None),
+    db: Session = Depends(get_db),
+) -> Response:
     """POST /api/export/pdf — renders the /print route with Playwright and returns a PDF.
 
     The selected scan lives in the dashboard tab's React state, so the request names it
@@ -53,8 +91,20 @@ def export_pdf(body: Optional[ExportPdfRequest] = Body(default=None)) -> Respons
 
     Returns:
         200: PDF binary (application/pdf)
+        400: scan_id is not an ISO timestamp (DASHBOARD-004)
+        404: no such scan (DASHBOARD-005), decided before any browser launch
+        409: the latest scan changed after the page loaded (DASHBOARD-016)
+        500: /print failed server-side (DASHBOARD-013)
         503: JSON error when Playwright chromium is not installed
     """
+    had_scan_id = body is not None and body.scan_id is not None
+    # D-05: existence only, before the Playwright check; the same rule /print's fetch uses.
+    if had_scan_id:
+        try:
+            _resolve_scan_endpoints(db, body.scan_id)
+        except HTTPException as exc:
+            return _json(exc.status_code, exc.detail)
+
     if sync_playwright is None:
         return Response(
             content=json.dumps({"detail": format_error("DASHBOARD-012")}).encode(),
@@ -82,9 +132,12 @@ def export_pdf(body: Optional[ExportPdfRequest] = Body(default=None)) -> Respons
         )
 
     print_url = f"http://127.0.0.1:{port}/print"
-    if body is not None and body.scan_id is not None:
+    if had_scan_id:
         print_url += "?" + urlencode({"scan_id": body.scan_id}, quote_via=quote)
+    elif body is not None and body.expected_scan_id is not None:
+        print_url += "?" + urlencode({"expect": body.expected_scan_id}, quote_via=quote)
 
+    mapped: Optional[Response] = None
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
@@ -110,18 +163,23 @@ def export_pdf(body: Optional[ExportPdfRequest] = Body(default=None)) -> Respons
                 # Phase 222 D-18: wait for in-flight images (the colophon logo) to
                 # settle before printing. A broken image is also `complete`, so a 404
                 # or aborted decorative asset neither stalls nor fails the export (WR-01).
-                try:
-                    page.wait_for_function(IMAGE_SETTLE_PREDICATE, timeout=15_000)
-                except Exception:  # noqa: BLE001 - decorative; never gate the export
-                    pass
+                if mapped is None:
+                    try:
+                        page.wait_for_function(IMAGE_SETTLE_PREDICATE, timeout=15_000)
+                    except Exception:  # noqa: BLE001 - decorative; never gate the export
+                        pass
 
-                pdf_bytes = page.pdf(
-                    format="A4",
-                    print_background=True,
-                    margin={"top": "16mm", "bottom": "16mm", "left": "12mm", "right": "12mm"},
-                )
+                    pdf_bytes = page.pdf(
+                        format="A4",
+                        print_background=True,
+                        margin={"top": "16mm", "bottom": "16mm", "left": "12mm", "right": "12mm"},
+                    )
             finally:
                 browser.close()
+
+        # Returned after the browser closed so the outer except cannot rewrite it.
+        if mapped is not None:
+            return mapped
 
         return Response(
             content=pdf_bytes,

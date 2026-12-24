@@ -36,10 +36,14 @@ def test_pdf_export_graceful_degradation(dashboard_client):
 class _FakePage:
     """Records the image-settle predicate; optionally raises on it."""
 
-    def __init__(self, image_wait_exc=None):
+    def __init__(self, image_wait_exc=None, ready="true", error_status=None):
         self.predicates = []
         self.urls = []
+        self.selectors = []
         self._exc = image_wait_exc
+        self._ready = ready
+        self._error_status = error_status
+        self.pdf_calls = 0
 
     def route(self, *a, **k):
         pass
@@ -48,7 +52,10 @@ class _FakePage:
         self.urls.append(url)
 
     def wait_for_selector(self, *a, **k):
-        pass
+        self.selectors.append(a[0] if a else None)
+
+    def get_attribute(self, selector, name):
+        return {"data-ready": self._ready, "data-error-status": self._error_status}.get(name)
 
     def wait_for_function(self, expression, **k):
         self.predicates.append(expression)
@@ -56,6 +63,7 @@ class _FakePage:
             raise self._exc
 
     def pdf(self, **k):
+        self.pdf_calls += 1
         return b"%PDF-1.4 fake"
 
 
@@ -114,10 +122,29 @@ def _query(url):
     return parsed.path, parse_qs(parsed.query)
 
 
+def _seed_keyed_scan(client, run_id, host="web-1", scanned_at=None):
+    from datetime import datetime
+
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.models import CryptoEndpoint
+
+    db = sessionmaker(bind=client.quirk_engine)()
+    try:
+        db.add(CryptoEndpoint(
+            host=host, port=80, protocol="HTTP", severity=None,
+            scan_run_id=run_id, scanned_at=scanned_at or datetime(2026, 11, 19, 23, 45, 0),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
 def test_pdf_export_prints_the_selected_scan(dashboard_client):
     import unittest.mock as mock
 
     scan_id = "2026-11-19 23:42:32.617768"
+    _seed_keyed_scan(dashboard_client, scan_id)  # 268 D-05: the route pre-resolves the id
     page = _FakePage()
     with mock.patch("quirk.dashboard.api.routes.pdf.sync_playwright", _fake_playwright(page)):
         resp = dashboard_client.post("/api/export/pdf", json={"scan_id": scan_id})
