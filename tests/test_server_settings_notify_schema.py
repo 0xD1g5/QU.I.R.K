@@ -28,6 +28,13 @@ PLAIN_NOTIFY_FIELDS = {
     },
     "webhook": {"timeout_seconds"},
 }
+# Phase 270 D-02: reviewed fields that exist but are NEVER admin-settable
+# (YAML / server policy only). Deliberately not part of PLAIN_NOTIFY_FIELDS.
+SERVER_POLICY_NOTIFY_FIELDS = {
+    "slack": {"allow_internal"},
+    "email": {"allow_internal"},
+    "webhook": {"allow_internal"},
+}
 PLAIN_NOTIFY_TOP = {"trigger_score_floor", "notify_on_hardware_lifecycle"}
 
 
@@ -57,7 +64,10 @@ def test_every_live_notify_field_is_dispositioned():
         for f in dataclasses.fields(cls):
             if f.name.endswith("_env"):
                 continue
-            assert f.name in PLAIN_NOTIFY_FIELDS.get(ch, set()), (
+            assert f.name in (
+                PLAIN_NOTIFY_FIELDS.get(ch, set())
+                | SERVER_POLICY_NOTIFY_FIELDS.get(ch, set())
+            ), (
                 f"notifications.{ch}.{f.name} is new: name it *_env if it holds a "
                 "secret's env-var name, or review it and add it to PLAIN_NOTIFY_FIELDS"
             )
@@ -114,6 +124,7 @@ _GOOD_EMAIL = {
     {"slack": {"dashboard_base_url": "https://dash.example.com"}},
     {"webhook": {"hmac_key_env": "QUIRK_NOTIFY_HMAC"}},
     {"webhook": {"url_env": "QUIRK_NOTIFY_URL", "timeout_seconds": None}},
+    {"email": {**_GOOD_EMAIL, "allow_internal": True}},
     {"trigger_score_floor": None},
     {"trigger_score_floor": "-5"},
     {"notify_on_hardware_lifecycle": "yes"},
@@ -145,6 +156,33 @@ def test_put_null_smtp_port_is_422_not_saved(env):
     )
     assert r.status_code == 422, r.text
     assert "notifications.email.smtp_port" in r.text
+    from quirk.models import ServerSetting
+
+    assert Session().query(ServerSetting).count() == 0
+
+
+_CHANNEL_BLOCKS = {
+    "email": _GOOD_EMAIL,
+    "webhook": {"url_env": "QUIRK_NOTIFY_URL"},
+    "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK"},
+}
+
+
+@pytest.mark.parametrize("flag", [True, False])
+@pytest.mark.parametrize("ch", ["email", "webhook", "slack"])
+def test_put_allow_internal_is_422_server_policy(env, ch, flag):
+    client, Session, _p = env
+    r = client.put(
+        "/api/settings",
+        json={"changes": {"notifications": {ch: {**_CHANNEL_BLOCKS[ch], "allow_internal": flag}}}},
+        headers=H,
+    )
+    assert r.status_code == 422, r.text
+    expected = f"notifications.{ch}.allow_internal: is server policy; set it in config.yaml"
+    assert expected in r.text
+    # names the key only: the submitted value never follows it
+    assert expected + "true" not in r.text.lower()
+    assert "true" not in r.text.lower().replace(expected, "")
     from quirk.models import ServerSetting
 
     assert Session().query(ServerSetting).count() == 0

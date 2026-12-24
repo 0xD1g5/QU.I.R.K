@@ -212,6 +212,13 @@ def _notifications(key: str, value: Any) -> dict:
         if not isinstance(sub, Mapping):
             raise ValueError(f"{key}.{top}: must be a mapping")
         for field_name, field_value in sub.items():
+            if field_name == "allow_internal":
+                # Phase 270 D-02: SSRF reach widens only through config.yaml.
+                # Refused before the schema check so it holds whether or not
+                # the dataclass field exists; names the key, never the value.
+                raise ValueError(
+                    f"{key}.{top}.allow_internal: is server policy; set it in config.yaml"
+                )
             if field_name not in _NOTIFY_SCHEMA[top]:
                 raise ValueError(f"{key}.{top}: unknown field {str(field_name)[:32]!r}")
             _check_notify_field(
