@@ -16,6 +16,7 @@ Design:
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Optional
 from urllib.parse import quote, urlencode
@@ -32,6 +33,8 @@ from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.middleware.csrf import require_csrf
 
 router = APIRouter(dependencies=[Depends(require_auth), Depends(require_csrf)])
+
+logger = logging.getLogger(__name__)
 
 # Phase 222 WR-01: images must SETTLE (loaded or errored), not decode. A broken
 # image is `complete` with naturalWidth 0, so it cannot stall the export.
@@ -183,7 +186,12 @@ def export_pdf(
                         margin={"top": "16mm", "bottom": "16mm", "left": "12mm", "right": "12mm"},
                     )
             finally:
-                browser.close()
+                # IN-07: a dead Chromium can raise here; that must not replace the
+                # response already decided above (mapped error or the PDF bytes).
+                try:
+                    browser.close()
+                except Exception as close_exc:  # noqa: BLE001
+                    logger.warning("PDF export: browser.close() failed (ignored): %s", close_exc)
 
         # Returned after the browser closed so the outer except cannot rewrite it.
         if mapped is not None:

@@ -149,3 +149,31 @@ def test_export_follows_the_displayed_scan_after_a_newer_one(dashboard_client):
     resp = _post(dashboard_client, _fake_playwright(page), json={"scan_id": captured})
     assert resp.status_code == 200, resp.text
     assert parse_qs(urlparse(page.urls[0]).query) == {"scan_id": [RUN]}
+
+
+def test_browser_close_failure_does_not_replace_a_mapped_error(dashboard_client, caplog):
+    """IN-07: a dead Chromium raising from close() keeps the already-decided answer."""
+    import logging
+
+    page = _FakePage(ready="error", error_status="409")
+    launcher = _fake_playwright(page)
+    browser = launcher.return_value.__enter__.return_value.chromium.launch.return_value
+    browser.close.side_effect = RuntimeError("browser already dead")
+    with caplog.at_level(logging.WARNING, logger="quirk.dashboard.api.routes.pdf"):
+        resp = _post(dashboard_client, launcher, json={"expected_scan_id": "2026-11-10T10:07:00"})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == format_error("DASHBOARD-016")
+    assert any(
+        r.levelno == logging.WARNING and "browser.close() failed" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_browser_close_failure_does_not_discard_the_pdf(dashboard_client):
+    page = _FakePage(ready="true")
+    launcher = _fake_playwright(page)
+    browser = launcher.return_value.__enter__.return_value.chromium.launch.return_value
+    browser.close.side_effect = RuntimeError("browser already dead")
+    resp = _post(dashboard_client, launcher)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
