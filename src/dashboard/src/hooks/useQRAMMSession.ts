@@ -102,6 +102,23 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
             ctx.resetAnswers(map)
             seededRef.current = latest.session_id
           }
+          // Phase 269 D-19 (QRAMM-22): show the session's saved score, as the print page
+          // does. Advisory only: any failure is swallowed and never sets `error`. The
+          // provider refuses to apply it over a score calculated since `startedGeneration`.
+          if (!cancelled) {
+            const startedGeneration = ctx.getCalcGeneration?.() ?? 0
+            try {
+              const detailResp = await fetchApi(`/api/qramm/sessions/${latest.session_id}`)
+              if (detailResp.ok) {
+                const detail = await detailResp.json()
+                if (!cancelled && detail.score != null) {
+                  ctx.hydrateSavedScore?.(detail.score, startedGeneration)
+                }
+              }
+            } catch {
+              // SPA-fallback HTML, network failure or 5xx: hydration is best-effort.
+            }
+          }
         }
       } catch (err) {
         if (!cancelled) {
