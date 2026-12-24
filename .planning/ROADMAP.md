@@ -164,7 +164,19 @@ Plans:
   3. The sidebar scan-date badge shows the selected scan's date, updates when a scan finishes, and shows a load error instead of "No scan yet"; at a 877px-high viewport with the scan selector shown, a browser test reaches every sidebar link.
   4. A QRAMM catalog load failure is shown to the operator, "Compliance map updated." is announced only after a successful reload, `coverage_status` is a closed type, and the Scorecard's legacy Recalculate branch is either reachable (a saved pre-4.x score hydrates on session load) or removed, per 269-CONTEXT.md.
   5. At 1440px the Executive Scanner Status category cell does not overrun the detail column, and the Roadmap "Projected score" value meets 4.5:1 contrast in the light theme while other surfaces using the shared status token are unchanged; `docs/report-interpretation.md` and `docs/operators-guide.md` reflect any changed labels.
-**Plans**: TBD
+**Plans**: 10 plans
+
+Plans:
+- [ ] 269-01-PLAN.md — API: overlay before-validator + non-dict guard, app-wide no-echo 422 handler, storyline theme_status, closed coverage_status
+- [ ] 269-02-PLAN.md — Copy: verdict sentences, Raw JSON tab, TLS helper, per-connector blank-credential warnings (panel + server, Vault), storyline A1a/A1b
+- [ ] 269-03-PLAN.md — Shared scan-list provider (refresh once / on route change) and the scan-date badge states
+- [ ] 269-04-PLAN.md — QRAMM catalog error + Reload Questions, announcement disarm, pre-score caption, not-assessed radar labels (screen + print)
+- [ ] 269-05-PLAN.md — QRAMM saved-score hydration on session load with the never-overwrite guard
+- [ ] 269-06-PLAN.md — 1440x877 sidebar reachability + Scanner Status overflow checks in the required axe gate; category plain words; scroll cue
+- [ ] 269-07-PLAN.md — Projected score token (--quantum-safe), projected_score in the axe fixture, revert proof
+- [ ] 269-08-PLAN.md — Rebuilt bundle; Linux-regenerated a11y baselines via workflow_dispatch; gate observed green
+- [ ] 269-09-PLAN.md — Docs (report-interpretation, operators-guide, configuration), master guide, doc-claim re-anchors, CHANGELOG, vault
+- [ ] 269-10-PLAN.md — UAT Series 269, coverage gaps, disposition ledger, new LEDGER rows, phase-close list
 **UI hint**: yes
 
 ### Phase 270: Notifications & Ticketing Truth
@@ -200,7 +212,14 @@ Plans:
   2. The dashboard finding deriver, the Executive and Technical reports and /print show the same REST fuzz findings as the CLI evaluator, and the cross-surface vocabulary parity tests fail if any surface drifts.
   3. `SCORING_VERSION` reads 4.2, the before/after score movement on the fixture corpus is recorded in the phase artifacts, and any golden fixture is regenerated once.
   4. No doc states a REST fuzz title, severity or placement the product does not render: `docs/report-interpretation.md`, `docs/configuration.md` and the regenerated `docs/quirk-master-guide.md` match the rendered findings, and the master-guide freshness gate is green.
-**Plans**: TBD
+**Plans**: 7 plans
+- [ ] 271-01-PLAN.md — Probe truth: leaf catalogue, HSTS/cipher/downgrade probe fixes, catalogue severities, observation marker, one alg_confusion per run (wave 1)
+- [ ] 271-02-PLAN.md — rest_fuzz_findings on both derivers, shared TLS helpers, rest_fuzz_* divergence families, SCORING_VERSION 4.2 (wave 2)
+- [ ] 271-03-PLAN.md — Seven-surface, render, /print and storyline proof; golden, scoring-surface and deriver gate sweep (wave 3)
+- [ ] 271-04-PLAN.md — D-11 score-movement measurement and 258 family census -> 271-SCORE-MOVEMENT.md (wave 4)
+- [ ] 271-05-PLAN.md — Chaos-lab §3.21, fuzz-target oracle, lab README, operators-guide §3.2, master guide regen (wave 4)
+- [ ] 271-06-PLAN.md — configuration.md, report-interpretation.md v4.2 + measured movement, CHANGELOG [Unreleased] (wave 5)
+- [ ] 271-07-PLAN.md — UAT Series 271, coverage worklist, LEDGER rows, vault sync, hygiene sweep (wave 6)
 **UI hint**: yes
 
 ### Phase 272: Finding Identity & Closure Truth
