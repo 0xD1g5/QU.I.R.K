@@ -605,3 +605,27 @@ def test_persistence_failure_before_dispatch_says_nothing_was_saved(
     assert ei.value.code == 2
     assert "no audit records were saved" in capsys.readouterr().err
     chan.dispatch_finding.assert_not_called()
+
+
+@pytest.mark.parametrize("backend", ["jira", "servicenow"])
+def test_missing_backend_block_exits_before_db_is_created(
+    tmp_path, monkeypatch, capsys, backend
+) -> None:
+    """270 review IN-02: a run that exits 2 on a missing backend block must
+    not create or migrate the audit database first."""
+    db = tmp_path / "never" / "created.db"
+    db.parent.mkdir()
+    monkeypatch.setenv("QUIRK_DB_PATH", str(db))
+    f = _setup(tmp_path, 1)
+    cfg = MagicMock()
+    cfg.jira = None
+    cfg.servicenow = None
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.db.init_db") as init:
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f), "--backend", backend])
+    assert ei.value.code == 2
+    assert f"[ticketing.{backend}] block not configured" in capsys.readouterr().err
+    init.assert_not_called()
+    assert not db.exists()

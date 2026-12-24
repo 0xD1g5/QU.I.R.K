@@ -156,7 +156,28 @@ def run_ticket(argv: list[str]) -> None:
     # Imported once here so no later branch makes these names function-local.
     from quirk.db import get_session, init_db  # noqa: PLC0415
 
+    scan_id = Path(findings_path).stem[:64]  # drop .json, cap at String(64) (WR-03)
+
+    # 270 review IN-02: check the backend block exists before touching the DB,
+    # so a run that is about to exit 2 does not create or migrate it.
+    if args.backend == "servicenow" and cfg.servicenow is None:
+        print(
+            "ERROR: [ticketing.servicenow] block not configured. "
+            "Add a servicenow sub-block to QUIRK_CONFIG_PATH.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    if args.backend != "servicenow" and cfg.jira is None:
+        print(
+            "ERROR: [ticketing.jira] block not configured. "
+            "Add a jira sub-block to QUIRK_CONFIG_PATH.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     # D-13: a fresh install has no tables; create them so failed rows persist.
+    # Runs before backend construction and dispatch, so no ticket is created
+    # when the audit DB cannot be initialised.
     try:
         init_db(db_path)
     except Exception as exc:
@@ -165,16 +186,8 @@ def run_ticket(argv: list[str]) -> None:
             file=sys.stderr,
         )
         sys.exit(2)
-    scan_id = Path(findings_path).stem[:64]  # drop .json, cap at String(64) (WR-03)
 
     if args.backend == "servicenow":
-        if cfg.servicenow is None:
-            print(
-                "ERROR: [ticketing.servicenow] block not configured. "
-                "Add a servicenow sub-block to QUIRK_CONFIG_PATH.",
-                file=sys.stderr,
-            )
-            sys.exit(2)
         try:
             from quirk.ticketing.servicenow import ServiceNowChannel  # noqa: PLC0415
             channel = ServiceNowChannel(cfg.servicenow)
@@ -185,13 +198,6 @@ def run_ticket(argv: list[str]) -> None:
             )
             sys.exit(2)
     else:  # default: jira
-        if cfg.jira is None:
-            print(
-                "ERROR: [ticketing.jira] block not configured. "
-                "Add a jira sub-block to QUIRK_CONFIG_PATH.",
-                file=sys.stderr,
-            )
-            sys.exit(2)
         try:
             from quirk.ticketing.jira import JiraChannel  # noqa: PLC0415
             channel = JiraChannel(cfg.jira)
