@@ -231,7 +231,14 @@ Plans:
   2. The finding storyline endpoint and the dashboard resolve a finding by `finding_key` alone, and the Storyline opens for a finding with no endpoint id.
   3. Email, broker and code-signing findings on `/api/scan/latest` carry id, segment and compliance provenance and open in the finding detail drawer.
   4. With fleet sensors registered that took no part in either scan, two identical CLI scans close findings against each other (sensor set scoped or dropped per 272-CONTEXT.md).
-**Plans**: TBD
+**Plans**: 7 plans in 6 waves
+- [ ] 272-01-PLAN.md — finding_key: base_finding_key over 270's ticket fingerprint, assign_finding_keys with deterministic -N suffix, FindingItem.finding_key, uniqueness/shuffle/frozen-date tests, post-271 collision census (wave 1)
+- [ ] 272-02-PLAN.md — Row-paired email/broker/codesign/bearer evaluators, provenance on /api/scan/latest service findings, report byte-identity + family census + CBOM goldens (wave 2)
+- [ ] 272-03-PLAN.md — sensor_set = participant sensors (no version bump), D-17 closure tests red on parent, operators-guide §15 + DCL re-claims, PAIRING-MOVEMENT evidence (wave 1)
+- [ ] 272-04-PLAN.md — GET /api/findings/by-key/{finding_key}/storyline, FindingStoryline.finding_key + nullable finding_id, theme-join refactor, D-10 timing (wave 3)
+- [ ] 272-05-PLAN.md — Dashboard: TS types, useFindingStoryline by key, A6 disabled state and row-click guard removed, fixtures, a11y fixture, §19 doc + DCL-OPS-B-0460 REMOVED (wave 4)
+- [ ] 272-06-PLAN.md — report-interpretation identity table, provenance and storyline reach; CHANGELOG [Unreleased] (wave 5)
+- [ ] 272-07-PLAN.md — Bundle rebuild, UAT Series 272, coverage worklist, disposition ledger, LEDGER evidence + new rows, vault, hygiene (wave 6)
 **UI hint**: yes
 
 ### Phase 273: Generated CLI Reference
