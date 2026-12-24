@@ -256,7 +256,10 @@ def load_admin_notifications_config(db) -> "NotifyCfg | None":
             return None
         cfg = _parse_notify_cfg(value)
         # Phase 270 D-02 (defense in depth): the admin layer can never widen
-        # SSRF reach, even if a stored value carries allow_internal.
+        # SSRF reach, even if a stored value carries allow_internal. The admin
+        # validator refuses the key, so this only fires if that check is ever
+        # relaxed; server_job_block strips it on the job-YAML path the same way
+        # (270 review IN-04; pinned by test_load_admin_notifications_force_clear_fires).
         for name in ("slack", "email", "webhook"):
             channel = getattr(cfg, name)
             if channel is not None:

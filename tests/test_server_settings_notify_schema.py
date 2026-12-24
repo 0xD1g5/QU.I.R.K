@@ -337,3 +337,55 @@ def test_allow_internal_reason_does_not_overstate_the_metadata_guard():
         assert "always" not in reason.lower()
         assert "checked before sending" in reason
         assert "link-local" in reason
+
+
+# ---------------------------------------------------------------------------
+# 270 review IN-04: allow_internal never leaves the server through a
+# non-config.yaml source. Today the admin validator refuses the key, so these
+# tests simulate a stored value that got past it (a future relaxation, or a
+# row written by hand) and prove each defensive strip fires.
+# ---------------------------------------------------------------------------
+
+_ADMIN_NOTIFY_WITH_INTERNAL = {
+    "trigger_score_floor": -5,
+    "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK", "allow_internal": True},
+    "email": {
+        "smtp_host": "relay.internal", "smtp_port": 587, "from_addr": "a@b.c",
+        "to_addrs": ["x@y.z"], "allow_internal": True,
+    },
+    "webhook": {"url_env": "QUIRK_NOTIFY_HOOK", "allow_internal": True},
+}
+
+
+def test_server_job_block_strips_allow_internal_from_admin_notifications():
+    from quirk.util import server_settings as ss
+
+    resolved = ss.ResolvedServerSettings(
+        values={"notifications": _ADMIN_NOTIFY_WITH_INTERNAL},
+        sources={"notifications": "admin"},
+    )
+    block = ss.server_job_block(resolved)
+    notif = block["notifications"]
+    for ch in ("slack", "email", "webhook"):
+        assert "allow_internal" not in notif[ch], ch
+    # The resolved value itself is not mutated.
+    assert _ADMIN_NOTIFY_WITH_INTERNAL["slack"]["allow_internal"] is True
+    # The job YAML the lifecycle notifier reads therefore cannot opt in.
+    cfg = ss.apply_server_block({}, block)
+    assert all("allow_internal" not in cfg["notifications"][c] for c in ("slack", "email", "webhook"))
+
+
+def test_load_admin_notifications_force_clear_fires(monkeypatch):
+    import quirk.util.server_settings as ss
+    from quirk.notify.config import load_admin_notifications_config
+
+    resolved = ss.ResolvedServerSettings(
+        values={"notifications": _ADMIN_NOTIFY_WITH_INTERNAL},
+        sources={"notifications": "admin"},
+    )
+    monkeypatch.setattr(ss, "resolve_server_settings", lambda db: resolved)
+    cfg = load_admin_notifications_config(object())
+    assert cfg is not None
+    assert cfg.slack.allow_internal is False
+    assert cfg.email.allow_internal is False
+    assert cfg.webhook.allow_internal is False

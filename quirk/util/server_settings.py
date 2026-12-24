@@ -477,8 +477,26 @@ def server_job_block(resolved: ResolvedServerSettings) -> dict:
     if v.get("remediation_aliases"):
         block["remediation_aliases"] = dict(v["remediation_aliases"])
     if s.get("notifications") == "admin" and v.get("notifications"):
-        block["notifications"] = v["notifications"]
+        block["notifications"] = _without_allow_internal(v["notifications"])
     return block
+
+
+def _without_allow_internal(notifications: Mapping) -> dict:
+    """Copy of an admin notifications block with every channel's
+    ``allow_internal`` removed (270 review IN-04).
+
+    The admin validator already refuses the key, so this never changes a value
+    today. It keeps the job YAML, which the hardware-lifecycle notifier reads
+    through ``load_notifications_config``, from carrying an opt-in that did not
+    come from config.yaml if that validator is ever relaxed (Phase 270 D-02).
+    """
+    out: dict = {}
+    for top, sub in notifications.items():
+        if isinstance(sub, Mapping):
+            out[top] = {k: val for k, val in sub.items() if k != "allow_internal"}
+        else:
+            out[top] = sub
+    return out
 
 
 def apply_server_block(config: dict, server_block: Optional[Mapping]) -> dict:
