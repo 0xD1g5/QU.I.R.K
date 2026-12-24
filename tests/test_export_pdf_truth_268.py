@@ -85,6 +85,55 @@ def test_dashboard_016_wording():
     assert "Reload the page and export again." in text
 
 
+@pytest.mark.parametrize(
+    "status,named,expect_status,code",
+    [
+        ("400", True, 400, "DASHBOARD-004"),
+        ("404", True, 404, "DASHBOARD-005"),
+        ("404", False, 404, "DASHBOARD-006"),
+        ("409", False, 409, "DASHBOARD-016"),
+        ("500", True, 500, "DASHBOARD-013"),
+        ("0", False, 500, "DASHBOARD-013"),
+        ("garbage", False, 500, "DASHBOARD-013"),
+        (None, False, 500, "DASHBOARD-013"),
+    ],
+)
+def test_print_error_maps(dashboard_client, status, named, expect_status, code):
+    page = _FakePage(ready="error", error_status=status)
+    launcher = _fake_playwright(page)
+    if named:
+        _seed_keyed_scan(dashboard_client, RUN)  # pre-check passes; render then reports the error
+        body = {"scan_id": RUN}
+    else:
+        body = {"expected_scan_id": "2026-11-10T10:07:00"}
+    resp = _post(dashboard_client, launcher, json=body)
+    assert resp.status_code == expect_status, resp.text
+    assert resp.json()["detail"] == format_error(code)
+    assert resp.json()["detail"] != format_error("DASHBOARD-012")
+    assert page.selectors == ["body[data-ready]"]
+    assert page.pdf_calls == 0
+    browser = launcher.return_value.__enter__.return_value.chromium.launch.return_value
+    browser.close.assert_called_once()
+
+
+def test_print_ready_true_still_exports(dashboard_client):
+    page = _FakePage(ready="true")
+    resp = _post(dashboard_client, _fake_playwright(page))
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert page.pdf_calls == 1
+
+
+def test_real_wait_timeout_still_reports_dashboard_012(dashboard_client):
+    class _Slow(_FakePage):
+        def wait_for_selector(self, *a, **k):
+            raise Exception("Timeout 15000ms exceeded")
+
+    resp = _post(dashboard_client, _fake_playwright(_Slow()))
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == format_error("DASHBOARD-012")
+
+
 def test_export_follows_the_displayed_scan_after_a_newer_one(dashboard_client):
     """D-04 route leg: a POST built per D-02 pins the first run after a newer one lands."""
     run2 = "2026-11-10T11:00:00.654321+00:00"

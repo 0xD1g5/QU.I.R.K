@@ -159,7 +159,13 @@ def export_pdf(
                 page.route("**/*", _abort_non_loopback)
 
                 page.goto(print_url, wait_until="networkidle", timeout=30_000)
-                page.wait_for_selector('body[data-ready="true"]', timeout=15_000)
+                # D-06: any data-ready value ends the wait; "error" carries /print's status.
+                # (An auth-enabled /print login shell still times out to DASHBOARD-012: out of scope.)
+                page.wait_for_selector("body[data-ready]", timeout=15_000)
+                state = page.get_attribute("body", "data-ready")
+                if state == "error":
+                    raw = page.get_attribute("body", "data-error-status") or "0"
+                    mapped = _map_print_error(int(raw) if raw.isdigit() else 0, had_scan_id)
                 # Phase 222 D-18: wait for in-flight images (the colophon logo) to
                 # settle before printing. A broken image is also `complete`, so a 404
                 # or aborted decorative asset neither stalls nor fails the export (WR-01).
