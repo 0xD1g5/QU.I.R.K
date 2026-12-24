@@ -74,3 +74,36 @@ def test_dashboard_consumer_shape_kept():
     first = r.json()["detail"][0]
     assert isinstance(first["msg"], str)
     assert isinstance(first["loc"], list)
+
+
+# Phase 269 review CR-01: the effective-config preview validates `advanced`
+# and `assessment` itself (model_validate), so its 422 never passed through
+# the app-wide handler and echoed input_value plus the pydantic URL.
+
+
+def test_preview_advanced_422_never_echoes_submitted_values():
+    import json as _json
+
+    r = _client().get(
+        "/api/config/effective",
+        params={"advanced": _json.dumps({"ports_tls": SENTINEL * 40})},
+    )
+    assert r.status_code == 422, r.text
+    assert SENTINEL not in r.text
+    assert "input_value" not in r.text
+    assert "errors.pydantic.dev" not in r.text
+    _assert_shape(r.json())
+
+
+def test_preview_assessment_422_never_echoes_submitted_values():
+    import json as _json
+
+    r = _client().get(
+        "/api/config/effective",
+        params={"assessment": _json.dumps({"crown_jewels": [{SENTINEL: 1}]})},
+    )
+    assert r.status_code == 422, r.text
+    assert SENTINEL not in r.text
+    assert "input_value" not in r.text
+    assert "errors.pydantic.dev" not in r.text
+    _assert_shape(r.json())

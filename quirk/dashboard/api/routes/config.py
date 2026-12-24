@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from sqlalchemy.orm import Session
@@ -72,6 +73,21 @@ from quirk.dashboard.api.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _no_echo_validation_error(
+    exc: ValidationError, param: str
+) -> RequestValidationError:
+    """Phase 269 review CR-01 (D-11, T-197-03): re-raise a preview-side
+    pydantic ValidationError as a RequestValidationError, so the one app-wide
+    handler in app.py owns the 422 shape ([{type, loc, msg}], no input, ctx
+    or url).  str(ValidationError) carries input_value and the pydantic URL."""
+    return RequestValidationError(
+        [
+            {**err, "loc": ("query", param, *err.get("loc", ()))}
+            for err in exc.errors()
+        ]
+    )
 
 
 @router.get("/config", response_model=ConfigResponse)
@@ -311,7 +327,7 @@ def get_effective_config(
         try:
             advanced_model = AdvancedScanFields.model_validate(advanced_raw)
         except ValidationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _no_echo_validation_error(exc, "advanced") from None
         # Phase 194 / PARITY-04 / D-03 / D-16: build_advanced_overlays calls
         # parse_port_spec, which raises ValueError on a malformed ports_tls
         # (AdvancedScanFields only bounds it by max_length, not numerically).
@@ -357,7 +373,7 @@ def get_effective_config(
                 _json_param(assessment, "assessment", dict)
             )
         except ValidationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _no_echo_validation_error(exc, "assessment") from None
     targets_overlay: Optional[dict] = None
     if assessment_model is not None or include_list or exclude_list:
         _, extra_assessment, targets_overlay = build_per_scan_overlays(
