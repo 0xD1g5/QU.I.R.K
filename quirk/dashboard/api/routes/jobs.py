@@ -119,6 +119,24 @@ def _utcnow_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _parse_port_spec_fixed_error(field_name: str, raw: str) -> list:
+    """Run `parse_port_spec`, re-raising a fixed message that names the field.
+
+    Phase 269 gap closure (DASH-14 / SC2): the parser's own message quotes the
+    offending token, and the route turns it into a 422 body.  The dashboard
+    answers with a fixed sentence instead; the CLI keeps the parser's message.
+    """
+    from quirk.util.port_spec import parse_port_spec
+
+    try:
+        return parse_port_spec(raw)
+    except ValueError:
+        raise ValueError(
+            f"{field_name} is not a valid port list "
+            "(integers or low-high ranges in 1-65535, separated by commas)"
+        ) from None
+
+
 def build_advanced_overlays(
     advanced: Optional[AdvancedScanFields],
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -131,8 +149,6 @@ def build_advanced_overlays(
     `parse_port_spec` propagates to the caller (converted to 422 by the same
     `except ValueError` sites `connectors_overlay` already uses).
     """
-    from quirk.util.port_spec import parse_port_spec
-
     scan_overlay: Dict[str, Any] = {}
     assessment_overlay: Dict[str, Any] = {}
     if advanced is None:
@@ -141,7 +157,9 @@ def build_advanced_overlays(
     values = advanced.model_dump(exclude_unset=True)
 
     if "ports_tls" in values:
-        scan_overlay["ports_tls"] = parse_port_spec(values["ports_tls"])
+        scan_overlay["ports_tls"] = _parse_port_spec_fixed_error(
+            "advanced.ports_tls", values["ports_tls"]
+        )
     if "tls_enum_mode" in values:
         scan_overlay["tls_enum_mode"] = values["tls_enum_mode"]
     if "include_sni" in values:
@@ -203,11 +221,11 @@ def build_advanced_overlays(
     if "motion_concurrency" in values:
         scan_overlay["motion_concurrency"] = values["motion_concurrency"]
 
-    # Phase 198 / D-03: reuse the same parse_port_spec already imported
-    # above for ports_tls -- no second parser.
+    # Phase 198 / D-03: reuse the same fixed-message port-spec helper
+    # as ports_tls -- no second parser.
     if "tls_designated_ports" in values:
-        scan_overlay["tls_designated_ports"] = parse_port_spec(
-            values["tls_designated_ports"]
+        scan_overlay["tls_designated_ports"] = _parse_port_spec_fixed_error(
+            "advanced.tls_designated_ports", values["tls_designated_ports"]
         )
 
     if "data_classification" in values:
@@ -307,7 +325,6 @@ def build_job_config_dict(
     block the dict is byte-identical to before.
     """
     from quirk.interactive import CONSULTING_TLS_PORTS  # importable side-effect-free
-    from quirk.util.port_spec import parse_port_spec
 
     target_list = [t.strip() for t in targets.split(",") if t.strip()]
     fqdns = [t for t in target_list if "/" not in t]
@@ -325,7 +342,7 @@ def build_job_config_dict(
     elif port_scope == "custom":
         scan_block = {
             "concurrency": 100,
-            "ports_tls": parse_port_spec(custom_ports or ""),
+            "ports_tls": _parse_port_spec_fixed_error("custom_ports", custom_ports or ""),
             "include_sni": True,
             # Phase 249 A-06: marker so run_scan sends exactly ports_tls to nmap.
             "nmap_port_scope": "custom",
@@ -1061,8 +1078,17 @@ def create_job(payload: ScanSubmitRequest, db: Session = Depends(get_db)) -> dic
     from quirk.util.targets import parse_target_tokens
     try:
         valid_fqdns, valid_cidrs = parse_target_tokens(payload.targets)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError:
+        # Phase 269 gap closure (DASH-14 / SC2): the parser's message quotes
+        # the bad token; the dashboard answers with a fixed sentence instead.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "targets contains an entry that is not a valid hostname, IP "
+                "address or CIDR range (use a comma-separated list such as "
+                "example.com,10.0.0.5,192.168.1.0/24)"
+            ),
+        ) from None
 
     all_valid_tokens = valid_fqdns + valid_cidrs
     if not all_valid_tokens:

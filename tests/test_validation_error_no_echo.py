@@ -107,3 +107,119 @@ def test_preview_assessment_422_never_echoes_submitted_values():
     assert "input_value" not in r.text
     assert "errors.pydantic.dev" not in r.text
     _assert_shape(r.json())
+
+
+# Phase 269 gap closure (DASH-14 / SC2): the route-level ValueError 422s from
+# the shared parsers (parse_port_spec, parse_target_tokens) used to put the
+# offending token in `detail`.  The dashboard now answers with a fixed
+# sentence that names the field.  The parsers themselves are unchanged, so
+# the CLI still names the bad token.
+
+import json as _json  # noqa: E402
+
+import pytest  # noqa: E402
+
+PORT_SENTINEL = "SENTINELX"
+_JOB_HEADERS = {"X-Quirk-Request": "1"}
+
+
+@pytest.fixture
+def _no_spawn(monkeypatch, tmp_path):
+    """Isolate the DB and make any scan spawn fail loudly."""
+    monkeypatch.setenv("QUIRK_DB_PATH", str(tmp_path / "quirk.db"))
+
+    def _boom(*args, **kwargs):  # pragma: no cover - must never run
+        raise AssertionError("a rejected request must not spawn a scan")
+
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _boom)
+
+
+def _assert_fixed_422(r, field: str, sentinel: str) -> None:
+    assert r.status_code == 422, r.text
+    assert sentinel not in r.text
+    detail = r.json()["detail"]
+    assert isinstance(detail, str)
+    assert field in detail
+
+
+@pytest.mark.parametrize("field", ["ports_tls", "tls_designated_ports"])
+def test_submit_port_spec_422_never_echoes_token(_no_spawn, field):
+    r = _client().post(
+        "/api/jobs",
+        json={
+            "targets": "example.com",
+            "profile": "quick",
+            "advanced": {field: PORT_SENTINEL},
+        },
+        headers=_JOB_HEADERS,
+    )
+    _assert_fixed_422(r, f"advanced.{field}", PORT_SENTINEL)
+
+
+@pytest.mark.parametrize("field", ["ports_tls", "tls_designated_ports"])
+@pytest.mark.parametrize("bad", ["70000", "9000-8000", "443,,80", "1-70000"])
+def test_submit_port_spec_other_failures_never_echo_value(_no_spawn, field, bad):
+    r = _client().post(
+        "/api/jobs",
+        json={
+            "targets": "example.com",
+            "profile": "quick",
+            "advanced": {field: bad},
+        },
+        headers=_JOB_HEADERS,
+    )
+    assert r.status_code == 422, r.text
+    assert bad not in r.json()["detail"]
+    assert f"advanced.{field}" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("field", ["ports_tls", "tls_designated_ports"])
+def test_preview_port_spec_422_never_echoes_token(_no_spawn, field):
+    r = _client().get(
+        "/api/config/effective",
+        params={"advanced": _json.dumps({field: PORT_SENTINEL})},
+    )
+    _assert_fixed_422(r, f"advanced.{field}", PORT_SENTINEL)
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [PORT_SENTINEL + "_host!", "10.0.0.0/" + PORT_SENTINEL, "ok.example.com,bad " + PORT_SENTINEL],
+)
+def test_submit_targets_422_never_echoes_token(_no_spawn, targets):
+    r = _client().post(
+        "/api/jobs",
+        json={"targets": targets, "profile": "quick"},
+        headers=_JOB_HEADERS,
+    )
+    _assert_fixed_422(r, "targets", PORT_SENTINEL)
+
+
+def test_preview_target_filters_never_echo_token(_no_spawn):
+    """The preview takes no `targets` string; its target-shaped inputs are the
+    include/exclude lists, which must not echo a bad entry either."""
+    r = _client().get(
+        "/api/config/effective",
+        params={"include_ips": _json.dumps([PORT_SENTINEL + "!"])},
+    )
+    assert r.status_code == 422, r.text
+    assert PORT_SENTINEL not in r.text
+
+
+def test_custom_ports_422_never_echoes_token_on_submit_and_preview(_no_spawn):
+    r = _client().post(
+        "/api/jobs",
+        json={
+            "targets": "example.com",
+            "profile": "quick",
+            "port_scope": "custom",
+            "custom_ports": PORT_SENTINEL,
+        },
+        headers=_JOB_HEADERS,
+    )
+    _assert_fixed_422(r, "custom_ports", PORT_SENTINEL)
+    r = _client().get(
+        "/api/config/effective",
+        params={"port_scope": "custom", "custom_ports": PORT_SENTINEL},
+    )
+    _assert_fixed_422(r, "custom_ports", PORT_SENTINEL)
