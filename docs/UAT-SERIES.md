@@ -17248,7 +17248,7 @@ walkthrough rather than automated render-presence checks alone.
 
 ### UAT-143-01: Persistent scan-date badge — every route, collapsed sidebar, empty state (TAIL-01) — Automated + Human
 
-**What to test:** The sidebar's "Last scan: {date} {time}" badge is visible on every dashboard
+**What to test:** The sidebar's "Latest scan: {date} {time}" badge is visible on every dashboard
 route (not just the overview page), degrades to an icon+tooltip in the collapsed sidebar, and
 shows "No scan yet" when zero scans exist — never hidden entirely.
 
@@ -17258,10 +17258,10 @@ shows "No scan yet" when zero scans exist — never hidden entirely.
 2. Human: with a zero-scan database, open the dashboard and confirm the sidebar shows
    "No scan yet" rather than nothing.
 3. Human: run a scan, then navigate across several dashboard routes (Overview, Hardware,
-   Schedules, etc.) and confirm the badge's "Last scan: ..." text is present and identical on
+   Schedules, etc.) and confirm the badge's "Latest scan: ..." text is present and identical on
    every route.
 4. Human: collapse the sidebar (`<lg` viewport or the collapse toggle) and confirm a calendar
-   icon appears with the same "Last scan" text in a hover tooltip.
+   icon appears with the same "Latest scan" text in a hover tooltip.
 
 **Pass criteria:**
 - `npm run build` and `npm run lint` exit 0

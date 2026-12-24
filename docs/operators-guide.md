@@ -159,10 +159,11 @@ EHR/PACS/portal scan preset; general installs are unchanged. See
 Three small operator-facing additions shipped in Phase 143:
 
 - **Scan-date badge** — every page that has the dashboard sidebar (all except the sign-in screen
-  and the `/print` export page) shows a persistent "Last scan: {date} {time}" (or "No scan yet")
-  badge in the sidebar. It shows the newest scan in the database as of page load, not the scan
-  picked in the scan selector, so it tells you how current the latest data is, not which scan you
-  are viewing. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
+  and the `/print` export page) shows a persistent "Latest scan: {date} {time}" (or "No scan yet")
+  badge in the sidebar. When you pick an older scan in the scan selector it reads "Viewing scan:
+  {date} {time}" instead, and "Scan list could not be loaded" in red if the list failed to load.
+  It refreshes on each page change and when a scan finishes, so it tells you which scan you are
+  looking at. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
 - **`security.trusted_targets` scan-consent allowlist** — an opt-in list of exact hosts/IPs and
   CIDR ranges QUIRK is authorized to scan. Empty/absent = allow-all (backward compatible). The
   two entry points check the same inputs. The CLI checks the config's `targets.fqdns`,

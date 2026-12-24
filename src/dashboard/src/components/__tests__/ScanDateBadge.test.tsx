@@ -6,19 +6,26 @@
 // in the browser's local zone, silently adding back the UTC offset a second time.
 //
 // The previous version of this file asserted label FORMAT only
-// (`textContent.includes("Last scan:")`) against a fixture that was ALREADY timezone-aware
+// (`textContent.includes("Latest scan:")`) against a fixture that was ALREADY timezone-aware
 // ("2026-08-02T14:56:00Z"), so the suite could never observe the skew — the "render tests
 // assert presence, not appearance" failure this codebase has hit before. This file replaces
 // that blind assertion with a TZ-pinned wall-clock proof.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { ScanDateBadge } from "../ScanDateBadge"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 const mockUseScanList = vi.fn()
 
+const mockUseSelectedScan = vi.fn()
+
 vi.mock("@/hooks/useScanList", () => ({
   useScanList: () => mockUseScanList(),
+}))
+
+vi.mock("@/hooks/useSelectedScan", () => ({
+  useSelectedScan: () => mockUseSelectedScan(),
 }))
 
 function renderBadge() {
@@ -31,6 +38,7 @@ function renderBadge() {
 
 describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
   beforeEach(() => {
+    mockUseSelectedScan.mockReturnValue({ selectedScanId: null, setSelectedScanId: () => {} })
     vi.stubEnv("TZ", "America/New_York")
   })
 
@@ -61,11 +69,11 @@ describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
     renderBadge()
     expect(screen.getByRole("status")).toBeInTheDocument()
     const matches = screen.getAllByText((_, node) => {
-      return !!node?.textContent?.includes("Last scan:")
+      return !!node?.textContent?.includes("Latest scan:")
     })
     expect(matches.length).toBeGreaterThan(0)
     const text = matches[0].textContent ?? ""
-    expect(text).toContain("Last scan: ")
+    expect(text).toContain("Latest scan: ")
     expect(text).toContain("11:12")
     expect(text).toMatch(/AM/)
     expect(text).toContain("EDT")
@@ -86,7 +94,7 @@ describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
     })
     renderBadge()
     const matches = screen.getAllByText((_, node) => {
-      return !!node?.textContent?.includes("Last scan:")
+      return !!node?.textContent?.includes("Latest scan:")
     })
     expect(matches.length).toBeGreaterThan(0)
     const text = matches[0].textContent ?? ""
@@ -104,7 +112,7 @@ describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
       error: null,
     })
     renderBadge()
-    const text = screen.getAllByText((_, n) => !!n?.textContent?.includes("Last scan:"))[0].textContent ?? ""
+    const text = screen.getAllByText((_, n) => !!n?.textContent?.includes("Latest scan:"))[0].textContent ?? ""
     expect(text).toContain("Sep 4")
     expect(text).not.toContain("Sep 5")
   })
@@ -120,5 +128,56 @@ describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
     })
     renderBadge()
     expect(screen.getAllByText("No scan yet").length).toBeGreaterThan(0)
+  })
+
+  // Phase 269 D-12 / U-01
+  const two = [
+    { scan_id: "new", scanned_at: "2026-09-05T15:12:58+00:00", total_endpoints: 5, status: "complete" },
+    { scan_id: "old", scanned_at: "2026-09-04T15:12:58+00:00", total_endpoints: 5, status: "complete" },
+  ]
+
+  it("names the selected older scan as 'Viewing scan' and not 'Latest scan'", () => {
+    mockUseSelectedScan.mockReturnValue({ selectedScanId: "old", setSelectedScanId: () => {} })
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: null })
+    renderBadge()
+    const text = screen.getAllByText((_, n) => !!n?.textContent?.includes("Viewing scan: "))[0].textContent ?? ""
+    expect(text).toContain("Sep 4")
+    expect(screen.queryByText(/Latest scan/)).toBeNull()
+    expect(document.body.textContent).not.toContain("Last scan")
+  })
+
+  it("says the date is unavailable when the selected id is absent from the list", () => {
+    mockUseSelectedScan.mockReturnValue({ selectedScanId: "gone", setSelectedScanId: () => {} })
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: null })
+    renderBadge()
+    expect(screen.getAllByText("Viewing scan: date unavailable").length).toBeGreaterThan(0)
+  })
+
+  it("shows a destructive load error instead of 'No scan yet' when the list failed", () => {
+    mockUseScanList.mockReturnValue({ sessions: [], loading: false, error: "API error: 500" })
+    renderBadge()
+    expect(screen.getByRole("status")).toBeInTheDocument()
+    const el = screen.getAllByText("Scan list could not be loaded")[0]
+    expect(el.className).toContain("text-destructive")
+    expect(screen.queryByText("No scan yet")).toBeNull()
+  })
+
+  it("error takes precedence over a stale list", () => {
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: "boom" })
+    renderBadge()
+    expect(screen.getAllByText("Scan list could not be loaded").length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Latest scan/)).toBeNull()
+  })
+
+  it("the collapsed tooltip carries the retry sentence on error", async () => {
+    mockUseScanList.mockReturnValue({ sessions: [], loading: false, error: "boom" })
+    renderBadge()
+    const trigger = document.querySelector(".lg\\:hidden.flex") as HTMLElement
+    expect(trigger).not.toBeNull()
+    await userEvent.hover(trigger)
+    expect(
+      (await screen.findAllByText("Scan list could not be loaded. Open another page or reload to retry."))
+        .length,
+    ).toBeGreaterThan(0)
   })
 })
