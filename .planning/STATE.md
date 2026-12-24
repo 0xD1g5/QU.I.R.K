@@ -1660,7 +1660,7 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 ## Current Position
 
 Phase: 269 of 268–274 (Dashboard Text & State Truth) — next to execute
-Plan: — (10 plans verified; Phases 270–272 planned and verified, 273 planned with plan check in progress)
+Plan: — (10 plans verified; Phases 270–273 planned and verified; 273 passed after 3 plan-check rounds with A-09/A-10 locked)
 Status: Phase 268 complete 2026-12-24 (8/8 plans + review fixes; VERIFICATION passed 5/5; branch CI green at `ce1f9331`, Python CI 51646141095 + Dashboard Quality 51646145399). Ledger rows stay OPEN with branch evidence until the milestone PR merges; their todos move then.
 Last activity: 2026-12-24 — Milestone v5.34 Operator Surfaces Truth started on branch `v534-open` (from `origin/main` `851d00b6`). PROJECT.md and STATE.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
