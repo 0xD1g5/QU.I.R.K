@@ -9,10 +9,11 @@ Usage:
   quirk export --siem [--input PATH] [--output-dir DIR]
 
 Exit codes:
-  0  Success — all findings exported.
+  0  Every finding delivered (including an empty findings list). A failure to
+     write the SIEM audit log is a WARNING, not an error.
   1  Usage error — no destination flag supplied.
-  2  Total failure — no findings sent (bad config, missing file, or all
-     transport errors).
+  2  Total failure — no findings sent (bad config, missing file, a failure
+     before or during the send, or all transport errors).
   3  Partial failure — at least one finding sent, but not all (e.g. one
      transient delivery error).  Automation can distinguish 99/100 from 0/100.
 """
@@ -49,7 +50,7 @@ def run_export(argv: list[str]) -> None:
     """quirk export entry point. argv is sys.argv[2:] (after the subcommand name).
 
     Exit codes:
-      0 — all findings exported successfully
+      0 — every finding delivered (none to send counts as delivered)
       1 — usage error (no destination flag)
       2 — total failure (missing file, bad config, or zero findings sent)
       3 — partial failure (some findings sent, some failed)
@@ -141,10 +142,21 @@ def run_export(argv: list[str]) -> None:
         db_path = resolve_cli_db_path(None)
 
         # Acquire a DB session for audit row writes
-        try:
-            from quirk.db import get_session
-            from quirk import __version__ as _version
+        from quirk.db import get_session, init_db
 
+        # D-14: the audit log is best effort. A fresh install has no tables;
+        # try to create them, but never let that stop events being sent.
+        try:
+            init_db(db_path)
+        except Exception as exc:
+            print(
+                f"WARNING: SIEM audit log unavailable ({type(exc).__name__}); "
+                "events are still sent",
+                file=sys.stderr,
+            )
+
+        count = None
+        try:
             # Import dispatcher here (deferred — avoids circular imports)
             from quirk.siem.dispatcher import export_findings
 
@@ -154,15 +166,23 @@ def run_export(argv: list[str]) -> None:
 
             with get_session(db_path) as db:
                 count = export_findings(findings, cfg, db, scan_id=scan_id)
-
-            print(f"SIEM export complete: {count}/{len(findings)} findings sent.")
-            if count == 0:
-                sys.exit(2)    # total failure — no findings sent
-            elif count < len(findings):
-                sys.exit(3)    # partial failure — some findings not sent
-
         except SystemExit:
             raise
         except Exception as exc:
-            print(f"ERROR: SIEM export failed: {safe_str(exc)}", file=sys.stderr)
-            sys.exit(2)
+            if count is None:
+                print(f"ERROR: SIEM export failed: {safe_str(exc)}", file=sys.stderr)
+                sys.exit(2)
+            # export_findings returned: the events were sent and only the
+            # audit commit on session exit failed. Exit code stays delivery-based.
+            print(
+                f"WARNING: SIEM audit log could not be saved ({type(exc).__name__}); "
+                f"{count} of {len(findings)} event(s) were sent",
+                file=sys.stderr,
+            )
+
+        print(f"SIEM export complete: {count}/{len(findings)} findings sent.")
+        if count == len(findings):
+            return
+        if count == 0:
+            sys.exit(2)    # total failure — no findings sent
+        sys.exit(3)        # partial failure — some findings not sent
