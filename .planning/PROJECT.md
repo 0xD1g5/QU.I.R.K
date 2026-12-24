@@ -1,6 +1,58 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-21)
+## Current State (updated 2026-12-23)
+
+**v5.33 Evidence Truth CLOSED 2026-12-23, shipped as `v5.33.0`.** 6 phases (262–267), 52 plans, **29/29
+requirements**. Audit `tech_debt`, no blockers: phases 6/6 (262, 264, 265 `human_needed`, every batched HUMAN-UAT
+item since PASS), integration 6/6 seams, flows 7/8, Nyquist 6/6. The operator completed the milestone and accepted
+the audit's tech debt. Archive: `.planning/milestones/v5.33-ROADMAP.md`. No milestone is open; the next is chosen
+at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md` (Scope B "Operator Surfaces Truth" in
+`.planning/research/v5.33-PM-REVIEW.md` is the standing v5.34 candidate).
+
+**Release:** `v5.33.0` (2026-12-23, annotated tag `8363df6b` on `3a7d710e`, PR #135, release run 51424742614), on
+PyPI as `quirk-scanner` 5.33.0 with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS
+on the published wheel (clean venv, Python 3.13). No separate milestone tag. Every commit after `3a7d710e` is
+planning or docs (the Phase 267 close `75e589bc`, PR #136, and this archive). The stacked phases 262–266 reached
+`main` in one PR (#134, merge `fea98b96`).
+
+**What shipped:**
+- **Hardware scan scoping (262).** Hardware rows record the scan or sensor push that found them; each scan's CLI
+  report, `/print`, Export PDF and CBOM list only that scan's devices; the Hardware, drift, re-probe and lifecycle
+  views are labelled fleet-wide, with legacy rows shown as "Scan not recorded"; the merged sensor CBOM carries
+  `quirk:hw-cve-ids`; the IOS-XE catalog gap is settled against NVD.
+- **CBOM and compliance assertion truth (263).** `quirk:fips140-3-status` comes from the new date-gated
+  `quirk/compliance/fips_approved.py` table (a cited basis per row, complete by a run-time gate) instead of the
+  post-quantum level; HTTP, UNKNOWN and ERROR rows emit no `protocol:tls` component; CMVP certificates carry their
+  CSRC status and Historical ones never count as coverage.
+- **Sensor history truth (264).** Each past sensor session is scored with the merge calibration in force when it
+  was scanned (`as_of` resolver, balanced fallback with a note); one unscorable session no longer fails History or
+  Trends; air-gap pushes merge in scan order; the storyline lift matches the roadmap for sensor rows; the Sensors
+  empty state shows the real enrol commands; the private Phase 260 follow-up is resolved.
+- **Mail and broker detection truth (265).** A mail host without STARTTLS is an assessed HIGH, unreachable mail
+  ports read as unanswered, mail-only hosts are probed or named, resumed scans keep every email and broker label,
+  plaintext Redis is identified on any port, and the Motion tab drops refused port-25 probes.
+- **API and identity detection truth (266).** The REST fuzzer attaches the operator's credential only to in-scope
+  HTTPS probes and scrubs it by value; `http_creds` is one MEDIUM spec-level row; URL specs are fuzzed from the
+  OpenAPI phase's copy; budgets below 1 are refused (`QRK-FUZZ-003`); merged, notify and Trends findings use the
+  console's designated TLS ports; Kerberos never uses an IP literal as the realm (KDC reply, then a BASE-scope
+  rootDSE read) and its LDAP leg is time-bounded.
+- **Release 5.33.0 (267).** `hw_cve` re-verified, the CBOM guidance watch re-checked (not published), the Phase 258
+  HUMAN-UAT walkthrough passed, three walkthrough fixes, and 5.33.0 published. `SCORING_VERSION` stays 4.1.
+
+**What to carry forward:**
+- **New P2 from the audit:** `261223-fuzz-http-creds-row-has-no-rendered-finding-title` (the fuzz `http_creds` row
+  has no finding title on any surface while three docs promise one).
+- **Carried P2:** `261201-cloud-init-venv-vm-boot-unverified`, `261016-a11y-storyline-contrast-flake`,
+  `cbom-cisa-minimum-elements-watch` (due 2027-03-19).
+- **CI:** chaos-lab runner port-443 flake, six hits this milestone (`261222-ci-chaos-lab-runner-port-443-held`).
+- **P3:** 40 rows opened during v5.33 remain OPEN, among them the FIPS judgement calls awaiting NIST rulings.
+- Human dates: `hw_cve` was checked against its sources 2026-12-23 (30-day cadence; the gate trips about
+  2027-01-22). Work out ages from source rather than reading this line.
+- 81 pending todos, 35 with no owner field, 2 high priority. `.planning/LEDGER.md`: 376 open (37 P2, 339 P3), 0 P1,
+  0 P0.
+
+<details>
+<summary>Current State at the v5.33 open (2026-12-21) — superseded</summary>
 
 **v5.33 Evidence Truth is OPEN (2026-12-21, Phases 262–267).** See `## Current Milestone` below.
 It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.33-PM-REVIEW.md`, Scope A). That
@@ -59,6 +111,8 @@ on the published wheel (Python 3.13). No separate milestone tag. Every commit af
   2027-01-10). Work out ages from source rather than reading this line.
 - 97 pending todos, 36 with no owner field, 2 high priority. `.planning/LEDGER.md`: 367 open (52 P2, 315 P3), 0 P1,
   0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.32 open (2026-12-06) — superseded</summary>
@@ -715,7 +769,12 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267)
+## Previous Milestone: v5.33 Evidence Truth — SHIPPED 2026-12-23 (tag `v5.33.0`; opened 2026-12-21, Phases 262–267)
+
+**Outcome:** all 29 requirements satisfied; shipped as 5.33.0 (2026-12-23, tag `8363df6b` on `3a7d710e`, PR #135).
+Audit `tech_debt`, no blockers; the operator accepted the debt. The audit closed one stale ledger row
+(`261222-cbom-tls-component-for-starttls-not-offered`, fixed by 5b0624da) and opened one P2
+(`261223-fuzz-http-creds-row-has-no-rendered-finding-title`). Archive: `.planning/milestones/v5.33-ROADMAP.md`.
 
 **Goal:** every report, CBOM and score covers only the evidence that belongs to it (this scan's hardware, this
 session's calibration, the protocol actually observed), and every scanner turns what it saw into an assessed
@@ -2465,9 +2524,16 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Match firmware CVE ranges with a train-aware comparator that fails closed on an unknown train (Phase 259) | A numeric compare across IOS/Junos trains would invent matches; a silent no-match hides real ones | ✓ Good — the lab Cisco IOS device gets its two CVEs; reports listing hardware from other scans in a shared DB shipped as a documented known defect |
 | Ship 5.32.0 with the hardware-from-other-scans defect documented and a one-DB-per-engagement workaround, and make the fix the first v5.33 phase (Phases 259/261) | The fix needs a `scan_id` on hardware rows, a schema change too large for the release phase | — Pending; first v5.33 phase, with W-3 as companion |
 | Complete v5.32 and accept the audit's five integration warnings as ledger rows, moving the 258 HUMAN-UAT items to v5.33 (operator, 2026-12-21) | No blocker and no broken flow; each warning is a partial leg, and the 258 items are visual confirmations of tested behaviour | — Pending; W-3 (P2), four P3 rows and `261209-phase-258-human-uat-pending` stay open for v5.33 |
+| Add `scan_run_id` and `push_payload_id` to hardware rows; per-scan surfaces read only that scan's rows, fleet surfaces stay fleet-wide and say so, and pre-5.33 rows read "Scan not recorded" (Phase 262 D-01..D-07) | Every report in a shared DB listed every device ever seen, a cross-engagement disclosure | ✓ Good — closed `261209-scan-report-lists-hardware-from-other-scans`; legacy NULL rows appear only on fleet views |
+| Derive CBOM FIPS 140-3 status from a cited, date-gated approved-algorithm table, never from the post-quantum level (Phase 263 D-01..D-08) | `approved` meant "NIST PQ level >= 1", wrong in both directions | ✓ Good — new 365-day catalog `fips_approved.py`; X25519, SSH ML-KEM hybrids and judgement-call rows ledgered for NIST rulings |
+| Score each past sensor session with the newest merge run at or after its scan time, falling back to balanced with a note rather than a later run (Phase 264 D-01..D-03) | Old sessions were re-scored with the newest calibration (258 IN-07) | ✓ Good — fallback is common (auto-merge waits for all sensors; air-gap never auto-merges), shown with a note |
+| A mail port that does not offer STARTTLS is an assessed HIGH finding, not a scan error (Phase 265 D-01/D-02) | Missing STARTTLS is the plaintext exposure itself | ✓ Good — HIGH caps the score near the top of MODERATE; `SCORING_VERSION` stays 4.1 |
+| Relabel `http_creds` as a MEDIUM spec-level statement and never send a credential to an `http://` URL to test it (Phase 266 D-06/D-07) | The old HIGH claimed a test that was never run | ⚠️ Revisit — the row has no rendered finding title (`261223-fuzz-http-creds-row-has-no-rendered-finding-title`, P2) |
+| Run 262–266 autonomously on one stacked branch, each phase verified against branch CI at its own HEAD, close commit first on the next phase, one milestone PR (operator, 2026-12-21) | One PR instead of five full-suite waits | ✓ Good — PR #134 merged 2026-12-23; batched HUMAN-UAT at one checkpoint found and fixed the rootDSE scope bug before merge |
+| Complete v5.33 and accept the audit's two warnings and 40 P3 rows as ledgered debt (operator, 2026-12-23) | No blocker, 6/6 seams connected, FUZZ-06 holds as written | — Pending; `261223-fuzz-http-creds-row-has-no-rendered-finding-title` (P2) opened for v5.34 |
 
 ---
-*Last updated: 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

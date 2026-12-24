@@ -1,5 +1,63 @@
 # Milestones
 
+## v5.33 Evidence Truth (Shipped: 2026-12-23 — tag `v5.33.0`; opened 2026-12-21, closed 2026-12-23)
+
+**Phases completed:** 6 phases (262–267), 52 plans (+ the 267-03 release run inline), 53 SUMMARY files
+**Requirements:** **29/29 satisfied** (HWSCOPE-01..03, HWCVE-05; CBOM-06, CBOM-07, CMVP-08; SENSOR-09..13,
+SECG-08; DETECT-08..13; FUZZ-05..08, DETECT-14, IDENT-08, IDENT-09; REL-24..26).
+**Audit:** `tech_debt` (`.planning/milestones/v5.33-MILESTONE-AUDIT.md`, 2026-12-23), no blockers.
+- Phases 6/6 (262, 264, 265 `human_needed`; every batched HUMAN-UAT item since PASS in `docs/UAT-SERIES.md`),
+  integration 6/6 seams, flows 7/8, Nyquist 6/6. 16 requirements were verified by hand because their SUMMARY
+  frontmatter omits `requirements:`.
+- Two integration warnings, ledgered in the archive commit: the fuzz `http_creds` row has no rendered finding title
+  while three docs promise one (`261223-fuzz-http-creds-row-has-no-rendered-finding-title`, P2; FUZZ-06 holds), and
+  the stale OPEN row `261222-cbom-tls-component-for-starttls-not-offered`, closed DONE (fixed by 5b0624da).
+- The operator chose to complete the milestone and accept this debt rather than add a cleanup phase.
+
+**Released:**
+- `v5.33.0`, annotated tag `8363df6b` on `3a7d710e` (PR #135, 2026-12-23, release run 51424742614): Phases
+  262–267. On PyPI as `quirk-scanner` 5.33.0 with both attestations OK and on GitHub Releases with the Windows
+  zip; UAT-1-02 PASS on the published wheel (clean venv, Python 3.13). `SCORING_VERSION` stays 4.1.
+
+**Scale:** 176 commits (173 non-merge), 235 files, +23,049 / -2,133, 2026-12-21 -> 2026-12-23
+(range `190a9d0d..d8c1dcf7`). Merged to `main` through PRs #134–#136 (262–266 as one stacked PR, #134).
+
+**What it was about:** every report, CBOM and score covers only the evidence that belongs to it (this scan's
+hardware, this session's calibration, the protocol actually observed), and every scanner turns what it saw into an
+assessed result, not a scan error or a false finding.
+
+**Highlights:**
+- **Hardware scan scoping (262).** Hardware rows carry the scan or push that found them; per-scan reports, `/print`,
+  Export PDF and CBOM list only that scan's devices; fleet views are labelled; the merged sensor CBOM carries
+  firmware CVE ids; the IOS-XE catalog gap is settled against NVD.
+- **CBOM and compliance assertion truth (263).** FIPS 140-3 status from a cited approved-algorithm table, no
+  `protocol:tls` for HTTP/UNKNOWN/ERROR rows, Historical CMVP certificates never count as coverage.
+- **Sensor history truth (264).** Per-session calibration via an `as_of` resolver, History and Trends survive an
+  unscorable session, air-gap pushes merge in scan order, storyline lift parity for sensor rows, correct enrol
+  guidance, the private Phase 260 follow-up resolved.
+- **Mail and broker detection truth (265).** No-STARTTLS mail is an assessed HIGH, unreachable is not plaintext,
+  mail-only hosts are probed or named, resume keeps every label, plaintext Redis on any port, Motion tab port 25.
+- **API and identity detection truth (266).** Credential on in-scope HTTPS probes only, scrubbed by value;
+  `http_creds` MEDIUM spec-level; URL specs fuzzed; `QRK-FUZZ-003` budget floor; designated TLS ports on merged,
+  notify and Trends; a real Kerberos realm (BASE-scope rootDSE) with a bounded LDAP leg.
+- **Release 5.33.0 (267).** `hw_cve` re-verified, CBOM guidance watch re-checked (not published), the Phase 258
+  HUMAN-UAT walkthrough passed with three fixes, 5.33.0 published.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.33). Counted from disk:
+- 81 pending todos, 35 with no owner field, 2 high priority.
+- 0 open debug sessions.
+- `.planning/LEDGER.md`: 376 open (37 P2, 339 P3; 0 P1, 0 P0). New P2:
+  `261223-fuzz-http-creds-row-has-no-rendered-finding-title`; carried P2: the cloud-init VM boot (`261201`), the
+  storyline contrast CI flake (`261016`), the CBOM minimum-elements watch (due 2027-03-19). 40 v5.33 rows, all P3.
+- Private ledger: `261210-lp-04` DONE (id only).
+- Pending HUMAN-UAT: none.
+- `hw_cve` re-check against its sources by about 2027-01-22.
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`,
+`milestone.complete`, or mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was
+asserted byte-identical, and every removed line is in the archive except the rewritten index line. No milestone
+tag was created: `v5.33.0` is the release tag.
+
 ## v5.32 Report Truth (Shipped: 2026-12-21 — tag `v5.32.0`; opened 2026-12-06, closed 2026-12-21)
 
 **Phases completed:** 7 phases (255–261), 101 plans, 101 SUMMARY files

@@ -1756,6 +1756,58 @@ HUMAN-UAT items to v5.33.
 ### Cost Observations
 - Not measured for this milestone (no per-model session data was recorded).
 
+## Milestone: v5.33 — Evidence Truth
+
+**Shipped:** 5.33.0 on 2026-12-23 (tag `v5.33.0`). Opened 2026-12-21, closed 2026-12-23.
+**Phases:** 6 (262–267) | **Plans:** 52
+**Audit:** `tech_debt`, no blockers: 29/29 requirements, phases 6/6 (262/264/265 `human_needed`, all items since
+PASS), integration 6/6, flows 7/8, Nyquist 6/6. The operator accepted the two integration warnings as ledger work.
+**Scale:** 176 commits (173 non-merge), 2026-12-21 → 2026-12-23, PRs #134–#136.
+
+### What Was Built
+- Per-scan hardware scoping that ends the cross-engagement device disclosure in shared databases, with the merged
+  sensor CBOM carrying firmware CVE ids (262).
+- A cited, date-gated FIPS 140-3 table behind the CBOM's FIPS status, and no false TLS components (263).
+- Per-session calibration for past sensor sessions and History/Trends that survive one bad session (264).
+- Mail, broker, API and Kerberos scanners that report what they observed as assessed results: no-STARTTLS HIGH,
+  plaintext Redis, a credentialed and redacted fuzzer, a real Kerberos realm (265, 266).
+- 5.33.0 with the Phase 258 HUMAN-UAT finally run (267).
+
+### What Worked
+- **One stacked branch, one PR, each phase verified at its own HEAD.** Five code phases reached `main` in a
+  single merge (#134) with branch CI recorded per phase, and each close commit sat first on the next phase.
+- **Batching HUMAN-UAT to one operator checkpoint.** The batched live run found the Kerberos rootDSE subtree-scope
+  bug (UAT-266-11 FAIL) before the PR, and it was fixed and re-measured live on the branch.
+- **The release-phase walkthrough closed a carried debt:** the Phase 258 items open since v5.32 all passed.
+- **The integration check probed a real merged CBOM** in a scratch DB instead of trusting phase verifications,
+  which is how a fixed defect still recorded as OPEN was found.
+
+### What Was Inefficient
+- **Runner flakes cost CI rounds.** The chaos-lab port-443 flake hit six times and the storyline contrast flake
+  twice; each needed a re-run before a phase could close.
+- **GitHub API quota exhausted** by several `gh run watch` pollers at the 3-second default; one watcher at
+  `--interval 60` fixed it.
+- **SUMMARY frontmatter drift again:** 32 of 53 summaries omit `requirements:`, so 16 requirements needed manual
+  three-source checks at audit time.
+- **Ledger drift:** a row stayed OPEN with "unchanged by decision" after a review fix changed the code.
+- **A documented title nobody rendered:** FUZZ-06 was verified on its letter while three docs described a finding
+  title that no evaluator produces.
+
+### Patterns Established
+- Stacked-close recipe: CI green at HEAD → VALIDATION rows run → close commit first on the next branch → todos
+  moved; ledger rows flip at the milestone merge.
+- Verifiers do not poll CI; the orchestrator records `branch_ci_state.py` output and passes it in.
+- Gate embargo checks on the hit count (`[ "$n" = 0 ] || exit 1`), never `| head -1`.
+
+### Key Lessons
+- Verify the user-facing promise, not only the requirement's wording: if docs name a title, test that a surface
+  renders it.
+- When a review fix changes behaviour a ledger row describes, update the row in the same commit.
+- UAT Result annotations cannot contain parentheses; quoted UI strings with "(" break the ledger-match gate.
+
+### Cost Observations
+- Not measured for this milestone (no per-model session data was recorded).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
