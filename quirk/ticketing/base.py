@@ -193,12 +193,16 @@ class TicketingChannel(ABC):
         also fails, get_session rolls back all rows and re-raises; ticket_cmd.py
         catches this with a descriptive "audit-row persistence failed" message.
         """
-        fp = self.compute_ticket_fingerprint(finding)
-        evidence = self.build_ticket_evidence(finding)
+        fp: Optional[str] = None
         status = "ok"
         error_summary: Optional[str] = None
 
         try:
+            # 270 review WR-02: a malformed (non-dict) finding raises here, so
+            # the fingerprint and evidence are built inside the try and the
+            # finding is audited "failed" instead of aborting the run.
+            fp = self.compute_ticket_fingerprint(finding)
+            evidence = self.build_ticket_evidence(finding)
             existing_key = self.find_by_fingerprint(fp)
             if existing_key:
                 self.add_rediscovery_comment(existing_key, fp)
@@ -207,16 +211,21 @@ class TicketingChannel(ABC):
         except Exception as exc:
             status = "failed"
             error_summary = safe_str(exc)  # NEVER str(exc) — may contain credentials
+            title = (
+                finding.get("title", "")
+                if isinstance(finding, dict)
+                else f"<{type(finding).__name__}>"
+            )
             logger.warning(
                 "Ticket delivery failed [%s] finding=%r: %s",
                 self.destination,
-                finding.get("title", ""),
+                title,
                 error_summary,
             )
 
         row = IntegrationDelivery(
             scan_id=scan_id,
-            finding_hash=fp,            # SHA256 dedup key — TICKET-03
+            finding_hash=fp,            # SHA256 dedup key — TICKET-03 (None if malformed)
             destination=self.destination,
             status=status,
             attempted_at=datetime.now(timezone.utc).replace(tzinfo=None),

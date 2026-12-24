@@ -466,3 +466,142 @@ def test_uninitialised_db_failed_rows_persist(tmp_path, monkeypatch) -> None:
     finally:
         conn.close()
     assert [r[0] for r in rows] == ["failed", "failed"]
+
+
+# ---------------------------------------------------------------------------
+# 270 review WR-02: a malformed finding is one failed dispatch, not a crash
+# ---------------------------------------------------------------------------
+
+
+def _write_raw(tmp_path: Path, data) -> Path:
+    f = tmp_path / "findings-20260525-120000.json"
+    f.write_text(json.dumps(data), encoding="utf-8")
+    return f
+
+
+def _creating_stub(created: list):
+    from quirk.ticketing.base import TicketingChannel
+
+    class _Stub(TicketingChannel):
+        destination = "jira"
+
+        def __init__(self, cfg):
+            pass
+
+        def find_by_fingerprint(self, fp):
+            return None
+
+        def create_issue_from_finding(self, finding, fp, evidence):
+            created.append(finding["title"])
+
+        def add_rediscovery_comment(self, issue_key, fp):
+            raise AssertionError("no rediscovery expected")
+
+    return _Stub
+
+
+def test_malformed_finding_mid_run_exits_3_and_commits_other_rows(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    import sqlite3
+
+    db = tmp_path / "wr02.db"
+    monkeypatch.setenv("QUIRK_DB_PATH", str(db))
+    created: list = []
+    f = _write_raw(
+        tmp_path,
+        [
+            {"host": "a.example.com", "port": 443, "title": "T0", "severity": "high"},
+            "garbage",
+            {"host": "b.example.com", "port": 443, "title": "T2", "severity": "high"},
+        ],
+    )
+    cfg = MagicMock()
+    cfg.jira = MagicMock()
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.ticketing.jira.JiraChannel", _creating_stub(created)):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    assert ei.value.code == 3
+    assert created == ["T0", "T2"]
+    cap = capsys.readouterr()
+    assert "3 finding(s): 2 ok, 1 failed" in cap.out
+    assert "no audit records were saved" not in cap.err
+    conn = sqlite3.connect(str(db))
+    try:
+        rows = conn.execute(
+            "SELECT status FROM integration_deliveries ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [r[0] for r in rows] == ["ok", "failed", "ok"]
+
+
+@pytest.mark.parametrize("bad", ["garbage", None, 42, ["list"]])
+def test_dispatch_finding_never_raises_on_a_non_dict(bad) -> None:
+    created: list = []
+    chan = _creating_stub(created)(None)
+    db = MagicMock()
+    assert chan.dispatch_finding(bad, db, scan_id="s") == "failed"
+    row = db.add.call_args[0][0]
+    assert row.status == "failed"
+    assert row.finding_hash is None
+    assert created == []
+
+
+def test_persistence_failure_after_dispatch_does_not_claim_nothing_was_saved(
+    tmp_path, capsys
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    f = _setup(tmp_path, 2)
+    cfg = MagicMock()
+    cfg.jira = MagicMock()
+    chan = MagicMock()
+    chan.dispatch_finding.side_effect = ["ok", "ok"]
+
+    class _Ctx:
+        def __enter__(self):
+            return MagicMock()
+
+        def __exit__(self, *a):
+            raise OperationalError("commit", {}, Exception("disk full"))
+
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.db.get_session", return_value=_Ctx()), \
+         patch("quirk.ticketing.jira.JiraChannel", MagicMock(return_value=chan)):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    assert ei.value.code == 2
+    err = capsys.readouterr().err
+    assert "no audit records were saved" not in err
+    assert "2 ok, 0 failed" in err
+    assert err.count("ERROR:") == 1
+
+
+def test_persistence_failure_before_dispatch_says_nothing_was_saved(
+    tmp_path, capsys
+) -> None:
+    f = _setup(tmp_path, 2)
+    cfg = MagicMock()
+    cfg.jira = MagicMock()
+    chan = MagicMock()
+
+    class _Ctx:
+        def __enter__(self):
+            raise OSError("cannot open")
+
+        def __exit__(self, *a):
+            return False
+
+    with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
+         patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.db.get_session", return_value=_Ctx()), \
+         patch("quirk.ticketing.jira.JiraChannel", MagicMock(return_value=chan)):
+        with pytest.raises(SystemExit) as ei:
+            run_ticket(["create", "--input", str(f)])
+    assert ei.value.code == 2
+    assert "no audit records were saved" in capsys.readouterr().err
+    chan.dispatch_finding.assert_not_called()

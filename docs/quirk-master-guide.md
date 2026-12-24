@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,044 lines, in reading order.
+Five guides, 9,048 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -3362,7 +3362,9 @@ failed and at least one succeeded; `2` = every dispatch failed, or an error befo
 `[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the `ticketing.jira`
 block missing or invalid, the audit database could not be initialised, or a backend start-up failure
 such as an SSRF block or an unreachable Jira server), or audit rows that could not be saved after
-dispatch, in which case the issues were already created. Exit `1` is not used.
+dispatch. Exit `2` after an audit-persistence failure can follow issues that were actually created in
+Jira; the `ERROR:` line then gives the ok and failed counts. A findings entry that is not a JSON object
+counts as one failed dispatch, and the run goes on. Exit `1` is not used.
 The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, and a `WARNING` on stderr
 points at the audit log when any dispatch failed. A backend that cannot start prints a single
 `ERROR: ticketing backend init failed: ...` line and exits `2` with no traceback. An unreachable Jira
@@ -3534,8 +3536,10 @@ Exit codes: `0` = every dispatch succeeded (a run with no findings included); `3
 failed and at least one succeeded; `2` = every dispatch failed, or an error before dispatch (missing
 `[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the
 `ticketing.servicenow` block missing or invalid, the audit database could not be initialised, or a
-backend start-up failure such as an SSRF block), or audit rows that could not be saved after dispatch,
-in which case the incidents were already created. Exit `1` is not used.
+backend start-up failure such as an SSRF block), or audit rows that could not be saved after dispatch.
+Exit `2` after an audit-persistence failure can follow incidents that were actually created in
+ServiceNow; the `ERROR:` line then gives the ok and failed counts. A findings entry that is not a JSON
+object counts as one failed dispatch, and the run goes on. Exit `1` is not used.
 The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, a `WARNING` on stderr points at
 the audit log when any dispatch failed, and a backend that cannot start prints a single
 `ERROR: ticketing backend init failed: ...` line. Each failed dispatch is recorded in the audit log

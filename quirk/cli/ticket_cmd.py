@@ -220,14 +220,25 @@ def run_ticket(argv: list[str]) -> None:
     except SystemExit:
         raise
     except Exception as exc:
-        # Catches DB-level failures after channel construction and dispatch.
-        # If this path is reached, all per-finding audit rows may have been rolled
-        # back by get_session — no audit records were persisted (WR-04).
+        # Catches DB-level failures after channel construction (opening the
+        # session, or its exit commit). dispatch_finding never raises.
         err_msg = safe_str(exc)
-        print(
-            f"ERROR: audit-row persistence failed, no audit records were saved: {err_msg}",
-            file=sys.stderr,
-        )
+        attempted = ok + failed
+        if attempted == 0:
+            # Nothing was dispatched, so no ticket and no audit row exists.
+            print(
+                f"ERROR: audit-row persistence failed, no audit records were saved: {err_msg}",
+                file=sys.stderr,
+            )
+        else:
+            # 270 review WR-02: each row is committed as it is written, so
+            # earlier rows (and the tickets they record) may well exist.
+            print(
+                f"ERROR: audit-row persistence failed after {attempted} dispatch(es) "
+                f"({ok} ok, {failed} failed); tickets may have been created and some "
+                f"audit rows may not have been saved: {err_msg}",
+                file=sys.stderr,
+            )
         sys.exit(2)
 
     if failed:
