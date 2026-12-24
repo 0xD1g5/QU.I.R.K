@@ -587,3 +587,172 @@ def test_helper_module_has_no_pytest_import_or_skip() -> None:
             assert (node.module or "").split(".")[0] != "pytest"
         if isinstance(node, ast.Call):
             assert not _call_name(node).endswith("skip"), ast.dump(node)
+
+
+# --- port-holder diagnostics (ledger 261222-ci-chaos-lab-runner-port-443-held)
+#
+# A port_bind is not skippable, so it fails the job; until now the failure did
+# not say WHAT held the port, and eight occurrences produced no root cause.
+# These tests drive the snapshot with fake runners: no Docker, no sudo.
+
+ALLOCATED_TEXT = (
+    "Error response from daemon: driver failed programming external "
+    "connectivity on endpoint chaoslab-tls-modern-1 (0f6a): Bind for "
+    "0.0.0.0:443 failed: port is already allocated\n"
+)
+
+
+def test_port_of_reads_both_daemon_wordings() -> None:
+    from tests.chaos_registry_probe import port_of
+
+    assert port_of(PORT_TEXT) == 38900
+    assert port_of(ALLOCATED_TEXT) == 443
+    assert port_of(GENERIC_TEXT) is None
+
+
+class _FakeRun:
+    """Fake command runner: maps argv[0..1] to (rc, stdout); records calls."""
+
+    def __init__(self, table: dict[str, tuple[int, str]], raise_on: str = "") -> None:
+        self.table = table
+        self.raise_on = raise_on
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]):
+        self.calls.append(argv)
+        key = " ".join(argv[:2])
+        if self.raise_on and self.raise_on in key:
+            raise OSError("boom")
+        rc, out = self.table.get(key, (127, ""))
+        return _proc(rc, out, "")
+
+
+_SS_LINE = (
+    'LISTEN 0 4096 0.0.0.0:443 0.0.0.0:* '
+    'users:(("nginx",pid=812,fd=6),("nginx",pid=813,fd=6))\n'
+)
+
+
+def test_snapshot_names_listener_process_and_containers() -> None:
+    from tests.chaos_registry_probe import port_holder_snapshot
+
+    run = _FakeRun(
+        {
+            "sudo -n": (0, _SS_LINE),
+            "ps -o": (0, "PID PPID ELAPSED CMD\n812 1 03:10 nginx: master\n"),
+            "docker ps": (0, "chaoslab-tls-modern-1\tCreated\t\n"),
+        }
+    )
+    text = port_holder_snapshot(443, run)
+    assert ["sudo", "-n", "ss", "-ltnpH", "sport = :443"] in run.calls
+    ps_calls = [c for c in run.calls if c[0] == "ps"]
+    assert ps_calls and ps_calls[0][-1] == "812,813"
+    assert "pid=812" in text and "nginx: master" in text
+    assert "chaoslab-tls-modern-1" in text
+    assert "port 443" in text
+
+
+def test_snapshot_falls_back_to_unprivileged_ss_and_says_so() -> None:
+    from tests.chaos_registry_probe import port_holder_snapshot
+
+    run = _FakeRun({"sudo -n": (1, ""), "ss -ltnH": (0, "LISTEN 0 4096 0.0.0.0:443\n")})
+    text = port_holder_snapshot(443, run)
+    assert ["ss", "-ltnH", "sport = :443"] in run.calls
+    assert "0.0.0.0:443" in text
+    assert "no process names" in text
+
+
+def test_snapshot_reports_no_listener() -> None:
+    from tests.chaos_registry_probe import port_holder_snapshot
+
+    run = _FakeRun({"sudo -n": (0, ""), "docker ps": (0, "")})
+    text = port_holder_snapshot(443, run)
+    assert "no listener" in text
+    assert not [c for c in run.calls if c[0] == "ps"]
+
+
+def test_snapshot_never_raises() -> None:
+    from tests.chaos_registry_probe import port_holder_snapshot
+
+    run = _FakeRun({}, raise_on="sudo -n")
+    text = port_holder_snapshot(443, run)
+    assert "OSError" in text and "boom" in text
+
+
+def _run_policy_snap(first, retry, snapshot):
+    from tests.chaos_registry_probe import first_up_with_infra_retry
+
+    rec = _Recorder(retry)
+
+    def snap(failure):
+        rec.calls.append(("snapshot", failure.kind))
+        return snapshot(failure)
+
+    outcome = first_up_with_infra_retry(
+        first, up=rec.up, down=rec.down, sleep=rec.sleep, wait_s=7, snapshot=snap
+    )
+    return outcome, rec
+
+
+def test_policy_port_bind_snapshots_before_down_and_after_failed_retry() -> None:
+    outcome, rec = _run_policy_snap(
+        _proc(1, PORT_TEXT), _proc(1, PORT_TEXT), lambda f: f"held:{f.kind}"
+    )
+    assert outcome.action == "fail"
+    assert rec.calls == [
+        ("snapshot", "port_bind"),
+        ("down",),
+        ("sleep", 7),
+        ("up",),
+        ("snapshot", "port_bind"),
+    ]
+    assert "first up" in outcome.diagnostics and "retry" in outcome.diagnostics
+    assert outcome.diagnostics.count("held:port_bind") == 2
+
+
+def test_policy_port_bind_then_success_keeps_the_first_snapshot() -> None:
+    outcome, rec = _run_policy_snap(_proc(1, PORT_TEXT), _proc(0), lambda f: "held")
+    assert outcome.action == "proceed"
+    assert [c for c in rec.calls if c[0] == "snapshot"] == [("snapshot", "port_bind")]
+    assert "held" in outcome.diagnostics
+
+
+def test_policy_non_port_failures_never_snapshot() -> None:
+    outcome, rec = _run_policy_snap(
+        _proc(1, THROTTLE_TEXT), _proc(1, APT_TEXT), lambda f: "x"
+    )
+    assert outcome.action == "skip"
+    assert not [c for c in rec.calls if c[0] == "snapshot"]
+    assert outcome.diagnostics == ""
+
+
+def test_policy_snapshot_error_does_not_change_the_verdict() -> None:
+    def broken(_failure):
+        raise RuntimeError("ss missing")
+
+    outcome, _ = _run_policy_snap(_proc(1, PORT_TEXT), _proc(1, PORT_TEXT), broken)
+    assert outcome.action == "fail"
+    assert "RuntimeError" in outcome.diagnostics and "ss missing" in outcome.diagnostics
+
+
+def test_policy_without_snapshot_has_empty_diagnostics() -> None:
+    outcome, _ = _run_policy(_proc(1, PORT_TEXT), _proc(1, PORT_TEXT))
+    assert outcome.diagnostics == ""
+
+
+def test_idempotency_test_wires_the_snapshot_into_its_failure_message() -> None:
+    fn = _idempotency_test_fn()
+    policy_calls = [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Call) and _call_name(n) == "first_up_with_infra_retry"
+    ]
+    assert policy_calls, "idempotency test no longer calls the infra policy"
+    assert any(k.arg == "snapshot" for k in policy_calls[0].keywords)
+    fails = [
+        n for n in ast.walk(fn) if isinstance(n, ast.Call) and _call_name(n) == "pytest.fail"
+    ]
+    assert fails, "idempotency test no longer hard-fails with pytest.fail"
+    assert any("outcome.diagnostics" in ast.unparse(f) for f in fails), (
+        "the port_bind failure message must carry outcome.diagnostics"
+    )

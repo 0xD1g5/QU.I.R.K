@@ -285,6 +285,85 @@ class FirstUpOutcome:
     action: str  # "proceed" | "skip" | "fail"
     result: Any  # the retried `up` result, or None when no retry ran
     reason: str
+    # What held the port, captured when an `up` hit port_bind (ledger
+    # 261222-ci-chaos-lab-runner-port-443-held). Empty when no snapshot ran.
+    diagnostics: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Port-holder snapshot (ledger 261222-ci-chaos-lab-runner-port-443-held)
+# ---------------------------------------------------------------------------
+#
+# A port_bind fails the job by design (D-12) but did not say what held the
+# port, so eight CI occurrences named no cause. The snapshot runs commands
+# only through an injected ``run(argv)`` callable, like ``control_probe``'s
+# ``opener``, so this module still starts no process of its own.
+
+_PORT_IN_LINE = re.compile(
+    r"host port \S+?:(\d+)/\w+: address already in use"
+    r"|Bind for \S+?:(\d+) failed: port is already allocated",
+    re.IGNORECASE,
+)
+_SS_PID = re.compile(r"pid=(\d+)")
+
+
+def port_of(output: str) -> int | None:
+    """The host port named in a daemon port-in-use error, or None."""
+    match = _PORT_IN_LINE.search(output)
+    if match is None:
+        return None
+    return int(match.group(1) or match.group(2))
+
+
+def _section(
+    title: str, run: Callable[[list[str]], Any], argv: list[str]
+) -> tuple[str, Any]:
+    try:
+        result = run(argv)
+    except Exception as exc:  # diagnostics must not mask the real failure
+        return f"--- {title}: {type(exc).__name__}: {exc}", None
+    body = _output_of(result).strip() or "(no output)"
+    return f"--- {title} (rc={result.returncode}):\n{body}", result
+
+
+def port_holder_snapshot(port: int, run: Callable[[list[str]], Any]) -> str:
+    """Describe what is listening on ``port``, for a port_bind failure message.
+
+    Tries ``sudo -n ss -ltnpH`` (process names need root), falls back to an
+    unprivileged ``ss -ltnH``, then ``ps`` for the owning pids and
+    ``docker ps -a``. Does not raise: a failing command becomes a line of text.
+    """
+    parts = [f"port {port} holder snapshot:"]
+    filt = f"sport = :{port}"
+    text, res = _section(
+        "sudo -n ss -ltnpH", run, ["sudo", "-n", "ss", "-ltnpH", filt]
+    )
+    parts.append(text)
+    if res is None or res.returncode != 0:
+        text, res = _section(
+            "ss -ltnH (no process names without root)",
+            run,
+            ["ss", "-ltnH", filt],
+        )
+        parts.append(text)
+    listeners = ""
+    if res is not None and res.returncode == 0:
+        listeners = (res.stdout or "").strip()
+        if not listeners:
+            parts.append(f"no listener on port {port} at snapshot time")
+    pids = sorted(set(_SS_PID.findall(listeners)), key=int)
+    if pids:
+        text, _ = _section(
+            "ps", run, ["ps", "-o", "pid,ppid,etime,cmd", "-p", ",".join(pids)]
+        )
+        parts.append(text)
+    text, _ = _section(
+        "docker ps -a",
+        run,
+        ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}\t{{.Ports}}"],
+    )
+    parts.append(text)
+    return "\n".join(parts)
 
 
 def _cap(line: str, pattern: re.Pattern[str]) -> str:
@@ -336,6 +415,7 @@ def first_up_with_infra_retry(
     sleep: Callable[[float], Any],
     *,
     wait_s: int = DEFAULT_INFRA_RETRY_WAIT_S,
+    snapshot: Callable[[InfraFailure], str] | None = None,
 ) -> FirstUpOutcome:
     """Decide what a failed FIRST `up` means (Phase 245 D-10..D-12).
 
@@ -345,7 +425,22 @@ def first_up_with_infra_retry(
     "fail" whatever the retry's class. A failed retry after a skippable
     first failure -> "skip" only if the retry is itself skippable,
     otherwise "fail". Never called for, and never classifies, a second `up`.
+
+    ``snapshot`` (optional) is called with the InfraFailure for a port_bind:
+    once before ``down()`` (the state when the port was refused) and again if
+    the retry also hit port_bind. Its text lands in ``diagnostics``; an
+    exception it raises is recorded there and does not change the verdict.
     """
+    notes: list[str] = []
+
+    def _snap(label: str, failure: InfraFailure | None) -> None:
+        if snapshot is None or failure is None or failure.kind != "port_bind":
+            return
+        try:
+            notes.append(f"[{label}] {snapshot(failure)}")
+        except Exception as exc:
+            notes.append(f"[{label}] snapshot failed: {type(exc).__name__}: {exc}")
+
     first_failure = classify_infra_failure(_output_of(first))
     if first_failure is None:
         return FirstUpOutcome(
@@ -354,6 +449,7 @@ def first_up_with_infra_retry(
             reason="first up failed with no recognised infra class",
         )
 
+    _snap("first up", first_failure)
     down()
     sleep(wait_s)
     retry = up()
@@ -362,15 +458,19 @@ def first_up_with_infra_retry(
             action="proceed",
             result=retry,
             reason=f"first up hit {first_failure.kind}; retry succeeded",
+            diagnostics="\n".join(notes),
         )
 
     retry_failure = classify_infra_failure(_output_of(retry))
     retry_kind = retry_failure.kind if retry_failure else "unclassified"
+    _snap("retry", retry_failure)
+    diagnostics = "\n".join(notes)
 
     if not first_failure.skippable:
         return FirstUpOutcome(
             action="fail",
             result=retry,
+            diagnostics=diagnostics,
             reason=(
                 f"first up hit {first_failure.kind} (never skipped); retry "
                 f"failed with {retry_kind} (rc={retry.returncode})"
@@ -381,6 +481,7 @@ def first_up_with_infra_retry(
         return FirstUpOutcome(
             action="skip",
             result=retry,
+            diagnostics=diagnostics,
             reason=(
                 f"infra outage on first up: {first_failure.kind}, recurred on "
                 f"one retry as {retry_failure.kind}: {retry_failure.line} "
@@ -391,6 +492,7 @@ def first_up_with_infra_retry(
     return FirstUpOutcome(
         action="fail",
         result=retry,
+        diagnostics=diagnostics,
         reason=(
             f"first up hit {first_failure.kind}; retry failed with "
             f"{retry_kind} (rc={retry.returncode}), which is not skippable"
