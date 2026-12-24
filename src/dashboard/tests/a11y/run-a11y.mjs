@@ -70,6 +70,7 @@ import { AxePuppeteer } from '@axe-core/puppeteer'
 import { buildBaselineEntries, compareToBaseline, resolveVariant, resolveTheme, baselineFilename } from './baseline-diff.mjs'
 import { renderStateViolations, requiredEmptyWitnesses, DEFAULT_LOADING_SELECTOR } from './variant-guard.mjs'
 import { matchHandler } from './fixture-handlers.mjs'
+import { judgeNavReachability, judgeNoTextOverflow } from './layout-probes.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -847,6 +848,179 @@ for (const { slug, path: routePath, contentMarker, interaction, variantMarkers, 
 
   summary.push({ slug, violations: newViolationsCount, console: unallowlisted.length, incomplete: incompleteCount, status: routeStatus })
   await page.close()
+}
+
+// 269 D-20 / D-22 (A11Y-06, DASH-16), A-03 / A-07: layout block. Default fixture variant only and
+// never under --update-baselines (the Linux baseline regeneration job must not be failed by it).
+// A FRESH page (never a sweep page, whose recording request listener is route-scoped) with exactly
+// one interception handler serves a two-session /api/scans (so ScanSelector renders in the sidebar
+// footer) and a targets_unreachable partial failure, both built in memory: fixture-scans.json and
+// fixture-scan.json are not edited (fixture-coverage.test.ts requires one session in the file).
+if (VARIANT === 'default' && !UPDATE_BASELINES) {
+  try {
+    const NAV_SEL = 'nav[aria-label="Dashboard navigation"]'
+    const baseScans = JSON.parse(readFileSync(resolve(A11Y_DIR, 'fixture-scans.json'), 'utf8'))
+    const baseScan = JSON.parse(readFileSync(resolve(A11Y_DIR, 'fixture-scan.json'), 'utf8'))
+    const scansBody = [
+      ...baseScans,
+      { ...baseScans[0], scan_id: 'a11y-scan-0000', scanned_at: '2026-09-29T14:20:00Z' },
+    ]
+    const scanBody = {
+      ...baseScan,
+      partial_failures: [
+        {
+          stage: 'discovery',
+          scanner: 'tls',
+          error_category: 'targets_unreachable',
+          error_message: 'Could not reach any of the 42 configured targets within the connection timeout; check routing, firewalls and the target list before re-running this stage of the scan',
+        },
+      ],
+    }
+    const lpage = await browser.newPage()
+    await lpage.evaluateOnNewDocument((key, value) => { localStorage.setItem(key, value) }, THEME_STORAGE_KEY, THEME)
+    await lpage.setViewport({ width: 1440, height: 877 })
+    const layoutConsole = []
+    lpage.on('console', m => { if (m.type() === 'warn' || m.type() === 'error') layoutConsole.push(m.text()) })
+    lpage.on('pageerror', e => layoutConsole.push(String(e)))
+    await lpage.setRequestInterception(true)
+    lpage.on('request', req => {
+      let pathname = ''
+      try { pathname = new URL(req.url()).pathname } catch {}
+      if (pathname === '/api/scans') {
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(scansBody) })
+      } else if (pathname === '/api/scan/latest') {
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(scanBody) })
+      } else {
+        req.continue()
+      }
+    })
+    const origin = `http://${PREVIEW_HOST}:${PREVIEW_PORT}`
+    const loadHome = async () => {
+      await lpage.goto(`${origin}/`, { waitUntil: 'networkidle0' })
+      await lpage.waitForSelector(NAV_SEL, { timeout: 10_000 })
+    }
+    await loadHome()
+    const selectorPresent = await lpage.waitForSelector('[aria-label="Select scan"]', { timeout: 10_000 }).catch(() => null)
+    if (!selectorPresent) {
+      console.error('[a11y] FAIL [layout-sidebar-877]: ScanSelector did not render with two sessions; the reachability probe must not run without it')
+      exitCode = 1
+      summary.push({ slug: 'layout-sidebar-877', violations: 0, console: 0, incomplete: 0, status: 'FAIL' })
+    } else {
+      // D-22: Scanner Status category text measured against its cell and the detail cell.
+      await lpage.waitForFunction(() => document.body.innerText.includes('Scanner Status'), { timeout: 10_000 }).catch(() => {})
+      const measure = await lpage.evaluate(() => {
+        const heading = [...document.querySelectorAll('*')].find(
+          el => el.children.length === 0 && el.textContent.trim() === 'Scanner Status',
+        )
+        const card = heading?.closest('[class*="border"]') ?? heading?.parentElement?.parentElement
+        const row = card?.querySelector('div.border-b')
+        const spans = row ? [...row.children].filter(c => c.tagName === 'SPAN') : []
+        const cell = spans.find(c => c.classList.contains('w-28'))
+        const detail = spans[spans.length - 1]
+        if (!cell || !detail || cell === detail) return null
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const rects = [...range.getClientRects()]
+        return {
+          textRight: rects.length ? Math.max(...rects.map(r => r.right)) : null,
+          cellScrollWidth: cell.scrollWidth,
+          cellClientWidth: cell.clientWidth,
+          neighbourLeft: detail.getBoundingClientRect().left,
+        }
+      })
+      console.log(`[a11y] layout [scanner-status-1440] measure: ${JSON.stringify(measure)}`)
+      const statusViolations = judgeNoTextOverflow(measure ?? {})
+      const unallowlisted = layoutConsole.filter(msg => !ALLOWLIST_REGEXES.some(re => re.test(msg)))
+      if (unallowlisted.length > 0) {
+        exitCode = 1
+        console.error(`[a11y] FAIL [layout-console]: ${unallowlisted.length} unallowlisted console message(s)`)
+        for (const msg of unallowlisted) console.error(`  - ${msg}`)
+      }
+      for (const v of statusViolations) {
+        exitCode = 1
+        console.error(`[a11y] FAIL [layout-scanner-status-1440]: ${v}`)
+      }
+      summary.push({
+        slug: 'layout-scanner-status-1440', violations: statusViolations.length, console: unallowlisted.length,
+        incomplete: 0, status: statusViolations.length || unallowlisted.length ? 'FAIL' : 'PASS',
+      })
+      if (statusViolations.length === 0) console.log('[a11y] PASS [layout-scanner-status-1440]: category text inside its cell')
+
+      // D-20: every sidebar link scrolled into view, hit-tested at its centre, then clicked.
+      const linkCount = await lpage.evaluate(sel => document.querySelectorAll(`${sel} a`).length, NAV_SEL)
+      const navResults = []
+      for (let i = 0; i < linkCount; i++) {
+        await loadHome()
+        const info = await lpage.evaluate((sel, idx) => {
+          const a = document.querySelectorAll(`${sel} a`)[idx]
+          if (!a) return null
+          a.scrollIntoView({ block: 'nearest' })
+          const r = a.getBoundingClientRect()
+          const x = r.left + r.width / 2
+          const y = r.top + r.height / 2
+          const el = document.elementFromPoint(x, y)
+          return {
+            label: (a.getAttribute('aria-label') || a.textContent || '').trim() || a.getAttribute('href'),
+            pathname: new URL(a.href, location.href).pathname,
+            x, y, hitIsLink: !!el && (el === a || a.contains(el)),
+          }
+        }, NAV_SEL, i)
+        if (!info) { navResults.push({ label: `link #${i}`, hitIsLink: false, navigated: false }); continue }
+        await lpage.mouse.click(info.x, info.y)
+        const navigated = await lpage
+          .waitForFunction(p => location.pathname === p, { timeout: 5_000 }, info.pathname)
+          .then(() => true, () => false)
+        navResults.push({ label: info.label, hitIsLink: info.hitIsLink, navigated })
+        console.log(`[a11y] layout [sidebar-877] ${info.label}: hit=${info.hitIsLink} navigated=${navigated}`)
+      }
+      const navViolations = judgeNavReachability(navResults)
+      for (const v of navViolations) {
+        exitCode = 1
+        console.error(`[a11y] FAIL [layout-sidebar-877]: ${v}`)
+      }
+      summary.push({
+        slug: 'layout-sidebar-877', violations: navViolations.length, console: 0, incomplete: 0,
+        status: navViolations.length ? 'FAIL' : 'PASS',
+      })
+      if (navViolations.length === 0) console.log(`[a11y] PASS [layout-sidebar-877]: ${navResults.length} links reachable`)
+
+      // Negative control (A-03/B2): an opaque overlay over the lower half of the nav. No
+      // scrollIntoView here (scrolling could move links out from under the overlay), and entries
+      // carry navigated:true so the judge must go red on hit-testing alone. Its expected failure
+      // is consumed only by the detected / NOT-detected check below: no exitCode, no FAIL line,
+      // no summary row.
+      await loadHome()
+      const controlEntries = await lpage.evaluate(sel => {
+        const nav = document.querySelector(sel)
+        const nr = nav.getBoundingClientRect()
+        const ov = document.createElement('div')
+        ov.id = 'a11y-negative-control-overlay'
+        ov.style.cssText = `position:fixed;left:${nr.left}px;width:${nr.width}px;top:${nr.top + nr.height / 2}px;height:${nr.height / 2}px;background:#000;z-index:2147483647;pointer-events:auto`
+        document.body.appendChild(ov)
+        const out = [...nav.querySelectorAll('a')].map(a => {
+          const r = a.getBoundingClientRect()
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return { label: (a.textContent || '').trim() || a.getAttribute('href'), hitIsLink: !!el && (el === a || a.contains(el)), navigated: true }
+        })
+        ov.remove()
+        return out
+      }, NAV_SEL)
+      const controlViolations = judgeNavReachability(controlEntries)
+      const named = controlViolations.find(v => v.includes('hit=false'))
+      if (named) {
+        const blocked = controlEntries.find(e => !e.hitIsLink)
+        console.log(`[a11y] layout negative control: detected (${blocked ? blocked.label : '?'})`)
+      } else {
+        console.error('[a11y] layout negative control: NOT detected: the reachability judge did not go red on a covered nav')
+        exitCode = 1
+        summary.push({ slug: 'layout-negative-control', violations: 0, console: 0, incomplete: 0, status: 'FAIL' })
+      }
+    }
+    await lpage.close()
+  } catch (err) {
+    console.error(`[a11y] FAIL [layout]: layout block aborted: ${err?.stack ?? err}`)
+    exitCode = 1
+  }
 }
 } catch (err) {
   // 221 WR-10: a signal that closes the browser (or a terminal/CI group SIGINT that kills Chrome
