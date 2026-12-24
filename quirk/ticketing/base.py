@@ -117,6 +117,34 @@ class TicketingChannel(ABC):
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     @staticmethod
+    def compute_ticket_fingerprint(finding: dict) -> str:
+        """Ticket-path identity: ``compute_fingerprint`` plus ``instance``.
+
+        Used ONLY for the tracker-facing identity (Jira label, ServiceNow
+        ``correlation_id``, audit ``finding_hash``). For a finding with no
+        ``instance`` (absent, None or empty) it returns
+        ``compute_fingerprint(finding)`` unchanged. Otherwise it returns
+        ``SHA256(f"{host}:{port}::{title}::{instance}")`` with host, port and
+        the normalised title read exactly as ``compute_fingerprint`` does.
+
+        ``instance`` is set by JWKS, SAML, S/MIME and ADCS findings, which
+        share a title across distinct keys/subjects at one host:port.
+        ``compute_fingerprint`` stays the remediation/closure identity and is
+        deliberately not changed (Phase 270 D-16). Phase 272 consumes this
+        function by name; do not rename it.
+        """
+        inst = str(finding.get("instance") or "")
+        if not inst:
+            return TicketingChannel.compute_fingerprint(finding)
+        host = str(finding.get("host") or "")
+        port = str(finding.get("port") or "")
+        title = normalize_finding_title(
+            str(finding.get("title") or ""), FINGERPRINT_TITLE_ALIASES
+        )
+        raw = f"{host}:{port}::{title}::{inst}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    @staticmethod
     def build_ticket_evidence(finding: dict) -> str:
         """Build evidence string for ticket description (exfiltration whitelist).
 
@@ -140,10 +168,12 @@ class TicketingChannel(ABC):
             lines += ["", f"**Quantum Risk:** {qr}"]
         return "\n".join(lines)
 
-    def dispatch_finding(self, finding: dict, db, scan_id: str) -> None:
+    def dispatch_finding(self, finding: dict, db, scan_id: str) -> str:
         """Orchestrate dedup + create/update + audit for one finding.
 
         Never raises — all failures captured in audit row (NOTIFY-07 pattern).
+        Returns the delivery status, ``"ok"`` or ``"failed"``. A failed audit
+        commit is logged and does not change the returned status (D-12).
         Commit is always outside the try block (WR-01): the row is committed
         even on delivery failure so the audit record is never lost.
 
@@ -154,7 +184,7 @@ class TicketingChannel(ABC):
         also fails, get_session rolls back all rows and re-raises; ticket_cmd.py
         catches this with a descriptive "audit-row persistence failed" message.
         """
-        fp = self.compute_fingerprint(finding)
+        fp = self.compute_ticket_fingerprint(finding)
         evidence = self.build_ticket_evidence(finding)
         status = "ok"
         error_summary: Optional[str] = None
@@ -188,3 +218,4 @@ class TicketingChannel(ABC):
             db.commit()                 # commit outside try — WR-01 pattern
         except Exception as exc:
             logger.warning("Ticket audit row commit failed: %s", safe_str(exc))
+        return status

@@ -214,3 +214,75 @@ def test_max_legacy_title_keeps_legacy_tls_fingerprint():
     assert TicketingChannel.compute_fingerprint(
         _finding("Legacy TLS cipher suites accepted")
     ) != new_fp
+
+
+# ---------------------------------------------------------------------------
+# Phase 270-02 (D-16, TICKET-07) — ticket-only fingerprint carries `instance`
+# ---------------------------------------------------------------------------
+
+# Digests computed with TicketingChannel.compute_fingerprint at pre-change
+# HEAD 6dbfcf5a9aafc37ad882c9a1dffbe5d6ccd3c7ad, BEFORE base.py was edited.
+# They are literals on purpose: never derive the expectation from the live
+# normaliser. (host, port, title, sha256 hex)
+_PRE_CHANGE_CORPUS = [
+    ("10.0.0.1", 443, "TLS 1.0 enabled",
+     "2b842be116b8e30fa3555c05b31769ee1c8c8773f6f287165f938ad93843bc62"),
+    ("10.0.0.2", 22, "SSH weak key exchange diffie-hellman-group1-sha1",
+     "dfcb8ab20fb977a5205e8db20a0b009478a880af31b4645af3e1b3bb5432bc25"),
+    ("10.0.0.3", 8443,
+     "End-of-life OpenSSL 1.0.2k (EOL 2019-12-20) in container image",
+     "5a4529508f553012c981ec7510fc9bf59da6a72c1675b215d12e81a0300b3b2e"),
+    ("10.0.0.4", 443, "Certificate expiring in 30 day(s)",
+     "dda8e0cdc1b7679c4710cc3fbf767f0f873c88109a08b24ccf7372ee8601e93f"),
+    ("10.0.0.4", 443, "TLS certificate expiring within 30 days",
+     "2c5b288582c27ecad4c83e34641d6f1f6bac9e25cc103dc9cd2d8c7611529769"),
+    ("10.0.0.5", 443, "Outdated Python cryptography package (38.0.0 < 41)",
+     "b9646ed399ce4c3a404af39daa860f4d41d436267e487689bfdaae9591772201"),
+    ("10.0.0.6", None, "RSA-2048 certificate quantum-vulnerable",
+     "227e60d218f60619c02899aa0abd51a3e608bf2581ed8d5a875b8f265bda2504"),
+]
+
+_JWKS_TITLE = "JWKS endpoint exposes quantum-vulnerable signing key"
+
+
+def _inst(instance, title: str = _JWKS_TITLE) -> dict:
+    f = _finding(title)
+    f["instance"] = instance
+    return f
+
+
+def test_ticket_fp_distinct_by_instance():
+    a = _inst("kid-a")
+    b = _inst("kid-b")
+    fp_a = TicketingChannel.compute_ticket_fingerprint(a)
+    fp_b = TicketingChannel.compute_ticket_fingerprint(b)
+    assert fp_a != fp_b
+    assert fp_a != TicketingChannel.compute_fingerprint(a)
+    assert fp_b != TicketingChannel.compute_fingerprint(b)
+
+
+def test_ticket_fp_equals_compute_fingerprint_without_instance():
+    for inst in ("ABSENT", None, ""):
+        f = _finding(_JWKS_TITLE)
+        if inst != "ABSENT":
+            f["instance"] = inst
+        assert TicketingChannel.compute_ticket_fingerprint(f) == (
+            TicketingChannel.compute_fingerprint(f)
+        ), f"instance={inst!r}"
+
+
+def test_instance_less_fingerprints_byte_identical_to_pre_change_formula():
+    assert len(_PRE_CHANGE_CORPUS) >= 6
+    for host, port, title, digest in _PRE_CHANGE_CORPUS:
+        f = {"host": host, "port": port, "title": title}
+        assert len(digest) == 64
+        assert TicketingChannel.compute_fingerprint(f) == digest, title
+        assert TicketingChannel.compute_ticket_fingerprint(f) == digest, title
+
+
+def test_compute_fingerprint_unchanged_for_instance_bearing_finding():
+    with_inst = _inst("kid-a")
+    without = _finding(_JWKS_TITLE)
+    assert TicketingChannel.compute_fingerprint(with_inst) == (
+        TicketingChannel.compute_fingerprint(without)
+    )

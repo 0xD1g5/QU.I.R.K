@@ -201,3 +201,74 @@ def test_dispatch_failure_isolation(tmp_path):
     assert rows[0].error_summary is not None
     # safe_str must have scrubbed the planted Authorization header token (ISEC-02)
     assert "FAKE_JIRA_TOKEN_abc123xyz" not in (rows[0].error_summary or "")
+
+
+# ---------------------------------------------------------------------------
+# Phase 270-02 (D-12, D-16): ticket fingerprint wiring + status return
+# ---------------------------------------------------------------------------
+
+
+class _RecordingChannel(_StubChannel):
+    def __init__(self, next_fp: Optional[str] = None) -> None:
+        super().__init__(next_fp=next_fp)
+        self.looked_up: list[str] = []
+
+    def find_by_fingerprint(self, fp: str) -> Optional[str]:
+        self.looked_up.append(fp)
+        return super().find_by_fingerprint(fp)
+
+
+class _FindRaisingChannel(_StubChannel):
+    def find_by_fingerprint(self, fp: str) -> Optional[str]:
+        raise RuntimeError("tracker down")
+
+
+class _CommitRaisingSession:
+    def __init__(self) -> None:
+        self.rows: list = []
+
+    def add(self, row) -> None:
+        self.rows.append(row)
+
+    def commit(self) -> None:
+        raise RuntimeError("disk full")
+
+
+def test_dispatch_finding_uses_ticket_fp_and_returns_status(tmp_path):
+    db_path = _make_db(tmp_path)
+    finding = {
+        "host": "a.example.com", "port": 443,
+        "title": "JWKS endpoint exposes quantum-vulnerable signing key",
+        "instance": "kid-a",
+    }
+    expected = TicketingChannel.compute_ticket_fingerprint(finding)
+    assert expected != TicketingChannel.compute_fingerprint(finding)
+
+    channel = _RecordingChannel(next_fp=None)
+    with get_session(db_path) as db:
+        status = channel.dispatch_finding(finding, db, scan_id="s-ok.json")
+    assert status == "ok"
+    assert channel.looked_up == [expected]
+    assert channel.created == [expected]
+    with get_session(db_path) as db:
+        rows = db.query(IntegrationDelivery).all()
+    assert [r.finding_hash for r in rows] == [expected]
+
+    # rediscovery branch receives the same ticket fingerprint
+    channel2 = _RecordingChannel(next_fp="STUB-1")
+    with get_session(db_path) as db:
+        assert channel2.dispatch_finding(finding, db, scan_id="s-2.json") == "ok"
+    assert channel2.commented == [("STUB-1", expected)]
+
+    # a raising backend returns "failed" and never raises
+    with get_session(db_path) as db:
+        assert _FindRaisingChannel().dispatch_finding(
+            finding, db, scan_id="s-fail.json"
+        ) == "failed"
+
+    # a failing audit commit does not change the delivery status
+    sess = _CommitRaisingSession()
+    assert _StubChannel(next_fp=None).dispatch_finding(
+        finding, sess, scan_id="s-commit.json"
+    ) == "ok"
+    assert len(sess.rows) == 1
