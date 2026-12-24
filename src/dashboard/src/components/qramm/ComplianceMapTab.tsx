@@ -169,6 +169,9 @@ export function ComplianceMapTab() {
         }
       })
       .catch(() => {
+        // D-16: disarm before the cancelled early return, so a later successful
+        // load never announces a reload that failed.
+        announceNextLoad.current = false
         if (cancelled) return
         setError("Check your connection and try again.")
         setLoading(false)
@@ -242,6 +245,11 @@ export function ComplianceMapTab() {
               </div>
             ) : (
               <>
+                {ctx.scoreResult == null && (
+                  <p className="text-xs text-muted-foreground mb-2">
+                    Scores appear after Calculate Score.
+                  </p>
+                )}
                 <Table aria-label="QRAMM compliance framework coverage by practice area">
                   <TableHeader>
                     <TableRow>

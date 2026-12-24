@@ -436,6 +436,11 @@ function PrintQRAMM({
     dimensionState[d] = first ? stateFromCoverageStatus(first.coverage_status) : "not-assessed"
   }
 
+  const naCvi = dimensionState["CVI"] === "not-assessed"
+  const naSgrm = dimensionState["SGRM"] === "not-assessed"
+  const naDpe = dimensionState["DPE"] === "not-assessed"
+  const naItr = dimensionState["ITR"] === "not-assessed"
+
   // Phase 231 D-06a: per-framework composition — practice-area rows counted by assessment state.
   const frameworkCounts: Record<string, Record<AssessmentState, number>> = {}
   for (const fw of FRAMEWORK_ORDER) {
@@ -476,8 +481,8 @@ function PrintQRAMM({
   return (
     <div>
       {/* Layout order per UI-SPEC §Layout Structure: radar SVG FIRST, then executive intro paragraph. */}
-      <div style={{ width: 200, height: 200, margin: "16px 0" }}>
-        <svg viewBox="0 0 200 200" width={200} height={200} className="qramm-radar">
+      <div style={{ width: 200, height: 240, margin: "16px 0" }}>
+        <svg viewBox="0 -20 200 240" width={200} height={240} className="qramm-radar">
           {/* Axis lines */}
           <line x1={100} y1={100} x2={100} y2={20}  stroke="var(--print-border)" strokeWidth={1} />
           <line x1={100} y1={100} x2={180} y2={100} stroke="var(--print-border)" strokeWidth={1} />
@@ -491,11 +496,23 @@ function PrintQRAMM({
             stroke="var(--ds-accent)"
             strokeWidth={2}
           />
-          {/* Axis labels */}
-          <text x={100} y={14}  textAnchor="middle" fontSize={12} fill="var(--print-muted)">CVI</text>
-          <text x={194} y={104} textAnchor="end"    fontSize={12} fill="var(--print-muted)">SGRM</text>
-          <text x={100} y={196} textAnchor="middle" fontSize={12} fill="var(--print-muted)">DPE</text>
-          <text x={6}   y={104} textAnchor="start"  fontSize={12} fill="var(--print-muted)">ITR</text>
+          {/* Axis labels — D-18 IN-04 / U-09: a not-assessed dimension adds a second line. */}
+          <text x={100} y={naCvi ? -2 : 14} textAnchor="middle" fontSize={12} fill="var(--print-muted)">
+            <tspan x={100}>CVI</tspan>
+            {naCvi && <tspan x={100} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={194} y={104} textAnchor="end" fontSize={12} fill="var(--print-muted)">
+            <tspan x={194}>SGRM</tspan>
+            {naSgrm && <tspan x={194} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={100} y={196} textAnchor="middle" fontSize={12} fill="var(--print-muted)">
+            <tspan x={100}>DPE</tspan>
+            {naDpe && <tspan x={100} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={6} y={104} textAnchor="start" fontSize={12} fill="var(--print-muted)">
+            <tspan x={6}>ITR</tspan>
+            {naItr && <tspan x={6} dy={16}>(not assessed)</tspan>}
+          </text>
           {/* Score values adjacent to each polygon vertex */}
           <text x={cviPt[0] + 4}  y={cviPt[1] - 4}  fontSize={12} fontWeight={600} fill="var(--print-fg)">{cviScore.toFixed(1)}</text>
           <text x={sgrmPt[0] - 4} y={sgrmPt[1] - 4} fontSize={12} fontWeight={600} fill="var(--print-fg)" textAnchor="end">{sgrmScore.toFixed(1)}</text>

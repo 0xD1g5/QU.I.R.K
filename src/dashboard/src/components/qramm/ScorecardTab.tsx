@@ -192,6 +192,37 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
 
   const benchmarks = getBenchmarks(ctx.profile?.industry)
 
+  // D-18 IN-04 / U-09: a not-assessed dimension's radar tick reads "{DIM}" then "(not assessed)" on
+  // a second line. A tick render function is a prop value, so the Recharts children stay mounted.
+  // The plotted ?? 0 below stays; under a catalog error the suffix is suppressed (Pitfall 11).
+  function renderAxisTick(props: {
+    x?: number | string
+    y?: number | string
+    payload?: { value?: unknown }
+  }) {
+    const x = Number(props.x ?? 0)
+    const y = Number(props.y ?? 0)
+    const dim = String(props.payload?.value ?? "")
+    const notAssessedTick = !questionsError && assessedByDim[dim] === false
+    return (
+      <text
+        x={x}
+        y={y}
+        textAnchor="middle"
+        fill="hsl(var(--muted-foreground))"
+        fontSize={12}
+        className="recharts-text recharts-polar-angle-axis-tick-value"
+      >
+        <tspan x={x}>{dim}</tspan>
+        {notAssessedTick && (
+          <tspan x={x} dy={16}>
+            (not assessed)
+          </tspan>
+        )}
+      </text>
+    )
+  }
+
   const chartData = DIMENSIONS.map((dim) => ({
     axis: dim,
     score: ctx.scoreResult?.dimensions[dim]?.score ?? 0,
@@ -238,15 +269,14 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
               <RadarChart
                 width={320}
                 height={320}
+                outerRadius={96}
+                margin={{ top: 24, right: 56, bottom: 24, left: 56 }}
                 data={chartData}
                 aria-label="QRAMM radar chart showing dimension scores"
                 role="img"
               >
                 <PolarGrid stroke="hsl(var(--border))" />
-                <PolarAngleAxis
-                  dataKey="axis"
-                  tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                />
+                <PolarAngleAxis dataKey="axis" tick={renderAxisTick} />
                 <Radar
                   name="Assessment"
                   dataKey="score"

@@ -271,3 +271,41 @@ describe("ScorecardTab — Phase 231 QRAMM-18 Not assessed dimensions", () => {
     expect(screen.getByTestId("maturity-not-assessed").textContent).toBe("2 dimensions not assessed")
   })
 })
+
+// Phase 269 D-18 IN-04 / U-09: a not-assessed dimension's radar tick carries a second line.
+describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
+  function tickTexts(): Record<string, string[]> {
+    const out: Record<string, string[]> = {}
+    for (const text of Array.from(document.querySelectorAll("text.recharts-polar-angle-axis-tick-value"))) {
+      const spans = Array.from(text.querySelectorAll("tspan")).map((t) => t.textContent ?? "")
+      out[spans[0] ?? ""] = spans
+    }
+    return out
+  }
+
+  function renderTicks(questionsError: boolean) {
+    const qnToDim = buildCatalog(30)
+    const answers = buildAnswers(qnToDim, { CVI: 1, SGRM: 1 })
+    return render(
+      <QRAMMContext.Provider value={buildCtx(null, answers)}>
+        <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
+      </QRAMMContext.Provider>,
+    )
+  }
+
+  it("puts (not assessed) in a second tspan for unanswered dimensions only", () => {
+    renderTicks(false)
+    const ticks = tickTexts()
+    expect(ticks.CVI).toEqual(["CVI"])
+    expect(ticks.SGRM).toEqual(["SGRM"])
+    expect(ticks.DPE).toEqual(["DPE", "(not assessed)"])
+    expect(ticks.ITR).toEqual(["ITR", "(not assessed)"])
+  })
+
+  it("suppresses the suffix under a catalog error", () => {
+    renderTicks(true)
+    expect(document.body.textContent).not.toContain("(not assessed)")
+    expect(Object.keys(tickTexts()).sort()).toEqual(["CVI", "DPE", "ITR", "SGRM"])
+  })
+})
+
