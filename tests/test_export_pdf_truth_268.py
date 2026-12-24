@@ -95,6 +95,9 @@ def test_dashboard_016_wording():
         ("500", True, 500, "DASHBOARD-013"),
         ("0", False, 500, "DASHBOARD-013"),
         ("garbage", False, 500, "DASHBOARD-013"),
+        # IN-06: Arabic-Indic digits are str.isdigit() and int() parses them to 404;
+        # only an ASCII-digit status may be mapped.
+        ("\u0664\u0660\u0664", False, 500, "DASHBOARD-013"),
         (None, False, 500, "DASHBOARD-013"),
     ],
 )
