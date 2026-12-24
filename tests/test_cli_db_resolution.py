@@ -183,10 +183,16 @@ def _recording_session(paths: list):
 def _run_export(root: Path, paths: list):
     import quirk.cli.export_cmd as export_mod
 
+    # Phase 270 (D-13/D-14): the command calls init_db(db_path) before
+    # get_session. Record it too, so the resolved path is proven at both calls
+    # and an unwritable test path such as /x/env.db never reaches the disk.
+    init_paths: list = []
     with patch.object(export_mod, "load_siem_config", return_value=MagicMock()), \
+         patch("quirk.db.init_db", side_effect=init_paths.append), \
          patch("quirk.db.get_session", side_effect=_recording_session(paths)), \
          patch("quirk.siem.dispatcher.export_findings", return_value=1):
         export_mod.run_export(["--siem", "--input", str(_findings_file(root))])
+    assert init_paths == paths
 
 
 def test_export_resolves_canonical_db(cwd):
@@ -221,11 +227,19 @@ def _run_ticket(root: Path, paths: list):
 
     cfg = MagicMock()
     cfg.jira = MagicMock()
+    # Phase 270: init_db(db_path) runs before get_session (D-13), and
+    # dispatch_finding returns "ok"/"failed" with the exit code following the
+    # outcomes (D-11), so the stub channel reports "ok".
+    init_paths: list = []
+    channel = MagicMock()
+    channel.return_value.dispatch_finding.return_value = "ok"
     with patch("quirk.cli.ticket_cmd.is_extra_available", return_value=True), \
          patch("quirk.cli.ticket_cmd.load_ticketing_config", return_value=cfg), \
+         patch("quirk.db.init_db", side_effect=init_paths.append), \
          patch("quirk.db.get_session", side_effect=_recording_session(paths)), \
-         patch("quirk.ticketing.jira.JiraChannel", MagicMock()):
+         patch("quirk.ticketing.jira.JiraChannel", channel):
         run_ticket(["create", "--input", str(_findings_file(root))])
+    assert init_paths == paths
 
 
 def test_ticket_resolves_canonical_db(cwd):
