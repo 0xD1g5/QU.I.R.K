@@ -1154,6 +1154,12 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
     if v is None:
         return v
 
+    # Phase 269 / A-02: the guard lives here, not in a caller, so submit,
+    # YAML merge and preview all reject a non-object (a string would
+    # otherwise be iterated character by character into the message).
+    if not isinstance(v, dict):
+        raise ValueError("connectors must be a JSON object of connector overlay values")
+
     from quirk.config import _KNOWN_CONNECTOR_KEYS
 
     if len(v) > len(_KNOWN_CONNECTOR_KEYS):
@@ -1673,10 +1679,10 @@ class ScanSubmitRequest(BaseModel):
             raise ValueError("@file paths are not supported from the dashboard — use the CLI")
         return v
 
-    @field_validator("connectors")
+    @field_validator("connectors", mode="before")
     @classmethod
     def known_connector_toggle_keys_only(
-        cls, v: Optional[Dict[str, Any]]
+        cls, v: Any
     ) -> Optional[Dict[str, Any]]:
         """Thin delegation to the module-level `validate_connectors_overlay`
         (Phase 197 / PARITY-05 / PARITY-06 / D-09) -- the actual
@@ -1686,6 +1692,10 @@ class ScanSubmitRequest(BaseModel):
         reuse the EXACT SAME validation this submit-path validator applies
         (RESEARCH Pitfall 1's lockstep requirement -- widening only a subset
         of the three call sites reproduces the bug this delegation avoids).
+
+        Phase 269 D-10: ``mode="before"`` so this sees the raw submitted
+        value (10.0 is not coerced to 10 first), the same input the preview
+        passes to the same function.
         """
         return validate_connectors_overlay(v)
 
