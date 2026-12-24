@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,023 lines, in reading order.
+Five guides, 9,040 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -7669,12 +7669,20 @@ Notification delivery is advisory-only and can never abort a scan. The dispatch 
 `persist_and_reconcile()` and is wrapped so that a failing SMTP server, an unreachable webhook, a
 misconfigured credential, or an entirely uninstalled notification extra is logged (and a failed
 send is also audited) but
-leaves the scan, the sensor push, or the air-gap import completely unaffected. If you enable
+leaves the scan, the sensor push, or the air-gap import completely unaffected. A notifications file that
+exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING that names the file and the
+error class, and notifications are skipped for that run. A Slack delivery skipped because `slack_sdk` is not
+installed or the webhook env var is unset is recorded as `skipped` with its reason, not as `ok`; an unset
+webhook env var on the webhook channel stays `failed`. Each channel refuses loopback and private addresses
+unless its block in `config.yaml` sets `allow_internal: true`; the cloud-metadata address is always refused,
+and the option is `config.yaml`-only. Settings › Notifications shows "Internal hosts: allowed by config.yaml"
+on a channel that opts in, with a notice that saving on the page replaces that block and that channels saved
+there cannot reach internal hosts. If you enable
 notifications and see nothing arrive, check the `integration_deliveries` rows first — the attempt
 will be recorded there with its error summary even when delivery failed. No rows at all after a
 qualifying change means neither the scan's own config nor `QUIRK_CONFIG_PATH` names a config that
 enables the key, that config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
-YAML file disables notifications silently, with no log line).
+YAML file disables notifications for that run, with one WARNING on stderr naming the file and the error class).
 
 ---
 
@@ -7856,9 +7864,9 @@ allow Modbus/BACnet probing to reach a device if **both** of these hold:
    Floor](#otics-recurring-scan-cadence-floor-phase-156) section for
    exactly how that gap is derived.
 
-If either condition fails, `enable_modbus`/`enable_bacnet` are silently stripped from that run's
-generated config and the rest of the scheduled scan proceeds normally — the run is never failed
-because of this.
+If either condition fails, `enable_modbus`/`enable_bacnet` are stripped from that run's
+generated config, with a WARNING on the scheduler's stderr, and the rest of the scheduled scan proceeds
+normally — the run is never failed because of this.
 
 **What an operator sees when creating a sub-floor schedule.** Creating the schedule always
 succeeds — it is never rejected for this reason:
@@ -7877,7 +7885,7 @@ for that schedule.
 appear in scheduled-scan results stop showing up, open that run's generated config,
 `scan-config.generated.yaml`, in `<output directory>/scheduled/<schedule name>/<timestamp>/`. A
 suppressed run has no `enable_modbus`/`enable_bacnet` keys under `connectors` there. Each
-suppressed dispatch also logs a line of this shape at INFO level (logger `quirk.cli.scheduler_cmd`):
+suppressed dispatch also logs a line of this shape at WARNING level (logger `quirk.cli.scheduler_cmd`):
 
 ```
 OT/ICS probing suppressed for schedule 'nightly-plant-scan' (cron='0 * * * *'): removed keys ['enable_modbus', 'enable_bacnet'] — reason: cadence floor
@@ -7885,8 +7893,9 @@ OT/ICS probing suppressed for schedule 'nightly-plant-scan' (cron='0 * * * *'): 
 
 It names the schedule, the exact keys stripped from the generated config, and the reason
 (`cadence floor`, or `opt-in not enabled` when the recurring opt-in is off). `quirk scheduler run`
-configures no log handler, so this INFO line is not printed to the terminal by default; the
-generated config is the record you can always check.
+configures no log handler, but Python writes WARNING lines to stderr without one, so check the scheduler
+output first; the generated config, `scan-config.generated.yaml`, is the second place to look and the
+record you can always check.
 
 ### 13. Discovery Batch Resume
 
@@ -8062,6 +8071,14 @@ the same host and port still produce two distinct tickets after this change, exa
 fingerprinting deliberately does NOT collapse findings that differ only in which library or
 package they name (T-178-01). Only the five container-image titles above changed fingerprint;
 everything else that already deduplicated correctly continues to do so.
+
+**Phase 270 re-key: findings that carry an `instance`.** Everything above describes the Phase 178 re-key. Phase 270 adds a second one: the ticket fingerprint now includes a
+finding's `instance`, which JWKS, SAML, S/MIME and AD CS findings set (a JWKS key, a SAML certificate, an
+S/MIME subject, an AD CS common name). Before, several of these on one host and port shared one title and
+therefore one ticket. On the first `quirk ticket create` after the upgrade, each instance-bearing finding
+misses its old ticket once and opens one new ticket per instance; the old ticket stays open and stops
+receiving rediscovery comments or work notes. Close the old ticket by hand. After that single miss
+the new fingerprint is stable. Findings without an `instance` keep their fingerprint.
 
 ### 15. Remediation Tracking Scope (first released in 5.19.0 — Phase 179)
 
@@ -8677,9 +8694,9 @@ This table was enumerated from the argv dispatch in `run_scan.py` and from each 
 | `quirk token generate` | Generate and persist a new dashboard API token | `--config` | CLI only |
 | `quirk token rotate` | Write a new `security.api_token` to the `--config` file; a server reading that file rejects the old token from its next request, but a `QUIRK_API_TOKEN` set in the server's environment takes precedence and stays valid | `--config` | CLI only |
 | `quirk token show` | Show the persisted YAML token (not the env-var value) | `--config` | CLI only |
-| `quirk export` | Export scan findings to an external destination; needs at least one destination flag | `--siem`, `--input`, `--output-dir` | CLI only |
+| `quirk export` | Export scan findings to an external destination; needs at least one destination flag; `--siem` exits 0 when every event is delivered (an empty findings list included), 3 when some are and 2 when none are, and an audit-log failure is only a warning | `--siem`, `--input`, `--output-dir` | CLI only |
 | `quirk ticket` | Create tickets from scan findings (action `create`) | `create`, `--backend`, `--input`, `--output-dir` | CLI only |
-| `quirk ticket create` | Create Jira or ServiceNow tickets from the latest (or a named) findings file; per-finding delivery failures are recorded as failed and do not change the exit status, but an unreachable backend or a database without the audit table fails the run | `--backend`, `--input`, `--output-dir` | CLI only |
+| `quirk ticket create` | Create Jira or ServiceNow tickets from the latest (or a named) findings file; exits 0 when every dispatch succeeds (or there are no findings), 3 when some fail and 2 when all fail or the run cannot start; each failure is recorded as failed in the audit log, and an unreachable backend prints one `ERROR: ticketing backend init failed` line | `--backend`, `--input`, `--output-dir` | CLI only |
 | `quirk sensor` | Distributed sensor management | `enroll`, `push`, `export-results`, `merge` | Sensors page lists enrolled sensors (read-only); every action is CLI |
 | `quirk sensor enroll` | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console | `console_url` (`https://`, or `http://` for loopback), `--segment`, `--sensor-id`, `--api-token`, `--allow-internal-console`, `--allow-insecure-console` | CLI only |
 | `quirk sensor push` | Run a local scan and push the results to the console | `--config`, `--scan-config` | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |

@@ -1665,6 +1665,20 @@ only ones that did not run the subsection is not printed at all. Every skip reas
 (see §22). The subsection renders when the scan recorded phase coverage; a scan with no coverage
 data omits it.
 
+**Drift notifications compare scan runs, Trends counts a sensor push (Phase 270).** The drift alert a
+scheduled scan sends (Slack, email or webhook) compares the two most recent complete scan runs and
+never a sensor push, so a push that lands between two scheduled scans cannot become the "previous"
+session and cause or hide an alert. The Trends page still counts each sensor push as its own session,
+because a console fed only by sensors would otherwise have no Trends sessions. The score and the
+notifier's thresholds are unchanged; only which two sessions the notifier compares moved, so a
+scheduled run may alert, or stay quiet, differently from how it did before.
+
+**Notification channels on the Settings page (Phase 270).** Settings › Notifications shows the line
+"Internal hosts: allowed by config.yaml" under a channel whose `config.yaml` block sets the
+`allow_internal` option, and a notice that saving on the page replaces that block, after which the
+channel cannot reach internal hosts. The page never sets `allow_internal`: it is read-only there and
+changed only in `config.yaml`.
+
 > **Client Conversation — Trends:**
 > "This trend report compares your two most recent scans. New and resolved counts are endpoint-
 > based, not severity-based, so they reflect real change even when we haven't recorded a severity
