@@ -142,7 +142,16 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
   3. Compare's Added/Removed tables show two findings on the same URL that differ only by instance as two distinguishable rows.
   4. The /print and PDF Scan Coverage headline counts only phases that should have run, with config-disabled phases counted separately; the section is not shown when only disabled phases are non-ran; and a parity test against `quirk/models.py` fails if any `SCAN_PHASE_SKIP_REASONS` value lacks plain-words wording.
   5. When exposure-map computation fails, the tab states it could not be computed and the reason, never "no verified exposure"; `docs/report-interpretation.md` describes the changed coverage headline and Compare behaviour.
-**Plans**: TBD
+**Plans**: 8 plans in 4 waves
+Plans:
+- [ ] 268-01-PLAN.md — API contracts: ScanMeta.scan_run_id, CompareScanSummary.status, CompareFinding.instance, TS types (wave 1)
+- [ ] 268-02-PLAN.md — /print coverage headline split + HUMAN_REASON plain wording + parity gate (wave 1)
+- [ ] 268-03-PLAN.md — Exposure Map "could not be computed" state (wave 1)
+- [ ] 268-04-PLAN.md — Export PDF route: pre-resolve, expected_scan_id, /print error mapping, DASHBOARD-016 (wave 2)
+- [ ] 268-05-PLAN.md — Executive export body + messages, /print terminal error and expect check (wave 2)
+- [ ] 268-06-PLAN.md — Compare: shape guard, provisional banner/withheld numbers, instance line, a11y fixture (wave 2)
+- [ ] 268-07-PLAN.md — Docs, doc-claim anchors, master guide, CHANGELOG, vault guides, bundle rebuild (wave 3)
+- [ ] 268-08-PLAN.md — UAT Series 268, LEDGER evidence + follow-up rows, Obsidian phase note, HUMAN-UAT list (wave 4)
 **UI hint**: yes
 
 ### Phase 269: Dashboard Text & State Truth
