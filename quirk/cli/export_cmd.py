@@ -28,6 +28,20 @@ from quirk.siem.config import load_siem_config
 from quirk.util.safe_exc import safe_str
 
 
+class _NullSession:
+    """Audit session stand-in used when the SIEM audit DB is unavailable (D-14).
+
+    ``export_findings`` only calls ``add`` and ``commit``; both are no-ops here,
+    so events are sent and no audit row is written.
+    """
+
+    def add(self, _row) -> None:
+        return None
+
+    def commit(self) -> None:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Findings file discovery
 # ---------------------------------------------------------------------------
@@ -146,9 +160,11 @@ def run_export(argv: list[str]) -> None:
 
         # D-14: the audit log is best effort. A fresh install has no tables;
         # try to create them, but never let that stop events being sent.
+        audit_ok = True
         try:
             init_db(db_path)
         except Exception as exc:
+            audit_ok = False
             print(
                 f"WARNING: SIEM audit log unavailable ({type(exc).__name__}); "
                 "events are still sent",
@@ -164,8 +180,13 @@ def run_export(argv: list[str]) -> None:
             import os as _os
             scan_id = _os.path.basename(findings_path)
 
-            with get_session(db_path) as db:
-                count = export_findings(findings, cfg, db, scan_id=scan_id)
+            if audit_ok:
+                with get_session(db_path) as db:
+                    count = export_findings(findings, cfg, db, scan_id=scan_id)
+            else:
+                # CR-01 (270 review): get_session on the same unusable path
+                # raises before anything is sent, so send without an audit row.
+                count = export_findings(findings, cfg, _NullSession(), scan_id=scan_id)
         except SystemExit:
             raise
         except Exception as exc:

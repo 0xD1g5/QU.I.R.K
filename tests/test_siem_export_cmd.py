@@ -255,3 +255,36 @@ def test_exception_before_send_exits_2(tmp_path, monkeypatch, capsys):
     code = _run(tmp_path, monkeypatch, _findings(2), export_exc=RuntimeError("boom"))
     assert code == 2
     assert "ERROR: SIEM export failed" in capsys.readouterr().err
+
+
+def test_unusable_db_path_still_sends_every_event(tmp_path, monkeypatch, capsys):
+    """CR-01 (270-REVIEW): D-14 says audit trouble never stops events being sent.
+
+    With QUIRK_DB_PATH under a regular file, both init_db and get_session fail
+    while creating the parent directory. The events must still go out, the exit
+    is by delivery count (0), and the WARNING is printed.
+    """
+    import quirk.cli.export_cmd as mod
+    from quirk.siem.config import SiemCfg
+
+    blocker = tmp_path / "afile"
+    blocker.write_text("not a directory")
+    monkeypatch.setenv("QUIRK_DB_PATH", str(blocker / "sub" / "quirk.db"))
+    f = tmp_path / "findings-x.json"
+    f.write_text(json.dumps(_findings(3)))
+    monkeypatch.setattr(
+        mod, "load_siem_config", lambda: SiemCfg(host="127.0.0.1", port=514, protocol="udp")
+    )
+    with patch("quirk.siem.dispatcher._send_raw") as sent:
+        code = None
+        try:
+            mod.run_export(["--siem", "--input", str(f)])
+        except SystemExit as e:
+            code = e.code
+    assert sent.call_count == 3
+    assert code in (None, 0)
+    captured = capsys.readouterr()
+    assert "WARNING: SIEM audit log unavailable" in captured.err
+    assert "events are still sent" in captured.err
+    assert "ERROR: SIEM export failed" not in captured.err
+    assert "3/3 findings sent" in captured.out
