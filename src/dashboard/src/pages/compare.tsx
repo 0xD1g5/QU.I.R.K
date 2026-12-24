@@ -194,7 +194,8 @@ export function ComparePage() {
           />
           <div className="flex flex-col gap-1">
             <span className="text-sm font-semibold">{provisionalText.title}</span>
-            <span className="text-sm text-muted-foreground">{provisionalText.body}</span>
+            {/* 268: default foreground, not text-muted-foreground: muted text on the --ds-high-dim tint fails WCAG AA in dark (a11y:check:dark, compare color-contrast). */}
+            <span className="text-sm">{provisionalText.body}</span>
           </div>
         </div>
       )}
