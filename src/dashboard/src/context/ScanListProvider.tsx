@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { useLocation } from "react-router-dom"
 import type { ScanSession } from "@/types/api"
@@ -104,8 +104,20 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
     load()
   }, [selectedScanId, sessions, loading, fetching, load])
 
+  // Review IN-03: memoized so a pathname change or a `fetching` toggle that changes
+  // none of these fields does not re-render every consumer. `refresh` is public API
+  // (ScanListContextValue) for a caller that has just changed the scan set, e.g.
+  // after a delete; it always requests a fresh list, replayed after any in-flight
+  // fetch (WR-06). No component calls it today; the route and missing-id rules
+  // above cover every current refresh trigger.
+  const refresh = useCallback(() => load(), [load])
+  const value = useMemo(
+    () => ({ sessions, loading, error, refresh }),
+    [sessions, loading, error, refresh],
+  )
+
   return (
-    <ScanListContext.Provider value={{ sessions, loading, error, refresh: () => load() }}>
+    <ScanListContext.Provider value={value}>
       {children}
     </ScanListContext.Provider>
   )

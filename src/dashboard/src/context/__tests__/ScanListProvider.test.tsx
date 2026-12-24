@@ -200,4 +200,14 @@ describe("ScanListProvider — D-13 shared scan list", () => {
     await settle()
     expect(c.n).toBe(2)
   })
+
+  it("IN-03: the context value keeps its identity across a provider re-render with no state change", async () => {
+    counting(() => [mk("a")])
+    const { result, rerender } = renderHook(() => useScanList(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await settle()
+    const first = result.current
+    rerender()
+    expect(result.current).toBe(first)
+  })
 })
