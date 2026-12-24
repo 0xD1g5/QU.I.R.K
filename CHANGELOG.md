@@ -19,6 +19,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The Identity cards and the Export PDF's Scan Coverage section now word the `disabled-by-config`, `missing-extra`,
   `missing-binary` and `no-eligible-targets` skips in plain language instead of showing the raw reason.
 - Export PDF failures now appear as alerts that say what failed, instead of one generic message.
+- API consumers: validation errors (HTTP 422) from the dashboard API no longer include the submitted value. Each
+  `detail` entry now carries only `type`, `loc` and `msg`; `input`, `ctx` and `url` are removed.
+- The effective-config panel's "Raw YAML" tab is now "Raw JSON". The content is unchanged.
 
 ### Fixed
 
@@ -35,6 +38,30 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   off in config shown as "not enabled" and hidden when they are the only phases that did not run.
 - DASH-10: the Exposure Map tab says "Exposure map could not be computed" and shows the server's reason when the map
   failed or there is no completed scan, instead of the "No path data available" card.
+- DASH-11: the executive verdict says why it has no rating. "Readiness score not computed — no domain had assessable
+  evidence." for a scan that assessed nothing, and "Verdict not available: no recognised rating was stored with this
+  scan." when the rating is missing or unrecognised. The old "pre-v5.21 data" wording is gone.
+- DASH-12: the effective-config raw tab is labelled "Raw JSON", and the TLS-Designated Ports field says what it does
+  and that nothing is scanned differently.
+- DASH-13: enabling Vault with no token now warns, in the panel and in the server's `credential_warnings`, that the
+  Vault phase will be skipped and recorded as missing credentials. The other connectors say the scan will still try
+  without credentials.
+- DASH-14: starting a scan and previewing its effective config now reject the same connector overlay values. `10.0`,
+  `"10"` and `true` for an integer key are refused by both.
+- DASH-15: the sidebar scan-date badge names the scan on screen ("Viewing scan" or "Latest scan"), refreshes when a
+  scan finishes and on each page change, and says "Scan list could not be loaded" instead of "No scan yet" when the
+  list fails.
+- DASH-16: the Executive Scanner Status category is shown in plain words and wraps inside its cell instead of
+  running into the detail text.
+- QRAMM-21: a question catalog that fails to load shows an error strip with Reload Questions, the Scorecard no longer
+  reports every dimension as not assessed, a failed reload no longer announces "Compliance map updated.", and the
+  compliance map's coverage status is a closed set of values.
+- QRAMM-22: the QRAMM Scorecard shows the session's saved score when the page opens, without a new Calculate Score.
+- STORY-03: the finding storyline says "Not mapped to a remediation theme" only when the finding's type maps to no
+  theme, and otherwise says the theme cannot be determined.
+- A11Y-06: all sidebar links are reachable on a 877px-tall window, and a fade at the bottom of the link list shows
+  when more links are below.
+- A11Y-07: the roadmap Projected score has enough contrast in the light theme.
 
 ## [5.33.0] - 2026-12-23
 
