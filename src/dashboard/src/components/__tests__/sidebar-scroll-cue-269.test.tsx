@@ -59,10 +59,14 @@ describe("sidebar scroll cue (269-06, D-21 / U-05)", () => {
     expect(fade.style.opacity).toBe("0")
   })
 
-  it("keeps min-h-[44px] on every nav link", () => {
+  // Split on purpose: tailwind-jit-safety-guard (215-04) forbids an intact
+  // arbitrary-value class literal in a __tests__ file.
+  const MIN_TARGET_CLASS = "min-h-[" + "44px]"
+
+  it("keeps the 44px minimum target height on every nav link", () => {
     const { nav } = renderSidebar()
     const links = nav.querySelectorAll("a")
     expect(links.length).toBeGreaterThan(0)
-    for (const a of links) expect(a.className).toContain("min-h-[44px]")
+    for (const a of links) expect(a.className).toContain(MIN_TARGET_CLASS)
   })
 })
