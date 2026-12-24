@@ -8,7 +8,11 @@ services:
       - ./nginx/modern/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
     ports:
-      - "443:443"
+      # Host address is configurable, default every address (0.0.0.0).
+      # CI sets TLS_MODERN_HOST_BIND=127.0.0.1: some GitHub runners hold
+      # 127.0.0.2:443 (an egress proxy), which blocks a 0.0.0.0:443 publish.
+      # Ledger 261222-ci-chaos-lab-runner-port-443-held.
+      - "${TLS_MODERN_HOST_BIND:-0.0.0.0}:443:443"
 
   # =========================
   # LEGACY TLS (TLS 1.0/1.1 enabled + weak-ish ciphers)

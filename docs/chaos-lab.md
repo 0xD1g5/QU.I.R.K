@@ -1576,7 +1576,7 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-multihost`
 
 ## 4. Starting Multiple Profiles
 
-Profiles can be combined freely: no two compose services publish the same host port, so there are no port collisions inside the lab. The always-on `tls-modern` (443) and the `kerberos` (88, 389), `ldaps` (636), `otics` (502) and `hwcompat` (161/udp) profiles publish standard ports that can collide with services already running on your host.
+Profiles can be combined freely: no two compose services publish the same host port, so there are no port collisions inside the lab. The always-on `tls-modern` (443) and the `kerberos` (88, 389), `ldaps` (636), `otics` (502) and `hwcompat` (161/udp) profiles publish standard ports that can collide with services already running on your host. `tls-modern` publishes 443 on every host address by default. If another process already holds 443 on any address (even a loopback alias such as 127.0.0.2), the publish fails; set `TLS_MODERN_HOST_BIND=127.0.0.1` to publish it on loopback only. The CI full suite does this, because some GitHub runners hold 127.0.0.2:443. With a loopback-only publish the service is reachable only from the lab host itself.
 
 ```bash
 # Start all Phase 4 profiles together
@@ -1774,7 +1774,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 ```
 
 **Port conflicts:**
-If ports conflict with local services, check `docker-compose.yml` host port mappings (§5 lists every published port). Most lab ports are in non-standard ranges (66 of the 80 published port/protocol pairs are 10000 or higher), but the always-on `tls-modern` (443) and the `ldaps` (636), `kerberos` (88, 389), `otics` (502, 47808/udp) and `hwcompat` (161/udp) profiles publish standard ports and are the likeliest to collide.
+If ports conflict with local services, check `docker-compose.yml` host port mappings (§5 lists every published port). Most lab ports are in non-standard ranges (66 of the 80 published port/protocol pairs are 10000 or higher), but the always-on `tls-modern` (443) and the `ldaps` (636), `kerberos` (88, 389), `otics` (502, 47808/udp) and `hwcompat` (161/udp) profiles publish standard ports and are the likeliest to collide. For `tls-modern`, `TLS_MODERN_HOST_BIND=127.0.0.1 ./lab.sh up` keeps 443 on loopback (see §4).
 
 **registry-seed failures:**
 The seed container needs Docker socket access. Confirm `/var/run/docker.sock` is mounted and your user has Docker group membership. Seed timing: allow 30–60 seconds before scanning.

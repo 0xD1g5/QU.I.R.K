@@ -640,6 +640,10 @@ jobs:
         env:
           QUIRK_CI_SHARD: ${{ matrix.shard }}/4
           QUIRK_CI_SHARD_MANIFEST: shard-out/shard-${{ matrix.shard }}.json
+          # Some runner VMs start /opt/hca/outbound-proxy on 127.0.0.2:443
+          # mid-job; a 0.0.0.0:443 publish then fails. Loopback-only avoids it
+          # (ledger 261222-ci-chaos-lab-runner-port-443-held).
+          TLS_MODERN_HOST_BIND: 127.0.0.1
         run: |
           mkdir -p shard-out
           pytest -q -m "" -rs --junitxml=shard-out/pytest-junit-${{ matrix.shard }}.xml

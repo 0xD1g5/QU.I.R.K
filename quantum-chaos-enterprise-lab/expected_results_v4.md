@@ -20,6 +20,8 @@ These services have **no profile tag** in `docker-compose.yml` — Compose bring
 ./lab.sh up
 ```
 
+> **Host address (2026-12-24):** `tls-modern` publishes 443 on `${TLS_MODERN_HOST_BIND:-0.0.0.0}`. Expected findings below are unchanged either way when scanning 127.0.0.1; with `TLS_MODERN_HOST_BIND=127.0.0.1`, a scan of the lab host's LAN address will not see port 443.
+
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
 | 443 | tls-modern | TLS | MODERN_TLS | TLS 1.3 typically negotiates |

@@ -55,7 +55,12 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 
 # List all available profiles (read live from docker-compose.yml)
 ./lab.sh profiles
+
+# Publish tls-modern's 443 on loopback only (default: every address)
+TLS_MODERN_HOST_BIND=127.0.0.1 ./lab.sh up
 ```
+
+`tls-modern` publishes 443 on every host address by default. If another process already holds 443 on any address (even a loopback alias such as 127.0.0.2), the publish fails; set `TLS_MODERN_HOST_BIND=127.0.0.1` to publish it on loopback only. The CI full suite does this, because some GitHub runners hold 127.0.0.2:443. With a loopback-only publish the service is reachable only from the lab host itself.
 
 ## Profile Summary
 
