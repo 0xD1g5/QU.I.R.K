@@ -857,6 +857,9 @@ for (const { slug, path: routePath, contentMarker, interaction, variantMarkers, 
 // footer) and a targets_unreachable partial failure, both built in memory: fixture-scans.json and
 // fixture-scan.json are not edited (fixture-coverage.test.ts requires one session in the file).
 if (VARIANT === 'default' && !UPDATE_BASELINES) {
+  // Review IN-10: declared outside the try so the finally closes it even when the block throws
+  // (otherwise it stays open, with interception on, until browser teardown).
+  let lpage = null
   try {
     const NAV_SEL = 'nav[aria-label="Dashboard navigation"]'
     const baseScans = JSON.parse(readFileSync(resolve(A11Y_DIR, 'fixture-scans.json'), 'utf8'))
@@ -876,7 +879,7 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
         },
       ],
     }
-    const lpage = await browser.newPage()
+    lpage = await browser.newPage()
     await lpage.evaluateOnNewDocument((key, value) => { localStorage.setItem(key, value) }, THEME_STORAGE_KEY, THEME)
     await lpage.setViewport({ width: 1440, height: 877 })
     const layoutConsole = []
@@ -1108,10 +1111,11 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
       // of a control's expected red.
       checkConsole('during the negative controls')
     }
-    await lpage.close()
   } catch (err) {
     console.error(`[a11y] FAIL [layout]: layout block aborted: ${err?.stack ?? err}`)
     exitCode = 1
+  } finally {
+    if (lpage) await lpage.close().catch(() => {})
   }
 }
 } catch (err) {
