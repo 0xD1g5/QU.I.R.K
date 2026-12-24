@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,980 lines, in reading order.
+Five guides, 8,982 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -3838,7 +3838,9 @@ Three small operator-facing additions shipped in Phase 143:
   {date} {time}" instead, and "Scan list could not be loaded" in red if the list failed to load.
   It refreshes on each page change and when a scan finishes (it does not poll), so it tells you
   which scan you are looking at. "No scan yet" appears only when the list loaded and holds no
-  complete scan. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
+  complete scan. If a later refresh fails, the red line is shown above the date the badge already
+  had, which stays. While the list is being refetched to find a scan that just finished, it reads
+  "Viewing scan: loading date". See [`docs/report-interpretation.md`](report-interpretation.md) §11.
 - **`security.trusted_targets` scan-consent allowlist** — an opt-in list of exact hosts/IPs and
   CIDR ranges QUIRK is authorized to scan. Empty/absent = allow-all (backward compatible). The
   two entry points check the same inputs. The CLI checks the config's `targets.fqdns`,

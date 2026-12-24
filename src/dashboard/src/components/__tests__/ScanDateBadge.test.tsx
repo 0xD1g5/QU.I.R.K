@@ -163,10 +163,52 @@ describe("ScanDateBadge — TAIL-01 persistent scan-date badge", () => {
   })
 
   it("error takes precedence over a stale list", () => {
+    // Review IN-04: the error leads (first line, destructive), and the retained list's date
+    // stays as the second line instead of being hidden.
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: "boom" })
+    renderBadge()
+    const err = screen.getAllByText("Scan list could not be loaded")[0]
+    expect(err.className).toContain("text-destructive")
+    const date = screen.getAllByText((_, n) => n?.tagName === "P" && !!n.textContent?.startsWith("Latest scan: "))[0]
+    expect(date.textContent).toContain("Sep 5")
+    expect(err.compareDocumentPosition(date) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("IN-04: a failed refresh keeps the selected scan's retained date", () => {
+    mockUseSelectedScan.mockReturnValue({ selectedScanId: "old", setSelectedScanId: () => {} })
     mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: "boom" })
     renderBadge()
     expect(screen.getAllByText("Scan list could not be loaded").length).toBeGreaterThan(0)
-    expect(screen.queryByText(/Latest scan/)).toBeNull()
+    const text = screen.getAllByText((_, n) => n?.tagName === "P" && !!n.textContent?.startsWith("Viewing scan: "))[0].textContent ?? ""
+    expect(text).toContain("Sep 4")
+  })
+
+  it("IN-04: a failed load with a retained list that has no complete scan never says No scan yet", () => {
+    mockUseScanList.mockReturnValue({
+      sessions: [{ scan_id: "run", scanned_at: "2026-09-05T15:12:58+00:00", total_endpoints: 5, status: "running" }],
+      loading: false,
+      error: "boom",
+    })
+    renderBadge()
+    expect(screen.getAllByText("Scan list could not be loaded").length).toBeGreaterThan(0)
+    expect(screen.queryByText("No scan yet")).toBeNull()
+  })
+
+  it("IN-04: no 'date unavailable' flash while the list refreshes to find the selected scan", () => {
+    mockUseSelectedScan.mockReturnValue({ selectedScanId: "new-job", setSelectedScanId: () => {} })
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: null, refreshing: true })
+    renderBadge()
+    expect(screen.getAllByText("Viewing scan: loading date").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Viewing scan: date unavailable")).toBeNull()
+  })
+
+  it("IN-04: the tooltip on a failed refresh carries the retry sentence and the retained date", async () => {
+    mockUseScanList.mockReturnValue({ sessions: two, loading: false, error: "boom" })
+    renderBadge()
+    const trigger = document.querySelector(".lg\\:hidden.flex") as HTMLElement
+    await userEvent.hover(trigger)
+    const tip = (await screen.findAllByText(/^Scan list could not be loaded\. Open another page or reload to retry\. Latest scan: /))[0]
+    expect(tip.textContent).toContain("Sep 5")
   })
 
   it("the collapsed tooltip carries the retry sentence on error", async () => {

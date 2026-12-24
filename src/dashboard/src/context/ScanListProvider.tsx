@@ -18,7 +18,8 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
   const [fetching, setFetching] = useState(false)
   const inFlight = useRef(false)
   const mounted = useRef(false)
-  const refetchedFor = useRef<Set<string>>(new Set())
+  // State, not a ref, so `refreshing` below can read it during render (IN-04).
+  const [refetchedFor, setRefetchedFor] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     mounted.current = true
@@ -99,10 +100,17 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!selectedScanId || loading || fetching || inFlight.current) return
     if (sessions.some(s => s.scan_id === selectedScanId)) return
-    if (refetchedFor.current.has(selectedScanId)) return
-    refetchedFor.current.add(selectedScanId)
+    if (refetchedFor.has(selectedScanId)) return
+    setRefetchedFor(prev => new Set(prev).add(selectedScanId))
     load()
-  }, [selectedScanId, sessions, loading, fetching, load])
+  }, [selectedScanId, sessions, loading, fetching, load, refetchedFor])
+
+  // Review IN-04: lets the badge tell "still looking" from "not in the list", so a
+  // finished job's new id never flashes "date unavailable" before its refetch lands.
+  const selectedMissing =
+    !!selectedScanId && !loading && !sessions.some(s => s.scan_id === selectedScanId)
+  const refreshing =
+    fetching || (selectedMissing && !refetchedFor.has(selectedScanId as string))
 
   // Review IN-03: memoized so a pathname change or a `fetching` toggle that changes
   // none of these fields does not re-render every consumer. `refresh` is public API
@@ -112,8 +120,8 @@ export function ScanListProvider({ children }: { children: ReactNode }) {
   // above cover every current refresh trigger.
   const refresh = useCallback(() => load(), [load])
   const value = useMemo(
-    () => ({ sessions, loading, error, refresh }),
-    [sessions, loading, error, refresh],
+    () => ({ sessions, loading, error, refresh, refreshing }),
+    [sessions, loading, error, refresh, refreshing],
   )
 
   return (

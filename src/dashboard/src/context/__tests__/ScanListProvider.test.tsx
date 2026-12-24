@@ -210,4 +210,17 @@ describe("ScanListProvider — D-13 shared scan list", () => {
     rerender()
     expect(result.current).toBe(first)
   })
+
+  it("IN-04: refreshing is true from the render a missing id is selected until its refetch settles", async () => {
+    const c = counting(n => (n >= 2 ? [mk("a"), mk("new")] : [mk("a")]), 40)
+    const { result } = renderHook(() => useScanList(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await settle()
+    expect(result.current.refreshing).toBe(false)
+    act(() => setSel("new"))
+    expect(result.current.refreshing).toBe(true)
+    await waitFor(() => expect(result.current.sessions).toHaveLength(2))
+    await waitFor(() => expect(result.current.refreshing).toBe(false))
+    expect(c.n).toBe(2)
+  })
 })

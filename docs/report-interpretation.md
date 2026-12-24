@@ -1360,9 +1360,9 @@ appears only when more than one scan exists, and only in the expanded `lg`+ side
 
 | State | Rendering |
 |-------|-----------|
-| At least one completed scan exists | `Latest scan: {date} {time}` for the newest complete session, or `Viewing scan: {date} {time}` when you picked a scan in the selector (`Viewing scan: date unavailable` if that scan is not in the list). Expanded sidebar. Collapsed (`<lg`) sidebar shows a calendar icon with the same text in a hover tooltip. |
+| At least one completed scan exists | `Latest scan: {date} {time}` for the newest complete session, or `Viewing scan: {date} {time}` when you picked a scan in the selector (`Viewing scan: loading date` while the list is refetched to find it, then `Viewing scan: date unavailable` if that scan is not in the list). Expanded sidebar. Collapsed (`<lg`) sidebar shows a calendar icon with the same text in a hover tooltip. |
 | No scan has ever been run | `No scan yet` placeholder text (plain text in the badge row; it does not use the `EmptyStateCard` component other pages use for empty states). |
-| The scan list could not be loaded | `Scan list could not be loaded` in red with a crossed-calendar icon; the hover tooltip adds "Open another page or reload to retry." |
+| The scan list could not be loaded | `Scan list could not be loaded` in red with a crossed-calendar icon; the hover tooltip adds "Open another page or reload to retry." If an earlier load succeeded, the date line from that list stays below the red line (and at the end of the tooltip). |
 
 The badge sources data from the shared `useScanList()` hook (one `/api/scans` fetch, refreshed on page change) — no new API endpoint was added.
 It exists purely to give an operator a quick "is this data current?" answer without navigating

@@ -9,6 +9,10 @@ export interface ScanListContextValue {
   loading: boolean
   error: string | null
   refresh: () => void
+  // Phase 269 review IN-04: true while a fetch is in flight, or a selected scan id is
+  // missing from the list and its one refetch has not settled yet. Optional so a
+  // hand-built value (tests) need not supply it; absent reads as false.
+  refreshing?: boolean
 }
 
 export const ScanListContext = createContext<ScanListContextValue>({
@@ -16,4 +20,5 @@ export const ScanListContext = createContext<ScanListContextValue>({
   loading: true,
   error: null,
   refresh: () => {},
+  refreshing: false,
 })
