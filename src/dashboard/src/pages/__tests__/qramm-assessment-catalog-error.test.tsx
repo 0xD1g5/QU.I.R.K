@@ -133,6 +133,29 @@ describe("AssessmentPage — QRAMM-21 catalog load failure", () => {
     })
   })
 
+  it("269 review IN-07: a failed reload re-announces the alert as a new node", async () => {
+    renderPage()
+    const first = await screen.findByRole("alert")
+    let release: () => void = () => {}
+    server.use(
+      http.get("/api/qramm/questions", async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return new HttpResponse(null, { status: 500 })
+      }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Reload Questions" }))
+    await screen.findByRole("button", { name: /Reloading/ })
+    // Still the same node while the reload is in flight: nothing new to announce yet.
+    expect(screen.getByRole("alert")).toBe(first)
+    release()
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload Questions" })).toBeTruthy())
+    const second = screen.getByRole("alert")
+    expect(second).not.toBe(first)
+    expect(second.textContent).toBe(S15)
+  })
+
   it("disables the button and reads Reloading… while the reload is in flight", async () => {
     renderPage()
     const btn = await screen.findByRole("button", { name: "Reload Questions" })

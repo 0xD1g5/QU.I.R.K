@@ -91,6 +91,9 @@ export function AssessmentPage() {
   const [questionsLoading, setQuestionsLoading] = useState(true)
   // D-15: a failed catalog load is shown (with a retry), not swallowed.
   const [questionsError, setQuestionsError] = useState(false)
+  // Review IN-07: bumped on every failed catalog load and used as the alert's key, so
+  // a failed Reload remounts the role="alert" node and screen readers announce it again.
+  const [questionsFailures, setQuestionsFailures] = useState(0)
   const [reloadKey, setReloadKey] = useState(0)
   const [reloading, setReloading] = useState(false)
   const retryRef = useRef<HTMLButtonElement | null>(null)
@@ -119,6 +122,7 @@ export function AssessmentPage() {
       .catch(() => {
         if (!cancelled) {
           setQuestionsError(true)
+          setQuestionsFailures((n) => n + 1)
           setQuestionsLoading(false)
           setReloading(false)
         }
@@ -281,7 +285,7 @@ export function AssessmentPage() {
       {/* 6-tab assessment layout: CVI, SGRM, DPE, ITR, Scorecard, Compliance Map — closes react-frontend/IN-01 (D-23) */}
       {questionsError && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-4">
-          <span role="alert" className="text-sm text-destructive">
+          <span key={questionsFailures} role="alert" className="text-sm text-destructive">
             The question catalog could not be loaded. Select Reload Questions to try again.
           </span>
           <Button
