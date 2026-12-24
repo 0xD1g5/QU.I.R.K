@@ -113,12 +113,16 @@ describe("emptyStateFor", () => {
 })
 
 describe("humanSkipReason", () => {
-  it("maps the four reasons with bespoke wording and keeps the rest", () => {
+  it("maps every skip reason to plain wording and keeps the slug fallback for unknown reasons", () => {
     // Without the detail the two "failed" writers cannot be told apart, so the
     // bare wording claims no cause (C-WR-04).
     expect(humanSkipReason("failed")).toBe("failed or no target answered")
     expect(humanSkipReason("auth-failed")).toBe("credentials rejected")
-    expect(humanSkipReason("missing-extra")).toBe("missing-extra")
+    expect(humanSkipReason("missing-extra")).toBe("an optional QUIRK component is not installed")
+    expect(humanSkipReason("missing-binary")).toBe("a required tool is not installed")
+    expect(humanSkipReason("no-eligible-targets")).toBe("no targets were configured for it")
+    expect(humanSkipReason("disabled-by-config")).toBe("not enabled in this scan's configuration")
+    expect(humanSkipReason("some-future-reason")).toBe("some-future-reason")
     expect(humanSkipReason(null)).toBe("unclassified")
   })
 

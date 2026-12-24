@@ -31,6 +31,14 @@ const HUMAN_REASON: Record<string, string> = {
   "scanner-error": "a target could not be assessed (scanner error)",
   // 247 D-11: refused before any probe; a config fact, advisory-only.
   "invalid-config": "an entry was refused as invalid configuration (never probed)",
+  // 268 D-16: plain wording for the four reasons that used to render as slugs.
+  "disabled-by-config": "not enabled in this scan's configuration",
+  // 268 D-16
+  "missing-extra": "an optional QUIRK component is not installed",
+  // 268 D-16
+  "missing-binary": "a required tool is not installed",
+  // 268 D-16
+  "no-eligible-targets": "no targets were configured for it",
 }
 
 /**
