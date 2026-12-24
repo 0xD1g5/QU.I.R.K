@@ -806,6 +806,32 @@ function notifyFrom(value: unknown): NotifyDraft {
   }
 }
 
+const INTERNAL_LINE = "Internal hosts: allowed by config.yaml"
+const INTERNAL_HELPER =
+  "Set in config.yaml only. This lets the channel reach loopback and private addresses; the cloud-metadata address is always refused."
+const INTERNAL_NOTICE =
+  "Saving here replaces the notifications block from config.yaml. Channels saved on this page cannot reach internal hosts. To keep internal delivery, edit config.yaml instead."
+
+// Read-only: allow_internal is server policy, set in config.yaml only. It is
+// kept outside NotifyDraft so notifyBuild can never send it.
+function notifyInternal(value: unknown): { slack: boolean; email: boolean; webhook: boolean } {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>
+  const flag = (k: string) => {
+    const c = v[k]
+    return !!c && typeof c === "object" && (c as Record<string, unknown>).allow_internal === true
+  }
+  return { slack: flag("slack"), email: flag("email"), webhook: flag("webhook") }
+}
+
+function InternalLine({ ch }: { ch: string }) {
+  return (
+    <div id={`notify-${ch}-internal`}>
+      <p className="text-sm text-foreground">{INTERNAL_LINE}</p>
+      <p className={HELPER_CLASS}>{INTERNAL_HELPER}</p>
+    </div>
+  )
+}
+
 function notifyBuild(d: NotifyDraft): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const put = (o: Record<string, unknown>, k: string, v: string, num = false) => {
@@ -913,8 +939,11 @@ function TextField({
 function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
   const entry = ctx.byKey[K.notifications]
   const loaded = notifyFrom(entry?.value)
+  const internal = notifyInternal(entry?.value)
   const [d, setD] = useDraft(loaded, sectionKey(ctx, [K.notifications]))
   if (!entry) return null
+  const fromYaml = entry.source === "config.yaml"
+  const anyInternal = fromYaml && (internal.slack || internal.email || internal.webhook)
   const locked = entry.source === "environment"
   const busy = ctx.saving.notifications
   const off = locked || busy
@@ -993,6 +1022,7 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
           </div>
           {d.slackOn && (
             <div className="pl-11 space-y-3">
+              {fromYaml && internal.slack && <InternalLine ch="slack" />}
               {envField("notify-slack-env", "Webhook URL env var", "notifications.slack.slack_webhook_env", d.slackEnv, (v) => set({ slackEnv: v }), "QUIRK_NOTIFY_SLACK_WEBHOOK")}
               <TextField id="notify-slack-base" label="Dashboard base URL" type="url" value={d.slackBase} disabled={off} onChange={(v) => set({ slackBase: v })} placeholder="https://quirk.corp.example" />
             </div>
@@ -1006,6 +1036,7 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
           </div>
           {d.emailOn && (
             <div className="pl-11 space-y-3">
+              {fromYaml && internal.email && <InternalLine ch="email" />}
               <TextField id="notify-email-host" label="SMTP host" value={d.host} disabled={off} onChange={(v) => set({ host: v })} placeholder="smtp.corp.example" />
               <TextField id="notify-email-port" label="SMTP port" type="number" min={1} value={d.port} disabled={off} onChange={(v) => set({ port: v })} placeholder="587" />
               <TextField id="notify-email-from" label="From address" value={d.from} disabled={off} onChange={(v) => set({ from: v })} placeholder="quirk@corp.example" />
@@ -1043,6 +1074,7 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
           </div>
           {d.hookOn && (
             <div className="pl-11 space-y-3">
+              {fromYaml && internal.webhook && <InternalLine ch="webhook" />}
               {envField("notify-webhook-env", "Webhook URL env var", "notifications.webhook.url_env", d.hookEnv, (v) => set({ hookEnv: v }), "QUIRK_NOTIFY_WEBHOOK_URL")}
               {envField("notify-webhook-hmac", "HMAC key env var", "notifications.webhook.hmac_key_env", d.hmacEnv, (v) => set({ hmacEnv: v }), "QUIRK_NOTIFY_WEBHOOK_HMAC_KEY")}
               <TextField id="notify-webhook-timeout" label="Timeout (seconds)" type="number" min={1} value={d.hookTimeout} disabled={off} onChange={(v) => set({ hookTimeout: v })} placeholder="10" />
@@ -1056,6 +1088,15 @@ function NotificationsSection({ ctx }: { ctx: SectionCtx }) {
           </p>
         )}
       </div>
+      {anyInternal && (
+        <p
+          id="notifications-internal-notice"
+          role="note"
+          className="rounded-md border border-[var(--ds-border)] px-4 py-3 text-sm text-foreground mt-4"
+        >
+          {INTERNAL_NOTICE}
+        </p>
+      )}
       <SectionFooter
         section="notifications"
         label="Save Notifications"
