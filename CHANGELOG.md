@@ -44,8 +44,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - DASH-12: the effective-config raw tab is labelled "Raw JSON", and the TLS-Designated Ports field says what it does
   and that nothing is scanned differently.
 - DASH-13: enabling Vault with no token now warns, in the panel and in the server's `credential_warnings`, that the
-  Vault phase will be skipped and recorded as missing credentials. The other connectors say the scan will still try
-  without credentials.
+  Vault phase will be skipped and recorded as missing credentials. The panel sees only the form, so it adds "unless a
+  Vault token is already configured on the server"; the server warns only when no token is set anywhere. The other
+  connectors say the scan will still try without credentials.
 - DASH-14: starting a scan and previewing its effective config now reject the same connector overlay values. `10.0`,
   `"10"` and `true` for an integer key are refused by both.
 - DASH-15: the sidebar scan-date badge names the scan on screen ("Viewing scan" or "Latest scan"), refreshes when a

@@ -518,10 +518,12 @@ rather than the job being rejected. Two checks run before launch, and both only 
 shows a non-blocking amber note beneath a connector that is enabled with every credential field
 blank. At submit time the server also returns blank-credential warnings (`credential_warnings`) for
 AD CS, Database, SNMP and Vault (not Broker), and the job page repeats them. Neither warning stops
-you from submitting. The wording says what will happen. For Vault, the panel reads "The Vault phase
-will be skipped and recorded as missing credentials" and the server's `enable_vault` warning says the
-same; for the others, the scan still tries the connector without credentials and reports whatever
-error it gets, for example a failed login.
+you from submitting. The wording says what will happen. The panel sees only the form, so for Vault it
+reads "Unless a Vault token is already configured on the server (config.yaml or VAULT_TOKEN), the Vault
+phase will be skipped and recorded as missing credentials". The server also counts a token from
+`config.yaml` or `VAULT_TOKEN`, so its `enable_vault` warning fires only when no token is set anywhere,
+and says the phase will be skipped. For the others, the scan still tries the connector without
+credentials and reports whatever error it gets, for example a failed login.
 Once the scan is running, the Vault phase is the only one that skips for a missing credential: with
 Vault enabled, a Vault address set, and neither `vault_token` nor a `VAULT_TOKEN` environment
 variable, the scan records a `missing-credentials` skip for that phase in its Scan Coverage

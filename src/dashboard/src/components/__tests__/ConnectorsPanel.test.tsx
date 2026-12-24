@@ -175,11 +175,35 @@ describe("ConnectorsPanel", () => {
     render(<ConnectorsPanel {...defaultProps({ connectors: { enable_vault: true } })} />)
     fireEvent.click(screen.getByText("Connectors"))
 
-    const note = await screen.findByText(/The Vault phase will be skipped and recorded as missing credentials\./)
+    const note = await screen.findByText(/the Vault phase will be skipped and recorded as missing credentials\./i)
     expect(note.textContent).toMatch(/ is enabled with no token\. /)
     expect(note.textContent).toMatch(/Submit anyway, or add the token above\.$/)
     expect(screen.queryByText(/record a missing-credentials skip/)).toBeNull()
     expect(screen.queryByText(/will still try this connector/)).toBeNull()
+  })
+
+  it("269 review WR-01: the Vault note hedges on a server-held token, because the panel sees only the form", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(FIXTURE))
+    render(<ConnectorsPanel {...defaultProps({ connectors: { enable_vault: true } })} />)
+    fireEvent.click(screen.getByText("Connectors"))
+
+    const note = await screen.findByText(/the Vault phase will be skipped and recorded as missing credentials\./i)
+    expect(note.textContent).toContain(
+      "Unless a Vault token is already configured on the server (config.yaml or VAULT_TOKEN), the Vault phase will be skipped",
+    )
+  })
+
+  it("269 review WR-01: the Vault note is absent once a token is typed", async () => {
+    mockFetchApi.mockResolvedValue(jsonResponse(FIXTURE))
+    render(
+      <ConnectorsPanel
+        {...defaultProps({ connectors: { enable_vault: true }, credentials: { vault_token: "tok" } })}
+      />,
+    )
+    fireEvent.click(screen.getByText("Connectors"))
+
+    await screen.findByText("HashiCorp Vault")
+    expect(screen.queryByText(/The Vault phase will be skipped/)).toBeNull()
   })
 
   it("D-13: clicking one toggle calls onConnectorsChange with exactly that one key", async () => {
