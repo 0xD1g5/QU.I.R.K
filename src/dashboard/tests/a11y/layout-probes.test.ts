@@ -5,7 +5,7 @@
  * failures ARE caught. Live RED evidence belongs in the plan SUMMARY, not here.
  */
 import { describe, it, expect } from "vitest"
-import { judgeNavReachability, judgeNoTextOverflow } from "./layout-probes.mjs"
+import { judgeNavReachability, judgeNavScrollable, judgeNoTextOverflow } from "./layout-probes.mjs"
 
 const good = [
   { label: "Executive", hitIsLink: true, navigated: true },
@@ -46,6 +46,31 @@ describe("judgeNavReachability (269-06) -- synthetic input", () => {
     const v = judgeNavReachability([])
     expect(v).toHaveLength(1)
     expect(v[0]).toContain("no sidebar links found")
+  })
+})
+
+// Phase 269 review WR-04 / IN-06: user reachability, not only programmatic reachability.
+describe("judgeNavScrollable (269 review WR-04) -- synthetic input", () => {
+  it("an overflowing nav with overflow-y auto or scroll passes", () => {
+    expect(judgeNavScrollable({ scrollHeight: 900, clientHeight: 500, overflowY: "auto" })).toEqual([])
+    expect(judgeNavScrollable({ scrollHeight: 900, clientHeight: 500, overflowY: "scroll" })).toEqual([])
+  })
+
+  it.each(["hidden", "visible", "clip"])("an overflowing nav with overflow-y %s is one violation", (overflowY) => {
+    const v = judgeNavScrollable({ scrollHeight: 900, clientHeight: 500, overflowY })
+    expect(v).toHaveLength(1)
+    expect(v[0].startsWith("layout [sidebar-877]:")).toBe(true)
+    expect(v[0]).toContain(`overflow-y is ${overflowY}`)
+  })
+
+  it("a nav that does not overflow passes whatever its overflow-y", () => {
+    expect(judgeNavScrollable({ scrollHeight: 500, clientHeight: 500, overflowY: "hidden" })).toEqual([])
+  })
+
+  it("a missing measurement is a violation, never a pass", () => {
+    const v = judgeNavScrollable(null)
+    expect(v).toHaveLength(1)
+    expect(v[0]).toContain("nav not found or not measurable")
   })
 })
 

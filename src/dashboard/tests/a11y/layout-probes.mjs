@@ -26,6 +26,26 @@ export function judgeNavReachability(results) {
 }
 
 /**
+ * Phase 269 review WR-04: the nav must be scrollable by a USER when it overflows. A
+ * programmatic scrollIntoView also scrolls overflow:hidden containers, so a hit-test after it
+ * proves only programmatic reachability; this judge fails when the nav's content overflows but
+ * its computed overflow-y does not let a mouse, trackpad or keyboard user scroll it.
+ * @param {{scrollHeight: number, clientHeight: number, overflowY: string}|null} m
+ * @returns {string[]} violations, each starting with `layout [sidebar-877]:`
+ */
+export function judgeNavScrollable(m) {
+  if (!m || typeof m.scrollHeight !== 'number' || typeof m.clientHeight !== 'number' || typeof m.overflowY !== 'string') {
+    return [`${SIDEBAR_PREFIX} nav not found or not measurable`]
+  }
+  if (m.scrollHeight > m.clientHeight && !['auto', 'scroll', 'overlay'].includes(m.overflowY)) {
+    return [
+      `${SIDEBAR_PREFIX} nav overflows (scrollHeight ${m.scrollHeight} > clientHeight ${m.clientHeight}) but overflow-y is ${m.overflowY}, so a user cannot scroll to the links below the fold`,
+    ]
+  }
+  return []
+}
+
+/**
  * @param {{textRight: number|null, cellScrollWidth: number|null, cellClientWidth: number|null, neighbourLeft: number|null}} m
  * @returns {string[]} violations, each starting with `layout [scanner-status-1440]:`
  */
