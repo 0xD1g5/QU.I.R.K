@@ -3,7 +3,8 @@
 Security controls:
   ISEC-01: validate_external_url() called at delivery time, before any connection.
   ISEC-04: slack_sdk is an optional extra ([notify]).  A missing slack_sdk is
-           caught via find_spec() and logs an advisory WARNING — no ImportError.
+           caught via find_spec(), logs an advisory WARNING and raises DeliverySkipped
+           (audited 'skipped') — no ImportError.
 
 Local-import shadow trap guard (MEMORY note):
   The `from slack_sdk.webhook import WebhookClient` import MUST live inside the
@@ -16,6 +17,7 @@ import logging
 import os
 from importlib.util import find_spec
 
+from quirk.notify.errors import DeliverySkipped
 from quirk.notify.payload import like_for_like_line
 from quirk.util.url_allowlist import validate_external_url
 
@@ -31,6 +33,8 @@ def send_slack(cfg, summary) -> None:
         summary: DriftSummary — shared content model built by build_drift_summary().
 
     Raises:
+        DeliverySkipped: When slack_sdk is missing or the webhook env var is
+            unset; the dispatcher audits this as ``skipped``, not ``ok``.
         ValueError: When the webhook URL fails SSRF validation (ISEC-01).
         RuntimeError: When Slack's API returns a non-200 status code.
     """
@@ -40,7 +44,7 @@ def send_slack(cfg, summary) -> None:
             "Slack notification skipped — slack_sdk not installed; "
             "run `pip install 'quirk-scanner[notify]'` to enable"
         )
-        return
+        raise DeliverySkipped("slack_sdk not installed")
 
     # Resolve the webhook URL from the named env var
     url = os.environ.get(cfg.slack_webhook_env, "")
@@ -49,7 +53,7 @@ def send_slack(cfg, summary) -> None:
             "Slack notification skipped — env var %r not set",
             cfg.slack_webhook_env,
         )
-        return
+        raise DeliverySkipped(f"env var {cfg.slack_webhook_env} not set")
 
     # ISEC-01: SSRF validation at delivery time, before any connection
     result = validate_external_url(url, allow_internal=cfg.allow_internal)

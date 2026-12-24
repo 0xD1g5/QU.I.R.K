@@ -17,6 +17,7 @@ import types
 import pytest
 
 from quirk.notify.config import SlackNotifyCfg
+from quirk.notify.errors import DeliverySkipped
 
 
 # ---------------------------------------------------------------------------
@@ -82,9 +83,16 @@ def test_graceful_skip_missing_slack_sdk(monkeypatch, caplog):
 
     with caplog.at_level(logging.WARNING, logger="quirk.notify.channels.slack"):
         from quirk.notify.channels.slack import send_slack
-        send_slack(cfg=_make_cfg(), summary=object())
+        with pytest.raises(DeliverySkipped) as exc_info:
+            send_slack(cfg=_make_cfg(), summary=object())
 
+    assert exc_info.value.reason == "slack_sdk not installed"
     assert "pip install 'quirk-scanner[notify]'" in caplog.text
+
+
+def test_delivery_skipped_is_not_a_value_error():
+    """T-270-19: a skip must never be confused with an SSRF (ValueError) refusal."""
+    assert not issubclass(DeliverySkipped, ValueError)
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +101,7 @@ def test_graceful_skip_missing_slack_sdk(monkeypatch, caplog):
 
 
 def test_skip_when_webhook_env_unset(monkeypatch, caplog):
-    """When the slack_webhook_env env var is not set, log a WARNING and return."""
+    """When the slack_webhook_env env var is not set, log a WARNING and raise DeliverySkipped."""
     import quirk.notify.channels.slack as slack_mod
 
     # Pretend slack_sdk is installed
@@ -102,8 +110,10 @@ def test_skip_when_webhook_env_unset(monkeypatch, caplog):
 
     with caplog.at_level(logging.WARNING, logger="quirk.notify.channels.slack"):
         from quirk.notify.channels.slack import send_slack
-        send_slack(cfg=_make_cfg("QUIRK_SLACK_WEBHOOK"), summary=object())
+        with pytest.raises(DeliverySkipped) as exc_info:
+            send_slack(cfg=_make_cfg("QUIRK_SLACK_WEBHOOK"), summary=object())
 
+    assert exc_info.value.reason == "env var QUIRK_SLACK_WEBHOOK not set"
     log_text = caplog.text
     assert "QUIRK_SLACK_WEBHOOK" in log_text or "not set" in log_text, \
         f"Expected warning about unset env var, got: {log_text}"
