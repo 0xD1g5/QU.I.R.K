@@ -461,3 +461,54 @@ def test_duplicate_key_still_logs_config_005(tmp_path, caplog):
     recs = _warnings(caplog)
     assert len(recs) == 1
     assert "CONFIG-005" in recs[0].getMessage()
+
+
+def test_alias_parse_failure_warning_names_the_line(tmp_path, caplog, monkeypatch):
+    """270 review IN-03: an error that carries ``.line`` but no problem_mark
+    (AliasNotAllowedError) gets its line in the WARNING, and still no content.
+
+    The notify loader allows aliases today, so the error is injected at the
+    loader boundary to pin the fallback for any future alias-refusing load.
+    """
+    import logging
+
+    import quirk.notify.config as notify_config
+    from quirk.util.yaml_strict import AliasNotAllowedError
+
+    p = tmp_path / "alias.yaml"
+    p.write_text("notifications:\n  slack:\n    slack_webhook_env: SENTINEL_ALIAS_7c1\n")
+
+    def _raise(_stream, **_kw):
+        raise AliasNotAllowedError(4)
+
+    monkeypatch.setattr(notify_config, "safe_load_strict", _raise)
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert notify_config.load_notifications_config(path=str(p)) is None
+    recs = _warnings(caplog)
+    assert len(recs) == 1
+    msg = recs[0].getMessage()
+    assert str(p) in msg
+    assert "AliasNotAllowedError" in msg
+    assert "at line 4" in msg
+    assert "aliases are not allowed" not in msg
+    assert "SENTINEL_ALIAS_7c1" not in caplog.text
+
+
+def test_non_int_line_attribute_is_never_logged(tmp_path, caplog, monkeypatch):
+    """IN-03: only an int ``.line`` is printed, never a str that could be content."""
+    import logging
+
+    import quirk.notify.config as notify_config
+
+    class _Odd(Exception):
+        line = "SENTINEL_LINE_TEXT"
+
+    p = tmp_path / "odd.yaml"
+    p.write_text("notifications: {}\n")
+    monkeypatch.setattr(
+        notify_config, "safe_load_strict", lambda *_a, **_k: (_ for _ in ()).throw(_Odd())
+    )
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert notify_config.load_notifications_config(path=str(p)) is None
+    assert "SENTINEL_LINE_TEXT" not in caplog.text
+    assert "_Odd" in caplog.text

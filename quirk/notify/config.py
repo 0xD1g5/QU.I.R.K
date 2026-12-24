@@ -216,11 +216,15 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
         # by path + exception class (+ position). Never the message: PyYAML
         # messages quote file lines and this file holds credential references.
         mark = getattr(exc, "problem_mark", None)
-        where = (
-            f" at line {mark.line + 1}, column {mark.column + 1}"
-            if mark is not None
-            else ""
-        )
+        line = getattr(exc, "line", None)
+        if mark is not None:
+            where = f" at line {mark.line + 1}, column {mark.column + 1}"
+        elif isinstance(line, int) and not isinstance(line, bool):
+            # 270 review IN-03: AliasNotAllowedError carries a 1-based .line
+            # and no problem_mark. Only an int is printed, never text.
+            where = f" at line {line}"
+        else:
+            where = ""
         logging.getLogger(__name__).warning(
             "notifications config ignored: %s could not be read (%s%s)",
             effective_path,
