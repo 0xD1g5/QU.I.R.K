@@ -424,6 +424,53 @@ def test_skip_reason_is_redacted_by_dispatcher(tmp_path, monkeypatch):
     assert "hooks.slack.com" not in (summary or "")
 
 
+def test_slack_redirect_is_audited_failed(tmp_path, monkeypatch):
+    """WR-04 (270 review): a Slack 302 to the metadata address is not followed
+    and the delivery is audited ``failed``."""
+    from quirk.notify import dispatcher
+    from quirk.notify.config import NotifyCfg, SlackNotifyCfg
+    from tests.test_notify_slack import _redirect_rig
+
+    opened = _redirect_rig(monkeypatch)
+    cfg = NotifyCfg(
+        trigger_score_floor=-5,
+        slack=SlackNotifyCfg(slack_webhook_env="QUIRK_SLACK_WEBHOOK"),
+    )
+    monkeypatch.setattr(dispatcher, "load_notifications_config", lambda: cfg)
+    monkeypatch.setattr(
+        dispatcher, "_find_two_sessions",
+        lambda db: (datetime(2026, 1, 2, 12), datetime(2026, 1, 1, 12)),
+    )
+    monkeypatch.setattr(
+        dispatcher, "compute_trend_report",
+        lambda cur, prev, db, **kw: _make_trend_report(
+            new_high=1, score_delta=-8, previous_score=80
+        ),
+    )
+    db_path = _make_db(tmp_path)
+    schedule = _add_schedule(db_path)
+    with get_session(db_path) as db:
+        run = ScheduledRun(
+            schedule_id=schedule.id,
+            dispatched_at=_utcnow_naive(),
+            status="completed",
+            scan_output_path=None,
+            scan_id=None,
+        )
+        db.add(run)
+        db.commit()
+        dispatcher.dispatch_notifications(run=run, schedule=schedule, db=db)
+        rows = [
+            (r.status, r.error_summary)
+            for r in db.query(IntegrationDelivery).filter_by(destination="slack").all()
+        ]
+    assert not any("169.254.169.254" in u for u in opened), opened
+    assert opened, "the Slack URL itself was never requested"
+    assert len(rows) == 1
+    assert rows[0][0] == "failed", rows
+    assert "IMDS-SECRET" not in (rows[0][1] or "")
+
+
 def test_dispatch_delivery_failure_isolated(tmp_path, monkeypatch):
     """NOTIFY-07: A channel raising an exception records 'failed' row; other channels still run.
 

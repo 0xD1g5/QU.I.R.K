@@ -239,3 +239,120 @@ def test_non_200_response_raises_runtime_error(monkeypatch):
 
     with pytest.raises(RuntimeError, match="400"):
         send_slack(cfg=_make_cfg("QUIRK_SLACK_WEBHOOK"), summary=summary)
+
+
+# ---------------------------------------------------------------------------
+# 270 review WR-04: the real slack_sdk transport must not follow redirects
+# ---------------------------------------------------------------------------
+
+
+def _redirect_rig(monkeypatch):
+    """Drive the REAL slack_sdk WebhookClient with the network stubbed.
+
+    getaddrinfo answers a public address so the SSRF check passes; every
+    urllib http(s)_open is recorded. The Slack URL answers 302 to the
+    cloud-metadata address. Returns the list of URLs opened.
+    """
+    import email
+    import io
+    import socket
+    import urllib.request
+    import urllib.response
+
+    pytest.importorskip("slack_sdk.webhook")
+    opened: list[str] = []
+
+    def _fake_open(self, req):
+        url = req.full_url
+        opened.append(url)
+        if "169.254.169.254" in url:
+            hdrs = email.message_from_string("Content-Type: text/plain\n\n")
+            resp = urllib.response.addinfourl(io.BytesIO(b"IMDS-SECRET"), hdrs, url, 200)
+        else:
+            hdrs = email.message_from_string(
+                "Location: http://169.254.169.254/latest/meta-data/iam/\n"
+                "Content-Type: text/plain\n\n"
+            )
+            resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, url, 302)
+        resp.msg = "Found" if resp.code == 302 else "OK"
+        return resp
+
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", _fake_open)
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", _fake_open)
+    monkeypatch.setattr(
+        "quirk.util.url_allowlist.socket.getaddrinfo",
+        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("3.3.3.3", 0))],
+    )
+    for var in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("QUIRK_SERVE_HOST", raising=False)
+    monkeypatch.delenv("QUIRK_SERVE_PORT", raising=False)
+    monkeypatch.setenv(
+        "QUIRK_SLACK_WEBHOOK", "https://hooks.slack.com/services/T1/B1/x"
+    )
+    return opened
+
+
+def _summary():
+    from quirk.notify.payload import DriftSummary
+
+    return DriftSummary(
+        current_score=70, previous_score=80, score_delta=-10,
+        new_high=1, new_medium=0, new_low=0,
+        score_band="MEDIUM", scan_id="2026-05-25T00:00:00", dashboard_url=None,
+    )
+
+
+def test_slack_redirect_to_metadata_is_not_followed(monkeypatch):
+    """WR-04: a 302 from the Slack URL to 169.254.169.254 is never requested."""
+    opened = _redirect_rig(monkeypatch)
+    from quirk.notify.channels.slack import send_slack
+
+    with pytest.raises(RuntimeError) as exc_info:
+        send_slack(cfg=_make_cfg("QUIRK_SLACK_WEBHOOK"), summary=_summary())
+    assert not any("169.254.169.254" in u for u in opened), opened
+    assert len(opened) >= 1
+    assert "302" in str(exc_info.value)
+    assert "IMDS-SECRET" not in str(exc_info.value)
+
+
+def test_real_slack_sdk_still_exposes_the_transport_hook():
+    """WR-04 durability: the redirect guard overrides this slack_sdk method.
+
+    If a slack_sdk upgrade renames it, send_slack fails closed (RuntimeError)
+    rather than silently following redirects; this test names the cause.
+    """
+    webhook = pytest.importorskip("slack_sdk.webhook")
+    assert callable(getattr(webhook.WebhookClient, "_perform_http_request_internal", None))
+
+
+def test_real_slack_sdk_delivers_on_200_through_the_guarded_opener(monkeypatch):
+    """WR-04: the guarded transport still delivers a plain 200 once."""
+    import email
+    import io
+    import socket
+    import urllib.request
+    import urllib.response
+
+    pytest.importorskip("slack_sdk.webhook")
+    opened: list[str] = []
+
+    def _ok(self, req):
+        opened.append(req.full_url)
+        hdrs = email.message_from_string("Content-Type: text/plain\n\n")
+        resp = urllib.response.addinfourl(io.BytesIO(b"ok"), hdrs, req.full_url, 200)
+        resp.msg = "OK"
+        return resp
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", _ok)
+    monkeypatch.setattr(
+        "quirk.util.url_allowlist.socket.getaddrinfo",
+        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("3.3.3.3", 0))],
+    )
+    for var in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("QUIRK_SLACK_WEBHOOK", "https://hooks.slack.com/services/T1/B1/x")
+    from quirk.notify.channels.slack import send_slack
+
+    send_slack(cfg=_make_cfg("QUIRK_SLACK_WEBHOOK"), summary=_summary())
+    assert opened == ["https://hooks.slack.com/services/T1/B1/x"]

@@ -2,6 +2,8 @@
 
 Security controls:
   ISEC-01: validate_external_url() called at delivery time, before any connection.
+           Redirects are refused (_NoRedirectHandler, 270 review WR-04), so a
+           3xx cannot send the request to an address the check never saw.
   ISEC-04: slack_sdk is an optional extra ([notify]).  A missing slack_sdk is
            caught via find_spec(), logs an advisory WARNING and raises DeliverySkipped
            (audited 'skipped') — no ImportError.
@@ -16,10 +18,13 @@ from __future__ import annotations
 import logging
 import os
 import re
+import types
+import urllib.request
 from importlib.util import find_spec
 
 from quirk.notify.errors import DeliverySkipped
 from quirk.notify.payload import like_for_like_line
+from quirk.util.no_redirect import _NoRedirectHandler
 from quirk.util.url_allowlist import validate_external_url
 
 logger = logging.getLogger(__name__)
@@ -81,7 +86,7 @@ def send_slack(cfg, summary) -> None:
     # function-local for branches that run before this import.
     from slack_sdk.webhook import WebhookClient  # noqa: PLC0415
 
-    client = WebhookClient(url)
+    client = _no_redirect_client(WebhookClient, url)
     text = _format_slack_text(summary)
     response = client.send(text=text)
 
@@ -89,6 +94,60 @@ def send_slack(cfg, summary) -> None:
         raise RuntimeError(
             f"Slack webhook returned HTTP {response.status_code}: {response.body}"
         )
+
+
+def _no_redirect_client(client_cls, url: str):
+    """Build a WebhookClient whose transport refuses HTTP redirects (270 review WR-04).
+
+    slack_sdk posts through ``urllib.request.urlopen``, whose default opener
+    follows 3xx responses to a ``Location`` that ``validate_external_url`` never
+    saw. The real client's ``_perform_http_request_internal`` is replaced on
+    this instance with one that opens through ``_NoRedirectHandler``, the same
+    guard the webhook channel uses. A redirect then surfaces as an HTTP 3xx
+    response, and ``send_slack`` raises (audited ``failed``). Retries, proxy
+    settings and the response shape stay slack_sdk's own.
+
+    If a slack_sdk release drops that method, sending fails closed with a
+    RuntimeError rather than silently following redirects again. Stand-in
+    classes (not from ``slack_sdk``) are returned unchanged.
+    """
+    client = client_cls(url)
+    if not str(getattr(client_cls, "__module__", "")).startswith("slack_sdk"):
+        return client
+    if not callable(getattr(client, "_perform_http_request_internal", None)):
+        raise RuntimeError(
+            "slack_sdk transport hook not found; refusing to send without the "
+            "redirect guard"
+        )
+    client._perform_http_request_internal = types.MethodType(
+        _perform_without_redirects, client
+    )
+    return client
+
+
+def _perform_without_redirects(client, url: str, req):
+    """slack_sdk ``_perform_http_request_internal`` with redirects refused."""
+    from slack_sdk.webhook.webhook_response import WebhookResponse  # noqa: PLC0415
+
+    if not url.lower().startswith("http"):
+        raise ValueError("Slack webhook URL must use http or https")
+    handlers = [_NoRedirectHandler, urllib.request.HTTPSHandler(context=client.ssl)]
+    if client.proxy is not None:
+        if not isinstance(client.proxy, str):
+            raise ValueError("Slack webhook proxy must be a string")
+        handlers.insert(
+            0, urllib.request.ProxyHandler({"http": client.proxy, "https": client.proxy})
+        )
+    opener = urllib.request.build_opener(*handlers)
+    http_resp = opener.open(req, timeout=client.timeout)
+    try:
+        charset = http_resp.headers.get_content_charset() or "utf-8"
+        body = http_resp.read().decode(charset)
+    finally:
+        http_resp.close()
+    return WebhookResponse(
+        url=url, status_code=http_resp.status, body=body, headers=http_resp.headers
+    )
 
 
 def _format_slack_text(summary) -> str:
