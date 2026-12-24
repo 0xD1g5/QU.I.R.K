@@ -7,6 +7,7 @@ import { extractCN } from "@/lib/cert-parse"
 import { formatScanDateTime, formatDateOnly } from "@/lib/datetime"
 import { formatScoreNumber } from "@/lib/utils"
 import { phaseRecordText } from "@/lib/coverage-reason"
+import { coverageHeadline } from "@/lib/coverage-reason"
 import {
   stateFromCoverageStatus,
   ASSESSMENT_LABEL,
@@ -660,13 +661,10 @@ export function PrintPage() {
 
   const { meta, score, confidence, findings, certificates, cbom_components, roadmap, coverage } = data
   const coveragePhases = coverage && coverage.recorded ? coverage.phases : []
-  const showCoverage = coveragePhases.some((p) => p.status !== "ran")
+  // Phase 268 D-14: one counting rule (lib/coverage-reason.ts); disabled phases never show the section.
+  const { show: showScanCoverage, headline: coverageHeadlineText } = coverageHeadline(coveragePhases)
   const actionablePhases = coveragePhases.filter((p) => p.status !== "ran" && p.reason !== "disabled-by-config")
   const disabledPhases = coveragePhases.filter((p) => p.status !== "ran" && p.reason === "disabled-by-config")
-  // IN-03 (237 UI review): coverage.py counts only "ran" and "skipped", so a failed phase would
-  // vanish from the headline while still appearing as a "Failed: ..." bullet below it. Derive the
-  // failed count here rather than changing the ScanCoverageResponse payload contract.
-  const failedCount = coveragePhases.filter((p) => p.status !== "ran" && p.status !== "skipped").length
   // D-13: /print is a client deliverable and must not depend on which laptop rendered it — the
   // four Python renderers already emit "%Y-%m-%d %H:%M UTC" (quirk/reports/executive.py,
   // technical.py), so this fixes the zone to UTC and adds the label rather than following the
@@ -757,13 +755,12 @@ export function PrintPage() {
           <p className="meta">
             Confidence: {confidence.confidence_rating} ({confidence.confidence_score}%)
           </p>
-          {showCoverage && coverage && (
+          {showScanCoverage && coverage && (
             <div className="print-coverage" data-testid="print-scan-coverage">
               <h3>Scan Coverage</h3>
               <p>
                 <strong>
-                  {coverage.ran} ran / {coverage.skipped} skipped
-                  {failedCount > 0 && ` / ${failedCount} failed`}
+                  {coverageHeadlineText}
                 </strong>
               </p>
               <p className="meta">
