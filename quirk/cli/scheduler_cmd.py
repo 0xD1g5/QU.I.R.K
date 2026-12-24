@@ -315,7 +315,7 @@ def _materialize_scan_config(
         if reason is not None:
             removed = strip_otics_keys(base)
             if removed:
-                logging.getLogger(__name__).info(
+                logging.getLogger(__name__).warning(
                     suppression_log_line(schedule.name, schedule.cron_expr, removed, reason)
                 )
 
