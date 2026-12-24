@@ -237,6 +237,13 @@ def test_yaml_notifications_are_filtered_before_leaving_the_server(env):
     assert "LEAK" not in blob
 
 
+def test_yaml_allow_internal_is_projected_read_only():
+    out = ss._project_yaml_notifications(
+        {"email": {"smtp_host": "smtp.corp.example", "allow_internal": True}}
+    )
+    assert out["email"]["allow_internal"] is True
+
+
 # ---------------------------------------------------------------- WR-03
 
 _SLACK_YAML = {"notifications": {"slack": {"slack_webhook_env": "SLACK_URL"}}}

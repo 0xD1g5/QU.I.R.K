@@ -52,7 +52,7 @@ def send_slack(cfg, summary) -> None:
         return
 
     # ISEC-01: SSRF validation at delivery time, before any connection
-    result = validate_external_url(url)
+    result = validate_external_url(url, allow_internal=cfg.allow_internal)
     if not result.ok:
         raise ValueError(
             f"SSRF blocked ({result.reason}) for Slack webhook URL"

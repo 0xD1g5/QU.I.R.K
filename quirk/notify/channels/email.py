@@ -46,7 +46,7 @@ def send_email(cfg, subject: str, body: str) -> None:
     # ISEC-01: validate the SMTP host as a URL to block metadata IPs and
     # loopback/RFC1918 addresses before connecting.
     smtp_url = f"https://{cfg.smtp_host}:{cfg.smtp_port}"
-    result = validate_external_url(smtp_url)
+    result = validate_external_url(smtp_url, allow_internal=cfg.allow_internal)
     if not result.ok:
         raise ValueError(
             f"SSRF blocked ({result.reason}) for SMTP host {cfg.smtp_host!r}"

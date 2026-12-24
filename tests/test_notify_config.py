@@ -296,3 +296,56 @@ class TestNotifyCfgNoLiteralSecrets:
         # The field must be the env-var NAME, not the expanded value
         assert cfg.email.smtp_password_env == "SMTP_PASS"
         assert cfg.email.smtp_password_env != "super-secret-password-literal"
+
+
+# ---------------------------------------------------------------------------
+# Phase 270 NOTIFY-08 (D-01, D-02): allow_internal is strict and YAML-only
+# ---------------------------------------------------------------------------
+
+_CHANNEL_RAW = {
+    "slack": {"slack_webhook_env": "S"},
+    "email": {"smtp_host": "smtp.example.com"},
+    "webhook": {"url_env": "W"},
+}
+
+
+@pytest.mark.parametrize("ch", ["slack", "email", "webhook"])
+@pytest.mark.parametrize(
+    "value,expected",
+    [(True, True), ("true", False), ("yes", False), (1, False), (False, False), (None, False)],
+)
+def test_allow_internal_strict_bool(ch, value, expected):
+    from quirk.notify.config import _parse_notify_cfg
+
+    block = dict(_CHANNEL_RAW[ch])
+    block["allow_internal"] = value
+    assert getattr(_parse_notify_cfg({ch: block}), ch).allow_internal is expected
+
+
+@pytest.mark.parametrize("ch", ["slack", "email", "webhook"])
+def test_allow_internal_absent_is_false(ch):
+    from quirk.notify.config import _parse_notify_cfg
+
+    assert getattr(_parse_notify_cfg({ch: dict(_CHANNEL_RAW[ch])}), ch).allow_internal is False
+
+
+def test_admin_config_forces_allow_internal_false(monkeypatch):
+    import types
+
+    import quirk.util.server_settings as ss
+    from quirk.notify.config import load_admin_notifications_config
+
+    resolved = types.SimpleNamespace(
+        error=None,
+        sources={"notifications": "admin"},
+        values={"notifications": {
+            "webhook": {"url_env": "QUIRK_NOTIFY_X", "allow_internal": True},
+            "slack": {"slack_webhook_env": "QUIRK_NOTIFY_S", "allow_internal": True},
+            "email": {"smtp_host": "h", "allow_internal": True},
+        }},
+    )
+    monkeypatch.setattr(ss, "resolve_server_settings", lambda db: resolved)
+    cfg = load_admin_notifications_config(object())
+    assert cfg.webhook.allow_internal is False
+    assert cfg.slack.allow_internal is False
+    assert cfg.email.allow_internal is False

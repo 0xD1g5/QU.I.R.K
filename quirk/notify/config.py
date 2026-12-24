@@ -15,6 +15,7 @@ NOTIFY-06: Secrets are stored as env-var NAMES (e.g. smtp_password_env="SMTP_PAS
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -40,6 +41,7 @@ class SlackNotifyCfg:
 
     slack_webhook_env: str              # name of env var holding the webhook URL
     dashboard_base_url: Optional[str] = None
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -57,6 +59,7 @@ class EmailNotifyCfg:
     smtp_password_env: Optional[str] = None   # env-var NAME, not the password
     use_ssl: bool = False
     timeout_seconds: int = 10
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -70,6 +73,7 @@ class WebhookNotifyCfg:
     url_env: str
     hmac_key_env: Optional[str] = None   # env-var NAME, not the key material
     timeout_seconds: int = 10
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -105,6 +109,7 @@ def _parse_slack(raw: dict) -> Optional[SlackNotifyCfg]:
     return SlackNotifyCfg(
         slack_webhook_env=str(webhook_env),
         dashboard_base_url=raw.get("dashboard_base_url") or None,
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -126,6 +131,7 @@ def _parse_email(raw: dict) -> Optional[EmailNotifyCfg]:
         smtp_password_env=raw.get("smtp_password_env") or None,
         use_ssl=bool(raw.get("use_ssl", False)),
         timeout_seconds=int(raw.get("timeout_seconds", 10)),
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -139,6 +145,7 @@ def _parse_webhook(raw: dict) -> Optional[WebhookNotifyCfg]:
         url_env=str(url_env),
         hmac_key_env=raw.get("hmac_key_env") or None,
         timeout_seconds=int(raw.get("timeout_seconds", 10)),
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -226,7 +233,14 @@ def load_admin_notifications_config(db) -> "NotifyCfg | None":
         value = resolved.values.get("notifications")
         if not value:
             return None
-        return _parse_notify_cfg(value)
+        cfg = _parse_notify_cfg(value)
+        # Phase 270 D-02 (defense in depth): the admin layer can never widen
+        # SSRF reach, even if a stored value carries allow_internal.
+        for name in ("slack", "email", "webhook"):
+            channel = getattr(cfg, name)
+            if channel is not None:
+                setattr(cfg, name, dataclasses.replace(channel, allow_internal=False))
+        return cfg
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning(
             "admin notifications block ignored (%s); falling back to the config file",
