@@ -2225,11 +2225,12 @@ Notifications are **never** sent on:
 - The very first scan (no previous baseline to compare against)
 - MEDIUM-only changes with score delta within the floor
 
-The notifier compares the two most recent scan runs. Rows are grouped by scan run, and each run is
+The notifier compares the two most recent complete scan runs. Rows are grouped by scan run, and each run is
 represented by its earliest endpoint timestamp; older rows that carry no scan run id are grouped by
-millisecond. This is the same grouping the dashboard's Trends page uses. A sensor push that lands between
-two scheduled scans counts as its own session, so it can become the "previous" session for the next drift
-comparison, exactly as it does on the Trends page.
+millisecond. A sensor push is never one of the two sessions the notifier pairs, so a push that lands between
+two scheduled scans cannot become the "previous" session for the next drift comparison. The dashboard's Trends
+page still counts each sensor push as its own session. Only which two sessions the notifier compares changed;
+no score moved.
 
 ### Notification config block
 
@@ -2243,6 +2244,7 @@ notifications:
   # Optional: Slack incoming-webhook delivery (NOTIFY-03)
   slack:
     slack_webhook_env: QUIRK_SLACK_WEBHOOK      # env var NAME holding the webhook URL
+    allow_internal: false       # config.yaml only; true lets this channel reach loopback/RFC1918 hosts
     dashboard_base_url: https://quirk.internal  # optional dashboard link in drift Slack/email messages (not lifecycle alerts)
 
   # Optional: Email delivery via SMTP (NOTIFY-04)
@@ -2257,13 +2259,20 @@ notifications:
     smtp_password_env: QUIRK_SMTP_PASSWORD  # env var NAME holding the password
     use_ssl: false              # true = SMTP_SSL (set smtp_port to 465 yourself); false = STARTTLS
     timeout_seconds: 10
+    allow_internal: false       # config.yaml only; true lets the SMTP host be on a private address
 
   # Optional: Generic outbound webhook (NOTIFY-05)
   webhook:
     url_env: QUIRK_WEBHOOK_URL          # env var NAME holding the target URL
     hmac_key_env: QUIRK_WEBHOOK_HMAC_KEY  # env var NAME for HMAC-SHA256 signing key (optional)
     timeout_seconds: 10
+    allow_internal: false       # config.yaml only; true lets the webhook target be on a private address
 ```
+
+A notifications file that exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING,
+`notifications config ignored: <path> could not be read (<ErrorClass>)`, with ` at line L, column C` added
+when YAML reports a position, and notifications are skipped for that run. The message names the file and the
+error class and never echoes file content. A missing file, or a file with no `notifications:` block, stays silent.
 
 ### `notify_on_hardware_lifecycle` (Phase 161 — HWLC-14)
 
@@ -2320,7 +2329,7 @@ are documented in [Admin Guide §3.5](admin-guide.md#35-hardening-environment-va
 
 | Control | Description |
 |---------|-------------|
-| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). There is no `allow_internal` option for notification channels, so an SMTP relay or webhook on a private address is refused. |
+| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). Each channel refuses loopback and RFC1918 addresses unless its own block in `config.yaml` sets `allow_internal: true` (the YAML boolean `true`; any other value means `false`). The cloud-metadata address is refused even then. `allow_internal` is `config.yaml`-only: a notifications block saved on the Server Settings page can never carry it, saving there replaces the `config.yaml` block, and the channels saved on that page cannot reach internal hosts. |
 | **Secret scrubbing** | Any exception raised during delivery is passed through `safe_str()` before being written to the `integration_deliveries` audit log. When the message matches a credential pattern (Slack `xox*` tokens, `hooks.slack.com` webhook URLs, `smtp://user:pass@` strings, `Authorization` headers, AWS access IDs (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) and similar), the whole message is replaced by the exception class name (ISEC-02). Other text is kept as is. |
 | **Failure isolation** | A delivery failure on one channel never blocks other channels or corrupts the scan record. The scheduler `_dispatch_schedule` wraps the entire notification call in `try/except` (NOTIFY-07). |
 | **Optional Slack dep** | `slack_sdk` is an optional dependency. Missing `slack_sdk` logs a WARNING instead of raising `ImportError`. Install with `pip install quirk-scanner[notify]` (ISEC-04). |
@@ -2344,12 +2353,13 @@ Every delivery attempt — successful or failed — writes one row to the `integ
 |--------|-------------|
 | `scan_id` | ISO timestamp identifying the scan session |
 | `destination` | `"slack"` / `"email"` / `"webhook"` |
-| `status` | `"ok"` or `"failed"` |
+| `status` | `"ok"`, `"failed"` or `"skipped"` |
 | `attempted_at` | UTC timestamp of the delivery attempt |
-| `error_summary` | `safe_str(exc)` on failure — credential-shaped messages are reduced to the exception class name |
+| `error_summary` | `safe_str(exc)` on failure — credential-shaped messages are reduced to the exception class name; the reason on a `skipped` row |
 
-A Slack delivery skipped because `slack_sdk` is not installed or the webhook env var is unset
-still writes a row with `status="ok"`. Hardware lifecycle alerts write `scan_id` as
+A Slack delivery that is skipped writes a row with `status="skipped"` and the reason in `error_summary`:
+`slack_sdk not installed` or `env var <NAME> not set`. A webhook delivery whose env var is unset stays
+`failed`. Hardware lifecycle alerts write `scan_id` as
 `host:port:event_type:event_id` instead of a timestamp.
 
 Query the audit log from the QUIRK database:
@@ -2421,10 +2431,10 @@ quirk export --siem --output-dir /var/lib/quirk/output
 
 **Prerequisites:**
 - `QUIRK_CONFIG_PATH` must be set and point to a YAML config with a `siem:` block.
-- `QUIRK_DB_PATH` must point to an initialised QUIRK SQLite database (used to write the audit row). When it is unset the command resolves the database like `quirk db migrate` (`./quirk-output/quirk.db`, or the one legacy database; several exit `2`); if that file is not an initialised QUIRK database the events are still sent, but the audit write fails and the command exits `2`. A default scan's database is `quirk-output/quirk.db`.
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write the audit row. When it is unset the command resolves the database like `quirk db migrate` (`./quirk-output/quirk.db`, or the one legacy database; several exit `2`). The command creates the audit tables when they are missing. If the audit log still cannot be written, the events are still sent, a `WARNING` goes to stderr, and the exit code stays the delivery-based one. A default scan's database is `quirk-output/quirk.db`.
 - A default scan writes `findings-*.json` to `quirk-output/`, while `quirk export` searches `./output` unless you pass `--output-dir quirk-output` or `--input`.
 
-Exit codes: `0` = all events delivered; `1` = `--siem` was not given (the help is printed); `2` = no findings file, an unreadable or non-list findings file, no `siem:` config, no event delivered, or an export failure; `3` = some but not all events delivered.
+Exit codes: `0` = every event delivered (an empty findings list sends nothing and exits `0`); `1` = `--siem` was not given (the help is printed); `2` = no findings file, an unreadable or non-list findings file, no `siem:` config, no event delivered, or an export failure; `3` = some but not all events delivered. The exit code depends only on how many events were delivered. A failure to write the audit row is a `WARNING` on stderr and never changes it.
 
 ### CEF field mapping
 
@@ -2589,25 +2599,30 @@ quirk ticket create --output-dir /var/lib/quirk/output
 **Prerequisites:**
 - `pip install "quirk-scanner[tickets]"` (or `[all]`)
 - `QUIRK_CONFIG_PATH` set and pointing to a YAML config with a valid `ticketing.jira` block
-- `QUIRK_DB_PATH` set to the QUIRK SQLite database (used to write audit rows)
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write audit rows; the command initialises it (creating the tables) before it contacts Jira, so failed rows are kept even on a fresh database
 - `QUIRK_JIRA_USER` and `QUIRK_JIRA_TOKEN` set in the environment
 
-Exit codes: `0` = the run finished; `2` = an error before dispatch (missing `[tickets]` extra,
-no findings file or an unreadable one, no `ticketing` config, the `ticketing.jira` block missing or
-invalid, backend start-up failure such as an SSRF block), or audit rows that could not be saved
-after dispatch, in which case the issues were already created.
-Exit `1` is not used on purpose, but a Jira server that cannot be reached when the run starts ends it
-with a traceback and exit 1. A per-finding delivery failure is recorded in the audit log
-(`status="failed"`) and does **not** change the exit code, so check the audit log (below) rather
-than the exit code to see whether every ticket was created.
+Exit codes: `0` = every dispatch succeeded (a run with no findings included); `3` = some dispatches
+failed and at least one succeeded; `2` = every dispatch failed, or an error before dispatch (missing
+`[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the `ticketing.jira`
+block missing or invalid, the audit database could not be initialised, or a backend start-up failure
+such as an SSRF block or an unreachable Jira server), or audit rows that could not be saved after
+dispatch, in which case the issues were already created. Exit `1` is not used.
+The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, and a `WARNING` on stderr
+points at the audit log when any dispatch failed. A backend that cannot start prints a single
+`ERROR: ticketing backend init failed: ...` line and exits `2` with no traceback. An unreachable Jira
+server takes about a minute and a half to give up, because the Jira client retries before it fails,
+so expect that wait before the `ERROR` line. Each failed dispatch is also recorded in the audit log
+(`status="failed"`).
 
 ### Dedup and rediscovery behavior
 
 QUIRK computes a SHA-256 fingerprint for each finding using the formula
 `SHA256(host:port::title)`, where the title is first passed through a small normalisation table so
-that titles differing only in an embedded day count or package version (for example "Certificate
-expiring in N days") share one fingerprint. On every `quirk ticket create` run it asks Jira whether the fingerprint is
-already present:
+that titles differing only in an embedded package version or label (for example "Outdated libgcrypt
+(1.8.4) in container image" and the same title at another version) share one fingerprint. A finding that
+carries an `instance` (see the note below) hashes it too: `SHA256(host:port::title::instance)`. On every
+`quirk ticket create` run it asks Jira whether the fingerprint is already present:
 
 - **New finding** (no Jira issue in the project carries the fingerprint as a label): one Jira
   issue is created with the fingerprint as its label, and an audit row is written.
@@ -2616,6 +2631,13 @@ already present:
 
 Re-running `quirk ticket create` against the same findings file adds rediscovery comments instead
 of new issues, provided Jira's search already returns the issues the earlier run labelled.
+
+**One-time duplicate after upgrading:** findings that carry an `instance` (the JWKS, SAML, S/MIME and
+ADCS findings, which can share one title across several keys, certificates or subjects at the same
+host and port) now get one ticket per instance. The first `quirk ticket create` after the upgrade finds
+no ticket carrying the new fingerprint, so it opens one new issue per instance and the old issue
+stops receiving rediscovery comments. Close the old issue by hand. Findings without an `instance`
+keep their fingerprint.
 
 ### Audit log
 
@@ -2750,15 +2772,19 @@ quirk ticket create --backend servicenow --output-dir /var/lib/quirk/output
 **Prerequisites:**
 - `pip install "quirk-scanner[tickets]"` (or `[all]`)
 - `QUIRK_CONFIG_PATH` set and pointing to a YAML config with a valid `ticketing.servicenow` block
-- `QUIRK_DB_PATH` set to the QUIRK SQLite database (used to write audit rows)
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write audit rows; the command initialises it (creating the tables) before it contacts ServiceNow, so failed rows are kept even on a fresh database
 - `QUIRK_SNOW_USER` and `QUIRK_SNOW_PASSWORD` set in the environment
 
-Exit codes: `0` = the run finished; `2` = an error before dispatch (missing `[tickets]` extra,
-no findings file or an unreadable one, no `ticketing` config, the `ticketing.servicenow` block
-missing or invalid, backend start-up failure such as an SSRF block), or audit rows that could not
-be saved after dispatch, in which case the incidents were already created. Exit `1` is not used.
-A per-finding delivery failure is recorded in the audit log
-(`status="failed"`) and does **not** change the exit code.
+Exit codes: `0` = every dispatch succeeded (a run with no findings included); `3` = some dispatches
+failed and at least one succeeded; `2` = every dispatch failed, or an error before dispatch (missing
+`[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the
+`ticketing.servicenow` block missing or invalid, the audit database could not be initialised, or a
+backend start-up failure such as an SSRF block), or audit rows that could not be saved after dispatch,
+in which case the incidents were already created. Exit `1` is not used.
+The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, a `WARNING` on stderr points at
+the audit log when any dispatch failed, and a backend that cannot start prints a single
+`ERROR: ticketing backend init failed: ...` line. Each failed dispatch is recorded in the audit log
+(`status="failed"`).
 
 ### Dedup and rediscovery behavior
 
@@ -2778,6 +2804,13 @@ the Jira backend, ensuring cross-backend identity consistency. On every
 
 Re-running `quirk ticket create --backend servicenow` against the same findings file is
 safe — it produces zero duplicate incidents on all subsequent runs.
+
+**One-time duplicate after upgrading:** findings that carry an `instance` (the JWKS, SAML, S/MIME and
+ADCS findings) hash it into the `correlation_id` as `SHA256(host:port::title::instance)`, so each key,
+certificate or subject at one host and port gets its own incident. The first run after the upgrade finds
+no incident with the new `correlation_id`, opens one new incident per instance, and the old incident stops
+receiving rediscovery work notes. Close the old incident by hand. Findings without an `instance` keep
+their fingerprint.
 
 ### Audit log
 

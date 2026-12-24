@@ -303,6 +303,11 @@ page itself and [Configuration](configuration.md) ("Dashboard parity") for the k
 - **Channels are validated at save.** An incomplete or mistyped channel is a 422. The page shows the
   `config.yaml` notifications layer only when `QUIRK_CONFIG_PATH` is set, the file the scheduler reads.
   When server settings cannot be resolved, job submission and the preview return 503 `DASHBOARD-014`.
+- **Saved notification channels cannot reach internal hosts.** `allow_internal` is a `config.yaml`-only
+  option on each notification channel (Slack, email, webhook). The page shows it read-only, a save is refused
+  if it carries the key, and saving replaces the `config.yaml` block, so a channel saved on the page always
+  refuses loopback and private addresses. The cloud-metadata address is refused for every channel either way.
+  To deliver to an internal relay or webhook, set `allow_internal: true` in the channel's `config.yaml` block.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.
 
