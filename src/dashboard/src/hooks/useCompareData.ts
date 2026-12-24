@@ -25,6 +25,20 @@ export function isCompareResponse(x: unknown): x is CompareResponse {
   )
 }
 
+/**
+ * Phase 268 IN-02: fail closed on a status this build does not know. An absent status
+ * (an older server) is left alone; anything other than "complete" or "running" becomes
+ * "incomplete" so the page withholds numbers and never words it as "still running".
+ */
+export function normaliseCompareStatus(body: CompareResponse): CompareResponse {
+  const norm = <T extends { status?: unknown }>(side: T): T => {
+    const s = side.status
+    if (s === undefined || s === "complete" || s === "running") return side
+    return { ...side, status: "incomplete" }
+  }
+  return { ...body, scan_a: norm(body.scan_a), scan_b: norm(body.scan_b) }
+}
+
 interface UseCompareDataResult {
   data: CompareResponse | null
   loading: boolean
@@ -74,7 +88,7 @@ export function useCompareData(
           if (!cancelled) setError("malformed")
           return
         }
-        if (!cancelled) setData(json)
+        if (!cancelled) setData(normaliseCompareStatus(json))
       } catch (err) {
         if (!cancelled)
           setError(err instanceof Error ? err.message : "Failed to load comparison")
