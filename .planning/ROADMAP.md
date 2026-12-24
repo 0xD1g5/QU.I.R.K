@@ -122,7 +122,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 `v534-open`, `/gsd-autonomous` for 268–273, stopping before 274 (publish). If the release slips past about
 2027-01-18, the `hw_cve` re-verification lands first as a standalone `chore:` commit (never a bare date bump).
 
-- [ ] **Phase 268: Export & Compare Truth** - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
+- [x] **Phase 268: Export & Compare Truth** (completed 2026-12-24) - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
 - [ ] **Phase 269: Dashboard Text & State Truth** - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
 - [ ] **Phase 270: Notifications & Ticketing Truth** - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
 - [ ] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
@@ -144,14 +144,14 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
   5. When exposure-map computation fails, the tab states it could not be computed and the reason, never "no verified exposure"; `docs/report-interpretation.md` describes the changed coverage headline and Compare behaviour.
 **Plans**: 8 plans in 4 waves
 Plans:
-- [ ] 268-01-PLAN.md — API contracts: ScanMeta.scan_run_id, CompareScanSummary.status, CompareFinding.instance, TS types (wave 1)
-- [ ] 268-02-PLAN.md — /print coverage headline split + HUMAN_REASON plain wording + parity gate (wave 1)
-- [ ] 268-03-PLAN.md — Exposure Map "could not be computed" state (wave 1)
-- [ ] 268-04-PLAN.md — Export PDF route: pre-resolve, expected_scan_id, /print error mapping, DASHBOARD-016 (wave 2)
-- [ ] 268-05-PLAN.md — Executive export body + messages, /print terminal error and expect check (wave 2)
-- [ ] 268-06-PLAN.md — Compare: shape guard, provisional banner/withheld numbers, instance line, a11y fixture (wave 2)
-- [ ] 268-07-PLAN.md — Docs, doc-claim anchors, master guide, CHANGELOG, vault guides, bundle rebuild (wave 3)
-- [ ] 268-08-PLAN.md — UAT Series 268, LEDGER evidence + follow-up rows, Obsidian phase note, HUMAN-UAT list (wave 4)
+- [x] 268-01-PLAN.md — API contracts: ScanMeta.scan_run_id, CompareScanSummary.status, CompareFinding.instance, TS types (wave 1)
+- [x] 268-02-PLAN.md — /print coverage headline split + HUMAN_REASON plain wording + parity gate (wave 1)
+- [x] 268-03-PLAN.md — Exposure Map "could not be computed" state (wave 1)
+- [x] 268-04-PLAN.md — Export PDF route: pre-resolve, expected_scan_id, /print error mapping, DASHBOARD-016 (wave 2)
+- [x] 268-05-PLAN.md — Executive export body + messages, /print terminal error and expect check (wave 2)
+- [x] 268-06-PLAN.md — Compare: shape guard, provisional banner/withheld numbers, instance line, a11y fixture (wave 2)
+- [x] 268-07-PLAN.md — Docs, doc-claim anchors, master guide, CHANGELOG, vault guides, bundle rebuild (wave 3)
+- [x] 268-08-PLAN.md — UAT Series 268, LEDGER evidence + follow-up rows, Obsidian phase note, HUMAN-UAT list (wave 4)
 **UI hint**: yes
 
 ### Phase 269: Dashboard Text & State Truth
@@ -250,7 +250,14 @@ Plans:
   2. A byte-match freshness gate running in the Linux Full Suite fails when the committed `docs/cli-reference.md` differs from the generator output, and CLAUDE.md's generator-drift table lists it with its regenerate command.
   3. `docs/operators-guide.md` §21 and the `docs/configuration.md` CLI Flag Reference link to the generated reference instead of restating per-flag defaults and descriptions; retired doc-claim ledger rows are removed or re-anchored and the ledger gate is green.
   4. `docs/quirk-master-guide.md` is regenerated with its freshness gate green, the new doc has a `generated` row in `docs/doc-classification.jsonl`, and `scripts/sync_vault_guides.py` maps or exempts it with `--check` passing.
-**Plans**: TBD
+**Plans**: 6 plans in 5 waves
+Plans:
+- [ ] 273-01-PLAN.md — Generator (sentinel capture, action renderer, wizard constant, ticket create) + corrected --allow-* help strings (wave 1)
+- [ ] 273-02-PLAN.md — AST coverage gate, byte-match freshness gate, generated docs/cli-reference.md, classification row, vault mapping (wave 2)
+- [ ] 273-03-PLAN.md — operators-guide §21 links the reference, wizard claim fixed, 46 ledger re-anchors, master guide regenerated (wave 3)
+- [ ] 273-04-PLAN.md — configuration.md Scan/Serve flag tables become links, 49 ledger rows moved, guides guard test (wave 4)
+- [ ] 273-05-PLAN.md — CHANGELOG, CLAUDE.md drift table (on disk), DOC-REGISTRY (on disk) (wave 5)
+- [ ] 273-06-PLAN.md — UAT Series 273, LEDGER evidence + wizard --help row, vault sync, Obsidian phase note (wave 5)
 
 ### Phase 274: Release 5.34.0
 **Goal**: v5.34 ships before `hw_cve` goes stale. `hw_cve` and every catalog due within 30 days of the tag are re-verified against their sources, the CBOM minimum-elements guidance watch is re-checked, the port-443 CI ledger row is closed on evidence, and 5.34.0 is published with release notes naming the `SCORING_VERSION` 4.2 change.

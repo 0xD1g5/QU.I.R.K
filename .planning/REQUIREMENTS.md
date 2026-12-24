@@ -46,21 +46,21 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Export and compare truth (EXPORT, COMPARE, COVTRUTH, DASH)
 
-- [ ] **EXPORT-01**: Export PDF with no scan selected prints the scan shown on screen, even when a newer scan
+- [x] **EXPORT-01**: Export PDF with no scan selected prints the scan shown on screen, even when a newer scan
   finishes before the export (`261120-export-pdf-latest-not-pinned-to-displayed-scan`).
-- [ ] **EXPORT-02**: Export PDF for a scan id that no longer resolves returns "scan not found" quickly, without
+- [x] **EXPORT-02**: Export PDF for a scan id that no longer resolves returns "scan not found" quickly, without
   launching the browser, and never reports that Playwright is not installed; a /print render error maps to a
   4xx, not DASHBOARD-012 (`261120-export-pdf-unresolved-scan-id-reports-dashboard-012`).
-- [ ] **COMPARE-01**: Compare marks an Incomplete scan and never presents its score or finding diff as final
+- [x] **COMPARE-01**: Compare marks an Incomplete scan and never presents its score or finding diff as final
   (`261116-compare-shows-incomplete-scan-numbers`).
-- [ ] **COMPARE-02**: Compare shows its error state, not a crash, when the API body is empty or malformed
+- [x] **COMPARE-02**: Compare shows its error state, not a crash, when the API body is empty or malformed
   (`261001-compare-page-tolerate-empty-object-response`), and its Added/Removed tables tell apart findings on
   one URL by instance (`261202-compare-finding-lacks-instance`).
-- [ ] **COVTRUTH-07**: The /print and PDF Scan Coverage headline counts only phases that should have run
+- [x] **COVTRUTH-07**: The /print and PDF Scan Coverage headline counts only phases that should have run
   (config-disabled phases counted separately), the section is not shown when only disabled phases are non-ran,
   and every `SCAN_PHASE_SKIP_REASONS` value has plain-words wording, pinned by a parity test against
   `quirk/models.py` (`261116-print-coverage-raw-reasons-and-disabled-count`, remaining part).
-- [ ] **DASH-10**: When exposure-map computation fails, the tab states it could not be computed and why, never
+- [x] **DASH-10**: When exposure-map computation fails, the tab states it could not be computed and why, never
   "no verified exposure" (`261013-doc224-exposure-map-tab-ignores-unavailable-reason`).
 
 ### Dashboard text and state truth (DASH, QRAMM, STORY, A11Y)
@@ -191,12 +191,12 @@ Phase 274 cuts the tag and changes no score code.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| EXPORT-01 | Phase 268 | Pending |
-| EXPORT-02 | Phase 268 | Pending |
-| COMPARE-01 | Phase 268 | Pending |
-| COMPARE-02 | Phase 268 | Pending |
-| COVTRUTH-07 | Phase 268 | Pending |
-| DASH-10 | Phase 268 | Pending |
+| EXPORT-01 | Phase 268 | Complete |
+| EXPORT-02 | Phase 268 | Complete |
+| COMPARE-01 | Phase 268 | Complete |
+| COMPARE-02 | Phase 268 | Complete |
+| COVTRUTH-07 | Phase 268 | Complete |
+| DASH-10 | Phase 268 | Complete |
 | DASH-11 | Phase 269 | Pending |
 | DASH-12 | Phase 269 | Pending |
 | DASH-13 | Phase 269 | Pending |
