@@ -16,6 +16,7 @@ import platform
 import shutil
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,8 @@ from tests.chaos_registry_probe import (
     classify_registry_refusal,
     control_probe,
     first_up_with_infra_retry,
+    port_holder_snapshot,
+    port_of,
     should_skip,
     skip_reason,
 )
@@ -88,6 +91,25 @@ def _up(profile: str):
     )
 
 
+def _run_diag(argv: list[str]):
+    """Run one snapshot command (ledger 261222-ci-chaos-lab-runner-port-443-held).
+
+    run_fork_safe needs an absolute executable path, so resolve argv[0] here;
+    a missing tool returns rc 127 rather than raising.
+    """
+    exe = shutil.which(argv[0])
+    if exe is None:
+        return SimpleNamespace(returncode=127, stdout="", stderr=f"{argv[0]}: not found")
+    return run_fork_safe([exe, *argv[1:]], timeout=20)
+
+
+def _port_snapshot(failure) -> str:
+    port = port_of(failure.line)
+    if port is None:
+        return f"no port in matched line: {failure.line}"
+    return port_holder_snapshot(port, _run_diag)
+
+
 def _down() -> None:
     env = os.environ.copy()
     env["COMPOSE_FILE"] = str(COMPOSE)
@@ -148,8 +170,16 @@ def test_profile_re_up_is_idempotent(profile: str) -> None:
             # below is never classified (AST-guarded in
             # tests/test_chaos_registry_probe.py).
             outcome = first_up_with_infra_retry(
-                r1, up=lambda: _up(profile), down=_down, sleep=time.sleep
+                r1,
+                up=lambda: _up(profile),
+                down=_down,
+                sleep=time.sleep,
+                snapshot=_port_snapshot,
             )
+            if outcome.diagnostics:
+                # Captured stdout is shown on failure; also kept when the
+                # retry recovers, so a passing run still records the holder.
+                print(outcome.diagnostics)
             if outcome.action == "skip":
                 pytest.skip(outcome.reason)
             if outcome.action == "fail":
@@ -166,6 +196,7 @@ def test_profile_re_up_is_idempotent(profile: str) -> None:
                     f"{profile} first up failed (rc={r1.returncode}); "
                     f"registry_refusal={refusal!r} control_probe={probe!r}; "
                     f"infra_policy={outcome.reason}:\n"
+                    f"PORT DIAGNOSTICS:\n{outcome.diagnostics or '(none)'}\n"
                     f"STDOUT:\n{r1.stdout}\nSTDERR:\n{r1.stderr}{retry_text}"
                 )
         # Let seed sidecars settle before re-up.
