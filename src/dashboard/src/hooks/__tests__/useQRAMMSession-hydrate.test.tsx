@@ -164,6 +164,21 @@ describe("useQRAMMSession saved-score hydration (D-19)", () => {
     expect(detailCount()).toBe(2)
   })
 
+  it.each([
+    ["no dimensions", { overall: 55, maturity: "Developing", profile_multiplier: 1 }],
+    ["dimensions as a list", { ...LEGACY_SCORE, dimensions: [1, 2] }],
+    ["a non-object score", "55"],
+    ["a dimension without a numeric score", { ...LEGACY_SCORE, dimensions: { CVI: { score: "2" } } }],
+  ])("269 review IN-08: a saved score with %s is not hydrated", async (_name, score) => {
+    install({ detail: () => json({ ...SUMMARY, score }) })
+    const { result } = renderHook(useBoth, { wrapper })
+    await waitFor(() => expect(detailCount()).toBe(1))
+    await waitFor(() => expect(result.current.session.loading).toBe(false))
+    await act(async () => {})
+    expect(result.current.ctx.scoreResult).toBeNull()
+    expect(result.current.session.error).toBeNull()
+  })
+
   it("a session with no score hydrates nothing", async () => {
     install({ detail: () => json({ ...SUMMARY }) })
     const { result } = renderHook(useBoth, { wrapper })

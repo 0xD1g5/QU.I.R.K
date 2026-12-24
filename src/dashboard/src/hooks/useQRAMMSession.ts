@@ -2,6 +2,7 @@ import { useEffect, useState, useContext, useRef, useCallback } from "react"
 import { QRAMMContext, type AnswerState } from "@/context/QRAMMContext"
 import type { QRAMMSessionSummary, QRAMMAnswerRead } from "@/types/api"
 import { fetchApi } from "@/lib/api"
+import { isSavedScoreShape } from "@/lib/qramm-assessment"
 
 interface UseQRAMMSessionResult {
   session: QRAMMSessionSummary | null
@@ -131,7 +132,8 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
         const detail = await detailResp.json()
         if (cancelled) return
         hydratedRef.current = sid
-        if (detail.score != null) {
+        // Review IN-08: a malformed saved score is dropped, never cast to ScoreResult.
+        if (isSavedScoreShape(detail?.score)) {
           ctx.hydrateSavedScore?.(detail.score, startedGeneration)
         }
       } catch {

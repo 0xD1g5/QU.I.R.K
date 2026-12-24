@@ -111,6 +111,18 @@ describe("useQRAMMPrintData (Phase 231 D-20)", () => {
     expect(result.current.complianceRows).toBeNull()
   })
 
+  it("269 review IN-08: a saved score without dimensions is an error, not a crash", async () => {
+    install({
+      session: () =>
+        json({ ...SUMMARY, updated_at: null, model_version: "1.0", score: { overall: 1.25, maturity: "Developing" } }),
+    })
+    const { result } = renderHook(() => useQRAMMPrintData())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toBe("API error: unexpected score shape from /api/qramm/sessions/7")
+    expect(result.current.scoreResult).toBeNull()
+    expect(result.current.complianceRows).toBeNull()
+  })
+
   it("sends the CSRF header on every request", async () => {
     install()
     const { result } = renderHook(() => useQRAMMPrintData())

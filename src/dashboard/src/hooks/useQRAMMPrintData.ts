@@ -6,6 +6,7 @@ import type {
   QRAMMSessionDetail,
 } from "@/types/api"
 import { fetchApi } from "@/lib/api"
+import { isSavedScoreShape } from "@/lib/qramm-assessment"
 
 interface UseQRAMMPrintDataResult {
   scoreResult: QRAMMScoreResponse | null
@@ -127,6 +128,11 @@ export function useQRAMMPrintData(): UseQRAMMPrintDataResult {
           // D-20: a summary can say scored while the detail has no score; that is no assessment, not an error
           setScoreResult(null)
           setComplianceRows(null)
+          return
+        }
+        if (!isSavedScoreShape(detail.score)) {
+          // Phase 269 review IN-08: print indexes score.dimensions[dim]; a malformed blob is an error.
+          setError(`API error: unexpected score shape from ${sessionPath}`)
           return
         }
         const rows: QRAMMComplianceMapRow[] = await mapResp.json()
