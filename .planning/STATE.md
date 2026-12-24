@@ -2,20 +2,46 @@
 gsd_state_version: 1.0
 milestone: v5.33
 milestone_name: Evidence Truth
-status: planning
-last_updated: "2026-12-23T22:00:00.000Z"
-last_activity: "2026-12-23 -- 5.33.0 published (tag v5.33.0 on PR #135 merge 3a7d710e); Phase 267 closed on branch v533-close-267; v5.33 ready for milestone audit"
+status: milestone_complete
+last_updated: "2026-12-24T01:30:00.000Z"
+last_activity: "2026-12-23 -- v5.33 Evidence Truth CLOSED and archived (shipped as 5.33.0; audit tech_debt accepted by the operator; stale row 261222-cbom-tls-component-for-starttls-not-offered closed, P2 261223-fuzz-http-creds-row-has-no-rendered-finding-title opened); next /gsd-new-milestone"
 progress:
   total_phases: 6
   completed_phases: 6
-  total_plans: 51
-  completed_plans: 51
+  total_plans: 52
+  completed_plans: 52
   percent: 100
 ---
 
 # Project State
 
 ## Deferred Items
+
+### v5.33 milestone close (2026-12-23) — acknowledged and deferred
+
+**These counts come from disk, not from `gsd-sdk query audit-open`.** That query reported `todos: 5` (with a
+`_remainder_count` of 76), listed 262-HUMAN-UAT.md (`unknown`) and 264-HUMAN-UAT.md (`pending`) with 0 open
+scenarios, and listed 262-, 264- and 265-VERIFICATION.md as `human_needed`. All five are stale working-file
+statuses: every item behind them is dispositioned PASS in `docs/UAT-SERIES.md` (UAT-262-14, UAT-262-15,
+UAT-264-17, UAT-265-12; UAT-266-11 PASS after the rootDSE fix `f493794b`). The quick task
+`260611-g0b-merge-healthcare-vertical-branch-into-ma` is the known false positive.
+
+From disk:
+
+- **81 pending todos, 35 of them with no `owner:` field, 2 high priority.** Down from 97 / 36 / 2 at the
+  v5.32 close. No pending todo still names a 262–267 `resolves_phase`.
+- **0 open debug sessions.** The two files in `.planning/debug/` both read `status: resolved`.
+- **`.planning/LEDGER.md`: 376 open (37 P2, 339 P3), 0 P1, 0 P0** (recounted from the § Open rows; the two
+  P1 rows are `gsd-tooling` items in § Development tooling). Audit corrections in the archive commit:
+  `261222-cbom-tls-component-for-starttls-not-offered` closed DONE (stale; fixed by 5b0624da, 265 WR-05) and
+  `261223-fuzz-http-creds-row-has-no-rendered-finding-title` opened at P2 (FUZZ-06 holds; the documented title
+  never renders). Carried P2: `261201-cloud-init-venv-vm-boot-unverified`, `261016-a11y-storyline-contrast-flake`,
+  `cbom-cisa-minimum-elements-watch` (due 2027-03-19). 40 rows opened during v5.33 stay OPEN, all P3.
+- **HUMAN-UAT open past close:** none. The Phase 258 items 1-7 passed in the 267 walkthrough
+  (`261209-phase-258-human-uat-pending` DONE).
+- **Private ledger:** `261210-lp-04` DONE 2026-12-23 (id only).
+- **Catalog clock:** `hw_cve` was checked against its sources 2026-12-23; 30-day cadence, so re-check by about
+  2027-01-22.
 
 ### v5.32 milestone close (2026-12-21) — acknowledged and deferred
 
@@ -471,11 +497,11 @@ Also carried, not in `audit-open`'s scope:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-21)
+See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1632,6 +1658,13 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
   `### Roadmap Evolution` under Accumulated Context instead of using this section. Hand-edited instead.
 
 ## Current Position
+
+Phase: None — between milestones. v5.33 Evidence Truth (Phases 262–267) closed and archived 2026-12-23.
+Plan: —
+Status: Milestone complete. Audit `tech_debt` (29/29 requirements, phases 6/6 with 262/264/265 `human_needed` and every batched item since PASS, integration 6/6, flows 7/8, Nyquist 6/6), accepted by the operator; stale row `261222-cbom-tls-component-for-starttls-not-offered` closed and P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` opened in the archive commit. Shipped as `v5.33.0` (tag 8363df6b on 3a7d710e, PR #135, release run 51424742614). Next: `/gsd-new-milestone`.
+Last activity: 2026-12-23. Closed by hand from pre-images on branch `v533-milestone-close`. No `phase.complete`, `milestone.complete`, `state.*` or roadmap write verb was used.
+
+## v5.33 Phase 267 Close Record — superseded as Current Position 2026-12-23 (v5.33 closed)
 
 Phase: 267 of 262–267 (Release 5.33.0): CLOSED. All 6 phases (262–267) are CLOSED.
 
