@@ -21,6 +21,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - Export PDF failures now appear as alerts that say what failed, instead of one generic message.
 - API consumers: validation errors (HTTP 422) from the dashboard API no longer include the submitted value. Each
   `detail` entry now carries only `type`, `loc` and `msg`; `input`, `ctx` and `url` are removed.
+  The port-list and target errors (`advanced.ports_tls`, `advanced.tls_designated_ports`, `custom_ports` and `targets`) on
+  `POST /api/jobs` and `GET /api/config/effective` now return a fixed sentence that names the field, not the rejected
+  token. The CLI still names the bad token.
 - The effective-config panel's "Raw YAML" tab is now "Raw JSON". The content is unchanged.
 
 ### Fixed
