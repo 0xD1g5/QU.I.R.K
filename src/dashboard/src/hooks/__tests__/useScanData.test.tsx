@@ -96,3 +96,32 @@ describe("useScanData — HOOK-01 scan-switch stale data", () => {
     expect(result.current.data?.meta.scan_id).toBe("2")
   })
 })
+
+describe("useScanData errorStatus (268-05 D-06)", () => {
+  it("reports the HTTP status of a failed load", async () => {
+    currentScanId = "gone"
+    server.use(http.get("/api/scan/latest", () => HttpResponse.json({ detail: "x" }, { status: 404 })))
+    const { result } = renderHook(() => useScanData())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.errorStatus).toBe(404)
+    expect(result.current.error).not.toBeNull()
+  })
+
+  it("reports status 0 when the request itself fails", async () => {
+    currentScanId = "net"
+    server.use(http.get("/api/scan/latest", () => HttpResponse.error()))
+    const { result } = renderHook(() => useScanData())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.errorStatus).toBe(0)
+  })
+
+  it("leaves errorStatus null on success", async () => {
+    currentScanId = "ok"
+    server.use(http.get("/api/scan/latest", () => HttpResponse.json(makeScanResponse("ok"))))
+    const { result } = renderHook(() => useScanData())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.errorStatus).toBeNull()
+    expect(result.current.data).not.toBeNull()
+  })
+})
+

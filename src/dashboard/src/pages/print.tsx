@@ -602,7 +602,9 @@ export function PrintPage() {
   // 261120: Export PDF opens /print?scan_id=... in a fresh browser with no dashboard
   // state; read it once so the first fetch already targets the selected scan.
   const [urlScanId] = useState(() => new URLSearchParams(window.location.search).get("scan_id"))
-  const { data, loading, error } = useScanData(urlScanId)
+  // Phase 268 D-03: the export route pins the scan it expects ("Latest" exports); read once.
+  const [expectScanId] = useState(() => new URLSearchParams(window.location.search).get("expect"))
+  const { data, loading, error, errorStatus } = useScanData(urlScanId)
   const {
     scoreResult,
     complianceRows,
@@ -617,8 +619,15 @@ export function PrintPage() {
   // Empty dep array — runs once on mount, cleanup on unmount only.
   useEffect(() => {
     document.body.removeAttribute('data-ready')
-    return () => { document.body.removeAttribute('data-ready') }
+    document.body.removeAttribute('data-error-status')
+    return () => {
+      document.body.removeAttribute('data-ready')
+      document.body.removeAttribute('data-error-status')
+    }
   }, [])
+
+  // Phase 268 D-03: the scan that loaded is not the one the export asked for.
+  const mismatch = !!(expectScanId && data && data.meta.scan_id !== expectScanId)
 
   // QRAMM hook errors should not block the rest of the PDF — log and render the no-session fallback in that section.
   if (qrammError) {
@@ -628,13 +637,22 @@ export function PrintPage() {
   // Set data-ready only when both hooks have resolved. No cleanup return: removing the
   // attribute on every dependency change creates a transient window that PDF renderers
   // polling the attribute could observe before the re-set fires.
+  // Phase 268 D-06: this single effect owns data-ready, in the order
+  // error -> expect mismatch -> ready, so the route can map a terminal failure
+  // (data-error-status) instead of timing out into DASHBOARD-012.
   useEffect(() => {
-    // D-03 (WR-07): also gate on !qrammError so the PDF renderer never
-    // captures a page that is missing the Q section due to a QRAMM hook error.
-    if (data && !loading && !qrammLoading && !qrammError) {
+    if (error) {
+      document.body.setAttribute('data-ready', 'error')
+      document.body.setAttribute('data-error-status', String(errorStatus ?? 0))
+    } else if (mismatch) {
+      document.body.setAttribute('data-ready', 'error')
+      document.body.setAttribute('data-error-status', '409')
+    } else if (data && !loading && !qrammLoading && !qrammError) {
+      // D-03 (WR-07): also gate on !qrammError so the PDF renderer never
+      // captures a page that is missing the Q section due to a QRAMM hook error.
       document.body.setAttribute('data-ready', 'true')
     }
-  }, [data, loading, qrammLoading, qrammError])
+  }, [data, loading, error, errorStatus, mismatch, qrammLoading, qrammError])
 
   // T-213-11 (213-06): every return path is rooted in an element carrying
   // both `light` (pins descendant var(--token) reads to the .light block's
@@ -654,6 +672,13 @@ export function PrintPage() {
     return (
       <div className="light quirk-print" style={{ padding: 40, fontFamily: "sans-serif", color: "var(--print-critical)" }}>
         {error}
+      </div>
+    )
+  }
+  if (mismatch) {
+    return (
+      <div className="light quirk-print" style={{ padding: 40, fontFamily: "sans-serif", color: "var(--print-critical)" }}>
+        The latest scan changed after this page loaded, so this report would not match the screen. Reload the dashboard and export again.
       </div>
     )
   }

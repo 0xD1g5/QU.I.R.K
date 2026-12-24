@@ -7,6 +7,8 @@ interface UseScanDataResult {
   data: ScanLatestResponse | null
   loading: boolean
   error: string | null
+  // Phase 268 D-06: HTTP status of a failed load, 0 for a network/JS failure, null otherwise.
+  errorStatus: number | null
 }
 
 // 261120: /print passes the scan named in its URL so its first fetch targets that scan;
@@ -17,6 +19,7 @@ export function useScanData(scanIdOverride?: string | null): UseScanDataResult {
   const [data, setData] = useState<ScanLatestResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -26,6 +29,7 @@ export function useScanData(scanIdOverride?: string | null): UseScanDataResult {
     setData(null)
     setLoading(true)
     setError(null)
+    setErrorStatus(null)
 
     // D-29 (IN-07): hoist URL out of try-block so it is in scope for both
     // the non-ok error path and the catch handler — operators see which
@@ -39,6 +43,7 @@ export function useScanData(scanIdOverride?: string | null): UseScanDataResult {
         const resp = await fetchApi(url)
         if (!resp.ok) {
           if (!cancelled) {
+            setErrorStatus(resp.status)
             if (resp.status === 401) {
               setError("Authentication required")
               return
@@ -68,6 +73,7 @@ export function useScanData(scanIdOverride?: string | null): UseScanDataResult {
         }
       } catch (err) {
         if (!cancelled) {
+          setErrorStatus(0)
           setError(
             `Failed to fetch ${url}: ${err instanceof Error ? err.message : String(err)}`,
           )
@@ -85,5 +91,5 @@ export function useScanData(scanIdOverride?: string | null): UseScanDataResult {
     }
   }, [selectedScanId])
 
-  return { data, loading, error }
+  return { data, loading, error, errorStatus }
 }
