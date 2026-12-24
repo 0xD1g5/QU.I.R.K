@@ -4,7 +4,7 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-OPS-A-* (operators-guide.md sections 3.0-3.1.5)
 priority: low
 area: src/dashboard/src/components/EffectiveConfigPanel.tsx, src/dashboard/src/components/AdvancedPanel.tsx, quirk/dashboard/api/connector_availability.py
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.137"
 ---
@@ -36,3 +36,7 @@ behaviour; these are the product-side texts that still disagree with it.
 snapshot or text assertion that pins them) and **S** for the hint mapping (three map entries plus
 `tests/test_connector_availability_mapping.py`). No unknowns; no spike needed. The install-hint wording itself is covered by
 `261012-doc224-install-hints-name-wrong-pypi-package.md`; fix that first so the new hints do not repeat the wrong package name.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-02 `76a8209d`: the raw tab is "Raw JSON" (the content is JSON), the TLS helper copy states what the code does, and the Effective Config / Advanced panel text matches behaviour. Evidence: EffectiveConfigPanel and AdvancedPanel vitest; docs in `317cdb97`. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

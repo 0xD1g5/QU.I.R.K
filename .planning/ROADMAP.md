@@ -123,7 +123,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 2027-01-18, the `hw_cve` re-verification lands first as a standalone `chore:` commit (never a bare date bump).
 
 - [x] **Phase 268: Export & Compare Truth** (completed 2026-12-24) - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
-- [ ] **Phase 269: Dashboard Text & State Truth** - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
+- [x] **Phase 269: Dashboard Text & State Truth** (completed 2026-12-24) - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
 - [ ] **Phase 270: Notifications & Ticketing Truth** - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
 - [ ] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
 - [ ] **Phase 272: Finding Identity & Closure Truth** - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
@@ -167,16 +167,16 @@ Plans:
 **Plans**: 10 plans
 
 Plans:
-- [ ] 269-01-PLAN.md — API: overlay before-validator + non-dict guard, app-wide no-echo 422 handler, storyline theme_status, closed coverage_status
-- [ ] 269-02-PLAN.md — Copy: verdict sentences, Raw JSON tab, TLS helper, per-connector blank-credential warnings (panel + server, Vault), storyline A1a/A1b
-- [ ] 269-03-PLAN.md — Shared scan-list provider (refresh once / on route change) and the scan-date badge states
-- [ ] 269-04-PLAN.md — QRAMM catalog error + Reload Questions, announcement disarm, pre-score caption, not-assessed radar labels (screen + print)
-- [ ] 269-05-PLAN.md — QRAMM saved-score hydration on session load with the never-overwrite guard
-- [ ] 269-06-PLAN.md — 1440x877 sidebar reachability + Scanner Status overflow checks in the required axe gate; category plain words; scroll cue
-- [ ] 269-07-PLAN.md — Projected score token (--quantum-safe), projected_score in the axe fixture, revert proof
-- [ ] 269-08-PLAN.md — Rebuilt bundle; Linux-regenerated a11y baselines via workflow_dispatch; gate observed green
-- [ ] 269-09-PLAN.md — Docs (report-interpretation, operators-guide, configuration), master guide, doc-claim re-anchors, CHANGELOG, vault
-- [ ] 269-10-PLAN.md — UAT Series 269, coverage gaps, disposition ledger, new LEDGER rows, phase-close list
+- [x] 269-01-PLAN.md — API: overlay before-validator + non-dict guard, app-wide no-echo 422 handler, storyline theme_status, closed coverage_status
+- [x] 269-02-PLAN.md — Copy: verdict sentences, Raw JSON tab, TLS helper, per-connector blank-credential warnings (panel + server, Vault), storyline A1a/A1b
+- [x] 269-03-PLAN.md — Shared scan-list provider (refresh once / on route change) and the scan-date badge states
+- [x] 269-04-PLAN.md — QRAMM catalog error + Reload Questions, announcement disarm, pre-score caption, not-assessed radar labels (screen + print)
+- [x] 269-05-PLAN.md — QRAMM saved-score hydration on session load with the never-overwrite guard
+- [x] 269-06-PLAN.md — 1440x877 sidebar reachability + Scanner Status overflow checks in the required axe gate; category plain words; scroll cue
+- [x] 269-07-PLAN.md — Projected score token (--quantum-safe), projected_score in the axe fixture, revert proof
+- [x] 269-08-PLAN.md — Rebuilt bundle; Linux-regenerated a11y baselines via workflow_dispatch; gate observed green
+- [x] 269-09-PLAN.md — Docs (report-interpretation, operators-guide, configuration), master guide, doc-claim re-anchors, CHANGELOG, vault
+- [x] 269-10-PLAN.md — UAT Series 269, coverage gaps, disposition ledger, new LEDGER rows, phase-close list
 **UI hint**: yes
 
 ### Phase 270: Notifications & Ticketing Truth

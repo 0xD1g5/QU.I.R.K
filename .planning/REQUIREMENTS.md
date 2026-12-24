@@ -65,30 +65,30 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Dashboard text and state truth (DASH, QRAMM, STORY, A11Y)
 
-- [ ] **DASH-11**: A NOT_ASSESSED scan's executive verdict says nothing was assessed, not "pre-v5.21 data"
+- [x] **DASH-11**: A NOT_ASSESSED scan's executive verdict says nothing was assessed, not "pre-v5.21 data"
   (`261012-doc224-executive-verdict-pre-v521-text-for-not-assessed`).
-- [ ] **DASH-12**: New Scan panel labels describe what the code does: the effective-config tab's format and the
+- [x] **DASH-12**: New Scan panel labels describe what the code does: the effective-config tab's format and the
   effect of TLS-designated ports (`261012-doc224-new-scan-panels-ui-text-drifts-from-behaviour`, remaining part).
-- [ ] **DASH-13**: A blank-credential warning covers Vault and promises only what each connector actually
+- [x] **DASH-13**: A blank-credential warning covers Vault and promises only what each connector actually
   records (`261013-doc224-blank-credential-warnings-misstate-and-omit-vault`).
-- [ ] **DASH-14**: Job submit and the connector-overlay preview accept or reject the same overlay (a float
+- [x] **DASH-14**: Job submit and the connector-overlay preview accept or reject the same overlay (a float
   where an int is expected is rejected by both), and a validation rejection never echoes submitted values
   (`261013-doc224-connector-overlay-submit-preview-drift`).
-- [ ] **DASH-15**: The sidebar scan-date badge shows the selected scan's date, updates when a scan finishes,
+- [x] **DASH-15**: The sidebar scan-date badge shows the selected scan's date, updates when a scan finishes,
   and shows a load error rather than "No scan yet" (`261013-doc224-scan-date-badge-shows-newest-not-selected-scan`,
   `261107-sidebar-no-scan-yet`).
-- [ ] **DASH-16**: The Executive Scanner Status category cell cannot overrun the detail column at 1440px
+- [x] **DASH-16**: The Executive Scanner Status category cell cannot overrun the detail column at 1440px
   (`261223-exec-scanner-status-category-overflow`).
-- [ ] **QRAMM-21**: A QRAMM catalog load failure is shown to the operator, and "Compliance map updated." is
+- [x] **QRAMM-21**: A QRAMM catalog load failure is shown to the operator, and "Compliance map updated." is
   announced only after a successful reload; `coverage_status` is a closed type
   (`261025-qramm-surface-state-edge-cases`, remaining WR-02/IN-03/IN-06, plus IN-01/IN-04 re-checked).
-- [ ] **QRAMM-22**: The Scorecard's legacy Recalculate branch is either reachable (a saved pre-4.x score is
+- [x] **QRAMM-22**: The Scorecard's legacy Recalculate branch is either reachable (a saved pre-4.x score is
   hydrated on session load) or removed (`261027-qramm-scorecard-legacy-recalculate-branch-unreachable`).
-- [ ] **STORY-03**: An unbridged finding's storyline says its theme cannot be determined, distinct from a
+- [x] **STORY-03**: An unbridged finding's storyline says its theme cannot be determined, distinct from a
   finding that has no theme (`a1-copy-conflates-no-theme-with-cannot-determine`).
-- [ ] **A11Y-06**: Every sidebar link can be reached at a 877px-high viewport with the scan selector shown,
+- [x] **A11Y-06**: Every sidebar link can be reached at a 877px-high viewport with the scan selector shown,
   proven by a browser test (`261110-sidebar-footer-covers-nav-links-at-877px`).
-- [ ] **A11Y-07**: The Roadmap "Projected score" value meets 4.5:1 contrast in the light theme, without
+- [x] **A11Y-07**: The Roadmap "Projected score" value meets 4.5:1 contrast in the light theme, without
   changing other surfaces that use the shared status token (`261223-roadmap-projected-score-light-contrast`).
 
 ### Notifications and ticketing truth (NOTIFY, TICKET, SIEM, OTICS)
@@ -197,17 +197,17 @@ Phase 274 cuts the tag and changes no score code.
 | COMPARE-02 | Phase 268 | Complete |
 | COVTRUTH-07 | Phase 268 | Complete |
 | DASH-10 | Phase 268 | Complete |
-| DASH-11 | Phase 269 | Pending |
-| DASH-12 | Phase 269 | Pending |
-| DASH-13 | Phase 269 | Pending |
-| DASH-14 | Phase 269 | Pending |
-| DASH-15 | Phase 269 | Pending |
-| DASH-16 | Phase 269 | Pending |
-| QRAMM-21 | Phase 269 | Pending |
-| QRAMM-22 | Phase 269 | Pending |
-| STORY-03 | Phase 269 | Pending |
-| A11Y-06 | Phase 269 | Pending |
-| A11Y-07 | Phase 269 | Pending |
+| DASH-11 | Phase 269 | Complete |
+| DASH-12 | Phase 269 | Complete |
+| DASH-13 | Phase 269 | Complete |
+| DASH-14 | Phase 269 | Complete |
+| DASH-15 | Phase 269 | Complete |
+| DASH-16 | Phase 269 | Complete |
+| QRAMM-21 | Phase 269 | Complete |
+| QRAMM-22 | Phase 269 | Complete |
+| STORY-03 | Phase 269 | Complete |
+| A11Y-06 | Phase 269 | Complete |
+| A11Y-07 | Phase 269 | Complete |
 | NOTIFY-08 | Phase 270 | Pending |
 | NOTIFY-09 | Phase 270 | Pending |
 | NOTIFY-10 | Phase 270 | Pending |

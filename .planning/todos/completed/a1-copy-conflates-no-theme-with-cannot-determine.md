@@ -64,3 +64,7 @@ precedence is contract rather than accident, and pin it with a test per the phas
 - A test seeds an unbridged title and asserts the A1b string, and another seeds a bridged-but-unmatched
   title and asserts the A1a string — neither passes if the discriminator is dropped.
 - No new inference: the discriminator comes from the existing short-circuit, not from guessing.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-01 `e0265aca` and 269-02 `a93ffa01`: storyline findings carry `theme_status` (themed / no_theme / undeterminable), and the A1a (not mapped) and A1b (cannot be determined) sentences are driven by it. The review note that A1b's wording is still imprecise for the join-failure branch is ledger row `261224-storyline-a1b-sentence-false-for-join-failure` (needs an operator decision on locked D-09). Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

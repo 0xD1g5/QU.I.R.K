@@ -4,7 +4,7 @@ created: 2026-10-27
 source: Phase 234 (residual (b), code review IN-07; decision record §10)
 priority: low
 area: src/dashboard/src/context/QRAMMProvider.tsx, src/dashboard/src/components/qramm/ScorecardTab.tsx
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.139"
 ---
@@ -34,3 +34,7 @@ existing vitest cases cover them; if no, remove the unreachable branch from the 
 
 **CONFIRMED** by reading the provider and the two setters above. Effort **S** either way; the choice is a UX
 decision.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-05 `8aa6cd69`/`78f451de` and review `a8e39ca9`/`4aaf71ce`: the session's saved score now hydrates on load (once per seeded session, behind a calc-generation guard, off the loading path, shape-checked), so a legacy score without answered_by_dimension reaches the Recalculate branch. Evidence: useQRAMMSession hydrate vitest. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

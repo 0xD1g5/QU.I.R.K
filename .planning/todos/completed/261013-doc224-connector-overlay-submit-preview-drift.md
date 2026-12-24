@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 GC3 sweep (ledger parts 224-12/224-13, docs/configuration.md Connector detail fields settable from the dashboard)
 priority: low
 area: quirk/dashboard/api/schemas.py, quirk/dashboard/api/routes/config.py
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.137"
 ---
@@ -28,3 +28,7 @@ both differences.
 - **Effort: S.**
 - **Unknowns:** whether any client relies on the FastAPI error-list shape.
 - **Spike:** no.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-01 `5500d408` (raw-value before-validator so submit and preview reject 10.0, "10" and true alike; app-wide 422 handler keeps only type/loc/msg), review CR-01 `854d0a2e` and IN-01 `3e6d4856` (preview 422s and connectors=null parity) and the verification gap fix `f00d8c4d` (port and target parser 422s no longer echo the submitted value). Evidence: `tests/test_connector_detail_overlay_lockstep.py`, `tests/test_validation_error_no_echo.py`. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

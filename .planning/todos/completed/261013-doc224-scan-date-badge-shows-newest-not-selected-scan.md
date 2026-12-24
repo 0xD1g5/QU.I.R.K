@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork A); ledger rows DCL-OPS-A-0134, DCL-OPS-A-0135, DCL-OPS-GC3A-0002 (docs/operators-guide.md §2.4 Scan-date badge)
 priority: low
 area: src/dashboard/src/components/ScanDateBadge.tsx, src/dashboard/src/hooks/useScanList.ts
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.137"
 ---
@@ -31,3 +31,7 @@ The operators-guide now says the badge shows the newest scan as of page load, no
 - **CONFIRMED** at `src/dashboard/src/components/ScanDateBadge.tsx:17` and `src/dashboard/src/hooks/useScanList.ts:52`.
 - **LIKELY** effort **S**: hook change plus vitest updates; dashboard rebuild required (statics are committed).
   No spike needed.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-03 `41e4ca81`/`08f83319` and review `1fb1d87d`/`6261b6ee`: one shared ScanListProvider refetches on route change and on a selected id it does not have; the badge says "Viewing scan" or "Latest scan", and a failed load says "Scan list could not be loaded" instead of "No scan yet". Evidence: ScanDateBadge and scan-list provider vitest; CI layout probe at 1440x877. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

@@ -5,7 +5,7 @@ title: Sidebar footer reads 'No scan yet' after completed scans
 source: Phase 235.4 (5.28.2 release walkthrough and go/no-go)
 priority: low
 area: src/dashboard sidebar
-status: pending
+status: completed
 resolves_phase: 269
 owner: null
 ---
@@ -27,3 +27,7 @@ passA.md and screenshots (Phase 235.4 evidence directory, untracked).
 ## Feasibility & Effort
 
 Small (1-2h): find the footer's data source and why it ignores completed jobs.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-03 `08f83319` and review `6261b6ee`: the sidebar badge says "No scan yet" only when the scan list loaded and is empty; a fetch error has its own message and keeps any retained date. Evidence: ScanDateBadge vitest. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

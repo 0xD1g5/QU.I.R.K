@@ -4,7 +4,7 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger row DCL-REPORTINT-0179 (docs/report-interpretation.md section 19.5, honest-absence state)
 priority: low
 area: src/dashboard/src/components/ExecutiveVerdict.tsx
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.137"
 ---
@@ -28,3 +28,7 @@ discrepancy rather than hiding it.
 **CONFIRMED** (the shared branch is visible at `ExecutiveVerdict.tsx:123-142`; the test at
 `ExecutiveVerdict.test.tsx:110` pins `NOT_ASSESSED` to the honest-absence card). Effort **S**. Unknowns: none
 material; the dashboard needs `npm run build` and lint after the edit. **Spike**: not needed.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-02 `76a8209d`: the Executive Verdict says the NOT_ASSESSED sentence (`score_strings.not_computed_statement`) for a scan that assessed no domain, and a separate no-recognised-rating sentence otherwise; "pre-v5.21" no longer appears. Evidence: ExecutiveVerdict vitest; docs re-anchored in `dbe54b41`. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

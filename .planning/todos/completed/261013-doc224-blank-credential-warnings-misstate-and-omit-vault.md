@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS; ledger rows DCL-OPS-B-0002, DCL-OPS-GC3-0001 (docs/operators-guide.md, connector credential paragraph)
 priority: low
 area: src/dashboard/src/components/ConnectorsPanel.tsx (amber note text), quirk/dashboard/api/routes/jobs.py (_connectors_with_blank_credential_warnings)
-status: pending
+status: completed
 resolves_phase: 269
 owner: "999.137"
 ---
@@ -40,3 +40,7 @@ The operators-guide now describes this behaviour as it is. The product text shou
   `quirk/models.py:285`.
 - **LIKELY** effort **S**: one copy change, one map entry, a test in `tests/test_jobs_popen_env_injection.py` (which
   already exercises `credential_warnings`) plus a dashboard rebuild. No spike needed.
+
+## Resolution (Phase 269, 2026-12-24)
+
+- [x] Fixed by 269-02 `d315f683` and review WR-01 `8a0f43ad`: the server `credential_warnings` include `enable_vault`, every warning promises only what its connector does, and the panel's Vault note is true whether or not the server already holds a token. Evidence: `tests/test_credential_warning_parity_269.py` (wording and when each side fires), ConnectorsPanel vitest. Phase 269 VERIFICATION and branch CI at the close sha are recorded in 269-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.
