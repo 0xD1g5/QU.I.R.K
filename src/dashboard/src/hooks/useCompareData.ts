@@ -12,8 +12,11 @@ export function isCompareResponse(x: unknown): x is CompareResponse {
   if (!isObject(x)) return false
   for (const side of [x.scan_a, x.scan_b]) {
     if (!isObject(side) || typeof side.scanned_at !== "string") return false
+    if (!isObject(side.subscores)) return false
   }
   return (
+    isObject(x.subscore_deltas) &&
+    Array.isArray(x.hardware_drift) &&
     Array.isArray(x.added_findings) &&
     Array.isArray(x.removed_findings) &&
     Array.isArray(x.changed_endpoints) &&

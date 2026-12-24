@@ -88,6 +88,40 @@ describe("ComparePage malformed responses (D-11)", () => {
     await waitFor(() => expect(view.getByText(ERROR_COPY)).toBeTruthy())
   })
 
+  it("shows the comparison error card when hardware_drift is missing (WR-02)", async () => {
+    const body: Record<string, unknown> = wellFormed()
+    delete body.hardware_drift
+    fetchApiMock.mockResolvedValue(okResponse(async () => body))
+    const view = await renderCompare()
+    await waitFor(() => expect(view.getByText(ERROR_COPY)).toBeTruthy())
+  })
+
+  it("shows the comparison error card when subscore_deltas is missing (WR-02)", async () => {
+    const body: Record<string, unknown> = wellFormed()
+    delete body.subscore_deltas
+    fetchApiMock.mockResolvedValue(okResponse(async () => body))
+    const view = await renderCompare()
+    await waitFor(() => expect(view.getByText(ERROR_COPY)).toBeTruthy())
+  })
+
+  it("shows the comparison error card when a side's subscores is missing (WR-02)", async () => {
+    const body: Record<string, unknown> = wellFormed()
+    const { subscores: _omit, ...noSubs } = summary("a")
+    void _omit
+    body.scan_a = noSubs
+    fetchApiMock.mockResolvedValue(okResponse(async () => body))
+    const view = await renderCompare()
+    await waitFor(() => expect(view.getByText(ERROR_COPY)).toBeTruthy())
+  })
+
+  it("shows the comparison error card when hardware_drift is not an array (WR-02)", async () => {
+    fetchApiMock.mockResolvedValue(
+      okResponse(async () => ({ ...wellFormed(), hardware_drift: {} })),
+    )
+    const view = await renderCompare()
+    await waitFor(() => expect(view.getByText(ERROR_COPY)).toBeTruthy())
+  })
+
   it("still renders the score card for a well-formed body", async () => {
     fetchApiMock.mockResolvedValue(okResponse(async () => wellFormed()))
     const view = await renderCompare()
