@@ -108,8 +108,30 @@ def test_compare_status_query_failure_is_non_fatal(monkeypatch):
 
     monkeypatch.setattr("quirk.dashboard.api.routes.scan.incomplete_scan_run_ids", boom)
     body = _compare(client, RUN_A, RUN_B)
-    assert body["scan_a"]["status"] == "complete"
-    assert body["scan_b"]["status"] == "complete"
+    # WR-03: still a 200 (never fatal), but keyed sides fail closed.
+    assert body["scan_a"]["status"] == "incomplete"
+    assert body["scan_b"]["status"] == "incomplete"
+
+
+def test_compare_status_failure_logs_warning_and_keeps_null_key_complete(
+    monkeypatch, caplog
+):
+    import logging
+
+    client, Session = _make_client_and_session()
+    _seed_session(Session, T_A, [_http("keep", None)])
+    _seed_session(Session, T_B, [_http("keep", RUN_B)])
+
+    def boom(db):
+        raise RuntimeError("status store down")
+
+    monkeypatch.setattr("quirk.dashboard.api.routes.scan.incomplete_scan_run_ids", boom)
+    with caplog.at_level(logging.WARNING, logger="quirk.dashboard.api.routes.scan"):
+        body = _compare(client, T_A.isoformat(), RUN_B)
+    assert body["scan_a"]["status"] == "complete"  # NULL key: nothing to consult
+    assert body["scan_b"]["status"] == "incomplete"  # keyed: unknown, so withheld
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("Compare status lookup failed" in r.getMessage() for r in warnings)
 
 
 def _inst_rows(run, instances):

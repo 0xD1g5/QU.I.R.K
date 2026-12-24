@@ -1945,14 +1945,24 @@ def compare_scans(
         hardware_drift = []
 
     # Phase 268 D-08: per-side completion status, same rule as /api/scans
-    # (a/b strings straight into session_status). Fail-soft: a status-query
-    # failure reads "complete" and never 500s Compare.
+    # (a/b strings straight into session_status). Never 500s Compare, but a
+    # status-query failure fails CLOSED for keyed sides (WR-03): their status is
+    # unknown, so they read "incomplete" and the client withholds the numbers.
+    # NULL-key (legacy/sensor) sides have no completion record to consult and
+    # stay "complete", as they do when the lookup works.
+    _status_lookup_failed = False
     try:
         _incomplete = incomplete_scan_run_ids(db)
         _running = running_scan_run_ids(db)
     except Exception as exc:
-        logger.debug("Compare status lookup failed (non-fatal): %s", safe_str(exc))
+        logger.warning("Compare status lookup failed (keyed sides marked incomplete): %s", safe_str(exc))
         _incomplete, _running = set(), set()
+        _status_lookup_failed = True
+
+    def _side_status(side_id: str, side_eps: list) -> str:
+        if _status_lookup_failed and any(ep.scan_run_id for ep in side_eps):
+            return "incomplete"
+        return session_status(side_id, _incomplete, _running)
 
     # Phase 188 SCORE-06: SubScores fields are Optional[int] (a category may be
     # unassessed) -- pass sub_a/sub_b values through as-is (no int() coercion,
@@ -1973,7 +1983,7 @@ def compare_scans(
             calibration_profile=cal_a[0],
             calibration_recorded=cal_a[2],
             calibration_note=calibration_note(cal_a[0], cal_a[2]),
-            status=session_status(a, _incomplete, _running),
+            status=_side_status(a, eps_a),
         ),
         scan_b=CompareScanSummary(
             scan_id=b, scanned_at=ts_b, score=score_b, subscores=SubScores(
@@ -1989,7 +1999,7 @@ def compare_scans(
             calibration_profile=cal_b[0],
             calibration_recorded=cal_b[2],
             calibration_note=calibration_note(cal_b[0], cal_b[2]),
-            status=session_status(b, _incomplete, _running),
+            status=_side_status(b, eps_b),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,
         subscore_deltas=subscore_deltas,
