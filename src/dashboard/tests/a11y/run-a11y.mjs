@@ -895,9 +895,26 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
       }
     })
     const origin = `http://${PREVIEW_HOST}:${PREVIEW_PORT}`
-    const loadHome = async () => {
-      await lpage.goto(`${origin}/`, { waitUntil: 'networkidle0' })
+    const loadAt = async path => {
+      await lpage.goto(`${origin}${path}`, { waitUntil: 'networkidle0' })
       await lpage.waitForSelector(NAV_SEL, { timeout: 10_000 })
+    }
+    const loadHome = () => loadAt('/')
+    // Review IN-06: console messages are checked after every navigation, not once before the
+    // link loop. Each call examines only the messages that arrived since the previous call.
+    let consoleCursor = 0
+    let layoutConsoleCount = 0
+    const checkConsole = where => {
+      const fresh = layoutConsole.slice(consoleCursor)
+      consoleCursor = layoutConsole.length
+      const unallowlisted = fresh.filter(msg => !ALLOWLIST_REGEXES.some(re => re.test(msg)))
+      if (unallowlisted.length > 0) {
+        exitCode = 1
+        layoutConsoleCount += unallowlisted.length
+        console.error(`[a11y] FAIL [layout-console]: ${unallowlisted.length} unallowlisted console message(s) ${where}`)
+        for (const msg of unallowlisted) console.error(`  - ${msg}`)
+      }
+      return unallowlisted.length
     }
     await loadHome()
     const selectorPresent = await lpage.waitForSelector('[aria-label="Select scan"]', { timeout: 10_000 }).catch(() => null)
@@ -930,19 +947,14 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
       })
       console.log(`[a11y] layout [scanner-status-1440] measure: ${JSON.stringify(measure)}`)
       const statusViolations = judgeNoTextOverflow(measure ?? {})
-      const unallowlisted = layoutConsole.filter(msg => !ALLOWLIST_REGEXES.some(re => re.test(msg)))
-      if (unallowlisted.length > 0) {
-        exitCode = 1
-        console.error(`[a11y] FAIL [layout-console]: ${unallowlisted.length} unallowlisted console message(s)`)
-        for (const msg of unallowlisted) console.error(`  - ${msg}`)
-      }
+      const statusConsole = checkConsole('on the first load (scanner-status measure)')
       for (const v of statusViolations) {
         exitCode = 1
         console.error(`[a11y] FAIL [layout-scanner-status-1440]: ${v}`)
       }
       summary.push({
-        slug: 'layout-scanner-status-1440', violations: statusViolations.length, console: unallowlisted.length,
-        incomplete: 0, status: statusViolations.length || unallowlisted.length ? 'FAIL' : 'PASS',
+        slug: 'layout-scanner-status-1440', violations: statusViolations.length, console: statusConsole,
+        incomplete: 0, status: statusViolations.length || statusConsole ? 'FAIL' : 'PASS',
       })
       if (statusViolations.length === 0) console.log('[a11y] PASS [layout-scanner-status-1440]: category text inside its cell')
 
@@ -980,8 +992,12 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
           if (after === pos.scrollTop) return // the wheel cannot scroll this nav: leave the link where it is
         }
       }
-      const probeLink = async (idx, prepare) => {
-        await loadHome()
+      // Review IN-06: the probe starts on a route that is not the link's own, so `navigated` can
+      // only pass because of the click (the `/` link used to pass while still sitting on `/`).
+      const probeLink = async (idx, prepare, linkPaths) => {
+        const target = linkPaths[idx]
+        const startPath = target === '/' ? (linkPaths.find(p => p && p !== '/') ?? '/') : '/'
+        await loadAt(startPath)
         if (prepare) await prepare()
         await wheelIntoView(idx)
         const info = await lpage.evaluate((sel, i) => {
@@ -997,26 +1013,33 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
             x, y, hitIsLink: !!el && (el === a || a.contains(el)),
           }
         }, NAV_SEL, idx)
-        if (!info) return { label: `link #${idx}`, hitIsLink: false, navigated: false }
+        if (!info) return { label: `link #${idx}`, pathname: target, startPath, hitIsLink: false, navigated: false }
+        const base = { label: info.label, pathname: info.pathname, startPath }
         // A covered or off-screen centre is not clicked: the click would land on whatever covers it.
-        if (!info.hitIsLink) return { label: info.label, hitIsLink: false, navigated: false }
+        if (!info.hitIsLink) return { ...base, hitIsLink: false, navigated: false }
         await lpage.mouse.click(info.x, info.y)
         const navigated = await lpage
           .waitForFunction(p => location.pathname === p, { timeout: 5_000 }, info.pathname)
           .then(() => true, () => false)
-        return { label: info.label, hitIsLink: info.hitIsLink, navigated }
+        // Settle the destination page before reading its console messages.
+        await lpage.waitForNetworkIdle({ idleTime: 200, timeout: 5_000 }).catch(() => {})
+        return { ...base, hitIsLink: info.hitIsLink, navigated }
       }
       // Runs the whole probe. `stopOnViolation` lets a control stop at its first red link.
       const runNavProbe = async ({ prepare, stopOnViolation = false, log = null } = {}) => {
         await loadHome()
         if (prepare) await prepare()
         const navMeasure = await measureNav()
-        const linkCount = await lpage.evaluate(sel => document.querySelectorAll(`${sel} a`).length, NAV_SEL)
+        const linkPaths = await lpage.evaluate(
+          sel => [...document.querySelectorAll(`${sel} a`)].map(a => new URL(a.href, location.href).pathname),
+          NAV_SEL,
+        )
         const results = []
-        for (let i = 0; i < linkCount; i++) {
-          const r = await probeLink(i, prepare)
+        for (let i = 0; i < linkPaths.length; i++) {
+          const r = await probeLink(i, prepare, linkPaths)
           results.push(r)
           if (log) log(r)
+          checkConsole(`after navigating to ${r.label} (${r.pathname ?? '?'})`)
           if (stopOnViolation && judgeNavReachability([r]).length) break
         }
         return {
@@ -1028,7 +1051,7 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
       }
 
       const real = await runNavProbe({
-        log: r => console.log(`[a11y] layout [sidebar-877] ${r.label}: hit=${r.hitIsLink} navigated=${r.navigated}`),
+        log: r => console.log(`[a11y] layout [sidebar-877] ${r.label}: from=${r.startPath} hit=${r.hitIsLink} navigated=${r.navigated}`),
       })
       console.log(`[a11y] layout [sidebar-877] nav measure: ${JSON.stringify(real.navMeasure)}`)
       const navViolations = [...real.scrollViolations, ...real.linkViolations]
@@ -1037,8 +1060,8 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
         console.error(`[a11y] FAIL [layout-sidebar-877]: ${v}`)
       }
       summary.push({
-        slug: 'layout-sidebar-877', violations: navViolations.length, console: 0, incomplete: 0,
-        status: navViolations.length ? 'FAIL' : 'PASS',
+        slug: 'layout-sidebar-877', violations: navViolations.length, console: layoutConsoleCount - statusConsole, incomplete: 0,
+        status: navViolations.length || layoutConsoleCount > statusConsole ? 'FAIL' : 'PASS',
       })
       if (navViolations.length === 0) console.log(`[a11y] PASS [layout-sidebar-877]: ${real.results.length} links reachable`)
 
@@ -1081,6 +1104,9 @@ if (VARIANT === 'default' && !UPDATE_BASELINES) {
       const overlay = await runNavProbe({ prepare: addOverlay, stopOnViolation: true })
       const overlayRed = overlay.results.find(r => !r.hitIsLink)
       reportControl('overlay', !!overlayRed, `first covered link ${overlayRed ? overlayRed.label : 'none'}`)
+      // The controls navigate too; a console message raised there is a real failure, not part
+      // of a control's expected red.
+      checkConsole('during the negative controls')
     }
     await lpage.close()
   } catch (err) {

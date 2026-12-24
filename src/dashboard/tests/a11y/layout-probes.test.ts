@@ -74,6 +74,23 @@ describe("judgeNavScrollable (269 review WR-04) -- synthetic input", () => {
   })
 })
 
+describe("judgeNavReachability vacuous navigation (269 review IN-06) -- synthetic input", () => {
+  it("a link probed from its own route is a violation, so navigated cannot pass before the click", () => {
+    const v = judgeNavReachability([
+      { label: "Executive", pathname: "/", startPath: "/", hitIsLink: true, navigated: true },
+    ])
+    expect(v).toHaveLength(1)
+    expect(v[0]).toContain("Executive")
+    expect(v[0]).toContain("vacuous")
+  })
+
+  it("a link probed from another route passes", () => {
+    expect(
+      judgeNavReachability([{ label: "Executive", pathname: "/", startPath: "/findings", hitIsLink: true, navigated: true }]),
+    ).toEqual([])
+  })
+})
+
 describe("judgeNoTextOverflow (269-06) -- synthetic input", () => {
   const ok = { textRight: 100, cellScrollWidth: 112, cellClientWidth: 112, neighbourLeft: 124 }
 

@@ -7,7 +7,10 @@ const SIDEBAR_PREFIX = 'layout [sidebar-877]:'
 const STATUS_PREFIX = 'layout [scanner-status-1440]:'
 
 /**
- * @param {Array<{label: string, hitIsLink: boolean, navigated: boolean}>} results
+ * Review IN-06: when an entry carries `pathname` (the link's target) and `startPath` (the route
+ * the probe loaded before clicking), a link probed from its own route is a violation: its
+ * `navigated` check would pass before the click.
+ * @param {Array<{label: string, hitIsLink: boolean, navigated: boolean, pathname?: string, startPath?: string}>} results
  * @returns {string[]} violations, each starting with `layout [sidebar-877]:`
  */
 export function judgeNavReachability(results) {
@@ -16,7 +19,9 @@ export function judgeNavReachability(results) {
   }
   const out = []
   for (const r of results) {
-    if (!r.hitIsLink) {
+    if (r.startPath != null && r.pathname != null && r.startPath === r.pathname) {
+      out.push(`${SIDEBAR_PREFIX} ${r.label}: navigation check vacuous (probe started on ${r.pathname}, the link's own route)`)
+    } else if (!r.hitIsLink) {
       out.push(`${SIDEBAR_PREFIX} ${r.label}: hit=false (the link's centre is covered by another element)`)
     } else if (!r.navigated) {
       out.push(`${SIDEBAR_PREFIX} ${r.label}: navigated=false (clicking the link did not navigate)`)
