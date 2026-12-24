@@ -1,5 +1,5 @@
 import { useSearchParams, useNavigate } from "react-router-dom"
-import { TrendingUp, TrendingDown } from "lucide-react"
+import { TrendingUp, TrendingDown, AlertTriangle } from "lucide-react"
 import { useCompareData } from "@/hooks/useCompareData"
 import { formatDateTimeShort } from "@/lib/datetime"
 import { PageSpinner } from "@/components/PageSpinner"
@@ -14,6 +14,11 @@ import type { CompareFinding, CompareEndpoint } from "@/types/api"
 import { LifecycleEventList } from "@/components/LifecycleEventList"
 import { CalibrationNote } from "@/components/CalibrationNote"
 import { COMPARE_FLEET_DRIFT_HEADING } from "@/pages/hardware-fleet-strings"
+import {
+  compareProvisionalText,
+  compareProvisionalEmpty,
+  type CompareSideStatus,
+} from "@/lib/compare-provisional"
 
 const SEVERITY_STYLES: Record<string, string> = {
   CRITICAL: "bg-[hsl(var(--status-critical))] text-white",
@@ -48,6 +53,11 @@ function FindingRow({ finding }: { finding: CompareFinding }) {
         {finding.title && finding.description && finding.description !== finding.title && (
           <span className="block text-xs text-muted-foreground">{finding.description}</span>
         )}
+        {finding.instance && (
+          <span className="block text-xs text-muted-foreground" data-finding-instance="">
+            Instance: <span className="font-data break-all">{finding.instance}</span>
+          </span>
+        )}
       </TableCell>
     </TableRow>
   )
@@ -69,6 +79,47 @@ function EndpointRow({ ep }: { ep: CompareEndpoint | string }) {
     </TableRow>
   )
 }
+
+/** Phase 268 D-09: History's byte-identical status badges for a non-complete side. */
+function StatusBadge({ status }: { status: CompareSideStatus }) {
+  return status === "running" ? (
+    <Badge variant="outline" aria-label="status: Running">Running</Badge>
+  ) : (
+    <Badge aria-label="status: Incomplete" className="bg-[hsl(var(--status-neutral))] text-white text-xs">Incomplete</Badge>
+  )
+}
+
+const Withheld = () => (
+  <span className="text-muted-foreground" aria-label="withheld">—</span>
+)
+
+/** Count slot of a section heading: the number, or the provisional caption. */
+const HeadingCount = ({ provisional, n }: { provisional: boolean; n: number }) =>
+  provisional ? (
+    <span className="font-normal text-muted-foreground">(provisional)</span>
+  ) : (
+    <>({n})</>
+  )
+
+/** R-11: composite row key with an occurrence counter for exact duplicates. */
+function compositeKeys(parts: string[]): string[] {
+  const seen = new Map<string, number>()
+  return parts.map((k) => {
+    const n = seen.get(k) ?? 0
+    seen.set(k, n + 1)
+    return n === 0 ? k : `${k}#${n}`
+  })
+}
+
+const findingKeys = (fs: CompareFinding[]) =>
+  compositeKeys(fs.map((f) => `${f.host}|${f.port ?? ""}|${f.title ?? ""}|${f.instance ?? ""}`))
+
+const endpointKeys = (eps: (CompareEndpoint | string)[]) =>
+  compositeKeys(
+    eps.map((ep) =>
+      typeof ep === "string" ? ep : `${ep.host}|${ep.reason ?? ""}`,
+    ),
+  )
 
 const EmptyCompareState = () => (
   <Card>
@@ -108,6 +159,18 @@ export function ComparePage() {
   const totalEndpoints =
     data.changed_endpoints.length + data.endpoints_only_in_a.length + data.endpoints_only_in_b.length
 
+  // Phase 268 D-08/D-09: a missing status reads as complete.
+  const statusA: CompareSideStatus = data.scan_a.status ?? "complete"
+  const statusB: CompareSideStatus = data.scan_b.status ?? "complete"
+  const provisionalText = compareProvisionalText(statusA, statusB)
+  const prov = provisionalText !== null
+  const suffix = provisionalText?.emptySuffix ?? ""
+  const addedKeys = findingKeys(data.added_findings)
+  const removedKeys = findingKeys(data.removed_findings)
+  const changedKeys = endpointKeys(data.changed_endpoints)
+  const onlyAKeys = endpointKeys(data.endpoints_only_in_a)
+  const onlyBKeys = endpointKeys(data.endpoints_only_in_b)
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
@@ -117,12 +180,35 @@ export function ComparePage() {
         <h1 className="text-xl font-semibold">Scan Comparison</h1>
       </div>
 
+      {provisionalText && (
+        <div
+          data-compare-provisional=""
+          className="flex items-start gap-3 rounded-md border px-4 py-3"
+          style={{ background: "var(--ds-high-dim)", borderColor: "var(--ds-high-bdr)" }}
+          role="status"
+        >
+          <AlertTriangle
+            className="h-4 w-4 mt-0.5 shrink-0"
+            style={{ color: "var(--ds-high)" }}
+            aria-hidden="true"
+          />
+          <div className="flex flex-col gap-1">
+            <span className="text-sm font-semibold">{provisionalText.title}</span>
+            <span className="text-sm text-muted-foreground">{provisionalText.body}</span>
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardContent className="grid grid-cols-2 gap-4 py-4 relative">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Scan A</p>
             <p className="text-sm">{formatDateTimeShort(data.scan_a.scanned_at)}</p>
-            <p className="text-2xl font-semibold font-data">{data.scan_a.score ?? "—"}</p>
+            {statusA !== "complete" ? (
+              <div className="mt-1"><StatusBadge status={statusA} /></div>
+            ) : (
+              <p className="text-2xl font-semibold font-data">{data.scan_a.score ?? "—"}</p>
+            )}
             {/* Phase 258 D-03: each side's own calibration, from the API. */}
             <CalibrationNote
               profile={data.scan_a.calibration_profile}
@@ -133,7 +219,11 @@ export function ComparePage() {
           <div className="text-right">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Scan B</p>
             <p className="text-sm">{formatDateTimeShort(data.scan_b.scanned_at)}</p>
-            <p className="text-2xl font-semibold font-data">{data.scan_b.score ?? "—"}</p>
+            {statusB !== "complete" ? (
+              <div className="mt-1"><StatusBadge status={statusB} /></div>
+            ) : (
+              <p className="text-2xl font-semibold font-data">{data.scan_b.score ?? "—"}</p>
+            )}
             <CalibrationNote
               profile={data.scan_b.calibration_profile}
               recorded={data.scan_b.calibration_recorded}
@@ -142,37 +232,39 @@ export function ComparePage() {
           </div>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             {/* 199 review WR-02: null delta = one or both sides unassessed — honest absence, not 0 */}
-            {delta === null && <Badge variant="outline">Score not comparable</Badge>}
-            {delta !== null && delta > 0 && (
+            {(prov || delta === null) && <Badge variant="outline">Score not comparable</Badge>}
+            {!prov && delta !== null && delta > 0 && (
               <Badge className="bg-[hsl(var(--ds-ok,142_46%_46%))] text-white">
                 <TrendingUp className="inline w-4 h-4 mr-1" />
                 +{delta} pts improvement
               </Badge>
             )}
-            {delta !== null && delta < 0 && (
+            {!prov && delta !== null && delta < 0 && (
               <Badge className="bg-[hsl(var(--destructive))] text-[hsl(var(--destructive-foreground))]">
                 <TrendingDown className="inline w-4 h-4 mr-1" />
                 {delta} pts regression
               </Badge>
             )}
-            {delta === 0 && <Badge variant="outline">No score change</Badge>}
+            {!prov && delta === 0 && <Badge variant="outline">No score change</Badge>}
           </div>
         </CardContent>
       </Card>
 
       <Tabs defaultValue="findings">
         <TabsList>
-          <TabsTrigger value="findings">Findings ({totalFindings})</TabsTrigger>
-          <TabsTrigger value="subscores">Subscores (6)</TabsTrigger>
-          <TabsTrigger value="endpoints">Endpoints ({totalEndpoints})</TabsTrigger>
+          <TabsTrigger value="findings">{prov ? "Findings" : `Findings (${totalFindings})`}</TabsTrigger>
+          <TabsTrigger value="subscores">{prov ? "Subscores" : "Subscores (6)"}</TabsTrigger>
+          <TabsTrigger value="endpoints">{prov ? "Endpoints" : `Endpoints (${totalEndpoints})`}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="findings" className="space-y-6 mt-4">
           <div>
-            <p className="text-sm font-semibold mb-2">Added ({data.added_findings.length})</p>
+            <p className="text-sm font-semibold mb-2">Added <HeadingCount provisional={prov} n={data.added_findings.length} /></p>
             {data.added_findings.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
-                No new findings since the earlier scan.
+                {prov
+                  ? compareProvisionalEmpty("added", suffix)
+                  : "No new findings since the earlier scan."}
               </p>
             ) : (
               <Table regionLabel="Findings added since earlier scan">
@@ -187,7 +279,7 @@ export function ComparePage() {
                 </TableHeader>
                 <TableBody>
                   {data.added_findings.map((f, i) => (
-                    <FindingRow key={i} finding={f} />
+                    <FindingRow key={addedKeys[i]} finding={f} />
                   ))}
                 </TableBody>
               </Table>
@@ -195,10 +287,12 @@ export function ComparePage() {
           </div>
 
           <div>
-            <p className="text-sm font-semibold mb-2">Removed ({data.removed_findings.length})</p>
+            <p className="text-sm font-semibold mb-2">Removed <HeadingCount provisional={prov} n={data.removed_findings.length} /></p>
             {data.removed_findings.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
-                No findings resolved between these scans.
+                {prov
+                  ? compareProvisionalEmpty("removed", suffix)
+                  : "No findings resolved between these scans."}
               </p>
             ) : (
               <Table regionLabel="Findings resolved since earlier scan">
@@ -213,7 +307,7 @@ export function ComparePage() {
                 </TableHeader>
                 <TableBody>
                   {data.removed_findings.map((f, i) => (
-                    <FindingRow key={i} finding={f} />
+                    <FindingRow key={removedKeys[i]} finding={f} />
                   ))}
                 </TableBody>
               </Table>
@@ -242,10 +336,14 @@ export function ComparePage() {
                 return (
                   <TableRow key={key}>
                     <TableCell>{PILLAR_LABELS[key]}</TableCell>
-                    <TableCell className="font-data">{data.scan_a.subscores[key]}</TableCell>
-                    <TableCell className="font-data">{data.scan_b.subscores[key]}</TableCell>
+                    <TableCell className="font-data">
+                      {statusA !== "complete" ? <Withheld /> : data.scan_a.subscores[key]}
+                    </TableCell>
+                    <TableCell className="font-data">
+                      {statusB !== "complete" ? <Withheld /> : data.scan_b.subscores[key]}
+                    </TableCell>
                     <TableCell className={`font-data ${colorClass}`}>
-                      {d === null ? "—" : d === 0 ? "±0" : d > 0 ? `+${d}` : `${d}`}
+                      {prov ? <Withheld /> : d === null ? "—" : d === 0 ? "±0" : d > 0 ? `+${d}` : `${d}`}
                     </TableCell>
                   </TableRow>
                 )
@@ -256,10 +354,12 @@ export function ComparePage() {
 
         <TabsContent value="endpoints" className="space-y-6 mt-4">
           <div>
-            <p className="text-sm font-semibold mb-2">Changed ({data.changed_endpoints.length})</p>
+            <p className="text-sm font-semibold mb-2">Changed <HeadingCount provisional={prov} n={data.changed_endpoints.length} /></p>
             {data.changed_endpoints.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
-                No endpoint posture changes between these scans.
+                {prov
+                  ? compareProvisionalEmpty("changed", suffix)
+                  : "No endpoint posture changes between these scans."}
               </p>
             ) : (
               <Table regionLabel="Endpoints with changed posture">
@@ -271,7 +371,7 @@ export function ComparePage() {
                 </TableHeader>
                 <TableBody>
                   {data.changed_endpoints.map((ep, i) => (
-                    <EndpointRow key={i} ep={ep} />
+                    <EndpointRow key={changedKeys[i]} ep={ep} />
                   ))}
                 </TableBody>
               </Table>
@@ -279,10 +379,12 @@ export function ComparePage() {
           </div>
 
           <div>
-            <p className="text-sm font-semibold mb-2">Only in A ({data.endpoints_only_in_a.length})</p>
+            <p className="text-sm font-semibold mb-2">Only in A <HeadingCount provisional={prov} n={data.endpoints_only_in_a.length} /></p>
             {data.endpoints_only_in_a.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
-                No endpoints unique to this scan.
+                {prov
+                  ? compareProvisionalEmpty("only_in_a", suffix)
+                  : "No endpoints unique to this scan."}
               </p>
             ) : (
               <Table regionLabel="Endpoints only in scan A">
@@ -294,7 +396,7 @@ export function ComparePage() {
                 </TableHeader>
                 <TableBody>
                   {data.endpoints_only_in_a.map((ep, i) => (
-                    <EndpointRow key={i} ep={ep} />
+                    <EndpointRow key={onlyAKeys[i]} ep={ep} />
                   ))}
                 </TableBody>
               </Table>
@@ -302,10 +404,12 @@ export function ComparePage() {
           </div>
 
           <div>
-            <p className="text-sm font-semibold mb-2">Only in B ({data.endpoints_only_in_b.length})</p>
+            <p className="text-sm font-semibold mb-2">Only in B <HeadingCount provisional={prov} n={data.endpoints_only_in_b.length} /></p>
             {data.endpoints_only_in_b.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
-                No endpoints unique to the earlier scan.
+                {prov
+                  ? compareProvisionalEmpty("only_in_b", suffix)
+                  : "No endpoints unique to the earlier scan."}
               </p>
             ) : (
               <Table regionLabel="Endpoints only in scan B">
@@ -317,7 +421,7 @@ export function ComparePage() {
                 </TableHeader>
                 <TableBody>
                   {data.endpoints_only_in_b.map((ep, i) => (
-                    <EndpointRow key={i} ep={ep} />
+                    <EndpointRow key={onlyBKeys[i]} ep={ep} />
                   ))}
                 </TableBody>
               </Table>
