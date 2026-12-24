@@ -5,7 +5,7 @@ title: Compare's CompareFinding has no instance, so several added weak keys show
 source: "Phase 245 research, Open Questions"
 priority: low
 area: dashboard
-status: pending
+status: completed
 resolves_phase: 268
 ---
 
@@ -33,3 +33,8 @@ row is.
 Small (1-2h): add `instance: Optional[str] = None` to `CompareFinding`, copy it in
 `_to_compare`, add it to `src/dashboard/src/types/api.ts`, and show a short key id (kid or the
 instance prefix) in the Compare table; needs a dashboard rebuild and a vitest node.
+
+## Resolution (Phase 268, 2026-12-24)
+
+- [x] Fixed by 268-01 (`b4db30d1`: `CompareFinding.instance` on the wire, last in `_sort_key`) and 268-06 (`c97b5e5a`/`c1be1a85`: an `Instance:` line in the Finding cell and composite row keys; `b94b4959` uses a NUL duplicate-suffix separator). Two added findings that differ only by instance now render as two distinguishable rows. Evidence: `tests/test_compare_status_268.py::test_compare_instance_on_added_findings`, `compare-finding-identity.test.tsx` ("shows two findings that differ only by instance as two distinguishable rows"), `compare-row-keys-268.test.tsx`. Phase 268 VERIFICATION passed 5/5 with branch CI green at `ce1f9331`.
+- Ledger rows stay OPEN with this branch evidence until the v5.34 milestone PR merges to main.
