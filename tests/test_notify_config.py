@@ -224,6 +224,33 @@ class TestLoadNotificationsConfigBinaryFile:
         result = load_notifications_config(path=path)
         assert result is None
 
+    def test_binary_file_warns_once_with_class(self, tmp_path, caplog):
+        import logging
+
+        from quirk.notify.config import load_notifications_config
+
+        path = _write_binary_file(tmp_path)
+        with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+            assert load_notifications_config(path=path) is None
+        recs = [r for r in caplog.records if r.name == "quirk.notify.config"]
+        assert len(recs) == 1
+        assert path in recs[0].getMessage()
+        assert "Error" in recs[0].getMessage()
+
+    def test_non_utf8_file_warns_unicode_decode_error(self, tmp_path, caplog):
+        import logging
+
+        from quirk.notify.config import load_notifications_config
+
+        p = tmp_path / "bad.yaml"
+        p.write_bytes(b"notifications:\n  x: \xff\xfe\xfa\n")
+        with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+            assert load_notifications_config(path=str(p)) is None
+        recs = [r for r in caplog.records if r.name == "quirk.notify.config"]
+        assert len(recs) == 1
+        assert "UnicodeDecodeError" in recs[0].getMessage()
+        assert str(p) in recs[0].getMessage()
+
     def test_binary_env_path_returns_none(self, monkeypatch, tmp_path):
         path = _write_binary_file(tmp_path)
         monkeypatch.setenv("QUIRK_CONFIG_PATH", path)
@@ -349,3 +376,88 @@ def test_admin_config_forces_allow_internal_false(monkeypatch):
     assert cfg.webhook.allow_internal is False
     assert cfg.slack.allow_internal is False
     assert cfg.email.allow_internal is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 270 NOTIFY-09 (D-05): a config file that exists but cannot be parsed
+# warns once, naming path + exception class, never content.
+# ---------------------------------------------------------------------------
+
+
+def _warnings(caplog):
+    return [r for r in caplog.records if r.name == "quirk.notify.config" and r.levelname == "WARNING"]
+
+
+def test_parse_failure_warns_without_content(tmp_path, caplog):
+    import logging
+
+    from quirk.notify.config import load_notifications_config
+
+    p = tmp_path / "broken.yaml"
+    p.write_text("notifications:\n  slack: {slack_webhook_env: SENTINEL_CRED_9f3\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert load_notifications_config(path=str(p)) is None
+    recs = _warnings(caplog)
+    assert len(recs) == 1
+    msg = recs[0].getMessage()
+    assert str(p) in msg
+    assert "ScannerError" in msg or "ParserError" in msg
+    assert "line" in msg
+    assert "SENTINEL_CRED_9f3" not in caplog.text
+
+
+def test_non_mapping_notifications_warns(tmp_path, caplog):
+    import logging
+
+    from quirk.notify.config import load_notifications_config
+
+    p = tmp_path / "list.yaml"
+    p.write_text("notifications: [1, 2]\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert load_notifications_config(path=str(p)) is None
+    recs = _warnings(caplog)
+    assert len(recs) == 1
+    assert "AttributeError" in recs[0].getMessage()
+    assert str(p) in recs[0].getMessage()
+
+
+def test_bad_smtp_port_warns(tmp_path, caplog):
+    import logging
+
+    from quirk.notify.config import load_notifications_config
+
+    p = tmp_path / "port.yaml"
+    p.write_text("notifications:\n  email:\n    smtp_host: h\n    smtp_port: abc\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert load_notifications_config(path=str(p)) is None
+    recs = _warnings(caplog)
+    assert len(recs) == 1
+    assert "ValueError" in recs[0].getMessage()
+    assert "abc" not in caplog.text
+
+
+def test_missing_file_and_absent_key_do_not_warn(tmp_path, caplog):
+    import logging
+
+    from quirk.notify.config import load_notifications_config
+
+    ok = tmp_path / "other.yaml"
+    ok.write_text("scan:\n  x: 1\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert load_notifications_config(path=str(tmp_path / "nope.yaml")) is None
+        assert load_notifications_config(path=str(ok)) is None
+    assert _warnings(caplog) == []
+
+
+def test_duplicate_key_still_logs_config_005(tmp_path, caplog):
+    import logging
+
+    from quirk.notify.config import load_notifications_config
+
+    p = tmp_path / "dup.yaml"
+    p.write_text("notifications:\n  slack: {slack_webhook_env: A}\n  slack: {slack_webhook_env: B}\n")
+    with caplog.at_level(logging.WARNING, logger="quirk.notify.config"):
+        assert load_notifications_config(path=str(p)) is None
+    recs = _warnings(caplog)
+    assert len(recs) == 1
+    assert "CONFIG-005" in recs[0].getMessage()

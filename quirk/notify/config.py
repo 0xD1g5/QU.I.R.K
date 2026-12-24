@@ -7,8 +7,10 @@ CRITICAL CONSTRAINT (Pitfall 1):
   The scheduler's --config is a SQLite .db path, NOT a YAML file.  This loader
   MUST resolve the YAML config via QUIRK_CONFIG_PATH (or an explicit path),
   never via the scheduler DB-path argument plumbed from _dispatch_schedule.  If a
-  binary/non-YAML file is encountered the function silently returns None so
-  notification failure never aborts a running scan.
+  binary/non-YAML file is encountered the function returns None after one
+  WARNING naming the path and the error class (never file content), so
+  notification failure never aborts a running scan.  There is no ``.db``
+  suffix exception.
 
 NOTIFY-06: Secrets are stored as env-var NAMES (e.g. smtp_password_env="SMTP_PASS"),
   never as literal values.  The caller resolves os.environ[name] at delivery time.
@@ -184,7 +186,8 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
     Returns None when:
     - No path is resolvable (notifications disabled — not an error).
     - The file does not exist.
-    - The file is not valid YAML (e.g. a SQLite .db file — Pitfall 1).
+    - The file exists but cannot be read or parsed (e.g. a SQLite .db file —
+      Pitfall 1): one WARNING names the path and error class, never content.
     - The YAML has no [notifications] top-level key.
 
     Notification config failure MUST NEVER abort a running scan.
@@ -208,8 +211,22 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
             "%s config ignored: CONFIG-005 %s", "notifications", exc
         )
         return None
-    except Exception:
-        # Binary / malformed / non-YAML files (Pitfall 1) return None silently.
+    except Exception as exc:  # noqa: BLE001
+        # Phase 270 D-05: an existing file we cannot use is announced once,
+        # by path + exception class (+ position). Never the message: PyYAML
+        # messages quote file lines and this file holds credential references.
+        mark = getattr(exc, "problem_mark", None)
+        where = (
+            f" at line {mark.line + 1}, column {mark.column + 1}"
+            if mark is not None
+            else ""
+        )
+        logging.getLogger(__name__).warning(
+            "notifications config ignored: %s could not be read (%s%s)",
+            effective_path,
+            type(exc).__name__,
+            where,
+        )
         return None
 
 
