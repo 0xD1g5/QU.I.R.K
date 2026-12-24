@@ -15,7 +15,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   screen. Reload the page and export again.
 - NOTIFY-08: each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
   relay or webhook on a private address can be used. It is `config.yaml`-only: Server Settings refuses it and shows it
-  read-only, and the cloud-metadata address is always refused.
+  read-only, and cloud-metadata and link-local addresses are refused when the destination is checked before sending.
 
 ### Changed
 

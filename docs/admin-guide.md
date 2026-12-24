@@ -306,7 +306,8 @@ page itself and [Configuration](configuration.md) ("Dashboard parity") for the k
 - **Saved notification channels cannot reach internal hosts.** `allow_internal` is a `config.yaml`-only
   option on each notification channel (Slack, email, webhook). The page shows it read-only, a save is refused
   if it carries the key, and saving replaces the `config.yaml` block, so a channel saved on the page always
-  refuses loopback and private addresses. The cloud-metadata address is refused for every channel either way.
+  refuses loopback and private addresses. Cloud-metadata and link-local addresses are refused for every channel
+  either way, when the destination is checked before sending.
   To deliver to an internal relay or webhook, set `allow_internal: true` in the channel's `config.yaml` block.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.

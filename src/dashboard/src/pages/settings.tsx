@@ -808,7 +808,7 @@ function notifyFrom(value: unknown): NotifyDraft {
 
 const INTERNAL_LINE = "Internal hosts: allowed by config.yaml"
 const INTERNAL_HELPER =
-  "Set in config.yaml only. This lets the channel reach loopback and private addresses; the cloud-metadata address is always refused."
+  "Set in config.yaml only. This lets the channel reach loopback and private addresses; cloud-metadata and link-local addresses are refused when the destination is checked before sending."
 const INTERNAL_NOTICE =
   "Saving here replaces the notifications block from config.yaml. Channels saved on this page cannot reach internal hosts. To keep internal delivery, edit config.yaml instead."
 

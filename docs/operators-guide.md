@@ -3964,7 +3964,8 @@ exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING 
 error class, and notifications are skipped for that run. A Slack delivery skipped because `slack_sdk` is not
 installed or the webhook env var is unset is recorded as `skipped` with its reason, not as `ok`; an unset
 webhook env var on the webhook channel stays `failed`. Each channel refuses loopback and private addresses
-unless its block in `config.yaml` sets `allow_internal: true`; the cloud-metadata address is always refused,
+unless its block in `config.yaml` sets `allow_internal: true`; cloud-metadata and link-local addresses are refused
+when the destination is checked before sending,
 and the option is `config.yaml`-only. Settings › Notifications shows "Internal hosts: allowed by config.yaml"
 on a channel that opts in, with a notice that saving on the page replaces that block and that channels saved
 there cannot reach internal hosts. If you enable

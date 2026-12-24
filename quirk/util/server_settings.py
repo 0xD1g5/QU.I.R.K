@@ -55,8 +55,8 @@ ADMIN_NOTIFY_ENV_PREFIX = "QUIRK_NOTIFY_"
 _NOTIFY_INTERNAL_REASON = (
     "Server policy: lets this channel reach loopback and private addresses, "
     "which loosens the SSRF guard. Set it in config.yaml; a channel saved on "
-    "this page cannot reach internal hosts. The cloud-metadata address is "
-    "always refused."
+    "this page cannot reach internal hosts. Cloud-metadata and link-local "
+    "addresses are refused when the destination is checked before sending."
 )
 
 YAML_ONLY_REASONS: dict[str, str] = {

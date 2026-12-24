@@ -5,9 +5,9 @@ export const YAML_ONLY = [
   { key: "security.cors_origins", reason: "Read once at startup. A change needs a server restart." },
   { key: "scan.openapi_spec_path", reason: "The browser cannot name files on the server. Upload a spec or use a URL on New Scan." },
   { key: "assessment.logo_path", reason: "The browser cannot name files on the server." },
-  { key: "notifications.email.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused." },
-  { key: "notifications.webhook.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused." },
-  { key: "notifications.slack.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused." },
+  { key: "notifications.email.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending." },
+  { key: "notifications.webhook.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending." },
+  { key: "notifications.slack.allow_internal", reason: "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending." },
 ]
 
 export function payload(over: Record<string, Record<string, unknown>> = {}): ServerSettingsPayload {

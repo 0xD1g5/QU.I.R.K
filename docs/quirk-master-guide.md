@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,042 lines, in reading order.
+Five guides, 9,044 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2540,9 +2540,9 @@ Settings that this page does not edit are listed next, with the reason each stay
 | `console.auto_merge.trigger_condition` | install topology |
 | `intelligence.calibration_overrides` | a structured per-finding override map that is edited as YAML |
 | `intelligence.intelligence_version` | server-stamped internal version |
-| `notifications.email.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
-| `notifications.slack.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
-| `notifications.webhook.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
+| `notifications.email.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
+| `notifications.slack.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
+| `notifications.webhook.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
 | `output.db_path` | server-owned: the dashboard chooses each job's output directory and database |
 | `output.directory` | server-owned: the dashboard chooses each job's output directory and database |
 | `report.branding.client_name` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
@@ -3082,7 +3082,7 @@ are documented in [Admin Guide §3.5](#35-hardening-environment-variables).
 
 | Control | Description |
 |---------|-------------|
-| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). Each channel refuses loopback and RFC1918 addresses unless its own block in `config.yaml` sets `allow_internal: true` (the YAML boolean `true`; any other value means `false`). The cloud-metadata address is refused even then. `allow_internal` is `config.yaml`-only: a notifications block saved on the Server Settings page can never carry it, saving there replaces the `config.yaml` block, and the channels saved on that page cannot reach internal hosts. |
+| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). Each channel refuses loopback and RFC1918 addresses unless its own block in `config.yaml` sets `allow_internal: true` (the YAML boolean `true`; any other value means `false`). Cloud-metadata and link-local addresses are refused even then, when the destination is checked before sending, and no channel follows a redirect. That check resolves the host name once and the channel then connects by name again, so a DNS answer that changes between the two (DNS rebinding) is not caught. `allow_internal` is `config.yaml`-only: a notifications block saved on the Server Settings page can never carry it, saving there replaces the `config.yaml` block, and the channels saved on that page cannot reach internal hosts. |
 | **Secret scrubbing** | Any exception raised during delivery is passed through `safe_str()` before being written to the `integration_deliveries` audit log. When the message matches a credential pattern (Slack `xox*` tokens, `hooks.slack.com` webhook URLs, `smtp://user:pass@` strings, `Authorization` headers, AWS access IDs (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) and similar), the whole message is replaced by the exception class name (ISEC-02). Other text is kept as is. |
 | **Failure isolation** | A delivery failure on one channel never blocks other channels or corrupts the scan record. The scheduler `_dispatch_schedule` wraps the entire notification call in `try/except` (NOTIFY-07). |
 | **Optional Slack dep** | `slack_sdk` is an optional dependency. Missing `slack_sdk` logs a WARNING instead of raising `ImportError`. Install with `pip install quirk-scanner[notify]` (ISEC-04). |
@@ -7676,7 +7676,8 @@ exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING 
 error class, and notifications are skipped for that run. A Slack delivery skipped because `slack_sdk` is not
 installed or the webhook env var is unset is recorded as `skipped` with its reason, not as `ok`; an unset
 webhook env var on the webhook channel stays `failed`. Each channel refuses loopback and private addresses
-unless its block in `config.yaml` sets `allow_internal: true`; the cloud-metadata address is always refused,
+unless its block in `config.yaml` sets `allow_internal: true`; cloud-metadata and link-local addresses are refused
+when the destination is checked before sending,
 and the option is `config.yaml`-only. Settings › Notifications shows "Internal hosts: allowed by config.yaml"
 on a channel that opts in, with a notice that saving on the page replaces that block and that channels saved
 there cannot reach internal hosts. If you enable
@@ -9126,7 +9127,8 @@ page itself and [Configuration](#configuration) ("Dashboard parity") for the key
 - **Saved notification channels cannot reach internal hosts.** `allow_internal` is a `config.yaml`-only
   option on each notification channel (Slack, email, webhook). The page shows it read-only, a save is refused
   if it carries the key, and saving replaces the `config.yaml` block, so a channel saved on the page always
-  refuses loopback and private addresses. The cloud-metadata address is refused for every channel either way.
+  refuses loopback and private addresses. Cloud-metadata and link-local addresses are refused for every channel
+  either way, when the destination is checked before sending.
   To deliver to an internal relay or webhook, set `allow_internal: true` in the channel's `config.yaml` block.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.

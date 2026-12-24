@@ -43170,10 +43170,10 @@ See .planning/phases/269-dashboard-text-state-truth/269-07-SUMMARY.md and 269-08
 
 **Last Updated:** 2026-12-24 (Phase 270 plan 09: 9 cases, all PASS on cited nodes run in plan 270-09)
 
-### UAT-270-01: Per-channel allow_internal is a config.yaml-only opt-in: absent or false refuses internal hosts, true accepts them, metadata is always refused, and Settings shows it read-only
+### UAT-270-01: Per-channel allow_internal is a config.yaml-only opt-in: absent or false refuses internal hosts, true accepts them, metadata is refused at the pre-send check, and Settings shows it read-only
 
 **ID:** UAT-270-01
-**Title:** Per-channel allow_internal is a config.yaml-only opt-in: absent or false refuses internal hosts, true accepts them, metadata is always refused, and Settings shows it read-only
+**Title:** Per-channel allow_internal is a config.yaml-only opt-in: absent or false refuses internal hosts, true accepts them, metadata is refused at the pre-send check, and Settings shows it read-only
 **Maps to:** NOTIFY-08, SC1, D-01..D-04, plans 270-01, 270-04 and 270-05
 
 **What to test:** With no allow_internal key or a false one a notification channel refuses 10.0.0.5 and 127.0.0.1; with a true one it delivers through a stub transport; the cloud-metadata address is refused either way; the value must be the boolean true. The key is listed as config.yaml-only, and Settings shows a read-only line plus a save notice for an opted-in channel and never sends the key in a save.

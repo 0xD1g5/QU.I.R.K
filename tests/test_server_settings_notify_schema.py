@@ -324,3 +324,16 @@ def test_yaml_retention_in_bounds_is_kept(monkeypatch, tmp_path):
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
     r = ss.resolve_server_settings(_db())
     assert r.values["scan.hardware_drift_event_retention_days"] == 3650
+
+
+def test_allow_internal_reason_does_not_overstate_the_metadata_guard():
+    """270 review WR-05: the guard checks the destination once before sending and
+    the channel then reconnects by name (accepted DNS-rebind window, T-120-04),
+    so the user-facing reason must not promise an unconditional refusal."""
+    from quirk.util.server_settings import YAML_ONLY_REASONS
+
+    for ch in ("email", "slack", "webhook"):
+        reason = YAML_ONLY_REASONS[f"notifications.{ch}.allow_internal"]
+        assert "always" not in reason.lower()
+        assert "checked before sending" in reason
+        assert "link-local" in reason

@@ -76,7 +76,7 @@ const EMAIL_INTERNAL = (flag: boolean): Record<string, Record<string, unknown>> 
 })
 
 const INTERNAL_REASON =
-  "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused."
+  "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending."
 
 describe("ServerSettingsPage sections", () => {
   it("Save Target Security is disabled until the section changes", async () => {
@@ -210,7 +210,7 @@ describe("ServerSettingsPage sections", () => {
     expect(line).not.toBeNull()
     expect(line?.textContent).toContain("Internal hosts: allowed by config.yaml")
     expect(line?.textContent).toContain(
-      "Set in config.yaml only. This lets the channel reach loopback and private addresses; the cloud-metadata address is always refused.",
+      "Set in config.yaml only. This lets the channel reach loopback and private addresses; cloud-metadata and link-local addresses are refused when the destination is checked before sending.",
     )
     expect(line?.querySelector('[role="switch"]')).toBeNull()
     const notice = document.getElementById("notifications-internal-notice")
