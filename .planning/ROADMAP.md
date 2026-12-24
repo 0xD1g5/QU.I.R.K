@@ -177,7 +177,18 @@ Plans:
   3. With sensor pushes stored between two complete scan runs, the drift notification compares those two scan runs.
   4. `quirk ticket create` exits non-zero when every dispatch failed and with a distinct code when some failed, with failures counted in its summary; against an unreachable backend or uninitialised database it prints one `ERROR:` line, no traceback, exits non-zero, and failed rows persist; `quirk export --siem` exits zero once every event was delivered, with an audit-write failure reported as a warning.
   5. Findings that differ only by `instance` get distinct ticket fingerprints while instance-less fingerprints are unchanged, a test pins container-image prefix normalisation against real evaluator titles, and the fingerprint docstring names the title families that actually re-key; a scheduled run that strips Modbus/BACnet below the cadence floor prints the reason on stderr with no logging configuration.
-**Plans**: TBD
+**Plans**: 10 plans
+Plans:
+- [ ] 270-01-PLAN.md — Notify allow_internal opt-in (admin refusal first), strict parse, channel wiring, parse-failure WARNING (wave 1)
+- [ ] 270-02-PLAN.md — TicketingChannel.compute_ticket_fingerprint, status-returning dispatch_finding, re-key docstring/comment pins (wave 1)
+- [ ] 270-03-PLAN.md — Notifier pairs scan runs only (scan_runs_only); OT/ICS strip reason at WARNING on stderr (wave 1)
+- [ ] 270-04-PLAN.md — Settings › Notifications read-only allow_internal line and save notice (wave 1)
+- [ ] 270-05-PLAN.md — YAML_ONLY_REASONS + parity enumerator/rows + configuration.md table, one commit (wave 2)
+- [ ] 270-06-PLAN.md — Slack DeliverySkipped audited as skipped (wave 2)
+- [ ] 270-07-PLAN.md — ticket create exit 0/3/2 + one-line ERROR + init_db; export --siem exit by delivery (wave 2)
+- [ ] 270-08-PLAN.md — Docs, CHANGELOG, master guide, vault guide sync (wave 3)
+- [ ] 270-09-PLAN.md — UAT Series 270, coverage worklist, vault UAT sync (wave 4)
+- [ ] 270-10-PLAN.md — LEDGER evidence + 7 follow-up rows, dashboard bundle rebuild, vault phase note (wave 4)
 **UI hint**: yes
 
 ### Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2
