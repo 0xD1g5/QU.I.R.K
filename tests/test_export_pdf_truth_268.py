@@ -177,3 +177,33 @@ def test_browser_close_failure_does_not_discard_the_pdf(dashboard_client):
     resp = _post(dashboard_client, launcher)
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/pdf"
+
+
+@pytest.mark.parametrize("with_scan_id", [True, False])
+def test_request_session_is_closed_before_the_render_starts(dashboard_client, with_scan_id):
+    """IN-08: the DB session is released after the pre-check, before Playwright launches."""
+    from sqlalchemy.orm import Session
+
+    events: list[str] = []
+    real_close = Session.close
+
+    def _spy_close(self):
+        events.append("close")
+        return real_close(self)
+
+    page = _FakePage(ready="true")
+    launcher = _fake_playwright(page)
+
+    def _launch(*a, **k):
+        events.append("launch")
+        return launcher(*a, **k)
+
+    body = None
+    if with_scan_id:
+        _seed_keyed_scan(dashboard_client, RUN)
+        body = {"scan_id": RUN}
+    with mock.patch.object(Session, "close", _spy_close):
+        resp = _post(dashboard_client, _launch, json=body)
+    assert resp.status_code == 200
+    assert "launch" in events and "close" in events
+    assert events.index("close") < events.index("launch")

@@ -107,6 +107,9 @@ def export_pdf(
             _resolve_scan_endpoints(db, body.scan_id)
         except HTTPException as exc:
             return _json(exc.status_code, exc.detail)
+    # IN-08: the request session is not used again, and the render below can take a
+    # minute or more. Release its connection and identity map now; /print opens its own.
+    db.close()
 
     if sync_playwright is None:
         return Response(
