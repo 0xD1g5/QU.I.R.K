@@ -735,7 +735,7 @@ CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibilit
 
 **Stale — recalculate.** A saved score records how many questions were answered in each dimension and the value of each answer. If a dimension's answered count or any of its answer values changes after the score was saved, that dimension reads "Stale — recalculate" until **Calculate Score** is run again. A stale dimension is never shown as Self-assessed and never counts toward a maturity level, because its saved score no longer describes its answers. The overall of a stale score reads "Stale — recalculate" too, on the Scorecard tab, on the print page and in the API (`score_overall_state` is `stale`), never a maturity level or "N of 4 dimensions assessed". Re-answering a question that was already answered, with a different value, marks its dimension stale too. A score saved by an earlier version recorded only the counts, so for it only a change in the number of answered questions is detected until it is recalculated.
 
-**Scores saved before this release.** A QRAMM score saved before Phase 234 carries no answer counts and its stored overall still averaged a Not assessed dimension in as 0. No surface shows it as a maturity level: its overall reads "Recalculate to apply the updated overall", and every answered dimension of that session reads "Stale — recalculate", because without saved counts newer answers cannot be ruled out. Both clear when the session is scored again. The print page is where this shows today, since it reads the saved score; the dashboard Scorecard tab shows a score only after a fresh Calculate Score.
+**Scores saved before this release.** A QRAMM score saved before Phase 234 carries no answer counts and its stored overall still averaged a Not assessed dimension in as 0. No surface shows it as a maturity level: its overall reads "Recalculate to apply the updated overall", and every answered dimension of that session reads "Stale — recalculate", because without saved counts newer answers cannot be ruled out. Both clear when the session is scored again. The print page and the dashboard Scorecard tab both read the saved score: when the QRAMM page opens for a session that already has a saved score, the Scorecard shows it straight away, so this state appears there without a new Calculate Score. A score calculated during the current visit is never replaced by the saved one.
 
 The footnote in the PDF states which dimensions are measured and which are self-assessed:
 
@@ -746,7 +746,7 @@ The footnote in the PDF states which dimensions are measured and which are self-
 
 ### Dashboard QRAMM tabs
 
-The dashboard's QRAMM Assessment page uses the same states on its Compliance Map and Scorecard tabs, with the same footnote sentence, so the dashboard and the PDF never disagree about which dimensions were assessed. See `docs/operators-guide.md` §22 for how the tabs behave, including the refresh after Calculate Score.
+The dashboard's QRAMM Assessment page uses the same states on its Compliance Map and Scorecard tabs, with the same footnote sentence, so the dashboard and the PDF never disagree about which dimensions were assessed. If the question catalog fails to load, the page shows an error strip, "The question catalog could not be loaded. Select Reload Questions to try again.", with a **Reload Questions** button, and the Scorecard says "The question catalog could not be loaded, so per-dimension progress is unavailable." in place of a dimension table that would read every dimension as unanswered. The Dimension Radar labels a dimension that was not assessed "(not assessed)" under its name, and the Compliance Map tab carries the caption "Scores appear after Calculate Score." until a score exists. See `docs/operators-guide.md` §22 for how the tabs behave, including the refresh after Calculate Score.
 
 ---
 
@@ -1369,10 +1369,16 @@ It exists purely to give an operator a quick "is this data current?" answer with
 into the scan history page.
 
 > **Client Conversation — Scan-Date Badge:**
-> "The date in the sidebar tells you when the newest scan in this QUIRK instance ran (even while
-> you are looking at an older scan picked from the scan history) —
+> "The date in the sidebar names the scan you are looking at: 'Latest scan' when it is the newest
+> one, 'Viewing scan' when you picked an older one from the scan history —
 > useful when reviewing a report days or weeks after the scan actually ran, or when
 > multiple people share the same QUIRK instance."
+
+**Scanner Status category (Executive page).** When a scan finished with partial failures, the
+Executive page's Scanner Status card lists each scanner with its status badge and a category. The category
+is written in plain words (for example "credentials rejected" or "a required tool is not installed on
+the sensor") and wraps inside its cell instead of running into the detail text. Hover it to see the raw
+category token the server recorded.
 
 ---
 
@@ -2294,17 +2300,24 @@ the score back from what it would otherwise be.
 
 ### The honest-absence state
 
-A scan whose payload carries no `rating` value at
-all (the panel's own wording attributes this to data from before v5.21). Rather than guessing a band from the raw score alone, the verdict panel renders:
+Two different causes show two different sentences, so the wording
+names the actual cause. Rather than guessing a band from the raw score alone, the verdict panel renders:
 
 ```
-Verdict not available for this scan (pre-v5.21 data).
+Readiness score not computed — no domain had assessable evidence.
 ```
 
-The same card is also shown when the scan assessed no domain at all (rating `NOT_ASSESSED`, §3.6), in which
-case the "pre-v5.21" wording does not describe the cause; read it there as "no verdict was computed".
-In practice this is the case you will see: `/api/scan/latest` recomputes the rating from the stored
-endpoints on every request, so data written before v5.21 also arrives with a rating.
+when the scan assessed no domain at all (rating `NOT_ASSESSED`, §3.6). The score gauge shows the same
+sentence for a `NOT_ASSESSED` scan. When the rating is missing, or is a value this dashboard does not
+recognise, it renders:
+
+```
+Verdict not available: no recognised rating was stored with this scan.
+```
+
+Neither sentence claims the scan is old: `/api/scan/latest` recomputes the rating from the stored
+endpoints on every request, so a missing or unrecognised rating points at what was stored with the
+scan, not at its age.
 
 **This is not a poor result — it is an honest statement that no band was computed for this
 scan.** Treat it exactly as you would a missing field in any other report section: the absence of a
@@ -2880,6 +2893,13 @@ example, a certificate issued by an untrusted CA, which is MEDIUM severity and o
 constituency). This is a genuinely different case from the honest-absence narrative message above:
 one says "no story text exists for this algorithm class," the other says "no theme owns this finding
 at all, so there is no lift number to show."
+
+The storyline distinguishes two cases, using the API field `theme_status` on the finding storyline.
+When `theme_status` is `no_theme`, the finding's type maps to no remediation theme, and the message above
+is shown (A1a). Every other case, meaning the type is not linked to a theme in this build or the join
+that finds the theme failed, shows `This finding's type is not linked to a remediation theme in this build,
+so its theme, and any score-lift, cannot be determined.` (A1b). That second message does not claim the
+theme is absent; it says the dashboard could not determine it.
 
 ## 26. Downloading report deliverables from the dashboard (Phase 209, v5.25 — DELIV-01/DELIV-02)
 
