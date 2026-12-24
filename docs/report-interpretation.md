@@ -1602,8 +1602,10 @@ matching Scan History and the report, and publishing a fourth weak key reports e
 finding. Every other finding has no instance and keys exactly as before, as does a SAML certificate
 row that recorded no serial. Scans stored before 5.30 do not churn: findings are derived again from
 the stored endpoints on every read, so both sides of a comparison carry the instance. The trend
-sample entries and the Compare finding entries do not show the instance, so two such findings can
-appear as two entries with the same host, port and title.
+sample entries do not show the instance, so two such findings can appear as two entries with the same
+host, port and title. Compare's Added and Removed entries do show it: a finding with an instance
+carries an "Instance:" line, so two findings on one URL that differ only by instance appear as two
+distinguishable rows.
 
 **Scan-error counts and the category split.** The scan-error figure is a net count of error rows
 that weighs outages. The categories `missing_extra`, `missing_binary`, `internal_target_refused`
@@ -1640,10 +1642,21 @@ dashboard's Executive page, the sidebar scan date, Trends and notify all keep us
 **completed** scan while another runs. Scans recorded before 5.29 have no checkpoints and read as
 complete.
 
+Compare treats an Incomplete or Running side the same way. Each such side carries Scan History's
+badge, a "Comparison is provisional" banner explains that the numbers are not final, and that side's
+score, subscores and every count are withheld (shown as a dash), as are the deltas that depend on
+them. The Added and Removed lists are labelled "(provisional)". A comparison response that is
+malformed, or whose error detail is not plain text, shows the comparison error card instead of
+a blank page.
+
 **Export PDF Scan Coverage.** The dashboard's Export PDF (`/print`) carries a "Scan Coverage"
-subsection with the per-phase ran and skipped counts and the recorded reason for each skipped
-connector (see §22). It renders when the scan recorded phase coverage; a scan with no coverage data
-omits the subsection.
+subsection. Its headline counts only the phases that should have run, in the form
+`{ran} ran / {skipped} skipped`, then ` / {failed} failed` and ` / {notEnabled} not enabled` only
+when those counts are not zero, for example `5 ran / 2 skipped / 18 not enabled`. A phase turned
+off in your config counts as "not enabled", not as skipped, and when config-disabled phases are the
+only ones that did not run the subsection is not printed at all. Every skip reason has plain wording
+(see §22). The subsection renders when the scan recorded phase coverage; a scan with no coverage
+data omits it.
 
 > **Client Conversation — Trends:**
 > "This trend report compares your two most recent scans. New and resolved counts are endpoint-
@@ -2077,11 +2090,14 @@ Two client-visible surfaces apply that UTC instant differently, deliberately:
 - **`/print` and the PDF / DOCX / HTML report exports** all show the scan instant in fixed,
   labeled UTC, regardless of which machine or time zone generated the export. The report exports
   write it as `2026-09-04 15:28 UTC`; `/print` writes the same instant in the dashboard's date
-  format, `Sep 4, 2026, 3:28 PM UTC`. For the latest scan this means the same scan, exported any
-  way, from any machine, states the same instant, although `/print` formats it differently from
-  the report files. When a scan is picked in the dashboard's scan selector, `/print` shows that
-  run's identifier stamp (the time the run started) instead, which can be minutes earlier than
-  the report's `Scan Completed` (the newest endpoint `scanned_at`). `/print` was deliberately
+  format, `Sep 4, 2026, 3:28 PM UTC`. For a scan with a run key, `/print` shows that run's
+  identifier stamp (the time the run started), whether or not a scan is picked in the dashboard's
+  scan selector: Export PDF now sends the run key of the scan on screen, so the no-selection
+  export takes the same path as a selected one. That time can be minutes earlier than the report's
+  `Scan Completed` (the newest endpoint `scanned_at`). Only a legacy or sensor session with no run
+  key still shows the newest-row time, so `/print` can differ from the report files for a keyed
+  scan. This is an open follow-up (ledger 261224-export-pdf-keyed-latest-prints-run-start-time).
+  `/print` was deliberately
   aligned to fixed UTC in this phase so that a client comparing a live `/print` view against a
   delivered PDF/DOCX/HTML report reads both in the same zone
   — it does not follow the browser-local rule the rest of the interactive dashboard follows.
@@ -2477,6 +2493,13 @@ eleven skip reasons, each implying a specific operator action:
 | `invalid-config` | (Phase 247) Every entry of the connector was refused as invalid configuration before any probe: a malformed Kubernetes cluster entry, a URL in `source_targets`, an invalid image reference or Kerberos name. The detail names each refused entry. It does not lower confidence or add a Trends outage. | Fix the named entry in your config and re-scan. |
 | `failed` | Either the phase started and aborted with an error, or (5.28.2) none of its targets answered and no more specific reason applies. The detail tells them apart: a no-answer row reads `N of N targets did not answer`, and the dashboard empty state says "no target answered" rather than "the scanner stopped with an error". | For a no-answer row, check that the targets are reachable from the scanning host. For an aborted phase, check the error rows / logs for that phase; that case is a runtime failure, not a configuration gap. |
 
+The `{N} ran / {M} skipped` line describes the HTML, DOCX and markdown reports, which still list
+every phase, including the ones your config turned off. The dashboard's Export PDF (`/print`) counts
+those config-disabled phases separately as "not enabled" (`5 ran / 2 skipped / 18 not enabled`), and
+omits the section when they are the only phases that did not run. On `/print` and the Identity page
+every skip reason, including `disabled-by-config`, `missing-extra`, `missing-binary` and
+`no-eligible-targets`, is shown in plain language rather than as the raw reason slug.
+
 Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. A source target list in which every entry was refused (a URL, which is not a local directory) reads skipped `invalid-config`, not `failed`; a refused entry beside a real failure still reads `failed`. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary` and the domain reads *Not assessed*; the missing tool is not a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
 
 A connector reads `ran` only if at least one of its targets answered. A target that answers with
@@ -2699,8 +2722,9 @@ It shows:
 
 Read this exactly like any other honest-absence state in this product: it is not a failure or a
 weaker result than a populated graph, it is a true statement about what this particular scan's
-data did and did not prove. One exception: if the map computation fails, the API returns an empty map
-with an `unavailable_reason`, and the tab does not read that field, so it shows this same empty state.
+data did and did not prove. One exception: when the server sets an `unavailable_reason` (the map computation failed, or
+there is no completed scan yet), the tab shows "Exposure map could not be computed" and the
+server's reason instead, never this honest-absence card.
 
 ### The score firewall — exposure map data never affects the readiness score (MAP-03, D-10)
 
