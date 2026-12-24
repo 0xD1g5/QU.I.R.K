@@ -195,27 +195,34 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
   // D-18 IN-04 / U-09: a not-assessed dimension's radar tick reads "{DIM}" then "(not assessed)" on
   // a second line. A tick render function is a prop value, so the Recharts children stay mounted.
   // The plotted ?? 0 below stays; under a catalog error the suffix is suppressed (Pitfall 11).
+  // Review IN-05: keep the textAnchor Recharts computes per axis (start/end on the side
+  // axes, so their labels sit outward of the tick point), and on the top axis stack the
+  // second line upward, away from the grid, rather than down into it.
   function renderAxisTick(props: {
     x?: number | string
     y?: number | string
+    cy?: number | string
+    textAnchor?: string
     payload?: { value?: unknown }
   }) {
     const x = Number(props.x ?? 0)
     const y = Number(props.y ?? 0)
+    const anchor = props.textAnchor === "start" || props.textAnchor === "end" ? props.textAnchor : "middle"
+    const isTopAxis = anchor === "middle" && props.cy != null && y < Number(props.cy)
     const dim = String(props.payload?.value ?? "")
     const notAssessedTick = !questionsError && assessedByDim[dim] === false
     return (
       <text
         x={x}
         y={y}
-        textAnchor="middle"
+        textAnchor={anchor}
         fill="hsl(var(--muted-foreground))"
         fontSize={12}
         className="recharts-text recharts-polar-angle-axis-tick-value"
       >
         <tspan x={x}>{dim}</tspan>
         {notAssessedTick && (
-          <tspan x={x} dy={16}>
+          <tspan x={x} dy={isTopAxis ? -16 : 16}>
             (not assessed)
           </tspan>
         )}

@@ -302,6 +302,29 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
     expect(ticks.ITR).toEqual(["ITR", "(not assessed)"])
   })
 
+  it("269 review IN-05: ticks keep Recharts' textAnchor, and the top label's second line stacks upward", () => {
+    const qnToDim = buildCatalog(30)
+    const answers = buildAnswers(qnToDim, { SGRM: 1, DPE: 1 })
+    render(
+      <QRAMMContext.Provider value={buildCtx(null, answers)}>
+        <ScorecardTab qnToDim={qnToDim} questionsError={false} />
+      </QRAMMContext.Provider>,
+    )
+    const byDim: Record<string, SVGTextElement> = {}
+    for (const text of Array.from(document.querySelectorAll<SVGTextElement>("text.recharts-polar-angle-axis-tick-value"))) {
+      byDim[text.querySelector("tspan")?.textContent ?? ""] = text
+    }
+    // CVI is the top axis, SGRM right, DPE bottom, ITR left (clockwise from 90 degrees).
+    expect(byDim.CVI.getAttribute("text-anchor")).toBe("middle")
+    expect(byDim.SGRM.getAttribute("text-anchor")).toBe("start")
+    expect(byDim.ITR.getAttribute("text-anchor")).toBe("end")
+    const cviSpans = Array.from(byDim.CVI.querySelectorAll("tspan"))
+    expect(cviSpans.map((t) => t.textContent)).toEqual(["CVI", "(not assessed)"])
+    expect(cviSpans[1].getAttribute("dy")).toBe("-16")
+    const itrSpans = Array.from(byDim.ITR.querySelectorAll("tspan"))
+    expect(itrSpans[1].getAttribute("dy")).toBe("16")
+  })
+
   it("suppresses the suffix under a catalog error", () => {
     renderTicks(true)
     expect(document.body.textContent).not.toContain("(not assessed)")
