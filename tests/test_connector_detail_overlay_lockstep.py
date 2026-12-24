@@ -315,3 +315,24 @@ def test_non_object_connectors_is_422_not_500_and_never_echoed(monkeypatch, bad)
     )
     assert r.status_code == 422, r.text
     assert "abc" not in r.text
+
+
+def test_null_connectors_lockstep(monkeypatch):
+    """Phase 269 review IN-01: submit accepts ``connectors: null`` (no
+    overlay); the preview must reach the same verdict instead of rejecting it
+    with a route-local isinstance check ahead of the shared validator."""
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    fake_map = _all_available_probe_map()
+    monkeypatch.setattr(
+        "quirk.dashboard.api.connector_availability.probe_all_connectors",
+        lambda: fake_map,
+    )
+    _app, tc = _app_with_db()
+    submit = tc.post(
+        "/api/jobs",
+        json={"targets": "example.com", "profile": "quick", "connectors": None},
+        headers={"X-Quirk-Request": "1"},
+    )
+    preview = tc.get("/api/config/effective", params={"connectors": "null"})
+    assert submit.status_code == 201, submit.text
+    assert preview.status_code == 200, preview.text

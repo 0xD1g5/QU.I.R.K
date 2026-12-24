@@ -283,11 +283,9 @@ def get_effective_config(
                 status_code=422,
                 detail="connectors must be a JSON object of connector overlay values",
             ) from exc
-        if not isinstance(connectors_overlay, dict):
-            raise HTTPException(
-                status_code=422,
-                detail="connectors must be a JSON object of connector overlay values",
-            )
+        # Phase 269 review IN-01: no route-local isinstance check here.  The
+        # shared validator owns the non-object guard (A-02) and treats a
+        # decoded null as "no overlay", exactly as submit does.
         try:
             connectors_overlay = validate_connectors_overlay(connectors_overlay)
         except ValueError as exc:
