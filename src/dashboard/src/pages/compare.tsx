@@ -107,7 +107,8 @@ function compositeKeys(parts: string[]): string[] {
   return parts.map((k) => {
     const n = seen.get(k) ?? 0
     seen.set(k, n + 1)
-    return n === 0 ? k : `${k}#${n}`
+    // IN-03: NUL cannot appear in a host/title/instance, so the suffix cannot collide with a real key.
+    return n === 0 ? k : `${k}\u0000${n}`
   })
 }
 
