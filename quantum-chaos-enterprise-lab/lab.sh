@@ -53,6 +53,11 @@ Options (via env vars):
                   Examples:
                     PROFILE_ARGS="--profile identity"
                     PROFILE_ARGS="--profile core --profile identity"
+  TLS_MODERN_HOST_BIND
+                  Host address tls-modern publishes port 443 on
+                  (default: 0.0.0.0, every address). Set 127.0.0.1 to
+                  publish on loopback only, e.g. on a host where another
+                  process already holds 443 on some other address.
 
 Examples:
   ./lab.sh up
