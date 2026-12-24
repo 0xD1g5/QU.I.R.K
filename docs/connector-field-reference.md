@@ -308,8 +308,8 @@ client that still sends one of the three inside `connectors` is accepted and the
 
 ### `allow_internal_targets` is server policy, not a form field
 
-SAML, JWKS and OpenAPI-spec fetches to RFC1918, loopback and link-local addresses are gated on
-`security.allow_internal_targets`. The dashboard form **silently drops** any client-supplied value
+SAML, JWKS and OpenAPI-spec fetches to RFC1918 and loopback addresses are gated on
+`security.allow_internal_targets` (link-local and cloud-metadata addresses are refused either way). The dashboard form **silently drops** any client-supplied value
 (`ScanSubmitRequest` uses `extra="ignore"`).
 
 The server sources it from `QUIRK_CONFIG_PATH`, falling back to `./config.yaml` **relative to the

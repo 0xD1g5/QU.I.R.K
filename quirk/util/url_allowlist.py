@@ -116,7 +116,16 @@ _METADATA_IPS: frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address] = frozen
     ipaddress.ip_address("169.254.169.254"),  # AWS / Azure IMDS, GCP
     ipaddress.ip_address("fd00:ec2::254"),    # AWS IMDS IPv6
     ipaddress.ip_address("100.100.100.200"),  # Alibaba Cloud ECS instance metadata: https://www.alibabacloud.com/help/en/ecs/user-guide/view-instance-metadata
+    # 270 review WR-03: container / pod credential endpoints.
+    ipaddress.ip_address("169.254.170.2"),    # AWS ECS task metadata / credentials
+    ipaddress.ip_address("169.254.170.23"),   # AWS EKS Pod Identity agent
+    ipaddress.ip_address("fd00:ec2::23"),     # AWS EKS Pod Identity agent IPv6
+    ipaddress.ip_address("192.0.0.192"),      # OCI legacy instance metadata
 })
+
+# 270 review WR-03: AWS reserves fd00:ec2::/32 for its link-scoped services
+# (IMDS, DNS, NTP, Pod Identity). Every address in it is treated as metadata.
+_METADATA_NETS: Final = (ipaddress.ip_network("fd00:ec2::/32"),)
 
 # RFC 6052 well-known NAT64 prefix; the low 32 bits carry an IPv4 address.
 _NAT64_WKP: Final = ipaddress.ip_network("64:ff9b::/96")
@@ -329,7 +338,10 @@ def _classify_ip(
     candidates = [ip, *_embedded_ipv4s(ip)]
 
     # Metadata — always blocked.
-    if any(c in _METADATA_IPS for c in candidates):
+    if any(
+        c in _METADATA_IPS or any(c in net for net in _METADATA_NETS)
+        for c in candidates
+    ):
         return ValidationResult(False, RC_METADATA_SERVICE_IP, _redact_url_preview(url))
 
     # Console self-SSRF — always blocked (SSRF-04 / D-01), BEFORE the
@@ -365,7 +377,14 @@ def _classify_ip(
             # Mirrors the metadata block's no-log, redacted-return style.
             return ValidationResult(False, RC_CONSOLE_ENDPOINT, _redact_url_preview(url))
 
-    # allow_internal suppresses loopback / link-local / private / reserved only.
+    # 270 review WR-03: link-local (169.254.0.0/16, fe80::/10, and their
+    # IPv4-mapped forms via ``candidates``) hosts cloud credential and metadata
+    # services beyond the named IPs above, so allow_internal does not admit it.
+    # With allow_internal=False the same RC_LINK_LOCAL rejection runs below.
+    if allow_internal and any(c.is_link_local for c in candidates):
+        return ValidationResult(False, RC_LINK_LOCAL, _redact_url_preview(url))
+
+    # allow_internal suppresses loopback / private / reserved only.
     if allow_internal:
         return None
 
@@ -389,12 +408,13 @@ def validate_external_url(url: str, *, allow_internal: bool = False) -> Validati
     - Non-http/https schemes (``file://``, ``gopher://``, etc.) → RC_SCHEME_PREFIX.
     - Metadata HOSTNAME aliases (``metadata.google.internal`` and family) →
       RC_METADATA_SERVICE_IP. Matched before DNS, even with ``allow_internal=True``.
-    - Cloud metadata service IPs (``169.254.169.254``, ``fd00:ec2::254``) →
+    - Cloud metadata service IPs (``169.254.169.254``, ``fd00:ec2::/32``, the
+      ECS/EKS credential endpoints, OCI ``192.0.0.192``, Alibaba) →
       RC_METADATA_SERVICE_IP — **always**, even when ``allow_internal=True``.
     - RFC1918 / private / reserved IPs → RC_INTERNAL_IP (unless ``allow_internal``).
     - Loopback addresses (``127.0.0.1``, ``::1``) → RC_LOOPBACK (unless ``allow_internal``).
     - Link-local addresses (IPv4 ``169.254.x.x`` non-metadata, IPv6 ``fe80::/10``) →
-      RC_LINK_LOCAL (unless ``allow_internal``).
+      RC_LINK_LOCAL — always, even when ``allow_internal=True`` (270 review WR-03).
     - DNS resolution failure → RC_DNS_FAILURE (fail-closed; Phase 120 AC-02).
 
     Hostname targets (non-IP) are resolved via ``socket.getaddrinfo(host, None,
@@ -403,9 +423,9 @@ def validate_external_url(url: str, *, allow_internal: bool = False) -> Validati
 
     Args:
         url: The URL string to validate.
-        allow_internal: If True, RFC1918, loopback, link-local, and reserved addresses
-            are accepted. Metadata-service IPs and metadata hostnames are ALWAYS
-            rejected regardless.
+        allow_internal: If True, RFC1918, loopback and reserved addresses are
+            accepted. Metadata-service IPs, metadata hostnames and link-local
+            addresses are ALWAYS rejected regardless.
 
     Returns:
         ``ValidationResult(ok=True, reason="", redacted_preview="")`` on success.

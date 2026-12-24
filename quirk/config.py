@@ -449,8 +449,9 @@ class IntelligenceCfg:
 class SecurityCfg:
     """Phase 57 / D-04: operator safety-override knobs. All default False.
 
-    - allow_internal_targets: permit SAML/broker fetches to RFC1918, loopback,
-      link-local IPs (CR-04). Metadata-service IPs remain blocked even when True.
+    - allow_internal_targets: permit SAML/broker fetches to RFC1918 and loopback
+      IPs (CR-04). Metadata-service and link-local IPs remain blocked even when
+      True (270 review WR-03).
     - allow_cleartext_broker_probe: permit broker mgmt API probes over HTTP /
       ssl_cert_reqs="none" Redis (CR-06).
     - allow_insecure_jwks: disable TLS certificate verification on JWKS fetches

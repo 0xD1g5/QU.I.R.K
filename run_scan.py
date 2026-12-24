@@ -3077,8 +3077,9 @@ def main():
         "--allow-internal-targets",
         action="store_true", default=False,
         help=(
-            "Permit SAML/broker fetches to RFC1918, loopback, and link-local IPs. "
-            "Cloud metadata IPs (169.254.169.254, fd00:ec2::254) remain blocked. "
+            "Permit SAML/broker fetches to RFC1918 and loopback IPs. "
+            "Link-local and cloud metadata IPs (169.254.169.254, fd00:ec2::254) "
+            "remain blocked. "
             "Emits HIGH advisory per affected target. Phase 57 / CR-04."
         ),
     )
