@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import type { CompareResponse } from "@/types/api"
 import { fetchApi } from "@/lib/api"
-import { coerceErrorDetail } from "@/pages/executive-utils"
+import { coerceErrorDetail } from "@/lib/error-detail"
 
 function isObject(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x)
