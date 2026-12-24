@@ -15,7 +15,25 @@ export function QRAMMProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSessionId] = useState<number | null>(null)
   const [answers, setAnswers] = useState<Map<number, AnswerState>>(new Map())
   const [profile, setProfile] = useState<OrgProfile | null>(null)
-  const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null)
+  const [scoreResult, setScoreResultState] = useState<ScoreResult | null>(null)
+  // Phase 269 D-19 / Pitfall 16: counts every non-hydration score write so a
+  // slow saved-score hydration can never overwrite a score calculated this visit.
+  const calcGenerationRef = useRef(0)
+  const scoreResultRef = useRef<ScoreResult | null>(null)
+  const setScoreResult = useCallback((r: ScoreResult | null) => {
+    calcGenerationRef.current += 1
+    scoreResultRef.current = r
+    setScoreResultState(r)
+  }, [])
+  const getCalcGeneration = useCallback(() => calcGenerationRef.current, [])
+  // Never-overwrite rule: apply only when empty and the generation has not moved.
+  // Deliberately does not bump the counter.
+  const hydrateSavedScore = useCallback((score: ScoreResult, startedGeneration: number) => {
+    if (scoreResultRef.current !== null) return
+    if (calcGenerationRef.current !== startedGeneration) return
+    scoreResultRef.current = score
+    setScoreResultState(score)
+  }, [])
   // Per-question debounce map — each question gets its own independent timer so
   // rapid edits across different questions do not cancel each other's saves.
   const debounceRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
@@ -129,6 +147,7 @@ export function QRAMMProvider({ children }: { children: ReactNode }) {
       confirmAnswer, clearPendingDebounces,
       profile, setProfile,
       scoreResult, setScoreResult,
+      hydrateSavedScore, getCalcGeneration,
     }}>
       {children}
     </QRAMMContext.Provider>
