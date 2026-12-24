@@ -185,8 +185,9 @@ export interface ClosureBurndown {
 export interface ScanMeta {
   scan_id: string
   // Phase 268 D-02: the run key the response was resolved from (round-trips
-  // as ?scan_id=; meta.scan_id does not). null for a NULL-key session; absent
-  // on older servers.
+  // as ?scan_id=; meta.scan_id does not). When scan_id was omitted it is null
+  // only for a NULL-key session; when scan_id was given it always echoes the
+  // requested id, which may itself name a NULL-key session. Absent on older servers.
   scan_run_id?: string | null
   scanned_at?: string
   total_endpoints: number

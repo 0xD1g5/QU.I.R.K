@@ -695,8 +695,9 @@ class ScanMeta(BaseModel):
     scan_id: str          # ISO timestamp of most recent scan
     # Phase 268 D-02 (Pitfall 6): the run key the response was resolved from.
     # On the omitted-scan_id branch it is the latest row's scan_run_id (None
-    # for a NULL-key legacy/sensor session); on the explicit branch it echoes
-    # the requested id after _resolve_scan_endpoints validated it. Additive:
+    # only for a NULL-key legacy/sensor session); on the explicit branch it
+    # always echoes the requested id after _resolve_scan_endpoints validated
+    # it, even when that id resolved NULL-key rows (never None there). Additive:
     # `scan_id` above stays the contract value (MAX(scanned_at)) and does NOT
     # round-trip as ?scan_id=; this field does.
     scan_run_id: Optional[str] = None
