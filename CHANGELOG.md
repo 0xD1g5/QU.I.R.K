@@ -13,6 +13,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   All four are additive.
 - New error code `QRK-DASHBOARD-016`: the latest scan changed after the page loaded, so the PDF would not match the
   screen. Reload the page and export again.
+- NOTIFY-08: each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
+  relay or webhook on a private address can be used. It is `config.yaml`-only: Server Settings refuses it and shows it
+  read-only, and the cloud-metadata address is always refused.
 
 ### Changed
 
@@ -25,6 +28,13 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   and `GET /api/config/effective`, and the `targets` error on `POST /api/jobs`, now return a fixed sentence that names
   the field, not the rejected token. The CLI still names the bad token.
 - The effective-config panel's "Raw YAML" tab is now "Raw JSON". The content is unchanged.
+- `quirk ticket create` now exits 0 when every ticket was dispatched, 3 when some failed and 2 when all failed, instead
+  of 0 whatever happened. Its summary line gives the counts.
+- The ticket fingerprint now includes a finding's `instance`. On the first `quirk ticket create` after upgrading, each
+  JWKS, SAML, S/MIME or AD CS finding that carries an instance opens one new ticket, and the old ticket stops receiving
+  updates. Close the old ticket by hand.
+- Drift notifications compare the two most recent complete scan runs and no longer pair with a sensor push, so a
+  scheduled run may alert, or stay quiet, differently than before. The score is unchanged and Trends is unchanged.
 
 ### Fixed
 
@@ -66,6 +76,17 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - A11Y-06: all sidebar links are reachable on a 877px-tall window, and a fade at the bottom of the link list shows
   when more links are below.
 - A11Y-07: the roadmap Projected score has enough contrast in the light theme.
+- NOTIFY-09: a notifications config that exists but cannot be parsed now logs one WARNING naming the file and the
+  error class, instead of turning notifications off with no sign.
+- NOTIFY-10: a Slack delivery skipped for a missing `slack_sdk` or an unset webhook env var is recorded as `skipped`
+  with its reason, not as `ok`.
+- NOTIFY-11: the drift notifier no longer treats a sensor push as the previous session.
+- TICKET-06: `quirk ticket create` prints one `ERROR: ticketing backend init failed` line for an unreachable backend
+  instead of a traceback, and keeps its failed audit rows on a fresh database.
+- TICKET-08: the ticket re-key documentation names the findings that really re-key.
+- SIEM-03: `quirk export --siem` exits 0 once every event was delivered, an empty findings list included, and reports a
+  failure to write the audit log as a warning instead of exit 2.
+- OTICS-07: the reason an OT/ICS probe was stripped from a scheduled run now reaches the scheduler's stderr.
 
 ## [5.33.0] - 2026-12-23
 
