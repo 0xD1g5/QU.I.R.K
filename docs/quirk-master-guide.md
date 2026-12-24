@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,956 lines, in reading order.
+Five guides, 8,964 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -4356,6 +4356,14 @@ one. The group is backed by two latest routes and two per-scan routes, all auth-
 `quirk/dashboard/api/routes/reports.py`. See
 `docs/report-interpretation.md` §26 for what each format contains and the difference between these
 downloads and the Export PDF button; this section documents the endpoints themselves.
+
+**Export PDF follows the scan on screen (Phase 268).** With a scan selected, the PDF prints that scan.
+With none selected, it prints the scan the page shows by its run key. For a legacy or sensor-only
+session that has no run key, the page asks the server to check that the latest scan is still the one
+on screen, and the server refuses with `QRK-DASHBOARD-016` ("Reload the page and export again.") if a
+newer scan finished. A scan id that no longer exists is answered at once with `QRK-DASHBOARD-005`
+(not found), and the browser is never started. The Playwright install hint appears only when the
+server reports that the browser is unavailable.
 
 **`GET /api/reports/latest/manifest`** — returns every format's availability, never empty and
 never 404/500:

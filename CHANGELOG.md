@@ -6,6 +6,36 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- API consumers: `ScanMeta.scan_run_id` on `GET /api/scan/latest`, `CompareScanSummary.status` and
+  `CompareFinding.instance` on `GET /api/compare`, and `ExportPdfRequest.expected_scan_id` on the Export PDF request.
+  All four are additive.
+- New error code `QRK-DASHBOARD-016`: the latest scan changed after the page loaded, so the PDF would not match the
+  screen. Reload the page and export again.
+
+### Changed
+
+- The Identity cards and the Export PDF's Scan Coverage section now word the `disabled-by-config`, `missing-extra`,
+  `missing-binary` and `no-eligible-targets` skips in plain language instead of showing the raw reason.
+- Export PDF failures now appear as alerts that say what failed, instead of one generic message.
+
+### Fixed
+
+- EXPORT-01: Export PDF follows the scan on screen. With no scan selected it sends that scan's run key, and for a scan
+  without one it refuses with `QRK-DASHBOARD-016` if a newer scan has finished, instead of printing the wrong scan.
+- EXPORT-02: Export PDF for a scan that no longer exists answers at once with `QRK-DASHBOARD-005`, and a `/print` page
+  that cannot load its scan reports its own error. The Playwright install hint no longer appears for failures that
+  have nothing to do with Playwright.
+- COMPARE-01: Compare marks an Incomplete or Running scan as provisional and withholds that side's score, subscores
+  and counts, instead of presenting partial numbers as final.
+- COMPARE-02: Compare shows a finding's instance, so two findings on one URL that differ only by instance appear as two
+  rows, and a malformed comparison response shows the error card instead of a blank page.
+- COVTRUTH-07: the Export PDF Scan Coverage headline counts only the phases that should have run, with phases turned
+  off in config shown as "not enabled" and hidden when they are the only phases that did not run.
+- DASH-10: the Exposure Map tab says "Exposure map could not be computed" and shows the server's reason when the map
+  failed or there is no completed scan, instead of the "No path data available" card.
+
 ## [5.33.0] - 2026-12-23
 
 Evidence Truth. Hardware, CBOM compliance properties, sensor history, mail and broker detection, and API and
