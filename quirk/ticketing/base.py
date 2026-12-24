@@ -21,6 +21,7 @@ CRITICAL CONSTRAINTS:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -133,8 +134,11 @@ class TicketingChannel(ABC):
         ``correlation_id``, audit ``finding_hash``). For a finding with no
         ``instance`` (absent, None or empty) it returns
         ``compute_fingerprint(finding)`` unchanged. Otherwise it returns
-        ``SHA256(f"{host}:{port}::{title}::{instance}")`` with host, port and
-        the normalised title read exactly as ``compute_fingerprint`` does.
+        ``SHA256(json.dumps([f"{host}:{port}", title, instance]))`` (compact
+        separators, UTF-8) with host, port and the normalised title read exactly
+        as ``compute_fingerprint`` does. The JSON array keeps the three parts
+        apart, so a title containing ``::`` cannot collide with an instance
+        (270 review IN-01).
 
         ``instance`` is set by JWKS, SAML, S/MIME and ADCS findings, which
         share a title across distinct keys/subjects at one host:port.
@@ -150,7 +154,9 @@ class TicketingChannel(ABC):
         title = normalize_finding_title(
             str(finding.get("title") or ""), FINGERPRINT_TITLE_ALIASES
         )
-        raw = f"{host}:{port}::{title}::{inst}"
+        raw = json.dumps(
+            [f"{host}:{port}", title, inst], ensure_ascii=False, separators=(",", ":")
+        )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     @staticmethod

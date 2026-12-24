@@ -293,6 +293,22 @@ def test_compute_fingerprint_unchanged_for_instance_bearing_finding():
     )
 
 
+def test_instance_delimiter_cannot_collide_with_a_title():
+    """270 review IN-01: title "T::X" with no instance and title "T" with
+    instance "X" are different findings and must not share a fingerprint."""
+    no_inst = _finding(f"{_JWKS_TITLE}::abc")
+    with_inst = _inst("abc")
+    assert TicketingChannel.compute_ticket_fingerprint(no_inst) != (
+        TicketingChannel.compute_ticket_fingerprint(with_inst)
+    )
+    # Same shape with the instance carrying the delimiter.
+    a = _inst("x::y", title="T")
+    b = _inst("y", title="T::x")
+    assert TicketingChannel.compute_ticket_fingerprint(a) != (
+        TicketingChannel.compute_ticket_fingerprint(b)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Phase 270-02 (D-18, D-19, A-03) — real-evaluator container pins
 # ---------------------------------------------------------------------------
