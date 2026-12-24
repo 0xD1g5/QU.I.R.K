@@ -101,7 +101,10 @@ def test_get_lists_every_admin_key_and_yaml_only(env):
     for s in body["settings"]:
         assert {"key", "value", "source"} <= set(s)
     assert {y["key"] for y in body["yaml_only"]} == set(YAML_ONLY_REASONS)
-    assert len(body["yaml_only"]) == 4
+    assert len(body["yaml_only"]) == 7
+    by_key = {y["key"]: y["reason"] for y in body["yaml_only"]}
+    for ch in ("email", "webhook", "slack"):
+        assert by_key[f"notifications.{ch}.allow_internal"].startswith("Server policy: lets this channel")
 
 
 def test_get_fail_closed_on_malformed_yaml_with_admin_row(env):

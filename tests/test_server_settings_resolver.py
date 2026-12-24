@@ -211,7 +211,11 @@ def test_yaml_only_reasons_and_keys():
         "security.cors_origins",
         "scan.openapi_spec_path",
         "assessment.logo_path",
+        "notifications.email.allow_internal",
+        "notifications.webhook.allow_internal",
+        "notifications.slack.allow_internal",
     }
+    assert len(ss.YAML_ONLY_REASONS) == 7
     assert set(ss.ADMIN_KEYS) == {
         "security.allow_internal_targets",
         "security.trusted_targets",

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,982 lines, in reading order.
+Five guides, 8,985 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -2540,6 +2540,9 @@ Settings that this page does not edit are listed next, with the reason each stay
 | `console.auto_merge.trigger_condition` | install topology |
 | `intelligence.calibration_overrides` | a structured per-finding override map that is edited as YAML |
 | `intelligence.intelligence_version` | server-stamped internal version |
+| `notifications.email.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
+| `notifications.slack.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
+| `notifications.webhook.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. The cloud-metadata address is always refused. |
 | `output.db_path` | server-owned: the dashboard chooses each job's output directory and database |
 | `output.directory` | server-owned: the dashboard chooses each job's output directory and database |
 | `report.branding.client_name` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |

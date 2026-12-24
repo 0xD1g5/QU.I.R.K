@@ -117,6 +117,22 @@ def _console_keys() -> list[str]:
     ]
 
 
+def _notify_internal_keys() -> list[str]:
+    """``notifications.<ch>.allow_internal`` for each NotifyCfg channel dataclass
+    that has the field. ``_walk`` cannot see these: ``_is_dc`` does not unwrap
+    ``Optional[...]`` (A-04)."""
+    from quirk.notify.config import NotifyCfg
+
+    out: list[str] = []
+    for name, hint in _hints(NotifyCfg).items():
+        for arg in typing.get_args(hint):
+            if _is_dc(arg) and any(
+                f.name == "allow_internal" for f in dataclasses.fields(arg)
+            ):
+                out.append(f"notifications.{name}.allow_internal")
+    return out
+
+
 def enumerate_config_keys(
     extra_sections: Iterable[tuple[str, type]] = (),
 ) -> list[str]:
@@ -126,6 +142,7 @@ def enumerate_config_keys(
         keys.extend(_walk(prefix, cls))
     keys.extend(_non_dataclass_top_level())
     keys.extend(_console_keys())
+    keys.extend(_notify_internal_keys())
     keys.append("vertical")
     return sorted(set(keys))
 
@@ -296,6 +313,8 @@ def _build_registry() -> dict[str, Disposition]:
     for f in ("trigger_score_floor", "notify_on_hardware_lifecycle",
               "slack", "email", "webhook"):  # fmt: skip
         r[f"notifications.{f}"] = _admin("notifications")
+    for k in _notify_internal_keys():
+        r[k] = _yaml(YAML_ONLY_REASONS[k])
 
     for f in ("host", "port", "protocol", "export_after_scan", "timeout_seconds"):
         r[f"siem.{f}"] = _yaml(_SIEM_REASON)

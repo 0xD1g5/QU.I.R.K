@@ -52,6 +52,13 @@ _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ADMIN_NOTIFY_ENV_PREFIX = "QUIRK_NOTIFY_"
 
 # D-16: keys that stay YAML-only, with the reason the settings page shows.
+_NOTIFY_INTERNAL_REASON = (
+    "Server policy: lets this channel reach loopback and private addresses, "
+    "which loosens the SSRF guard. Set it in config.yaml; a channel saved on "
+    "this page cannot reach internal hosts. The cloud-metadata address is "
+    "always refused."
+)
+
 YAML_ONLY_REASONS: dict[str, str] = {
     "security.api_token": "This page is protected by the API token, so it cannot change the token.",
     "security.cors_origins": "Read once at startup. A change needs a server restart.",
@@ -59,6 +66,9 @@ YAML_ONLY_REASONS: dict[str, str] = {
         "The browser cannot name files on the server. Upload a spec or use a URL on New Scan."
     ),
     "assessment.logo_path": "The browser cannot name files on the server.",
+    "notifications.email.allow_internal": _NOTIFY_INTERNAL_REASON,
+    "notifications.webhook.allow_internal": _NOTIFY_INTERNAL_REASON,
+    "notifications.slack.allow_internal": _NOTIFY_INTERNAL_REASON,
 }
 
 # No D-15 key has an environment variable (A-04).
