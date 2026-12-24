@@ -136,6 +136,34 @@ describe("useQRAMMSession saved-score hydration (D-19)", () => {
     expect(result.current.session.error).toBeNull()
   })
 
+  it("269 review WR-02: a slow detail fetch does not hold the page spinner", async () => {
+    install({ detail: () => new Promise<Response>(() => {}) })
+    const { result } = renderHook(useBoth, { wrapper })
+    await waitFor(() => expect(detailCount()).toBe(1))
+    await waitFor(() => expect(result.current.session.loading).toBe(false))
+    expect(result.current.ctx.scoreResult).toBeNull()
+  })
+
+  it("269 review WR-02: a reload during the detail fetch does not lose hydration", async () => {
+    let release: (r: Response) => void = () => {}
+    let calls = 0
+    install({
+      detail: () => {
+        calls += 1
+        if (calls === 1) return new Promise<Response>((res) => { release = res })
+        return json({ ...SUMMARY, score: LEGACY_SCORE })
+      },
+    })
+    const { result } = renderHook(useBoth, { wrapper })
+    await waitFor(() => expect(detailCount()).toBe(1))
+    act(() => result.current.session.reload())
+    await act(async () => {
+      release(json({ ...SUMMARY, score: LEGACY_SCORE }))
+    })
+    await waitFor(() => expect(result.current.ctx.scoreResult).toEqual(LEGACY_SCORE))
+    expect(detailCount()).toBe(2)
+  })
+
   it("a session with no score hydrates nothing", async () => {
     install({ detail: () => json({ ...SUMMARY }) })
     const { result } = renderHook(useBoth, { wrapper })
