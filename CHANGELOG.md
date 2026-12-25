@@ -16,6 +16,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - NOTIFY-08: each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
   relay or webhook on a private address can be used. It is `config.yaml`-only: Server Settings refuses it and shows it
   read-only, and cloud-metadata and link-local addresses are refused when the destination is checked before sending.
+- Every finding on the dashboard now carries a `finding_key`, an identifier that is unique within one derived list and
+  stable when the same scan is derived again. It is not shown on screen. New endpoint
+  `GET /api/findings/by-key/{finding_key}/storyline` returns a finding's Storyline by that key.
 
 ### Changed
 
@@ -49,6 +52,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   finding from 74 to 61 (GOOD to MODERATE). 34 and 69 are the CRITICAL and HIGH severity ceilings that the computed
   score is compressed onto, not the score. A missing-HSTS or legacy-TLS finding moves it from 74 to 75, and stored rows
   from the three fixed probes, and stored `alg_confusion` rows from before the control-token check, stay at 74. The curve, weights and ceilings are unchanged.
+- The scope signature's sensor set now records the sensors whose data is in the scan, not the enrolled fleet, so it is
+  empty for a CLI scan. The signature version is unchanged, so no install loses closure across the upgrade.
+- API consumers: `FindingStoryline.finding_id` may now be null, and the response gains `finding_key`.
 
 ### Fixed
 
@@ -135,6 +141,13 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   and one response with malformed headers no longer ends a fuzz run.
 - The finding title the docs promised for `http_creds` ("Spec sends authenticated requests to a plaintext HTTP server
   (declared in the spec, not tested)") now renders.
+- FIND-14: finding keys are unique and stable within a scan, including findings that share a title at one host and port.
+- FIND-15: the Storyline opens for every finding. Identity, container and service findings, which have no endpoint id,
+  used to show a disabled Storyline button.
+- XSURF-15: email, broker, code-signing and bearer-token findings on `/api/scan/latest` now carry their endpoint row's
+  id, segment, sensor and compliance mappings, so the segment filter includes them.
+- CLOSE-04: enrolling or revoking a fleet sensor between two identical CLI scans no longer blocks closure
+  verification with a scope mismatch.
 
 ## [5.33.0] - 2026-12-23
 
