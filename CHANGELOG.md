@@ -82,6 +82,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Fixed
 
+- `--resume-scan-id` now reads stage checkpoints from `--db-path` when it is given, the file the scan wrote them
+  to and the one `--list-resumable` lists from. It used to read only the config's `output.db_path`, so a scan run with a
+  different `--db-path` was listed as resumable but re-ran every stage. Endpoints are still read from `output.db_path`.
 - EXPORT-01: Export PDF follows the scan on screen. With no scan selected it sends that scan's run key, and for a scan
   without one it refuses with `QRK-DASHBOARD-016` if a newer scan has finished, instead of printing the wrong scan.
 - EXPORT-02: Export PDF for a scan that no longer exists answers at once with `QRK-DASHBOARD-005`, and a `/print` page

@@ -1882,8 +1882,8 @@ Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in t
 Conditions to know when using these flags:
 
 - `--resume` reuses the discovery and fingerprint cache only when `--cache` is also set.
-- `--resume-scan-id` resumes from stage checkpoints, which a scan writes whether or not `--db-path` is given; it reads them from the config's `output.db_path`.
-- `--db-path` (set by the dashboard) sends the stage checkpoints to that file instead of `output.db_path`, and the per-batch nmap discovery checkpoints are written only when it is set. Job progress is written there only when `--job-id` is also given; nothing checks that the two are given together.
+- `--resume-scan-id` resumes from stage checkpoints, which a scan writes whether or not `--db-path` is given; it reads them from `--db-path` when given, otherwise from the config's `output.db_path`, so resume with the same `--db-path` the interrupted scan used.
+- `--db-path` (set by the dashboard) sends the stage checkpoints to that file instead of `output.db_path`, `--resume-scan-id` reads them back from it, and the per-batch nmap discovery checkpoints are written only when it is set. Job progress is written there only when `--job-id` is also given; nothing checks that the two are given together.
 - `--score-profile` is unset by default, so the scan uses the config's `intelligence.profile`, which defaults to `balanced`; the flag overrides that key and does not change scan behaviour.
 - `--allow-internal-targets` lets the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer fetches reach RFC1918 and loopback addresses; link-local and cloud-metadata addresses (such as `169.254.169.254`) stay refused, broker probes never read the flag, and only the SAML scanner emits a HIGH advisory, one per internal target.
 - `--auth-api-key-query` sends the key only as the `api_key` query parameter, never as a header; the value reaches the target and is replaced with `REDACTED` only in log output.

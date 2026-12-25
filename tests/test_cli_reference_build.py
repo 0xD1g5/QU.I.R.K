@@ -550,7 +550,9 @@ HELP_AUDIT_CONSISTENT: dict[str, str] = {
                       "(does not merge) and keeps include_ips/exclude_ips",
     "--resume-scan-id": "help states no checkpoint precondition; the row's --db-path "
                         "condition is stale since Phase 237 D-14 (stage checkpoints "
-                        "fall back to output.db_path), so it must not be added",
+                        "fall back to output.db_path), so it must not be added. Since "
+                        "273 WR-04 resume reads checkpoints from the DB they were "
+                        "written to, which the --db-path help states",
     "--auth-bearer": "help never said the header is stripped; it lists the reference forms",
     "--auth-api-key": "help says the key is sent as the X-Api-Key header",
     "--auth-api-key-query": "help says the key goes on the fetch URL as a query parameter, "

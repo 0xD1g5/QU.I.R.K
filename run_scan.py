@@ -3125,8 +3125,9 @@ def main():
             "SQLite path for dashboard job-progress writes (Phase 65). Progress is "
             "written only when --job-id is also set; nothing checks that the two "
             "are given together. When set, stage checkpoints for --resume-scan-id "
-            "are written here instead of output.db_path, and per-batch discovery "
-            "checkpoints are written only when it is set."
+            "are written here instead of output.db_path, and --resume-scan-id reads "
+            "them from here, so pass the same --db-path to resume. Per-batch "
+            "discovery checkpoints are written only when it is set."
         ),
     )
 
@@ -3625,12 +3626,21 @@ def main():
             logger.error(f"--resume-scan-id '{_resume_scan_id}' is not a valid ISO timestamp. Starting fresh scan.")
             _resume_scan_id = None
 
+    # Phase 237 D-14: every scan writes checkpoints, to --db-path when it is
+    # set and otherwise to output.db_path, the DB a plain CLI/scheduled scan
+    # writes endpoints to. Job rows stay on args.db_path: they live only in
+    # the dashboard DB.
+    # 273 WR-04: resolved BEFORE the resume read, so --resume-scan-id reads
+    # checkpoints from the DB they were written to, the same one
+    # --list-resumable lists (it reads args.db_path first too).
+    _ckpt_db = args.db_path or cfg.output.db_path
+
     if _resume_scan_id:
         scan_run_id = _resume_scan_id  # override: use the original scan's run_id
         run_stats["started_utc"] = scan_run_id  # keep consistent
 
         try:
-            with get_session(cfg.output.db_path) as _db:
+            with get_session(_ckpt_db) as _db:
                 from quirk.models import ScanCheckpoint as _SC, CryptoEndpoint as _CE
                 from datetime import datetime as _dt, timezone as _tz, timedelta as _td
 
@@ -3673,8 +3683,12 @@ def main():
                                 file=sys.stderr,
                             )
 
-                # Load existing endpoints for this scan_run_id (best-effort; used to
-                # populate stage endpoint lists when skipping completed stages).
+            # Load existing endpoints for this scan_run_id (best-effort; used to
+            # populate stage endpoint lists when skipping completed stages).
+            # 273 WR-04: endpoints are flushed to output.db_path
+            # (_flush_stage_endpoints), so they are read there even when the
+            # checkpoints above came from --db-path.
+            with get_session(cfg.output.db_path) as _db:
                 # CR-01: strip tz offset so the filter matches tz-naive scanned_at
                 # values stored in SQLite (stored via .replace(tzinfo=None) at
                 # persist time — tz-aware strings fail SQLite string comparison).
@@ -3700,11 +3714,6 @@ def main():
     # resume override) so a running job can be joined to its checkpoints.
     if args.job_id and args.db_path:
         mark_job_scan_run_id(args.db_path, args.job_id, scan_run_id)
-
-    # Phase 237 D-14: every scan writes checkpoints to the DB it writes
-    # endpoints to (a plain CLI/scheduled scan has no --db-path). Job rows stay
-    # on args.db_path: they live only in the dashboard DB.
-    _ckpt_db = args.db_path or cfg.output.db_path
 
     limiter = TokenBucket(args.rate_limit, capacity=max(1.0, args.rate_limit)) if args.rate_limit and args.rate_limit > 0 else None
 
