@@ -24,6 +24,7 @@ Five guides, 9,115 lines, in reading order.
 Guides deliberately **not** merged here, because they are reference rather than
 operation: [`chaos-lab.md`](chaos-lab.md), [`report-interpretation.md`](report-interpretation.md),
 [`architecture.md`](architecture.md), [`error-codes.md`](error-codes.md) (generated),
+[`cli-reference.md`](cli-reference.md) (generated),
 and the connector guides under [`connectors/`](connectors/).
 
 ---

@@ -198,6 +198,7 @@ def build() -> str:
     L.append("Guides deliberately **not** merged here, because they are reference rather than")
     L.append("operation: [`chaos-lab.md`](chaos-lab.md), [`report-interpretation.md`](report-interpretation.md),")
     L.append("[`architecture.md`](architecture.md), [`error-codes.md`](error-codes.md) (generated),")
+    L.append("[`cli-reference.md`](cli-reference.md) (generated),")
     L.append("and the connector guides under [`connectors/`](connectors/).")
     L.append("")
     L.append("---")
