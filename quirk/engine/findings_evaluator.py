@@ -2945,17 +2945,31 @@ def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
     )
 
 
+def _row_id_order(row: Any) -> Tuple[bool, int]:
+    """Stable sort key: integer row ids ascending, rows without one last (WR-01)."""
+    rid = getattr(row, "id", None)
+    if isinstance(rid, int) and not isinstance(rid, bool):
+        return (False, rid)
+    return (True, 0)
+
+
 def evaluate_protocol_service_endpoints_with_rows(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     """Row-paired form of evaluate_protocol_service_endpoints (272 D-11).
 
     Same partitions, same order; each finding dict comes with the endpoint row
     that produced it so callers read provenance from the row, never by a
     (host, port) lookup.
+
+    272 review WR-01: the broker partition is fed in row-id order (rows with no
+    integer id after, in input order), so D-11's first-row-wins dedupe picks
+    the lowest-id row whatever order the unordered SQL query returned. Only
+    this dashboard pairing path is sorted; the public dict-returning function
+    keeps the caller's order, so report output stays byte-identical.
     """
     eps = list(endpoints)
     return (
         _email_pairs([e for e in eps if getattr(e, "protocol", "") in EMAIL_PROTOCOLS])
-        + _broker_pairs(eps)
+        + _broker_pairs(sorted(eps, key=_row_id_order))
         + _codesign_pairs([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + _bearer_token_pairs([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
     )

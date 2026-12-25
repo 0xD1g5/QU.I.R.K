@@ -92,3 +92,39 @@ def test_email_wiring_source_still_names_email_evaluator():
     assert "evaluate_email_endpoints(" in inspect.getsource(
         evaluate_protocol_service_endpoints
     )
+
+
+def test_broker_pairing_does_not_depend_on_row_order():
+    """WR-01 (272 review): the dashboard pairing path pins "first row" to the
+    lowest row id, so the SQL return order cannot pick the broker finding's
+    provenance. Two broker rows at one host:port, in both input orders."""
+    from quirk.dashboard.api.finding_derivation import derive_dashboard_finding_items
+
+    def _rows():
+        a = _broker_row("10.272.0.9", 9093, "a", 10)
+        b = _broker_row("10.272.0.9", 9093, "b", 11)
+        b.protocol = "AMQPS"
+        return a, b
+
+    seen = set()
+    items_seen = set()
+    for order in (0, 1):
+        a, b = _rows()
+        eps = [a, b] if order == 0 else [b, a]
+        pairs = [
+            (d["protocol"], row.id, row.segment)
+            for d, row in evaluate_protocol_service_endpoints_with_rows(eps)
+            if d["host"] == "10.272.0.9"
+        ]
+        assert len(pairs) == 1
+        seen.add(pairs[0])
+        items = [
+            (f.id, f.segment, f.protocol, f.finding_key)
+            for f in derive_dashboard_finding_items(eps)
+            if f.host == "10.272.0.9" and f.port == 9093 and f.id is not None
+        ]
+        assert len(items) == 1
+        items_seen.add(items[0])
+    assert seen == {("KAFKA-TLS", 10, "a")}
+    assert len(items_seen) == 1
+    assert next(iter(items_seen))[:3] == (10, "a", "KAFKA-TLS")
