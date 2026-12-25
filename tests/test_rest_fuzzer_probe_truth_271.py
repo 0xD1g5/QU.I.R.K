@@ -514,3 +514,44 @@ def test_fuzz_rows_use_known_literals_and_catalogue_severity():
         if r.service_detail in REST_FUZZ_SEVERITY:
             assert r.severity == REST_FUZZ_SEVERITY[r.service_detail]
 
+
+# ---------------------------------------------------------------------------
+# 271 review WR-01: HSTS is judged on 2xx/3xx https responses only
+# ---------------------------------------------------------------------------
+
+_STS = {"Strict-Transport-Security": "max-age=31536000"}
+
+
+def _seq_session(*resps):
+    s = MagicMock()
+    s.request.side_effect = list(resps)
+    return s
+
+
+def test_hsts_nginx_first_404_without_header_then_200_with_it_emits_nothing():
+    """nginx add_header without ``always`` sends HSTS on 2xx/3xx only."""
+    session = _seq_session(_resp({}, status=404), _resp(_STS, status=200), _resp(_STS, status=200))
+    rows, _ = _run("https://api.example.com", n=3, session=session)
+    assert _by(rows, "hsts_missing") == []
+
+
+def test_hsts_lowercase_header_on_a_later_200_counts():
+    session = _seq_session(_resp({}, status=422),
+                           _resp({"strict-transport-security": "max-age=1"}, status=200))
+    rows, _ = _run("https://api.example.com", n=2, session=session)
+    assert _by(rows, "hsts_missing") == []
+
+
+def test_hsts_missing_when_no_success_response_carries_it():
+    session = _seq_session(_resp({}, status=404), _resp({}, status=200), _resp({}, status=301))
+    rows, _ = _run("https://api.example.com", n=3, session=session)
+    hsts = _by(rows, "hsts_missing")
+    assert len(hsts) == 1
+    assert hsts[0].tls_enum_notes == "rest_fuzz_observed:https"
+
+
+def test_hsts_not_judged_when_every_response_is_an_error():
+    session = _seq_session(_resp({}, status=400), _resp({}, status=404), _resp({}, status=500))
+    rows, _ = _run("https://api.example.com", n=3, session=session)
+    assert _by(rows, "hsts_missing") == []
+

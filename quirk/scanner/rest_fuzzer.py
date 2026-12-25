@@ -940,6 +940,13 @@ def _run_fuzz_dispatch(
     # Phase 266 D-07).
     _dedup_seen: set = set()
 
+    # 271 review WR-01: HSTS is judged per run, on 2xx/3xx https responses only, and
+    # the row is written after the loop if none of them carried the header. nginx's
+    # add_header without ``always`` sends HSTS on 2xx/3xx only, so a fuzzed 400/404
+    # without it says nothing about the API's real responses.
+    hsts_judged = False
+    hsts_present = False
+
     # Enumerate GET-only operations via schemathesis (FUZZ-02 guardrail 1)
     try:
         schema = schemathesis.openapi.from_dict(spec_dict)
@@ -1033,26 +1040,15 @@ def _run_fuzz_dispatch(
 
             # ---- Crypto probes ----
 
-            # HSTS probe (AUDIT-02: emit at most once per scan via _dedup_seen)
+            # HSTS probe (AUDIT-02: at most one row per scan, written after the loop)
             # Phase 271 D-04.1: only an https:// response can be missing HSTS. RFC 6797
             # section 8.1: a user agent ignores the header over plain HTTP, so its
             # absence there is not a finding (plaintext has its own rows).
-            if (
-                urlparse(url).scheme == "https"
-                and probe_hsts(resp_headers)
-                and "hsts_missing" not in _dedup_seen
-            ):
-                _dedup_seen.add("hsts_missing")
-                findings.append(CryptoEndpoint(
-                    host=host,
-                    port=port,
-                    protocol="REST_FUZZ",
-                    service_detail="hsts_missing",
-                    # Phase 271 D-02: MEDIUM is the product's severity for a missing header.
-                    severity=REST_FUZZ_SEVERITY["hsts_missing"],
-                    tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}https",
-                    scanned_at=_scanned_at,
-                ))
+            # 271 review WR-01: only 2xx/3xx responses are judged.
+            if urlparse(url).scheme == "https" and 200 <= resp_status < 400:
+                hsts_judged = True
+                if not probe_hsts(resp_headers):
+                    hsts_present = True
 
             # (TLS-downgrade + cipher probes are connection-level and run once before this
             # loop — see the CR-02 block above. Not repeated per request.)
@@ -1150,5 +1146,20 @@ def _run_fuzz_dispatch(
 
     except Exception as exc:
         logger.error("REST fuzz scan error: %s", _scrub(exc, cred_ctx))
+
+    # 271 review WR-01: one hsts_missing row when at least one 2xx/3xx https response
+    # was judged and none of them carried the header (case-insensitive, D-04.1).
+    if hsts_judged and not hsts_present and "hsts_missing" not in _dedup_seen:
+        _dedup_seen.add("hsts_missing")
+        findings.append(CryptoEndpoint(
+            host=host,
+            port=port,
+            protocol="REST_FUZZ",
+            service_detail="hsts_missing",
+            # Phase 271 D-02: MEDIUM is the product's severity for a missing header.
+            severity=REST_FUZZ_SEVERITY["hsts_missing"],
+            tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}https",
+            scanned_at=_scanned_at,
+        ))
 
     return findings

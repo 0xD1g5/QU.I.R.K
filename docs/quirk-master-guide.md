@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,104 lines, in reading order.
+Five guides, 9,109 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1953,6 +1953,10 @@ to an `http://` URL.
   `findings-*.json` file that `ticket create` and SIEM export read.
 - **HSTS is an HTTPS-only rule.** `hsts_missing` is reported only for an HTTPS response. A missing
   header over plain HTTP is not a finding, because a client ignores it there (RFC 6797 section 8.1).
+  Only successful responses (2xx or 3xx) are judged, and the row is written only when none of them
+  carried the header, in any letter case. Error responses are not judged, because some servers
+  (nginx's `add_header` without `always`) send the header only on successful responses, and a
+  fuzzed request often gets a 400 or 404.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds, which on current OpenSSL 3.x means the NULL
   suites. RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered.
@@ -4851,7 +4855,8 @@ to know before wiring `--fuzz` into automation:
   finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
   carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
   finding. `hsts_missing` is reported only for an HTTPS response, because a browser ignores the
-  header over plain HTTP.
+  header over plain HTTP, and only when no successful (2xx or 3xx) HTTPS response in the run carried
+  the header. Error responses are not judged.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
   RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered. A fuzz

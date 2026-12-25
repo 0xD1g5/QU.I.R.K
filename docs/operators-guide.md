@@ -1094,7 +1094,8 @@ to know before wiring `--fuzz` into automation:
   finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
   carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
   finding. `hsts_missing` is reported only for an HTTPS response, because a browser ignores the
-  header over plain HTTP.
+  header over plain HTTP, and only when no successful (2xx or 3xx) HTTPS response in the run carried
+  the header. Error responses are not judged.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
   RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered. A fuzz
