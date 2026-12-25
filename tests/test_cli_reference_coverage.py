@@ -33,6 +33,14 @@ path (`derive_flags`), so the every-flag check has a leg that does not depend
 on the parser capture (273 WR-01: a pre-parser parsed first would be the only
 parser the capture ever sees).
 
+Fail closed (273 WR-06): a dispatch branch that builds no ArgumentParser
+after following calls (other than NO_OPTION_COMMANDS), an `add_parser` /
+`add_argument` / `add_subparsers` on a receiver that is not a known parser,
+a non-literal subcommand name or option string, non-literal positional
+`choices=`, and `ArgumentParser(parents=...)` all raise naming the line,
+instead of deriving nothing and leaving the gate to trust the generator.
+Annotated assignments and `async def` entry points are followed.
+
 Fail closed (W3): the generator and this deriver key on the same
 `argv[1] == "<str>"` predicate, so a dispatch written in any other shape
 would be invisible to both. Every `argv[1]` / `argv[1:]` use in main() must
@@ -196,10 +204,12 @@ class _Deriver(ast.NodeVisitor):
     `build_<cmd>_parser()` shape).
     """
 
-    def __init__(self, state: "_State", root: tuple, funcs: dict, env: dict | None = None):
+    def __init__(self, state: "_State", root: tuple, funcs: dict, env: dict | None = None,
+                 label: str = "run_scan.py"):
         self.s = state
         self.root = root
         self.funcs = funcs
+        self.label = label
         self.env: dict[str, _Value] = dict(env or {})
         self.values: dict[int, _Value | None] = {}
         self.returned: _Value | None = None
@@ -225,6 +235,11 @@ class _Deriver(ast.NodeVisitor):
         for t in node.targets:
             self._bind(t, node.value)
 
+    def visit_AnnAssign(self, node):  # 273 WR-06: `p: ArgumentParser = ...`
+        if node.value is not None:
+            self.visit(node.value)
+            self._bind(node.target, node.value)
+
     def visit_Return(self, node):
         if node.value is not None:
             self.visit(node.value)
@@ -244,41 +259,62 @@ class _Deriver(ast.NodeVisitor):
         self.generic_visit(node)
         self.values[id(node)] = self._call(node)
 
+    def _fail(self, node: ast.AST, what: str) -> None:
+        """273 WR-06: a shape the deriver cannot resolve fails closed instead
+        of silently deriving nothing (the gate would then trust the
+        generator's own walk, the Pitfall-1 situation)."""
+        raise ValueError(
+            f"{self.label} line {getattr(node, 'lineno', '?')}: {what}: "
+            f"{ast.unparse(node)}. tests/test_cli_reference_coverage.py cannot "
+            "derive command paths from it; build the parser in a shape it follows "
+            "or teach the deriver this one."
+        )
+
     def _call(self, call: ast.Call) -> _Value | None:
         f = call.func
         name = _call_name(call)
         recv = self._value_of(f.value) if isinstance(f, ast.Attribute) else None
         if name == "ArgumentParser":
+            if any(kw.arg == "parents" for kw in call.keywords):
+                self._fail(call, "ArgumentParser(parents=...) inherits flags from source "
+                                 "the deriver does not read")
             self.s.parsers += 1
             return ("parser", self.root)
-        if name == "add_subparsers" and recv and recv[0] == "parser":
+        if name == "add_subparsers":
+            if not (recv and recv[0] == "parser"):
+                self._fail(call, "add_subparsers on a receiver that is not a known parser")
             self.s.has_sub.add(recv[1])
             return ("subs", recv[1])
-        if name == "add_parser" and recv and recv[0] == "subs":
+        if name == "add_parser":
+            if not (recv and recv[0] == "subs"):
+                self._fail(call, "add_parser on a receiver that is not a known subparsers object")
             child = _str_arg0(call)
             if child is None:
-                return None
+                self._fail(call, "add_parser name is not a string literal")
             path = recv[1] + (child,)
             if path not in self.s.paths:
                 self.s.paths.append(path)
             if any(kw.arg == "help" and _is_suppress(kw.value) for kw in call.keywords):
                 self.s.hidden.add(path)
             return ("parser", path)
-        if name in ("add_argument_group", "add_mutually_exclusive_group") and recv \
-                and recv[0] in ("parser", "group"):
+        if name in ("add_argument_group", "add_mutually_exclusive_group"):
+            if not (recv and recv[0] in ("parser", "group")):
+                self._fail(call, f"{name} on a receiver that is not a known parser")
             return ("group", recv[1])
-        if name == "add_argument" and recv and recv[0] in ("parser", "group"):
+        if name == "add_argument":
+            if not (recv and recv[0] in ("parser", "group")):
+                self._fail(call, "add_argument on a receiver that is not a known parser or group")
             self._argument(recv[1], call)
             return None
         if isinstance(f, ast.Name) and f.id in self.funcs:
-            return self._follow(f.id)
+            return self._follow(f.id, call)
         return None
 
     def _argument(self, path: tuple, call: ast.Call) -> None:
-        strs = [a.value for a in call.args
-                if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-        if not strs:
-            return
+        if not call.args or not all(
+                isinstance(a, ast.Constant) and isinstance(a.value, str) for a in call.args):
+            self._fail(call, "add_argument name or option strings are not string literals")
+        strs = [a.value for a in call.args]
         if strs[0].startswith("-"):
             args = self.s.flags.setdefault(path, [])
             if tuple(strs) not in args:
@@ -286,18 +322,35 @@ class _Deriver(ast.NodeVisitor):
             return
         values = None
         for kw in call.keywords:
-            if kw.arg == "choices" and isinstance(kw.value, (ast.List, ast.Tuple)):
-                values = [e.value for e in kw.value.elts]
+            if kw.arg != "choices":
+                continue
+            if not (isinstance(kw.value, (ast.List, ast.Tuple)) and all(
+                    isinstance(e, ast.Constant) and isinstance(e.value, str)
+                    for e in kw.value.elts)):
+                self._fail(call, "positional choices are not a literal list of strings")
+            values = [e.value for e in kw.value.elts]
         self.s.positionals.setdefault(path, []).append(values)
 
-    def _follow(self, fname: str) -> _Value | None:
-        module_funcs, fn = self.funcs[fname]
+    def _follow(self, fname: str, call: ast.Call) -> _Value | None:
+        module_funcs, fn, label = self.funcs[fname]
         key = (id(module_funcs), fname)
         if key in self.s.stack:
             return None
+        # Bind the call's arguments to the callee's parameters, so a parser
+        # handed to a helper (`add_flags(parser)`) keeps its path.
+        env: dict[str, _Value] = {}
+        params = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+        for pname, arg in zip(params, call.args):
+            v = self._value_of(arg)
+            if v is not None:
+                env[pname] = v
+        for kw in call.keywords:
+            v = self._value_of(kw.value)
+            if kw.arg and v is not None:
+                env[kw.arg] = v
         self.s.stack.append(key)
         try:
-            sub = _Deriver(self.s, self.root, module_funcs)
+            sub = _Deriver(self.s, self.root, module_funcs, env, label)
             for st in fn.body:
                 sub.visit(st)
             return sub.returned
@@ -343,11 +396,12 @@ def _under(path: tuple, roots: list[tuple]) -> bool:
     return any(path[: len(r)] == r for r in roots)
 
 
-def _module_funcs(tree: ast.Module) -> dict:
+def _module_funcs(tree: ast.Module, label: str) -> dict:
+    """Top-level `def` and `async def` (273 WR-06) of a module, by name."""
     funcs: dict = {}
     for d in tree.body:
-        if isinstance(d, ast.FunctionDef):
-            funcs[d.name] = (funcs, d)
+        if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            funcs[d.name] = (funcs, d, label)
     return funcs
 
 
@@ -361,7 +415,7 @@ def _derive(run_scan_src: str, read_module: Callable[[str], str]) -> _State:
     tree = ast.parse(run_scan_src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
     _check_argv1_uses(fn)
-    funcs = _module_funcs(tree)
+    funcs = _module_funcs(tree, "run_scan.py")
     state = _State()
 
     # The default scan parser: main()'s own statements outside the dispatch
@@ -387,13 +441,25 @@ def _derive(run_scan_src: str, read_module: Callable[[str], str]) -> _State:
         branch_funcs = dict(funcs)
         for sub in ast.walk(node):
             if isinstance(sub, ast.ImportFrom) and (sub.module or "").startswith("quirk.cli."):
-                mfuncs = _module_funcs(ast.parse(read_module(sub.module)))
+                label = sub.module.replace(".", "/") + ".py"
+                mfuncs = _module_funcs(ast.parse(read_module(sub.module)), label)
                 for alias in sub.names:
                     if alias.name in mfuncs:
                         branch_funcs[alias.asname or alias.name] = mfuncs[alias.name]
+        before = state.parsers
         d = _Deriver(state, path, branch_funcs)
         for st in node.body:
             d.visit(st)
+        if state.parsers == before and name not in NO_OPTION_COMMANDS:
+            # 273 WR-06: fail closed. The branch reaches its parser through a
+            # shape not followed here (a factory, a class, a lambda, a
+            # module-level object), so nothing would be derived for it.
+            raise ValueError(
+                f"run_scan.py line {node.lineno}: dispatch branch {name!r} builds no "
+                "argparse.ArgumentParser the deriver can follow (after following "
+                "same-module and quirk.cli.* calls). Build it in a def the branch "
+                "calls, or teach tests/test_cli_reference_coverage.py the shape."
+            )
     for p in state.choice_paths():
         if p not in state.paths:
             state.paths.append(p)
@@ -589,6 +655,9 @@ def test_planted_dispatch_branch_is_reported_missing(built):
         MAIN_ANCHOR,
         MAIN_ANCHOR
         + '    if len(_sys.argv) > 1 and _sys.argv[1] == "zz-probe":\n'
+        # A branch that builds no parser now fails closed (273 WR-06), so the
+        # planted command builds one, like every real dispatch branch.
+        + "        argparse.ArgumentParser(prog='quirk zz-probe').parse_args(_sys.argv[2:])\n"
         + "        return\n",
         1,
     )
@@ -691,6 +760,72 @@ def test_hidden_subcommand_must_be_listed_to_be_skipped(built, monkeypatch):
     assert "quirk token zz" in missing_paths(paths, built)
     monkeypatch.setattr(sys.modules[__name__], "SUPPRESSED_FLAGS", (("quirk token", "zz"),))
     assert "quirk token zz" not in derive_paths(_live_run_scan(), read)
+
+
+# ---------------------------------------------------------------- WR-06 shapes
+# 273 WR-06: parser-building shapes the deriver must follow, or refuse, rather
+# than silently derive nothing and leave the gate trusting the generator.
+
+def _synthetic(branch: str, module: str = "") -> tuple[str, Callable[[str], str]]:
+    body = "".join(f"        {ln}\n" for ln in branch.strip("\n").split("\n"))
+    src = (
+        "import argparse\n\n"
+        + module
+        + "\n\ndef main():\n    import sys as _sys\n"
+        + '    if len(_sys.argv) > 1 and _sys.argv[1] == "zz":\n'
+        + body
+        + "        return\n"
+    )
+    return src, lambda mod: module
+
+
+_HELPER = """
+def build_zz_parser():
+    p = argparse.ArgumentParser()
+    s = p.add_subparsers()
+    s.add_parser("a")
+    return p
+"""
+
+
+@pytest.mark.parametrize(("branch", "module", "path"), [
+    ("build_zz_parser().parse_args()", _HELPER, "quirk zz a"),
+    ("p = build_zz_parser()\ns = p.add_subparsers()\ns.add_parser('b')", _HELPER.replace(
+        '    s = p.add_subparsers()\n    s.add_parser("a")\n', ""), "quirk zz b"),
+    ("parser: argparse.ArgumentParser = argparse.ArgumentParser()\n"
+     "sub: object = parser.add_subparsers()\nsub.add_parser('c')", "", "quirk zz c"),
+    ("from quirk.cli.zz_cmd import run_zz\nrun_zz([])",
+     "async def run_zz(argv):\n    p = argparse.ArgumentParser()\n"
+     "    s = p.add_subparsers()\n    s.add_parser('d')\n", "quirk zz d"),
+])
+def test_deriver_follows_parser_building_shapes(branch, module, path):
+    src, read = _synthetic(branch, module)
+    assert path in derive_paths(src, read)
+
+
+def test_deriver_follows_a_parser_passed_to_a_helper():
+    src, read = _synthetic(
+        "p = argparse.ArgumentParser()\nadd_flags(p)\np.parse_args()",
+        "def add_flags(parser):\n    parser.add_argument('--zz-x')\n",
+    )
+    assert derive_flags(src, read)["quirk zz"] == [("--zz-x",)]
+
+
+@pytest.mark.parametrize(("branch", "module", "message"), [
+    ("p = argparse.ArgumentParser()\np.add_argument('verb', choices=VERBS)", "VERBS = ['a']\n",
+     "choices"),
+    ("from quirk.cli.zz_cmd import run_zz\nrun_zz([])", "run_zz = make_runner()\n",
+     "no argparse.ArgumentParser"),
+    ("p = argparse.ArgumentParser()\ns = p.add_subparsers()\ns.add_parser(NAME)", "NAME = 'a'\n",
+     "add_parser"),
+    ("add_flags(object())", "def add_flags(parser):\n    parser.add_argument('--zz-x')\n",
+     "add_argument"),
+    ("p = argparse.ArgumentParser(parents=[base])", "", "parents="),
+])
+def test_deriver_fails_closed_on_unresolvable_shapes(branch, module, message):
+    src, read = _synthetic(branch, module)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        derive_paths(src, read)
 
 
 def test_non_eq_argv1_dispatch_fails_closed():
