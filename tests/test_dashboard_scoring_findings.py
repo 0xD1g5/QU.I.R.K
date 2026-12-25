@@ -97,8 +97,10 @@ def test_identity_finding_included_for_compare():
 
 def test_healthy_tls_row_has_no_extra_items():
     eps = [_healthy_tls()]
-    assert [i.model_dump() for i in derive_dashboard_finding_items(eps)] == [
-        f.model_dump() for f in _derive_findings(eps)
+    # Phase 272 D-01: the recipe adds finding_key; everything else is identical.
+    assert [i.model_dump(exclude={"finding_key"})
+            for i in derive_dashboard_finding_items(eps)] == [
+        f.model_dump(exclude={"finding_key"}) for f in _derive_findings(eps)
     ]
 
 

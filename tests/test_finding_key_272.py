@@ -278,3 +278,4 @@ def test_report_findings_have_no_finding_key():
     out = derive_report_findings(_all_rows())
     assert out
     assert all("finding_key" not in d for d in out)
+

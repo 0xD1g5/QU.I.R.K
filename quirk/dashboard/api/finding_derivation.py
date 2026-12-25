@@ -5,6 +5,20 @@ FastAPI-free: ``quirk.notify.dispatcher`` and the CLI scheduler import it
 without the ``[dashboard]`` extra installed.  Never import fastapi, starlette,
 ``quirk.dashboard.api.deps`` or ``middleware.auth`` here.  ``routes/scan.py``
 re-exports every public name for backward compatibility.
+
+Phase 272 D-05: four finding identities exist, and this module owns one of them.
+
+| Identity | Used by | Changes in 272? |
+|---|---|---|
+| ``finding_key`` | one finding within one derived list; storyline, drawer | added |
+| ticket fingerprint (270) | Jira label / ServiceNow correlation_id | no; it is the key's base |
+| ``compute_fingerprint`` | ``RemediationItemFingerprint``, closure, storyline theme join | no |
+| ``trends.finding_key`` tuple | Compare, Trends, notify diff across scans | no |
+
+``finding_key`` is unique within ONE derived list only (a ``-N`` suffix breaks
+base collisions), so a segment-filtered derivation can suffix differently from
+the unfiltered one. ``quirk.intelligence.trends.finding_key`` is a different
+function that returns a tuple; it is not this key (Pitfall 4).
 """
 from __future__ import annotations
 
