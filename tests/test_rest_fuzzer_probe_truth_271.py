@@ -555,3 +555,14 @@ def test_hsts_not_judged_when_every_response_is_an_error():
     rows, _ = _run("https://api.example.com", n=3, session=session)
     assert _by(rows, "hsts_missing") == []
 
+
+
+# ---------------------------------------------------------------------------
+# 271 review IN-08: one response with non-mapping headers does not end the run
+# ---------------------------------------------------------------------------
+
+def test_non_mapping_headers_on_one_response_do_not_end_the_run():
+    session = _seq_session(_resp(42, status=200), _resp({}, status=200), _resp({}, status=200))
+    rows, session = _run("https://api.example.com", n=3, session=session)
+    assert session.request.call_count == 3
+    assert len(_by(rows, "hsts_missing")) == 1

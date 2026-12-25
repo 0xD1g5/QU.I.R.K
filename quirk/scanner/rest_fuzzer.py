@@ -1045,10 +1045,17 @@ def _run_fuzz_dispatch(
             # section 8.1: a user agent ignores the header over plain HTTP, so its
             # absence there is not a finding (plaintext has its own rows).
             # 271 review WR-01: only 2xx/3xx responses are judged.
+            # 271 review IN-08: a response whose headers are not a mapping is skipped
+            # (not judged) instead of raising out of the loop and ending the run.
             if urlparse(url).scheme == "https" and 200 <= resp_status < 400:
-                hsts_judged = True
-                if not probe_hsts(resp_headers):
-                    hsts_present = True
+                try:
+                    missing = probe_hsts(resp_headers)
+                except Exception as exc:
+                    logger.debug("HSTS check skipped for one response: %s", _scrub(exc, cred_ctx))
+                else:
+                    hsts_judged = True
+                    if not missing:
+                        hsts_present = True
 
             # (TLS-downgrade + cipher probes are connection-level and run once before this
             # loop — see the CR-02 block above. Not repeated per request.)
