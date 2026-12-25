@@ -765,7 +765,7 @@ def run_fuzz_scan(
             port=_parsed_base.port or (443 if _parsed_base.scheme == "https" else 80),
             protocol="REST_FUZZ",
             service_detail="http_creds",
-            severity="MEDIUM",
+            severity=REST_FUZZ_SEVERITY["http_creds"],
             scanned_at=_now_utc(),
         ))
 
@@ -882,10 +882,17 @@ def _run_fuzz_dispatch(
             limiter.acquire()
             budget_used += 1
             try:
-                if _probe_tls_downgrade(_pinned_ip, port, server_hostname=host):
+                accepted = _probe_tls_downgrade(_pinned_ip, port, server_hostname=host)
+                # Phase 271 D-02: the product's severity for the same fact (legacy TLS
+                # accepted alongside 1.2+ is LOW), so this kind leaves fuzz_finding_count
+                # (CRITICAL/HIGH only). D-05: the marker is built only from the
+                # OpenSSL-reported version string (266 D-04: no URL, header or body).
+                if isinstance(accepted, str) and accepted:
                     findings.append(CryptoEndpoint(
                         host=host, port=port, protocol="REST_FUZZ",
-                        service_detail="tls_downgrade_accepted", severity="HIGH",
+                        service_detail="tls_downgrade_accepted",
+                        severity=REST_FUZZ_SEVERITY["tls_downgrade_accepted"],
+                        tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}accepted={accepted}",
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
@@ -894,10 +901,13 @@ def _run_fuzz_dispatch(
             limiter.acquire()
             budget_used += 1
             try:
-                if _probe_cipher_weak(_pinned_ip, port, server_hostname=host):
+                negotiated = _probe_cipher_weak(_pinned_ip, port, server_hostname=host)
+                if isinstance(negotiated, str) and negotiated:
                     findings.append(CryptoEndpoint(
                         host=host, port=port, protocol="REST_FUZZ",
-                        service_detail="cipher_weak", severity="HIGH",
+                        service_detail="cipher_weak",
+                        severity=REST_FUZZ_SEVERITY["cipher_weak"],
+                        tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}negotiated={negotiated}",
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
@@ -905,8 +915,9 @@ def _run_fuzz_dispatch(
 
     # AUDIT-02: per-scan dedup set — each finding type is emitted at most once per
     # run_fuzz_scan call, regardless of how many operations match.  Keyed by the
-    # service_detail literal (hsts_missing; http_creds is spec-level and emitted once
-    # by run_fuzz_scan before dispatch, Phase 266 D-07).
+    # service_detail literal (hsts_missing and, Phase 271 D-03, alg_confusion;
+    # http_creds is spec-level and emitted once by run_fuzz_scan before dispatch,
+    # Phase 266 D-07).
     _dedup_seen: set = set()
 
     # Enumerate GET-only operations via schemathesis (FUZZ-02 guardrail 1)
@@ -985,7 +996,7 @@ def _run_fuzz_dispatch(
                 continue
 
             resp_status = getattr(response, "status_code", 0)
-            resp_headers = dict(getattr(response, "headers", {}))
+            resp_headers = getattr(response, "headers", {}) or {}
 
             # 5xx cascade tracker (FUZZ-02 guardrail 6)
             # D-06 (TD-02): consecutive_failures counts both 5xx and request
@@ -1003,14 +1014,23 @@ def _run_fuzz_dispatch(
             # ---- Crypto probes ----
 
             # HSTS probe (AUDIT-02: emit at most once per scan via _dedup_seen)
-            if probe_hsts(resp_headers) and "hsts_missing" not in _dedup_seen:
+            # Phase 271 D-04.1: only an https:// response can be missing HSTS. RFC 6797
+            # section 8.1: a user agent ignores the header over plain HTTP, so its
+            # absence there is not a finding (plaintext has its own rows).
+            if (
+                urlparse(url).scheme == "https"
+                and probe_hsts(resp_headers)
+                and "hsts_missing" not in _dedup_seen
+            ):
                 _dedup_seen.add("hsts_missing")
                 findings.append(CryptoEndpoint(
                     host=host,
                     port=port,
                     protocol="REST_FUZZ",
                     service_detail="hsts_missing",
-                    severity="HIGH",
+                    # Phase 271 D-02: MEDIUM is the product's severity for a missing header.
+                    severity=REST_FUZZ_SEVERITY["hsts_missing"],
+                    tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}https",
                     scanned_at=_scanned_at,
                 ))
 
@@ -1057,15 +1077,18 @@ def _run_fuzz_dispatch(
                                 consecutive_failures += 1
                             else:
                                 consecutive_failures = 0
-                            if 200 <= alg_status < 300:
-                                # Server accepted the forged HS256 token — CRITICAL
+                            if 200 <= alg_status < 300 and "alg_confusion" not in _dedup_seen:
+                                # Server accepted the forged HS256 token — CRITICAL.
+                                # Phase 271 D-03 / A-02: one row per run; the forged
+                                # request is still sent for every operation.
+                                _dedup_seen.add("alg_confusion")
                                 findings.append(CryptoEndpoint(
                                     host=host,
                                     port=port,
                                     protocol="REST_FUZZ",
                                     # No raw token in any field — T-96-06
                                     service_detail="alg_confusion",
-                                    severity="CRITICAL",
+                                    severity=REST_FUZZ_SEVERITY["alg_confusion"],
                                     scanned_at=_scanned_at,
                                 ))
                         except Exception as exc:

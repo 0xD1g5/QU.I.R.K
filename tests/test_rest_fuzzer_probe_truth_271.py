@@ -18,6 +18,7 @@ import socket
 import ssl
 import threading
 import warnings
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -260,3 +261,153 @@ def test_weak_contexts_are_confined_to_the_two_probe_functions():
 
     walk(tree, None)
     assert offenders == []
+
+
+# ---------------------------------------------------------------------------
+# Mocked dispatch (runs in CI: schemathesis is absent there)
+# ---------------------------------------------------------------------------
+
+class _FakeOk:
+    def __init__(self, op=None):
+        self._op = op
+
+    def ok(self):
+        return self._op
+
+
+def _ops(n):
+    out = []
+    for i in range(n):
+        res = MagicMock(spec=_FakeOk)
+        case = MagicMock()
+        case.as_transport_kwargs.return_value = {
+            "method": "GET", "url": f"{BASE_HOLDER[0]}/p{i}",
+        }
+        op = MagicMock()
+        op.as_strategy.return_value.example.return_value = case
+        res.ok.return_value = op
+        out.append(res)
+    return out
+
+
+BASE_HOLDER = ["https://api.example.com"]
+
+
+def _scope():
+    s = MagicMock()
+    s.ok = True
+    s.resolved_ip = "93.184.216.34"
+    return s
+
+
+def _resp(headers=None, status=200):
+    r = MagicMock()
+    r.status_code = status
+    r.headers = headers if headers is not None else {}
+    return r
+
+
+def _run(base, headers=None, tls=None, cipher=None, n=3, run_alg=False, session=None,
+         alg_status=200, bearer=True):
+    BASE_HOLDER[0] = base
+    session = session or MagicMock()
+    if not isinstance(session.request.side_effect, list) and session.request.side_effect is None:
+        session.request.return_value = _resp(headers, status=200)
+    cfg = MagicMock()
+    cfg.security.allow_internal_targets = False
+    mod = MagicMock()
+    sch = MagicMock()
+    sch.include.return_value.get_all_operations.return_value = _ops(n)
+    mod.openapi.from_dict.return_value = sch
+    kw = {}
+    if run_alg:
+        cred = MagicMock()
+        cred.scheme = "bearer"
+        cred.bearer_declared_alg.return_value = "RS256"
+        cred._secret_buf = b"a.b.c"
+        cred.as_headers.return_value = {}
+        cred.query_param.return_value = None
+        cred.redact.side_effect = lambda t: t
+        kw["cred_ctx"] = cred
+    with patch.object(rf, "SCHEMATHESIS_AVAILABLE", True), \
+         patch.object(rf, "_SchemaOk", _FakeOk), \
+         patch.object(rf, "schemathesis", mod, create=True), \
+         patch.object(rf, "validate_external_url", return_value=_scope()), \
+         patch.object(rf, "_probe_tls_downgrade", return_value=tls), \
+         patch.object(rf, "_probe_cipher_weak", return_value=cipher), \
+         patch.object(rf, "_fetch_jwks_public_key_pem", return_value=b"PEM"), \
+         patch.object(rf, "_forge_hs256_token", return_value=b"forged"):
+        rows = rf.run_fuzz_scan(
+            spec_dict={"openapi": "3.0.0"}, base_url=base, cfg=cfg, budget=50,
+            prompt_fn=lambda _: "CONFIRM", is_tty=True, _session=session,
+            run_alg_confusion=run_alg, **kw,
+        )
+    return rows, session
+
+
+def _by(rows, kind):
+    return [r for r in rows if r.service_detail == kind]
+
+
+def test_hsts_missing_once_on_https_with_marker():
+    rows, _ = _run("https://api.example.com")
+    hsts = _by(rows, "hsts_missing")
+    assert len(hsts) == 1
+    assert hsts[0].severity == "MEDIUM"
+    assert hsts[0].tls_enum_notes == "rest_fuzz_observed:https"
+    assert hsts[0].tls_version is None and hsts[0].cipher_suite is None
+
+
+def test_hsts_present_case_insensitive_emits_nothing():
+    from requests.structures import CaseInsensitiveDict
+
+    hdr = CaseInsensitiveDict({"Strict-Transport-Security": "max-age=31536000"})
+    rows, _ = _run("https://api.example.com", headers=hdr)
+    assert _by(rows, "hsts_missing") == []
+
+
+def test_hsts_never_emitted_for_http_base():
+    rows, _ = _run("http://api.example.com")
+    assert _by(rows, "hsts_missing") == []
+
+
+def test_connection_probe_rows_carry_severity_and_observation():
+    rows, _ = _run("https://api.example.com", tls="TLSv1", cipher="ECDHE-RSA-NULL-SHA")
+    td = _by(rows, "tls_downgrade_accepted")
+    cw = _by(rows, "cipher_weak")
+    assert len(td) == 1 and len(cw) == 1
+    assert td[0].severity == "LOW"
+    assert td[0].tls_enum_notes == "rest_fuzz_observed:accepted=TLSv1"
+    assert cw[0].severity == "HIGH"
+    assert cw[0].tls_enum_notes == "rest_fuzz_observed:negotiated=ECDHE-RSA-NULL-SHA"
+
+
+@pytest.mark.parametrize("val", [None, False])
+def test_falsy_probe_results_emit_no_rows(val):
+    rows, _ = _run("https://api.example.com", tls=val, cipher=val)
+    assert _by(rows, "tls_downgrade_accepted") == []
+    assert _by(rows, "cipher_weak") == []
+
+
+def test_alg_confusion_one_row_per_run_and_request_count_unchanged():
+    rows, session = _run("https://api.example.com", n=3, run_alg=True)
+    alg = _by(rows, "alg_confusion")
+    assert len(alg) == 1
+    assert alg[0].severity == "CRITICAL"
+    assert alg[0].tls_enum_notes is None
+    forged_calls = [
+        c for c in session.request.call_args_list
+        if "Authorization" in (c.kwargs.get("headers") or {})
+        and "forged" in c.kwargs["headers"]["Authorization"]
+    ]
+    # A-02: still one forged request per dispatched operation (3), only the row dedupes.
+    assert len(forged_calls) == 3
+
+
+def test_fuzz_rows_use_known_literals_and_catalogue_severity():
+    rows, _ = _run("https://api.example.com", tls="TLSv1", cipher="X-NULL", n=2, run_alg=True)
+    known = set(REST_FUZZ_SEVERITY) | set(REST_FUZZ_INFO_KINDS)
+    for r in rows:
+        assert r.service_detail in known
+        if r.service_detail in REST_FUZZ_SEVERITY:
+            assert r.severity == REST_FUZZ_SEVERITY[r.service_detail]
