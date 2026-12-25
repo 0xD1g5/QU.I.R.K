@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.34
 milestone_name: Operator Surfaces Truth
 status: executing
-last_updated: "2026-12-25T00:30:00.000Z"
-last_activity: "2026-12-24 -- Phase 269 Dashboard Text & State Truth complete (VERIFICATION passed 5/5 after the SC2 gap fix, branch CI green at 747c6cdb); next Phase 270"
+last_updated: "2026-12-25T04:30:00.000Z"
+last_activity: "2026-12-24 -- Phase 270 Notifications & Ticketing Truth complete (VERIFICATION passed 5/5, branch CI green at 6175db83); next Phase 271"
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 48
-  completed_plans: 18
-  percent: 29
+  completed_plans: 28
+  percent: 43
 ---
 
 # Project State
@@ -1659,9 +1659,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 270 of 268–274 (next to execute)
-Plan: — (Phases 270–273 planned and verified; 273 passed after 3 plan-check rounds with A-09/A-10 locked)
-Status: Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
+Phase: 271 of 268–274 (next to execute)
+Plan: — (Phases 271–273 planned and verified; 273 passed after 3 plan-check rounds with A-09/A-10 locked)
+Status: Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
 
 ## v5.33 Close Record — superseded as Current Position 2026-12-24 (v5.34 opened)
 

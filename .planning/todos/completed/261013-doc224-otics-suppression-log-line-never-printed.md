@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS (fork B4); ledger row DCL-OPS-B-0385 (docs/operators-guide.md §12 "Where to look when PLCs stop being fingerprinted")
 priority: medium
 area: quirk/cli/scheduler_cmd.py (_materialize_scan_config suppression log), run_scan.py (no logging configuration)
-status: pending
+status: completed
 resolves_phase: 270
 owner: "999.136"
 security_screening: not-sensitive
@@ -41,3 +41,7 @@ A safety control that silently removes coverage should be visible.
   already captures the record with `caplog` (`test_dispatch_time_sub_floor_strips_otics_keys`), so the test change is
   small. **UNKNOWN**: whether a persistent record on `scheduled_runs` is wanted (that is an M with a migration).
   No spike needed.
+
+## Resolution (Phase 270, 2026-12-24)
+
+- [x] Fixed by 270-03 `2d3d3f8d`: the OT/ICS strip reason is logged at WARNING, so it reaches stderr with no logging configured. Evidence: `tests/test_otics_cadence_floor.py::test_strip_reason_on_stderr_no_logging_config` (real subprocess). A persistent record on scheduled_runs is ledger row `261224-otics-strip-not-recorded-on-scheduled-runs`. Phase 270 VERIFICATION and branch CI at the close sha (6175db83) are recorded in 270-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

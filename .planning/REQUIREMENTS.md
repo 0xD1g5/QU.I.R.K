@@ -93,31 +93,31 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Notifications and ticketing truth (NOTIFY, TICKET, SIEM, OTICS)
 
-- [ ] **NOTIFY-08**: A notification channel (email, webhook, Slack) with `allow_internal: true` set in YAML
+- [x] **NOTIFY-08**: A notification channel (email, webhook, Slack) with `allow_internal: true` set in YAML
   delivers to an RFC1918 or loopback host; without it both are refused; cloud-metadata addresses are refused
   either way; the dashboard shows the key read-only with a server-policy reason in the parity table
   (`261012-doc224-notify-channels-cannot-reach-internal-hosts`).
-- [ ] **NOTIFY-09**: A `QUIRK_CONFIG_PATH` file that exists but fails to parse produces a WARNING naming the
+- [x] **NOTIFY-09**: A `QUIRK_CONFIG_PATH` file that exists but fails to parse produces a WARNING naming the
   file and the error class (no file content), and never raises
   (`261013-doc224-notifications-config-parse-failure-is-silent`, remaining part).
-- [ ] **NOTIFY-10**: A Slack delivery skipped because `slack_sdk` is missing or the webhook env var is unset is
+- [x] **NOTIFY-10**: A Slack delivery skipped because `slack_sdk` is missing or the webhook env var is unset is
   recorded as skipped (with its reason), never `ok` (`261013-doc224-skipped-slack-delivery-audited-as-ok`,
   remaining part).
-- [ ] **NOTIFY-11**: Drift notifications compare the two most recent complete scan runs, regardless of sensor
+- [x] **NOTIFY-11**: Drift notifications compare the two most recent complete scan runs, regardless of sensor
   pushes stored between them (`261015-find-notifier-sensor-sessions-interleave-with-scan-runs`).
-- [ ] **TICKET-05**: `quirk ticket create` exits non-zero when every dispatch failed and with a distinct code
+- [x] **TICKET-05**: `quirk ticket create` exits non-zero when every dispatch failed and with a distinct code
   when some failed, and its summary counts failures (`261012-doc224-ticket-create-exits-0-when-every-dispatch-failed`).
-- [ ] **TICKET-06**: `quirk ticket create` against an unreachable backend or an uninitialised database exits
+- [x] **TICKET-06**: `quirk ticket create` against an unreachable backend or an uninitialised database exits
   non-zero with one `ERROR:` line and no traceback, and failed rows persist
   (`261013-doc224-ticket-create-unreachable-backend-and-uninitialised-db`, remaining part).
-- [ ] **TICKET-07**: Findings that differ only by `instance` get distinct ticket fingerprints, and fingerprints
+- [x] **TICKET-07**: Findings that differ only by `instance` get distinct ticket fingerprints, and fingerprints
   of instance-less findings are unchanged (`261202-ticket-fingerprint-collapses-multi-key-findings`).
-- [ ] **TICKET-08**: The fingerprint docstring and alias comments name the title families that actually
+- [x] **TICKET-08**: The fingerprint docstring and alias comments name the title families that actually
   re-key, and a test pins normalisation of the container-image prefixes against real evaluator titles
   (`261013-doc224-ticket-rekey-targets-dashboard-only-title`, remaining part).
-- [ ] **SIEM-03**: `quirk export --siem` never exits non-zero after every event was delivered (an audit-write
+- [x] **SIEM-03**: `quirk export --siem` never exits non-zero after every event was delivered (an audit-write
   failure on an uninitialised database is a warning) (`261012-doc224-ticket-create-exits-0-…`, SIEM half).
-- [ ] **OTICS-07**: When a scheduled run strips Modbus/BACnet below the cadence floor, the reason reaches the
+- [x] **OTICS-07**: When a scheduled run strips Modbus/BACnet below the cadence floor, the reason reaches the
   scheduler's stderr with no logging configuration (`261013-doc224-otics-suppression-log-line-never-printed`).
 
 ### REST fuzz findings (FUZZ, SCORE)
@@ -208,16 +208,16 @@ Phase 274 cuts the tag and changes no score code.
 | STORY-03 | Phase 269 | Complete |
 | A11Y-06 | Phase 269 | Complete |
 | A11Y-07 | Phase 269 | Complete |
-| NOTIFY-08 | Phase 270 | Pending |
-| NOTIFY-09 | Phase 270 | Pending |
-| NOTIFY-10 | Phase 270 | Pending |
-| NOTIFY-11 | Phase 270 | Pending |
-| TICKET-05 | Phase 270 | Pending |
-| TICKET-06 | Phase 270 | Pending |
-| TICKET-07 | Phase 270 | Pending |
-| TICKET-08 | Phase 270 | Pending |
-| SIEM-03 | Phase 270 | Pending |
-| OTICS-07 | Phase 270 | Pending |
+| NOTIFY-08 | Phase 270 | Complete |
+| NOTIFY-09 | Phase 270 | Complete |
+| NOTIFY-10 | Phase 270 | Complete |
+| NOTIFY-11 | Phase 270 | Complete |
+| TICKET-05 | Phase 270 | Complete |
+| TICKET-06 | Phase 270 | Complete |
+| TICKET-07 | Phase 270 | Complete |
+| TICKET-08 | Phase 270 | Complete |
+| SIEM-03 | Phase 270 | Complete |
+| OTICS-07 | Phase 270 | Complete |
 | FUZZ-09 | Phase 271 | Pending |
 | FUZZ-10 | Phase 271 | Pending |
 | FUZZ-11 | Phase 271 | Pending |

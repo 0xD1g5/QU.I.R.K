@@ -124,7 +124,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 
 - [x] **Phase 268: Export & Compare Truth** (completed 2026-12-24) - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
 - [x] **Phase 269: Dashboard Text & State Truth** (completed 2026-12-24) - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
-- [ ] **Phase 270: Notifications & Ticketing Truth** - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
+- [x] **Phase 270: Notifications & Ticketing Truth** (completed 2026-12-24) - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
 - [ ] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
 - [ ] **Phase 272: Finding Identity & Closure Truth** - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [ ] **Phase 273: Generated CLI Reference** - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
@@ -191,16 +191,16 @@ Plans:
   5. Findings that differ only by `instance` get distinct ticket fingerprints while instance-less fingerprints are unchanged, a test pins container-image prefix normalisation against real evaluator titles, and the fingerprint docstring names the title families that actually re-key; a scheduled run that strips Modbus/BACnet below the cadence floor prints the reason on stderr with no logging configuration.
 **Plans**: 10 plans
 Plans:
-- [ ] 270-01-PLAN.md — Notify allow_internal opt-in (admin refusal first), strict parse, channel wiring, parse-failure WARNING (wave 1)
-- [ ] 270-02-PLAN.md — TicketingChannel.compute_ticket_fingerprint, status-returning dispatch_finding, re-key docstring/comment pins (wave 1)
-- [ ] 270-03-PLAN.md — Notifier pairs scan runs only (scan_runs_only); OT/ICS strip reason at WARNING on stderr (wave 1)
-- [ ] 270-04-PLAN.md — Settings › Notifications read-only allow_internal line and save notice (wave 1)
-- [ ] 270-05-PLAN.md — YAML_ONLY_REASONS + parity enumerator/rows + configuration.md table, one commit (wave 2)
-- [ ] 270-06-PLAN.md — Slack DeliverySkipped audited as skipped (wave 2)
-- [ ] 270-07-PLAN.md — ticket create exit 0/3/2 + one-line ERROR + init_db; export --siem exit by delivery (wave 2)
-- [ ] 270-08-PLAN.md — Docs, CHANGELOG, master guide, vault guide sync (wave 3)
-- [ ] 270-09-PLAN.md — UAT Series 270, coverage worklist, vault UAT sync (wave 4)
-- [ ] 270-10-PLAN.md — LEDGER evidence + 7 follow-up rows, dashboard bundle rebuild, vault phase note (wave 4)
+- [x] 270-01-PLAN.md — Notify allow_internal opt-in (admin refusal first), strict parse, channel wiring, parse-failure WARNING (wave 1)
+- [x] 270-02-PLAN.md — TicketingChannel.compute_ticket_fingerprint, status-returning dispatch_finding, re-key docstring/comment pins (wave 1)
+- [x] 270-03-PLAN.md — Notifier pairs scan runs only (scan_runs_only); OT/ICS strip reason at WARNING on stderr (wave 1)
+- [x] 270-04-PLAN.md — Settings › Notifications read-only allow_internal line and save notice (wave 1)
+- [x] 270-05-PLAN.md — YAML_ONLY_REASONS + parity enumerator/rows + configuration.md table, one commit (wave 2)
+- [x] 270-06-PLAN.md — Slack DeliverySkipped audited as skipped (wave 2)
+- [x] 270-07-PLAN.md — ticket create exit 0/3/2 + one-line ERROR + init_db; export --siem exit by delivery (wave 2)
+- [x] 270-08-PLAN.md — Docs, CHANGELOG, master guide, vault guide sync (wave 3)
+- [x] 270-09-PLAN.md — UAT Series 270, coverage worklist, vault UAT sync (wave 4)
+- [x] 270-10-PLAN.md — LEDGER evidence + 7 follow-up rows, dashboard bundle rebuild, vault phase note (wave 4)
 **UI hint**: yes
 
 ### Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2

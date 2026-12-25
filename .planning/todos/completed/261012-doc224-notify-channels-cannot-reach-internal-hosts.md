@@ -4,7 +4,7 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (configuration.md Notifications, Security controls)
 priority: low
 area: quirk/notify/channels/email.py, webhook.py, slack.py (validate_external_url without allow_internal), quirk/notify/config.py
-status: pending
+status: completed
 resolves_phase: 270
 owner: "999.135"
 ---
@@ -35,3 +35,7 @@ therefore fails every delivery with `ValueError: SSRF blocked (internal_ip) ...`
 **CONFIRMED** by the three calls above and by reading the three channel modules. Effort **S** (two config fields, three call
 sites, tests). Unknown: whether the omission is a deliberate hardening choice for hosted consoles; if so, gate the new key behind
 the same operator-only config the other `allow_internal` flags use.
+
+## Resolution (Phase 270, 2026-12-24)
+
+- [x] Fixed by 270-01 `40753d54` (per-channel `allow_internal`, set only in config.yaml), `e1aea87e` (PUT /api/settings refuses it as server policy), 270-04 `77789cb7` (Settings shows it read-only) and 270-05 `745ba9bf` (YAML-only parity rows). Review fixes `926c5ebb` (link-local, ECS/EKS credential and OCI metadata addresses refused even with the opt-in), `be099ec0` (Slack no longer follows redirects), `541a4c75` (copy says what the pre-send check guarantees; DNS pinning is ledger row `261224-notify-channels-not-dns-pinned`) and `ad38dd4b` (job YAML strips the key). Evidence: `tests/test_notify_ssrf.py`, `tests/test_url_allowlist_ssrf.py`, `tests/test_server_settings_notify_schema.py`, settings-sections vitest. Phase 270 VERIFICATION and branch CI at the close sha (6175db83) are recorded in 270-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

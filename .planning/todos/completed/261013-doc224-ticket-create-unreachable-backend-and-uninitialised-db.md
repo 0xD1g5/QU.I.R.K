@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS fork G; ledger row DCL-OPS-C-0033 (docs/operators-guide.md §21 Command Reference)
 priority: low
 area: quirk/cli/ticket_cmd.py (channel construction, audit DB path)
-status: pending
+status: completed
 resolves_phase: 270
 owner: "999.135"
 ---
@@ -32,3 +32,7 @@ intended per-finding behaviour.
 - **CONFIRMED** by the probe and by reading `quirk/cli/ticket_cmd.py:144-180` and `quirk/ticketing/jira.py:78-82`.
 - **LIKELY** effort **S**: widen two except clauses (or wrap construction in `except Exception` with `safe_str`) and add
   one `init_db` call; tests can monkeypatch `JIRA` to raise. No spike needed.
+
+## Resolution (Phase 270, 2026-12-24)
+
+- [x] Fixed by 270-07 `38e9b569`: init_db runs before the backend is built, so failed rows persist on a fresh database, and a backend init error prints one `ERROR:` line with no traceback; review `39db6498` moves the missing-block check before init_db, and `6175db83` updates the db-resolution harness to prove init_db gets the resolved path. Evidence: `tests/test_ticket_cmd.py`, `tests/test_cli_db_resolution.py`. Jira's ~95 s connect is ledger row `261224-ticket-jira-connect-has-no-timeout`. Phase 270 VERIFICATION and branch CI at the close sha (6175db83) are recorded in 270-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

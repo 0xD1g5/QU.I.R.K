@@ -4,7 +4,7 @@ created: 2026-10-12
 source: Phase 224 doc-claim ledger (DOC-04, D-10); ledger rows DCL-CONFIG-B-* (configuration.md Jira / ServiceNow CLI usage; SIEM export)
 priority: medium
 area: quirk/cli/ticket_cmd.py, quirk/ticketing/base.py (dispatch_finding), quirk/cli/export_cmd.py
-status: pending
+status: completed
 resolves_phase: 270
 owner: "999.135"
 ---
@@ -33,3 +33,7 @@ Two exit-code mismatches found while verifying the Jira, ServiceNow and SIEM sec
 dispatch); item 2 by running `export --siem` against a fresh empty `QUIRK_DB_PATH` with a loopback UDP listener. Effort **S** each.
 Unknown: whether scripts already rely on the exit-0 behaviour (search `docs/` and `deploy` files for `ticket create` before
 changing it).
+
+## Resolution (Phase 270, 2026-12-24)
+
+- [x] Fixed by 270-07 `38e9b569`: `quirk ticket create` exits 0 when every dispatch is ok, 3 on a mix and 2 when all failed, with a summary line and a WARNING naming integration_deliveries; review `95dd3afb` makes one malformed finding a single failed dispatch. Evidence: `tests/test_ticket_cmd.py`. Phase 270 VERIFICATION and branch CI at the close sha (6175db83) are recorded in 270-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.

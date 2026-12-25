@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork E); ledger row DCL-OPS-B-0352 (docs/operators-guide.md §9.12 "Failure isolation")
 priority: low
 area: quirk/notify/config.py (load_notifications_config)
-status: pending
+status: completed
 resolves_phase: 270
 owner: "999.135"
 ---
@@ -37,3 +37,7 @@ The operators-guide now lists "the file failed to parse" as a third cause of "no
 - **LIKELY** effort **S**: one `logger.warning` in the except branch plus a test; `safe_str` is already used in
   `quirk/notify/dispatcher.py:39` for the same purpose. **UNKNOWN**: whether Pitfall 1 (a `.db` path passed as the
   config) should stay silent; a `.db` suffix check would keep it. No spike needed.
+
+## Resolution (Phase 270, 2026-12-24)
+
+- [x] Fixed by 270-01 `6dbfcf5a`: a QUIRK_CONFIG_PATH file that fails to parse logs one WARNING with the path, error class and line/column, never message text; review `db2106a5` adds the line for errors that carry `.line`. Evidence: `tests/test_notify_config.py`. Phase 270 VERIFICATION and branch CI at the close sha (6175db83) are recorded in 270-VERIFICATION.md. Ledger rows stay OPEN with branch evidence until the v5.34 milestone PR merges to main.
