@@ -18,6 +18,7 @@ from sqlalchemy.orm import sessionmaker
 
 from quirk.dashboard.api.app import create_app
 from quirk.dashboard.api.deps import get_db
+from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.dashboard.api.finding_derivation import (
     FINDING_KEY_RE,
     base_finding_key,
@@ -240,7 +241,25 @@ def test_segment_filter_and_unfiltered_lift():
     _persist(Session, _fam("kerberos_rc4"), segment="dmz")
     corp = [f for f in _latest(client, scan_id=RUN, segment="corp")]
     assert corp
-    f = corp[0]
+    # WR-04 (272 review): seed a theme row for a bridged corp finding, so the
+    # theme join finds a slug and the lift really runs.
+    f = next(x for x in corp if canonical_cli_title(x["title"]) is not None)
+    db = Session()
+    db.add(RemediationItemFingerprint(
+        slug="high-impact-findings", scan_run_id=RUN,
+        finding_fingerprint=TicketingChannel.compute_fingerprint({
+            "host": f["host"], "port": f["port"],
+            "title": canonical_cli_title(f["title"]),
+        }),
+        host=f["host"], port=f["port"],
+        finding_title=canonical_cli_title(f["title"]), state="open"))
+    db.commit()
+    total_rows = db.query(CryptoEndpoint).filter(
+        CryptoEndpoint.scan_run_id == RUN).count()
+    corp_rows = db.query(CryptoEndpoint).filter(
+        CryptoEndpoint.scan_run_id == RUN, CryptoEndpoint.segment == "corp").count()
+    db.close()
+    assert total_rows > corp_rows > 0
     ok = _by_key(client, f["finding_key"], scan_id=RUN, segment="corp")
     assert ok.status_code == 200
     assert ok.json()["finding_key"] == f["finding_key"]
@@ -257,10 +276,12 @@ def test_segment_filter_and_unfiltered_lift():
         return real(db, eps, run)
 
     with patch.object(mod, "lift_context_for_endpoints", spy):
-        _by_key(client, f["finding_key"], scan_id=RUN, segment="corp")
-        _by_key(client, f["finding_key"], scan_id=RUN)
-    if seen:
-        assert len(set(seen["n"])) == 1, seen
+        filtered = _by_key(client, f["finding_key"], scan_id=RUN, segment="corp")
+        unfiltered = _by_key(client, f["finding_key"], scan_id=RUN)
+    assert filtered.status_code == unfiltered.status_code == 200
+    assert filtered.json()["theme_status"] == "themed"
+    # one lift per request, each over every row in the scan (corp + dmz)
+    assert seen.get("n") == [total_rows, total_rows], (seen, total_rows, corp_rows)
 
 
 def test_parity_with_legacy_route_for_id_bearing_findings():
