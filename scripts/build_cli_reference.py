@@ -492,5 +492,20 @@ def build() -> str:
     return render(capture_all())
 
 
+def main() -> None:
+    """Write the page as UTF-8 bytes (273 WR-05).
+
+    Built in full before anything is written, then written to the binary
+    stdout: a text-mode stdout takes its encoding from the locale, so a
+    latin-1 or cp1252 shell crashed on the em dash (after `>` had already
+    truncated the committed file) or wrote different bytes, and Windows
+    would also translate newlines.
+    """
+    data = build().encode("utf-8")
+    sys.stdout.flush()
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+
 if __name__ == "__main__":
-    sys.stdout.write(build())
+    main()

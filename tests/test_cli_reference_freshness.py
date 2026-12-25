@@ -140,3 +140,19 @@ def test_cli_reference_is_environment_independent(tmp_path):
     )
     for root in ("a", "b"):
         assert sorted(os.listdir(tmp_path / root / "db")) == []
+
+
+def test_cli_reference_bytes_do_not_depend_on_stdout_encoding(tmp_path):
+    """273 WR-05: the page holds non-ASCII (the banner's em dash, an arrow in
+    a help string). Written through a text-mode stdout it crashed under a
+    latin-1 stdout, after `>` had already truncated the committed file, and
+    a cp1252 shell wrote different bytes. The generator writes UTF-8 bytes."""
+    argv = [sys.executable, "-m", "scripts.build_cli_reference"]
+    plain = run_fork_safe(argv, env=_generator_env(tmp_path / "u"), timeout=120)
+    latin = run_fork_safe(
+        argv, env=_generator_env(tmp_path / "l", PYTHONIOENCODING="latin-1"), timeout=120,
+    )
+    assert plain.returncode == 0, plain.stderr
+    assert latin.returncode == 0, latin.stderr
+    assert "\u2014" in plain.stdout, "no non-ASCII in the page; this test would be vacuous"
+    assert latin.stdout == plain.stdout
