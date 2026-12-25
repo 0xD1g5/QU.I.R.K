@@ -26,7 +26,7 @@ from quirk.models import CryptoEndpoint
 from quirk.ticketing.base import TicketingChannel
 from tests.fixtures.divergence_rows import FAMILY_ROWS
 
-_KEY = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?$")
+_KEY = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?\Z")
 
 
 def _rows(name: str) -> list:
@@ -69,6 +69,20 @@ def test_union_keys_unique():
 
 def test_key_pattern_constant_matches_contract():
     assert FINDING_KEY_RE.pattern == _KEY.pattern
+
+
+def test_key_pattern_rejects_trailing_newline_under_match():
+    """IN-04 (272 review): ``$`` matches before a trailing newline, so a
+    caller using ``.match`` would accept ``"<64hex>\\n"``. The end anchor is
+    ``\\Z``, so ``.match``, ``.fullmatch`` and ``.search`` all reject it."""
+    good = "a" * 64
+    for key in (good, good + "-2"):
+        assert FINDING_KEY_RE.match(key)
+        assert FINDING_KEY_RE.fullmatch(key)
+        for bad in (key + "\n", key + "\r\n", key + "\n\n"):
+            assert FINDING_KEY_RE.match(bad) is None, repr(bad)
+            assert FINDING_KEY_RE.fullmatch(bad) is None, repr(bad)
+            assert FINDING_KEY_RE.search(bad) is None, repr(bad)
 
 
 def test_instance_families_keyed():

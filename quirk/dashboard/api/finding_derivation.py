@@ -81,7 +81,8 @@ _SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
 # Phase 272 D-02: the finding_key contract (64 hex, optional -N collision suffix).
 # routes validate a path parameter against this; never rely on Path(pattern=).
-FINDING_KEY_RE = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?$")
+# 272 IN-04: ends in \Z, not $, so .match cannot accept a trailing newline.
+FINDING_KEY_RE = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?\Z")
 
 
 def _natural(s: str):
