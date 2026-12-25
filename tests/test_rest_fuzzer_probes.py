@@ -655,10 +655,15 @@ class TestAlgConfusionProbeAccepted:
         cred_ctx, pub_pem = self._make_rs256_cred_ctx()
 
         session_mock = MagicMock()
-        # First call: normal dispatch returns 200
-        # JWKS fetch returns public key
-        # Alg-confusion probe request returns 200 (accepted!)
-        session_mock.request.return_value = _make_response(200)
+        # Normal dispatch and the forged HS256 token get 200 (accepted!). The
+        # 271 review CR-01 / A-11 control token (the forged token with a bad
+        # signature, 43 "A" characters) is refused with 401, as a server that
+        # checks signatures would. Without that refusal no row is written.
+        def _respond(**kw):
+            auth = (kw.get("headers") or {}).get("Authorization", "")
+            return _make_response(401 if auth.endswith("." + "A" * 43) else 200)
+
+        session_mock.request.side_effect = _respond
 
         cfg = MagicMock()
         cfg.security = MagicMock()
@@ -703,6 +708,7 @@ class TestAlgConfusionProbeAccepted:
             and getattr(f, "service_detail", None) == "alg_confusion"
         ]
         assert len(critical_findings) >= 1
+        assert critical_findings[0].tls_enum_notes == "rest_fuzz_observed:control=401;forged=200"
 
     def test_alg_confusion_no_public_key_skips_info(self):
         """When no public key is discoverable, INFO probe_skipped finding, no forged request."""

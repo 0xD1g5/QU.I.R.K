@@ -66,7 +66,7 @@ def _tls(host, **kw):
 
 def _estate():
     return [
-        _fuzz("10.271.0.1", "alg_confusion", "CRITICAL"),
+        _fuzz("10.271.0.1", "alg_confusion", "CRITICAL", _marked("control=401;forged=200")),
         _fuzz("10.271.0.2", "http_creds", "MEDIUM"),
         _fuzz("10.271.0.3", "cipher_weak", "HIGH", _marked("negotiated=NULL")),
         _fuzz("10.271.0.4", "tls_downgrade_accepted", "LOW", _marked("accepted=TLSv1")),
@@ -109,7 +109,7 @@ def test_catalogue_five_findings_on_both_derivers():
 
 def test_severity_comes_from_catalogue_not_stored_row():
     eps = [
-        _fuzz("10.271.1.1", "alg_confusion", "HIGH"),
+        _fuzz("10.271.1.1", "alg_confusion", "HIGH", _marked("control=401;forged=200")),
         _fuzz("10.271.1.2", "hsts_missing", "HIGH", _marked("https")),
     ]
     rep = {f["title"]: f["severity"] for f in derive_report_findings(eps)}
@@ -130,10 +130,23 @@ def test_stored_unmarked_observed_kinds_yield_nothing(notes):
 
 
 def test_stored_alg_confusion_and_http_creds_still_yield():
-    eps = [_fuzz("10.271.2.4", "alg_confusion", "HIGH"),
+    """Name kept for its UAT-271-01/06 citations. Since A-11 (CR-01) a stored
+    alg_confusion row yields only when it carries the control/forged marker the
+    fixed probe writes; http_creds stays stored-sound and needs no marker."""
+    eps = [_fuzz("10.271.2.4", "alg_confusion", "HIGH", _marked("control=401;forged=200")),
            _fuzz("10.271.2.5", "http_creds", "MEDIUM")]
     assert {f["title"] for f in derive_report_findings(eps)} == {T_ALG, T_CREDS}
     assert {f.title for f in derive_dashboard_finding_items(eps)} == {T_ALG, T_CREDS}
+
+
+@pytest.mark.parametrize("notes", [None, "", "observed:control=401;forged=200",
+                                   "x rest_fuzz_observed:control=401;forged=200"])
+def test_stored_unmarked_alg_confusion_yields_nothing(notes):
+    """A-11 / CR-01: an alg_confusion row written before the control request
+    existed cannot be told from a public endpoint's 2xx, so it raises nothing."""
+    eps = [_fuzz("10.271.2.8", "alg_confusion", "CRITICAL", notes)]
+    assert derive_report_findings(eps) == []
+    assert derive_dashboard_finding_items(eps) == []
 
 
 def test_empty_service_detail_yields_nothing():

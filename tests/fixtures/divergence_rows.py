@@ -925,8 +925,18 @@ def _fuzz(host: str, kind: str, severity: str, notes=None, **kw):
                severity=severity, tls_enum_notes=notes, **kw)
 
 
+# A-11 (271 review CR-01): alg_confusion is marker-gated like the three
+# connection probes. The marker records that a tampered-signature control token
+# was refused while the forged token was accepted.
 def _rest_fuzz_alg_confusion():
-    return [_fuzz(_fam_host(128), "alg_confusion", "CRITICAL")]
+    return [_fuzz(_fam_host(128), "alg_confusion", "CRITICAL",
+                  _REST_FUZZ_MARKER + "control=401;forged=200")]
+
+
+# A-11: an alg_confusion row stored before the control request existed (no
+# marker) yields nothing on either deriver.
+def _rest_fuzz_alg_confusion_unmarked():
+    return [_fuzz(_fam_host(139), "alg_confusion", "CRITICAL")]
 
 
 def _rest_fuzz_cipher_weak_observed():
@@ -982,6 +992,7 @@ def _rest_fuzz_downgrade_with_tls_twin():
 # scan-error INFO. Pins the order both derivers apply.
 def _rest_fuzz_with_scan_error():
     return [_fuzz(_fam_host(137), "alg_confusion", "CRITICAL",
+                  _REST_FUZZ_MARKER + "control=401;forged=200",
                   scan_error="TIMEOUT: timed out"),
             _fuzz(_fam_host(138), "http_creds", "MEDIUM",
                   scan_error="TIMEOUT: timed out")]
@@ -1133,6 +1144,7 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "email_hosts_not_probed": _email_hosts_not_probed,
     # (u) Phase 271 D-09(2): REST fuzz families.
     "rest_fuzz_alg_confusion": _rest_fuzz_alg_confusion,
+    "rest_fuzz_alg_confusion_unmarked": _rest_fuzz_alg_confusion_unmarked,
     "rest_fuzz_cipher_weak_observed": _rest_fuzz_cipher_weak_observed,
     "rest_fuzz_tls_downgrade_observed": _rest_fuzz_tls_downgrade_observed,
     "rest_fuzz_hsts_missing_observed": _rest_fuzz_hsts_missing_observed,

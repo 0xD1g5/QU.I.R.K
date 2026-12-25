@@ -821,9 +821,9 @@ alg-confusion acceptance). All weaknesses are intentional and isolated to this p
 | Port  | Service      | Expected Finding (`service_detail`) | Severity |
 |-------|--------------|-------------------------------------|----------|
 | 20100 | fuzz-target  | `http_creds`                        | MEDIUM   |
-| 20100 | fuzz-target  | `alg_confusion`                     | CRITICAL |
+| 20100 | fuzz-target  | `alg_confusion`                     | not expected (see below) |
 
-The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. The finding titles are "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)" and, with `--fuzz-jwt-alg-confusion`, "JWT algorithm confusion: server accepted a forged HS256 token". `HSTS_MISSING` is no longer expected on 20100: since Phase 271 the fuzzer reports a missing HSTS header only for HTTPS responses (a browser ignores the header over plain HTTP, RFC 6797 section 8.1), so this plain-HTTP fixture gives no `hsts_missing` row. History: before Phase 271 the oracle expected `hsts_missing` HIGH here. Since Phase 271 fuzz rows are findings in the findings list on every surface (scoring v4.2). `cipher_weak` and `tls_downgrade_accepted` have no lab oracle because the fixture has no TLS listener. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
+The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. The `http_creds` finding title is "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". `ALG_CONFUSION` is not expected from this fixture as built: since the Phase 271 review the fuzzer records `alg_confusion` only when a control token with a bad signature is refused with 401 or 403 and the forged token is accepted, and `/probe` answers 200 to every token, so the control is accepted too and no row is written. History: before that change the oracle expected `alg_confusion` CRITICAL here, titled "JWT algorithm confusion: server accepted a forged HS256 token". `HSTS_MISSING` is no longer expected on 20100: since Phase 271 the fuzzer reports a missing HSTS header only for HTTPS responses (a browser ignores the header over plain HTTP, RFC 6797 section 8.1), so this plain-HTTP fixture gives no `hsts_missing` row. History: before Phase 271 the oracle expected `hsts_missing` HIGH here. Since Phase 271 fuzz rows are findings in the findings list on every surface (scoring v4.2). `cipher_weak` and `tls_downgrade_accepted` have no lab oracle because the fixture has no TLS listener. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
 
 **Start:**
 
@@ -840,15 +840,17 @@ profile.
 
 When `--fuzz` is used against an HTTPS target, it needs the `[api]` extra (`pip install 'quirk-scanner[api]'`, which brings schemathesis), refuses to run without an interactive terminal, and waits for you to type `CONFIRM` before it sends any request. The fuzzer validates every request URL through the same scope gate as other scanners, so a loopback target needs `--allow-internal-targets`. To exercise the alg-confusion probe, also pass `--fuzz-jwt-alg-confusion` and an RS256 bearer token via `--auth-bearer`.
 
-> **Expected (the oracle's expectation for a direct `run_fuzz_scan` call, not reproduced here):** at minimum 2 findings: `alg_confusion`
-> (CRITICAL) when the alg-confusion probe is also enabled with an RS256 bearer token, plus one
-> `http_creds` (MEDIUM) row from the spec itself. No `hsts_missing` row (plain HTTP, Phase 271; before Phase 271 this block expected `hsts_missing` HIGH).
+> **Expected (the oracle's expectation for a direct `run_fuzz_scan` call, not reproduced here):** one
+> `http_creds` (MEDIUM) row from the spec itself. No `alg_confusion` row, even with the alg-confusion probe
+> enabled and an RS256 bearer token, because `/probe` also accepts the bad-signature control token (before the
+> Phase 271 review this block expected `alg_confusion` CRITICAL). No `hsts_missing` row (plain HTTP, Phase 271;
+> before Phase 271 this block expected `hsts_missing` HIGH).
 
 **Available endpoints:**
 
 - `GET /openapi.json` — Minimal OpenAPI 3.0 spec with `http://localhost:20100` server URL and a bearer security scheme with global `security` (spec-level `http_creds`)
 - `GET /.well-known/jwks.json` — Exposes RS256 public key for alg-confusion probe
-- `GET /probe` — Accepts any `Authorization: Bearer <token>` without algorithm verification (always returns 200 OK)
+- `GET /probe` — Accepts any `Authorization: Bearer <token>` without algorithm verification (always returns 200 OK, so the fuzzer's bad-signature control is accepted too and no `alg_confusion` row is written)
 
 > **Lab note:** `lab.sh` requires no `ALL_PROFILES` edit for this profile —
 > `_derive_all_profiles()` discovers `fuzz-target` dynamically from `docker-compose.yml`
@@ -1724,7 +1726,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 20005     | registry                   | registry         | OUTDATED_CRYPTO_LIB                                                                           |
 | 20006     | gitea                      | source           | SOURCE rows with bundled rule ids (quirk.python.weak-hash.md5, quirk.go.weak-cipher.des, quirk.java.ecb-mode, ...) |
 | 20022     | ssh-weak                   | ssh-weak         | SSH_WEAK_ALGORITHMS                                                                           |
-| 20100     | fuzz-target                | fuzz-target      | http_creds MEDIUM / alg_confusion CRITICAL (no hsts_missing: plain HTTP, Phase 271)           |
+| 20100     | fuzz-target                | fuzz-target      | http_creds MEDIUM (no alg_confusion: /probe accepts every token; no hsts_missing: plain HTTP)    |
 | 20221     | hwcompat-ssh               | hwcompat         | vendor=Unknown (SSH banner)                                                                   |
 | 20222     | hwcompat-http              | hwcompat         | vendor=HPE model=iLO5 (HTTP mgmt), only on a probed port (see §3.22)                          |
 | 20223/udp | hwcompat-snmp              | hwcompat         | vendor=Cisco fingerprint_method=snmp confidence=medium                                        |

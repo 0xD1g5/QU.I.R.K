@@ -210,13 +210,18 @@ def test_main_dispatch_does_not_follow_redirects_and_records_status():
 
 
 def test_every_session_request_site_sets_redirect_flag():
-    """Structural: exactly 3 dispatch sites, each with allow_redirects forced off."""
+    """Structural: exactly 4 dispatch sites, each with allow_redirects forced off.
+
+    The fourth is the alg-confusion control request (271 review CR-01 / A-11),
+    which passes ``allow_redirects=False`` inline."""
     import quirk.scanner.rest_fuzzer as rf
 
     src = inspect.getsource(rf)
     import re
-    assert len(re.findall(r"= session\.request\(", src)) == 3
-    assert src.count("allow_redirects") >= 3
+    assert len(re.findall(r"= session\.request\(", src)) == 4
+    assert src.count("allow_redirects") >= 4
+    ctrl = src[src.index("ctrl_resp = session.request("):]
+    assert "allow_redirects=False" in ctrl[:ctrl.index(")\n")]
     assert 'kwargs["allow_redirects"] = False' in src
     assert 'alg_kwargs["allow_redirects"] = False' in src
     assert "allow_redirects=False" in src

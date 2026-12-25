@@ -8,7 +8,7 @@ Decision enforcement:
   - D-05 / A-03: a fuzz row written after the Phase 271 probe fixes records
     what the probe observed in ``tls_enum_notes`` behind a fixed prefix, so a
     stored pre-271 row (whose probe could not tell the truth) is never promoted
-    to a finding.
+    to a finding. A-11 adds ``alg_confusion`` to the marker-gated kinds.
   - A-04: this leaf holds NO titles, descriptions or recommendations. Titles
     stay literal ``title="..."`` strings in the evaluator so the source-scan
     gates see them. D-01's "one catalogue" is split this way by A-04.
@@ -36,8 +36,13 @@ REST_FUZZ_SEVERITY: dict = {
 
 REST_FUZZ_INFO_KINDS: frozenset = frozenset({"probe_skipped", "schemathesis not installed"})
 
+# A-11 (271 review CR-01): alg_confusion is marker-gated too. Its probe used to
+# count any 2xx to the forged token, so a public endpoint that ignores the
+# Authorization header was reported. The fixed probe writes the marker only when
+# a tampered-signature control token was refused (401/403) and the forged token
+# was accepted (2xx). http_creds is read from the spec and stays stored-sound.
 REST_FUZZ_OBSERVED_KINDS: frozenset = frozenset(
-    {"cipher_weak", "tls_downgrade_accepted", "hsts_missing"}
+    {"cipher_weak", "tls_downgrade_accepted", "hsts_missing", "alg_confusion"}
 )
 
 REST_FUZZ_OBSERVED_PREFIX = "rest_fuzz_observed:"

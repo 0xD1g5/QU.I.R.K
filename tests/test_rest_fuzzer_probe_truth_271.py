@@ -48,8 +48,9 @@ def test_catalogue_severities_and_kinds():
         "http_creds": "MEDIUM",
     }
     assert REST_FUZZ_INFO_KINDS == frozenset({"probe_skipped", "schemathesis not installed"})
+    # A-11 (CR-01): alg_confusion is marker-gated too; http_creds stays stored-sound.
     assert REST_FUZZ_OBSERVED_KINDS == frozenset(
-        {"cipher_weak", "tls_downgrade_accepted", "hsts_missing"}
+        {"cipher_weak", "tls_downgrade_accepted", "hsts_missing", "alg_confusion"}
     )
     assert REST_FUZZ_OBSERVED_PREFIX == "rest_fuzz_observed:"
 
@@ -389,19 +390,120 @@ def test_falsy_probe_results_emit_no_rows(val):
     assert _by(rows, "cipher_weak") == []
 
 
+FORGED = "hdr.pld.c2lnbmF0dXJl"
+
+
+def _alg_session(forged_status=200, control_status=401, other_status=200, control_exc=None):
+    """Answer by Authorization header: the forged token, any other bearer (the
+    A-11 control), or no bearer (the ordinary fuzz request)."""
+    s = MagicMock()
+
+    def req(**kw):
+        auth = (kw.get("headers") or {}).get("Authorization", "")
+        if auth == f"Bearer {FORGED}":
+            return _resp(status=forged_status)
+        if auth.startswith("Bearer "):
+            if control_exc is not None:
+                raise control_exc
+            return _resp(status=control_status)
+        return _resp(status=other_status)
+
+    s.request.side_effect = req
+    return s
+
+
+def _auth_calls(session):
+    return [(c.kwargs.get("headers") or {}).get("Authorization", "")
+            for c in session.request.call_args_list
+            if (c.kwargs.get("headers") or {}).get("Authorization")]
+
+
+def _run_alg(session, n=3):
+    with patch.object(rf, "_forge_hs256_token", return_value=FORGED.encode()):
+        BASE_HOLDER[0] = "https://api.example.com"
+        cfg = MagicMock()
+        cfg.security.allow_internal_targets = False
+        mod = MagicMock()
+        sch = MagicMock()
+        sch.include.return_value.get_all_operations.return_value = _ops(n)
+        mod.openapi.from_dict.return_value = sch
+        cred = MagicMock()
+        cred.scheme = "bearer"
+        cred.bearer_declared_alg.return_value = "RS256"
+        cred._secret_buf = b"a.b.c"
+        cred.as_headers.return_value = {}
+        cred.query_param.return_value = None
+        cred.redact.side_effect = lambda t: t
+        with patch.object(rf, "SCHEMATHESIS_AVAILABLE", True), \
+             patch.object(rf, "_SchemaOk", _FakeOk), \
+             patch.object(rf, "schemathesis", mod, create=True), \
+             patch.object(rf, "validate_external_url", return_value=_scope()), \
+             patch.object(rf, "_probe_tls_downgrade", return_value=None), \
+             patch.object(rf, "_probe_cipher_weak", return_value=None), \
+             patch.object(rf, "_fetch_jwks_public_key_pem", return_value=b"PEM"):
+            rows = rf.run_fuzz_scan(
+                spec_dict={"openapi": "3.0.0"}, base_url="https://api.example.com",
+                cfg=cfg, budget=50, prompt_fn=lambda _: "CONFIRM", is_tty=True,
+                _session=session, run_alg_confusion=True, cred_ctx=cred,
+            )
+    return rows
+
+
 def test_alg_confusion_one_row_per_run_and_request_count_unchanged():
-    rows, session = _run("https://api.example.com", n=3, run_alg=True)
+    # A-11: the control (a tampered-signature token) is refused, the forged one accepted.
+    session = _alg_session(forged_status=200, control_status=401)
+    rows = _run_alg(session, n=3)
     alg = _by(rows, "alg_confusion")
     assert len(alg) == 1
     assert alg[0].severity == "CRITICAL"
-    assert alg[0].tls_enum_notes is None
-    forged_calls = [
-        c for c in session.request.call_args_list
-        if "Authorization" in (c.kwargs.get("headers") or {})
-        and "forged" in c.kwargs["headers"]["Authorization"]
-    ]
+    assert alg[0].tls_enum_notes == "rest_fuzz_observed:control=401;forged=200"
+    forged_calls = [a for a in _auth_calls(session) if a == f"Bearer {FORGED}"]
     # A-02: still one forged request per dispatched operation (3), only the row dedupes.
     assert len(forged_calls) == 3
+
+
+def test_alg_confusion_public_endpoint_answering_2xx_to_everything_yields_no_critical():
+    """CR-01: an endpoint that ignores Authorization accepts the control too."""
+    session = _alg_session(forged_status=200, control_status=200)
+    rows = _run_alg(session, n=3)
+    assert _by(rows, "alg_confusion") == []
+    assert [r for r in rows if r.severity == "CRITICAL"] == []
+
+
+@pytest.mark.parametrize("control_status", [200, 204, 302, 404, 500])
+def test_alg_confusion_needs_the_control_refused_with_401_or_403(control_status):
+    session = _alg_session(forged_status=200, control_status=control_status)
+    assert _by(_run_alg(session, n=2), "alg_confusion") == []
+
+
+def test_alg_confusion_control_403_counts():
+    session = _alg_session(forged_status=204, control_status=403)
+    alg = _by(_run_alg(session, n=1), "alg_confusion")
+    assert [a.tls_enum_notes for a in alg] == ["rest_fuzz_observed:control=403;forged=204"]
+
+
+def test_alg_confusion_control_request_failure_emits_nothing():
+    session = _alg_session(forged_status=200, control_exc=OSError("reset"))
+    assert _by(_run_alg(session, n=2), "alg_confusion") == []
+
+
+def test_alg_confusion_forged_refused_sends_no_control():
+    session = _alg_session(forged_status=401, control_status=401)
+    rows = _run_alg(session, n=3)
+    assert _by(rows, "alg_confusion") == []
+    assert all(a == f"Bearer {FORGED}" for a in _auth_calls(session))
+
+
+def test_alg_confusion_control_token_is_the_forged_token_with_a_bad_signature():
+    session = _alg_session(forged_status=200, control_status=401)
+    _run_alg(session, n=1)
+    controls = [a for a in _auth_calls(session) if a != f"Bearer {FORGED}"]
+    assert len(controls) == 1
+    ctrl = controls[0][len("Bearer "):]
+    assert ctrl.rsplit(".", 1)[0] == FORGED.rsplit(".", 1)[0]
+    assert ctrl.rsplit(".", 1)[1] != FORGED.rsplit(".", 1)[1]
+    # The control carries no operator credential: the cred mock's secret never appears.
+    assert "a.b.c" not in controls[0]
 
 
 def test_fuzz_rows_use_known_literals_and_catalogue_severity():
@@ -411,3 +513,4 @@ def test_fuzz_rows_use_known_literals_and_catalogue_severity():
         assert r.service_detail in known
         if r.service_detail in REST_FUZZ_SEVERITY:
             assert r.severity == REST_FUZZ_SEVERITY[r.service_detail]
+

@@ -1119,7 +1119,7 @@ install lightweight. Running `--fuzz` without `[api]` installed sends no fuzz re
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source): a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. Also requires an interactive `CONFIRM` prompt before any request is sent. |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. |
+| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. Acceptance means the forged token got a 2xx while a control token with a bad signature was refused with 401 or 403 on the same request path. |
 | `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent; values below 1 are rejected with `QRK-FUZZ-003`). |
 
 ### CONFIRM gate and non-TTY hard-abort (FUZZ-01, FUZZ-03)
@@ -1184,7 +1184,12 @@ REST fuzzing results are stored as `CryptoEndpoint(protocol="REST_FUZZ")` rows. 
 | `http_creds` | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM |
 
 `probe_skipped` and `schemathesis not installed` are INFO inventory rows and raise no finding.
-`alg_confusion` needs `--fuzz-jwt-alg-confusion` and is recorded as one row per run. `http_creds` is
+`alg_confusion` needs `--fuzz-jwt-alg-confusion` and is recorded as one row per run. It is recorded
+only when the forged token gets a 2xx and a control request on the same path, carrying the forged
+token with a bad signature, is refused with 401 or 403. An endpoint that answers 2xx to both, such as
+a public endpoint that ignores the `Authorization` header, gives no row. The control is sent only
+after a forged request got a 2xx and before the row is written, and it counts against
+`--fuzz-budget`. `http_creds` is
 one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
 (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
 a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
@@ -1200,10 +1205,11 @@ to an `http://` URL.
   suites. RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered.
   A run with no `cipher_weak` row proves nothing about the server, so the TLS scanner's cipher
   enumeration is the authoritative check.
-- **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted` and `hsts_missing` rows
-  written by earlier releases carry no observation marker and stay inventory-only: they raise no
-  finding and keep their stored severity. Stored `alg_confusion` and `http_creds` rows do raise
-  findings.
+- **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and
+  `alg_confusion` rows written by earlier releases carry no observation marker and raise no finding.
+  The earlier `alg_confusion` probe counted any 2xx to the forged token, so its rows cannot be told
+  apart from a public endpoint. Stored `http_creds` rows do raise findings, because that row is read
+  from the spec.
 - **One finding per fact.** A fuzz finding and the TLS scanner's finding for the same fact on the
   same host and port collapse into one finding, and the higher severity wins. Where the host strings
   differ (a hostname on one side, an IP address on the other) both findings stand.
@@ -1902,7 +1908,7 @@ Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in t
 | `--openapi-spec FILE_OR_URL` | none | Local OpenAPI/Swagger spec file, or an HTTP(S) URL within the configured scan targets (scope gate enforced before any fetch). Overrides `scan.openapi_spec_path` |
 | `--inventory-code-signing` | `false` | Inventory code-signing certificates from LDAP `userCertificate` attributes (Phase 95 CSIGN-01) and from the Code Signing EKU on leaf certificates the TLS phase captured |
 | `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs an OpenAPI spec from `--openapi-spec` or `scan.openapi_spec_path`: a local file, or an in-scope URL that is fetched once and fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance = CRITICAL |
+| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance (forged token 2xx, bad-signature control 401/403) = CRITICAL |
 | `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped, and values below 1 are rejected with `QRK-FUZZ-003`) |
 | `--enable-snmp` | `false` | Enable SNMP hardware fingerprinting: probes discovered hosts on UDP/161 with SNMP v2c for `sysDescr`/`sysName`/`sysObjectID`. Needs the `quirk-scanner[hw]` extra |
 | `--enable-modbus` | `false` | Enable Modbus/TCP fingerprinting (one read-only Read Device Identification request to port 502). Targets PLCs and RTUs: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |

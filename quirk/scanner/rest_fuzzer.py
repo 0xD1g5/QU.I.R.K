@@ -607,6 +607,26 @@ def _forge_hs256_token(bearer_token: str, public_key_pem: bytes) -> bytes | None
         return None
 
 
+def _control_token(forged: bytes) -> str:
+    """The forged token with its signature replaced by one no key produces.
+
+    271 review CR-01 / A-11: the control request for the alg-confusion probe.
+    Header and claims are the forged token's, so a server that checks signatures
+    must refuse it, while a server that ignores the Authorization header (a
+    public endpoint) accepts it as readily as the forged token. The replacement
+    is 43 ``A`` characters, the base64url form of 32 zero bytes, or 43 ``B``
+    characters if the forged signature happens to be that string.
+    """
+    text = forged.decode("utf-8", "replace")
+    head, sep, sig = text.rpartition(".")
+    if not sep:
+        head = text
+    bad = "A" * 43
+    if sig == bad:
+        bad = "B" * 43
+    return f"{head}.{bad}"
+
+
 def _fetch_jwks_public_key_pem(
     base_url: str,
     session: requests.Session,
@@ -1077,22 +1097,56 @@ def _run_fuzz_dispatch(
                                 consecutive_failures += 1
                             else:
                                 consecutive_failures = 0
-                            if 200 <= alg_status < 300 and "alg_confusion" not in _dedup_seen:
-                                # Server accepted the forged HS256 token — CRITICAL.
-                                # Phase 271 D-03 / A-02: one row per run; the forged
-                                # request is still sent for every operation.
+                        except Exception as exc:
+                            alg_status = None
+                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
+                        # 271 review CR-01 / A-11: a 2xx to the forged token alone proves
+                        # nothing; a public endpoint answers 2xx whatever token is sent.
+                        # Send a control (the forged token with a bad signature) and count
+                        # acceptance only when the control is refused with 401/403. The
+                        # control goes out only for an operation whose forged request got
+                        # a 2xx, until the row is written, so the forged-request count per
+                        # run is unchanged. It counts against the budget like any request.
+                        if (
+                            alg_status is not None
+                            and 200 <= alg_status < 300
+                            and "alg_confusion" not in _dedup_seen
+                            and budget_used < effective_budget
+                        ):
+                            limiter.acquire()
+                            try:
+                                ctrl_resp = session.request(
+                                    method="GET",
+                                    url=url,
+                                    headers={"Authorization": f"Bearer {_control_token(forged)}"},
+                                    timeout=10,
+                                    allow_redirects=False,
+                                )
+                                budget_used += 1
+                                ctrl_status = getattr(ctrl_resp, "status_code", 0)
+                            except Exception as exc:
+                                ctrl_status = None
+                                logger.debug(
+                                    "Alg-confusion control request failed: %s", _scrub(exc, cred_ctx)
+                                )
+                            if ctrl_status in (401, 403):
+                                # Server refused a bad signature and accepted the token
+                                # signed with its public key as the HMAC secret: CRITICAL.
+                                # Phase 271 D-03 / A-02: one row per run. D-05 / A-11: the
+                                # marker holds only the two status codes (T-96-06: no token).
                                 _dedup_seen.add("alg_confusion")
                                 findings.append(CryptoEndpoint(
                                     host=host,
                                     port=port,
                                     protocol="REST_FUZZ",
-                                    # No raw token in any field — T-96-06
                                     service_detail="alg_confusion",
                                     severity=REST_FUZZ_SEVERITY["alg_confusion"],
+                                    tls_enum_notes=(
+                                        f"{REST_FUZZ_OBSERVED_PREFIX}"
+                                        f"control={ctrl_status};forged={alg_status}"
+                                    ),
                                     scanned_at=_scanned_at,
                                 ))
-                        except Exception as exc:
-                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
 
     except Exception as exc:
         logger.error("REST fuzz scan error: %s", _scrub(exc, cred_ctx))
