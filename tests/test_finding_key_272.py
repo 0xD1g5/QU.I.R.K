@@ -279,3 +279,34 @@ def test_report_findings_have_no_finding_key():
     assert out
     assert all("finding_key" not in d for d in out)
 
+
+# --- _natural is total over untrusted text (no int() digit-limit crash) -----
+
+def test_natural_long_digit_run_does_not_raise_and_keeps_numeric_order():
+    from quirk.dashboard.api.finding_derivation import _natural
+
+    big = "9" * 5000
+    assert _natural("v" + big) is not None
+    assert _natural("v" + "9" * 4999) < _natural("v" + big)
+    assert _natural("TLSv1") < _natural("TLSv1.1")
+    assert _natural("512-bit") < _natural("1024-bit")
+
+
+def test_long_digit_run_in_jwks_kid_and_container_version_derives():
+    import json as _json
+
+    from tests.fixtures.divergence_rows import _ep, _fam_host
+
+    long_run = "7" * 5000
+    jwks = _ep(_fam_host(901), port=443, protocol="JWT", cert_pubkey_alg="RSA",
+               cert_pubkey_size=1024,
+               jwt_scan_json=_json.dumps({"kty": "RSA", "alg": "RS256",
+                                          "kid": long_run}),
+               service_detail="/.well-known/jwks.json")
+    cont = _ep("img:big", port=0, protocol="CONTAINER", cipher_suite="openssl",
+               tls_version="1.0." + long_run)
+    items = _derive([jwks, cont, _ep("img:big", port=0, protocol="CONTAINER",
+                                     cipher_suite="openssl", tls_version="1.0.2k")])
+    assert items
+    assert all(_KEY.match(f.finding_key) for f in items)
+    assert len({f.finding_key for f in items}) == len(items)

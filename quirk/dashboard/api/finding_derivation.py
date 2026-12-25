@@ -87,8 +87,15 @@ FINDING_KEY_RE = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?$")
 def _natural(s: str):
     # 256 review R3-WR-02: digit runs compare as numbers, so the text
     # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
+    # No int(): digit runs come from untrusted row text, and Python 3.11+ raises
+    # ValueError past 4300 digits. A stripped run compares by length then text,
+    # which is numeric order with no limit; the raw run keeps the tuple total.
     parts = re.split(r"([0-9]+)", s or "")
-    return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
+    return tuple(
+        (0, len(d), d, t) if k % 2 else (1, 0, t, t)
+        for k, t in enumerate(parts)
+        for d in [(t.lstrip("0") or "0") if k % 2 else ""]
+    )
 
 
 def base_finding_key(host, port, title, instance) -> str:
