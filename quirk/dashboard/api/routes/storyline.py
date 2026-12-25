@@ -49,6 +49,7 @@ from quirk.dashboard.api.routes.scan import (
     lift_context_for_endpoints,
 )
 from quirk.dashboard.api.schemas import FindingStoryline
+from quirk.errors import format_error
 from quirk.intelligence.remediation import REMEDIATION_KIND_SLUGS, item_progress
 from quirk.models import RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG, _classify_finding
@@ -385,4 +386,92 @@ def get_finding_storyline(
         raise
     except Exception as exc:  # noqa: BLE001 — deliberate catch-all, see T-202-08
         logger.exception("Storyline narrative assembly failed for finding_id=%s", finding_id)
+        raise HTTPException(status_code=500, detail=_DETAIL_INTERNAL_ERROR) from exc
+
+
+@router.get(
+    "/findings/by-key/{finding_key}/storyline",
+    response_model=FindingStoryline,
+)
+def get_finding_storyline_by_key(
+    finding_key: str,
+    scan_id: Optional[str] = Query(
+        default=None,
+        max_length=64,
+        description="scan_id of the selected scan; omit for latest",
+    ),
+    segment: Optional[str] = Query(
+        default=None,
+        min_length=1,
+        description="Filter by segment label, as /api/scan/latest; omit for all",
+    ),
+    db: Session = Depends(get_db),
+) -> FindingStoryline:
+    """Phase 272 D-07: one finding's storyline, resolved by `finding_key`.
+
+    The scan is resolved with `_resolve_scan_endpoints` and the segment filter
+    is applied exactly as `/api/scan/latest` applies it, then the same
+    `derive_dashboard_finding_items` recipe runs and the item whose
+    `finding_key` matches is returned. So a finding with no row id (identity,
+    container) and the email, broker, code-signing and bearer findings open
+    like any TLS finding.
+
+    Resolution is within ONE derived list: a segment-filtered derivation can
+    suffix a collided key differently from the unfiltered one (Pitfall 1). The
+    dashboard sends no segment (D-09). No caching (D-10).
+
+    The key is untrusted path input: it is a plain `str`, validated by hand
+    against `FINDING_KEY_RE` (A-03) so a malformed value gets a fixed 422 that
+    never echoes it, and it is only ever compared in Python, never put in SQL.
+    The theme join hashes the canonical CLI title through
+    `TicketingChannel.compute_fingerprint` (never the key) and takes its lift
+    from the UNFILTERED resolved endpoints (A-08).
+    """
+    if not FINDING_KEY_RE.fullmatch(finding_key):
+        raise HTTPException(status_code=422, detail=_DETAIL_INVALID_KEY)
+
+    # Resolver errors (400 bad scan_id, 404 no such scan) propagate as-is.
+    all_eps, _latest_ts, coverage_run_id = _resolve_scan_endpoints(db, scan_id)
+    endpoints = all_eps
+    if segment is not None:
+        endpoints = [ep for ep in endpoints if ep.segment == segment]
+        if not endpoints:
+            raise HTTPException(status_code=404, detail=format_error("DASHBOARD-006"))
+
+    try:
+        match = None
+        for item in derive_dashboard_finding_items(endpoints):
+            if item.finding_key == finding_key:
+                match = item
+                break
+        if match is None:
+            raise HTTPException(status_code=404, detail=_DETAIL_NO_SUCH_ENDPOINT)
+
+        lift_cache: Dict[str, Dict[str, Any]] = {}
+
+        def _lift(slug: str) -> Optional[int]:
+            if "ctx" not in lift_cache:
+                lift_cache["ctx"] = lift_context_for_endpoints(db, all_eps, coverage_run_id)
+            return lift_cache["ctx"].get(slug)
+
+        theme_fields = _theme_attribution(
+            db,
+            host=match.host,
+            port=match.port,
+            title=match.title,
+            run_id=coverage_run_id,
+            lift_for_slug=_lift,
+            log_id=match.id,
+        )
+        return FindingStoryline(
+            finding_id=match.id,
+            finding_key=match.finding_key,
+            **_narrative_fields(match),
+            **theme_fields,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — deliberate catch-all, see T-202-08
+        # Constant message: never the key, scan_id or title (A-03).
+        logger.exception("Storyline by-key lookup failed")
         raise HTTPException(status_code=500, detail=_DETAIL_INTERNAL_ERROR) from exc
