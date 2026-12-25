@@ -40,7 +40,7 @@ import ast
 import importlib.util
 import os
 import re
-import subprocess
+import shutil
 import sys
 from pathlib import Path
 from typing import Callable
@@ -61,6 +61,7 @@ if importlib.util.find_spec("croniter") is None:
     )
 
 from scripts.build_cli_reference import NO_OPTION_COMMANDS, SUPPRESSED_FLAGS, build  # noqa: E402
+from tests.cli_helpers import run_fork_safe  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_SCAN = REPO_ROOT / "run_scan.py"
@@ -467,9 +468,10 @@ def test_cli_reference_links_resolve(built):
     assert unresolved_links("see docs/cli-reference.md#quirk-zz", anchors) == ["quirk-zz"]
     assert unresolved_links("see cli-reference.md#quirk-serve", anchors) == []
 
-    listed = subprocess.run(
-        ["git", "ls-files", "docs/*.md"],
-        cwd=REPO_ROOT, capture_output=True, text=True, check=True,
+    # Fork-safe spawn (tests/test_cli_helper_usage.py): git -C instead of cwd=.
+    listed = run_fork_safe(
+        [shutil.which("git") or "/usr/bin/git", "-C", str(REPO_ROOT), "ls-files", "docs/*.md"],
+        check=True,
     ).stdout.split()
     assert listed, "git ls-files found no tracked docs"
     bad: dict[str, list[str]] = {}
