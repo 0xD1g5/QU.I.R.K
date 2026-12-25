@@ -37,9 +37,17 @@ vi.mock("@/hooks/useScanData", () => ({
   useScanData: () => scanDataReturn,
 }))
 
+// Distinct 64-hex finding_key per fixture (Phase 272 D-09).
+let keySeq = 0
+function nextKey(): string {
+  keySeq += 1
+  return keySeq.toString(16).padStart(64, "0")
+}
+
 function makeFinding(overrides: Partial<FindingItem> = {}): FindingItem {
   return {
     id: 1,
+    finding_key: nextKey(),
     host: "web01.example.com",
     port: 443,
     severity: "HIGH",
@@ -65,6 +73,7 @@ function makeFixture(findings: FindingItem[]) {
 
 const FULL_STORYLINE: FindingStoryline = {
   finding_id: 1,
+  finding_key: "1".repeat(64),
   narrative: "RSA-2048 keys are vulnerable to Shor's algorithm on a sufficiently large quantum computer.",
   quantum_impact: null,
   remediation_guidance: null,

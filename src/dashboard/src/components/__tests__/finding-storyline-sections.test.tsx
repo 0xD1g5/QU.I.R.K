@@ -15,6 +15,7 @@ afterEach(() => cleanup())
 
 const baseStoryline: FindingStoryline = {
   finding_id: 1,
+  finding_key: "1".repeat(64),
   narrative:
     "Uses RSA key exchange, vulnerable to a sufficiently large quantum computer via Shor's algorithm.",
   quantum_impact: null,

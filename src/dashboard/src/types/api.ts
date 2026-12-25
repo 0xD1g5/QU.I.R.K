@@ -50,17 +50,13 @@ export interface ConfidenceData {
 }
 
 export interface FindingItem {
-  // Phase 202-02 / STORY-01 / D-06 / 201-UI-E2: corrected from `id?: number`.
-  // `id` is `CryptoEndpoint.id`, NOT a per-finding identifier — multiple
-  // FindingItems derived from the same endpoint share one id
-  // (_derive_findings() in routes/scan.py assigns id=ep.id in a loop over
-  // endpoints, and _derive_identity_findings()' results are appended
-  // without an id= at all, so identity findings arrive with id: null).
-  // It is the storyline fetch key (202-02/202-03), and the undefined-vs-null
-  // distinction sits exactly where the UI-SPEC's A6 disabled-trigger
-  // decision is made: `undefined` would mean "field absent" while `null`
-  // means "genuinely no stable id" — collapsing those was 201-UI-E2's defect.
+  // Phase 272 D-04: `id` is a per-row handle (CryptoEndpoint.id, shared by every
+  // finding derived from the same endpoint, null for derived findings with no
+  // endpoint row). It is NOT the storyline fetch key. `finding_key` is: a
+  // 64-hex key unique within one derived list (D-01/D-02), never null on any
+  // response, and every finding opens its Storyline by it.
   id: number | null
+  finding_key: string
   host: string
   port: number
   severity: string
@@ -85,7 +81,8 @@ export interface FindingItem {
 // stays honest — a field the backend "forgot" to compute must arrive as an
 // explicit `null`, never simply missing from the JSON body.
 export interface FindingStoryline {
-  finding_id: number
+  finding_id: number | null
+  finding_key: string
   narrative: string | null
   quantum_impact: string | null
   remediation_guidance: string | null

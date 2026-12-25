@@ -12,9 +12,17 @@ vi.mock("@/lib/api", () => ({
   fetchApi: (path: string, options?: RequestInit) => fetch(path, options),
 }))
 
+// 64-hex keys whose trailing digits identify the finding under test.
+function key(n: number): string {
+  return String(n).padStart(64, "0").replace(/[^0-9a-f]/g, "0")
+}
+const KEY_FAIL = "f".repeat(60) + "0500"
+const KEY_SLOW = "f".repeat(60) + "0999"
+
 function makeStoryline(overrides: Partial<FindingStoryline> = {}): FindingStoryline {
   return {
     finding_id: 7,
+    finding_key: key(7),
     narrative: "RSA key sizes below 2048 bits are vulnerable to Shor's algorithm.",
     quantum_impact: "High — private key recovery becomes feasible with a CRQC.",
     remediation_guidance: "Reissue with a 3072-bit RSA key or migrate to ECDSA.",
@@ -32,20 +40,19 @@ function makeStoryline(overrides: Partial<FindingStoryline> = {}): FindingStoryl
 let requestedUrls: string[] = []
 
 const server = setupServer(
-  http.get("/api/findings/:id/storyline", async ({ request, params }) => {
+  http.get("/api/findings/by-key/:key/storyline", async ({ request, params }) => {
     requestedUrls.push(request.url)
-    const url = new URL(request.url)
-    const title = url.searchParams.get("title")
-    if (params.id === "500") {
+    if (params.key === KEY_FAIL) {
       return HttpResponse.json({ detail: "boom" }, { status: 500 })
     }
-    if (params.id === "999") {
+    if (params.key === KEY_SLOW) {
       await delay(50)
       return HttpResponse.json(makeStoryline())
     }
-    return HttpResponse.json(makeStoryline({ finding_id: Number(params.id) }), {
-      status: title ? 200 : 200,
-    })
+    // The key's trailing digits double as the finding_id the test expects back.
+    return HttpResponse.json(
+      makeStoryline({ finding_id: Number(params.key), finding_key: String(params.key) }),
+    )
   }),
 )
 
@@ -59,7 +66,7 @@ afterAll(() => server.close())
 describe("useFindingStoryline", () => {
   it("fetches and returns data on a 200 response", async () => {
     const { result } = renderHook(() =>
-      useFindingStoryline({ id: 7, title: "Certificate expired" }),
+      useFindingStoryline({ finding_key: key(7) }),
     )
 
     expect(result.current.loading).toBe(true)
@@ -69,32 +76,26 @@ describe("useFindingStoryline", () => {
     })
 
     expect(result.current.data).not.toBeNull()
-    expect(result.current.data?.finding_id).toBe(7)
+    expect(result.current.data?.finding_id).toBe(Number(key(7)))
     expect(result.current.error).toBeNull()
   })
 
-  it("URL-encodes the title, round-tripping &, ?, #, and non-ASCII characters", async () => {
-    const trickyTitle = "Weak & Broken? Cipher #1 — café"
-    const { result } = renderHook(() =>
-      useFindingStoryline({ id: 7, title: trickyTitle }),
-    )
+  it("requests the by-key path and percent-encodes the key", async () => {
+    const trickyKey = "a/b?c#d&e"
+    const { result } = renderHook(() => useFindingStoryline({ finding_key: trickyKey }))
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false)
     })
 
     expect(requestedUrls).toHaveLength(1)
-    const requested = new URL(requestedUrls[0])
-    expect(requested.pathname).toBe("/api/findings/7/storyline")
-    // Decoding what was actually sent must round-trip to the original title.
-    expect(requested.searchParams.get("title")).toBe(trickyTitle)
-    // And the raw query string must actually be percent-encoded, not raw.
-    expect(requestedUrls[0]).toContain("Weak%20%26%20Broken%3F%20Cipher%20%231")
+    // The raw URL must carry the key percent-encoded, never a raw "/" or "?".
+    expect(requestedUrls[0]).toContain("/api/findings/by-key/a%2Fb%3Fc%23d%26e/storyline")
   })
 
   it("on a non-ok response, sets error and leaves data null — never a null-filled payload", async () => {
     const { result } = renderHook(() =>
-      useFindingStoryline({ id: 500, title: "Server explodes" }),
+      useFindingStoryline({ finding_key: KEY_FAIL }),
     )
 
     await waitFor(() => {
@@ -106,17 +107,21 @@ describe("useFindingStoryline", () => {
     expect(result.current.data).toBeNull()
   })
 
-  it("issues no request when id is null (A6 guard)", async () => {
-    const { result } = renderHook(() =>
-      useFindingStoryline({ id: null, title: "No stable id" }),
-    )
+  it("an id-less finding fetches the by-key URL with no title or segment param", async () => {
+    // Only finding_key is needed: id (null or not) plays no part in the fetch.
+    const finding = { id: null, finding_key: key(3), title: "No stable id" }
+    const { result } = renderHook(() => useFindingStoryline(finding))
 
-    // Give any accidental async fetch a chance to fire.
-    await new Promise((r) => setTimeout(r, 20))
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
 
-    expect(requestedUrls).toHaveLength(0)
-    expect(result.current.loading).toBe(false)
-    expect(result.current.data).toBeNull()
+    expect(requestedUrls).toHaveLength(1)
+    const requested = new URL(requestedUrls[0])
+    expect(requested.pathname).toBe(`/api/findings/by-key/${key(3)}/storyline`)
+    expect(requested.searchParams.has("title")).toBe(false)
+    expect(requested.searchParams.has("segment")).toBe(false)
+    expect(result.current.data).not.toBeNull()
     expect(result.current.error).toBeNull()
   })
 
@@ -135,7 +140,7 @@ describe("useFindingStoryline", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 
     const { unmount } = renderHook(() =>
-      useFindingStoryline({ id: 999, title: "Slow finding" }),
+      useFindingStoryline({ finding_key: KEY_SLOW }),
     )
 
     unmount()
@@ -151,16 +156,16 @@ describe("useFindingStoryline", () => {
 
   it("changing the selected finding re-issues the fetch and clears prior data synchronously", async () => {
     const { result, rerender } = renderHook(
-      ({ finding }: { finding: { id: number; title: string } }) => useFindingStoryline(finding),
-      { initialProps: { finding: { id: 1, title: "First finding" } } },
+      ({ finding }: { finding: { finding_key: string } }) => useFindingStoryline(finding),
+      { initialProps: { finding: { finding_key: key(1) } } },
     )
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false)
     })
-    expect(result.current.data?.finding_id).toBe(1)
+    expect(result.current.data?.finding_id).toBe(Number(key(1)))
 
-    rerender({ finding: { id: 2, title: "Second finding" } })
+    rerender({ finding: { finding_key: key(2) } })
 
     // Data must be cleared synchronously before the new fetch resolves —
     // the drawer must never show the prior finding's narrative under the
@@ -171,14 +176,14 @@ describe("useFindingStoryline", () => {
     await waitFor(() => {
       expect(result.current.loading).toBe(false)
     })
-    expect(result.current.data?.finding_id).toBe(2)
+    expect(result.current.data?.finding_id).toBe(Number(key(2)))
     expect(requestedUrls).toHaveLength(2)
   })
 
   it("retry() re-issues the same request, sets loading true again, and clears error on success", async () => {
     let failNext = true
     server.use(
-      http.get("/api/findings/:id/storyline", async () => {
+      http.get("/api/findings/by-key/:key/storyline", async () => {
         if (failNext) {
           failNext = false
           return HttpResponse.json({ detail: "transient" }, { status: 500 })
@@ -188,7 +193,7 @@ describe("useFindingStoryline", () => {
     )
 
     const { result } = renderHook(() =>
-      useFindingStoryline({ id: 7, title: "Flaky finding" }),
+      useFindingStoryline({ finding_key: key(7) }),
     )
 
     await waitFor(() => {
@@ -213,13 +218,13 @@ describe("useFindingStoryline", () => {
 
   it("retry() does not blank an already-rendered panel if the second attempt also fails", async () => {
     server.use(
-      http.get("/api/findings/:id/storyline", () =>
+      http.get("/api/findings/by-key/:key/storyline", () =>
         HttpResponse.json({ detail: "still broken" }, { status: 500 }),
       ),
     )
 
     const { result } = renderHook(() =>
-      useFindingStoryline({ id: 7, title: "Always fails" }),
+      useFindingStoryline({ finding_key: key(7) }),
     )
 
     await waitFor(() => {
@@ -255,7 +260,7 @@ describe("useFindingStoryline", () => {
 
   it("sends the selected scan_id, percent-encoded", async () => {
     const { result } = renderHook(
-      () => useFindingStoryline({ id: 7, title: "Certificate expired" }),
+      () => useFindingStoryline({ finding_key: key(7) }),
       { wrapper: withScan("2026-12-03T10:00:00+00:00") },
     )
 
@@ -272,7 +277,7 @@ describe("useFindingStoryline", () => {
 
   it("omits scan_id when no scan is selected (latest)", async () => {
     const { result } = renderHook(
-      () => useFindingStoryline({ id: 7, title: "Certificate expired" }),
+      () => useFindingStoryline({ finding_key: key(7) }),
       { wrapper: withScan(null) },
     )
 
@@ -293,7 +298,7 @@ describe("useFindingStoryline", () => {
         </ScanContext.Provider>
       )
     }
-    const finding = { id: 7, title: "Certificate expired" }
+    const finding = { finding_key: key(7) }
     const { result, rerender } = renderHook(() => useFindingStoryline(finding), {
       wrapper: Wrapper,
     })
