@@ -14,8 +14,9 @@ HOW THE PARSERS ARE OBTAINED (D-02)
 -----------------------------------
 `run_scan.main()` builds each command's parser inside its dispatch branch and
 then parses. The generator patches `parse_args` / `parse_known_args` at class
-level to raise a private BaseException carrying the parser, drives `main()`
-with `sys.argv = ["quirk", <name>]`, and restores both in `finally`. A
+level (and the parse_(known_)intermixed_args pair, which 3.13+ routes around
+them) to raise a private BaseException carrying the parser, drives `main()`
+with `sys.argv = ["quirk", <name>]`, and restores them in `finally`. A
 BaseException is used so no `except Exception` on the parse path can swallow
 it. `QUIRK_DB_PATH` and `HOME` point at a temporary directory for the whole
 capture, and a capture that leaves anything in it fails closed.
@@ -93,21 +94,30 @@ class _Captured(BaseException):
         self.parser = parser
 
 
+# Every public parse entry point. 273 WR-02: from 3.13 the intermixed pair
+# calls _parse_known_args2 directly instead of parse_known_args, so patching
+# only the first two would let a command using them RUN during generation.
+PARSE_ENTRY_POINTS = tuple(
+    m for m in ("parse_args", "parse_known_args",
+                "parse_intermixed_args", "parse_known_intermixed_args")
+    if hasattr(argparse.ArgumentParser, m)
+)
+
+
 @contextlib.contextmanager
 def _sentinel() -> Iterator[None]:
-    orig_pa = argparse.ArgumentParser.parse_args
-    orig_pka = argparse.ArgumentParser.parse_known_args
+    originals = {m: getattr(argparse.ArgumentParser, m) for m in PARSE_ENTRY_POINTS}
 
     def _raise(self, *args, **kwargs):
         raise _Captured(self)
 
-    argparse.ArgumentParser.parse_args = _raise
-    argparse.ArgumentParser.parse_known_args = _raise
+    for m in PARSE_ENTRY_POINTS:
+        setattr(argparse.ArgumentParser, m, _raise)
     try:
         yield
     finally:
-        argparse.ArgumentParser.parse_args = orig_pa
-        argparse.ArgumentParser.parse_known_args = orig_pka
+        for m, fn in originals.items():
+            setattr(argparse.ArgumentParser, m, fn)
 
 
 def capture(main: Callable[[], object], argv: List[str]) -> argparse.ArgumentParser:

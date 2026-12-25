@@ -368,6 +368,36 @@ def test_build_restores_argparse_argv_and_env(gen, monkeypatch):
     assert os.environ.get("HOME") == home
 
 
+PARSE_ENTRY_POINTS = (
+    "parse_args", "parse_known_args",
+    "parse_intermixed_args", "parse_known_intermixed_args",
+)
+
+
+@pytest.mark.parametrize("method", PARSE_ENTRY_POINTS)
+def test_capture_intercepts_every_parse_entry_point(gen, method):
+    """273 WR-02: on 3.13+ parse_(known_)intermixed_args bypasses
+    parse_known_args, so a command using it would RUN during generation."""
+    ran: list[bool] = []
+
+    def main():
+        p = argparse.ArgumentParser(prog="unit")
+        p.add_argument("--zz")
+        getattr(p, method)([])
+        ran.append(True)
+
+    captured = gen.capture(main, ["zz"])
+    assert ran == [], f"{method} was not intercepted: the command ran"
+    assert any("--zz" in a.option_strings for a in captured._actions)
+
+
+def test_capture_restores_every_parse_entry_point(gen):
+    before = {m: getattr(argparse.ArgumentParser, m) for m in PARSE_ENTRY_POINTS}
+    with pytest.raises(RuntimeError):
+        gen.capture(lambda: None, ["zz-none"])
+    assert {m: getattr(argparse.ArgumentParser, m) for m in PARSE_ENTRY_POINTS} == before
+
+
 def test_capture_raises_when_no_parser_is_reached(gen):
     with pytest.raises(RuntimeError) as exc:
         gen.capture(lambda: None, ["zz-none"])

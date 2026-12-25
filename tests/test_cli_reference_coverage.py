@@ -473,6 +473,13 @@ def unresolved_links(text: str, anchors: set[str]) -> list[str]:
 # generator's walker (Pitfall 1). Same idea: stop at the first parse call.
 
 
+_PARSE_ENTRY_POINTS = tuple(
+    m for m in ("parse_args", "parse_known_args",
+                "parse_intermixed_args", "parse_known_intermixed_args")
+    if hasattr(argparse.ArgumentParser, m)
+)
+
+
 class _Got(BaseException):
     def __init__(self, parser: argparse.ArgumentParser) -> None:
         super().__init__("captured")
@@ -480,23 +487,46 @@ class _Got(BaseException):
 
 
 def capture_parser(main: Callable[[], object], argv: list[str]) -> argparse.ArgumentParser:
-    orig = (argparse.ArgumentParser.parse_args, argparse.ArgumentParser.parse_known_args)
+    orig = {m: getattr(argparse.ArgumentParser, m) for m in _PARSE_ENTRY_POINTS}
     saved_argv = sys.argv
 
     def _stop(self, *args, **kwargs):
         raise _Got(self)
 
-    argparse.ArgumentParser.parse_args = _stop
-    argparse.ArgumentParser.parse_known_args = _stop
+    for m in _PARSE_ENTRY_POINTS:
+        setattr(argparse.ArgumentParser, m, _stop)
     sys.argv = ["quirk", *argv]
     try:
         main()
     except _Got as got:
         return got.parser
     finally:
-        argparse.ArgumentParser.parse_args, argparse.ArgumentParser.parse_known_args = orig
+        for m, fn in orig.items():
+            setattr(argparse.ArgumentParser, m, fn)
         sys.argv = saved_argv
     raise AssertionError(f"quirk {' '.join(argv)} returned without parsing")
+
+
+@pytest.mark.parametrize("method", [
+    "parse_args", "parse_known_args",
+    "parse_intermixed_args", "parse_known_intermixed_args",
+])
+def test_capture_parser_intercepts_every_parse_entry_point(method):
+    """273 WR-02: the test's own capture must not run a command that parses
+    with parse_(known_)intermixed_args (3.13+ bypasses parse_known_args)."""
+    ran: list[bool] = []
+
+    def main():
+        p = argparse.ArgumentParser(prog="unit")
+        p.add_argument("--zz")
+        getattr(p, method)([])
+        ran.append(True)
+
+    before = {m: getattr(argparse.ArgumentParser, m) for m in _PARSE_ENTRY_POINTS}
+    captured = capture_parser(main, ["zz"])
+    assert ran == []
+    assert any("--zz" in a.option_strings for a in captured._actions)
+    assert {m: getattr(argparse.ArgumentParser, m) for m in _PARSE_ENTRY_POINTS} == before
 
 
 def parser_tree(path: str, parser: argparse.ArgumentParser):
