@@ -379,3 +379,171 @@ def test_generator_source_never_reads_help_formatting_or_env(gen):
     for pat in (r"format_help", r"format_usage", r"\.prog\b", r"\.version\b",
                 r"\.deprecated\b", r"Path\.home"):
         assert not re.search(pat, code), pat
+
+
+# --------------------------------------------------------------------------
+# A-03 / A-09: help strings the doc-claim ledger disproved (Task 2)
+# --------------------------------------------------------------------------
+#
+# The generated reference republishes every `help=` string verbatim, so a
+# help string that contradicts a FIXED doc-claim ledger row, or leaves out one
+# of its conditions, would become the authoritative page. The A-09 audit
+# compared every FIXED row of configuration.md's Scan Flags and Serve Flags
+# tables with its flag's live help. A09_ROWS is the recorded snapshot of that
+# candidate set (Plan 04 moves those rows out of the two sections and rewrites
+# their anchors, so the set cannot be re-derived from the sections later).
+
+LEDGER = REPO_ROOT / "docs" / "doc-claim-ledger.jsonl"
+A09_SECTIONS = ("### `quirk` — Scan Flags", "### `quirk serve` — Dashboard Flags")
+
+A09_ROWS: dict[str, str] = {
+    "DCL-CONFIG-B-0967": "--help",
+    "DCL-CONFIG-B-0968": "--targets-file",
+    "DCL-CONFIG-B-0209": "--score-profile",
+    "DCL-CONFIG-B-0210": "--score-profile",
+    "DCL-CONFIG-B-0221": "--resume",
+    "DCL-CONFIG-B-0222": "--resume",
+    "DCL-CONFIG-B-0969": "--resume-scan-id",
+    "DCL-CONFIG-B-0970": "--allow-internal-targets",
+    "DCL-CONFIG-B-0971": "--allow-cleartext-broker-probe",
+    "DCL-CONFIG-B-0972": "--allow-insecure-jwks",
+    "DCL-CONFIG-B-0973": "--db-path",
+    "DCL-CONFIG-B-0974": "--auth-bearer",
+    "DCL-CONFIG-B-0975": "--auth-api-key",
+    "DCL-CONFIG-B-0976": "--auth-api-key-query",
+    "DCL-CONFIG-B-0977": "--auth-basic",
+    "DCL-CONFIG-B-0224": "--inventory-code-signing",
+    "DCL-CONFIG-B-0978": "--fuzz",
+    "DCL-CONFIG-B-0979": "--fuzz-jwt-alg-confusion",
+    "DCL-CONFIG-B-0228": "--fuzz-budget",
+    "DCL-CONFIG-B-0980": "--enable-bacnet",
+    "DCL-CONFIG-B-0981": "--insecure",
+    "DCL-CONFIG-B-0259": "--insecure",
+}
+
+# flag -> phrases that must be ABSENT from its live help (the disproved or
+# incomplete wording the audit replaced).
+DISPROVEN_HELP: dict[str, tuple[str, ...]] = {
+    "--allow-internal-targets": ("Permit SAML/broker fetches", "Emits HIGH advisory per affected target"),
+    "--allow-cleartext-broker-probe": ("advisory per affected target",),
+    "--allow-insecure-jwks": ("advisory per affected target",),
+    "--fuzz": ("Requires --openapi-spec",),
+    "--fuzz-jwt-alg-confusion": ("Requires --fuzz. Attempts",),
+    "--fuzz-budget": ("Hard maximum: 500.",),
+    "--enable-bacnet": ("single directed-unicast Who-Is",),
+    "--score-profile": ("(lenient|balanced|strict). Does NOT",),
+    "--resume": ("Reuse cache if valid",),
+    "--db-path": ("Required when --job-id is set",),
+    "--auth-basic": ("do not pre-encode). Bare flag",),
+    "--insecure": ("with no QUIRK_API_TOKEN set",),
+}
+
+# flag -> key facts that must be PRESENT in its live help.
+CORRECTED_HELP: dict[str, tuple[str, ...]] = {
+    "--allow-internal-targets": (
+        "JWT/JWKS", "OpenAPI", "SAML", "fuzzer", "169.254.169.254",
+        "Broker probes never read this flag",
+        "Only the SAML scanner emits a HIGH advisory, one per internal target",
+    ),
+    "--allow-cleartext-broker-probe": ("one HIGH advisory per RabbitMQ host", "Redis targets get none"),
+    "--allow-insecure-jwks": ("HIGH finding", "readiness score"),
+    "--fuzz": ("scan.openapi_spec_path", "--openapi-spec overrides"),
+    "--fuzz-jwt-alg-confusion": ("--auth-bearer", "RS256", "control token"),
+    "--fuzz-budget": ("500", "only when --fuzz is set"),
+    "--enable-bacnet": ("Who-Is", "two ReadProperty requests"),
+    "--score-profile": ("intelligence.profile", "balanced"),
+    "--resume": ("only when --cache is also set",),
+    "--db-path": ("--job-id", "nothing checks", "output.db_path"),
+    "--auth-basic": ("a value with no colon is rejected",),
+    "--insecure": ("QUIRK_API_TOKEN", "security.api_token", "exit code 2"),
+}
+
+# flag -> why the live help already states the full corrected fact.
+HELP_AUDIT_CONSISTENT: dict[str, str] = {
+    "--help": "row 0967 is about the guide table's flag order versus --help output; "
+              "no help string states an order, and the generated page lists flags "
+              "in registration order",
+    "--targets-file": "help already says it replaces targets.fqdns and targets.cidrs "
+                      "(does not merge) and keeps include_ips/exclude_ips",
+    "--resume-scan-id": "help states no checkpoint precondition; the row's --db-path "
+                        "condition is stale since Phase 237 D-14 (stage checkpoints "
+                        "fall back to output.db_path), so it must not be added",
+    "--auth-bearer": "help never said the header is stripped; it lists the reference forms",
+    "--auth-api-key": "help says the key is sent as the X-Api-Key header",
+    "--auth-api-key-query": "help says the key goes on the fetch URL as a query parameter, "
+                            "never a header, and never said it is redacted before sending",
+    "--inventory-code-signing": "help names LDAP userCertificate and the TLS EKU check "
+                                "and never said the EKU check finds nothing",
+}
+
+
+@pytest.fixture(scope="module")
+def live_help(gen) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for path, p in gen.walk(gen.capture_all()):
+        if path not in ("quirk", "quirk serve"):
+            continue
+        for a in p._actions:
+            for opt in a.option_strings:
+                out.setdefault(opt, " ".join((a.help or "").split()))
+    return out
+
+
+def _ledger_rows() -> list[dict]:
+    import json
+
+    return [json.loads(ln) for ln in LEDGER.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+@pytest.mark.parametrize("flag", sorted(DISPROVEN_HELP))
+def test_disproven_help_phrases_absent(live_help, flag):
+    assert flag in live_help, f"{flag} is not a live flag"
+    for phrase in DISPROVEN_HELP[flag]:
+        assert phrase not in live_help[flag], f"{flag} help still says {phrase!r}"
+
+
+@pytest.mark.parametrize("flag", sorted(CORRECTED_HELP))
+def test_corrected_help_pinned(live_help, flag):
+    assert flag in live_help, f"{flag} is not a live flag"
+    missing = [fact for fact in CORRECTED_HELP[flag] if fact not in live_help[flag]]
+    assert not missing, f"{flag} help is missing {missing}: {live_help[flag]!r}"
+
+
+def test_help_audit_corrected_and_disproven_keys_agree():
+    assert set(CORRECTED_HELP) == set(DISPROVEN_HELP)
+    assert not set(CORRECTED_HELP) & set(HELP_AUDIT_CONSISTENT)
+
+
+def test_help_audit_covers_ledger_rows():
+    rows = _ledger_rows()
+    by_id = {r["id"]: r for r in rows}
+    missing_ids = sorted(i for i in A09_ROWS if i not in by_id)
+    assert not missing_ids, f"A09_ROWS ids absent from the ledger: {missing_ids}"
+    accounted = set(CORRECTED_HELP) | set(HELP_AUDIT_CONSISTENT)
+    unaccounted = sorted({f for f in A09_ROWS.values() if f not in accounted})
+    assert not unaccounted, f"audited flags with no verdict: {unaccounted}"
+    live_candidates = sorted(
+        r["id"] for r in rows
+        if r.get("doc") == "docs/configuration.md"
+        and r.get("status") == "FIXED"
+        and r.get("section") in A09_SECTIONS
+    )
+    escaped = [i for i in live_candidates if i not in A09_ROWS]
+    assert not escaped, f"FIXED Scan/Serve rows missing from the A-09 audit: {escaped}"
+
+
+def test_wizard_rejects_options(gen, built, tmp_path):
+    from tests.cli_helpers import run_cli
+
+    env = dict(os.environ)
+    env["QUIRK_DB_PATH"] = str(tmp_path / "quirk.db")
+    proc = run_cli(["wizard", "--quiet"], env=env)
+    assert proc.returncode == 2, proc.stderr
+    assert "takes no options" in proc.stderr
+    assert not (tmp_path / "quirk.db").exists()
+
+    section = "## `quirk wizard`\n" + built.split("\n## `quirk wizard`\n", 1)[1].split("\n## ", 1)[0]
+    lines: list[str] = []
+    gen._render_no_option(lines, "quirk wizard", gen.NO_OPTION_COMMANDS["wizard"])
+    assert section.rstrip("\n") == "\n".join(lines).rstrip("\n")
+    assert "--quiet" not in section

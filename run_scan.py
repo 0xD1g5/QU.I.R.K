@@ -2455,10 +2455,11 @@ def _build_serve_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help=(
-            "Allow binding a network-reachable interface with no "
-            "QUIRK_API_TOKEN set. Off by default; the server refuses such a "
-            "bind so a public console cannot be left auth-disabled by "
-            "accident. Use only on trusted, firewalled segments."
+            "Allow binding a network-reachable interface with no API token "
+            "configured (QUIRK_API_TOKEN or security.api_token). Off by default; "
+            "without it the server refuses such a bind (exit code 2) so a public "
+            "console cannot be left auth-disabled by accident. Use only on "
+            "trusted, firewalled segments."
         ),
     )
     return serve_parser
@@ -3016,7 +3017,11 @@ def main():
     parser.add_argument("--score-profile",
         choices=["lenient", "balanced", "strict"],
         default=None,
-        help="Scoring calibration profile (lenient|balanced|strict). Does NOT affect scan behavior.",)
+        help=(
+            "Scoring calibration profile (lenient|balanced|strict). Overrides the "
+            "config's intelligence.profile, which defaults to balanced. Does NOT "
+            "affect scan behavior."
+        ),)
     parser.add_argument("--report-profile",
         dest="report_profile",
         default=None,
@@ -3040,7 +3045,13 @@ def main():
 
     parser.add_argument("--cache", action="store_true", help="Enable cache for discovery/fingerprint (recommended)")
     parser.add_argument("--cache-ttl-hours", type=int, default=24, help="Cache TTL in hours")
-    parser.add_argument("--resume", action="store_true", help="Reuse cache if valid")
+    parser.add_argument(
+        "--resume", action="store_true",
+        help=(
+            "Reuse the discovery and fingerprint cache if it is still valid; the "
+            "cache is read only when --cache is also set."
+        ),
+    )
     parser.add_argument("--force-discovery", action="store_true", help="Ignore discovery cache and re-run")
 
     # Phase 67 RESUME-01: checkpoint resume flags
@@ -3077,10 +3088,11 @@ def main():
         "--allow-internal-targets",
         action="store_true", default=False,
         help=(
-            "Permit SAML/broker fetches to RFC1918 and loopback IPs. "
-            "Link-local and cloud metadata IPs (169.254.169.254, fd00:ec2::254) "
-            "remain blocked. "
-            "Emits HIGH advisory per affected target. Phase 57 / CR-04."
+            "Let the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer "
+            "fetches reach RFC1918 and loopback IPs. Link-local and cloud metadata "
+            "addresses (such as 169.254.169.254 and fd00:ec2::254) are still "
+            "refused. Broker probes never read this flag. Only the SAML scanner "
+            "emits a HIGH advisory, one per internal target. Phase 57 / CR-04."
         ),
     )
     parser.add_argument(
@@ -3088,16 +3100,17 @@ def main():
         action="store_true", default=False,
         help=(
             "Permit broker management API probes over HTTP (no TLS) and Redis "
-            "ssl_cert_reqs=none. Emits HIGH advisory per affected target. "
-            "Phase 57 / CR-06."
+            "ssl_cert_reqs=none. Emits one HIGH advisory per RabbitMQ host "
+            "scanned; Redis targets get none. Phase 57 / CR-06."
         ),
     )
     parser.add_argument(
         "--allow-insecure-jwks",
         action="store_true", default=False,
         help=(
-            "Disable TLS certificate verification for JWKS fetches. "
-            "Emits HIGH advisory per affected target. Phase 57 / CR-01."
+            "Disable TLS certificate verification for JWKS fetches. Each JWKS URL "
+            "fetched this way appears as one HIGH finding, counted in the findings "
+            "totals but not in the readiness score. Phase 57 / CR-01."
         ),
     )
     parser.add_argument(
@@ -3108,7 +3121,13 @@ def main():
     parser.add_argument(
         "--db-path",
         default=None,
-        help="Explicit SQLite path for job progress writes (Phase 65). Required when --job-id is set.",
+        help=(
+            "SQLite path for dashboard job-progress writes (Phase 65). Progress is "
+            "written only when --job-id is also set; nothing checks that the two "
+            "are given together. When set, stage checkpoints for --resume-scan-id "
+            "are written here instead of output.db_path, and per-batch discovery "
+            "checkpoints are written only when it is set."
+        ),
     )
 
     # Phase 93 / AUTH-01: authenticated scan flags.
@@ -3174,7 +3193,8 @@ def main():
         default=None,
         metavar="REF",
         help=(
-            "HTTP Basic credentials as user:password (QUIRK base64-encodes them; do not pre-encode). "
+            "HTTP Basic credentials as user:password (QUIRK base64-encodes them; do not pre-encode); "
+            "a value with no colon is rejected. "
             "Bare flag triggers getpass prompt; or supply ENVVAR_NAME or @/path/to/creds."
         ),
     )
@@ -3212,8 +3232,10 @@ def main():
         action="store_true",
         default=False,
         help=(
-            "Enable active REST crypto-posture fuzzing of discovered OpenAPI endpoints "
-            "(FUZZ-01). Requires --openapi-spec. Presents an interactive CONFIRM gate "
+            "Enable active REST crypto-posture fuzzing of the endpoints in the OpenAPI "
+            "spec named by scan.openapi_spec_path, a local file or an in-scope URL "
+            "(FUZZ-01); --openapi-spec overrides that config value, and with no spec "
+            "the fuzz phase is skipped. Presents an interactive CONFIRM gate "
             "before any request is sent; hard-aborts in non-TTY/CI environments (FUZZ-03). "
             "Schemathesis [api] extra must be installed."
         ),
@@ -3225,8 +3247,10 @@ def main():
         default=False,
         help=(
             "Enable JWT RS256→HS256 alg-confusion probe during REST fuzzing (FUZZ-04). "
-            "Requires --fuzz. Attempts to forge a HS256 token using the target's RS256 "
-            "public key and reports CRITICAL if the server accepts it."
+            "Requires --fuzz, and runs only when --auth-bearer supplies a token whose "
+            "declared alg is RS256. Forges a HS256 token using the target's RS256 "
+            "public key and reports CRITICAL if the server accepts the forged token "
+            "and refuses a bad-signature control token."
         ),
     )
     parser.add_argument(
@@ -3237,7 +3261,8 @@ def main():
         metavar="N",
         help=(
             "Maximum number of HTTP requests dispatched during REST fuzzing "
-            "(FUZZ-02). Default: 50. Hard maximum: 500."
+            "(FUZZ-02). Default: 50. Must be between 1 and 500; both limits are "
+            "checked only when --fuzz is set."
         ),
     )
 
@@ -3286,8 +3311,10 @@ def main():
             "targets building automation controllers — a materially different risk class "
             "than IT scanning; industry-documented incidents include controller crashes "
             "from benign read-only queries. Recommend written authorization before "
-            "enabling on production OT networks. Sends a single directed-unicast Who-Is "
-            "probe over the standard BACnet/IP UDP port. Requires 'quirk-scanner[hw]' extras."
+            "enabling on production OT networks. Sends a directed-unicast Who-Is over "
+            "the standard BACnet/IP UDP port and, to a device that answers, two "
+            "ReadProperty requests (model name and firmware revision). Requires "
+            "'quirk-scanner[hw]' extras."
         ),
     )
 
