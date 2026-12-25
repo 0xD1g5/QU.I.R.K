@@ -308,6 +308,7 @@ ALLOWED_SKIPS = [
     ("test_rest_fuzzer_cascade.py", "test_exception_only_cascade_trips_pause", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),
     ("test_rest_fuzzer_cascade.py", "test_success_resets_cascade_counter", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),
     ("test_rest_fuzzer_cascade.py", "test_5xx_only_cascade_still_trips", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),
+    ("test_rest_fuzzer_probe_truth_271.py", "_legacy_server_or_skip", "environment_capability", "Phase 271-01 (A-06): the TLS 1.0 / TLS 1.1 / eNULL true-positive legs need an OpenSSL that can build a legacy-protocol loopback server (Ubuntu OpenSSL 3.0.x in the Linux Full Suite can, so they execute there); the helper calls pytest.fail instead of skipping when CI is set, so this skip happens only on a developer machine whose OpenSSL refuses the legacy server context."),
     ("test_rest_fuzzer_dedup.py", "TestHSTSDedup.test_multi_path_hsts_produces_single_finding", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),
     ("test_rest_fuzzer_dedup.py", "TestHttpCredsDedup.test_multi_path_http_creds_produces_single_finding", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),
     ("test_rest_fuzzer_dedup.py", "TestDedupDoesNotCollapseDifferentTypes.test_hsts_and_http_creds_both_capped_individually_after_dedup", "ci_extras_gap", "api extra absent from .[all]; schemathesis not installed"),

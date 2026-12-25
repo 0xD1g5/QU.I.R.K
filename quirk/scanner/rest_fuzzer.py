@@ -54,6 +54,11 @@ from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str
 from quirk.util.url_allowlist import validate_external_url
 from quirk.util.pinned_adapter import PinnedIPAdapter
+from quirk.util.weak_crypto import is_weak_cipher_classification
+from quirk.scanner.rest_fuzz_catalog import (
+    REST_FUZZ_OBSERVED_PREFIX,
+    REST_FUZZ_SEVERITY,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -313,25 +318,36 @@ def confirm_fuzz_gate(
 # Crypto probes
 # ---------------------------------------------------------------------------
 
-def probe_hsts(response_headers: dict) -> bool:
+def probe_hsts(response_headers: Any) -> bool:
     """Return True if the Strict-Transport-Security header is absent (a finding).
 
+    Phase 271 D-04.1: the lookup is case-insensitive for any mapping. The old
+    lowercase-only ``.get`` read a canonical-case ``Strict-Transport-Security``
+    key as missing, so every plain-dict caller reported a false ``hsts_missing``.
+
     Args:
-        response_headers: Dict of response headers (lowercase keys as returned
-            by requests).
+        response_headers: Mapping of response headers in any key case (a
+            ``requests`` CaseInsensitiveDict or a plain dict).
 
     Returns:
         True when HSTS is missing (a crypto weakness); False when present.
     """
-    hsts = response_headers.get("strict-transport-security", "")
-    return not bool(hsts)
+    for key, value in dict(response_headers or {}).items():
+        if str(key).lower() == "strict-transport-security" and value:
+            return False
+    return True
 
 
-def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> bool:
-    """Return True if the server accepts TLS 1.0 or TLS 1.1 (a crypto weakness).
+def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> Optional[str]:
+    """Return the legacy TLS version the server accepts, or None.
 
-    Attempts to open a TLS connection with each legacy version. Returns True
-    on the first accepted version, False if all are rejected/refused.
+    Attempts a handshake pinned to TLS 1.1 then TLS 1.0. Returns the accepted
+    version string (``"TLSv1.1"`` or ``"TLSv1"``) on the first success, None if
+    all are rejected/refused.
+
+    Phase 271 D-04.3: the client offers ``DEFAULT:@SECLEVEL=0``. At the default
+    security level OpenSSL refuses to offer TLS 1.0/1.1 at all, so the old probe
+    could never succeed against a genuinely legacy server (measured).
 
     Wraps the deprecated TLSVersion constants with warnings.catch_warnings to
     suppress DeprecationWarning on Python 3.12+ (Pitfall 7).
@@ -345,7 +361,7 @@ def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> 
             ``host`` (preserves behavior for IP-literal targets).
 
     Returns:
-        True if TLS 1.0 or 1.1 is accepted; False otherwise.
+        The accepted legacy version string, or None.
     """
     sni = server_hostname or host
     for tls_ver in (ssl.TLSVersion.TLSv1_1, ssl.TLSVersion.TLSv1):
@@ -355,24 +371,37 @@ def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> 
             try:
                 ctx.minimum_version = tls_ver
                 ctx.maximum_version = tls_ver
-            except (AttributeError, ssl.SSLError):
+            except (AttributeError, ssl.SSLError, ValueError):
                 continue
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         try:
+            ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+        except ssl.SSLError:
+            continue
+        try:
             with socket.create_connection((host, port), timeout=5) as sock:
-                with ctx.wrap_socket(sock, server_hostname=sni):
-                    return True  # accepted legacy TLS version
+                with ctx.wrap_socket(sock, server_hostname=sni) as tls_sock:
+                    return tls_sock.version()  # accepted legacy TLS version
         except (ssl.SSLError, OSError):
             continue  # refused or unsupported
-    return False
+    return None
 
 
-def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> bool:
-    """Return True if the server accepts a known weak cipher suite.
+# Phase 271 A-01: classifier-weak families only. aNULL is dropped because the TLS
+# scanner's predicate (is_weak_cipher_classification) does not count anonymous
+# suites, so a probe that reported one would disagree with the TLS scanner.
+_WEAK_CIPHER_OFFER = "eNULL:RC4:EXPORT:3DES:DES:MD5:LOW:@SECLEVEL=0"
 
-    Uses stdlib ssl to attempt a connection with an explicit weak cipher list.
-    Currently targets RC4, NULL, EXPORT, anon, and DES/3DES suites.
+
+def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> Optional[str]:
+    """Return the negotiated weak cipher suite name, or None.
+
+    Phase 271 D-04.2 + A-01. The client is capped at TLS 1.2 and offers only
+    classifier-weak suites at ``@SECLEVEL=0``. Without the cap a TLS 1.3 server
+    negotiated a TLS 1.3 suite (the weak list does not constrain 1.3) and the old
+    probe reported "weak cipher" on every modern server (measured false positive).
+    The suite is returned only when the TLS scanner's own predicate calls it weak.
 
     Args:
         host: Target connect address — the pinned/validated IP when supplied by
@@ -382,26 +411,30 @@ def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> bo
             when empty.
 
     Returns:
-        True if any weak cipher is negotiated; False otherwise.
+        The negotiated suite name when it is classifier-weak; None otherwise.
     """
     sni = server_hostname or host
-    # Known weak cipher patterns (matches openssl cipher string format)
-    weak_cipher_string = "RC4:NULL:EXPORT:aNULL:LOW:3DES:DES"
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        try:
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        except (AttributeError, ssl.SSLError, ValueError):
+            return None
     try:
-        ctx.set_ciphers(weak_cipher_string)
+        ctx.set_ciphers(_WEAK_CIPHER_OFFER)
     except ssl.SSLError:
-        # Platform does not support these (good — cipher string likely blocked)
-        return False
+        # Nothing weak can be built on this host's OpenSSL: no observation.
+        return None
     try:
         with socket.create_connection((host, port), timeout=5) as sock:
             with ctx.wrap_socket(sock, server_hostname=sni) as tls_sock:
-                negotiated = tls_sock.cipher()
-                return negotiated is not None  # any cipher negotiated from the weak set
+                name = (tls_sock.cipher() or (None,))[0]
     except (ssl.SSLError, OSError):
-        return False
+        return None
+    return name if is_weak_cipher_classification(name) else None
 
 
 def _is_http_url(url: str) -> bool:

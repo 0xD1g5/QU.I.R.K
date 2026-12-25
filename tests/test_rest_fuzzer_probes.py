@@ -486,8 +486,11 @@ class TestProbeHsts:
         assert probe_hsts({"strict-transport-security": "max-age=31536000"}) is False
 
     def test_probe_hsts_case_insensitive_key(self):
-        """probe_hsts handles lowercase header key (as returned by requests)."""
+        """probe_hsts reads the header in any case (Phase 271 D-04.1)."""
+        from requests.structures import CaseInsensitiveDict
         from quirk.scanner.rest_fuzzer import probe_hsts
+        assert probe_hsts(CaseInsensitiveDict({"Strict-Transport-Security": "max-age=1"})) is False
+        assert probe_hsts({"Strict-Transport-Security": "max-age=1"}) is False
         assert probe_hsts({"strict-transport-security": "max-age=1"}) is False
 
 
@@ -504,7 +507,8 @@ class TestProbeTlsDowngrade:
             mock_socket_mod.create_connection.side_effect = OSError("connection refused")
             result = _probe_tls_downgrade("example.com", 443)
 
-        assert isinstance(result, bool)
+        # Phase 271 D-04.3: the probe returns the accepted version or None.
+        assert result is None
 
     def test_probe_tls_downgrade_returns_false_on_ssl_error(self):
         """_probe_tls_downgrade returns False when TLS 1.0/1.1 is rejected."""
@@ -515,7 +519,7 @@ class TestProbeTlsDowngrade:
             mock_socket_mod.create_connection.side_effect = ssl.SSLError("bad protocol version")
             result = _probe_tls_downgrade("example.com", 443)
 
-        assert result is False
+        assert result is None
 
 
 # ---------------------------------------------------------------------------
