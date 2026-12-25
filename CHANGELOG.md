@@ -48,7 +48,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   that scored 75 under 4.1: one JWT algorithm confusion finding moves it from 74 to 30 (GOOD to POOR), and one weak-cipher
   finding from 74 to 61 (GOOD to MODERATE). 34 and 69 are the CRITICAL and HIGH severity ceilings that the computed
   score is compressed onto, not the score. A missing-HSTS or legacy-TLS finding moves it from 74 to 75, and stored rows
-  from the three fixed probes stay at 74. The curve, weights and ceilings are unchanged.
+  from the three fixed probes, and stored `alg_confusion` rows from before the control-token check, stay at 74. The curve, weights and ceilings are unchanged.
 
 ### Fixed
 
@@ -123,6 +123,16 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   does not prove the server refuses weak suites: the probe can only offer suites the scanning host's OpenSSL builds.
 - `tls_downgrade_accepted` now detects TLS 1.0 and 1.1 under OpenSSL 3's default security level.
 - `alg_confusion` records one row per run instead of one per operation.
+- `alg_confusion` is no longer reported for an endpoint that ignores the `Authorization` header. After the forged
+  token gets a 2xx, the fuzzer sends the same token with a bad signature and records the finding only if that one is
+  refused with 401 or 403. `alg_confusion` rows stored by earlier releases raise no finding. The fuzz-target lab's
+  `/probe` accepts every token, so it no longer produces this finding.
+- `hsts_missing` is judged only on successful (2xx or 3xx) HTTPS responses, and is reported only when none of them
+  carried the header. Servers that send the header only on successful responses (nginx `add_header` without
+  `always`) are no longer reported because a fuzzed request drew a 404.
+- A REST fuzz row's observation marker must now carry the value its probe records, the legacy-TLS probe reports only
+  TLS 1.0 or 1.1, the weak-cipher probe no longer offers single-DES suites (the weak-cipher check never counted them),
+  and one response with malformed headers no longer ends a fuzz run.
 - The finding title the docs promised for `http_creds` ("Spec sends authenticated requests to a plaintext HTTP server
   (declared in the spec, not tested)") now renders.
 

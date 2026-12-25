@@ -69,7 +69,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-268-11 | 268 | Live: a keyed export with no selection while a second scan finishes, a stale-id export, and the Compare banner and badges in light and dark | no substitute coverage: live browser walk owed to 268-HUMAN-UAT.md |
 | UAT-269-09 | 269 | The required axe gate renders and sweeps the Roadmap Projected Score card | no substitute coverage: the axe sweep of the Projected Score card is a browser run with no cited test node |
 | UAT-271-08 | 271 | The measured SCORING_VERSION 4.1 to 4.2 movement on the fixture corpus matches the published table | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families |
-| UAT-271-09 | 271 | A live run_fuzz_scan against the fuzz-target lab on port 20100 shows http_creds MEDIUM, alg_confusion CRITICAL with the flag, and no hsts_missing | no substitute coverage: Docker-bound live lab run with an interactive CONFIRM gate, owed to 271-HUMAN-UAT.md item 1 |
+| UAT-271-09 | 271 | A live run_fuzz_scan against the fuzz-target lab on port 20100 shows http_creds MEDIUM and no alg_confusion or hsts_missing row | no substitute coverage: Docker-bound live lab run with an interactive CONFIRM gate, owed to 271-HUMAN-UAT.md item 1 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

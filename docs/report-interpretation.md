@@ -295,15 +295,16 @@ no post-quantum key exchange ceiling). Adding one finding to it:
 - A missing-HSTS finding (now MEDIUM, HTTPS only) moves it from 74 to 75, and a legacy-TLS finding (now
   LOW) from 74 to 75. The 75 cap binds before the MEDIUM ceiling of 95.
 - A plaintext-spec finding (`http_creds`, MEDIUM, unchanged) stays at 75; it is now listed as a finding.
-- Rows stored before 4.2 for the three defective probes stay at 74.
-- Several stored `alg_confusion` rows on one host and port collapse to one finding: 1 or 3 rows both
-  give 74 to 30.
+- Rows stored before 4.2 for the three defective probes, and `alg_confusion` rows stored before the
+  control-token check, stay at 74: they carry no observation marker and raise no finding.
+- Several `alg_confusion` rows with the marker on one host and port collapse to one finding: 1 or 3
+  rows both give 74 to 30.
 - A PQC-hybrid estate with a computed score of 100: the plaintext-spec finding moves it from 100 to 95,
   and a weak-cipher finding from 100 to 69.
 - A fuzz finding on the same host and port as the TLS scanner's finding for the same fact merges with it
   into one finding, and the higher severity wins; a different host string stands alone.
 
-Across the 137 families of the project's census, 135 are byte-identical; of the ten REST fuzz families
+Across the 138 families of the project's census, 136 are byte-identical; of the eleven REST fuzz families
 only two move: `alg_confusion` from 83 to 34 and the observed `cipher_weak` family from 83 to 68. Those
 two are fuzz rows alone with no companion, so the scores sit just under the ceilings. These figures
 were measured, not predicted. On the dashboard, hovering the marker shows `scoring v4.2 — not
