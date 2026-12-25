@@ -205,3 +205,8 @@ def test_titles_are_constants_without_instance_data():
         assert "http://" not in t and "/" not in t.replace("1.0/1.1", "")
         assert not re.search(r"10\.271", t)
 
+
+def test_fixture_marker_matches_catalogue_prefix():
+    from tests.fixtures import divergence_rows
+    assert divergence_rows._REST_FUZZ_MARKER == REST_FUZZ_OBSERVED_PREFIX
+    assert "rest_fuzz_catalog" not in open(divergence_rows.__file__).read()

@@ -911,6 +911,82 @@ def _http_on_tls_port_with_mtls_no_blocker():
                 scan_error="MTLS_REQUIRED: tlsv13 alert certificate required")]
 
 
+# (u) Phase 271 D-09(2): REST fuzz families. Every title the fuzz builder
+# emits is covered, on both derivers, alone and beside a TLS twin at the same
+# host:port. The marker is a fixture-local literal on purpose: the 258 census
+# (plan 271-04) imports this fixture beside a pre-271 ``quirk`` tree that has no
+# fuzz-catalogue leaf module; tests/test_rest_fuzz_findings_271.py pins the literal
+# to the catalogue's prefix so the two cannot drift.
+_REST_FUZZ_MARKER = "rest_fuzz_observed:"
+
+
+def _fuzz(host: str, kind: str, severity: str, notes=None, **kw):
+    return _ep(host, port=443, protocol="REST_FUZZ", service_detail=kind,
+               severity=severity, tls_enum_notes=notes, **kw)
+
+
+def _rest_fuzz_alg_confusion():
+    return [_fuzz(_fam_host(128), "alg_confusion", "CRITICAL")]
+
+
+def _rest_fuzz_cipher_weak_observed():
+    return [_fuzz(_fam_host(129), "cipher_weak", "HIGH",
+                  _REST_FUZZ_MARKER + "negotiated=ECDHE-RSA-NULL-SHA")]
+
+
+def _rest_fuzz_tls_downgrade_observed():
+    return [_fuzz(_fam_host(130), "tls_downgrade_accepted", "LOW",
+                  _REST_FUZZ_MARKER + "accepted=TLSv1")]
+
+
+def _rest_fuzz_hsts_missing_observed():
+    return [_fuzz(_fam_host(131), "hsts_missing", "MEDIUM",
+                  _REST_FUZZ_MARKER + "https")]
+
+
+def _rest_fuzz_http_creds():
+    return [_fuzz(_fam_host(132), "http_creds", "MEDIUM")]
+
+
+def _rest_fuzz_info_rows():
+    host = _fam_host(133)
+    return [_fuzz(host, "probe_skipped", "INFO"),
+            _fuzz(host, "schemathesis not installed", "INFO",
+                  scan_error_category="missing_extra")]
+
+
+def _rest_fuzz_stored_unmarked():
+    host = _fam_host(134)
+    return [_fuzz(host, "cipher_weak", "HIGH"),
+            _fuzz(host, "tls_downgrade_accepted", "HIGH"),
+            _fuzz(host, "hsts_missing", "HIGH")]
+
+
+def _rest_fuzz_cipher_weak_with_tls_twin():
+    host = _fam_host(135)
+    return [_tls(host, tls_weak_ciphers_present=True),
+            _fuzz(host, "cipher_weak", "HIGH",
+                  _REST_FUZZ_MARKER + "negotiated=ECDHE-RSA-NULL-SHA")]
+
+
+def _rest_fuzz_downgrade_with_tls_twin():
+    host = _fam_host(136)
+    return [_tls(host, tls_version="TLSv1.2",
+                 tls_supported_versions="TLSv1.2,TLSv1.1"),
+            _fuzz(host, "tls_downgrade_accepted", "LOW",
+                  _REST_FUZZ_MARKER + "accepted=TLSv1")]
+
+
+# A scan error on a REST_FUZZ row is terminal on both surfaces (the row is not
+# a post-handshake TLS failure), so the fuzz finding is suppressed beside the
+# scan-error INFO. Pins the order both derivers apply.
+def _rest_fuzz_with_scan_error():
+    return [_fuzz(_fam_host(137), "alg_confusion", "CRITICAL",
+                  scan_error="TIMEOUT: timed out"),
+            _fuzz(_fam_host(138), "http_creds", "MEDIUM",
+                  scan_error="TIMEOUT: timed out")]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1055,6 +1131,17 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "starttls_not_offered": _starttls_not_offered,
     # (t) Phase 265 D-09: INFO coverage_gap notice on both surfaces.
     "email_hosts_not_probed": _email_hosts_not_probed,
+    # (u) Phase 271 D-09(2): REST fuzz families.
+    "rest_fuzz_alg_confusion": _rest_fuzz_alg_confusion,
+    "rest_fuzz_cipher_weak_observed": _rest_fuzz_cipher_weak_observed,
+    "rest_fuzz_tls_downgrade_observed": _rest_fuzz_tls_downgrade_observed,
+    "rest_fuzz_hsts_missing_observed": _rest_fuzz_hsts_missing_observed,
+    "rest_fuzz_http_creds": _rest_fuzz_http_creds,
+    "rest_fuzz_info_rows": _rest_fuzz_info_rows,
+    "rest_fuzz_stored_unmarked": _rest_fuzz_stored_unmarked,
+    "rest_fuzz_cipher_weak_with_tls_twin": _rest_fuzz_cipher_weak_with_tls_twin,
+    "rest_fuzz_downgrade_with_tls_twin": _rest_fuzz_downgrade_with_tls_twin,
+    "rest_fuzz_with_scan_error": _rest_fuzz_with_scan_error,
 }
 
 
