@@ -484,3 +484,109 @@ def test_cli_reference_links_resolve(built):
     print(f"\ncli-reference links: {links} in tracked docs, {len(index)} in the index")
     assert bad == {}, f"cli-reference.md links with no matching heading: {bad}"
     assert [a for a in index if a not in anchors] == []
+
+
+# ---------------------------------------------------------------- guides guard
+# DOCS-11 / D-10: the hand-written guides link to the generated reference
+# instead of restating each flag's default and description. Sections are
+# found by heading text, never by line number, so the mutation leg can feed
+# edited copies.
+
+GUIDE_SECTIONS: tuple[tuple[str, str], ...] = (
+    ("docs/operators-guide.md", "## 21. Command Reference"),
+    ("docs/configuration.md", "### `quirk` — Scan Flags"),
+    ("docs/configuration.md", "### `quirk serve` — Dashboard Flags"),
+)
+
+
+def guide_restatements(docs: dict[str, str]) -> list[str]:
+    """`<doc> <heading>: <problem>` for every guide section that lost its
+    cli-reference.md# link or holds a per-flag table."""
+    problems: list[str] = []
+    for rel, heading in GUIDE_SECTIONS:
+        tag = f"{rel} {heading}"
+        section = guide_section(docs.get(rel, ""), heading)
+        if section is None:
+            problems.append(f"{tag}: heading not found")
+            continue
+        if not _LINK.search(section):
+            problems.append(f"{tag}: no cli-reference.md# link")
+        for header in table_headers(section):
+            cells = [c.strip() for c in _UNESCAPED_PIPE.split(header.strip().strip("|"))]
+            key_flags = any(re.fullmatch(r"key flags", c, re.I) for c in cells)
+            flag_default = (any(re.search(r"\bflag\b", c, re.I) for c in cells)
+                            and any(re.search(r"\bdefault\b", c, re.I) for c in cells))
+            if key_flags or flag_default:
+                problems.append(f"{tag}: per-flag table {header.strip()!r}")
+    return problems
+
+
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_TABLE_SEP = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+
+
+def guide_section(text: str, heading: str) -> str | None:
+    """Text from the exact heading line to the next heading of the same or a
+    higher level, ignoring heading-shaped lines inside code fences."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = text.split("\n")
+    start = None
+    fence = False
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        m = re.match(r"^(#{1,6})\s", line)
+        if start is None:
+            if line == heading:
+                start = i
+        elif m and len(m.group(1)) <= level:
+            return "\n".join(lines[start:i])
+    return None if start is None else "\n".join(lines[start:])
+
+
+def table_headers(section: str) -> list[str]:
+    """Header rows of the markdown tables in a section (a `|` row followed by
+    a `|---|` separator row)."""
+    lines = section.split("\n")
+    return [lines[i] for i in range(len(lines) - 1)
+            if lines[i].lstrip().startswith("|") and _TABLE_SEP.match(lines[i + 1].strip())]
+
+
+def _guide_texts() -> dict[str, str]:
+    return {rel: (REPO_ROOT / rel).read_text(encoding="utf-8")
+            for rel in {d for d, _ in GUIDE_SECTIONS}}
+
+
+def test_guides_link_not_restate():
+    problems = guide_restatements(_guide_texts())
+    assert problems == [], f"guide sections restate flags or lost their link: {problems}"
+
+
+def test_guides_link_not_restate_detects_restatement():
+    docs = _guide_texts()
+    scan = "### `quirk` — Scan Flags"
+    cfg = docs["docs/configuration.md"]
+    assert cfg.count(scan + "\n") == 1
+    planted = cfg.replace(
+        scan + "\n",
+        scan + "\n\n| Flag | Default | Description |\n|------|---------|-------------|\n"
+        "| `--quiet` | `false` | x |\n",
+    )
+    got = guide_restatements({**docs, "docs/configuration.md": planted})
+    assert [p for p in got if scan in p and "table" in p], got
+    assert not [p for p in got if "operators-guide" in p], got
+
+    ops = docs["docs/operators-guide.md"]
+    stripped = re.sub(r"cli-reference\.md#[A-Za-z0-9_-]+", "#", ops)
+    assert stripped != ops
+    got = guide_restatements({**docs, "docs/operators-guide.md": stripped})
+    assert [p for p in got if "## 21. Command Reference" in p and "link" in p], got
+
+    keyflags = ops.replace("| Command | Purpose | Dashboard counterpart |",
+                           "| Command | Purpose | Key flags |", 1)
+    assert keyflags != ops
+    got = guide_restatements({**docs, "docs/operators-guide.md": keyflags})
+    assert [p for p in got if "## 21. Command Reference" in p and "table" in p], got
