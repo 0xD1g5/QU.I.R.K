@@ -382,10 +382,17 @@ def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> 
         try:
             with socket.create_connection((host, port), timeout=5) as sock:
                 with ctx.wrap_socket(sock, server_hostname=sni) as tls_sock:
-                    return tls_sock.version()  # accepted legacy TLS version
+                    negotiated = tls_sock.version()
         except (ssl.SSLError, OSError):
             continue  # refused or unsupported
+        # 271 review IN-02: report only a legacy version. If an OpenSSL build or
+        # provider ignored the min=max pin, a TLS 1.2+ handshake is not a downgrade.
+        if negotiated in _LEGACY_DOWNGRADE_VERSIONS:
+            return negotiated
     return None
+
+
+_LEGACY_DOWNGRADE_VERSIONS = frozenset({"TLSv1", "TLSv1.1"})
 
 
 # Phase 271 A-01: classifier-weak families only. aNULL is dropped because the TLS

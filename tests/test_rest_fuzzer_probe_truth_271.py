@@ -592,3 +592,52 @@ def test_non_mapping_headers_on_one_response_do_not_end_the_run():
     rows, session = _run("https://api.example.com", n=3, session=session)
     assert session.request.call_count == 3
     assert len(_by(rows, "hsts_missing")) == 1
+
+
+# ---------------------------------------------------------------------------
+# 271 review IN-02: the downgrade probe never reports a modern version
+# ---------------------------------------------------------------------------
+
+class _FakeTLSSock:
+    def __init__(self, ver):
+        self._ver = ver
+
+    def version(self):
+        return self._ver
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _fake_ctx_factory(ver):
+    class _Ctx:
+        def __init__(self, *_a, **_k):
+            self.minimum_version = None
+            self.maximum_version = None
+            self.check_hostname = True
+            self.verify_mode = None
+
+        def set_ciphers(self, _s):
+            return None
+
+        def wrap_socket(self, _sock, server_hostname=None):
+            return _FakeTLSSock(ver)
+
+    return _Ctx
+
+
+@pytest.mark.parametrize("ver,expected", [
+    ("TLSv1.2", None), ("TLSv1.3", None), (None, None), ("", None),
+    ("TLSv1", "TLSv1"), ("TLSv1.1", "TLSv1.1"),
+])
+def test_tls_downgrade_returns_only_a_legacy_version(ver, expected):
+    """If OpenSSL ignored the min=max pin, a modern handshake is not a downgrade."""
+    conn = MagicMock()
+    conn.__enter__ = MagicMock(return_value=conn)
+    conn.__exit__ = MagicMock(return_value=False)
+    with patch.object(rf.ssl, "SSLContext", _fake_ctx_factory(ver)), \
+         patch.object(rf.socket, "create_connection", return_value=conn):
+        assert rf._probe_tls_downgrade("192.0.2.1", 443, server_hostname="h") == expected
