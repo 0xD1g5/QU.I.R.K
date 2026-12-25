@@ -207,7 +207,10 @@ class FindingItem(BaseModel):
 # quantum_impact/remediation_guidance only; the six theme_*/finding_position
 # fields are declared now and left `None` — 202-05 fills them.
 class FindingStoryline(BaseModel):
-    finding_id: int
+    # 272 D-08: finding_key follows finding_id; finding_id is null for a
+    # finding with no row id (identity, container, service findings).
+    finding_id: Optional[int] = None
+    finding_key: str
     narrative: Optional[str] = None
     quantum_impact: Optional[str] = None
     remediation_guidance: Optional[str] = None

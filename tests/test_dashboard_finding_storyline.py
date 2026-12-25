@@ -30,8 +30,9 @@ from quirk.models import Base, CryptoEndpoint, RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG
 from quirk.ticketing.base import TicketingChannel
 
-_ALL_STORYLINE_KEYS = {
+_ALL_ELEVEN_KEYS = {
     "finding_id",
+    "finding_key",
     "narrative",
     "quantum_impact",
     "remediation_guidance",
@@ -193,7 +194,7 @@ def test_narrative_present_undersized_rsa_matches_catalog_verbatim():
     assert data["narrative"] == f"{risk_label} — {impact_sentence}"
     assert data["quantum_impact"] == quantum_risk_sentence
     assert data["remediation_guidance"] == REMEDIATION_CATALOG["RSA"]
-    assert set(data.keys()) == _ALL_STORYLINE_KEYS
+    assert set(data.keys()) == _ALL_ELEVEN_KEYS
 
 
 def _seed_http_mtls_pair(TestingSession, *, http_at, tls_at, http_run=None, tls_run=None, port=443):
@@ -270,7 +271,7 @@ def test_narrative_absent_plaintext_http_returns_200_with_nulls():
     assert data["narrative"] is None
     assert data["quantum_impact"] is None
     assert data["remediation_guidance"] is None
-    assert set(data.keys()) == _ALL_STORYLINE_KEYS
+    assert set(data.keys()) == _ALL_ELEVEN_KEYS
 
 
 def test_severity_gate_excludes_low_severity_even_with_keyword():
@@ -631,7 +632,12 @@ def test_unbridged_title_stays_null_and_never_reaches_fingerprint_compute(monkey
                             severity="MEDIUM", title=synthetic)]
 
     monkeypatch.setattr(finding_derivation, "findings_for_endpoint", _fake)
+    # 272 D-08: the response's finding_key is hashed through the same
+    # fingerprint; stub only that, so the assertion stays about the THEME join.
     with patch(
+        "quirk.dashboard.api.routes.storyline.base_finding_key",
+        return_value="0" * 64,
+    ), patch(
         "quirk.dashboard.api.routes.storyline.TicketingChannel.compute_fingerprint"
     ) as mock_fp:
         resp = client.get(
@@ -931,6 +937,9 @@ def test_theme_join_failure_is_undeterminable(monkeypatch):
     def _boom(*args, **kwargs):
         raise RuntimeError("simulated theme join failure")
 
+    # 272 D-08: stub the response key (it hashes through the same function)
+    # so this test still isolates the advisory theme join.
+    monkeypatch.setattr(storyline_route, "base_finding_key", lambda *a, **k: "0" * 64)
     monkeypatch.setattr(storyline_route.TicketingChannel, "compute_fingerprint", _boom)
     resp = client.get(
         f"/api/findings/{ep_id}/storyline",
@@ -940,3 +949,20 @@ def test_theme_join_failure_is_undeterminable(monkeypatch):
     data = resp.json()
     assert data["theme_slug"] is None
     assert data["theme_status"] == "undeterminable"
+
+
+def test_legacy_route_returns_base_finding_key_272():
+    """Phase 272 D-08: the legacy (id, title) route returns the BASE key."""
+    from quirk.dashboard.api.finding_derivation import FINDING_KEY_RE, base_finding_key
+
+    client, TestingSession = _client_and_session()
+    ep_id = _seed_endpoint(TestingSession, cert_pubkey_alg="RSA", cert_pubkey_size=1024)
+    title = "TLS certificate uses undersized RSA key"
+    resp = client.get(f"/api/findings/{ep_id}/storyline", params={"title": title})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert set(data.keys()) == _ALL_ELEVEN_KEYS
+    assert data["finding_id"] == ep_id
+    assert data["finding_key"] == base_finding_key("10.0.0.1", 443, title, None)
+    assert FINDING_KEY_RE.fullmatch(data["finding_key"])
+    assert "-" not in data["finding_key"]
