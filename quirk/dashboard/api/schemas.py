@@ -208,7 +208,8 @@ class FindingItem(BaseModel):
 # fields are declared now and left `None` — 202-05 fills them.
 class FindingStoryline(BaseModel):
     # 272 D-08: finding_key follows finding_id; finding_id is null for a
-    # finding with no row id (identity, container, service findings).
+    # finding with no row id (identity and container findings; email, broker,
+    # code-signing and bearer findings carry their row id since D-12).
     finding_id: Optional[int] = None
     finding_key: str
     narrative: Optional[str] = None
