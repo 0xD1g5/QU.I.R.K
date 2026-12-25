@@ -35,6 +35,19 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   updates. Close the old ticket by hand.
 - Drift notifications compare the two most recent complete scan runs and no longer pair with a sensor push, so a
   scheduled run may alert, or stay quiet, differently than before. The score is unchanged and Trends is unchanged.
+- REST fuzz results are findings on every surface (the report, dashboard, `/print`, Compare, Trends, notifications,
+  merge, and the `findings-*.json` that `ticket create` and SIEM export read). Five kinds: CRITICAL "JWT algorithm
+  confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions
+  allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a
+  plaintext HTTP server (declared in the spec, not tested)". Before, those rows were inventory only. Rows stored by
+  earlier releases for `cipher_weak`, `tls_downgrade_accepted` and `hsts_missing` carry no observation marker and stay
+  inventory-only.
+- Readiness score: scoring v4.2 — not comparable with v4.1 or earlier scores. `tls_downgrade_accepted` rows are now LOW
+  and `hsts_missing` rows MEDIUM, so neither counts toward the REST fuzz agility term. Measured on a companion estate
+  that scored 75 under 4.1: one JWT algorithm confusion finding moves it from 74 to 30 (GOOD to POOR), and one weak-cipher
+  finding from 74 to 61 (GOOD to MODERATE). 34 and 69 are the CRITICAL and HIGH severity ceilings that the computed
+  score is compressed onto, not the score. A missing-HSTS or legacy-TLS finding moves it from 74 to 75, and stored rows
+  from the three fixed probes stay at 74. The curve, weights and ceilings are unchanged.
 
 ### Fixed
 
@@ -104,6 +117,13 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   failed counts and no longer says that no audit records were saved.
 - `quirk ticket create` no longer creates the audit database when the chosen backend's block is missing from the
   config.
+- `hsts_missing` no longer fires when the server sends the header in a different letter case, or over plain HTTP.
+- `cipher_weak` no longer fires on every TLS 1.3 server, and now detects NULL suites. A run without a `cipher_weak` row
+  does not prove the server refuses weak suites: the probe can only offer suites the scanning host's OpenSSL builds.
+- `tls_downgrade_accepted` now detects TLS 1.0 and 1.1 under OpenSSL 3's default security level.
+- `alg_confusion` records one row per run instead of one per operation.
+- The finding title the docs promised for `http_creds` ("Spec sends authenticated requests to a plaintext HTTP server
+  (declared in the spec, not tested)") now renders.
 
 ## [5.33.0] - 2026-12-23
 

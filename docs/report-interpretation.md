@@ -108,9 +108,9 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Bearer token weak algorithm | −6 pts | Number of assessable endpoints whose bearer token carries a declared algorithm the CBOM classifier rates quantum-vulnerable or does not recognise. RS256, PS256, ES256, EdDSA and HS256 count, and so does a name the classifier does not know (an unrecognised algorithm is never assumed quantum-safe); `ML-DSA-44/65/87` and the SLH-DSA parameter sets do not (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
 | OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
-| Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing |
+| Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing. Since scoring v4.2 that means `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows only; `tls_downgrade_accepted` (LOW) and `hsts_missing` (MEDIUM) do not count here |
 
-The REST fuzz row `http_creds` reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". It is MEDIUM since Phase 266, so it does not enter the fuzz posture count above. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
+Since scoring v4.2 (Phase 271) REST fuzz results are findings on every surface, not only inventory rows. There are five, with the titles and severities in [`docs/configuration.md`](configuration.md#findings-produced) ("REST Fuzzing"): CRITICAL "JWT algorithm confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". The last one is the `http_creds` row. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
 
 The "High-impact findings ratio" driver that earlier scoring versions listed here no longer exists. Open CRITICAL and HIGH findings now limit the headline score through the ceilings described in §3.6, not through the agility subscore.
 
@@ -158,7 +158,7 @@ plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)", instead of
 
 These changes move the scores of estates that have a mail server without STARTTLS, an unreachable
 mail port or a plaintext Redis listener on a non-default port; the measured movement is in the
-CHANGELOG. The readiness score version stays 4.1, because the scoring formula did not change and
+CHANGELOG. The readiness score version stayed 4.1 in that release, because the scoring formula did not change and
 rows stored before Phase 265 score exactly as before.
 
 ---
@@ -239,7 +239,7 @@ changes — not just the underlying findings — a score computed under one scor
 directly comparable to one computed under another, even for the identical estate. The executive
 and scorecard markdown, the HTML and DOCX reports, the dashboard executive page and
 `intelligence-{stamp}.json` carry a version marker next to the headline score, currently
-`Scoring version: 4.1` (on the dashboard, hovering it shows `scoring v4.1 — not comparable with v4.0 or
+`Scoring version: 4.2` (on the dashboard, hovering it shows `scoring v4.2 — not comparable with v4.1 or
 earlier scores`), for
 exactly this reason; see `CHANGELOG.md`'s 5.25.0 entry for the v3 migration decision record.
 The dashboard's Export PDF (`/print`), trend timeline, scan history and Compare page show scores
@@ -248,7 +248,7 @@ files to make old and new scores artificially comparable, so compare those only 
 scoring version. The dashboard keeps no per-scan score: its trend timeline, scan history and
 Compare page rescore every past scan from its stored endpoints with the current scoring code and
 with that scan's own recorded calibration (see "One scan, one calibration" below), so
-an old scan shows a v4.1 score there. Saved report files, `intelligence-{stamp}.json` files and
+an old scan shows a v4.2 score there. Saved report files, `intelligence-{stamp}.json` files and
 merge-run records keep the version they were written with: a scan from 2026-09-14 whose
 intelligence file records `scoring_version: "3.0"` and a score of 15 (computed 61) reads 18
 (computed 71) when the dashboard rescored it under 4.0, before the 4.1 changes.
@@ -272,9 +272,40 @@ open MEDIUM finding limits the score to 95" below), which moves only a score tha
 be 96 to 100, so no rating changes because of it. The pristine calibration estate has no open
 MEDIUM finding, so it stays at 100. The project's
 oqs-nginx lab (an ML-DSA leaf certificate from an untrusted CA plus a hybrid post-quantum key
-exchange) moves from 100 to 95. On the dashboard, hovering the marker shows `scoring v4.1 — not
+exchange) moves from 100 to 95. In that release the dashboard marker read `scoring v4.1 — not
 comparable with v4.0 or earlier scores`. `CHANGELOG.md` names every other estate whose score moved
-in this release and why.
+in that release and why.
+
+**What moves under scoring v4.2.** v4.2 keeps the v4 curve, the weights and every ceiling. It changes
+one rule for the same evidence: REST fuzz results become findings on every surface, and
+`tls_downgrade_accepted` (now LOW) and `hsts_missing` (now MEDIUM) leave the fuzz agility count, so
+only `alg_confusion` and `cipher_weak` rows count there. Rows written before 4.2 by the three
+defective probes (`cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`) carry no observation marker,
+raise no finding and keep their stored severity. The numbers below were measured on a companion estate
+that scored 75 under 4.1 (a TLS 1.3 host with an RSA-2048 certificate that verifies, held at 75 by the
+no post-quantum key exchange ceiling). Adding one finding to it:
+
+- A JWT algorithm confusion finding (CRITICAL) moves it from 74 to 30, GOOD to POOR. 34 is the
+  CRITICAL ceiling, not the score: the computed score of 88 is compressed onto 0 to 34, which gives 30.
+- A weak-cipher finding (HIGH, with the observation marker) moves it from 74 to 61, GOOD to MODERATE.
+  69 is the HIGH ceiling, not the score: the same computed 88 compresses onto 0 to 69, which gives 61. A
+  scan whose computed score is 100 lands on 69.
+- A missing-HSTS finding (now MEDIUM, HTTPS only) moves it from 74 to 75, and a legacy-TLS finding (now
+  LOW) from 74 to 75. The 75 cap binds before the MEDIUM ceiling of 95.
+- A plaintext-spec finding (`http_creds`, MEDIUM, unchanged) stays at 75; it is now listed as a finding.
+- Rows stored before 4.2 for the three defective probes stay at 74.
+- Several stored `alg_confusion` rows on one host and port collapse to one finding: 1 or 3 rows both
+  give 74 to 30.
+- A PQC-hybrid estate with a computed score of 100: the plaintext-spec finding moves it from 100 to 95,
+  and a weak-cipher finding from 100 to 69.
+- A fuzz finding on the same host and port as the TLS scanner's finding for the same fact merges with it
+  into one finding, and the higher severity wins; a different host string stands alone.
+
+Across the 137 families of the project's census, 135 are byte-identical; of the ten REST fuzz families
+only two move: `alg_confusion` from 83 to 34 and the observed `cipher_weak` family from 83 to 68. Those
+two are fuzz rows alone with no companion, so the scores sit just under the ceilings. These figures
+were measured, not predicted. On the dashboard, hovering the marker shows `scoring v4.2 — not
+comparable with v4.1 or earlier scores`, and `CHANGELOG.md` records the same movement.
 
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
@@ -285,7 +316,11 @@ changes a client will notice:
   one. An attacker needs one. A count of open CRITICAL or HIGH findings now sets a **ceiling**
   on the score regardless of how small a fraction of the estate they represent: 1 or more CRITICAL
   caps the score at 34, 5 or more CRITICAL at 25, 3 or more HIGH at 54, and 1 or 2 HIGH at 69 (the
-  lowest applicable ceiling wins). The ceiling
+  lowest applicable ceiling wins). Since scoring v4.2 the REST fuzz findings count toward these ceilings
+  like any other finding: the CRITICAL JWT algorithm confusion (`alg_confusion`) and the HIGH weak-cipher
+  finding (`cipher_weak`) raise the CRITICAL and HIGH ceilings, the MEDIUM HSTS and plaintext-spec
+  findings (`hsts_missing`, `http_creds`) raise only the MEDIUM ceiling of 95 (below), and the LOW
+  legacy-TLS finding (`tls_downgrade_accepted`) raises no ceiling. The ceiling
   *compresses* the score into the permitted range rather than flattening it, so remediation still
   moves the number — a capped estate is not a frozen one.
 - **A perfect classical score no longer reaches 100.** An estate with no observed hybrid
@@ -297,7 +332,7 @@ changes a client will notice:
   nothing post-quantum was observed, and the ceiling's reason ("no post-quantum key exchange
   observed") stays true. Re-scan from a host with OpenSSL 3.5 or later to get a real answer (§3.4).
 
-**An open MEDIUM finding limits the score to 95 (scoring v4.1).** A scan with at least one open
+**An open MEDIUM finding limits the score to 95 (introduced in scoring v4.1, still in force).** A scan with at least one open
 MEDIUM finding cannot score above 95, which is still EXCELLENT (§2). Unlike the CRITICAL and HIGH
 ceilings, this one does not compress the range: a score of 95 or below keeps its number, and a
 score that would otherwise be 96 to 100 reads 95. Its reason reads *"N open MEDIUM findings —
@@ -469,6 +504,9 @@ The table below maps common finding titles to their plain-English explanation an
 | Only legacy TLS versions offered (no TLS 1.2+) | HIGH | The highest TLS version the endpoint offers is TLS 1.1 or older, including servers that offer only SSLv2 or SSLv3; no modern protocol is available to negotiate | Enable TLS 1.2 or 1.3 and retire the legacy protocols |
 | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW | Server offers TLS 1.0/1.1 alongside TLS 1.2+; on the dashboard the same finding is titled "Legacy TLS versions offered alongside TLS 1.2+" | Disable TLS 1.0/1.1 in server config |
 | Weak TLS cipher suites accepted | HIGH | The endpoint accepts RC4, 3DES, NULL, EXPORT or MD5 cipher suites, or SSLv2/SSLv3 (the dashboard titles it "Weak cipher suites enabled") | Remove the weak suites from the server cipher list |
+| JWT algorithm confusion: server accepted a forged HS256 token | CRITICAL | (REST fuzz, `--fuzz-jwt-alg-confusion`) The API accepted a token QUIRK re-signed with HS256 using the server's published verification key as the shared secret, so anyone who can read that key can mint accepted tokens | Pin the accepted algorithm per key on the server and reject HS256 wherever an asymmetric key verifies the token |
+| HSTS header missing on HTTPS API | MEDIUM | (REST fuzz) An HTTPS response carried no Strict-Transport-Security header. A missing header over plain HTTP is not reported | Send Strict-Transport-Security with a max-age of at least 31536000 on every HTTPS response |
+| Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM | (REST fuzz) The OpenAPI spec declares an `http://` server and declared authentication. Read from the spec, never tested against the server | Change the spec's servers to `https://` and serve the API only over TLS |
 | TLS certificate expired | CRITICAL | Certificate past its `Not After` date | Renew certificate immediately |
 | TLS certificate is self-signed | HIGH | Certificate not issued by a trusted CA | Replace with CA-issued cert |
 | TLS certificate issued by untrusted CA | MEDIUM | Certificate chain does not validate to a trusted root | Replace with a cert from a trusted CA, or install the correct chain |
