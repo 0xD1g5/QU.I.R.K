@@ -1757,10 +1757,10 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
 def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     """Row-paired form of evaluate_email_endpoints (272 D-11): each finding with its source row."""
     pairs: List[Tuple[Dict[str, Any], Any]] = []
-    e: Any = None
 
-    def _add(finding: Dict[str, Any]) -> None:
-        pairs.append((finding, e))
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1774,7 +1774,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         # plaintext broker listeners; text shared with the Motion tab (D-16).
         if is_starttls_not_offered_row(e):
             desc, rec = starttls_not_offered_text(e)
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1787,7 +1787,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         # EMAIL-08: STARTTLS downgrade risk — port 25 ONLY, only when TLS
         # actually negotiated (predicate shared with the Motion tab, D-16).
         if is_starttls_downgrade_row(e):
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1816,7 +1816,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         ) and "ECDHE" not in cipher and "DHE-" not in cipher
 
         if is_rsa_kex and tls_version:
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1837,7 +1837,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             ))
         elif pfs is False and tls_version and tls_version != "TLSv1.3":
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1896,19 +1896,18 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
 def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     """Row-paired form of evaluate_broker_endpoints (272 D-11); first row wins."""
     pairs: List[Tuple[Dict[str, Any], Any]] = []
-    e: Any = None
     # Phase 256 D-20: one finding per (host, port, title). The three broker
     # drivers share one port_overrides map, so one endpoint can arrive as rows
     # under several broker labels.
     seen: set = set()
 
-    def _emit(finding: Dict[str, Any], label: str) -> None:
+    def _emit(row: Any, finding: Dict[str, Any], label: str) -> None:
         key = (finding.get("host"), finding.get("port"), finding.get("title"))
         if key in seen:
             return
         seen.add(key)
         # Phase 256 D-22: broker findings carry the source row's protocol label.
-        pairs.append((dict(finding, protocol=label), e))
+        pairs.append((dict(finding, protocol=label), row))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1918,7 +1917,7 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Kafka listener detected",
                 description=(
@@ -1930,7 +1929,7 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             ), protocol)
             continue
         if protocol == "AMQP-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext AMQP listener detected",
                 description=(
@@ -1942,7 +1941,7 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Redis listener (no auth)",
                 description=(
@@ -1959,7 +1958,7 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
             if is_weak_broker_cipher(cipher):
-                _emit(_build_finding(
+                _emit(e, _build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
                     description=(
@@ -2002,10 +2001,10 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
 def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     """Row-paired form of evaluate_codesign_endpoints (272 D-11): each finding with its source row."""
     pairs: List[Tuple[Dict[str, Any], Any]] = []
-    e: Any = None
 
-    def _add(finding: Dict[str, Any]) -> None:
-        pairs.append((finding, e))
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
 
     for e in endpoints:
         host = getattr(e, "host", "") or ""
@@ -2040,7 +2039,7 @@ def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             reasons = []
 
         if "expired" in reasons:
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -2059,7 +2058,7 @@ def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 check_id="CODESIGN_EXPIRY",
             ))
         elif "approaching-expiry" in reasons:
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -2094,7 +2093,7 @@ def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 "",
             )
             reasons_str = ", ".join(reasons)
-            _add(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -2894,10 +2893,10 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
 def _bearer_token_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     """Row-paired form of evaluate_bearer_token_endpoints (272 D-11): each finding with its source row."""
     pairs: List[Tuple[Dict[str, Any], Any]] = []
-    e: Any = None
 
-    def _add(finding: Dict[str, Any]) -> None:
-        pairs.append((finding, e))
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
     for e in endpoints:
         alg = getattr(e, "cert_pubkey_alg", None)
         detail = getattr(e, "service_detail", "") or ""
@@ -2909,7 +2908,7 @@ def _bearer_token_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             cause = "The token header carries no alg, so no signature algorithm is declared."
         else:
             continue
-        _add(_build_finding(
+        _add(e, _build_finding(
             severity="CRITICAL",
             host=getattr(e, "host", ""),
             port=int(getattr(e, "port", 0) or 0),
