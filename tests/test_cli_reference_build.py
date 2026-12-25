@@ -468,6 +468,48 @@ def test_capture_restores_every_parse_entry_point(gen):
     assert {m: getattr(argparse.ArgumentParser, m) for m in PARSE_ENTRY_POINTS} == before
 
 
+ISOLATED_KEYS = ("QUIRK_DB_PATH", "HOME", "QUIRK_CONFIG_PATH", "XDG_CONFIG_HOME",
+                 "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME")
+
+
+def test_capture_isolates_config_and_xdg_paths(gen, monkeypatch):
+    """273 IN-04: every path a parser builder could read or write under
+    (HOME, the DB, QUIRK_CONFIG_PATH, the XDG dirs platformdirs uses) points
+    into the capture's temp dir, and each is restored afterwards."""
+    import run_scan
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", "/zz/xdg-config")
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    before = {k: os.environ.get(k) for k in ISOLATED_KEYS}
+    seen: dict[str, str] = {}
+    original = run_scan._build_serve_parser
+
+    def record():
+        seen.update({k: os.environ.get(k, "") for k in ISOLATED_KEYS})
+        return original()
+
+    monkeypatch.setattr(run_scan, "_build_serve_parser", record)
+    gen.capture_all()
+    tmp = os.path.dirname(seen["QUIRK_DB_PATH"])
+    assert seen["HOME"] == tmp
+    for k in ISOLATED_KEYS:
+        assert seen[k].startswith(tmp), (k, seen[k])
+    assert {k: os.environ.get(k) for k in ISOLATED_KEYS} == before
+
+
+def test_run_scan_is_imported_inside_the_isolated_env(gen):
+    """273 IN-04: import-time side effects of run_scan also run isolated."""
+    tree = ast.parse(GENERATOR.read_text(encoding="utf-8"))
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "capture_all")
+    withs = [n for n in ast.walk(fn) if isinstance(n, ast.With)
+             and any("isolated_env" in ast.unparse(i.context_expr) for i in n.items)]
+    assert withs, "capture_all no longer uses isolated_env()"
+    inside = {id(n) for w in withs for n in ast.walk(w)}
+    imports = [n for n in ast.walk(fn) if isinstance(n, ast.Import)
+               and any(a.name == "run_scan" for a in n.names)]
+    assert imports and all(id(n) in inside for n in imports)
+
+
 def test_capture_raises_when_no_parser_is_reached(gen):
     with pytest.raises(RuntimeError) as exc:
         gen.capture(lambda: None, ["zz-none"])

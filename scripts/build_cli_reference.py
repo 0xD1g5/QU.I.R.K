@@ -18,8 +18,9 @@ level (and the parse_(known_)intermixed_args pair, which 3.13+ routes around
 them) to raise a private BaseException carrying the parser, drives `main()`
 with `sys.argv = ["quirk", <name>]`, and restores them in `finally`. A
 BaseException is used so no `except Exception` on the parse path can swallow
-it. `QUIRK_DB_PATH` and `HOME` point at a temporary directory for the whole
-capture, and a capture that leaves anything in it fails closed.
+it. `QUIRK_DB_PATH`, `HOME`, `QUIRK_CONFIG_PATH` and the `XDG_*` dirs point
+into a temporary directory for the whole capture, `run_scan` is imported
+inside it, and a capture that leaves anything in it fails closed.
 
 WHY ROWS ARE BUILT FROM ACTIONS (D-03)
 --------------------------------------
@@ -139,14 +140,29 @@ def capture(main: Callable[[], object], argv: List[str]) -> argparse.ArgumentPar
     )
 
 
+# Variables pointed into the capture's temp dir (273 IN-04): the DB, HOME,
+# the config file QUIRK_CONFIG_PATH names, and the XDG dirs platformdirs
+# resolves on Linux. None of these paths is created; anything a capture
+# writes under them is caught by the empty-dir check.
+_ISOLATED_PATHS = (
+    ("QUIRK_DB_PATH", "quirk.db"),
+    ("HOME", ""),
+    ("QUIRK_CONFIG_PATH", "absent-config.yaml"),
+    ("XDG_CONFIG_HOME", "xdg-config"),
+    ("XDG_DATA_HOME", "xdg-data"),
+    ("XDG_CACHE_HOME", "xdg-cache"),
+    ("XDG_STATE_HOME", "xdg-state"),
+)
+
+
 @contextlib.contextmanager
 def isolated_env() -> Iterator[str]:
-    """Point QUIRK_DB_PATH and HOME at a temp dir that must stay empty."""
-    keys = ("QUIRK_DB_PATH", "HOME")
-    saved = {k: os.environ.get(k) for k in keys}
+    """Point the DB, HOME, QUIRK_CONFIG_PATH and XDG_* at a temp dir that
+    must stay empty."""
+    saved = {k: os.environ.get(k) for k, _ in _ISOLATED_PATHS}
     with tempfile.TemporaryDirectory(prefix="quirk-cli-ref-") as tmp:
-        os.environ["QUIRK_DB_PATH"] = os.path.join(tmp, "quirk.db")
-        os.environ["HOME"] = tmp
+        for k, rel in _ISOLATED_PATHS:
+            os.environ[k] = os.path.join(tmp, rel) if rel else tmp
         try:
             yield tmp
             left = sorted(os.listdir(tmp))
@@ -190,16 +206,19 @@ def dispatch_names(run_scan_src: str) -> List[str]:
 
 def capture_all() -> List[Section]:
     """Every top-level section: the default scan parser, then dispatch order."""
-    import run_scan  # lazy: a missing extra surfaces as an ImportError naming it
-
-    names = dispatch_names(inspect.getsource(run_scan))
-    for key in NO_OPTION_COMMANDS:
-        if key not in names:
-            raise RuntimeError(
-                f"NO_OPTION_COMMANDS key {key!r} is not a run_scan.main() dispatch name"
-            )
     sections: List[Section] = []
     with isolated_env():
+        # Imported inside the isolation (273 IN-04) so import-time side
+        # effects run under the temp HOME too. Lazy: a missing extra
+        # surfaces as an ImportError naming it.
+        import run_scan
+
+        names = dispatch_names(inspect.getsource(run_scan))
+        for key in NO_OPTION_COMMANDS:
+            if key not in names:
+                raise RuntimeError(
+                    f"NO_OPTION_COMMANDS key {key!r} is not a run_scan.main() dispatch name"
+                )
         sections.append(("quirk", capture(run_scan.main, [PROBE])))
         for name in names:
             sections.append((f"quirk {name}", capture(run_scan.main, [name])))
