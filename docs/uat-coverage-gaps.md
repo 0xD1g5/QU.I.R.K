@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1557
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 39, OBSOLETE 2, PASS 1383, SKIP_OTHER 79
-- Open GAP (drainable) cases: 52
+- Total case headings: 1565
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 40, OBSOLETE 2, PASS 1390, SKIP_OTHER 79
+- Open GAP (drainable) cases: 53
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (52 cases, all series)
+## Open GAP Worklist (53 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -70,6 +70,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-269-09 | 269 | The required axe gate renders and sweeps the Roadmap Projected Score card | no substitute coverage: the axe sweep of the Projected Score card is a browser run with no cited test node |
 | UAT-271-08 | 271 | The measured SCORING_VERSION 4.1 to 4.2 movement on the fixture corpus matches the published table | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families |
 | UAT-271-09 | 271 | A live run_fuzz_scan against the fuzz-target lab on port 20100 shows http_creds MEDIUM and no alg_confusion or hsts_missing row | no substitute coverage: Docker-bound live lab run with an interactive CONFIRM gate, owed to 271-HUMAN-UAT.md item 1 |
+| UAT-272-08 | 272 | The closure movement table from the fixture run matches the recorded measurement | no substitute coverage: the movement table is a one-off fixture script run and parent tree red run recorded in PAIRING-MOVEMENT.md, not a collected pytest node |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
