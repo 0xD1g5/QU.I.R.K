@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,048 lines, in reading order.
+Five guides, 9,063 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -4801,6 +4801,21 @@ to know before wiring `--fuzz` into automation:
   ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not counted:
   only top-level `servers` are read, the same rule the OpenAPI scanner uses for its
   `plaintext_server` row. Being MEDIUM, it does not count toward the fuzz posture score input.
+- **Fuzz results are findings that move the score (Phase 271, scoring v4.2).** The five result
+  kinds (`alg_confusion`, `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`, `http_creds`)
+  appear as findings in the findings list of the report, the dashboard and the /print page, with the
+  titles and severities listed in [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes).
+  They move the readiness score through the existing consequence ceilings: one open CRITICAL
+  finding (such as `alg_confusion`) caps the score at the top of the POOR band, and one open HIGH
+  finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
+  carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
+  finding. `hsts_missing` is reported only for an HTTPS response, because a browser ignores the
+  header over plain HTTP.
+- **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
+  suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
+  RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered. A fuzz
+  run without a `cipher_weak` row therefore does not mean the server rejects weak suites: the TLS
+  scanner's cipher enumeration is the authoritative check.
 
 See [`docs/error-codes.md`](error-codes.md) for the full `FUZZ` error-domain cause/fix
 text for `FUZZ-001`, `FUZZ-002` and `FUZZ-003`.
@@ -5805,7 +5820,7 @@ spec.
 
 `--fuzz` (with `--openapi-spec`) sends a bounded number of live requests to the API:
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
-(`cipher_weak`), a missing HSTS header (`hsts_missing`), a spec that declares authentication
+(`cipher_weak`), a missing HSTS header on an HTTPS response (`hsts_missing`), a spec that declares authentication
 and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
 (`alg_confusion`). It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
