@@ -20,10 +20,12 @@ Public surface:
   REST_FUZZ_INFO_KINDS: frozenset           # INFO rows that raise no finding
   REST_FUZZ_OBSERVED_KINDS: frozenset       # kinds that need an observation marker
   REST_FUZZ_OBSERVED_PREFIX: str            # marker prefix in tls_enum_notes
-  has_observation(notes) -> bool
+  has_observation(notes) -> bool            # prefix only
+  has_observation_for(kind, notes) -> bool  # prefix + the kind's payload shape
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 REST_FUZZ_SEVERITY: dict = {
@@ -49,5 +51,33 @@ REST_FUZZ_OBSERVED_PREFIX = "rest_fuzz_observed:"
 
 
 def has_observation(notes: Optional[str]) -> bool:
-    """True only when *notes* is a string carrying the observation prefix."""
+    """True only when *notes* is a string carrying the observation prefix.
+
+    Prefix only. The evaluator uses ``has_observation_for``, which also checks
+    the payload the probe writes for the row's kind (271 review IN-01).
+    """
     return isinstance(notes, str) and notes.startswith(REST_FUZZ_OBSERVED_PREFIX)
+
+
+# 271 review IN-01: the payload each fixed probe writes after the prefix. Rows
+# reach the DB as free text (sensor push, merge), so the bare prefix or another
+# kind's payload is not an observation.
+_OBSERVATION_PAYLOAD = {
+    "cipher_weak": re.compile(r"negotiated=[^\s;=]+"),
+    "tls_downgrade_accepted": re.compile(r"accepted=TLSv1(?:\.1)?"),
+    "hsts_missing": re.compile(r"https"),
+    "alg_confusion": re.compile(r"control=(?:401|403);forged=2\d\d"),
+}
+
+
+def has_observation_for(kind: str, notes: Optional[str]) -> bool:
+    """True only when *notes* is the observation marker with *kind*'s payload.
+
+    ``cipher_weak``: ``negotiated=<suite>``; ``tls_downgrade_accepted``:
+    ``accepted=TLSv1`` or ``accepted=TLSv1.1``; ``hsts_missing``: ``https``;
+    ``alg_confusion``: ``control=401|403;forged=2xx``. Any other kind is False.
+    """
+    pattern = _OBSERVATION_PAYLOAD.get(kind)
+    if pattern is None or not has_observation(notes):
+        return False
+    return pattern.fullmatch(notes[len(REST_FUZZ_OBSERVED_PREFIX):]) is not None

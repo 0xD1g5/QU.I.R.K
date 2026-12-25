@@ -29,6 +29,7 @@ from quirk.scanner.rest_fuzz_catalog import (
     REST_FUZZ_OBSERVED_PREFIX,
     REST_FUZZ_SEVERITY,
     has_observation,
+    has_observation_for,
 )
 from quirk.util.weak_crypto import is_weak_cipher_classification
 
@@ -60,6 +61,31 @@ def test_has_observation():
     assert has_observation(None) is False
     assert has_observation("") is False
     assert has_observation("https") is False
+
+
+@pytest.mark.parametrize("kind,notes,ok", [
+    ("cipher_weak", "rest_fuzz_observed:negotiated=ECDHE-RSA-NULL-SHA", True),
+    ("cipher_weak", "rest_fuzz_observed:", False),
+    ("cipher_weak", "rest_fuzz_observed:negotiated=", False),
+    ("cipher_weak", "rest_fuzz_observed:https", False),
+    ("tls_downgrade_accepted", "rest_fuzz_observed:accepted=TLSv1", True),
+    ("tls_downgrade_accepted", "rest_fuzz_observed:accepted=TLSv1.1", True),
+    ("tls_downgrade_accepted", "rest_fuzz_observed:accepted=TLSv1.2", False),
+    ("tls_downgrade_accepted", "rest_fuzz_observed:", False),
+    ("hsts_missing", "rest_fuzz_observed:https", True),
+    ("hsts_missing", "rest_fuzz_observed:http", False),
+    ("hsts_missing", "rest_fuzz_observed:", False),
+    ("alg_confusion", "rest_fuzz_observed:control=401;forged=200", True),
+    ("alg_confusion", "rest_fuzz_observed:control=403;forged=204", True),
+    ("alg_confusion", "rest_fuzz_observed:control=200;forged=200", False),
+    ("alg_confusion", "rest_fuzz_observed:control=401;forged=401", False),
+    ("alg_confusion", "rest_fuzz_observed:https", False),
+    ("alg_confusion", None, False),
+    ("http_creds", "rest_fuzz_observed:https", False),
+])
+def test_has_observation_for_checks_the_payload_shape_per_kind(kind, notes, ok):
+    """271 review IN-01: the bare prefix, or another kind's payload, is not an observation."""
+    assert has_observation_for(kind, notes) is ok
 
 
 def test_catalogue_is_a_stdlib_leaf():

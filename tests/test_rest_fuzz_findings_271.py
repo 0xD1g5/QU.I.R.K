@@ -129,6 +129,21 @@ def test_stored_unmarked_observed_kinds_yield_nothing(notes):
     assert derive_dashboard_finding_items(eps) == []
 
 
+@pytest.mark.parametrize("kind,notes", [
+    ("cipher_weak", "rest_fuzz_observed:"),
+    ("cipher_weak", "rest_fuzz_observed:https"),
+    ("tls_downgrade_accepted", "rest_fuzz_observed:accepted=TLSv1.2"),
+    ("hsts_missing", "rest_fuzz_observed:"),
+    ("alg_confusion", "rest_fuzz_observed:control=200;forged=200"),
+    ("alg_confusion", "rest_fuzz_observed:https"),
+])
+def test_marker_with_the_wrong_payload_yields_nothing(kind, notes):
+    """271 review IN-01: rows arrive as free text through sensor push and merge."""
+    eps = [_fuzz("10.271.2.9", kind, "HIGH", notes)]
+    assert derive_report_findings(eps) == []
+    assert derive_dashboard_finding_items(eps) == []
+
+
 def test_stored_alg_confusion_and_http_creds_still_yield():
     """Name kept for its UAT-271-01/06 citations. Since A-11 (CR-01) a stored
     alg_confusion row yields only when it carries the control/forged marker the
@@ -203,9 +218,12 @@ def test_dashboard_items_carry_rest_fuzz_source_and_row_id():
         assert it.id in by_id and by_id[it.id].host == it.host
 
 
+_KIND_MARK = {"alg_confusion": "control=401;forged=200", "hsts_missing": "https", "http_creds": "https"}
+
+
 @pytest.mark.parametrize("kind", ["alg_confusion", "hsts_missing", "http_creds"])
 def test_fuzz_only_findings_classify_none(kind):
-    ep = _fuzz("10.271.5.1", kind, "HIGH", _marked("https"))
+    ep = _fuzz("10.271.5.1", kind, "HIGH", _marked(_KIND_MARK[kind]))
     out = rest_fuzz_findings(ep)
     assert len(out) == 1
     assert out[0]["title"] in FUZZ_ONLY

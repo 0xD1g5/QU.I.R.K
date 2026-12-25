@@ -29,7 +29,7 @@ from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner.rest_fuzz_catalog import (
     REST_FUZZ_OBSERVED_KINDS,
     REST_FUZZ_SEVERITY,
-    has_observation,
+    has_observation_for,
 )
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
 from quirk.scanner.target_outcome import (
@@ -885,10 +885,11 @@ def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
 
     * D-01: severity is read from ``REST_FUZZ_SEVERITY``, never from the stored
       row, so a stored row with a stale severity still scores correctly.
-    * D-05: ``cipher_weak``, ``tls_downgrade_accepted`` and ``hsts_missing``
-      raise a finding only when the row carries the ``rest_fuzz_observed:``
-      marker; a stored pre-271 row (whose probe could not tell the truth)
-      stays inventory-only. ``alg_confusion`` and ``http_creds`` need none.
+    * D-05 / A-11: ``cipher_weak``, ``tls_downgrade_accepted``, ``hsts_missing``
+      and ``alg_confusion`` raise a finding only when the row carries the
+      ``rest_fuzz_observed:`` marker with that kind's payload (271 review
+      IN-01); a stored row written before the probe fix raises no finding.
+      ``http_creds`` is read from the spec and needs none.
     * D-07: the two TLS kinds reuse the TLS scanner's titles through
       ``weak_tls_cipher_finding`` / ``legacy_tls_versions_finding``.
     * INFO kinds (probe_skipped, "schemathesis not installed") and unknown
@@ -899,8 +900,8 @@ def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
     kind = (getattr(e, "service_detail", "") or "").strip()
     if kind not in REST_FUZZ_SEVERITY:
         return []
-    if kind in REST_FUZZ_OBSERVED_KINDS and not has_observation(
-        getattr(e, "tls_enum_notes", None)
+    if kind in REST_FUZZ_OBSERVED_KINDS and not has_observation_for(
+        kind, getattr(e, "tls_enum_notes", None)
     ):
         return []
     host = getattr(e, "host", "")
