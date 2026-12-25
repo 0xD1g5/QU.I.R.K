@@ -350,6 +350,39 @@ def test_planted_suppress_flag_is_hidden_and_named(gen, monkeypatch):
     assert "('quirk serve', '--zz-hidden')" in str(exc.value)
 
 
+def _hidden_subcommand_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="unit", description="unit parser")
+    subs = p.add_subparsers(dest="action")
+    subs.add_parser("vis", help="shown")
+    hidden = subs.add_parser("hidden", help=argparse.SUPPRESS)
+    hidden.add_argument("--zz-inner", help="inside the hidden subcommand")
+    return p
+
+
+def test_planted_hidden_subcommand_is_omitted_and_named(gen):
+    """273 WR-03 / D-05: a help=SUPPRESS subcommand is excluded like a
+    SUPPRESS flag, never rendered as `==SUPPRESS==`, and named in the live
+    suppressed set so SUPPRESSED_FLAGS must list it."""
+    sections = [("quirk zz", _hidden_subcommand_parser())]
+    out = gen.render(sections)
+    assert "==SUPPRESS==" not in out
+    assert "quirk zz hidden" not in out
+    assert "--zz-inner" not in out
+    usage = next(ln for ln in out.splitlines() if ln.startswith("quirk zz "))
+    assert usage.endswith(" {vis} ..."), usage
+    assert "### `quirk zz vis`" in out
+    live = gen.live_suppressed(sections)
+    assert ("quirk zz", "hidden") in live
+    with pytest.raises(AssertionError) as exc:
+        _assert_suppressed_matches(gen, live)
+    assert "('quirk zz', 'hidden')" in str(exc.value)
+
+
+def test_built_reference_never_prints_suppress_marker(built):
+    assert "==SUPPRESS==" not in built
+    assert argparse.SUPPRESS not in built
+
+
 # --------------------------------------------------------------------------
 # Capture isolation (D-02)
 # --------------------------------------------------------------------------

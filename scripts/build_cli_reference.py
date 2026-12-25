@@ -54,8 +54,10 @@ BANNER = (
 PROBE = "--cli-reference-probe"
 
 # D-05: (command path, first option string) of every flag whose help is
-# argparse.SUPPRESS. Empty today; a test asserts it equals the live set, so a
-# future hidden flag fails loudly until it is listed here.
+# argparse.SUPPRESS, and (parent path, name) of every subcommand added with
+# help=argparse.SUPPRESS (273 WR-03). Both are omitted from the page. Empty
+# today; a test asserts it equals the live set, so a future hidden flag or
+# subcommand fails loudly until it is listed here.
 SUPPRESSED_FLAGS: Tuple[Tuple[str, str], ...] = ()
 
 # (command path, dest) -> reason, for defaults computed from the environment.
@@ -204,12 +206,16 @@ def capture_all() -> List[Section]:
     return sections
 
 
-def _subparsers(p: argparse.ArgumentParser):
+def _subparsers(p: argparse.ArgumentParser, hidden: bool = False):
+    """(name, parser, help) of each subcommand, registration order. A
+    subcommand added with help=SUPPRESS is skipped (D-05, 273 WR-03) unless
+    `hidden` is set, in which case ONLY those are yielded."""
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
             helps = {c.dest: c.help for c in a._choices_actions}
             for name, sp in a.choices.items():
-                yield name, sp, helps.get(name)
+                if (helps.get(name) is argparse.SUPPRESS) == hidden:
+                    yield name, sp, helps.get(name)
 
 
 def walk(sections: List[Section]) -> Iterator[Section]:
@@ -226,13 +232,16 @@ def walk(sections: List[Section]) -> Iterator[Section]:
 
 
 def live_suppressed(sections: List[Section]) -> set:
-    """(path, first option string) of every help=SUPPRESS action."""
+    """(path, first option string) of every help=SUPPRESS action, and
+    (parent path, name) of every help=SUPPRESS subcommand."""
     out = set()
     for path, p in walk(sections):
         for a in p._actions:
             if a.help is argparse.SUPPRESS:
                 label = a.option_strings[0] if a.option_strings else a.dest
                 out.add((path, label))
+        for name, _, _ in _subparsers(p, hidden=True):
+            out.add((path, name))
     return out
 
 
@@ -342,7 +351,9 @@ def _usage(path: str, p: argparse.ArgumentParser) -> str:
     parts = [path]
     for a in _visible(p):
         if isinstance(a, argparse._SubParsersAction):
-            parts.append("{" + ",".join(a.choices) + "} ...")
+            names = [n for n, _, _ in _subparsers(p)]
+            if names:
+                parts.append("{" + ",".join(names) + "} ...")
             continue
         if a.option_strings:
             opt = a.option_strings[-1]

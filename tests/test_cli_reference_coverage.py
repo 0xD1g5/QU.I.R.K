@@ -261,6 +261,8 @@ class _Deriver(ast.NodeVisitor):
             path = recv[1] + (child,)
             if path not in self.s.paths:
                 self.s.paths.append(path)
+            if any(kw.arg == "help" and _is_suppress(kw.value) for kw in call.keywords):
+                self.s.hidden.add(path)
             return ("parser", path)
         if name in ("add_argument_group", "add_mutually_exclusive_group") and recv \
                 and recv[0] in ("parser", "group"):
@@ -309,6 +311,7 @@ class _State:
         self.flags: dict[tuple, list[tuple[str, ...]]] = {}
         self.positionals: dict[tuple, list] = {}
         self.has_sub: set[tuple] = set()
+        self.hidden: set[tuple] = set()
         self.parsers = 0
         self.stack: list = []
 
@@ -321,6 +324,23 @@ class _State:
             if path not in self.has_sub and pos and pos[0]:
                 out.extend(path + (v,) for v in pos[0])
         return out
+
+
+def _is_suppress(node: ast.AST) -> bool:
+    """`argparse.SUPPRESS` or a bare `SUPPRESS` name."""
+    return ((isinstance(node, ast.Attribute) and node.attr == "SUPPRESS")
+            or (isinstance(node, ast.Name) and node.id == "SUPPRESS"))
+
+
+def _listed_hidden(state: "_State") -> list[tuple]:
+    """Hidden subcommand paths SUPPRESSED_FLAGS names (D-05). An unlisted
+    hidden subcommand stays expected, so the gate names it until listed."""
+    listed = set(SUPPRESSED_FLAGS)
+    return [p for p in state.hidden if (_text(p[:-1]), p[-1]) in listed]
+
+
+def _under(path: tuple, roots: list[tuple]) -> bool:
+    return any(path[: len(r)] == r for r in roots)
 
 
 def _module_funcs(tree: ast.Module) -> dict:
@@ -387,8 +407,11 @@ def _text(path: tuple) -> str:
 def derive_paths(run_scan_src: str, read_module: Callable[[str], str]) -> list[str]:
     """Every command path, from source. `read_module("quirk.cli.x")` -> source."""
     state = _derive(run_scan_src, read_module)
+    hidden = _listed_hidden(state)
     out: list[str] = ["quirk"]
     for p in state.paths:
+        if _under(p, hidden):
+            continue
         t = _text(p)
         if t not in out:
             out.append(t)
@@ -401,7 +424,9 @@ SourceFlags = dict[str, list[tuple[str, ...]]]
 def derive_flags(run_scan_src: str, read_module: Callable[[str], str]) -> SourceFlags:
     """Command path -> the option strings of each `add_argument`, from source."""
     state = _derive(run_scan_src, read_module)
-    return {_text(p): list(args) for p, args in state.flags.items()}
+    hidden = _listed_hidden(state)
+    return {_text(p): list(args) for p, args in state.flags.items()
+            if not _under(p, hidden)}
 
 
 def flags_missing(source_flags: SourceFlags, generated_md: str) -> list[tuple[str, str]]:
@@ -530,10 +555,16 @@ def test_capture_parser_intercepts_every_parse_entry_point(method):
 
 
 def parser_tree(path: str, parser: argparse.ArgumentParser):
+    """Every parser under `path`, skipping a help=SUPPRESS subcommand only
+    when SUPPRESSED_FLAGS lists it (D-05, 273 WR-03)."""
     yield path, parser
+    listed = set(SUPPRESSED_FLAGS)
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
+            helps = {c.dest: c.help for c in action._choices_actions}
             for name, sub in action.choices.items():
+                if helps.get(name) is argparse.SUPPRESS and (path, name) in listed:
+                    continue
                 yield from parser_tree(f"{path} {name}", sub)
 
 
@@ -635,6 +666,31 @@ def test_source_flag_leg_catches_a_missing_row(source_flags, built):
     assert pruned_sec != sec
     pruned = built.replace(sec, pruned_sec, 1)
     assert ("quirk serve", "--port") in flags_missing(source_flags, pruned)
+
+
+def _token_reader_with(line: str) -> Callable[[str], str]:
+    module = "quirk.cli.token_cmd"
+    original = _read_live_module(module)
+    m = re.search(r"^(\s*)\w+\s*=\s*(\w+)\.add_parser\(", original, re.MULTILINE)
+    assert m, "token_cmd.py no longer registers a subparser by assignment"
+    edited = (original[: m.start()] + m.group(1) + line.format(subs=m.group(2)) + "\n"
+              + original[m.start():])
+
+    def read(mod: str) -> str:
+        return edited if mod == module else _read_live_module(mod)
+
+    return read
+
+
+def test_hidden_subcommand_must_be_listed_to_be_skipped(built, monkeypatch):
+    """273 WR-03 / D-05: an `add_parser(..., help=argparse.SUPPRESS)` path is
+    still expected (so the gate names it) until SUPPRESSED_FLAGS lists it."""
+    read = _token_reader_with('{subs}.add_parser("zz", help=argparse.SUPPRESS)')
+    paths = derive_paths(_live_run_scan(), read)
+    assert "quirk token zz" in paths
+    assert "quirk token zz" in missing_paths(paths, built)
+    monkeypatch.setattr(sys.modules[__name__], "SUPPRESSED_FLAGS", (("quirk token", "zz"),))
+    assert "quirk token zz" not in derive_paths(_live_run_scan(), read)
 
 
 def test_non_eq_argv1_dispatch_fails_closed():
