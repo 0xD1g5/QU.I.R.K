@@ -378,6 +378,23 @@ def test_planted_hidden_subcommand_is_omitted_and_named(gen):
     assert "('quirk zz', 'hidden')" in str(exc.value)
 
 
+def test_subcommand_alias_is_a_note_not_a_duplicate_section(gen):
+    """273 IN-01: `choices` maps every alias to the same parser; render the
+    primary name once and name its aliases there."""
+    p = argparse.ArgumentParser(prog="unit")
+    subs = p.add_subparsers(dest="action")
+    subs.add_parser("ls", aliases=["list"], help="list things")
+    subs.add_parser("rm", help="remove")
+    out = gen.render([("quirk zz", p)])
+    heads = [ln for ln in out.splitlines() if ln.startswith("###")]
+    assert heads == ["### `quirk zz ls`", "### `quirk zz rm`"]
+    assert "Aliases: `list`." in out
+    usage = next(ln for ln in out.splitlines() if ln.startswith("quirk zz "))
+    assert usage.endswith(" {ls,rm} ..."), usage
+    assert [path for path, _ in gen.walk([("quirk zz", p)])] == [
+        "quirk zz", "quirk zz ls", "quirk zz rm"]
+
+
 def test_built_reference_never_prints_suppress_marker(built):
     assert "==SUPPRESS==" not in built
     assert argparse.SUPPRESS not in built

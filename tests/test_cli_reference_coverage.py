@@ -628,7 +628,11 @@ def parser_tree(path: str, parser: argparse.ArgumentParser):
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             helps = {c.dest: c.help for c in action._choices_actions}
+            seen: set[int] = set()
             for name, sub in action.choices.items():
+                if id(sub) in seen:  # 273 IN-01: an alias of a name already walked
+                    continue
+                seen.add(id(sub))
                 if helps.get(name) is argparse.SUPPRESS and (path, name) in listed:
                     continue
                 yield from parser_tree(f"{path} {name}", sub)

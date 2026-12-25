@@ -213,9 +213,24 @@ def _subparsers(p: argparse.ArgumentParser, hidden: bool = False):
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
             helps = {c.dest: c.help for c in a._choices_actions}
+            seen = set()
             for name, sp in a.choices.items():
+                # 273 IN-01: an alias maps to the same parser as its primary
+                # name, which argparse registers first. Yield the primary only.
+                if id(sp) in seen:
+                    continue
+                seen.add(id(sp))
                 if (helps.get(name) is argparse.SUPPRESS) == hidden:
                     yield name, sp, helps.get(name)
+
+
+def _aliases(p: argparse.ArgumentParser, primary: str) -> List[str]:
+    """Alias names registered for subcommand `primary`, registration order."""
+    for a in p._actions:
+        if isinstance(a, argparse._SubParsersAction) and primary in a.choices:
+            target = a.choices[primary]
+            return [n for n, sp in a.choices.items() if sp is target and n != primary]
+    return []
 
 
 def walk(sections: List[Section]) -> Iterator[Section]:
@@ -380,12 +395,16 @@ def _level(path: str) -> int:
 
 
 def _render_parser(lines: List[str], path: str, p: argparse.ArgumentParser,
-                   summary: Optional[str] = None) -> None:
+                   summary: Optional[str] = None,
+                   aliases: Optional[List[str]] = None) -> None:
     level = _level(path)
     lines.append(f"{'#' * level} `{path}`")
     lines.append("")
     if summary:
         lines.append(cell(summary))
+        lines.append("")
+    if aliases:
+        lines.append("Aliases: " + ", ".join(f"`{cell(a)}`" for a in aliases) + ".")
         lines.append("")
     if p.description and cell(p.description) != cell(summary or ""):
         lines.append(cell(p.description))
@@ -439,7 +458,7 @@ def _render_parser(lines: List[str], path: str, p: argparse.ArgumentParser,
             lines.append(f"Takes the flags of `{path}` above.")
             lines.append("")
     for name, sp, h in _subparsers(p):
-        _render_parser(lines, f"{path} {name}", sp, summary=h)
+        _render_parser(lines, f"{path} {name}", sp, summary=h, aliases=_aliases(p, name))
 
 
 def _render_no_option(lines: List[str], path: str, summary: str) -> None:
