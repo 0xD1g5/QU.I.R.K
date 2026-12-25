@@ -38,7 +38,7 @@ from quirk.engine.findings_evaluator import (
     cert_key_quantum_findings,
     evaluate_container_endpoints,
     evaluate_identity_endpoints,
-    evaluate_protocol_service_endpoints,
+    evaluate_protocol_service_endpoints_with_rows,
     legacy_suite_findings,
     report_dedupe_key,
     report_endpoint_findings,
@@ -720,6 +720,22 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
     return out
 
 
+def _row_provenance(row) -> dict:
+    """id / sensor_id / segment of a source row, None when absent or mistyped.
+
+    Rows may be SimpleNamespace or MagicMock(spec=) test doubles, so every read
+    is getattr + isinstance (Phase 272 A-05).
+    """
+    rid = getattr(row, "id", None)
+    sid = getattr(row, "sensor_id", None)
+    seg = getattr(row, "segment", None)
+    return {
+        "id": rid if isinstance(rid, int) and not isinstance(rid, bool) else None,
+        "sensor_id": sid if isinstance(sid, str) else None,
+        "segment": seg if isinstance(seg, str) else None,
+    }
+
+
 def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
     """The ONE finding recipe behind every dashboard score (Phase 228 D-08).
 
@@ -746,13 +762,20 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
             category=idf.category,  # Phase 256 AGREE-02
         ))
-    for d in evaluate_protocol_service_endpoints(eps):
+    for d, row in evaluate_protocol_service_endpoints_with_rows(eps):
+        # Phase 272 D-12: provenance comes from the row that produced the
+        # finding (paired at creation, never a host:port lookup).
+        row_protocol = getattr(row, "protocol", None)
         findings.append(FindingItem(
             host=d["host"],
             port=d["port"],
             severity=d["severity"],
             title=d["title"],
-            protocol=d.get("protocol"),
+            protocol=d.get("protocol") or (
+                row_protocol if isinstance(row_protocol, str) else None
+            ),
+            compliance=list(d.get("compliance") or []),
+            **_row_provenance(row),
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),

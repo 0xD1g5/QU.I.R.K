@@ -98,7 +98,8 @@ class TestFindingItemSegmentFields:
         findings = resp.json()["findings"]
         assert len(findings) > 0, "Expected at least one finding"
         # At least one finding should carry the segment/sensor_id
-        # (identity findings cross-posted from _derive_identity_findings will have None)
+        # (identity findings cross-posted from _derive_identity_findings still have None;
+        # since 272-02 the email/broker/code-signing/bearer service findings carry it)
         has_values = any(
             f.get("sensor_id") == "sensor-xyz" and f.get("segment") == "corp"
             for f in findings
@@ -126,6 +127,91 @@ class TestFindingItemSegmentFields:
             if f.get("host") == "10.0.1.1":
                 assert f["sensor_id"] is None
                 assert f["segment"] is None
+
+
+_WEAK_CIPHER = "TLS_RSA_WITH_AES_128_CBC_SHA"
+
+
+def _seed_service_rows(db, *, segment, sensor_id, now):
+    """One row per service partition, each crafted to raise a finding."""
+    import json
+    from quirk.models import CryptoEndpoint
+    rows = [
+        dict(host="10.272.1.1", port=465, protocol="SMTPS", tls_version="TLSv1.2",
+             cipher_suite=_WEAK_CIPHER),
+        dict(host="10.272.1.2", port=9092, protocol="KAFKA-PLAIN"),
+        dict(host="10.272.1.3", port=0, protocol="CODE_SIGNING",
+             cert_subject="CN=Signer", cert_not_after=datetime(2020, 1, 1),
+             codesign_scan_json=json.dumps({"reasons": ["expired"]})),
+        dict(host="10.272.1.4", port=0, protocol="BEARER_TOKEN",
+             cert_pubkey_alg="none", service_detail="bearer"),
+    ]
+    out = []
+    for r in rows:
+        ep = CryptoEndpoint(segment=segment, sensor_id=sensor_id, scanned_at=now, **r)
+        db.add(ep)
+        out.append(ep)
+    db.commit()
+    return {ep.host: ep.id for ep in out}
+
+
+class TestServiceFindingProvenance:
+    """272 XSURF-15 (D-12): service findings carry their source row's provenance."""
+
+    HOSTS = {"10.272.1.1": "SMTPS", "10.272.1.2": "KAFKA-PLAIN",
+             "10.272.1.3": "CODE_SIGNING", "10.272.1.4": "BEARER_TOKEN"}
+
+    def _latest(self, segment, sensor_id):
+        client, TestingSession = _make_isolated_client()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db = TestingSession()
+        ids = _seed_service_rows(db, segment=segment, sensor_id=sensor_id, now=now)
+        db.close()
+        resp = client.get("/api/scan/latest")
+        assert resp.status_code == 200
+        return ids, resp.json()["findings"]
+
+    def test_sensor_origin_service_findings_carry_provenance(self):
+        from quirk.dashboard.api.finding_derivation import FINDING_KEY_RE
+        from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
+        ids, findings = self._latest("corp", "sensor-xyz")
+        for host, proto in self.HOSTS.items():
+            got = [f for f in findings if f["host"] == host]
+            assert len(got) == 1, (host, got)
+            f = got[0]
+            assert f["id"] == ids[host]
+            assert f["segment"] == "corp"
+            assert f["sensor_id"] == "sensor-xyz"
+            assert f["protocol"] == proto
+            assert FINDING_KEY_RE.match(f["finding_key"])
+            if COMPLIANCE_MAP.get(normalize_finding_title(f["title"])):
+                assert f["compliance"], f["title"]
+
+    def test_cli_origin_service_findings_have_id_but_no_sensor(self):
+        ids, findings = self._latest(None, None)
+        for host in self.HOSTS:
+            got = [f for f in findings if f["host"] == host]
+            assert len(got) == 1, (host, got)
+            assert got[0]["id"] == ids[host]
+            assert got[0]["segment"] is None
+            assert got[0]["sensor_id"] is None
+
+    def test_namespace_rows_without_provenance_attrs_derive(self):
+        from types import SimpleNamespace
+        from quirk.dashboard.api.finding_derivation import derive_dashboard_finding_items
+        rows = [
+            SimpleNamespace(host="h1", port=9092, protocol="KAFKA-PLAIN"),
+            SimpleNamespace(host="h2", port=0, protocol="BEARER_TOKEN",
+                            cert_pubkey_alg="none", service_detail=""),
+            SimpleNamespace(host="h3", port=465, protocol="SMTPS", id="not-int",
+                            segment=7, sensor_id=object(), tls_version="TLSv1.2",
+                            cipher_suite=_WEAK_CIPHER),
+        ]
+        items = [i for i in derive_dashboard_finding_items(rows)
+                 if i.host in ("h1", "h2", "h3")]
+        assert {i.host for i in items} == {"h1", "h2", "h3"}
+        for i in items:
+            assert i.id is None and i.segment is None and i.sensor_id is None
 
 
 class TestCbomComponentSegmentFields:
