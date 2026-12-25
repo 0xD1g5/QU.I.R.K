@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,063 lines, in reading order.
+Five guides, 9,098 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1925,16 +1925,43 @@ text.
 
 #### Findings produced
 
-REST fuzzing results appear as `CryptoEndpoint(protocol="REST_FUZZ")` rows in the
-standard findings table:
+REST fuzzing results are stored as `CryptoEndpoint(protocol="REST_FUZZ")` rows. Since Phase 271
+(scoring v4.2) five of the row kinds are also **findings**:
 
-| Finding type | Severity | Description |
-|-------------|----------|-------------|
-| TLS downgrade accepted | HIGH | Server accepted a downgraded TLS version on a REST endpoint |
-| Weak cipher accepted | HIGH | Server negotiated a weak cipher suite on a REST endpoint |
-| HSTS header missing | HIGH | `Strict-Transport-Security` header absent on an HTTPS endpoint |
-| HTTP-only credential transmission (`http_creds`) | MEDIUM | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested). One row per run when a top-level `servers` URL is `http://` and the spec declares authentication (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential to an `http://` URL. Being MEDIUM, it does not feed `agility_fuzz_crypto_posture_ratio` |
-| JWT alg-confusion acceptance | CRITICAL | Server accepted an RS256→HS256 forged token (requires `--fuzz-jwt-alg-confusion`) — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
+| Row key (`service_detail`) | Finding title | Severity |
+|----------------------------|---------------|----------|
+| `alg_confusion` | JWT algorithm confusion: server accepted a forged HS256 token | CRITICAL |
+| `cipher_weak` | Weak TLS cipher suites accepted | HIGH |
+| `tls_downgrade_accepted` | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW |
+| `hsts_missing` | HSTS header missing on HTTPS API | MEDIUM |
+| `http_creds` | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM |
+
+`probe_skipped` and `schemathesis not installed` are INFO inventory rows and raise no finding.
+`alg_confusion` needs `--fuzz-jwt-alg-confusion` and is recorded as one row per run. `http_creds` is
+one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
+(`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
+a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
+to an `http://` URL.
+
+- **Where they appear.** The findings are in the findings list of the Executive and Technical
+  reports, the dashboard, the /print page, Compare, Trends, notifications, merge, and the
+  `findings-*.json` file that `ticket create` and SIEM export read.
+- **HSTS is an HTTPS-only rule.** `hsts_missing` is reported only for an HTTPS response. A missing
+  header over plain HTTP is not a finding, because a client ignores it there (RFC 6797 section 8.1).
+- **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
+  suites the scanning host's OpenSSL still builds, which on current OpenSSL 3.x means the NULL
+  suites. RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered.
+  A run with no `cipher_weak` row proves nothing about the server, so the TLS scanner's cipher
+  enumeration is the authoritative check.
+- **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted` and `hsts_missing` rows
+  written by earlier releases carry no observation marker and stay inventory-only: they raise no
+  finding and keep their stored severity. Stored `alg_confusion` and `http_creds` rows do raise
+  findings.
+- **One finding per fact.** A fuzz finding and the TLS scanner's finding for the same fact on the
+  same host and port collapse into one finding, and the higher severity wins. Where the host strings
+  differ (a hostname on one side, an IP address on the other) both findings stand.
+- **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
+  for REST fuzz rows. This is tracked for Phase 272.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
@@ -1943,9 +1970,17 @@ standard findings table:
 
 #### Scoring impact
 
-CRITICAL and HIGH REST fuzz findings feed the `agility_fuzz_crypto_posture_ratio` signal
-in `SCORE_WEIGHTS` (weight: `4.0`). INFO `probe_skipped` rows are excluded from
-the finding count to prevent score drift when endpoints are unreachable.
+`alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows count in `fuzz_finding_count`, which drives
+the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
+"Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
+`hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
+do. INFO `probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
+unreachable.
+
+Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
+34, one open HIGH to 69, and an open MEDIUM to 95. These are ceilings the computed score is
+compressed onto, not the score itself. See [Report Interpretation, section 3.6](report-interpretation.md)
+for the ceiling rules and the measured movement under scoring v4.2.
 
 #### Example: fuzz a local OpenAPI target
 
