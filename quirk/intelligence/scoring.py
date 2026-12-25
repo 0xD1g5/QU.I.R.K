@@ -59,8 +59,18 @@ from quirk.severity_bands import (
 #     EXCELLENT), so a 100 with an open MEDIUM is no longer possible.
 # It is 4.1 and not 5.0 because the curve, the weights and the existing
 # ceilings are unchanged; only these three rules moved.
-SCORING_VERSION = "4.1"
-SCORING_VERSION_NOTE = "scoring v4.1 — not comparable with v4.0 or earlier scores"
+#
+# Phase 271 (D-10) bumped this 4.1 -> 4.2. 4.1 shipped in v5.32.0. REST fuzz
+# rows now raise findings (alg_confusion CRITICAL, cipher_weak HIGH,
+# hsts_missing MEDIUM, http_creds MEDIUM, tls_downgrade_accepted LOW), so a
+# stored scan with such rows rescores through the existing consequence
+# ceilings. tls_downgrade_accepted and hsts_missing rows leave
+# fuzz_finding_count (D-02), and stored pre-271 rows of the three fixed probes
+# stay inventory-only (D-05). It is 4.2 and not 5.0 because the curve, the
+# weights and the ceilings are unchanged (265 D-18's rule: a stored row now
+# scores differently).
+SCORING_VERSION = "4.2"
+SCORING_VERSION_NOTE = "scoring v4.2 — not comparable with v4.1 or earlier scores"
 
 # Phase 188 SCORE-06 / plan 188-03: the once-composed not-computed statement
 # lives in quirk.reports.content_model, NOT here — html_renderer.py,
