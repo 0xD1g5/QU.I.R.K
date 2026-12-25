@@ -40,8 +40,9 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions
   allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a
   plaintext HTTP server (declared in the spec, not tested)". Before, those rows were inventory only. Rows stored by
-  earlier releases for `cipher_weak`, `tls_downgrade_accepted` and `hsts_missing` carry no observation marker and stay
-  inventory-only.
+  earlier releases for `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and `alg_confusion` carry no
+  observation marker and raise no finding, but a stored CRITICAL or HIGH row still counts in the REST fuzz agility
+  term, which reads the stored severity.
 - Readiness score: scoring v4.2 — not comparable with v4.1 or earlier scores. `tls_downgrade_accepted` rows are now LOW
   and `hsts_missing` rows MEDIUM, so neither counts toward the REST fuzz agility term. Measured on a companion estate
   that scored 75 under 4.1: one JWT algorithm confusion finding moves it from 74 to 30 (GOOD to POOR), and one weak-cipher

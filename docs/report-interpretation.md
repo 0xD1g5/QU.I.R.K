@@ -280,8 +280,10 @@ in that release and why.
 one rule for the same evidence: REST fuzz results become findings on every surface, and
 `tls_downgrade_accepted` (now LOW) and `hsts_missing` (now MEDIUM) leave the fuzz agility count, so
 only `alg_confusion` and `cipher_weak` rows count there. Rows written before 4.2 by the three
-defective probes (`cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`) carry no observation marker,
-raise no finding and keep their stored severity. The numbers below were measured on a companion estate
+defective probes (`cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`), and `alg_confusion` rows
+written before the control-token check, carry no observation marker and raise no finding. They are not
+inventory-only for the score: the agility count reads the stored severity, so such a row stored as
+CRITICAL or HIGH still costs agility points. The numbers below were measured on a companion estate
 that scored 75 under 4.1 (a TLS 1.3 host with an RSA-2048 certificate that verifies, held at 75 by the
 no post-quantum key exchange ceiling). Adding one finding to it:
 

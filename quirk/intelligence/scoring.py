@@ -64,11 +64,15 @@ from quirk.severity_bands import (
 # rows now raise findings (alg_confusion CRITICAL, cipher_weak HIGH,
 # hsts_missing MEDIUM, http_creds MEDIUM, tls_downgrade_accepted LOW), so a
 # stored scan with such rows rescores through the existing consequence
-# ceilings. tls_downgrade_accepted and hsts_missing rows leave
-# fuzz_finding_count (D-02), and stored pre-271 rows of the three fixed probes
-# stay inventory-only (D-05). It is 4.2 and not 5.0 because the curve, the
-# weights and the ceilings are unchanged (265 D-18's rule: a stored row now
-# scores differently).
+# ceilings. New tls_downgrade_accepted and hsts_missing rows are LOW and
+# MEDIUM, so they leave fuzz_finding_count (D-02). Stored rows without the
+# rest_fuzz_observed marker (pre-271 cipher_weak, tls_downgrade_accepted and
+# hsts_missing rows, and, since 271 review A-11, alg_confusion rows) raise no
+# finding (D-05), but fuzz_finding_count reads the stored severity, so a stored
+# CRITICAL or HIGH row still counts in the agility term (evidence.py is locked
+# by D-02; ledger 261224-fuzz-finding-count-counts-unmarked-stored-rows). It is
+# 4.2 and not 5.0 because the curve, the weights and the ceilings are unchanged
+# (265 D-18's rule: a stored row now scores differently).
 SCORING_VERSION = "4.2"
 SCORING_VERSION_NOTE = "scoring v4.2 — not comparable with v4.1 or earlier scores"
 

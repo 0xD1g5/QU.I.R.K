@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,111 lines, in reading order.
+Five guides, 9,116 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1966,8 +1966,10 @@ to an `http://` URL.
 - **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and
   `alg_confusion` rows written by earlier releases carry no observation marker and raise no finding.
   The earlier `alg_confusion` probe counted any 2xx to the forged token, so its rows cannot be told
-  apart from a public endpoint. Stored `http_creds` rows do raise findings, because that row is read
-  from the spec.
+  apart from a public endpoint. They are not inventory-only for the score, though: the agility
+  term's `fuzz_finding_count` reads the stored severity, so such a row stored as CRITICAL or HIGH
+  still counts there (see Scoring impact). Stored `http_creds` rows do raise findings, because that
+  row is read from the spec.
 - **One finding per fact.** A fuzz finding and the TLS scanner's finding for the same fact on the
   same host and port collapse into one finding, and the higher severity wins. Where the host strings
   differ (a hostname on one side, an IP address on the other) both findings stand.
@@ -1985,7 +1987,10 @@ to an `http://` URL.
 the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
 "Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
 `hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
-do. INFO `probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
+do. The count reads each row's stored severity, not the observation marker, so a row stored by an
+earlier release as CRITICAL or HIGH (including an unmarked `alg_confusion`, `cipher_weak`,
+`tls_downgrade_accepted` or `hsts_missing` row that raises no finding) still counts. INFO
+`probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
 unreachable.
 
 Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
