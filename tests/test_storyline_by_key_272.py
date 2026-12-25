@@ -120,11 +120,9 @@ def test_contract_eleven_keys_and_null_id_for_idless():
     "saml_weak_encryption",    # identity (id-less)
 ])
 def test_opens_for_identity_findings(family):
-    fam = family if family in FAMILY_ROWS else None
-    if fam is None:
-        pytest.skip("family not present")
+    assert family in FAMILY_ROWS
     client, Session = _client()
-    _persist(Session, _fam(fam))
+    _persist(Session, _fam(family))
     findings = _latest(client, scan_id=RUN)
     assert findings
     for f in findings:
