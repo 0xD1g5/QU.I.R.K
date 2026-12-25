@@ -8,6 +8,7 @@ re-exports every public name for backward compatibility.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -42,6 +43,7 @@ from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
 from quirk.dashboard.api.schemas import FindingItem, IdentityFinding
 from quirk.models import CryptoEndpoint
+from quirk.ticketing.base import TicketingChannel
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
@@ -58,6 +60,73 @@ _QS_DISPLAY = {
     "hybrid": "At Risk",
     "unknown": "Unknown",
 }
+
+
+# Phase 272 D-02: one severity rank, shared by the sorts below and the key order.
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+# Phase 272 D-02: the finding_key contract (64 hex, optional -N collision suffix).
+# routes validate a path parameter against this; never rely on Path(pattern=).
+FINDING_KEY_RE = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?$")
+
+
+def _natural(s: str):
+    # 256 review R3-WR-02: digit runs compare as numbers, so the text
+    # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
+    parts = re.split(r"([0-9]+)", s or "")
+    return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
+
+
+def base_finding_key(host, port, title, instance) -> str:
+    """Phase 272 D-01: the base identity of one finding.
+
+    Phase 270's ticket fingerprint over the canonical title; never hashed here.
+    Instance-less findings equal ``TicketingChannel.compute_fingerprint``.
+    """
+    return TicketingChannel.compute_ticket_fingerprint({
+        "host": host,
+        "port": port,
+        "title": canonical_cli_title(title) or title,
+        "instance": instance,
+    })
+
+
+def _member_order(f: FindingItem):
+    """Total order inside one colliding group (D-02).
+
+    The D-02 fields come first; title and the canonical JSON are the tail that
+    makes the order total.  None of it reads the clock or the input order.
+    """
+    return (
+        (f.id is None, f.id or 0),
+        f.segment or "",
+        f.sensor_id or "",
+        _SEVERITY_ORDER.get(f.severity, 99),
+        _natural(f.description),
+        _natural(f.remediation),
+        _natural(f.title),
+        json.dumps(f.model_dump(exclude={"finding_key"}), sort_keys=True,
+                   default=str),
+    )
+
+
+def assign_finding_keys(items: list[FindingItem]) -> list[FindingItem]:
+    """Phase 272 D-01/D-02: set a unique ``finding_key`` on every item.
+
+    Pure function of the derived items.  The first member of a group sharing a
+    base key keeps the bare base; the n-th (n >= 2) gets ``-n``.  Unique within
+    ONE derived list only: a segment-filtered derivation can suffix differently.
+    """
+    groups: dict[str, list[FindingItem]] = {}
+    for f in items:
+        groups.setdefault(
+            base_finding_key(f.host, f.port, f.title, f.instance), []
+        ).append(f)
+    for base, members in groups.items():
+        members.sort(key=_member_order)
+        for n, f in enumerate(members, start=1):
+            f.finding_key = base if n == 1 else f"{base}-{n}"
+    return items
 
 
 def _evaluator_item(
@@ -493,8 +562,7 @@ def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpo
         pairs.extend((f, ep) for f in findings_for_endpoint(ep))
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
-    _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    pairs.sort(key=lambda p: _severity_order.get(p[0].severity, 99))
+    pairs.sort(key=lambda p: _SEVERITY_ORDER.get(p[0].severity, 99))
     return pairs
 
 
@@ -605,12 +673,6 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
             else:
                 keys[i] = report_dedupe_key(d["host"], d["port"], titles[i], rec)
 
-    def _natural(s: str):
-        # 256 review R3-WR-02: digit runs compare as numbers, so the text
-        # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
-        parts = re.split(r"([0-9]+)", s or "")
-        return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
-
     def _text(f: FindingItem):
         return (_natural(f.title), _natural(f.description),
                 _natural(f.remediation), f.title or "", f.description or "",
@@ -687,7 +749,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             quantum_risk=d.get("quantum_risk"),
             source=d.get("source"),
         ))
-    return findings
+    return assign_finding_keys(findings)
 
 
 def derive_dashboard_scoring_findings(endpoints) -> list[dict]:
@@ -812,7 +874,6 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
         ))
 
     # Sort by severity
-    _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    results.sort(key=lambda f: _severity_order.get(f.severity, 99))
+    results.sort(key=lambda f: _SEVERITY_ORDER.get(f.severity, 99))
     return results
 

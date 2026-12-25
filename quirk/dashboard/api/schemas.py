@@ -183,8 +183,13 @@ class FindingItem(BaseModel):
     # backward compat — NULL-sensor local scans are unaffected).
     sensor_id: Optional[str] = None
     segment: Optional[str] = None
-    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
+    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator. Four families set
+    # it (270 D-17): JWKS keys, SAML weak certs, S/MIME certs and ADCS CA/templates.
     instance: Optional[str] = None
+    # Phase 272 D-01/D-02: unique within one derived list, stable across
+    # re-derivation; set on every item by finding_derivation.assign_finding_keys;
+    # never null on any API response.
+    finding_key: Optional[str] = None
 
 
 # Phase 202 (STORY-01, D-06): response payload for GET
