@@ -126,7 +126,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 269: Dashboard Text & State Truth** (completed 2026-12-24) - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
 - [x] **Phase 270: Notifications & Ticketing Truth** (completed 2026-12-24) - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
 - [x] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** (completed 2026-12-24) - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
-- [ ] **Phase 272: Finding Identity & Closure Truth** - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
+- [x] **Phase 272: Finding Identity & Closure Truth** (completed 2026-12-25) - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [ ] **Phase 273: Generated CLI Reference** - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
 - [ ] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
 
@@ -232,13 +232,13 @@ Plans:
   3. Email, broker and code-signing findings on `/api/scan/latest` carry id, segment and compliance provenance and open in the finding detail drawer.
   4. With fleet sensors registered that took no part in either scan, two identical CLI scans close findings against each other (sensor set scoped or dropped per 272-CONTEXT.md).
 **Plans**: 7 plans in 6 waves
-- [ ] 272-01-PLAN.md — finding_key: base_finding_key over 270's ticket fingerprint, assign_finding_keys with deterministic -N suffix, FindingItem.finding_key, uniqueness/shuffle/frozen-date tests, post-271 collision census (wave 1)
-- [ ] 272-02-PLAN.md — Row-paired email/broker/codesign/bearer evaluators, provenance on /api/scan/latest service findings, report byte-identity + family census + CBOM goldens (wave 2)
-- [ ] 272-03-PLAN.md — sensor_set = participant sensors (no version bump), D-17 closure tests red on parent, operators-guide §15 + DCL re-claims, PAIRING-MOVEMENT evidence (wave 1)
-- [ ] 272-04-PLAN.md — GET /api/findings/by-key/{finding_key}/storyline, FindingStoryline.finding_key + nullable finding_id, theme-join refactor, D-10 timing (wave 3)
-- [ ] 272-05-PLAN.md — Dashboard: TS types, useFindingStoryline by key, A6 disabled state and row-click guard removed, fixtures, a11y fixture, §19 doc + DCL-OPS-B-0460 REMOVED (wave 4)
-- [ ] 272-06-PLAN.md — report-interpretation identity table, provenance and storyline reach; CHANGELOG [Unreleased] (wave 5)
-- [ ] 272-07-PLAN.md — Bundle rebuild, UAT Series 272, coverage worklist, disposition ledger, LEDGER evidence + new rows, vault, hygiene (wave 6)
+- [x] 272-01-PLAN.md — finding_key: base_finding_key over 270's ticket fingerprint, assign_finding_keys with deterministic -N suffix, FindingItem.finding_key, uniqueness/shuffle/frozen-date tests, post-271 collision census (wave 1)
+- [x] 272-02-PLAN.md — Row-paired email/broker/codesign/bearer evaluators, provenance on /api/scan/latest service findings, report byte-identity + family census + CBOM goldens (wave 2)
+- [x] 272-03-PLAN.md — sensor_set = participant sensors (no version bump), D-17 closure tests red on parent, operators-guide §15 + DCL re-claims, PAIRING-MOVEMENT evidence (wave 1)
+- [x] 272-04-PLAN.md — GET /api/findings/by-key/{finding_key}/storyline, FindingStoryline.finding_key + nullable finding_id, theme-join refactor, D-10 timing (wave 3)
+- [x] 272-05-PLAN.md — Dashboard: TS types, useFindingStoryline by key, A6 disabled state and row-click guard removed, fixtures, a11y fixture, §19 doc + DCL-OPS-B-0460 REMOVED (wave 4)
+- [x] 272-06-PLAN.md — report-interpretation identity table, provenance and storyline reach; CHANGELOG [Unreleased] (wave 5)
+- [x] 272-07-PLAN.md — Bundle rebuild, UAT Series 272, coverage worklist, disposition ledger, LEDGER evidence + new rows, vault, hygiene (wave 6)
 **UI hint**: yes
 
 ### Phase 273: Generated CLI Reference

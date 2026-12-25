@@ -50,3 +50,7 @@ production site relying on this today: `scan.py:1421`'s identity-findings append
 - A regression test proving two findings on the same endpoint never collide under the new scheme.
 - Re-verify whether `scan.py:1421`'s identity-findings `id: null` case can gain a real id under the
   new scheme, or whether it remains a genuine A6 (no-stable-identifier) case for a documented reason.
+
+## Resolution (Phase 272, 2026-12-25)
+
+- [x] Fixed by 272-01 `acdf59b0`, `7e57be69`, `081b9ed0`: every derived finding carries `finding_key` (ticket fingerprint over host, port and canonical title, with a deterministic `-N` suffix for residual collisions), unique within a derived list (FIND-14). 272-04 `af8a24ee`, `9d3eb2d5` and 272-05 `46b2aa43` resolve the Storyline by key, so id-less findings (identity, Kerberos, email) open it too (FIND-15). The legacy (id, title) route is kept (D-07). Tests: tests/test_finding_key_272.py, tests/test_storyline_by_key_272.py. Branch CI green at `b99bcb2d` (Python CI 51739102643, Dashboard Quality 51739105290); 272-VERIFICATION.md human_needed 4/4. The LEDGER.md row stays open with branch evidence until the v5.34 milestone PR merges to main.

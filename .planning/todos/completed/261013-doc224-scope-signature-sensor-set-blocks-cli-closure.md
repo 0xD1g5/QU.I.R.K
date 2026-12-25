@@ -4,7 +4,7 @@ created: 2026-10-13
 source: Phase 224 doc-claim ledger (DOC-04), gap closure GC3-OPS (fork F); ledger rows DCL-OPS-GC3F-0007, DCL-OPS-GC3F-0008 (docs/operators-guide.md §15 scope signature bullet)
 priority: low
 area: quirk/intelligence/scope_signature.py (sensor_set derivation and digest fields)
-status: pending
+status: completed
 resolves_phase: 272
 owner: "999.133"
 ---
@@ -34,3 +34,7 @@ and the comparability consequence.
   digest changes, so the first scan after the change cannot close against older scans (a one-time comparability gap,
   same class as any signature-version bump). **UNKNOWN**: whether the sensor-set field was meant to anticipate a
   future per-sensor closure scheme (the §15 "open question"). No spike needed.
+
+## Resolution (Phase 272, 2026-12-25)
+
+- [x] Fixed by 272-03 `96fdf087`: `build_scope_signature(cfg, endpoints=())` builds `sensor_set` from the sensors that took part in the scan, not the enrolled fleet, so enrolling or revoking an idle sensor between two identical CLI scans no longer makes them `scope_mismatch` (CLOSE-04). `SCOPE_SIGNATURE_VERSION` stays 2.0.0 (D-16; the change that lets scan-run endpoints carry `sensor_id`, ledger 261208, must bump it to 3.0.0). Tests: tests/test_closure_verification.py, tests/test_scan_scope_signature.py (both red on the parent tree). Census on a DB copy: 33 signatures, 0 differ. operators-guide §15 updated. Branch CI green at `b99bcb2d` (Python CI 51739102643, Dashboard Quality 51739105290); 272-VERIFICATION.md human_needed 4/4. The LEDGER.md row stays open with branch evidence until the v5.34 milestone PR merges to main.

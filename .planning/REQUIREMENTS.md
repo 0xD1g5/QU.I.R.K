@@ -135,15 +135,15 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Finding identity and closure truth (FIND, XSURF, CLOSE)
 
-- [ ] **FIND-14**: Every derived finding carries a `finding_key` that is unique within a scan and stable
+- [x] **FIND-14**: Every derived finding carries a `finding_key` that is unique within a scan and stable
   across re-derivation (including findings with no endpoint id), added without breaking existing `id`
   consumers (`finding-item-id-not-unique-per-finding`).
-- [ ] **FIND-15**: The finding storyline endpoint and the dashboard resolve a finding by `finding_key` alone,
+- [x] **FIND-15**: The finding storyline endpoint and the dashboard resolve a finding by `finding_key` alone,
   and Storyline is available for findings that have no endpoint id.
-- [ ] **XSURF-15**: Email, broker and code-signing findings on `/api/scan/latest` carry id, segment and
+- [x] **XSURF-15**: Email, broker and code-signing findings on `/api/scan/latest` carry id, segment and
   compliance provenance and open in the detail drawer
   (`261015-xsurf-service-findings-on-scan-latest-lack-provenance`).
-- [ ] **CLOSE-04**: Two identical CLI scans close findings against each other when fleet sensors exist that
+- [x] **CLOSE-04**: Two identical CLI scans close findings against each other when fleet sensors exist that
   took no part in either scan (`261013-doc224-scope-signature-sensor-set-blocks-cli-closure`, 999.133).
 
 ### Generated CLI reference (DOCS)
@@ -222,10 +222,10 @@ Phase 274 cuts the tag and changes no score code.
 | FUZZ-10 | Phase 271 | Complete |
 | FUZZ-11 | Phase 271 | Complete |
 | SCORE-28 | Phase 271 | Complete |
-| FIND-14 | Phase 272 | Pending |
-| FIND-15 | Phase 272 | Pending |
-| XSURF-15 | Phase 272 | Pending |
-| CLOSE-04 | Phase 272 | Pending |
+| FIND-14 | Phase 272 | Complete |
+| FIND-15 | Phase 272 | Complete |
+| XSURF-15 | Phase 272 | Complete |
+| CLOSE-04 | Phase 272 | Complete |
 | DOCS-09 | Phase 273 | Pending |
 | DOCS-10 | Phase 273 | Pending |
 | DOCS-11 | Phase 273 | Pending |
