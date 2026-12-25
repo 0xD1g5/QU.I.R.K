@@ -24,7 +24,6 @@ import pytest
 
 from quirk.scanner import rest_fuzzer as rf
 from quirk.scanner.rest_fuzz_catalog import (
-    REST_FUZZ_INFO_KINDS,
     REST_FUZZ_OBSERVED_KINDS,
     REST_FUZZ_OBSERVED_PREFIX,
     REST_FUZZ_SEVERITY,
@@ -34,6 +33,9 @@ from quirk.scanner.rest_fuzz_catalog import (
 from quirk.util.weak_crypto import is_weak_cipher_classification
 
 H = "127.0.0.1"
+
+# INFO inventory rows the fuzzer writes; they raise no finding (FUZZ-09).
+_INFO_KINDS = {"probe_skipped", "schemathesis not installed"}
 
 
 # ---------------------------------------------------------------------------
@@ -48,7 +50,11 @@ def test_catalogue_severities_and_kinds():
         "hsts_missing": "MEDIUM",
         "http_creds": "MEDIUM",
     }
-    assert REST_FUZZ_INFO_KINDS == frozenset({"probe_skipped", "schemathesis not installed"})
+    # 271 review IN-06: the map is read-only, and the test-only INFO-kind set is gone.
+    with pytest.raises(TypeError):
+        REST_FUZZ_SEVERITY["hsts_missing"] = "HIGH"  # type: ignore[index]
+    import quirk.scanner.rest_fuzz_catalog as cat
+    assert not hasattr(cat, "REST_FUZZ_INFO_KINDS")
     # A-11 (CR-01): alg_confusion is marker-gated too; http_creds stays stored-sound.
     assert REST_FUZZ_OBSERVED_KINDS == frozenset(
         {"cipher_weak", "tls_downgrade_accepted", "hsts_missing", "alg_confusion"}
@@ -617,7 +623,7 @@ def test_alg_confusion_control_token_is_the_forged_token_with_a_bad_signature():
 
 def test_fuzz_rows_use_known_literals_and_catalogue_severity():
     rows, _ = _run("https://api.example.com", tls="TLSv1", cipher="X-NULL", n=2, run_alg=True)
-    known = set(REST_FUZZ_SEVERITY) | set(REST_FUZZ_INFO_KINDS)
+    known = set(REST_FUZZ_SEVERITY) | _INFO_KINDS
     for r in rows:
         assert r.service_detail in known
         if r.service_detail in REST_FUZZ_SEVERITY:

@@ -16,8 +16,7 @@ Decision enforcement:
 Stdlib only, so scanner, engine and dashboard can import it without extras.
 
 Public surface:
-  REST_FUZZ_SEVERITY: dict[str, str]        # kind -> severity
-  REST_FUZZ_INFO_KINDS: frozenset           # INFO rows that raise no finding
+  REST_FUZZ_SEVERITY: Mapping[str, str]     # kind -> severity, read-only
   REST_FUZZ_OBSERVED_KINDS: frozenset       # kinds that need an observation marker
   REST_FUZZ_OBSERVED_PREFIX: str            # marker prefix in tls_enum_notes
   has_observation(notes) -> bool            # prefix only
@@ -26,17 +25,19 @@ Public surface:
 from __future__ import annotations
 
 import re
-from typing import Optional
+import types
+from typing import Mapping, Optional
 
-REST_FUZZ_SEVERITY: dict = {
+# 271 review IN-06: read-only, because the scanner and both derivers share it.
+# INFO kinds (probe_skipped, "schemathesis not installed") are simply absent, so
+# they raise no finding; the old test-only REST_FUZZ_INFO_KINDS set is removed.
+REST_FUZZ_SEVERITY: Mapping[str, str] = types.MappingProxyType({
     "alg_confusion": "CRITICAL",
     "cipher_weak": "HIGH",
     "tls_downgrade_accepted": "LOW",
     "hsts_missing": "MEDIUM",
     "http_creds": "MEDIUM",
-}
-
-REST_FUZZ_INFO_KINDS: frozenset = frozenset({"probe_skipped", "schemathesis not installed"})
+})
 
 # A-11 (271 review CR-01): alg_confusion is marker-gated too. Its probe used to
 # count any 2xx to the forged token, so a public endpoint that ignores the
