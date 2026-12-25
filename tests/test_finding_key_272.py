@@ -132,7 +132,16 @@ def test_compute_fingerprint_pinned():
 
 
 def _mapping(items):
-    return {f.finding_key: (f.host, f.port, f.title, f.severity) for f in items}
+    # WR-02 (272 review): every field that tells two colliding members apart,
+    # so a suffix swap between members that share (host, port, title,
+    # severity) is visible. ``id`` is left out: a finding deduped across rows
+    # carries the first input row's id (_rewrite_and_dedupe), which follows
+    # row order by design of that dedupe and is not part of the key contract.
+    return {
+        f.finding_key: (f.host, f.port, f.title, f.severity, f.description,
+                        f.remediation, f.segment, f.sensor_id, f.instance)
+        for f in items
+    }
 
 
 @pytest.mark.parametrize("family", sorted(FAMILY_ROWS))
