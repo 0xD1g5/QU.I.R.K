@@ -189,6 +189,14 @@ def test_collided_suffix_keys_resolve_to_different_findings():
     assert r1.status_code == r2.status_code == 200
     assert r1.json()["finding_key"] == bare
     assert r2.json()["finding_key"] == suffixed[0]
+    # WR-05 (272 review): the two keys resolve to two different findings, each
+    # the list item carrying that key (the echoed key alone proves nothing).
+    by_key = {f["finding_key"]: f for f in findings}
+    assert by_key[bare]["id"] is not None
+    assert by_key[suffixed[0]]["id"] is not None
+    assert r1.json()["finding_id"] == by_key[bare]["id"]
+    assert r2.json()["finding_id"] == by_key[suffixed[0]]["id"]
+    assert r1.json()["finding_id"] != r2.json()["finding_id"]
 
 
 def test_unknown_well_formed_key_is_404():
