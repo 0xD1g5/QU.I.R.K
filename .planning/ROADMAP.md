@@ -125,7 +125,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 268: Export & Compare Truth** (completed 2026-12-24) - Export PDF prints the scan on screen and fails fast for a scan that no longer exists, Compare marks Incomplete scans and survives a malformed body, the /print coverage headline counts only phases that should have run, and the exposure-map tab says why it could not be computed
 - [x] **Phase 269: Dashboard Text & State Truth** (completed 2026-12-24) - The executive verdict, New Scan panels, blank-credential warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, storyline copy, sidebar at 877px, scanner-status layout and Roadmap contrast all match the behaviour behind them
 - [x] **Phase 270: Notifications & Ticketing Truth** (completed 2026-12-24) - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
-- [ ] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
+- [x] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** (completed 2026-12-24) - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
 - [ ] **Phase 272: Finding Identity & Closure Truth** - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [ ] **Phase 273: Generated CLI Reference** - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
 - [ ] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
@@ -213,13 +213,13 @@ Plans:
   3. `SCORING_VERSION` reads 4.2, the before/after score movement on the fixture corpus is recorded in the phase artifacts, and any golden fixture is regenerated once.
   4. No doc states a REST fuzz title, severity or placement the product does not render: `docs/report-interpretation.md`, `docs/configuration.md` and the regenerated `docs/quirk-master-guide.md` match the rendered findings, and the master-guide freshness gate is green.
 **Plans**: 7 plans
-- [ ] 271-01-PLAN.md — Probe truth: leaf catalogue, HSTS/cipher/downgrade probe fixes, catalogue severities, observation marker, one alg_confusion per run (wave 1)
-- [ ] 271-02-PLAN.md — rest_fuzz_findings on both derivers, shared TLS helpers, rest_fuzz_* divergence families, SCORING_VERSION 4.2 (wave 2)
-- [ ] 271-03-PLAN.md — Seven-surface, render, /print and storyline proof; golden, scoring-surface and deriver gate sweep (wave 3)
-- [ ] 271-04-PLAN.md — D-11 score-movement measurement and 258 family census -> 271-SCORE-MOVEMENT.md (wave 4)
-- [ ] 271-05-PLAN.md — Chaos-lab §3.21, fuzz-target oracle, lab README, operators-guide §3.2, master guide regen (wave 4)
-- [ ] 271-06-PLAN.md — configuration.md, report-interpretation.md v4.2 + measured movement, CHANGELOG [Unreleased] (wave 5)
-- [ ] 271-07-PLAN.md — UAT Series 271, coverage worklist, LEDGER rows, vault sync, hygiene sweep (wave 6)
+- [x] 271-01-PLAN.md — Probe truth: leaf catalogue, HSTS/cipher/downgrade probe fixes, catalogue severities, observation marker, one alg_confusion per run (wave 1)
+- [x] 271-02-PLAN.md — rest_fuzz_findings on both derivers, shared TLS helpers, rest_fuzz_* divergence families, SCORING_VERSION 4.2 (wave 2)
+- [x] 271-03-PLAN.md — Seven-surface, render, /print and storyline proof; golden, scoring-surface and deriver gate sweep (wave 3)
+- [x] 271-04-PLAN.md — D-11 score-movement measurement and 258 family census -> 271-SCORE-MOVEMENT.md (wave 4)
+- [x] 271-05-PLAN.md — Chaos-lab §3.21, fuzz-target oracle, lab README, operators-guide §3.2, master guide regen (wave 4)
+- [x] 271-06-PLAN.md — configuration.md, report-interpretation.md v4.2 + measured movement, CHANGELOG [Unreleased] (wave 5)
+- [x] 271-07-PLAN.md — UAT Series 271, coverage worklist, LEDGER rows, vault sync, hygiene sweep (wave 6)
 **UI hint**: yes
 
 ### Phase 272: Finding Identity & Closure Truth

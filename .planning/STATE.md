@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.34
 milestone_name: Operator Surfaces Truth
 status: executing
-last_updated: "2026-12-25T04:30:00.000Z"
-last_activity: "2026-12-24 -- Phase 270 Notifications & Ticketing Truth complete (VERIFICATION passed 5/5, branch CI green at 6175db83); next Phase 271"
+last_updated: "2026-12-25T07:00:00.000Z"
+last_activity: "2026-12-24 -- Phase 271 REST Fuzz Findings & SCORING_VERSION 4.2 complete (VERIFICATION passed, branch CI green at ada22382); next Phase 272"
 progress:
   total_phases: 7
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 48
-  completed_plans: 28
-  percent: 43
+  completed_plans: 35
+  percent: 57
 ---
 
 # Project State
@@ -1659,9 +1659,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 271 of 268–274 (next to execute)
-Plan: — (Phases 271–273 planned and verified; 273 passed after 3 plan-check rounds with A-09/A-10 locked)
-Status: Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
+Phase: 272 of 268–274 (next to execute)
+Plan: — (Phases 272–273 planned and verified; 273 passed after 3 plan-check rounds with A-09/A-10 locked)
+Status: Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
 
 ## v5.33 Close Record — superseded as Current Position 2026-12-24 (v5.34 opened)
 

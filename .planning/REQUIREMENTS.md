@@ -122,15 +122,15 @@ Phase 274 cuts the tag and changes no score code.
 
 ### REST fuzz findings (FUZZ, SCORE)
 
-- [ ] **FUZZ-09**: Every REST_FUZZ row at MEDIUM or above (`http_creds`, `hsts_missing`, `cipher_weak`,
+- [x] **FUZZ-09**: Every REST_FUZZ row at MEDIUM or above (`http_creds`, `hsts_missing`, `cipher_weak`,
   `tls_downgrade_accepted`, `alg_confusion`) yields a finding with a documented title and severity in the CLI
   findings evaluator; INFO rows (`probe_skipped`, missing extra) stay inventory-only
   (`261223-fuzz-http-creds-row-has-no-rendered-finding-title`).
-- [ ] **FUZZ-10**: The dashboard finding deriver, the Executive/Technical reports and /print show the same
+- [x] **FUZZ-10**: The dashboard finding deriver, the Executive/Technical reports and /print show the same
   REST fuzz findings as the CLI evaluator, pinned by the cross-surface vocabulary parity tests.
-- [ ] **FUZZ-11**: No doc states a REST fuzz title, severity or placement that the product does not render;
+- [x] **FUZZ-11**: No doc states a REST fuzz title, severity or placement that the product does not render;
   `docs/report-interpretation.md`, `docs/configuration.md` and the regenerated master guide match FUZZ-09.
-- [ ] **SCORE-28**: `SCORING_VERSION` is 4.2, with the score movement measured before and after on the fixture
+- [x] **SCORE-28**: `SCORING_VERSION` is 4.2, with the score movement measured before and after on the fixture
   corpus, any golden regenerated once, and the change named in the 5.34.0 release notes.
 
 ### Finding identity and closure truth (FIND, XSURF, CLOSE)
@@ -218,10 +218,10 @@ Phase 274 cuts the tag and changes no score code.
 | TICKET-08 | Phase 270 | Complete |
 | SIEM-03 | Phase 270 | Complete |
 | OTICS-07 | Phase 270 | Complete |
-| FUZZ-09 | Phase 271 | Pending |
-| FUZZ-10 | Phase 271 | Pending |
-| FUZZ-11 | Phase 271 | Pending |
-| SCORE-28 | Phase 271 | Pending |
+| FUZZ-09 | Phase 271 | Complete |
+| FUZZ-10 | Phase 271 | Complete |
+| FUZZ-11 | Phase 271 | Complete |
+| SCORE-28 | Phase 271 | Complete |
 | FIND-14 | Phase 272 | Pending |
 | FIND-15 | Phase 272 | Pending |
 | XSURF-15 | Phase 272 | Pending |
