@@ -268,26 +268,109 @@ def test_probes_return_none_on_closed_port():
     assert rf._probe_cipher_weak(H, port, server_hostname=H) is None
 
 
-def test_weak_contexts_are_confined_to_the_two_probe_functions():
-    """T-271-01: set_ciphers and CERT_NONE live only inside the two probes."""
-    tree = ast.parse(pathlib.Path(rf.__file__).read_text(encoding="utf-8"))
-    allowed = {"_probe_tls_downgrade", "_probe_cipher_weak"}
+_CONFINED_FUNCS = frozenset({"_probe_tls_downgrade", "_probe_cipher_weak"})
+_CONFINED_CONST = "_WEAK_CIPHER_OFFER"
+_WEAK_ATTR_TARGETS = frozenset({"verify_mode", "check_hostname", "minimum_version"})
+_WEAK_NAMES = frozenset({"CERT_NONE", "_create_unverified_context"})
+
+
+def _confinement_offenders(src: str) -> list:
+    """Every TLS-weakening construct outside the two probes (T-271-01).
+
+    271 review IN-04 widened this from ``.set_ciphers(`` and ``.CERT_NONE`` to:
+    a bare ``CERT_NONE`` name or ``from ssl import CERT_NONE``; any assignment to
+    ``.verify_mode``, ``.check_hostname`` or ``.minimum_version``;
+    ``_create_unverified_context`` as a name, attribute or import; and a
+    non-docstring string holding ``@SECLEVEL=0`` other than the
+    ``_WEAK_CIPHER_OFFER`` constant.
+    """
     offenders = []
 
-    def walk(node, fn):
-        for child in ast.iter_child_nodes(node):
-            cur = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
-            hit = False
-            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
-                hit = child.func.attr == "set_ciphers"
-            if isinstance(child, ast.Attribute) and child.attr == "CERT_NONE":
-                hit = True
-            if hit and fn not in allowed:
-                offenders.append((fn, child.lineno))
-            walk(child, cur)
+    def hit(node, in_const):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "set_ciphers":
+                return "set_ciphers"
+        if isinstance(node, ast.Attribute) and node.attr in _WEAK_NAMES:
+            return node.attr
+        if isinstance(node, ast.Name) and node.id in _WEAK_NAMES:
+            return node.id
+        if isinstance(node, ast.arg) and node.arg in _WEAK_NAMES:
+            return node.arg
+        if isinstance(node, ast.ImportFrom) and (node.module or "") == "ssl":
+            bad = {a.name for a in node.names} & (_WEAK_NAMES | {"*"})
+            if bad:
+                return "from ssl import " + ",".join(sorted(bad))
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            targets = [node.target]
+        for t in targets:
+            if isinstance(t, ast.Attribute) and t.attr in _WEAK_ATTR_TARGETS:
+                return t.attr + " assignment"
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and "@SECLEVEL=0" in node.value and not in_const):
+            return "@SECLEVEL=0 string"
+        return None
 
-    walk(tree, None)
-    assert offenders == []
+    def walk(node, fn, in_const):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant):
+                continue  # docstrings and bare string statements are prose
+            cur = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
+            const = in_const or (
+                fn is None and isinstance(child, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == _CONFINED_CONST for t in child.targets)
+            )
+            what = hit(child, const)
+            if what and fn not in _CONFINED_FUNCS:
+                offenders.append((fn, getattr(child, "lineno", None), what))
+            walk(child, cur, const)
+
+    walk(ast.parse(src), None, False)
+    return offenders
+
+
+def test_weak_contexts_are_confined_to_the_two_probe_functions():
+    """T-271-01: TLS-weakening constructs live only inside the two probes."""
+    src = pathlib.Path(rf.__file__).read_text(encoding="utf-8")
+    assert _confinement_offenders(src) == []
+
+
+@pytest.mark.parametrize("violation", [
+    "def f(ctx):\n    ctx.set_ciphers('ALL')\n",
+    "import ssl\ndef f(ctx):\n    ctx.verify_mode = ssl.CERT_NONE\n",
+    "from ssl import CERT_NONE\n",
+    "def f(ctx):\n    return CERT_NONE\n",
+    "def f(ctx):\n    ctx.verify_mode = 0\n",
+    "def f(ctx):\n    ctx.check_hostname = False\n",
+    "import ssl\ndef f(ctx):\n    ctx.minimum_version = ssl.TLSVersion.TLSv1\n",
+    "import ssl\ndef f():\n    return ssl._create_unverified_context()\n",
+    "from ssl import _create_unverified_context\n",
+    "OTHER = 'DEFAULT:@SECLEVEL=0'\n",
+    "def f():\n    return 'ALL:@SECLEVEL=0'\n",
+])
+def test_confinement_guard_flags_each_weakening_construct(violation):
+    """271 review IN-04: the guard goes red on each construct it names."""
+    assert _confinement_offenders(violation), violation
+
+
+_ALLOWED_PROBE_SRC = (
+    "import ssl\n"
+    "_WEAK_CIPHER_OFFER = 'eNULL:@SECLEVEL=0'\n"
+    "def _probe_cipher_weak(ctx):\n"
+    "    \"\"\"doc mentions @SECLEVEL=0\"\"\"\n"
+    "    ctx.check_hostname = False\n"
+    "    ctx.verify_mode = ssl.CERT_NONE\n"
+    "    ctx.set_ciphers(_WEAK_CIPHER_OFFER)\n"
+    "def _probe_tls_downgrade(ctx):\n"
+    "    ctx.minimum_version = ssl.TLSVersion.TLSv1\n"
+    "    ctx.set_ciphers('DEFAULT:@SECLEVEL=0')\n"
+)
+
+
+def test_confinement_guard_allows_the_two_probes_and_the_offer_constant():
+    assert _confinement_offenders(_ALLOWED_PROBE_SRC) == []
 
 
 # ---------------------------------------------------------------------------
