@@ -140,6 +140,7 @@ ALLOWED_SKIPS = [
     # off CI, because the module calls pytest.fail when CI is set.
     ("test_cli_reference_build.py", "<module>", "optional_extra", "croniter is [dashboard]; schedule_cmd imports it at module top; fails instead of skipping when CI is set"),
     ("test_cli_reference_coverage.py", "<module>", "optional_extra", "croniter is [dashboard]; schedule_cmd imports it at module top; fails instead of skipping when CI is set"),
+    ("test_cli_reference_freshness.py", "<module>", "optional_extra", "croniter is [dashboard]; schedule_cmd imports it at module top; fails instead of skipping when CI is set"),
     ("test_pdf_metadata_constants.py", "_render_or_skip", "optional_extra", "Playwright Chromium runtime not available"),
     ("test_pqc_discriminator.py", "TestPqcDiscriminatorPositive.test_probe_detects_oqs_nginx", "live_infra", "Requires oqs-nginx chaos-lab profile"),
     ("test_pqc_discriminator.py", "TestPqcDiscriminatorPositive.test_probe_detects_negotiated_group_string", "live_infra", "Requires oqs-nginx chaos-lab profile"),
