@@ -1118,9 +1118,9 @@ install lightweight. Running `--fuzz` without `[api]` installed sends no fuzz re
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source): a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. Also requires an interactive `CONFIRM` prompt before any request is sent. |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. Acceptance means the forged token got a 2xx while a control token with a bad signature was refused with 401 or 403 on the same request path. |
-| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent; values below 1 are rejected with `QRK-FUZZ-003`). |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing of the spec named by `scan.openapi_spec_path`, which `--openapi-spec` overrides: a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. With no spec the fuzz phase is skipped. Also requires an interactive `CONFIRM` prompt before any request is sent. |
+| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. It runs only when `--auth-bearer` supplies a token whose declared alg is RS256, and combines that token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. Acceptance means the forged token got a 2xx while a control token with a bad signature was refused with 401 or 403 on the same request path. |
+| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500). Both limits are checked only when `--fuzz` is set: then values above 500 are rejected before any request is sent, and values below 1 are rejected with `QRK-FUZZ-003`. |
 
 ### CONFIRM gate and non-TTY hard-abort (FUZZ-01, FUZZ-03)
 
@@ -1876,62 +1876,28 @@ Settings that this page does not edit are listed next, with the reason each stay
 
 ### `quirk` — Scan Flags
 
-The table lists every flag that `run_scan.py --help` prints, grouped by topic rather than in help order.
+Every scan flag, its value form and its default is listed in the generated [CLI reference](cli-reference.md#quirk), built from the live parser.
 Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in their own sections above.
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `-h`, `--help` | | Show the help message and exit |
-| `--version` | | Print the program version and exit |
-| `--quiet` | `false` | Suppress banner and decorative output |
-| `--config PATH` | (none; bare `quirk` opens the dashboard, `quirk wizard` is the guided setup) | Path to config.yaml; runs the scan non-interactively |
-| `--targets-file PATH` | none | File of targets, one per line, `#` comments allowed. Replaces the config's `targets.fqdns` and `targets.cidrs` (does not merge); `targets.include_ips` and `targets.exclude_ips` from the config still apply |
-| `--profile` | `standard` | Scan profile: `quick`, `standard`, `deep` |
-| `--score-profile` | unset (the config's `intelligence.profile`, default `balanced`) | Scoring calibration: `lenient`, `balanced`, `strict`. Overrides `intelligence.profile`; does not affect scan behavior |
-| `--report-profile NAME` | none | Named report branding/template profile to apply (see `quirk report profile list`). Only fills unset `report.branding.*` / `report.template_dir` values; does not affect scan behavior or scoring |
-| `--verbose` | `false` | Verbose output during scan |
-| `--progress` | `false` | Show tqdm progress bars |
-| `--discovery` | `builtin` | Discovery mode: `builtin` or `nmap` |
-| `--nmap-path` | `nmap` | Path to nmap executable |
-| `--nmap-timeout` | `1800` | **Deprecated — has no effect** (Phase 146 DISC-05). Chunked discovery derives its per-batch budget from `discovery_timeout_for_batch()` = `min(300, 30 + 0.26 × batch_size)` seconds; no code path reads this flag. To change the budget, reduce discovery scope or adjust the `_DISCOVERY_TIMEOUT_*` constants in `quirk/discovery/nmap_provider.py`. See operators-guide.md §11.4. |
-| `--nmap-extra-args` | `""` | Extra nmap arguments (pass as quoted string) |
-| `--safe-mode` | `false` | Reduce concurrency and increase timeouts for fragile networks |
-| `--check-in` | `false` | Lightweight check-in re-probe of already-known hardware devices only; skips network discovery, all non-hardware scanner phases, scoring and report generation |
-| `--rate-limit` | `0.0` | Targets per second rate limit (0 = disabled) |
-| `--cache` | `false` | Enable discovery/fingerprint result cache |
-| `--cache-ttl-hours` | `24` | Cache time-to-live in hours |
-| `--resume` | `false` | Reuse cache if valid (skip re-discovery); the discovery cache is only read when `--cache` is also set |
-| `--force-discovery` | `false` | Ignore existing discovery cache and re-run |
-| `--resume-scan-id SCAN_RUN_ID` | none | Resume an interrupted scan from its last completed stage; use `--list-resumable` to find valid IDs. Only a scan run with `--db-path` writes the stage checkpoints this needs |
-| `--list-resumable` | `false` | List interrupted scans that can be resumed with `--resume-scan-id`, then exit |
-| `--azure-servicebus-namespace NAME` | none (repeatable) | Azure Service Bus namespace to probe; may be given more than once |
-| `--aws-sqs-region REGION` | none (repeatable) | AWS SQS region to probe; may be given more than once |
-| `--allow-internal-targets` | `false` | Let the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer fetches reach RFC1918 and loopback IPs; a URL on a link-local or cloud-metadata address (such as `169.254.169.254`) is still refused. The SAML scanner emits a HIGH advisory for each internal target it fetches. Same as `security.allow_internal_targets` |
-| `--allow-cleartext-broker-probe` | `false` | Permit broker management-API probes over HTTP (no TLS) and Redis `ssl_cert_reqs=none`. Emits one HIGH advisory per RabbitMQ host scanned; Redis targets get none. Same as `security.allow_cleartext_broker_probe` |
-| `--allow-insecure-jwks` | `false` | Disable TLS certificate verification for JWKS fetches. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). Same as `security.allow_insecure_jwks` |
-| `--job-id ID` | none | Dashboard job ID for progress reporting; does nothing when absent (set by the dashboard) |
-| `--db-path PATH` | none | SQLite path for dashboard job-progress writes and for the stage checkpoints `--resume-scan-id` needs; without it no checkpoints are written. Job progress is written only when `--job-id` is also set; nothing checks that the two are given together (set by the dashboard) |
-| `--auth-bearer [REF]` | none | Bearer token reference for the JWT/API scanner: an environment variable name or `@/path/to/file` (the file must be inside the current directory); the bare flag prompts for the value. The header is sent with the JWKS request |
-| `--auth-api-key [REF]` | none | API-key reference for the `X-Api-Key` header; same reference forms as `--auth-bearer`. The header is sent with the JWKS request |
-| `--auth-api-key-query [REF]` | none | API-key reference for the `api_key` query parameter on the JWKS/endpoint fetch URL, never a header; same reference forms. The value is sent to the target and replaced with `REDACTED` only in log output |
-| `--auth-basic [REF]` | none | HTTP Basic credential reference; the resolved value must be `user:password` (QUIRK base64-encodes it; do not pre-encode; a value with no colon is rejected); same reference forms. The header is sent with the JWKS request |
-| `--openapi-spec FILE_OR_URL` | none | Local OpenAPI/Swagger spec file, or an HTTP(S) URL within the configured scan targets (scope gate enforced before any fetch). Overrides `scan.openapi_spec_path` |
-| `--inventory-code-signing` | `false` | Inventory code-signing certificates from LDAP `userCertificate` attributes (Phase 95 CSIGN-01) and from the Code Signing EKU on leaf certificates the TLS phase captured |
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs an OpenAPI spec from `--openapi-spec` or `scan.openapi_spec_path`: a local file, or an in-scope URL that is fetched once and fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance (forged token 2xx, bad-signature control 401/403) = CRITICAL |
-| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped, and values below 1 are rejected with `QRK-FUZZ-003`) |
-| `--enable-snmp` | `false` | Enable SNMP hardware fingerprinting: probes discovered hosts on UDP/161 with SNMP v2c for `sysDescr`/`sysName`/`sysObjectID`. Needs the `quirk-scanner[hw]` extra |
-| `--enable-modbus` | `false` | Enable Modbus/TCP fingerprinting (one read-only Read Device Identification request to port 502). Targets PLCs and RTUs: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
-| `--enable-bacnet` | `false` | Enable BACnet/IP fingerprinting (a directed-unicast Who-Is over the standard BACnet/IP UDP port, then two ReadProperty requests, for model name and firmware revision, to a device that answers). Targets building-automation controllers: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
+Conditions to know when using these flags:
+
+- `--resume` reuses the discovery and fingerprint cache only when `--cache` is also set.
+- `--resume-scan-id` resumes from stage checkpoints, which a scan writes whether or not `--db-path` is given; it reads them from the config's `output.db_path`.
+- `--db-path` (set by the dashboard) sends the stage checkpoints to that file instead of `output.db_path`, and the per-batch nmap discovery checkpoints are written only when it is set. Job progress is written there only when `--job-id` is also given; nothing checks that the two are given together.
+- `--score-profile` is unset by default, so the scan uses the config's `intelligence.profile`, which defaults to `balanced`; the flag overrides that key and does not change scan behaviour.
+- `--allow-internal-targets` lets the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer fetches reach RFC1918 and loopback addresses; link-local and cloud-metadata addresses (such as `169.254.169.254`) stay refused, broker probes never read the flag, and only the SAML scanner emits a HIGH advisory, one per internal target.
+- `--auth-api-key-query` sends the key only as the `api_key` query parameter, never as a header; the value reaches the target and is replaced with `REDACTED` only in log output.
+- `--inventory-code-signing` reads the Code Signing EKU on the leaf certificates the TLS phase captured, as well as LDAP `userCertificate` attributes.
+- `--fuzz` fuzzes the spec named by `scan.openapi_spec_path` (a local file or an in-scope URL), which `--openapi-spec` overrides; with no spec the fuzz phase is skipped.
+- `--fuzz-jwt-alg-confusion` runs only when `--auth-bearer` supplies a token whose declared alg is RS256, and it reports CRITICAL only when the forged token gets a 2xx while a bad-signature control token gets 401 or 403.
+- The `--fuzz-budget` limits (at least 1, at most 500) are checked only when `--fuzz` is set.
+- `--enable-bacnet` sends a Who-Is and, only to a device that answers, two ReadProperty requests (model name and firmware revision); it needs the `quirk-scanner[hw]` extra.
 
 ### `quirk serve` — Dashboard Flags
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--port` | `8512` | Port to serve the dashboard on |
-| `--host` | `127.0.0.1` | Host address to bind |
-| `--no-open` | `false` | Suppress auto-opening of browser on startup |
-| `--insecure` | `false` | Allow binding a network-reachable interface with no API token configured (`QUIRK_API_TOKEN` or `security.api_token`). Without it, `quirk serve` refuses (exit code 2) to bind a non-loopback host unless an API token is configured. Use only on trusted, firewalled segments |
+Every `quirk serve` flag and its default is listed in the generated [CLI reference](cli-reference.md#quirk-serve).
+
+Note: on a non-loopback `--host` with no API token configured (`QUIRK_API_TOKEN` or `security.api_token`), `quirk serve` refuses to start and exits 2 unless `--insecure` is given. Use `--insecure` only on trusted, firewalled segments.
 
 ```bash
 # Start dashboard on default port
