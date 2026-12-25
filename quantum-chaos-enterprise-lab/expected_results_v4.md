@@ -1492,21 +1492,21 @@ PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 
 | Port | Service | Probe | Expected Finding | Severity | Notes |
 |-----:|---------|-------|-----------------|----------|-------|
-| 20100 | fuzz-target | HSTS missing | HSTS_MISSING | HIGH | No `Strict-Transport-Security` header on any response — deliberate |
-| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
+| 20100 | fuzz-target | HSTS missing | HSTS_MISSING | not expected | No `Strict-Transport-Security` header on any response (deliberate fixture trait), but not expected since Phase 271 (D-04.1): the target is plain HTTP and RFC 6797 section 8.1 makes the header meaningless there. Pre-271 oracle: HIGH |
+| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Finding title "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
 | 20100 | fuzz-target | TLS downgrade | TLS_DOWNGRADE | HIGH | Service binds plain HTTP only; TLS downgrade probe fires if TLS later configured |
-| 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | CRITICAL | `/probe` accepts forged HS256 token signed with RS256 public key — deliberate |
+| 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | CRITICAL | Finding title "JWT algorithm confusion: server accepted a forged HS256 token". `/probe` accepts forged HS256 token signed with RS256 public key — deliberate |
 
 **Weak-target design:**
 - `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); schemathesis can consume this spec to enumerate `/probe`. Since Phase 266 the global `security` also means the OpenAPI scanner no longer reports `/probe` as an unauthenticated endpoint. Rebuild the image after upgrading (`docker compose build fuzz-target`), or the old spec without the security scheme is served
 - `GET /.well-known/jwks.json` — exposes RS256 public key (JWKS fetch for alg-confusion probe)
 - `GET /probe` — accepts ANY `Authorization: Bearer <token>` without algorithm verification (alg-confusion probe target — returns `200 OK` for both legitimate RS256 and forged HS256 tokens)
-- No `Strict-Transport-Security` header on any response (HSTS probe target)
+- No `Strict-Transport-Security` header on any response (fixture trait; since Phase 271 not reported because the target is plain HTTP)
 
 **lab.sh note:** `_derive_all_profiles()` discovers `fuzz-target` dynamically by parsing `docker-compose.yml` — **no `ALL_PROFILES` edit to `lab.sh` was needed** (LAB-01 rationale: dynamic discovery via `yq` or `grep` fallback, per `_derive_all_profiles` at line 58 of `lab.sh`).
 
 **Scanner validation command:** none through the CLI. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is set), so it never fuzzes the plain-HTTP port 20100, and a targets file containing `http://localhost:20100` is rejected as an invalid target. The profile can only be exercised by calling `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)` directly; the expectation below has not been reproduced.
 
-**Expected:** REST fuzzer returns >= 2 findings: HSTS_MISSING (HIGH) + ALG_CONFUSION (CRITICAL, when `--fuzz-jwt-alg-confusion` is set and a Bearer RS256 token is supplied via `CredentialContext`).
+**Expected:** REST fuzzer returns >= 2 findings: HTTP_ONLY_CRED (MEDIUM) + ALG_CONFUSION (CRITICAL, when `--fuzz-jwt-alg-confusion` is set and a Bearer RS256 token is supplied via `CredentialContext`). No HSTS_MISSING since Phase 271 (plain HTTP); the pre-Phase-271 oracle expected HSTS_MISSING (HIGH) here.
 
 **Requirements:** LAB-01 (Phase 96 chaos lab fuzz-target profile).
