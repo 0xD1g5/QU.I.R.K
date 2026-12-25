@@ -43636,7 +43636,7 @@ pytest -q -m "" tests/test_service_provenance_272.py
 
 **Result:** - [x] PASS (2026-12-24 3 pytest nodes passed in plan 272-07, exit 0 -- covered by `tests/test_service_provenance_272.py::test_all_families_together_equal_and_nonempty` and `tests/test_service_provenance_272.py::test_pair_row_is_source` and `tests/test_service_provenance_272.py::test_email_wiring_source_still_names_email_evaluator`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-24  **Tester:** Automated (Phase 272 plan 07)
-**Notes:** Report identity hash before and after, from 272-evidence/report-identity.txt: 40b3544451a0c5ed622a1313772f3ae207b2591e947d3931fbdf0066e4661970 on both the base 05a6daf4 and the changed tree. The family census had zero movement over 138 families.
+**Notes:** The check is a same-day comparison, not a fixed value: `tests/fixtures/divergence_rows.py` builds `cert_not_after` from the real clock, so the absolute report hash changes from day to day. On 2026-12-24 (272-evidence/report-identity.txt) the base 05a6daf4 and the changed tree both hashed 40b3544451a0c5ed…1970; on 2026-12-25, after the review fixes, the base 05a6daf4, 04b65031, 2d48080e and the fixed tree all hashed 50cc441f9043d7ff…7403. The family census had zero movement over 138 families.
 
 ### UAT-272-07: The scope signature version does not move and ignores the sensor table
 
