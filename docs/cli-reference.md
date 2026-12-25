@@ -11,7 +11,7 @@
 | [`quirk compliance`](#quirk-compliance) | Inspect QUIRK's compliance mapping data (PCI-DSS / HIPAA / FIPS 140-3) |
 | [`quirk doctor`](#quirk-doctor) | Pre-engagement health check: Python, scanner binaries, compliance freshness, QRAMM module, database, config, network and dashboard checks |
 | [`quirk schedule`](#quirk-schedule) | Manage scheduled scans (Phase 63 SCHED-01) |
-| [`quirk scheduler`](#quirk-scheduler) |  |
+| [`quirk scheduler`](#quirk-scheduler) | Run the dispatch loop that starts the scans quirk schedule has made due |
 | [`quirk qramm`](#quirk-qramm) | QRAMM assessment model utilities |
 | [`quirk cve`](#quirk-cve) | Firmware CVE correlation catalog utilities |
 | [`quirk analyze-token`](#quirk-analyze-token) | Decode and classify a bearer/JWT token. Passive analysis — no signature verification, no network requests, no DB writes. Token value is never echoed or persisted. |
@@ -286,6 +286,8 @@ quirk schedule remove [--help] name [--config CONFIG]
 | `--config` | `CONFIG` | — | Database path or :memory: (default: QUIRK_DB_PATH, else ./quirk-output/quirk.db) |
 
 ## `quirk scheduler`
+
+Run the dispatch loop that starts the scans quirk schedule has made due
 
 ```text
 quirk scheduler [--help] {run} ...

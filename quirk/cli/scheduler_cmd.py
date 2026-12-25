@@ -795,7 +795,10 @@ def run_scheduler(argv: list[str]) -> None:
     Signal handlers (SIGINT / SIGTERM) set _stop_flag so the 1-second sub-sleep
     loop exits gracefully within 60 seconds of receiving a signal (D-05 / Pattern 7).
     """
-    parser = argparse.ArgumentParser(prog="quirk scheduler")
+    parser = argparse.ArgumentParser(
+        prog="quirk scheduler",
+        description="Run the dispatch loop that starts the scans quirk schedule has made due",
+    )
     sub = parser.add_subparsers(dest="action", required=True)
 
     p_run = sub.add_parser("run", help="Start the scheduler dispatch loop")

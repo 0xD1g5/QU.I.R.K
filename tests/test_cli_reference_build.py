@@ -267,6 +267,14 @@ def test_banner_and_regen_command(gen, built):
     assert gen.REGEN == ".venv/bin/python -m scripts.build_cli_reference > docs/cli-reference.md"
 
 
+def test_every_index_row_has_a_summary(built):
+    """273 IN-08: a parser with no description left an empty index cell."""
+    rows = [ln for ln in built.splitlines() if ln.startswith("| [`quirk")]
+    assert rows
+    empty = [r for r in rows if r.rstrip().endswith("|  |")]
+    assert not empty, f"index rows with no summary (give the parser a description): {empty}"
+
+
 def test_command_index_precedes_first_section(built):
     idx = built.index("| Command | Summary |")
     assert idx < built.index("\n## `quirk`\n")
