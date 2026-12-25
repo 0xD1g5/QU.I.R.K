@@ -1206,7 +1206,8 @@ to an `http://` URL.
   fuzzed request often gets a 400 or 404.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds, which on current OpenSSL 3.x means the NULL
-  suites. RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered.
+  suites. RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not
+  offered, because the weak-cipher check the TLS scanner uses does not count them.
   A run with no `cipher_weak` row proves nothing about the server, so the TLS scanner's cipher
   enumeration is the authoritative check.
 - **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and

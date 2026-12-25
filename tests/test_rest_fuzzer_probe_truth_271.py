@@ -641,3 +641,16 @@ def test_tls_downgrade_returns_only_a_legacy_version(ver, expected):
     with patch.object(rf.ssl, "SSLContext", _fake_ctx_factory(ver)), \
          patch.object(rf.socket, "create_connection", return_value=conn):
         assert rf._probe_tls_downgrade("192.0.2.1", 443, server_hostname="h") == expected
+
+
+# ---------------------------------------------------------------------------
+# 271 review IN-03: the weak offer holds only families the classifier calls weak
+# ---------------------------------------------------------------------------
+
+def test_weak_cipher_offer_holds_only_classifier_weak_families():
+    """DES and LOW were offered, but is_weak_cipher_classification never calls a
+    single-DES suite weak, so negotiating one could only ever return None."""
+    families = [t for t in rf._WEAK_CIPHER_OFFER.split(":") if t and not t.startswith("@")]
+    assert families
+    assert [t for t in families if not is_weak_cipher_classification(t)] == []
+    assert "@SECLEVEL=0" in rf._WEAK_CIPHER_OFFER

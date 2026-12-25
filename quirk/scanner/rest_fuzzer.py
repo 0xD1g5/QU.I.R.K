@@ -398,7 +398,10 @@ _LEGACY_DOWNGRADE_VERSIONS = frozenset({"TLSv1", "TLSv1.1"})
 # Phase 271 A-01: classifier-weak families only. aNULL is dropped because the TLS
 # scanner's predicate (is_weak_cipher_classification) does not count anonymous
 # suites, so a probe that reported one would disagree with the TLS scanner.
-_WEAK_CIPHER_OFFER = "eNULL:RC4:EXPORT:3DES:DES:MD5:LOW:@SECLEVEL=0"
+# 271 review IN-03: DES and LOW are dropped for the same reason. The predicate
+# matches RC4/3DES/CBC3/NULL/EXPORT/MD5 only, so a negotiated single-DES suite
+# (DES-CBC-SHA) could only ever return None; offering it changed no result.
+_WEAK_CIPHER_OFFER = "eNULL:RC4:EXPORT:3DES:MD5:@SECLEVEL=0"
 
 
 def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> Optional[str]:

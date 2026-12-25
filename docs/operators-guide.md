@@ -1098,7 +1098,8 @@ to know before wiring `--fuzz` into automation:
   the header. Error responses are not judged.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
-  RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered. A fuzz
+  RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not offered,
+  because the weak-cipher check the TLS scanner uses does not count them. A fuzz
   run without a `cipher_weak` row therefore does not mean the server rejects weak suites: the TLS
   scanner's cipher enumeration is the authoritative check.
 

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,109 lines, in reading order.
+Five guides, 9,111 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1959,7 +1959,8 @@ to an `http://` URL.
   fuzzed request often gets a 400 or 404.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds, which on current OpenSSL 3.x means the NULL
-  suites. RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered.
+  suites. RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not
+  offered, because the weak-cipher check the TLS scanner uses does not count them.
   A run with no `cipher_weak` row proves nothing about the server, so the TLS scanner's cipher
   enumeration is the authoritative check.
 - **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and
@@ -4859,7 +4860,8 @@ to know before wiring `--fuzz` into automation:
   the header. Error responses are not judged.
 - **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
   suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
-  RC4, 3DES, DES and EXPORT suites cannot be offered, and anonymous suites are not offered. A fuzz
+  RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not offered,
+  because the weak-cipher check the TLS scanner uses does not count them. A fuzz
   run without a `cipher_weak` row therefore does not mean the server rejects weak suites: the TLS
   scanner's cipher enumeration is the authoritative check.
 
