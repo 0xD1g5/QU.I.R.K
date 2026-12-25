@@ -19,6 +19,10 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - Every finding on the dashboard now carries a `finding_key`, an identifier that is unique within one derived list and
   stable when the same scan is derived again. It is not shown on screen. New endpoint
   `GET /api/findings/by-key/{finding_key}/storyline` returns a finding's Storyline by that key.
+- `docs/cli-reference.md`: a generated reference listing every `quirk` command, subcommand and flag with its value
+  form and default, built from the live argparse parsers by `scripts/build_cli_reference.py` (DOCS-09/10/11).
+  `tests/test_cli_reference_freshness.py` fails when the committed file differs from the generator, and
+  `tests/test_cli_reference_coverage.py` fails when a command found in the CLI source is missing from it.
 
 ### Changed
 
@@ -55,6 +59,26 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 - The scope signature's sensor set now records the sensors whose data is in the scan, not the enrolled fleet, so it is
   empty for a CLI scan. The signature version is unchanged, so no install loses closure across the upgrade.
 - API consumers: `FindingStoryline.finding_id` may now be null, and the response gains `finding_key`.
+- The operators guide's command list (section 21) and the configuration guide's CLI Flag Reference now link to the
+  generated `docs/cli-reference.md` instead of listing flags and defaults. Section 21 no longer has a Key flags column,
+  and the Scan and Serve flag tables are replaced by links plus a list of the conditions that apply to particular
+  flags.
+- The guides no longer say `quirk wizard` accepts the scan flags. It takes no options besides `-h`/`--help` and
+  `--version`; any other argument is a usage error.
+- The `--help` text of 12 flags now says what the flag really does. `--allow-internal-targets`: only the SAML scanner
+  emits the HIGH advisory, link-local addresses stay refused, and broker probes ignore the flag.
+  `--allow-cleartext-broker-probe`: one HIGH advisory per RabbitMQ host, none for Redis. `--allow-insecure-jwks`: one
+  HIGH finding per JWKS URL, not counted in the readiness score. `--fuzz`: reads the spec from
+  `scan.openapi_spec_path`, which `--openapi-spec` overrides, and is skipped with no spec.
+  `--fuzz-jwt-alg-confusion`: runs only when `--auth-bearer` supplies an RS256 token, and reports only if a
+  bad-signature control token is refused. `--fuzz-budget`: 1 to 500, checked only when `--fuzz` is set.
+  `--enable-bacnet`: sends Who-Is plus two ReadProperty requests. `--score-profile`: overrides
+  `intelligence.profile`. `--resume`: the cache is read only with `--cache`. `--db-path`: progress is written only
+  with `--job-id`, and it moves the `--resume-scan-id` checkpoints. `--auth-basic`: a value with no colon is rejected.
+  `quirk serve --insecure`: names `security.api_token` as well as `QUIRK_API_TOKEN`, and exit code 2.
+- The configuration guide's REST-fuzzing flag rows were corrected the same way: `--fuzz` reads
+  `scan.openapi_spec_path` (which `--openapi-spec` overrides), the JWT algorithm confusion probe needs an RS256
+  `--auth-bearer` token, and the `--fuzz-budget` limits apply only when `--fuzz` is set.
 
 ### Fixed
 
