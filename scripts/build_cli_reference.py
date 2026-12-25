@@ -344,11 +344,12 @@ def _usage(path: str, p: argparse.ArgumentParser) -> str:
 
 
 def _action_positional(p: argparse.ArgumentParser) -> Optional[argparse.Action]:
-    """A-02: first positional `action` with choices on a parser with no subparsers."""
+    """A-02: the first positional, if it has choices, on a parser with no
+    subparsers. Keyed on the choices, never on the dest name (273 WR-01)."""
     if any(isinstance(a, argparse._SubParsersAction) for a in p._actions):
         return None
     positionals = [a for a in p._actions if not a.option_strings]
-    if positionals and positionals[0].dest == "action" and positionals[0].choices:
+    if positionals and positionals[0].choices:
         return positionals[0]
     return None
 

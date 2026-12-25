@@ -15,13 +15,23 @@ and `NO_OPTION_COMMANDS`.
 
 Derivation rules (all from source, no hand list, no hard-coded count):
   * top-level names: `<x>.argv[1] == "<name>"` comparisons in run_scan.main();
-  * parser roots: `v = argparse.ArgumentParser(...)` inside the branch, or in
-    the function a `from quirk.cli.<mod> import <fn>` in the branch names;
+  * each branch body is read in source order; a call to a function of the
+    same module, or of a `from quirk.cli.<mod> import <fn>` in the branch, is
+    followed and its `return <parser>` is the call's value;
+  * `v = argparse.ArgumentParser(...)` is a parser at the branch's path;
   * `s = p.add_subparsers(...)` inherits p's path;
   * `[v =] s.add_parser("n", ...)` gives path(s) + [n];
-  * positional `add_argument("action", choices=[...])` on a parser with no
-    subparsers gives one path per choice;
-  * the default scan path `quirk` itself.
+  * the FIRST positional `add_argument("<any name>", choices=[...])` of a
+    parser with no subparsers gives one path per choice. It is keyed on the
+    choices, never on the dest name (273 WR-01: both sides once keyed on
+    `"action"`, so renaming it hid `quirk ticket create` from both);
+  * the default scan path `quirk` itself, built by main()'s statements
+    outside the dispatch branches.
+
+The same walk records every `add_argument("--x", ...)` option string per
+path (`derive_flags`), so the every-flag check has a leg that does not depend
+on the parser capture (273 WR-01: a pre-parser parsed first would be the only
+parser the capture ever sees).
 
 Fail closed (W3): the generator and this deriver key on the same
 `argv[1] == "<str>"` predicate, so a dispatch written in any other shape
@@ -86,6 +96,11 @@ def built() -> str:
 @pytest.fixture(scope="module")
 def expected() -> list[str]:
     return derive_paths(_live_run_scan(), _read_live_module)
+
+
+@pytest.fixture(scope="module")
+def source_flags() -> "SourceFlags":
+    return derive_flags(_live_run_scan(), _read_live_module)
 
 
 # ---------------------------------------------------------------- deriver
@@ -165,89 +180,244 @@ def _check_argv1_uses(fn: ast.FunctionDef) -> None:
         )
 
 
-def _paths_in(body: list[ast.stmt], root: list[str]) -> list[list[str]]:
-    parser_path: dict[str, list[str]] = {}
-    sub_path: dict[str, list[str]] = {}
-    has_sub: set[str] = set()
-    out: list[list[str]] = []
-    choices: list[tuple[str | None, list[str]]] = []
+_Value = tuple  # ("parser" | "subs" | "group", path tuple)
 
-    def assigns():
-        for st in body:
-            for node in ast.walk(st):
-                if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
-                        and isinstance(node.targets[0], ast.Name)):
-                    yield node.targets[0].id, node.value
 
-    def calls():
-        for st in body:
-            for node in ast.walk(st):
-                if isinstance(node, ast.Call):
-                    yield node
+class _Deriver(ast.NodeVisitor):
+    """Walks one function body in source order and records, from SOURCE,
+    every command path and every option string a parser built there gets.
 
-    for name, call in assigns():
-        if _call_name(call) == "ArgumentParser":
-            parser_path[name] = list(root)
-    # Fixed point: add_parser assignments make new parsers, whose
-    # add_subparsers make new subparser objects (nested subcommands).
-    changed = True
-    while changed:
-        changed = False
-        for name, call in assigns():
-            cn, rv = _call_name(call), _receiver(call)
-            if cn == "add_subparsers" and rv in parser_path and name not in sub_path:
-                sub_path[name] = parser_path[rv]
-                has_sub.add(rv)
-                changed = True
-            elif cn == "add_parser" and rv in sub_path and name not in parser_path:
-                child = _str_arg0(call)
-                if child is not None:
-                    parser_path[name] = sub_path[rv] + [child]
-                    changed = True
-    for call in calls():
-        if _call_name(call) == "add_parser" and _receiver(call) in sub_path:
+    Values tracked per local name: a parser (`ArgumentParser(...)`,
+    `s.add_parser(...)`), a subparsers object (`p.add_subparsers(...)`) or an
+    argument group (`p.add_argument_group(...)`), each with its command path.
+    A call to a function of the same module (or one imported from
+    quirk.cli.* in the dispatch branch) is followed, with the same root path,
+    and its `return <name>` becomes the call's value (D-02's
+    `build_<cmd>_parser()` shape).
+    """
+
+    def __init__(self, state: "_State", root: tuple, funcs: dict, env: dict | None = None):
+        self.s = state
+        self.root = root
+        self.funcs = funcs
+        self.env: dict[str, _Value] = dict(env or {})
+        self.values: dict[int, _Value | None] = {}
+        self.returned: _Value | None = None
+
+    # -- statements -------------------------------------------------------
+    def visit_FunctionDef(self, node):  # nested defs are not executed here
+        return None
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+    visit_ClassDef = visit_FunctionDef
+
+    def _bind(self, target: ast.AST, value: ast.AST) -> None:
+        v = self._value_of(value)
+        if isinstance(target, ast.Name):
+            if v is None:
+                self.env.pop(target.id, None)
+            else:
+                self.env[target.id] = v
+
+    def visit_Assign(self, node):
+        self.visit(node.value)
+        for t in node.targets:
+            self._bind(t, node.value)
+
+    def visit_Return(self, node):
+        if node.value is not None:
+            self.visit(node.value)
+            v = self._value_of(node.value)
+            if v is not None:
+                self.returned = v
+
+    # -- expressions ------------------------------------------------------
+    def _value_of(self, node: ast.AST) -> _Value | None:
+        if isinstance(node, ast.Name):
+            return self.env.get(node.id)
+        if isinstance(node, ast.Call):
+            return self.values.get(id(node))
+        return None
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        self.values[id(node)] = self._call(node)
+
+    def _call(self, call: ast.Call) -> _Value | None:
+        f = call.func
+        name = _call_name(call)
+        recv = self._value_of(f.value) if isinstance(f, ast.Attribute) else None
+        if name == "ArgumentParser":
+            self.s.parsers += 1
+            return ("parser", self.root)
+        if name == "add_subparsers" and recv and recv[0] == "parser":
+            self.s.has_sub.add(recv[1])
+            return ("subs", recv[1])
+        if name == "add_parser" and recv and recv[0] == "subs":
             child = _str_arg0(call)
-            if child is not None:
-                p = sub_path[_receiver(call)] + [child]
-                if p not in out:
-                    out.append(p)
-        if _call_name(call) == "add_argument" and _str_arg0(call) == "action":
-            for kw in call.keywords:
-                if kw.arg == "choices" and isinstance(kw.value, (ast.List, ast.Tuple)):
-                    choices.append((_receiver(call), [e.value for e in kw.value.elts]))
-    for rv, values in choices:
-        if rv in parser_path and rv not in has_sub:
-            out.extend(parser_path[rv] + [v] for v in values)
-    return out
+            if child is None:
+                return None
+            path = recv[1] + (child,)
+            if path not in self.s.paths:
+                self.s.paths.append(path)
+            return ("parser", path)
+        if name in ("add_argument_group", "add_mutually_exclusive_group") and recv \
+                and recv[0] in ("parser", "group"):
+            return ("group", recv[1])
+        if name == "add_argument" and recv and recv[0] in ("parser", "group"):
+            self._argument(recv[1], call)
+            return None
+        if isinstance(f, ast.Name) and f.id in self.funcs:
+            return self._follow(f.id)
+        return None
+
+    def _argument(self, path: tuple, call: ast.Call) -> None:
+        strs = [a.value for a in call.args
+                if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        if not strs:
+            return
+        if strs[0].startswith("-"):
+            args = self.s.flags.setdefault(path, [])
+            if tuple(strs) not in args:
+                args.append(tuple(strs))
+            return
+        values = None
+        for kw in call.keywords:
+            if kw.arg == "choices" and isinstance(kw.value, (ast.List, ast.Tuple)):
+                values = [e.value for e in kw.value.elts]
+        self.s.positionals.setdefault(path, []).append(values)
+
+    def _follow(self, fname: str) -> _Value | None:
+        module_funcs, fn = self.funcs[fname]
+        key = (id(module_funcs), fname)
+        if key in self.s.stack:
+            return None
+        self.s.stack.append(key)
+        try:
+            sub = _Deriver(self.s, self.root, module_funcs)
+            for st in fn.body:
+                sub.visit(st)
+            return sub.returned
+        finally:
+            self.s.stack.pop()
+
+
+class _State:
+    def __init__(self) -> None:
+        self.paths: list[tuple] = []
+        self.flags: dict[tuple, list[tuple[str, ...]]] = {}
+        self.positionals: dict[tuple, list] = {}
+        self.has_sub: set[tuple] = set()
+        self.parsers = 0
+        self.stack: list = []
+
+    def choice_paths(self) -> list[tuple]:
+        """A-02 / 273 WR-01: the FIRST positional of a parser with no
+        subparsers, when it has choices, gives one path per choice, whatever
+        its dest is."""
+        out = []
+        for path, pos in self.positionals.items():
+            if path not in self.has_sub and pos and pos[0]:
+                out.extend(path + (v,) for v in pos[0])
+        return out
+
+
+def _module_funcs(tree: ast.Module) -> dict:
+    funcs: dict = {}
+    for d in tree.body:
+        if isinstance(d, ast.FunctionDef):
+            funcs[d.name] = (funcs, d)
+    return funcs
+
+
+def _is_dispatch(node: ast.AST) -> str | None:
+    if isinstance(node, ast.If):
+        return next((n for n in map(_argv1_name, ast.walk(node.test)) if n), None)
+    return None
+
+
+def _derive(run_scan_src: str, read_module: Callable[[str], str]) -> _State:
+    tree = ast.parse(run_scan_src)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    _check_argv1_uses(fn)
+    funcs = _module_funcs(tree)
+    state = _State()
+
+    # The default scan parser: main()'s own statements outside the dispatch
+    # branches, without following calls (the bare-`quirk` branch calls
+    # _build_serve_parser(), whose flags belong to `quirk serve`).
+    class _Root(_Deriver):
+        def visit_If(self, node):
+            if _is_dispatch(node):
+                return None
+            self.generic_visit(node)
+
+    root = _Root(state, (), {})
+    for st in fn.body:
+        root.visit(st)
+
+    for node in ast.walk(fn):
+        name = _is_dispatch(node)
+        if not name:
+            continue
+        path = (name,)
+        if path not in state.paths:
+            state.paths.append(path)
+        branch_funcs = dict(funcs)
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.ImportFrom) and (sub.module or "").startswith("quirk.cli."):
+                mfuncs = _module_funcs(ast.parse(read_module(sub.module)))
+                for alias in sub.names:
+                    if alias.name in mfuncs:
+                        branch_funcs[alias.asname or alias.name] = mfuncs[alias.name]
+        d = _Deriver(state, path, branch_funcs)
+        for st in node.body:
+            d.visit(st)
+    for p in state.choice_paths():
+        if p not in state.paths:
+            state.paths.append(p)
+    return state
+
+
+def _text(path: tuple) -> str:
+    return " ".join(["quirk", *path])
 
 
 def derive_paths(run_scan_src: str, read_module: Callable[[str], str]) -> list[str]:
     """Every command path, from source. `read_module("quirk.cli.x")` -> source."""
-    tree = ast.parse(run_scan_src)
-    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    _check_argv1_uses(fn)
-    found: list[list[str]] = [[]]
-    for node in ast.walk(fn):
-        if not isinstance(node, ast.If):
+    state = _derive(run_scan_src, read_module)
+    out: list[str] = ["quirk"]
+    for p in state.paths:
+        t = _text(p)
+        if t not in out:
+            out.append(t)
+    return out
+
+
+SourceFlags = dict[str, list[tuple[str, ...]]]
+
+
+def derive_flags(run_scan_src: str, read_module: Callable[[str], str]) -> SourceFlags:
+    """Command path -> the option strings of each `add_argument`, from source."""
+    state = _derive(run_scan_src, read_module)
+    return {_text(p): list(args) for p, args in state.flags.items()}
+
+
+def flags_missing(source_flags: SourceFlags, generated_md: str) -> list[tuple[str, str]]:
+    """(path, option) for every source option string with no row in its section.
+    An argument whose (path, first option) is in SUPPRESSED_FLAGS is skipped."""
+    sections = section_texts(generated_md)
+    suppressed = set(SUPPRESSED_FLAGS)
+    out: list[tuple[str, str]] = []
+    for path, args in source_flags.items():
+        if path.split(" ", 1)[-1] in NO_OPTION_COMMANDS:
             continue
-        name = next((n for n in map(_argv1_name, ast.walk(node.test)) if n), None)
-        if not name:
-            continue
-        found.append([name])
-        found.extend(_paths_in(node.body, [name]))
-        for sub in ast.walk(node):
-            if isinstance(sub, ast.ImportFrom) and (sub.module or "").startswith("quirk.cli."):
-                mtree = ast.parse(read_module(sub.module))
-                for alias in sub.names:
-                    f = next((d for d in mtree.body if isinstance(d, ast.FunctionDef)
-                              and d.name == alias.name), None)
-                    if f is not None:
-                        found.extend(_paths_in(f.body, [name]))
-    out: list[str] = []
-    for p in found:
-        text = " ".join(["quirk", *p])
-        if text not in out:
-            out.append(text)
+        cells = set(flag_cells(sections.get(path, "")))
+        for opts in args:
+            if (path, opts[0]) in suppressed:
+                continue
+            out.extend((path, o) for o in opts if o not in cells)
     return out
 
 
@@ -388,6 +558,53 @@ def test_planted_subparser_is_reported_missing(built):
     new = [p for p in after if p not in before]
     assert new == ["quirk token zz"], new
     assert "quirk token zz" in missing_paths(after, built)
+
+
+_TICKET_ACTION = 'parser.add_argument(\n        "action",\n        choices=["create"],'
+
+
+def _ticket_reader(dest: str) -> Callable[[str], str]:
+    module = "quirk.cli.ticket_cmd"
+    original = _read_live_module(module)
+    assert _TICKET_ACTION in original, "ticket_cmd.py's action positional moved"
+    edited = original.replace(_TICKET_ACTION, _TICKET_ACTION.replace('"action"', f'"{dest}"'), 1)
+    assert edited != original
+
+    def read(mod: str) -> str:
+        return edited if mod == module else _read_live_module(mod)
+
+    return read
+
+
+@pytest.mark.parametrize("dest", ["verb", "command", "op"])
+def test_positional_choice_path_derived_whatever_its_dest(built, dest):
+    """273 WR-01: the deriver keys on the first positional's choices, not on
+    the dest name `action` the generator once keyed on too."""
+    paths = derive_paths(_live_run_scan(), _ticket_reader(dest))
+    assert "quirk ticket create" in paths
+    # A generator that keyed on the old dest name would drop the heading.
+    dropped = built.replace("### `quirk ticket create`\n", "", 1)
+    assert dropped != built
+    assert "quirk ticket create" in missing_paths(paths, dropped)
+
+
+def test_every_source_flag_is_in_its_section(source_flags, built):
+    """273 WR-01: every `add_argument("--x")` found in SOURCE has a row in its
+    path's section, independent of the parser capture (a pre-parser caught
+    first would hide the real parser's flags from the capture-based leg)."""
+    count = sum(len(opts) for args in source_flags.values() for opts in args)
+    print(f"\ncli-reference coverage: {count} source option strings checked")
+    assert ("--port",) in source_flags.get("quirk serve", [])
+    assert ("--db-path",) in source_flags.get("quirk", [])
+    assert flags_missing(source_flags, built) == []
+
+
+def test_source_flag_leg_catches_a_missing_row(source_flags, built):
+    sec = section_texts(built)["quirk serve"]
+    pruned_sec = "\n".join(ln for ln in sec.split("\n") if not ln.startswith("| `--port`"))
+    assert pruned_sec != sec
+    pruned = built.replace(sec, pruned_sec, 1)
+    assert ("quirk serve", "--port") in flags_missing(source_flags, pruned)
 
 
 def test_non_eq_argv1_dispatch_fails_closed():

@@ -267,6 +267,26 @@ def test_ticket_create_heading_one_level_below_ticket(built):
     assert "Takes the flags of `quirk ticket` above." in built
 
 
+@pytest.mark.parametrize("dest", ["action", "verb", "command", "op"])
+def test_positional_choice_subsections_do_not_depend_on_dest(gen, dest):
+    """273 WR-01: the first positional's choices give subsections whatever its dest."""
+    p = argparse.ArgumentParser(prog="unit")
+    p.add_argument(dest, choices=["create", "close"])
+    p.add_argument("--x")
+    lines: list[str] = []
+    gen._render_parser(lines, "quirk zz", p)
+    heads = [ln for ln in lines if ln.startswith("###")]
+    assert heads == ["### `quirk zz create`", "### `quirk zz close`"]
+
+
+def test_positional_without_choices_gets_no_subsection(gen):
+    p = argparse.ArgumentParser(prog="unit")
+    p.add_argument("name")
+    lines: list[str] = []
+    gen._render_parser(lines, "quirk zz", p)
+    assert not [ln for ln in lines if ln.startswith("###")]
+
+
 def test_heading_anchors_are_unique(gen, built):
     from scripts.build_master_guide import base_anchor
 
