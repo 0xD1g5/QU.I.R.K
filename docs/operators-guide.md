@@ -4405,8 +4405,8 @@ Three things operators should understand about how this tracking behaves:
 
 - **A per-scan scope signature is recorded**, capturing what the scan actually covered — port
   scope, `--profile`, which optional extras were enabled, whether credentials were supplied, and
-  which sensors are enrolled with the console (the enrolled fleet, not the sensors whose data is in
-  this scan, so enrolling or removing a sensor between two scans makes them non-comparable). Closure
+  which sensors' data is in the scan (none for a CLI scan, so enrolling or removing a sensor
+  between two scans does not affect whether they are comparable). Closure
   comparisons are refused outright when two scans' signatures
   don't match, rather than silently comparing scans that covered different ground. A re-engagement
   run with `--profile quick` cannot be misread as having verified — let alone closed — findings
@@ -4621,7 +4621,7 @@ is one of:
 - **No comparable prior scan exists.** This is the first scan of this estate, or no prior scan's
   scope signature matches closely enough to compare against.
 - **The scope signature is missing or mismatched.** Port scope, `--profile`, enabled optional
-  extras, credential presence, sensor set, or the target set itself differ between the two scans —
+  extras, credential presence, the set of sensors whose data is in the scan, or the target set itself differ between the two scans —
   see `docs/operators-guide.md` §15 for what a scope signature captures. Two scans covering
   different ground are never treated as comparable, no matter how similar the counts look.
   Comparability now also depends on the **target set** — two different estates scanned with the
@@ -4656,7 +4656,7 @@ empty block: it shows closed rows on the scan that observed the fixes. Check, in
 - **No comparable prior scan exists** — this is the first scan of this estate, or nothing prior
   matches closely enough.
 - **The scope signature is missing, from a different signature version, or differs** — port
-  scope, `--profile`, enabled optional extras, credential presence, sensor set, **or the target
+  scope, `--profile`, enabled optional extras, credential presence, the set of sensors whose data is in the scan, **or the target
   set** (the scope signature, §15). The report's refusal statement names which of five reasons
   applied: "Closure not computed: no comparable prior scan exists.", "...a scope signature is
   missing on one side of the comparison.", "...the scope signature version differs between the two

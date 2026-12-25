@@ -25,6 +25,10 @@ DOWNGRADE a family's status to ``not_run``; it may never UPGRADE one to
 surviving in ``run_stats["timings_sec"]`` when no broker phase ran at all,
 so timing-key presence alone is never treated as positive evidence here.
 
+Sensor set (272 D-15): ``sensor_set`` is the sensors whose rows are in the scan
+itself (participants), not the enrolled fleet, so a fleet change between two
+identical CLI scans does not make them non-comparable.
+
 Sensor-origin limitation (179-CONTEXT.md § Sensor-Origin Coverage): this
 module's signature is keyed on ``scan_run_id``.
 ``quirk/cli/console_cmd.py::_ingest_envelope`` (~line 565) constructs
@@ -80,7 +84,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Optional
 
 from quirk.db import get_session
-from quirk.models import ScanScopeSignature, Sensor
+from quirk.models import ScanScopeSignature
 from quirk.util.optional_extra import REGISTRY, is_extra_available
 
 logger = logging.getLogger(__name__)
@@ -92,6 +96,13 @@ logger = logging.getLogger(__name__)
 # Probe-health families live in probe_health_json, which is outside
 # _DIGEST_FIELDS, so adding a family (e.g. "http", Phase 229 D-05) does NOT
 # bump this version (D-22).
+# Phase 272 D-15/D-16: sensor_set now means the sensors whose rows are in THIS
+# scan (participants), not the enrolled fleet; no scan run's endpoints carry
+# sensor_id today, so it is always [] and stored 2.0.0 digests stay valid. The
+# first change that lets a scan run's own endpoints carry `sensor_id` (ledger
+# 261208, sensor phase-record push) must bump to 3.0.0, because then a stored
+# fleet list and a new participant list could compare equal while meaning
+# different things.
 SCOPE_SIGNATURE_VERSION = "2.0.0"
 
 # Exactly the fields the digest is computed over. probe_health_json is
@@ -139,8 +150,11 @@ def _compute_target_set_digest(cfg: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def build_scope_signature(cfg: Any, session: Any = None) -> Dict[str, Any]:
+def build_scope_signature(cfg: Any, endpoints: Iterable[Any] = ()) -> Dict[str, Any]:
     """Build the seven discrete scope-signature fields from a scan's config.
+
+    ``endpoints`` are the scan's own rows; ``sensor_set`` is the sorted set of
+    sensor ids those rows carry (never the enrolled fleet, 272 D-15).
 
     Returns a dict with keys: signature_version, port_scope, profile,
     extras_present, credentials_present, sensor_set, target_set_digest. The
@@ -188,13 +202,18 @@ def build_scope_signature(cfg: Any, session: Any = None) -> Dict[str, Any]:
         credentials_present.append("gcp")
     credentials_present = sorted(credentials_present)
 
-    # A CLI scan's own endpoints carry no sensor_id (see module docstring's
-    # Sensor-Origin Coverage section). This field records the enrolled
-    # fleet as a scope fact of the estate, not the origin of the findings
-    # in THIS scan.
-    sensor_set = []
-    if session is not None:
-        sensor_set = sorted(row[0] for row in session.query(Sensor.sensor_id).all())
+    # Phase 272 D-15: participants, not the enrolled fleet. A CLI scan's own
+    # endpoints carry no sensor_id (see module docstring's Sensor-Origin
+    # Coverage section), so this is [] today and enrolling or revoking a sensor
+    # between two identical scans no longer changes the digest. getattr plus an
+    # isinstance guard keeps odd rows (mocks auto-vivify attributes) harmless.
+    sensor_set = sorted(
+        {
+            sid
+            for sid in (getattr(e, "sensor_id", None) for e in endpoints)
+            if isinstance(sid, str) and sid
+        }
+    )
 
     return {
         "signature_version": SCOPE_SIGNATURE_VERSION,
@@ -537,6 +556,9 @@ def persist_scope_signature(
     second call for the same scan_run_id UPDATEs the existing row in place
     rather than inserting a duplicate (which would raise IntegrityError).
 
+    ``sensor_set`` records the sensors whose rows are in this scan (272 D-15),
+    never the enrolled fleet, and is the empty list for a CLI scan.
+
     Sensor-origin limitation: this signature covers scan_run_id-bearing CLI
     scans only. quirk/cli/console_cmd.py::_ingest_envelope (~line 565)
     constructs CryptoEndpoint rows with sensor_id/segment set but NEVER sets
@@ -559,7 +581,7 @@ def persist_scope_signature(
     try:
         endpoint_list = list(endpoints)
         with get_session(db_path) as session:
-            sig = build_scope_signature(cfg, session)
+            sig = build_scope_signature(cfg, endpoint_list)
             health = assess_probe_health(cfg, endpoint_list, run_stats)
             digest = compute_signature_digest(sig)
 

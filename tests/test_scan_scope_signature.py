@@ -131,36 +131,54 @@ def test_build_scope_signature_never_stores_credential_values(tmp_path):
     assert "super-secret-profile" not in flat
 
 
-def test_build_scope_signature_sensor_set_reads_enrolled_fleet(tmp_path):
+def test_build_scope_signature_ignores_sensor_table(tmp_path):
+    """272 D-15: sensor_set is the participants in the scan's own rows, never the
+    enrolled fleet, so Sensor rows in the DB do not change it."""
     db_path = str(tmp_path / "quirk.db")
     init_db(db_path)
     cfg = _cfg()
     with get_session(db_path) as session:
         now = datetime.now(timezone.utc)
-        session.add(
-            Sensor(
-                sensor_id="11111111-1111-1111-1111-111111111111",
-                segment="segment-a",
-                engagement="eng-1",
-                enrolled_at=now,
-                expected_cadence_minutes=60,
-            )
-        )
-        session.add(
-            Sensor(
-                sensor_id="00000000-0000-0000-0000-000000000000",
-                segment="segment-b",
-                engagement="eng-1",
-                enrolled_at=now,
-                expected_cadence_minutes=60,
-            )
-        )
+        for sid, seg in (("11111111-1111-1111-1111-111111111111", "segment-a"),
+                         ("00000000-0000-0000-0000-000000000000", "segment-b")):
+            session.add(Sensor(sensor_id=sid, segment=seg, engagement="eng-1",
+                               enrolled_at=now, expected_cadence_minutes=60))
         session.commit()
-        sig = build_scope_signature(cfg, session)
-    assert sig["sensor_set"] == [
-        "00000000-0000-0000-0000-000000000000",
-        "11111111-1111-1111-1111-111111111111",
+        sig = build_scope_signature(cfg, [])
+    assert sig["sensor_set"] == []
+
+
+def test_build_scope_signature_sensor_set_is_participants():
+    cfg = _cfg()
+    eps = [
+        CryptoEndpoint(host="a", port=443, protocol="TLS", sensor_id="s-2"),
+        CryptoEndpoint(host="b", port=443, protocol="TLS", sensor_id="s-1"),
+        CryptoEndpoint(host="c", port=443, protocol="TLS", sensor_id="s-1"),
+        CryptoEndpoint(host="d", port=443, protocol="TLS"),
     ]
+    assert build_scope_signature(cfg, eps)["sensor_set"] == ["s-1", "s-2"]
+
+
+def test_participant_sensor_changes_digest():
+    cfg = _cfg()
+    plain = [CryptoEndpoint(host="a", port=443, protocol="TLS")]
+    tagged = [CryptoEndpoint(host="a", port=443, protocol="TLS", sensor_id="s-1")]
+    assert compute_signature_digest(build_scope_signature(cfg, plain)) != \
+        compute_signature_digest(build_scope_signature(cfg, tagged))
+
+
+def test_build_scope_signature_tolerates_mock_endpoint_rows():
+    from unittest.mock import MagicMock
+
+    row = MagicMock(spec=CryptoEndpoint)  # sensor_id auto-vivifies to a non-str mock
+    assert build_scope_signature(_cfg(), [row])["sensor_set"] == []
+
+
+def test_scope_signature_version_unchanged_with_bump_obligation():
+    import quirk.intelligence.scope_signature as mod
+
+    assert mod.SCOPE_SIGNATURE_VERSION == "2.0.0"
+    assert "must bump to 3.0.0" in inspect.getsource(mod)
 
 
 def test_digest_is_64_char_hex_and_stable_across_key_order():

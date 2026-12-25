@@ -842,7 +842,7 @@ class ScanScopeSignature(Base):
     profile              = Column(String(16), nullable=True)
     extras_present       = Column(Text, nullable=True)   # canonical JSON list
     credentials_present  = Column(Text, nullable=True)   # canonical JSON list of credential-KIND names only — never values (D-06, T-179-05)
-    sensor_set           = Column(Text, nullable=True)   # canonical JSON list
+    sensor_set           = Column(Text, nullable=True)   # canonical JSON list of participant sensor ids (sensors whose rows are in this scan run)
     target_set_digest    = Column(String(64), nullable=True)  # Phase 180 D-13: SHA256 over the canonicalised target spec (fqdns/cidrs/include_ips/exclude_ips) — host/CIDR/IP literals are NEVER stored here, only the digest (T-180-04). Nullable per D-06: rows written under signature_version 1.0.0 (pre-Phase-180) predate this column.
     probe_health_json    = Column(Text, nullable=True)   # populated by Plan 04
     digest               = Column(String(64), nullable=False)  # SHA256 of a canonical serialisation of the above
