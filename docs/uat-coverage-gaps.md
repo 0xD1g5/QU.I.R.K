@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1548
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 37, OBSOLETE 2, PASS 1376, SKIP_OTHER 79
-- Open GAP (drainable) cases: 50
+- Total case headings: 1557
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 39, OBSOLETE 2, PASS 1383, SKIP_OTHER 79
+- Open GAP (drainable) cases: 52
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (50 cases, all series)
+## Open GAP Worklist (52 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -68,6 +68,8 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-256-13 | 256 | The measured score movements match the CHANGELOG numbers | no substitute coverage: the before/after numbers come from a measurement harness that runs the pre-change tree, which no test node can carry; the direction-only legs are proven by the finding-level nodes in UAT-256-01..11 |
 | UAT-268-11 | 268 | Live: a keyed export with no selection while a second scan finishes, a stale-id export, and the Compare banner and badges in light and dark | no substitute coverage: live browser walk owed to 268-HUMAN-UAT.md |
 | UAT-269-09 | 269 | The required axe gate renders and sweeps the Roadmap Projected Score card | no substitute coverage: the axe sweep of the Projected Score card is a browser run with no cited test node |
+| UAT-271-08 | 271 | The measured SCORING_VERSION 4.1 to 4.2 movement on the fixture corpus matches the published table | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families |
+| UAT-271-09 | 271 | A live run_fuzz_scan against the fuzz-target lab on port 20100 shows http_creds MEDIUM, alg_confusion CRITICAL with the flag, and no hsts_missing | no substitute coverage: Docker-bound live lab run with an interactive CONFIRM gate, owed to 271-HUMAN-UAT.md item 1 |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
