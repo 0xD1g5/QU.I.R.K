@@ -1751,7 +1751,16 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
     These findings are merged into the main findings list before _dedupe_findings()
     runs in evaluate_endpoints(); layered findings (D-11) survive because titles differ.
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _email_pairs(endpoints)]
+
+
+def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_email_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    e: Any = None
+
+    def _add(finding: Dict[str, Any]) -> None:
+        pairs.append((finding, e))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1765,7 +1774,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         # plaintext broker listeners; text shared with the Motion tab (D-16).
         if is_starttls_not_offered_row(e):
             desc, rec = starttls_not_offered_text(e)
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1778,7 +1787,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         # EMAIL-08: STARTTLS downgrade risk — port 25 ONLY, only when TLS
         # actually negotiated (predicate shared with the Motion tab, D-16).
         if is_starttls_downgrade_row(e):
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1807,7 +1816,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         ) and "ECDHE" not in cipher and "DHE-" not in cipher
 
         if is_rsa_kex and tls_version:
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1828,7 +1837,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
         elif pfs is False and tls_version and tls_version != "TLSv1.3":
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1846,7 +1855,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
                 quantum_vulnerable=True,
             ))
 
-    return findings
+    return pairs
 
 
 # Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
@@ -1881,7 +1890,13 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     Weak-cipher findings (HIGH) for TLS_RSA_WITH_*, 3DES, RC4, or non-AEAD *-SHA on
     any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _broker_pairs(endpoints)]
+
+
+def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_broker_endpoints (272 D-11); first row wins."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    e: Any = None
     # Phase 256 D-20: one finding per (host, port, title). The three broker
     # drivers share one port_overrides map, so one endpoint can arrive as rows
     # under several broker labels.
@@ -1893,7 +1908,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
             return
         seen.add(key)
         # Phase 256 D-22: broker findings carry the source row's protocol label.
-        findings.append(dict(finding, protocol=label))
+        pairs.append((dict(finding, protocol=label), e))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1959,7 +1974,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     ),
                     quantum_vulnerable=True,
                 ), protocol)
-    return findings
+    return pairs
 
 
 def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
@@ -1981,7 +1996,16 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
     All findings are constructed through ``_build_finding`` so they carry
     ``quantum_risk`` automatically (D-06).
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _codesign_pairs(endpoints)]
+
+
+def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_codesign_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    e: Any = None
+
+    def _add(finding: Dict[str, Any]) -> None:
+        pairs.append((finding, e))
 
     for e in endpoints:
         host = getattr(e, "host", "") or ""
@@ -2016,7 +2040,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
             reasons = []
 
         if "expired" in reasons:
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -2035,7 +2059,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 check_id="CODESIGN_EXPIRY",
             ))
         elif "approaching-expiry" in reasons:
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -2070,7 +2094,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 "",
             )
             reasons_str = ", ".join(reasons)
-            findings.append(_build_finding(
+            _add(_build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -2089,7 +2113,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 check_id=dominant_check_id,
             ))
 
-    return findings
+    return pairs
 
 
 # ---------------------------------------------------------------------------
@@ -2864,7 +2888,16 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
     finding is about the token's construction. Only the alg metadata reaches
     this function -- the raw token is never available here.
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _bearer_token_pairs(endpoints)]
+
+
+def _bearer_token_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_bearer_token_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    e: Any = None
+
+    def _add(finding: Dict[str, Any]) -> None:
+        pairs.append((finding, e))
     for e in endpoints:
         alg = getattr(e, "cert_pubkey_alg", None)
         detail = getattr(e, "service_detail", "") or ""
@@ -2876,7 +2909,7 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
             cause = "The token header carries no alg, so no signature algorithm is declared."
         else:
             continue
-        findings.append(_build_finding(
+        _add(_build_finding(
             severity="CRITICAL",
             host=getattr(e, "host", ""),
             port=int(getattr(e, "port", 0) or 0),
@@ -2893,7 +2926,7 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
             ),
             quantum_vulnerable=False,
         ))
-    return findings
+    return pairs
 
 
 def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
@@ -2909,6 +2942,22 @@ def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
         + evaluate_broker_endpoints(eps)
         + evaluate_codesign_endpoints([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + evaluate_bearer_token_endpoints([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+    )
+
+
+def evaluate_protocol_service_endpoints_with_rows(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_protocol_service_endpoints (272 D-11).
+
+    Same partitions, same order; each finding dict comes with the endpoint row
+    that produced it so callers read provenance from the row, never by a
+    (host, port) lookup.
+    """
+    eps = list(endpoints)
+    return (
+        _email_pairs([e for e in eps if getattr(e, "protocol", "") in EMAIL_PROTOCOLS])
+        + _broker_pairs(eps)
+        + _codesign_pairs([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
+        + _bearer_token_pairs([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
     )
 
 
