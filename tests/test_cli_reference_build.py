@@ -133,6 +133,26 @@ def test_value_nargs_forms(gen, nargs, expected):
     assert gen.render_value("quirk", a) == expected
 
 
+def test_value_tuple_metavar_with_int_nargs_is_not_repeated(gen):
+    """273 IN-03: argparse pairs a tuple metavar with nargs=N one to one."""
+    a = _parser().add_argument("--pair", nargs=2, metavar=("KEY", "VALUE"))
+    assert gen.render_value("quirk", a) == "`KEY VALUE`"
+
+
+@pytest.mark.parametrize("formatter", [
+    argparse.RawDescriptionHelpFormatter, argparse.RawTextHelpFormatter])
+def test_raw_formatter_epilog_keeps_its_lines(gen, formatter):
+    """273 IN-03: RawTextHelpFormatter subclasses RawDescriptionHelpFormatter,
+    so its epilog is pre-formatted too and must not be collapsed."""
+    p = argparse.ArgumentParser(prog="unit", formatter_class=formatter,
+                                epilog="EXAMPLES:\n  quirk zz one\n  quirk zz two\n")
+    lines: list[str] = []
+    gen._render_parser(lines, "quirk zz", p)
+    i = lines.index("EXAMPLES:")
+    assert lines[i - 1] == "```text"
+    assert lines[i + 1: i + 4] == ["  quirk zz one", "  quirk zz two", "```"]
+
+
 def test_value_append_action_is_repeatable(gen):
     a = _parser().add_argument("--ns", action="append", metavar="NS")
     assert gen.render_value("quirk", a) == "`NS (repeatable)`"

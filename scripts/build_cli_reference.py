@@ -296,6 +296,9 @@ def _raw_value(path: str, a: argparse.Action) -> str:
     if n == "+":
         return f"{mv} [{mv} ...]"
     if isinstance(n, int):
+        # 273 IN-03: a tuple metavar names each of the N values once.
+        if isinstance(a.metavar, tuple) and len(a.metavar) == n:
+            return mv
         return " ".join([mv] * n)
     raise ValueError(f"{path}: unhandled nargs {n!r} on {a.dest}")
 
@@ -441,7 +444,8 @@ def _render_parser(lines: List[str], path: str, p: argparse.ArgumentParser,
             f"Flags: {', '.join(f'`{n}`' for n in names)}."
         )
         lines.append("")
-    if p.epilog and p.formatter_class is argparse.RawDescriptionHelpFormatter:
+    if p.epilog and isinstance(p.formatter_class, type) and issubclass(
+            p.formatter_class, argparse.RawDescriptionHelpFormatter):
         lines.append("```text")
         lines.extend(ln.rstrip() for ln in p.epilog.rstrip("\n").split("\n"))
         lines.append("```")
