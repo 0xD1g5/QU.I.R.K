@@ -41,6 +41,7 @@
   "findings": [
     {
       "id": 1,
+      "finding_key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a101",
       "host": "chaos-lab.local",
       "port": 443,
       "severity": "HIGH",
@@ -53,6 +54,7 @@
     },
     {
       "id": 2,
+      "finding_key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a102",
       "host": "chaos-lab.local",
       "port": 8443,
       "severity": "MEDIUM",
@@ -65,6 +67,7 @@
     },
     {
       "id": 3,
+      "finding_key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a103",
       "host": "chaos-lab.local",
       "port": 22,
       "severity": "HIGH",
