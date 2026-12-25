@@ -8738,55 +8738,55 @@ and expecting it to pass there, you will think something has broken — it has n
 
 The CLI covers every scan capability (the dashboard launches `run_scan.py` itself) and is the supported path for automation, scheduling, sensors and repeat engagements; the dashboard is the primary interactive path.
 
-This table was enumerated from the argv dispatch in `run_scan.py` and from each command's `--help`; "CLI only" means no `/api` route of the dashboard backs the command.
+This table was enumerated from the argv dispatch in `run_scan.py`; "CLI only" means no `/api` route of the dashboard backs the command. Every command's flags, values and defaults are listed in the generated [CLI reference](cli-reference.md).
 
-| Command | Purpose | Key flags | Dashboard counterpart |
-|---------|---------|-----------|-----------------------|
-| `quirk init` | Generate a starter config.yaml | `--output` | CLI only |
-| `quirk wizard` | Guided scan setup in the terminal (what bare `quirk` used to run); accepts the scan flags | `--config`, `--profile`, `--targets-file` | New Scan page (`/scan/new`) |
-| `quirk serve` | Start the QU.I.R.K. web dashboard | `--port`, `--host`, `--no-open`, `--insecure` | This command starts the dashboard |
-| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
-| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
-| `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
-| `quirk compliance cmvp status` | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | `--format` (`text` or `json`) | CLI only |
-| `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
-| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
-| `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
-| `quirk schedule add` | Add a new scheduled scan | `--name`, `--cron`, `--target`, `--check-in` | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
-| `quirk schedule list` | List all scheduled scans | `--config` | Schedules page: `GET /api/schedules` |
-| `quirk schedule enable` | Enable a scheduled scan | `name`, `--config` | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
-| `quirk schedule disable` | Disable a scheduled scan | `name`, `--config` | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
-| `quirk schedule remove` | Remove a scheduled scan | `name`, `--config` | Schedules page delete: `DELETE /api/schedules/{schedule_id}` |
-| `quirk scheduler` | Run the scheduled-scan dispatcher (action `run`) | `run` | CLI only |
-| `quirk scheduler run` | Start the scheduler dispatch loop; a failing schedule is recorded as a failed run with a reason and the loop continues | `--config`, `--scan-config`, `--once` | CLI only |
-| `quirk qramm` | QRAMM model utilities (action `status`); `quirk qramm --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
-| `quirk qramm status` | Print the QRAMM model version, last_verified date, days remaining and freshness status | none (`--help`) | CLI only |
-| `quirk cve` | Firmware CVE catalog utilities (action `status`); `quirk cve --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
-| `quirk cve status` | Print the firmware CVE catalog source, last_verified date, days remaining and freshness status | `--format` (`text` or `json`) | CLI only |
-| `quirk analyze-token` | Decode and classify a bearer/JWT token; passive: no signature verification, no network requests, no DB writes | `--json`, `TOKEN`, `@FILE` or `-` (stdin) | CLI only |
-| `quirk token` | Dashboard API token management (actions `generate`, `rotate`, `show`) | `generate`, `rotate`, `show` | CLI only |
-| `quirk token generate` | Generate and persist a new dashboard API token | `--config` | CLI only |
-| `quirk token rotate` | Write a new `security.api_token` to the `--config` file; a server reading that file rejects the old token from its next request, but a `QUIRK_API_TOKEN` set in the server's environment takes precedence and stays valid | `--config` | CLI only |
-| `quirk token show` | Show the persisted YAML token (not the env-var value) | `--config` | CLI only |
-| `quirk export` | Export scan findings to an external destination; needs at least one destination flag; `--siem` exits 0 when every event is delivered (an empty findings list included), 3 when some are and 2 when none are, and an audit-log failure is only a warning | `--siem`, `--input`, `--output-dir` | CLI only |
-| `quirk ticket` | Create tickets from scan findings (action `create`) | `create`, `--backend`, `--input`, `--output-dir` | CLI only |
-| `quirk ticket create` | Create Jira or ServiceNow tickets from the latest (or a named) findings file; exits 0 when every dispatch succeeds (or there are no findings), 3 when some fail and 2 when all fail or the run cannot start; each failure is recorded as failed in the audit log, and an unreachable backend prints one `ERROR: ticketing backend init failed` line | `--backend`, `--input`, `--output-dir` | CLI only |
-| `quirk sensor` | Distributed sensor management | `enroll`, `push`, `export-results`, `merge` | Sensors page lists enrolled sensors (read-only); every action is CLI |
-| `quirk sensor enroll` | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console | `console_url` (`https://`, or `http://` for loopback), `--segment`, `--sensor-id`, `--api-token`, `--allow-internal-console`, `--allow-insecure-console` | CLI only |
-| `quirk sensor push` | Run a local scan and push the results to the console | `--config`, `--scan-config` | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |
-| `quirk sensor export-results` | Export results to a .qpush file for air-gap transfer | `--config`, `--scan-config`, `--output` | CLI only |
-| `quirk sensor merge` | Merge sensor data into a unified CBOM and score (see section 8) | `--db`, `--stale-days`, `--config` | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
-| `quirk console` | Console-side management for distributed sensors | `import-results`, `enroll`, `revoke-sensor` | Sensors page lists enrolled sensors (read-only); every action is CLI |
-| `quirk console import-results` | Import a .qpush air-gap file into the console | `file`, `--config` | CLI only |
-| `quirk console enroll` | Provision a new sensor: write the sensor and token rows and mint a bearer token | `--segment`, `--sensor-id`, `--engagement`, `--config` | CLI only |
-| `quirk console revoke-sensor` | Revoke the active token(s) for a sensor | `sensor_id`, `--config` | CLI only |
-| `quirk errors` | Print the QU.I.R.K. operator error code reference | `code`, `--domain`, `--dump-md` | CLI only |
-| `quirk report` | Manage named report branding/template profiles (action `profile`) | `profile` | CLI only |
-| `quirk report profile` | Save or list report branding/template profiles | `save`, `list` | CLI only |
-| `quirk report profile save` | Save the current config's report branding/template settings as a named profile | `name`, `--config` | CLI only |
-| `quirk report profile list` | List saved report profile names | none | CLI only |
-| `quirk db` | Database maintenance subcommands (action `migrate`) | `migrate` | CLI only |
-| `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | `--db`, `--config`, `--dry-run` | CLI only |
+| Command | Purpose | Dashboard counterpart |
+|---------|---------|-----------------------|
+| [`quirk init`](cli-reference.md#quirk-init) | Generate a starter config.yaml | CLI only |
+| [`quirk wizard`](cli-reference.md#quirk-wizard) | Guided scan setup in the terminal (what bare `quirk` used to run); takes no options other than `-h`/`--help` and `--version`, and any other argument exits 2 | New Scan page (`/scan/new`) |
+| [`quirk serve`](cli-reference.md#quirk-serve) | Start the QU.I.R.K. web dashboard | This command starts the dashboard |
+| [`quirk compliance`](cli-reference.md#quirk-compliance) | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| [`quirk compliance status`](cli-reference.md#quirk-compliance-status) | Print per-framework version, last_verified date, and source URL | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| [`quirk compliance cmvp`](cli-reference.md#quirk-compliance-cmvp) | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | CLI only |
+| [`quirk compliance cmvp status`](cli-reference.md#quirk-compliance-cmvp-status) | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | CLI only |
+| [`quirk compliance cmvp refresh`](cli-reference.md#quirk-compliance-cmvp-refresh) | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | CLI only |
+| [`quirk doctor`](cli-reference.md#quirk-doctor) | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | Health Check page (`/health`) runs the same checks |
+| [`quirk schedule`](cli-reference.md#quirk-schedule) | Manage scheduled scans | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
+| [`quirk schedule add`](cli-reference.md#quirk-schedule-add) | Add a new scheduled scan | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
+| [`quirk schedule list`](cli-reference.md#quirk-schedule-list) | List all scheduled scans | Schedules page: `GET /api/schedules` |
+| [`quirk schedule enable`](cli-reference.md#quirk-schedule-enable) | Enable a scheduled scan | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
+| [`quirk schedule disable`](cli-reference.md#quirk-schedule-disable) | Disable a scheduled scan | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
+| [`quirk schedule remove`](cli-reference.md#quirk-schedule-remove) | Remove a scheduled scan | Schedules page delete: `DELETE /api/schedules/{schedule_id}` |
+| [`quirk scheduler`](cli-reference.md#quirk-scheduler) | Run the scheduled-scan dispatcher (action `run`) | CLI only |
+| [`quirk scheduler run`](cli-reference.md#quirk-scheduler-run) | Start the scheduler dispatch loop; a failing schedule is recorded as a failed run with a reason and the loop continues | CLI only |
+| [`quirk qramm`](cli-reference.md#quirk-qramm) | QRAMM model utilities (action `status`); `quirk qramm --help` lists actions, an unknown or missing action exits 2 | CLI only |
+| [`quirk qramm status`](cli-reference.md#quirk-qramm-status) | Print the QRAMM model version, last_verified date, days remaining and freshness status | CLI only |
+| [`quirk cve`](cli-reference.md#quirk-cve) | Firmware CVE catalog utilities (action `status`); `quirk cve --help` lists actions, an unknown or missing action exits 2 | CLI only |
+| [`quirk cve status`](cli-reference.md#quirk-cve-status) | Print the firmware CVE catalog source, last_verified date, days remaining and freshness status | CLI only |
+| [`quirk analyze-token`](cli-reference.md#quirk-analyze-token) | Decode and classify a bearer/JWT token; passive: no signature verification, no network requests, no DB writes | CLI only |
+| [`quirk token`](cli-reference.md#quirk-token) | Dashboard API token management (actions `generate`, `rotate`, `show`) | CLI only |
+| [`quirk token generate`](cli-reference.md#quirk-token-generate) | Generate and persist a new dashboard API token | CLI only |
+| [`quirk token rotate`](cli-reference.md#quirk-token-rotate) | Write a new `security.api_token` to the `--config` file; a server reading that file rejects the old token from its next request, but a `QUIRK_API_TOKEN` set in the server's environment takes precedence and stays valid | CLI only |
+| [`quirk token show`](cli-reference.md#quirk-token-show) | Show the persisted YAML token (not the env-var value) | CLI only |
+| [`quirk export`](cli-reference.md#quirk-export) | Export scan findings to an external destination; needs at least one destination flag; `--siem` exits 0 when every event is delivered (an empty findings list included), 3 when some are and 2 when none are, and an audit-log failure is only a warning | CLI only |
+| [`quirk ticket`](cli-reference.md#quirk-ticket) | Create tickets from scan findings (action `create`) | CLI only |
+| [`quirk ticket create`](cli-reference.md#quirk-ticket-create) | Create Jira or ServiceNow tickets from the latest (or a named) findings file; exits 0 when every dispatch succeeds (or there are no findings), 3 when some fail and 2 when all fail or the run cannot start; each failure is recorded as failed in the audit log, and an unreachable backend prints one `ERROR: ticketing backend init failed` line | CLI only |
+| [`quirk sensor`](cli-reference.md#quirk-sensor) | Distributed sensor management | Sensors page lists enrolled sensors (read-only); every action is CLI |
+| [`quirk sensor enroll`](cli-reference.md#quirk-sensor-enroll) | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console; the console URL must be `https://`, or `http://` for a loopback host | CLI only |
+| [`quirk sensor push`](cli-reference.md#quirk-sensor-push) | Run a local scan and push the results to the console | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |
+| [`quirk sensor export-results`](cli-reference.md#quirk-sensor-export-results) | Export results to a .qpush file for air-gap transfer | CLI only |
+| [`quirk sensor merge`](cli-reference.md#quirk-sensor-merge) | Merge sensor data into a unified CBOM and score (see section 8) | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
+| [`quirk console`](cli-reference.md#quirk-console) | Console-side management for distributed sensors | Sensors page lists enrolled sensors (read-only); every action is CLI |
+| [`quirk console import-results`](cli-reference.md#quirk-console-import-results) | Import a .qpush air-gap file into the console | CLI only |
+| [`quirk console enroll`](cli-reference.md#quirk-console-enroll) | Provision a new sensor: write the sensor and token rows and mint a bearer token | CLI only |
+| [`quirk console revoke-sensor`](cli-reference.md#quirk-console-revoke-sensor) | Revoke the active token(s) for a sensor | CLI only |
+| [`quirk errors`](cli-reference.md#quirk-errors) | Print the QU.I.R.K. operator error code reference | CLI only |
+| [`quirk report`](cli-reference.md#quirk-report) | Manage named report branding/template profiles (action `profile`) | CLI only |
+| [`quirk report profile`](cli-reference.md#quirk-report-profile) | Save or list report branding/template profiles | CLI only |
+| [`quirk report profile save`](cli-reference.md#quirk-report-profile-save) | Save the current config's report branding/template settings as a named profile | CLI only |
+| [`quirk report profile list`](cli-reference.md#quirk-report-profile-list) | List saved report profile names | CLI only |
+| [`quirk db`](cli-reference.md#quirk-db) | Database maintenance subcommands (action `migrate`) | CLI only |
+| [`quirk db migrate`](cli-reference.md#quirk-db-migrate) | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | CLI only |
 
 **Dashboard triage.**
 
