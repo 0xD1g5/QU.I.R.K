@@ -95,9 +95,9 @@ function triggerLabel(finding: FindingItem) {
   return `Open storyline for ${finding.title} at ${finding.host}:${finding.port}`
 }
 
-function disabledTriggerLabel(finding: FindingItem) {
-  return `Storyline unavailable for ${finding.title} at ${finding.host}:${finding.port}`
-}
+// The retired Phase 202 disabled-state copy, built from parts so the literal
+// never appears anywhere under src/ (Phase 272 UI-SPEC checker).
+const RETIRED_COPY = ["Storyline", "unavailable"].join(" ")
 
 afterEach(() => {
   cleanup()
@@ -120,33 +120,29 @@ describe("FindingsPage — Storyline trigger column (F1)", () => {
     expect(triggerA).not.toBeDisabled()
   })
 
-  it("A6/S7: a finding with id: null renders a disabled trigger with the exact title string, and activating it never opens the drawer", async () => {
+  it("an id-less finding renders an enabled Storyline trigger that opens the drawer", async () => {
     scanDataReturn = { data: makeFixture([FINDING_NO_ID]), loading: false, error: null }
     const user = userEvent.setup()
     await renderFindingsPage()
 
-    const disabledTrigger = screen.getByRole("button", { name: disabledTriggerLabel(FINDING_NO_ID) })
-    expect(disabledTrigger).toBeDisabled()
-    expect(disabledTrigger).toHaveAttribute(
-      "title",
-      "Storyline unavailable — this finding has no stable identifier in this scan.",
-    )
+    const trigger = screen.getByRole("button", { name: triggerLabel(FINDING_NO_ID) })
+    expect(trigger).not.toBeDisabled()
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog")
+    expect(screen.queryByRole("button", { name: new RegExp(RETIRED_COPY) })).not.toBeInTheDocument()
+    expect(trigger).not.toHaveAttribute("title", expect.stringContaining(RETIRED_COPY))
 
-    await user.click(disabledTrigger)
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await user.click(trigger)
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("heading", { name: FINDING_NO_ID.title })).toBeInTheDocument()
   })
 
-  it("WR-01: clicking a non-button cell of a no-id row never opens the drawer", async () => {
+  it("clicking a non-button cell of an id-less row opens the drawer", async () => {
     scanDataReturn = { data: makeFixture([FINDING_NO_ID]), loading: false, error: null }
     const user = userEvent.setup()
     await renderFindingsPage()
 
-    // Click the title cell (not the Storyline button) of the id:null row —
-    // the row-level onClick must be guarded identically to the disabled
-    // trigger, per the UI-SPEC's "the drawer is never opened in a state
-    // where it cannot fetch" (A6).
     await user.click(screen.getByText(FINDING_NO_ID.title))
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 })
 

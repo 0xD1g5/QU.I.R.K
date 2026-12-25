@@ -179,23 +179,6 @@ export function FindingsPage() {
       cell: ({ row }) => {
         const finding = row.original
         const label = `${finding.title} at ${finding.host}:${finding.port}`
-        if (finding.id == null) {
-          // A6 / S7: no stable id — this finding cannot be fetched, so the
-          // trigger is disabled rather than opening a drawer that can never
-          // load. Live state: identity-protocol findings (KERBEROS/SAML/
-          // DNSSEC) carry no id at all.
-          return (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled
-              aria-label={`Storyline unavailable for ${label}`}
-              title="Storyline unavailable — this finding has no stable identifier in this scan."
-            >
-              Storyline
-            </Button>
-          )
-        }
         return (
           <Button
             ref={(el) => registerTrigger(row.id, el)}
@@ -309,12 +292,6 @@ export function FindingsPage() {
                 key={row.id}
                 className="cursor-pointer hover:bg-accent/5"
                 onClick={() => {
-                  // A6/S7: identity-protocol findings (KERBEROS/SAML/DNSSEC)
-                  // carry no stable id and cannot be fetched. The Storyline
-                  // button column guards this; the row click must guard it
-                  // identically, or clicking any other cell in the row opens
-                  // a drawer that can never load (WR-01).
-                  if (row.original.id == null) return
                   openStoryline(row.original, row.id)
                 }}
               >

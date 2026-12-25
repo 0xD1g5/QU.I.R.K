@@ -28389,6 +28389,7 @@ trigger clickable, or the tooltip text wrong/missing.
 **Notes:** `findings-storyline.test.tsx`'s A6/S7 test passes green in jsdom, which is real,
 valuable regression coverage — but per the UAT corpus's own disposition rules a vitest-only case
 may not be inflated to a DEFERRED PASS. GAP is the honest disposition, not a defect report.
+Superseded by Phase 272 (v5.34): the disabled state was removed and every finding's Storyline opens by finding key; see Series 272.
 
 ---
 

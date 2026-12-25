@@ -4878,10 +4878,9 @@ it is fully keyboard-operable: `Tab` to the button and press `Enter` (or click i
 opens in place without leaving the findings view. Pressing `Escape` closes the drawer and returns
 focus to the row's `Storyline` button, so keyboard navigation is never lost.
 
-If the button is disabled with a tooltip reading "Storyline unavailable — this finding has no
-stable identifier in this scan," that finding has no addressable ID for this scan (a known case:
-identity-protocol findings such as Kerberos/SAML/DNSSEC). No action fixes this from the UI — it is
-a property of how that finding was derived, not a bug in this scan.
+Every finding's `Storyline` opens, including identity-protocol (Kerberos, SAML, DNSSEC), container,
+email, broker and code-signing findings, because the drawer resolves a finding by an internal
+finding key rather than by its endpoint ID.
 
 In brief: the drawer shows the finding's narrative (when the algorithm-keyword catalogs have one —
 most findings legitimately do not, and a blank narrative is normal, not an error) plus its
