@@ -127,7 +127,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 270: Notifications & Ticketing Truth** (completed 2026-12-24) - Notify channels reach internal hosts only under a YAML/server-policy opt-in, parse failures and skipped Slack deliveries are visible, drift pairs scan runs, ticket and SIEM exit codes tell the truth, ticket fingerprints keep instances apart, and the OT/ICS strip reason reaches stderr
 - [x] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** (completed 2026-12-24) - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
 - [x] **Phase 272: Finding Identity & Closure Truth** (completed 2026-12-25) - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
-- [ ] **Phase 273: Generated CLI Reference** - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
+- [x] **Phase 273: Generated CLI Reference** (completed 2026-12-25) - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
 - [ ] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
 
 ## Phase Details
@@ -252,12 +252,12 @@ Plans:
   4. `docs/quirk-master-guide.md` is regenerated with its freshness gate green, the new doc has a `generated` row in `docs/doc-classification.jsonl`, and `scripts/sync_vault_guides.py` maps or exempts it with `--check` passing.
 **Plans**: 6 plans in 6 waves
 Plans:
-- [ ] 273-01-PLAN.md — Generator (sentinel capture, action renderer, wizard constant, ticket create) + A-09 audit correcting every help string the ledger disproved (wave 1)
-- [ ] 273-02-PLAN.md — AST coverage gate, byte-match freshness gate, generated docs/cli-reference.md, classification row, vault mapping (wave 2)
-- [ ] 273-03-PLAN.md — operators-guide §21 links the reference, wizard claim fixed, 46 ledger re-anchors, master guide regenerated (wave 3)
-- [ ] 273-04-PLAN.md — configuration.md Scan/Serve flag tables become links, ledger rows REMOVED or re-anchored under the A-10 survival rule, REST-fuzzing rows corrected, guides guard test (wave 4)
-- [ ] 273-05-PLAN.md — CHANGELOG, CLAUDE.md drift table (on disk), DOC-REGISTRY (on disk) (wave 5)
-- [ ] 273-06-PLAN.md — UAT Series 273, LEDGER evidence + wizard --help row, vault sync, Obsidian phase note (wave 6)
+- [x] 273-01-PLAN.md — Generator (sentinel capture, action renderer, wizard constant, ticket create) + A-09 audit correcting every help string the ledger disproved (wave 1)
+- [x] 273-02-PLAN.md — AST coverage gate, byte-match freshness gate, generated docs/cli-reference.md, classification row, vault mapping (wave 2)
+- [x] 273-03-PLAN.md — operators-guide §21 links the reference, wizard claim fixed, 46 ledger re-anchors, master guide regenerated (wave 3)
+- [x] 273-04-PLAN.md — configuration.md Scan/Serve flag tables become links, ledger rows REMOVED or re-anchored under the A-10 survival rule, REST-fuzzing rows corrected, guides guard test (wave 4)
+- [x] 273-05-PLAN.md — CHANGELOG, CLAUDE.md drift table (on disk), DOC-REGISTRY (on disk) (wave 5)
+- [x] 273-06-PLAN.md — UAT Series 273, LEDGER evidence + wizard --help row, vault sync, Obsidian phase note (wave 6)
 
 ### Phase 274: Release 5.34.0
 **Goal**: v5.34 ships before `hw_cve` goes stale. `hw_cve` and every catalog due within 30 days of the tag are re-verified against their sources, the CBOM minimum-elements guidance watch is re-checked, the port-443 CI ledger row is closed on evidence, and 5.34.0 is published with release notes naming the `SCORING_VERSION` 4.2 change.

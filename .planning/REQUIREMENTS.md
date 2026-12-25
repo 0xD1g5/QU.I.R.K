@@ -148,12 +148,12 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Generated CLI reference (DOCS)
 
-- [ ] **DOCS-09**: A generator emits `docs/cli-reference.md` listing every top-level command, subcommand and
+- [x] **DOCS-09**: A generator emits `docs/cli-reference.md` listing every top-level command, subcommand and
   flag; a test re-derives the command set from the CLI dispatch source at run time and fails on any command
   missing from the output (999.123, minimal scope).
-- [ ] **DOCS-10**: A byte-match freshness gate compares the committed `docs/cli-reference.md` with the
+- [x] **DOCS-10**: A byte-match freshness gate compares the committed `docs/cli-reference.md` with the
   generator output in the Linux Full Suite, and CLAUDE.md's generator-drift table lists it.
-- [ ] **DOCS-11**: `docs/operators-guide.md` §21 and the `docs/configuration.md` CLI Flag Reference link to
+- [x] **DOCS-11**: `docs/operators-guide.md` §21 and the `docs/configuration.md` CLI Flag Reference link to
   the generated reference instead of restating per-flag defaults and descriptions; retired doc-claim ledger rows
   are removed or re-anchored; the master guide is regenerated; the new doc has a `generated` classification row
   and a vault-sync entry.
@@ -226,9 +226,9 @@ Phase 274 cuts the tag and changes no score code.
 | FIND-15 | Phase 272 | Complete |
 | XSURF-15 | Phase 272 | Complete |
 | CLOSE-04 | Phase 272 | Complete |
-| DOCS-09 | Phase 273 | Pending |
-| DOCS-10 | Phase 273 | Pending |
-| DOCS-11 | Phase 273 | Pending |
+| DOCS-09 | Phase 273 | Complete |
+| DOCS-10 | Phase 273 | Complete |
+| DOCS-11 | Phase 273 | Complete |
 | REL-27 | Phase 274 | Pending |
 | REL-28 | Phase 274 | Pending |
 | REL-29 | Phase 274 | Pending |
