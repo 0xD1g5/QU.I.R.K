@@ -184,6 +184,29 @@ def test_frozen_date_stable(monkeypatch):
     # the wall clock really did move the visible day-count text, the key did not
     assert texts[0] != texts[1]
 
+    # WR-03 (272 review): two members that tie on id, segment, sensor_id and
+    # severity, so the order reaches the day-count text. Member A reads
+    # "9 days" then "10 days"; member B reads "10 days" then "11 days". A plain
+    # string compare flips them across the digit-length boundary; the
+    # numeric-aware order keeps A first on both days.
+    def _pair(a_days, b_days):
+        def mk(days):
+            return FindingItem(host="10.272.3.3", port=443, severity="HIGH",
+                               title="Certificate expires soon",
+                               description=f"Certificate expires in {days} days.",
+                               remediation="Renew the certificate.")
+        return mk(a_days), mk(b_days)
+
+    owners = []
+    for a_days, b_days in ((9, 10), (10, 11)):
+        for flip in (False, True):
+            a, b = _pair(a_days, b_days)
+            assign_finding_keys([b, a] if flip else [a, b])
+            assert a.finding_key != b.finding_key
+            owners.append((a.finding_key, b.finding_key))
+    assert len(set(owners)) == 1, owners
+    assert "-" not in owners[0][0] and owners[0][1].endswith("-2")
+
 
 def _eol_rows():
     return [
