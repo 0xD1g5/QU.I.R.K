@@ -2860,6 +2860,35 @@ CLI/HTML/DOCX report uses (`ALGO_IMPACT_MAP` / `REMEDIATION_CATALOG`, introduced
 shows the finding's score-lift attribution. It is an interactive dashboard affordance only — it is
 **not** part of the PDF/DOCX/HTML report, and a reader should not look for it in a deliverable.
 
+The Storyline opens for every finding on the page, including identity-protocol findings (Kerberos,
+SAML, DNSSEC, S/MIME, AD CS), container findings and service findings (email, broker, code-signing).
+Earlier releases left the button disabled for a finding that carried no endpoint id.
+
+### How findings are identified (Phase 272)
+
+Four different identities are used for a finding, and they are not interchangeable. None of them
+is shown on screen.
+
+| Identity | Used by | Changed in Phase 272 |
+|---|---|---|
+| `finding_key` | One finding within one derived list: the Storyline drawer fetches its story by this key | Added |
+| Ticket fingerprint | The Jira label and the ServiceNow `correlation_id` | No. It is the base of `finding_key` |
+| `compute_fingerprint` | Remediation-item closure, and the drawer's theme join | No |
+| The cross-scan finding tuple | Compare, Trends and notification diffs between scans | No |
+
+`finding_key` is unique within one derived list and stable when the same scan is derived again. It
+is built from the ticket fingerprint, which hashes the finding's host, port and canonical title (plus
+the instance, for JWKS, SAML, S/MIME and AD CS findings). When two different findings share that fingerprint, the
+later ones get a `-2`, `-3` suffix. Because the suffix only separates findings inside one list, a
+key is not carried from one scan to another: Compare, Trends and notifications keep the cross-scan
+tuple, and a Jira label or ServiceNow `correlation_id` equals the key without any suffix.
+
+Email, broker, code-signing and bearer-token findings now carry the id, segment and sensor of the
+endpoint row that produced them, along with their compliance mappings, so the Findings page's
+segment filter includes them. Broker findings match the `BROKER` protocol filter. Email findings (SMTPS,
+IMAP-STARTTLS and the other mail protocols) and code-signing findings have no filter option of their
+own and appear only under All Protocols.
+
 ### The theme framing — read this before trusting the number
 
 The number shown in the drawer's attribution panel is **the owning remediation theme's total
