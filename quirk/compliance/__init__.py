@@ -564,6 +564,14 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # against a source (D-16a). Do not add via _pci()/_soc2()/_iso() without reading
     # the control text and stamping a new verified date.
     "Bearer token is unsigned (alg:none)",
+    # Phase 271 D-01 (FUZZ-09): REST fuzz findings. No control mapping verified
+    # against a source; a compliance mapping is a dated control attestation, so
+    # do not add via _pci()/_soc2()/_iso() without reading the control text and
+    # stamping a new verified date. The TLS-shaped fuzz titles reuse the TLS
+    # scanner's mapped titles (D-07).
+    "JWT algorithm confusion: server accepted a forged HS256 token",
+    "HSTS header missing on HTTPS API",
+    "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
     # Phase 238 IDENT-05: JWKS key findings; no control mapping verified against a
     # source. Do not add via _pci()/_soc2()/_iso() without reading the control text
     # and stamping a new verified date.

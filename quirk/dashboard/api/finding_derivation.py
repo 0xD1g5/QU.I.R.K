@@ -27,6 +27,7 @@ from quirk.engine.findings_evaluator import (
     legacy_suite_findings,
     report_dedupe_key,
     report_endpoint_findings,
+    rest_fuzz_findings,
     rewrite_http_findings,
     scan_error_findings,
     severity_outranks,
@@ -59,7 +60,9 @@ _QS_DISPLAY = {
 }
 
 
-def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
+def _evaluator_item(
+    ep: CryptoEndpoint, d: dict, source: str = "tls"
+) -> FindingItem:
     """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
     (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
     evaluator dict; the bridge extractor allows it here only."""
@@ -74,7 +77,7 @@ def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
         remediation=d["recommendation"],
         quantum_risk=d.get("quantum_risk"),
         category=d.get("category"),
-        source="tls",
+        source=source,
         sensor_id=ep.sensor_id,
         segment=ep.segment,
     )
@@ -162,6 +165,14 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
     for _d in scan_error_findings(ep):
         findings.append(_evaluator_item(ep, _d))
     if scan_error_is_terminal(ep):
+        return findings
+
+    # Phase 271 D-06 (Phase 256 D-12 pattern): REST fuzz rows get their
+    # findings from the builder the report calls, same order as
+    # evaluate_endpoints, and stop here (they run no TLS certificate checks).
+    if (ep.protocol or "") == "REST_FUZZ":
+        for _d in rest_fuzz_findings(ep):
+            findings.append(_evaluator_item(ep, _d, source="rest_fuzz"))
         return findings
 
     # Unencrypted HTTP

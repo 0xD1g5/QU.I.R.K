@@ -26,6 +26,11 @@ from quirk.reports.content_model import (
     _classify_finding,
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
+from quirk.scanner.rest_fuzz_catalog import (
+    REST_FUZZ_OBSERVED_KINDS,
+    REST_FUZZ_SEVERITY,
+    has_observation,
+)
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
 from quirk.scanner.target_outcome import (
     COVERAGE_SKIP_ADVISORY_CATEGORIES,
@@ -823,6 +828,146 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
     return _dedupe_findings(findings)
 
 
+def legacy_tls_versions_finding(host: str, port: int) -> Dict[str, Any]:
+    """LOW "Legacy TLS versions allowed (TLS 1.0/1.1)" for ``host:port``.
+
+    Phase 271 D-07: extracted verbatim from the TLS branch of
+    ``evaluate_endpoints``. The TLS scanner and the REST fuzz path
+    (``rest_fuzz_findings``) both call it, so the same fact at one host:port
+    dedupes to a single finding. Any edit to this text changes both surfaces.
+    """
+    return _build_finding(
+        severity="LOW",
+        host=host,
+        port=port,
+        title="Legacy TLS versions allowed (TLS 1.0/1.1)",
+        description=(
+            "This service accepts TLS 1.0 or TLS 1.1, protocols deprecated "
+            "by the IETF (RFC 8996) and prohibited by PCI-DSS, FedRAMP, and "
+            "most enterprise security baselines. Attackers can downgrade "
+            "connections and exploit known cipher weaknesses."
+        ),
+        recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
+    )
+
+
+def weak_tls_cipher_finding(host: str, port: int) -> Dict[str, Any]:
+    """HIGH "Weak TLS cipher suites accepted" for ``host:port``.
+
+    Phase 271 D-07: extracted verbatim from the TLS branch of
+    ``evaluate_endpoints`` (Phase 236 D-02). Shared with the REST fuzz path so
+    the same fact at one host:port dedupes to a single finding. Any edit to
+    this text changes both surfaces.
+    """
+    return _build_finding(
+        severity="HIGH",
+        host=host,
+        port=port,
+        title="Weak TLS cipher suites accepted",
+        description=(
+            "The endpoint accepts weak cipher suites (RC4, 3DES, NULL, "
+            "EXPORT or MD5-based suites) or the SSLv2/SSLv3 protocols, "
+            "which are cryptographically broken and allow traffic to be "
+            "decrypted or downgraded."
+        ),
+        recommendation=(
+            "Remove RC4/3DES/NULL/EXPORT/MD5 suites and SSLv2/SSLv3, and keep "
+            "only AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
+        ),
+    )
+
+
+def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
+    """Findings for one REST_FUZZ row (Phase 271 D-01/D-05/D-06).
+
+    The one builder both derivers call: ``evaluate_endpoints`` (report) and
+    ``findings_for_endpoint`` (dashboard). The row kind is ``service_detail``.
+
+    * D-01: severity is read from ``REST_FUZZ_SEVERITY``, never from the stored
+      row, so a stored row with a stale severity still scores correctly.
+    * D-05: ``cipher_weak``, ``tls_downgrade_accepted`` and ``hsts_missing``
+      raise a finding only when the row carries the ``rest_fuzz_observed:``
+      marker; a stored pre-271 row (whose probe could not tell the truth)
+      stays inventory-only. ``alg_confusion`` and ``http_creds`` need none.
+    * D-07: the two TLS kinds reuse the TLS scanner's titles through
+      ``weak_tls_cipher_finding`` / ``legacy_tls_versions_finding``.
+    * INFO kinds (probe_skipped, "schemathesis not installed") and unknown
+      values raise nothing.
+
+    A-08: closure does not auto-close REST_FUZZ findings (Phase 272).
+    """
+    kind = (getattr(e, "service_detail", "") or "").strip()
+    if kind not in REST_FUZZ_SEVERITY:
+        return []
+    if kind in REST_FUZZ_OBSERVED_KINDS and not has_observation(
+        getattr(e, "tls_enum_notes", None)
+    ):
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0) or 0)
+    if kind == "cipher_weak":
+        return [weak_tls_cipher_finding(host, port)]
+    if kind == "tls_downgrade_accepted":
+        return [legacy_tls_versions_finding(host, port)]
+    if kind == "alg_confusion":
+        return [_build_finding(
+            severity=REST_FUZZ_SEVERITY["alg_confusion"],
+            host=host,
+            port=port,
+            title="JWT algorithm confusion: server accepted a forged HS256 token",
+            description=(
+                "The API accepted a token that QUIRK re-signed with HS256 using "
+                "the server's published verification key as the shared secret. "
+                "Anyone who can read that public key can mint tokens the API "
+                "accepts, which is an authentication bypass."
+            ),
+            recommendation=(
+                "Pin the accepted algorithm per key on the server and never take "
+                "it from the token header. Reject HS256 wherever an asymmetric "
+                "key verifies the token."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )]
+    if kind == "hsts_missing":
+        return [_build_finding(
+            severity=REST_FUZZ_SEVERITY["hsts_missing"],
+            host=host,
+            port=port,
+            title="HSTS header missing on HTTPS API",
+            description=(
+                "The API answered over HTTPS without a Strict-Transport-Security "
+                "header, so a client sent to the http:// address can be "
+                "downgraded before TLS starts."
+            ),
+            recommendation=(
+                "Send Strict-Transport-Security with a max-age of at least "
+                "31536000 on every HTTPS response."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )]
+    # http_creds
+    return [_build_finding(
+        severity=REST_FUZZ_SEVERITY["http_creds"],
+        host=host,
+        port=port,
+        title="Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
+        description=(
+            "The OpenAPI spec declares an http:// server and also declares "
+            "authentication, so a client that follows the spec sends its "
+            "credentials in plaintext. This is read from the spec; it was not "
+            "tested against the server."
+        ),
+        recommendation=(
+            "Change the spec's servers to https:// and serve the API only "
+            "over TLS."
+        ),
+        use_catalog_recommendation=False,
+        quantum_vulnerable=False,
+    )]
+
+
 def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
     """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
 
@@ -1336,6 +1481,12 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
         if scan_error_is_terminal(e):
             continue
 
+        # Phase 271 D-06: REST fuzz rows get their findings from the one
+        # builder the dashboard also calls, then skip the generic branches.
+        if proto == "REST_FUZZ":
+            findings.extend(rest_fuzz_findings(e))
+            continue
+
         if proto == "HTTP":
             findings.append(_build_finding(
                 severity="HIGH",
@@ -1389,19 +1540,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ),
                 ))
             elif _has_legacy_tls_versions(e):
-                findings.append(_build_finding(
-                    severity="LOW",
-                    host=host,
-                    port=port,
-                    title="Legacy TLS versions allowed (TLS 1.0/1.1)",
-                    description=(
-                        "This service accepts TLS 1.0 or TLS 1.1, protocols deprecated "
-                        "by the IETF (RFC 8996) and prohibited by PCI-DSS, FedRAMP, and "
-                        "most enterprise security baselines. Attackers can downgrade "
-                        "connections and exploit known cipher weaknesses."
-                    ),
-                    recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
-                ))
+                findings.append(legacy_tls_versions_finding(host, port))
 
             # BUG-01: Legacy cipher suites (non-AEAD, non-PFS). Phase 256 D-12:
             # one helper shared with the dashboard.
@@ -1411,22 +1550,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             # SSLv2/SSLv3) are HIGH. Independent of the LOW legacy-suites site above:
             # distinct column (tls_weak_ciphers_present), never merged (T-236-10).
             if getattr(e, "tls_weak_ciphers_present", False):
-                findings.append(_build_finding(
-                    severity="HIGH",
-                    host=host,
-                    port=port,
-                    title="Weak TLS cipher suites accepted",
-                    description=(
-                        "The endpoint accepts weak cipher suites (RC4, 3DES, NULL, "
-                        "EXPORT or MD5-based suites) or the SSLv2/SSLv3 protocols, "
-                        "which are cryptographically broken and allow traffic to be "
-                        "decrypted or downgraded."
-                    ),
-                    recommendation=(
-                        "Remove RC4/3DES/NULL/EXPORT/MD5 suites and SSLv2/SSLv3, and keep "
-                        "only AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
-                    ),
-                ))
+                findings.append(weak_tls_cipher_finding(host, port))
 
             # BUG-02: Certificate expiry
             cert_not_after = getattr(e, "cert_not_after", None)
