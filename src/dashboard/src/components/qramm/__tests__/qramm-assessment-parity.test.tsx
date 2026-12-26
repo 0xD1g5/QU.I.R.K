@@ -294,7 +294,7 @@ function scorecardMaturityCells(): Record<Dim, string> {
 /** Maturity Distribution bucket counts, read from the bar widths (count / 4 * 100%). */
 function scorecardBuckets(): Record<number, number> {
   const out: Record<number, number> = {}
-  for (const level of [1, 2, 3, 4]) {
+  for (const level of [0, 1, 2, 3, 4]) {
     const bar = screen.queryByTestId(`maturity-bar-${level}`) as HTMLElement | null
     out[level] = bar ? Math.round((parseFloat(bar.style.width) / 100) * DIMS.length) : -1
   }
@@ -303,9 +303,13 @@ function scorecardBuckets(): Record<number, number> {
 
 /** Expected buckets: the contract scores of the dimensions that may count toward a maturity level. */
 function expectedBuckets(counted: readonly string[]): Record<number, number> {
-  const out: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 }
+  const out: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 }
   const score = contract.score as Record<string, { score: number }>
-  for (const d of counted) out[Math.max(1, Math.min(4, Math.round(score[d].score)))] += 1
+  // 269-1 UAT: below the CSNP floor (1.0) is "Below Basic" (level 0), as in the overall mapping.
+  for (const d of counted) {
+    const s = score[d].score
+    out[s < 1 ? 0 : Math.min(4, Math.round(s))] += 1
+  }
   return out
 }
 
@@ -514,7 +518,7 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     for (const word of [...MATURITY_WORDS, SELF_ASSESSED]) expect(Object.values(cells)).not.toContain(word)
     expect({ surface: "scorecard", buckets: scorecardBuckets() }).toEqual({
       surface: "scorecard",
-      buckets: { 1: 0, 2: 0, 3: 0, 4: 0 },
+      buckets: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
     })
     cleanup()
 

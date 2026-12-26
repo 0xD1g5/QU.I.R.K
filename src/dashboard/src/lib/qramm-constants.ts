@@ -26,7 +26,10 @@ export const DIMENSION_PRACTICE_AREAS: Record<Dimension, string[]> = {
   ITR:  ["4.1", "4.2", "4.3"],
 }
 
+// Level 0 (269-1 UAT): a dimension scored below the CSNP floor (Basic = 1.0) reads "Below Basic",
+// the word OVERALL_MATURITY_LEVELS (lib/qramm-assessment.ts) uses for a sub-1.0 overall.
 export const MATURITY_LABEL: Record<number, string> = {
+  0: "Below Basic",
   1: "Basic",
   2: "Developing",
   3: "Established",
@@ -39,6 +42,16 @@ export const MATURITY_BADGE_CLASS: Record<number, string> = {
   3: "bg-severity-low/20 text-severity-low border border-severity-low/30",
   2: "bg-quantum-at-risk/20 text-quantum-at-risk border border-quantum-at-risk/30",
   1: "bg-quantum-vulnerable/20 text-quantum-vulnerable border border-quantum-vulnerable/30",
+  0: "bg-quantum-vulnerable/20 text-quantum-vulnerable border border-quantum-vulnerable/30",
+}
+
+/**
+ * The maturity level (0..4) a dimension score is labelled and bucketed with on the Scorecard.
+ * Below 1.0 is level 0, "Below Basic", matching the overall mapping's floor; from 1.0 up it
+ * rounds to the nearest CSNP level, capped at 4.
+ */
+export function dimensionMaturityLevel(score: number): number {
+  return score < 1 ? 0 : Math.min(4, Math.round(score))
 }
 
 /**
@@ -64,6 +77,7 @@ export const MATURITY_BAR_CLASS: Record<number, string> = {
   3: "bg-severity-low",
   2: "bg-quantum-at-risk",
   1: "bg-quantum-vulnerable",
+  0: "bg-quantum-vulnerable",
 }
 
 // Org Profile wizard option lists (UI-SPEC §Component Interaction Contracts)

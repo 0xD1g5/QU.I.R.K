@@ -245,6 +245,87 @@ console.log('[e2e] Phase 3: route walk (populated DB, zero-tolerance)')
 apiAllow = []
 await walkRoutes('populated-db')
 
+// --- Phase 4: QRAMM radar labels stay inside the chart (269-1 human UAT) ---
+// A fresh session has no answers, so all four axes carry the "(not assessed)"
+// second line: the widest labels the radar can draw. Each label's box must sit
+// inside the <svg> (the root svg clips) and inside the viewport, and must not
+// touch the outer grid ring. The ring of a 4-axis radar is a diamond, so its
+// bounding box is exactly its four vertices.
+console.log('[e2e] Phase 4: QRAMM radar label bounds')
+currentPhase = 'qramm-radar'
+await page.goto(`${BASE}/qramm`, { waitUntil: 'networkidle0' })
+const created = await page.evaluate(async () => {
+  const resp = await fetch('/api/qramm/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Quirk-Request': '1' },
+    body: JSON.stringify({ org_name: null }),
+  })
+  return resp.status
+})
+if (created !== 201) report('qramm-radar', 'session-create', `POST /api/qramm/sessions -> ${created}`)
+const RADAR_VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 390, height: 844 },
+]
+const MIN_RING_GAP_PX = 2
+for (const vp of RADAR_VIEWPORTS) {
+  await page.setViewport(vp)
+  await page.goto(`${BASE}/qramm/assessment`, { waitUntil: 'networkidle0' })
+  const tab = await page.waitForSelector('[role="tab"]::-p-text(Scorecard)', { timeout: 10_000 }).catch(() => null)
+  if (!tab) {
+    report('qramm-radar', 'no-scorecard-tab', `${vp.width}px: Scorecard tab not found`)
+    continue
+  }
+  await tab.click()
+  await page.waitForSelector('svg.recharts-surface .recharts-polar-angle-axis-tick-value', { timeout: 10_000 }).catch(() => null)
+  const m = await page.evaluate(() => {
+    const svg = document.querySelector('svg.recharts-surface')
+    if (!svg) return null
+    const s = svg.getBoundingClientRect()
+    const polys = [...svg.querySelectorAll('.recharts-polar-grid-concentric polygon, .recharts-polar-grid-concentric path')]
+    let ring = null
+    for (const p of polys) {
+      const r = p.getBoundingClientRect()
+      if (!ring || r.width * r.height > ring.width * ring.height) ring = r
+    }
+    const labels = [...svg.querySelectorAll('.recharts-polar-angle-axis-tick-value')].map((t) => {
+      const r = t.getBoundingClientRect()
+      return { text: t.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+    })
+    return {
+      svg: { left: s.left, right: s.right, top: s.top, bottom: s.bottom },
+      ring: ring && { left: ring.left, right: ring.right, top: ring.top, bottom: ring.bottom },
+      viewportWidth: document.documentElement.clientWidth,
+      labels,
+    }
+  })
+  if (!m || !m.ring) {
+    report('qramm-radar', 'no-radar', `${vp.width}px: radar svg or grid ring not found`)
+    continue
+  }
+  // Non-vacuous: four axes, every one carrying the "(not assessed)" line.
+  const withSuffix = m.labels.filter((l) => l.text.includes('(not assessed)')).length
+  if (m.labels.length !== 4 || withSuffix !== 4) {
+    report('qramm-radar', 'label-count', `${vp.width}px: ${m.labels.length} labels, ${withSuffix} with "(not assessed)" (expected 4 and 4)`)
+  }
+  for (const l of m.labels) {
+    const where = `${vp.width}px "${l.text}" [${l.left.toFixed(1)},${l.top.toFixed(1)} → ${l.right.toFixed(1)},${l.bottom.toFixed(1)}]`
+    if (l.left < m.svg.left || l.right > m.svg.right || l.top < m.svg.top || l.bottom > m.svg.bottom) {
+      report('qramm-radar', 'label-clipped', `${where} outside svg [${m.svg.left.toFixed(1)},${m.svg.top.toFixed(1)} → ${m.svg.right.toFixed(1)},${m.svg.bottom.toFixed(1)}]`)
+    }
+    if (l.left < 0 || l.right > m.viewportWidth) {
+      report('qramm-radar', 'label-offscreen', `${where} outside viewport width ${m.viewportWidth}`)
+    }
+    const g = MIN_RING_GAP_PX
+    const overlapsRing = l.left < m.ring.right + g && l.right > m.ring.left - g
+      && l.top < m.ring.bottom + g && l.bottom > m.ring.top - g
+    if (overlapsRing) {
+      report('qramm-radar', 'label-touches-ring', `${where} within ${g}px of the outer ring [${m.ring.left.toFixed(1)},${m.ring.top.toFixed(1)} → ${m.ring.right.toFixed(1)},${m.ring.bottom.toFixed(1)}]`)
+    }
+  }
+}
+
 await browser.close()
 serverProc.kill('SIGTERM')
 

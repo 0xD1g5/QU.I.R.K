@@ -19,6 +19,7 @@ import {
   MATURITY_LABEL,
   MATURITY_BADGE_CLASS,
   MATURITY_BAR_CLASS,
+  dimensionMaturityLevel,
   DIMENSION_COUNT,
 } from "@/lib/qramm-constants"
 import { getBenchmarks } from "@/lib/qramm-benchmarks"
@@ -144,15 +145,14 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
   // we render an em-dash row in place of bars rather than a row of zero-width
   // bars — see D-10 (WR-11).
   const maturityDist = useMemo(() => {
-    const dist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 }
+    const dist: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 }
     if (!ctx.scoreResult) return dist
     for (const dim of DIMENSIONS) {
       if (!isDimensionAssessed(completionByDim[dim].answered)) continue
       if (staleByDim[dim]) continue  // D-15: a stale dimension never counts toward a maturity level
       const dscore = ctx.scoreResult.dimensions[dim]?.score
       if (dscore == null) continue
-      const bucket = Math.max(1, Math.min(4, Math.round(dscore)))
-      dist[bucket] += 1
+      dist[dimensionMaturityLevel(dscore)] += 1
     }
     return dist
   }, [ctx.scoreResult, completionByDim, staleByDim])
@@ -209,6 +209,9 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
     const y = Number(props.y ?? 0)
     const anchor = props.textAnchor === "start" || props.textAnchor === "end" ? props.textAnchor : "middle"
     const isTopAxis = anchor === "middle" && props.cy != null && y < Number(props.cy)
+    // 269-1 UAT: text sits on its baseline, so a centred label under the bottom vertex rose back
+    // onto the ring. Drop it by about a cap height so it hangs below the vertex instead.
+    const isBottomAxis = anchor === "middle" && props.cy != null && y > Number(props.cy)
     const dim = String(props.payload?.value ?? "")
     const notAssessedTick = !questionsError && assessedByDim[dim] === false
     return (
@@ -220,7 +223,7 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
         fontSize={12}
         className="recharts-text recharts-polar-angle-axis-tick-value"
       >
-        <tspan x={x}>{dim}</tspan>
+        <tspan x={x} dy={isBottomAxis ? 10 : 0}>{dim}</tspan>
         {notAssessedTick && (
           <tspan x={x} dy={isTopAxis ? -16 : 16}>
             (not assessed)
@@ -273,11 +276,18 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
               <CardTitle className="text-base">Dimension Radar</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col items-center">
+              {/* 269-1 UAT: the side labels' "(not assessed)" line is ~84px wide, so the chart must
+                  leave ~100px beside the ring. The svg scales down to its card on narrow screens
+                  (Recharts sets a viewBox; CSS width outranks the svg width attribute), so the
+                  labels shrink with the ring instead of being clipped. Measured by the E2E smoke
+                  test's "qramm-radar" phase. */}
               <RadarChart
-                width={320}
+                width={380}
                 height={320}
-                outerRadius={96}
-                margin={{ top: 24, right: 56, bottom: 24, left: 56 }}
+                outerRadius={84}
+                margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
+                style={{ width: "100%", maxWidth: 380, height: "auto" }}
+                className="[&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
                 data={chartData}
                 aria-label="QRAMM radar chart showing dimension scores"
                 role="img"
@@ -320,7 +330,7 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
               <CardTitle className="text-base">Maturity Distribution</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {([4, 3, 2, 1] as const).map((level) => {
+              {([4, 3, 2, 1, 0] as const).map((level) => {
                 const count = maturityDist[level] ?? 0
                 return (
                   <div key={level} className="space-y-1">
@@ -440,10 +450,7 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
                   !notAssessed && !stale && typeof d?.score === "number" ? d.score : null
                 const dweighted =
                   !notAssessed && !stale && typeof d?.weighted === "number" ? d.weighted : null
-                const maturityInt =
-                  dscore != null
-                    ? Math.max(1, Math.min(4, Math.round(dscore)))
-                    : null
+                const maturityInt = dscore != null ? dimensionMaturityLevel(dscore) : null
                 return (
                   <TableRow key={dim}>
                     <TableCell className="text-sm">{dim}</TableCell>
