@@ -91,6 +91,9 @@ def _mock_conn_yielding(ca_entries: list[dict], tpl_entries: list[dict]) -> Magi
         iter(list(tpl_entries)),
     ]
     mock_conn.unbind.return_value = None
+    # Phase 276: explicit, so a MagicMock does not invent a schema or a result.
+    mock_conn.server.schema = None
+    mock_conn.result = {"result": 0}
     return mock_conn
 
 

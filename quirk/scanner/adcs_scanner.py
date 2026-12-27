@@ -20,6 +20,8 @@ except ImportError:  # pragma: no cover - import guard
 
 import json
 import logging
+import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from cryptography.x509 import load_der_x509_certificate
@@ -300,6 +302,153 @@ def _bind_and_query(
     return conn, config_base
 
 
+# ============================================================================
+# Phase 276 helpers: attribute options, the published schema, not-assessed rows
+# ============================================================================
+
+# Longest directory-chosen name (CA, template, base, result text) kept in a row.
+_NAME_MAX = 128
+_BASE_MAX = 300
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+_CA_ATTRS = ("cn", "cACertificate", "certificateTemplates", "dNSHostName")
+# Every attribute a template check reads. ``msPKI-Minimal-Key-Size`` and
+# ``pKIKeyUsage`` are deliberately absent: no check reads them, so a schema
+# without them is not a gap and asking for them only risks the whole search.
+_TPL_NAME_FLAG = "msPKI-Certificate-Name-Flag"
+_TPL_ENROLL_FLAG = "msPKI-Enrollment-Flag"
+_TPL_POLICY = "msPKI-Certificate-Application-Policy"
+_TPL_EKU = "pKIExtendedKeyUsage"
+_TPL_RA_SIG = "msPKI-RA-Signature"
+_TPL_READ = (_TPL_NAME_FLAG, _TPL_ENROLL_FLAG, _TPL_POLICY, _TPL_EKU, _TPL_RA_SIG)
+_TPL_ATTRS = ("cn",) + _TPL_READ
+
+_LDAP_NO_SUCH_OBJECT = 32
+
+
+def _bounded(value, limit: int = _NAME_MAX) -> str:
+    """A directory-chosen string made safe to store and show: control
+    characters become spaces, ``|`` (the ``service_detail`` separator) becomes
+    ``/``, and the length is capped. It is never used to decide a check."""
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8", errors="replace")
+    else:
+        text = str(value)
+    return _CONTROL_RE.sub(" ", text).replace("|", "/")[:limit]
+
+
+def _read_attr(raw: dict, base_name: str) -> list:
+    """Every value of one attribute, whatever option it came back under.
+
+    ``cACertificate;binary`` and ``cACertificate`` are one attribute: names
+    are compared by the part before the first ``;``, case-insensitively, the
+    values of all matching keys are merged in order and de-duplicated, and a
+    ``None`` value is empty.
+    """
+    wanted = base_name.lower()
+    merged: list = []
+    for key, values in (raw or {}).items():
+        if not isinstance(key, str) or key.split(";", 1)[0].lower() != wanted:
+            continue
+        if values is None:
+            continue
+        if not isinstance(values, (list, tuple)):
+            values = [values]
+        for value in values:
+            if value not in merged:
+                merged.append(value)
+    return merged
+
+
+def _entry_name(raw: dict) -> str:
+    """The entry's ``cn``, bounded; ``unknown`` when there is none."""
+    cn = _scalar(_read_attr(raw, "cn"), "")
+    return _bounded(cn) if cn else "unknown"
+
+
+def _schema_attribute_types(conn):
+    """The server's published attribute types, or None when it published
+    none (or something that is not a mapping): then nothing is filtered."""
+    server = getattr(conn, "server", None)
+    schema = getattr(server, "schema", None)
+    types = getattr(schema, "attribute_types", None)
+    return types if isinstance(types, Mapping) else None
+
+
+def _requested(wanted, attr_types) -> list:
+    """The wanted attribute names the schema has (all of them with no schema)."""
+    if attr_types is None:
+        return list(wanted)
+    return [a for a in wanted if a in attr_types]
+
+
+def _template_losses(missing) -> "tuple[list, list]":
+    """``(lost, partial)`` ESC checks when ``missing`` read attributes are not
+    in the schema. A missing attribute reads as 0 / empty, which would let a
+    check assert a weakness from nothing; the lost checks are dropped.
+
+    ESC1 reads name flag, enrollment flag, RA signature and EKU. ESC2 reads
+    the enrollment flag and the policy and EKU lists (any one arm suffices).
+    ESC3 reads the RA signature and the policy and EKU lists. ESC6 reads the
+    policy and EKU lists.
+    """
+    gone = [a.lower() for a in missing]
+    name, enroll, pol, eku, ra = (a.lower() in gone for a in _TPL_READ)
+    lost: list = []
+    partial: list = []
+    if name or enroll or ra or eku:
+        lost.append("ESC1")
+    if enroll and pol and eku:
+        lost.append("ESC2")
+    elif enroll or pol or eku:
+        partial.append("ESC2")
+    if ra or (pol and eku):
+        lost.append("ESC3")
+    elif pol or eku:
+        partial.append("ESC3")
+    if pol and eku:
+        lost.append("ESC6")
+    elif pol or eku:
+        partial.append("ESC6")
+    return lost, partial
+
+
+def _result_failure(conn) -> "tuple[int, str, str] | None":
+    """``(code, description, message)`` when the last search ended in a
+    non-success LDAP result code without raising, else None. ``conn.result``
+    that is not a dict with an integer ``result`` (a test double) is ignored."""
+    res = getattr(conn, "result", None)
+    if not isinstance(res, dict):
+        return None
+    code = res.get("result")
+    if isinstance(code, bool) or not isinstance(code, int) or code == 0:
+        return None
+    return code, _bounded(res.get("description") or "", 64), \
+        _bounded(res.get("message") or "", 160)
+
+
+def _result_error(failure, what: str) -> str:
+    code, desc, message = failure
+    text = f"LDAP result {code} ({desc}) on the {what}"
+    return f"{text}: {message}" if message else text
+
+
+def _na_row(host, port, now, *, detail, error, data, category="exception"):
+    """One LOW row for a check that gave no result, with its structured cause
+    in ``adcs_scan_json`` (the contract ``scan_error_findings`` reads)."""
+    return CryptoEndpoint(
+        host=host,
+        port=port,
+        protocol="ADCS",
+        service_detail=detail,
+        severity="LOW",
+        scan_error=error,
+        scan_error_category=category,
+        adcs_scan_json=json.dumps(data),
+        scanned_at=now,
+    )
+
+
 def scan_adcs_targets(
     targets: list,
     timeout: int = 10,
@@ -321,8 +470,21 @@ def scan_adcs_targets(
     - ESC1/ESC2/ESC3/ESC6 template misconfigs → HIGH (per classifier).
     - ESC4/ESC5/ESC7/ESC8 → one LOW ``coverage-gap`` per ESC class per
       target (4 per target — D-80-R8).
-    - Bind/search failure → one LOW ``adcs-unreachable`` per target
-      (ADCS-04 SC#2 — never raises).
+
+    Every check that gave no result is one LOW row whose ``adcs_scan_json``
+    carries ``not_assessed`` (Phase 276 ADCS-10/11/12), never a silent gap:
+    - ``all``: bind failed or no configuration naming context.
+    - ``ca-enumeration`` / ``template-enumeration``: that search raised or
+      ended in a non-success LDAP result code (entries already returned are
+      kept). LDAP code 32 adds ``cause: container-not-found`` and ``bases``;
+      when both containers are missing it is one ``all`` row.
+    - ``ca-certificate`` (``ca|cn=<cn>|not-assessed``): a CA with no
+      certificate value, or one that does not parse (``cause`` absent /
+      unreadable / partly-unreadable); readable certificates are still assessed.
+    - ``ca-attributes`` / ``template-attributes``: the server's published
+      schema lacks an attribute a check reads; the row names it and the checks
+      lost or only partly run. Attributes no check reads are never requested.
+    The scan never raises (ADCS-04 SC#2).
     """
     log = logger or logging.getLogger(__name__)
     if not LDAP3_AVAILABLE:
@@ -367,15 +529,10 @@ def scan_adcs_targets(
                     exc, have_creds=bool(t_user and t_pass),
                 )
                 outcomes.record(target, kind, why, row_emitted=True)
-            results.append(CryptoEndpoint(
-                host=host,
-                port=port,
-                protocol="ADCS",
-                service_detail=f"adcs-unreachable|base={base_dn}",
-                severity="LOW",
-                scan_error=safe_str(exc),
-                scan_error_category="exception",
-                scanned_at=now,
+            results.append(_na_row(
+                host, port, now,
+                detail=f"adcs-unreachable|base={_bounded(base_dn, _BASE_MAX)}",
+                error=safe_str(exc), data={"not_assessed": "all"},
             ))
             continue
 
@@ -388,29 +545,31 @@ def scan_adcs_targets(
             # in-band ``no-config-naming-context`` row below, not reachability.
             if outcomes is not None:
                 outcomes.answered(target)
-            results.append(CryptoEndpoint(
-                host=host,
-                port=port,
-                protocol="ADCS",
-                service_detail="adcs-unreachable|base=unknown",
-                severity="LOW",
-                scan_error="no-config-naming-context",
-                scan_error_category="config",
-                scanned_at=now,
+            results.append(_na_row(
+                host, port, now, detail="adcs-unreachable|base=unknown",
+                error="no-config-naming-context",
+                data={"not_assessed": "all"}, category="config",
             ))
             continue
 
         if outcomes is not None:
             outcomes.answered(target)
 
+        attr_types = _schema_attribute_types(conn)
+        # Searches that ended in LDAP code 32 (D-31): reported together once
+        # both have run, so a missing AD CS container is one row, not two.
+        no_such: list = []
+
         # ----- Phase A — CA enumeration -----
         ca_base = f"CN=Enrollment Services,CN=Public Key Services,CN=Services,{config_base}"
+        ca_failed = False
+        ca_cert_gap = attr_types is not None and "cACertificate" not in attr_types
         try:
             ca_entries = conn.extend.standard.paged_search(
                 search_base=ca_base,
                 search_filter="(objectClass=pKIEnrollmentService)",
                 search_scope=ldap3.SUBTREE,
-                attributes=["cn", "cACertificate", "certificateTemplates", "dNSHostName"],
+                attributes=_requested(_CA_ATTRS, attr_types),
                 paged_size=500,
                 generator=True,
             )
@@ -419,18 +578,27 @@ def scan_adcs_targets(
                     continue
                 if entry.get("type") and entry.get("type") != "searchResEntry":
                     continue
+                if ca_cert_gap:
+                    continue    # one ca-attributes row below, not one per CA
                 raw = entry.get("raw_attributes") or {}
-                cn = _scalar(raw.get("cn"), "") or "unknown"
-                if isinstance(cn, (bytes, bytearray)):
-                    cn = cn.decode("utf-8", errors="replace")
-                ca_certs = raw.get("cACertificate") or []
+                cn = _entry_name(raw)
+                ca_certs = _read_attr(raw, "cACertificate")
+                readable = 0
+                unreadable = 0
                 for cert_bytes in ca_certs:
                     if not isinstance(cert_bytes, (bytes, bytearray)):
+                        unreadable += 1
                         continue
-                    parsed = _parse_ca_cert(bytes(cert_bytes))
+                    try:
+                        parsed = _parse_ca_cert(bytes(cert_bytes))
+                    except Exception as exc:  # T-276-15: nothing escapes the loop
+                        log.debug("ADCS: CA cert read failed: %s", safe_str(exc))
+                        parsed = None
                     if parsed is None:
                         log.warning("ADCS: CA cert parse failed for cn=%s", cn)
+                        unreadable += 1
                         continue
+                    readable += 1
                     reasons = []
                     if is_weak_cipher(parsed.get("sig_hash") or ""):
                         reasons.append("weak-signing-alg")
@@ -455,37 +623,68 @@ def scan_adcs_targets(
                         adcs_scan_json=json.dumps(scan_dict),
                         scanned_at=now,
                     ))
+                if not ca_certs:
+                    cause = "absent"
+                elif unreadable and readable:
+                    cause = "partly-unreadable"
+                elif unreadable:
+                    cause = "unreadable"
+                else:
+                    cause = None
+                if cause:
+                    results.append(_na_row(
+                        host, port, now, detail=f"ca|cn={cn}|not-assessed",
+                        error=(f"CA certificate not assessed for {cn}: "
+                               f"cause {cause}"),
+                        data={"not_assessed": "ca-certificate",
+                              "ca_cn": cn, "cause": cause},
+                    ))
         except Exception as exc:
+            ca_failed = True
             log.warning("ADCS: CA enumeration failed for %s:%d: %s",
                         host, port, safe_str(exc))
-            results.append(CryptoEndpoint(
-                host=host,
-                port=port,
-                protocol="ADCS",
-                service_detail=f"adcs-unreachable|base={ca_base}",
-                severity="LOW",
-                scan_error=safe_str(exc),
-                scan_error_category="exception",
-                scanned_at=now,
+            results.append(_na_row(
+                host, port, now,
+                detail=f"adcs-unreachable|base={_bounded(ca_base, _BASE_MAX)}",
+                error=safe_str(exc), data={"not_assessed": "ca-enumeration"},
+            ))
+        if not ca_failed:
+            failure = _result_failure(conn)
+            if failure is not None:
+                ca_failed = True
+                if failure[0] == _LDAP_NO_SUCH_OBJECT:
+                    no_such = no_such + [("ca-enumeration", ca_base)]
+                else:
+                    results.append(_na_row(
+                        host, port, now,
+                        detail=f"adcs-unreachable|base={_bounded(ca_base, _BASE_MAX)}",
+                        error=_result_error(failure, "CA search"),
+                        data={"not_assessed": "ca-enumeration",
+                              "result_code": failure[0]},
+                    ))
+        if ca_cert_gap and not ca_failed:
+            results.append(_na_row(
+                host, port, now, detail="adcs-schema-gap|ca",
+                error=("the directory schema has no cACertificate attribute, "
+                       "so no CA certificate was assessed"),
+                data={"not_assessed": "ca-attributes",
+                      "missing_attributes": ["cACertificate"],
+                      "lost_checks": ["CA signature hash", "CA RSA key size"],
+                      "partial_checks": []},
             ))
 
         # ----- Phase B — Template enumeration -----
         tpl_base = f"CN=Certificate Templates,CN=Public Key Services,CN=Services,{config_base}"
+        tpl_failed = False
+        tpl_missing = [] if attr_types is None else \
+            [a for a in _TPL_READ if a not in attr_types]
+        tpl_lost, tpl_partial = _template_losses(tpl_missing)
         try:
             tpl_entries = conn.extend.standard.paged_search(
                 search_base=tpl_base,
                 search_filter="(objectClass=pKICertificateTemplate)",
                 search_scope=ldap3.SUBTREE,
-                attributes=[
-                    "cn",
-                    "msPKI-Certificate-Name-Flag",
-                    "msPKI-Enrollment-Flag",
-                    "msPKI-Certificate-Application-Policy",
-                    "pKIExtendedKeyUsage",
-                    "msPKI-RA-Signature",
-                    "msPKI-Minimal-Key-Size",
-                    "pKIKeyUsage",
-                ],
+                attributes=_requested(_TPL_ATTRS, attr_types),
                 paged_size=500,
                 generator=True,
             )
@@ -495,10 +694,12 @@ def scan_adcs_targets(
                 if entry.get("type") and entry.get("type") != "searchResEntry":
                     continue
                 raw = entry.get("raw_attributes") or {}
-                cn = _scalar(raw.get("cn"), "") or "unknown"
-                if isinstance(cn, (bytes, bytearray)):
-                    cn = cn.decode("utf-8", errors="replace")
-                esc_findings = _classify_template_escs(raw)
+                cn = _entry_name(raw)
+                canonical = {a: _read_attr(raw, a) for a in _TPL_READ}
+                esc_findings = [
+                    f for f in _classify_template_escs(canonical)
+                    if f[0] not in tpl_lost
+                ]
                 for esc_id, severity, reasons in esc_findings:
                     primary = reasons[0] if reasons else esc_id.lower()
                     scan_dict = {
@@ -518,17 +719,56 @@ def scan_adcs_targets(
                         scanned_at=now,
                     ))
         except Exception as exc:
+            tpl_failed = True
             log.warning("ADCS: template enumeration failed for %s:%d: %s",
                         host, port, safe_str(exc))
-            results.append(CryptoEndpoint(
-                host=host,
-                port=port,
-                protocol="ADCS",
-                service_detail=f"adcs-unreachable|base={tpl_base}",
-                severity="LOW",
-                scan_error=safe_str(exc),
-                scan_error_category="exception",
-                scanned_at=now,
+            results.append(_na_row(
+                host, port, now,
+                detail=f"adcs-unreachable|base={_bounded(tpl_base, _BASE_MAX)}",
+                error=safe_str(exc),
+                data={"not_assessed": "template-enumeration"},
+            ))
+        if not tpl_failed:
+            failure = _result_failure(conn)
+            if failure is not None:
+                tpl_failed = True
+                if failure[0] == _LDAP_NO_SUCH_OBJECT:
+                    no_such = no_such + [("template-enumeration", tpl_base)]
+                else:
+                    results.append(_na_row(
+                        host, port, now,
+                        detail=f"adcs-unreachable|base={_bounded(tpl_base, _BASE_MAX)}",
+                        error=_result_error(failure, "template search"),
+                        data={"not_assessed": "template-enumeration",
+                              "result_code": failure[0]},
+                    ))
+        if tpl_missing and not tpl_failed:
+            results.append(_na_row(
+                host, port, now, detail="adcs-schema-gap|template",
+                error=("the directory schema lacks template attributes a check "
+                       f"reads: {', '.join(tpl_missing)}"),
+                data={"not_assessed": "template-attributes",
+                      "missing_attributes": list(tpl_missing),
+                      "lost_checks": tpl_lost,
+                      "partial_checks": tpl_partial},
+            ))
+
+        # ----- D-31: a missing container is one row, never two -----
+        if no_such:
+            bases = [_bounded(b, _BASE_MAX) for _a, b in no_such]
+            if len(no_such) == 2:
+                area = "all"
+                detail_base = _bounded(
+                    f"CN=Public Key Services,CN=Services,{config_base}", _BASE_MAX)
+            else:
+                area = no_such[0][0]
+                detail_base = bases[0]
+            results.append(_na_row(
+                host, port, now, detail=f"adcs-unreachable|base={detail_base}",
+                error=("the directory reported no such object (LDAP result 32) "
+                       f"at {' and '.join(bases)}"),
+                data={"not_assessed": area, "cause": "container-not-found",
+                      "bases": bases},
             ))
 
         # ----- Phase C — Coverage-gap emissions (D-80-R8) -----

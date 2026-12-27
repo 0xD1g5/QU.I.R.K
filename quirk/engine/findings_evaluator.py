@@ -1112,6 +1112,17 @@ _ADCS_LOST_AREAS = {
 }
 
 
+# What a search that ended in a non-success LDAP result code covers.
+_ADCS_SEARCH_PARTS = {
+    "ca-enumeration": (
+        "certificate authorities",
+        "CA certificate checks (weak signature hash, undersized RSA key)"),
+    "template-enumeration": (
+        "certificate templates",
+        "template checks (ESC1, ESC2, ESC3 and the ESC6 signal)"),
+}
+
+
 def _json_dict(raw: Any) -> Dict[str, Any]:
     """``raw`` parsed as a JSON object, or ``{}`` for anything else."""
     if not raw or not isinstance(raw, str):
@@ -1169,8 +1180,8 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
                          "certificate checks nor the certificate template "
                          "checks)")
         description = (
-            f"The directory reported that {named} {verb} not exist, so QUIRK "
-            f"could not run {lost_long}. AD CS may not be installed here, or "
+            f"The directory reported that {named} {verb} not exist. QUIRK "
+            f"therefore could not run {lost_long}. AD CS may not be installed here, or "
             "the search base may be wrong, and QUIRK cannot tell which. This "
             "is neither a scan failure nor a clean result: the directory "
             "answered, but the checks asked for produced no result, and no AD "
@@ -1192,11 +1203,16 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
             "partly-unreadable": ("some of the certificates published for the "
                                   "CA could not be read"),
         }.get(data.get("cause"), "the CA certificate could not be read")
+        if data.get("cause") == "partly-unreadable":
+            assessed = (
+                "The certificates that could be read were assessed; the "
+                "signature hash and RSA key size of the others were not.")
+        else:
+            assessed = "Its signature hash and RSA key size were not assessed."
         description = (
             f"The certificate checks for the CA {ca} did not complete: {why}. "
-            "Its signature hash and RSA key size were not assessed. Other "
-            "checks on this target still ran. The absence of an AD CS finding "
-            "for this CA is not a clean result."
+            f"{assessed} Other checks on this target still ran. The absence "
+            "of an AD CS finding for this CA is not a clean result."
         )
         recommendation = (
             f"Check that the CA {ca} publishes a readable certificate in its "
@@ -1223,6 +1239,18 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
             " Other checks on this target still ran. The absence of an AD CS "
             "finding for the lost part is not a clean result."
         )
+        code = data.get("result_code")
+        if area in _ADCS_SEARCH_PARTS and isinstance(code, int) \
+                and not isinstance(code, bool):
+            what, checks = _ADCS_SEARCH_PARTS[area]
+            description = (
+                f"AD CS checks were not completed: the search for {what} ended "
+                f"with LDAP result {code} before it finished, so the {checks} "
+                "may be incomplete. Entries the directory returned before it "
+                "stopped were assessed. Other checks on this target still ran. "
+                "The absence of an AD CS finding for the lost part is not a "
+                "clean result."
+            )
         if area == "all":
             description = (
                 "AD CS checks were not completed: all AD CS checks on this "
@@ -1231,11 +1259,20 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
                 "checks nor the certificate template checks ran. The absence "
                 "of AD CS findings is not a clean result."
             )
-        recommendation = (
-            f"Restore {lost_short} on this AD CS target (check the directory "
-            "bind, the account's read access to the certificate authority "
-            "and template containers, and the schema) and re-scan."
-        )
+        if area in ("ca-attributes", "template-attributes"):
+            recommendation = (
+                "Scan a directory server that publishes the full AD CS schema "
+                "(or add the missing attributes to the schema it publishes) so "
+                f"that {lost_short} can run on the certificate authorities "
+                "and certificate templates, then re-scan."
+            )
+        else:
+            recommendation = (
+                f"Restore {lost_short} on this AD CS target (check the "
+                "directory bind, the account's read access to the certificate "
+                "authority and template containers, and the schema) and "
+                "re-scan."
+            )
         instance = label
     else:
         description = (
