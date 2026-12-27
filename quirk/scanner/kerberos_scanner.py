@@ -2121,7 +2121,9 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
     ``result`` are the winning candidate's, and ``tried`` is None; or, when no
     candidate answered, the FIRST probe's own (D-13: its honest row stays) with
     ``tried`` the list of ``{"realm", "source", "result"}`` for every realm
-    asked, the first included.  Every probe goes to ``target``; no reply selects
+    asked, the first included.  D-35: when a realm the host named (not the
+    parent-domain guess) answered principal unknown, or pre-auth required with
+    no etypes, that answer replaces the first probe's row.  Every probe goes to ``target``; no reply selects
     a host.  A candidate that no longer fits the target deadline is not probed
     and reads ``not-tried-deadline``.  The parent-domain guess is adopted only
     when its probe yields etypes.
@@ -2131,6 +2133,7 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
     seen = {first_realm}
     ctx = {"ldap": ldap_result, "steps": []}
     stopped = False
+    own_answer = None
     for cand, source in _realm_candidates(target, first_realm, first, timeout,
                                           logger, principal, deadline, seen, ctx):
         left = deadline - time.monotonic()
@@ -2148,18 +2151,24 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
                             "(first try %s)", target, cand, source, first_realm)
             return cand, result, ctx["ldap"], None, ctx["steps"]
         tried.append({"realm": cand, "source": source, "result": result.kind})
+        if (own_answer is None and source != "parent-domain-guess"
+                and result.kind in ("principal_unknown", "preauth_no_etypes")):
+            own_answer = (cand, result)
     if stopped:
         # The parent-domain guess is known without a leg; name it too.
         guess = _parent_domain_realm(target)
         if guess is not None and guess not in seen:
             tried.append({"realm": guess, "source": "parent-domain-guess",
                           "result": "not-tried-deadline"})
-    return first_realm, first, ctx["ldap"], tried, ctx["steps"]
+    # D-35: a realm the host itself named, answered there without etypes, tells
+    # the real cause (the probe account); the wrong-realm row would hide it.
+    realm, result = own_answer or (first_realm, first)
+    return realm, result, ctx["ldap"], tried, ctx["steps"]
 
 
 def _name_realms_tried(rows: list, tried: list, steps: list) -> None:
     """Add ``realms_tried`` (and the legs that named no realm) to the JSON of
-    the first probe's row when no later realm answered (276-08 D-13)."""
+    the reported row when no realm gave etypes (276-08 D-13, D-35)."""
     for row in rows:
         if not row.kerberos_scan_json:
             continue

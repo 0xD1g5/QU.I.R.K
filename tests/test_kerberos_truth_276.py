@@ -1188,3 +1188,34 @@ def test_chain_never_adds_traffic_for_a_first_try_success(monkeypatch):
     rows, _ = legs.scan()
     assert legs.events == [("kdc", FIRST), ("ldap",)]
     assert "realms_tried" not in json.loads(rows[0].kerberos_scan_json)
+
+
+@pytest.mark.parametrize("answer, detail", [
+    (ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, CHILD, None)),
+     "kerberos-etypes-unavailable-principal-unknown"),
+    (ks.KerberosPreauthNoEtypes("Administrator", 25, _FakeErr(25, CHILD, None)),
+     "kerberos-etypes-unavailable-preauth-no-etype-info"),
+])
+def test_the_real_realms_own_answer_beats_the_wrong_realm_row(monkeypatch, answer, detail):
+    """D-35: the KDC named its realm and answered there without etypes. The
+    wrong-realm row would hide the real cause (the probe account)."""
+    first = _krb_error(68, crealm=CHILD)
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: answer})
+    rows, outcomes = legs.scan()
+    assert len(rows) == 1
+    doc = json.loads(rows[0].kerberos_scan_json)
+    assert doc["realm"] == CHILD
+    assert [t["realm"] for t in doc["realms_tried"]] == [FIRST, CHILD]
+    assert rows[0].scan_error is None
+    assert rows[0].service_detail == detail
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+    assert len(legs.ldap_calls) == 1
+
+
+def test_a_guessed_realm_never_replaces_the_first_row(monkeypatch):
+    """D-35 covers realms the host named, not the parent-domain guess: an MIT
+    KDC answers code 6 for any realm it does not serve."""
+    unknown = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, CHILD, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: _krb_error(68), CHILD: unknown})
+    rows, _ = legs.scan()
+    assert json.loads(rows[0].kerberos_scan_json)["realm"] == FIRST
