@@ -1,4 +1,4 @@
-"""Phase 275 (HIST-06): Compare reports an endpoint change only when both scans
+"""Phase 275 (COMPARE-03): Compare reports an endpoint change only when both scans
 observed the same service and the observed values differ."""
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ H = "h.example"
 
 def _ep(host=H, port=443, protocol="TLS", **kw):
     base = dict(tls_version=None, cipher_suite=None, cert_pubkey_alg=None,
-                scan_error=None, service_detail=None)
+                scan_error=None, service_detail=None, sslyze_fallback=None,
+                tls_blocker_reason=None, segment=None)
     base.update(kw)
     return SimpleNamespace(host=host, port=port, protocol=protocol, **base)
 
@@ -27,6 +28,25 @@ def _tls(**kw):
 
 
 NOT_CHANGES = {
+    # sslyze and the stdlib fallback name suites differently, pick a different
+    # one, and can be given a different certificate by the same server.
+    "sslyze against its fallback": (
+        [_tls(cipher_suite="TLS_CHACHA20_POLY1305_SHA256")],
+        [_tls(cert_pubkey_alg="ECDSA", sslyze_fallback="no_connectivity")]),
+    "key the scanner could not identify": ([_tls(cert_pubkey_alg="Unknown")], [_tls()]),
+    # One row per weak certificate, all at the directory server's address.
+    "smime population": (
+        [_ep(port=389, protocol="SMIME", cert_pubkey_alg="RSA"),
+         _ep(port=389, protocol="SMIME", cert_pubkey_alg="ECDSA")],
+        [_ep(port=389, protocol="SMIME", cert_pubkey_alg="RSA")]),
+    "adcs population": (
+        [_ep(port=389, protocol="ADCS", cert_pubkey_alg="RSA"),
+         _ep(port=389, protocol="ADCS", cert_pubkey_alg="ECDSA")],
+        [_ep(port=389, protocol="ADCS", cert_pubkey_alg="RSA")]),
+    "same address in another segment": (
+        [_tls(segment="s1"), _tls(segment="s2", tls_version="TLSv1.2")], [_tls(segment="s1")]),
+    "tls port refusing plain http": (
+        [_ep(protocol="HTTP", tls_version="HTTP/1.0 400 Bad Request")], [_tls()]),
     "fuzz row in one scan": ([_tls(), _ep(protocol="REST_FUZZ")], [_tls()]),
     "row order": ([_tls(), _tls(port=8443, tls_version="TLSv1.2")],
                   [_tls(port=8443, tls_version="TLSv1.2"), _tls()]),
@@ -64,6 +84,17 @@ def test_not_a_change(name):
 
 
 CHANGES = {
+    "mail server stops offering starttls": (
+        [_ep(port=25, protocol="SMTP-STARTTLS", tls_blocker_reason="STARTTLS_NOT_OFFERED")],
+        [_ep(port=25, protocol="SMTP-STARTTLS", tls_version="TLSv1.2")],
+        "port 25: TLS in one scan, plaintext in the other"),
+    "version kept by a failure after the handshake": (
+        [_tls(tls_version="TLSv1", scan_error="TIMEOUT: x", sslyze_fallback="error")], [_tls()],
+        "port 443: tls_version changed"),
+    "same fallback in both scans": (
+        [_tls(cipher_suite="A", sslyze_fallback="error")],
+        [_tls(cipher_suite="B", sslyze_fallback="unavailable")],
+        "port 443: cipher_suite changed"),
     "tls version": ([_tls()], [_tls(tls_version="TLSv1.2")], "port 443: tls_version changed"),
     "all three": ([_tls()], [_tls(tls_version="TLSv1.2", cipher_suite="X", cert_pubkey_alg="ECDSA")],
                   "port 443: tls_version changed, cipher_suite changed, cert_pubkey_alg changed"),
@@ -137,3 +168,13 @@ def test_compare_route_uses_the_rule(tmp_path, monkeypatch):
     assert changed(runs[1], runs[0]) == []
     assert changed(runs[2], runs[1]) == [
         {"host": H, "reason": "port 443: tls_version changed"}]
+
+
+def test_many_tls_ports_on_one_host_is_not_quadratic():
+    """20,000 ports took 8 s when every port rescanned the host's services."""
+    import time
+
+    rows = [_tls(port=p) for p in range(1, 20001)]
+    start = time.perf_counter()
+    assert changed_endpoint_reasons(rows, rows) == []
+    assert time.perf_counter() - start < 3

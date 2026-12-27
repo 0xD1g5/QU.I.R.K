@@ -24,8 +24,12 @@ from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.db import init_db
 from quirk.engine.findings_evaluator import derive_report_findings
-from quirk.intelligence.remediation_persist import persist_remediation_snapshot
-from quirk.models import CryptoEndpoint, RemediationItemFingerprint
+from quirk.intelligence.remediation import REMEDIATION_CONSTITUENCY
+from quirk.intelligence.remediation_persist import (
+    _select_constituent_findings,
+    persist_remediation_snapshot,
+)
+from quirk.models import CryptoEndpoint, RemediationItem, RemediationItemFingerprint
 from tests.fixtures.divergence_rows import FAMILY_ROWS
 
 CFG = SimpleNamespace(scan=SimpleNamespace(tls_designated_ports=[]))
@@ -112,7 +116,11 @@ def test_every_finding_type_shows_the_theme_the_database_holds(estate):
             title = canonical_cli_title(f["title"]) or f["title"]
             slugs = stored.get((f["host"], f["port"], title), set())
             story = _story(estate, f, run)
-            expected = "themed" if slugs else "no_theme"
+            type_has_theme = any(
+                _select_constituent_findings(kind, titles, [{**f, "title": title}])
+                for kind, titles in REMEDIATION_CONSTITUENCY.values())
+            expected = ("themed" if slugs
+                        else "undeterminable" if type_has_theme else "no_theme")
             seen[expected] += 1
             specific = slugs - {CATCHALL}
             if story["theme_status"] != expected or (
@@ -139,6 +147,20 @@ def test_fuzz_row_merging_into_a_tls_finding_keeps_the_theme(estate):
     assert len(hits) == 1
     story = _story(estate, hits[0], run)
     assert (story["theme_status"], story["theme_slug"]) == ("themed", "legacy-tls-versions")
+
+
+def test_older_roadmap_without_the_theme_is_undeterminable(estate):
+    """A stored roadmap that never raised the theme does not prove there is none."""
+    run = "2026-12-05T09:00:00"
+    _store(estate, _family("broker"), run)
+    with estate.Session() as db:
+        db.query(RemediationItemFingerprint).filter_by(scan_run_id=run).delete()
+        assert db.query(RemediationItem).filter_by(scan_run_id=run, slug=CATCHALL).delete()
+        left = {i.slug for i in db.query(RemediationItem).filter_by(scan_run_id=run)}
+        assert left and "plaintext-http-exposure" not in left
+        db.commit()
+    finding = next(f for f in _latest(estate, run) if f["title"] == "Plaintext Kafka listener detected")
+    assert _story(estate, finding, run)["theme_status"] == "undeterminable"
 
 
 @pytest.mark.parametrize("family", ["broker", "kerberos_rc4", "tls_self_signed"])

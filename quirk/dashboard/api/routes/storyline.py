@@ -59,7 +59,7 @@ from quirk.intelligence.remediation import (
     item_progress,
 )
 from quirk.intelligence.remediation_persist import _select_constituent_findings
-from quirk.models import RemediationItem, RemediationItemFingerprint
+from quirk.models import RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG, _classify_finding
 from quirk.ticketing.base import TicketingChannel
 
@@ -137,33 +137,19 @@ def _theme_attribution_for_finding(
     )
 
 
-def _no_theme_claims(
-    db: Session, run_id: Optional[str], title: str, severity: Any, category: Any,
-) -> bool:
-    """Whether it is TRUE that no theme claims a finding with no stored link.
+def _type_has_theme(title: str, severity: Any, category: Any) -> bool:
+    """Whether the snapshot writer's own rule puts this finding in any theme.
 
-    Phase 275. True when the finding's type maps to no theme, or when this
-    scan's stored roadmap raised none of the themes it maps to. False when a
-    link should exist but does not: the scan stored no roadmap (a legacy scan, a
-    sensor push, a failed snapshot write), or stored the theme without this
-    finding (a scan stored under an older title). The type rule is the snapshot
-    writer's own selector, never a copy of it.
+    Phase 275: with no stored link, this separates "its type maps to no theme"
+    from "no link is on record" (a legacy scan, a sensor push, a failed snapshot
+    write, a scan stored by an older version, or a roadmap that did not raise the
+    theme). It calls the writer's selector, never a copy of the rule.
     """
     finding = {"title": title, "severity": severity, "category": category}
-    themes = {
-        slug
-        for slug, (kind, titles) in REMEDIATION_CONSTITUENCY.items()
-        if _select_constituent_findings(kind, titles, [finding])
-    }
-    if not themes:
-        return True
-    raised = {
-        slug
-        for (slug,) in db.query(RemediationItem.slug).filter(
-            RemediationItem.scan_run_id == run_id
-        )
-    }
-    return bool(raised) and not raised & themes
+    return any(
+        _select_constituent_findings(kind, titles, [finding])
+        for kind, titles in REMEDIATION_CONSTITUENCY.values()
+    )
 
 
 def _theme_attribution(
@@ -187,9 +173,9 @@ def _theme_attribution(
     `remediation_item_fingerprints` table, including a pre-Phase-179 DB
     raising `OperationalError: no such table`). The seventh,
     `theme_status` (Phase 269 D-08), is never `None`: it is `themed`,
-    `no_theme`, or `undeterminable`. `no_theme` means no theme claims the
-    finding in this scan; a link that should be stored but is not reads
-    `undeterminable` (`_no_theme_claims`; Phase 275, amending 269 D-08). The whole block is wrapped
+    `no_theme`, or `undeterminable`. `no_theme` means the finding's type
+    maps to no theme; a type that has one but no stored link reads
+    `undeterminable` (`_type_has_theme`; Phase 275, amending 269 D-08). The whole block is wrapped
     in the same advisory try/except posture `_derive_roadmap` uses, so a
     fingerprint-join failure never turns a 200 into a 500 and never blanks
     the narrative section assembled independently by the caller.
@@ -239,7 +225,7 @@ def _theme_attribution(
         slugs = sorted({row.slug for row in rows if row.slug})
 
         if not slugs:
-            if _no_theme_claims(db, run_id, cli_title, severity, category):
+            if not _type_has_theme(cli_title, severity, category):
                 result["theme_status"] = "no_theme"
             return result  # A1 — no theme (e.g. untrusted CA), or none stored.
 

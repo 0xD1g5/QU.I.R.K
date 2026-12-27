@@ -222,8 +222,8 @@ class FindingStoryline(BaseModel):
     theme_closed_count: Optional[int] = None
     finding_position: Optional[int] = None
     # Phase 269 / D-08, amended by Phase 275: closed.  "no_theme" is a real
-    # absence (no theme claims the finding in this scan); "undeterminable" is a
-    # link that should be stored but is not, an unbridged title or a failed join.  The default is the honest answer when nothing set it.
+    # absence (the finding's type maps to no theme); "undeterminable" is a type
+    # that has one with no stored link, an unbridged title or a failed join.  The default is the honest answer when nothing set it.
     theme_status: Literal["themed", "no_theme", "undeterminable"] = "undeterminable"
 
 
