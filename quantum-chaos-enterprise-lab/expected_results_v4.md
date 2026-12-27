@@ -377,16 +377,21 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 
 > **Profile name note:** The Docker Compose profile is `dnssec` (compose is the source of truth). The v3 oracle used the service name `bind9` — that was a drift error, corrected here.
 
-The lab serves four zones from `bind9/zones.conf`; keys and denial-of-existence records come from
-`bind9/generate-zones.sh`.
+The lab serves one parent zone, `chaos.local`, and four signed or unsigned child zones from
+`bind9/zones.conf`. The zone files under `bind9/zones/` are written by `bind9/generate-zones.sh`
+when the image is built, with fresh keys each time, so **key tags change on every regeneration and
+no oracle quotes one**. A container that is already running keeps the zones it was built with:
+rebuild the image (`./lab.sh up --build`, or `docker compose --profile dnssec up -d --build`) to
+pick up new zones. `tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline.
 
-| Zone | Algorithm | Algorithm ID | Denial of existence | Expected Finding (dashboard title) | Severity |
-|------|-----------|-------------|---------------------|-----------------------------------|----------|
-| weak.chaos.local | RSASHA1 | 5 | NSEC | `DNSSEC: RSASHA1` (SHA-1 collision-vulnerable) | CRITICAL |
-| weak.chaos.local | — | — | NSEC | `DNSSEC: NSEC` (zone enumeration by walking) | MEDIUM |
-| unsigned.chaos.local | NONE | — | — | `DNSSEC: NONE` (unsigned zone, responses unauthenticated) | HIGH |
-| safe.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | (none — clean baseline) | — |
-| broken.chaos.local | ECDSAP256SHA256 | 13 | — | DS key-tag mismatch (`DNSSEC: DS MISMATCH`, HIGH) — not asserted here: the DS record sits at the zone apex rather than in a parent zone, and no lab run has confirmed the scanner reads it | — |
+| Zone | Algorithm | Algorithm ID | Denial of existence | DS in `chaos.local` | Expected Finding (dashboard title) | Severity |
+|------|-----------|-------------|---------------------|---------------------|-----------------------------------|----------|
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: RSASHA1` (SHA-1 collision-vulnerable) | CRITICAL |
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: NSEC` (zone enumeration by walking) | MEDIUM |
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: SHA1 DS` (the DS record uses a SHA-1 digest) | HIGH |
+| unsigned.chaos.local | NONE | — | — | none | `DNSSEC: NONE` (unsigned zone, responses unauthenticated) | HIGH |
+| safe.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | SHA-256 digest matching the key | (none — clean baseline) | — |
+| broken.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | digest of a key the zone does not publish | `DNSSEC: DS MISMATCH` (DS key tag matches no DNSKEY) — the only finding | HIGH |
 
 **CBOM note (Phase 255):** the CBOM classifier rates DNSSEC algorithms 13 (`ECDSAP256SHA256`) and
 14 (`ECDSAP384SHA384`) at NIST level 0, so their algorithm components are labelled
@@ -403,13 +408,26 @@ connectors:
     - weak.chaos.local
     - unsigned.chaos.local
     - safe.chaos.local
+    - broken.chaos.local
   dnssec_resolver: "127.0.0.1:15353"
 ```
 ```
 docker compose --profile dnssec up -d && sleep 5
 quirk --config config.yaml
 ```
-**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive 1 CRITICAL (`DNSSEC: RSASHA1`) and 1 MEDIUM (`DNSSEC: NSEC`) finding for weak.chaos.local and 1 HIGH (`DNSSEC: NONE`) finding for unsigned.chaos.local; safe.chaos.local (ECDSAP256SHA256 + NSEC3) produces none. The dashboard lists them on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
+**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive, from the live run of 2026-12-27 (Phase 276, evidence `276-evidence/live-lab/findings-summary.txt`, report list equal to the dashboard list), these five findings and no other (one CRITICAL, three HIGH, one MEDIUM):
+
+| Host | Port | Severity | Title |
+|------|------|----------|-------|
+| weak.chaos.local | 15353 | CRITICAL | `DNSSEC: RSASHA1` |
+| weak.chaos.local | 15353 | HIGH | `DNSSEC: SHA1 DS` |
+| weak.chaos.local | 15353 | MEDIUM | `DNSSEC: NSEC` |
+| unsigned.chaos.local | 15353 | HIGH | `DNSSEC: NONE` |
+| broken.chaos.local | 15353 | HIGH | `DNSSEC: DS MISMATCH` |
+
+`safe.chaos.local` (ECDSAP256SHA256 + NSEC3, DS matching its key) gives none, and `broken.chaos.local` gives exactly one title. There is no "DNSSEC checks not completed" finding in this lab; one would mean a regression (a parent that did not answer the DS or NSEC query). The dashboard lists the findings on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
+
+**What this lab does and does not prove about DS (D-27).** The lab's single BIND server hosts the parent `chaos.local` and every child, so it shows the DS findings (`SHA1 DS`, `DS MISMATCH`) end to end but is **not** the proof that the scanner reads DS from the parent zone: the same server would answer a DS query asked of the child's own name too. The proof is the unit tests with a separate parent and child server, `tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone` and `::test_ds_at_the_child_is_never_used`.
 
 **A zone that answers SERVFAIL is not an unsigned zone (Phase 257).** Only a DNSKEY answer with
 rcode NOERROR and no DNSKEY record is an unsigned zone, so only `unsigned.chaos.local` may give
@@ -419,13 +437,6 @@ per-target error row (port 0, protocol `ERROR`), which both surfaces show as an 
 "Informational protocol observation" and which counts as one scan error; when no zone answered the
 DNSSEC phase is skipped with reason `unexpected-response` (one `ADVISORY` row; the report shows the
 INFO "Connector skipped — no target answered" and the dashboard shows no finding).
-
-**Live state (known lab defect, not a scanner result):** BIND currently refuses to load the
-`weak`, `safe` and `broken` zone files (their placeholder key and signature records fail to
-parse), so those zones answer SERVFAIL and only `unsigned.chaos.local` loads. Until the zone files
-are fixed, a run against this lab gives the HIGH `DNSSEC: NONE` for `unsigned.chaos.local` and one
-INFO error row per configured failing zone, and none of the `weak.chaos.local` findings in the
-table above. Before Phase 257 each failing zone was misreported as a HIGH `DNSSEC: NONE`.
 
 **Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
 
@@ -1176,7 +1187,17 @@ docker compose --profile adcs up -d && sleep 12
 quirk --config config.yaml
 ```
 
-**Expected:** ADCS scanner returns **1 HIGH weak-signature-hash finding** (`AD CS CA certificate uses a weak signature hash`, QuirkLabCA RSA-1024 SHA-1; one finding per CA by primary reason), **1 HIGH ESC1 finding** (`AD CS certificate template allows ESC1 escalation`, BadTemplate-ESC1), **0 from SafeTemplate**, and **one INFO finding** `AD CS escalation checks not observable over LDAP` per host and port, naming the four non-LDAP-observable ESC classes (ESC4, ESC5, ESC7, ESC8 per D-80-R8); the scanner still records one LOW `coverage-gap` endpoint row per class. Since Phase 256 these are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator, and the INFO gap counts in the Identity score. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+**Expected (live run of 2026-12-27, Phase 276; evidence `276-evidence/live-lab/findings-summary.txt`, report list equal to the dashboard list):** the ADCS scanner returns exactly these three findings on `localhost` port 38910, and nothing else for the target:
+
+| Severity | Title | Names |
+|----------|-------|-------|
+| HIGH | `AD CS CA certificate uses a weak signature hash` | QuirkLabCA, signed with `sha1` (one finding per CA, by primary reason; the RSA-1024 key is the same row) |
+| HIGH | `AD CS certificate template allows ESC1 escalation` | BadTemplate-ESC1 |
+| INFO | `AD CS escalation checks not observable over LDAP` | ESC4, ESC5, ESC7, ESC8 (one finding per host and port) |
+
+Nothing comes from SafeTemplate. The scanner still records one LOW `coverage-gap` endpoint row per class; the INFO gap counts in the Identity score. These are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator. The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+
+**Two fixtures are deliberate (D-18).** The lab directory is OpenLDAP with a trimmed msPKI schema, not Active Directory. It returns the CA certificate as the attribute `cACertificate;binary` (the LDAP binary option) and its schema has no `msPKI-Minimal-Key-Size`. The scanner reads the certificate through the option and reads nothing it lacks, so the weak CA and ESC1 are found and no check is reported as lost. **If a run here ever shows `AD CS checks not completed`, that is a regression in the scanner, not a lab state.**
 
 **Ports:** `38910/tcp` (LDAP) — chosen to avoid 38900 (`smime` profile), 636 (`ldaps`), and 389 (`kerberos`). LDAPS intentionally **not** exposed in Phase 80; deferred to a Phase 82 follow-up.
 

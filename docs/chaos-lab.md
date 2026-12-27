@@ -445,19 +445,23 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-ldaps` for the
 
 ### 3.12 dnssec Profile (first released in 4.10.0)
 
-The `dnssec` profile ships a BIND9 authoritative nameserver pre-configured with intentionally weak DNSSEC signing — `RSASHA1` algorithm zones and an unsigned test zone — designed to exercise QU.I.R.K.'s DNS cryptography audit path. It is the canonical chaos lab target for DNSSEC weakness detection.
+The `dnssec` profile ships a BIND9 authoritative nameserver pre-configured with intentionally weak DNSSEC signing — an `RSASHA1` zone with a SHA-1 DS record, an unsigned zone, and a zone whose DS record matches no key — designed to exercise QU.I.R.K.'s DNS cryptography audit path. It is the canonical chaos lab target for DNSSEC weakness detection.
 
 | Port        | Service      | Protocol | Finding Tag                       |
 |-------------|--------------|----------|-----------------------------------|
-| 15353/udp   | bind9-dnssec | DNS/UDP  | all three DNSSEC findings, on the report and the dashboard: `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` (unsigned zone) HIGH, `DNSSEC: NSEC` MEDIUM |
+| 15353/udp   | bind9-dnssec | DNS/UDP  | all five DNSSEC findings, on the report and the dashboard: `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: SHA1 DS` HIGH, `DNSSEC: NONE` (unsigned zone) HIGH, `DNSSEC: DS MISMATCH` HIGH, `DNSSEC: NSEC` MEDIUM |
 | 15353/tcp   | bind9-dnssec | DNS/TCP  | no findings of its own: TCP only carries a retry of a truncated UDP reply |
 
 The scanner sends every DNSSEC query (NS, DNSKEY, DS and the NSEC probe) over UDP first and retries over
 TCP only when the UDP reply is truncated (dnspython's `udp_with_fallback`). Each finding is recorded
 against port 15353 with protocol `DNSSEC`, never against a transport, so the findings cannot be split
-by UDP and TCP. `RSASHA1` and `NSEC` both come from the `weak.chaos.local` zone (RSASHA1-signed, with
-NSEC records); the unsigned-zone finding comes from `unsigned.chaos.local`. The scanner only reaches
+by UDP and TCP. `RSASHA1`, `NSEC` and `SHA1 DS` all come from the `weak.chaos.local` zone (RSASHA1-signed, with
+NSEC records and a SHA-1 DS record in the parent); the unsigned-zone finding comes from `unsigned.chaos.local`;
+`DS MISMATCH` comes from `broken.chaos.local`, whose parent DS record names a key the zone does not publish.
+`safe.chaos.local` gives no finding. The scanner only reaches
 port 15353 when `connectors.dnssec_resolver` is set to `127.0.0.1:15353`; without it, queries go to port 53.
+The zone files are generated when the image is built (`bind9/generate-zones.sh`), so key tags change on every
+rebuild, and a running container keeps its old zones until you rebuild with `./lab.sh up --build`.
 
 **Start:**
 
@@ -470,6 +474,8 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 - `RSASHA1` weak-algorithm signing detected — CRITICAL
 - Unsigned zone present — HIGH
 - `NSEC` (non-authenticated denial of existence) in use — MEDIUM
+- SHA-1 digest in the DS record of `weak.chaos.local` (`DNSSEC: SHA1 DS`) — HIGH
+- DS record of `broken.chaos.local` matches none of its keys (`DNSSEC: DS MISMATCH`) — HIGH, and the only finding for that zone
 
 Only `unsigned.chaos.local` may give the unsigned-zone finding: the scanner treats a zone as
 unsigned only when the nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. A
@@ -477,12 +483,10 @@ zone that answers SERVFAIL is a target that did not answer, not an unsigned zone
 "Informational protocol observation" error row (one scan error) when another zone answered, and the
 DNSSEC phase is skipped when none did.
 
-**Known lab defect:** BIND currently refuses to load the `weak`, `safe` and `broken` zone files
-(their placeholder key and signature records fail to parse), so those zones answer SERVFAIL and
-only `unsigned.chaos.local` loads. Until the zone files are fixed, a run against this lab shows
-the `DNSSEC: NONE` HIGH for `unsigned.chaos.local` plus one INFO error row per configured failing
-zone, and not the `RSASHA1` and `NSEC` findings listed above. That is the lab, not a scanner
-result; earlier scanner versions reported each failing zone as `DNSSEC: NONE` instead.
+The lab's single server hosts the parent zone `chaos.local` and every child, so it shows the DS findings
+but does not prove that the scanner reads DS from the parent; the unit tests with separate servers in
+`tests/test_dnssec_truth_276.py` do. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the
+other three zones to see `DNSSEC: DS MISMATCH`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-dnssec`
 
@@ -1198,7 +1202,9 @@ The no-write and AST-gate guarantees are also exercised by `tests/test_adcs_no_w
 for the host and port, naming the four non-LDAP-observable classes (ESC4, ESC5, ESC7, ESC8). The scanner still
 records one LOW `coverage-gap` row per class; the finding counts in the Identity score. The endpoints
 (`protocol="ADCS"`) count toward the Identity scoring domain. These titles are derived from the scanner's
-source; the live profile was not re-run for Phase 256 (unverified-live).
+source and were confirmed by a live scan of this profile on 2026-12-27 (Phase 276).
+The lab returns the CA certificate as `cACertificate;binary` and its trimmed schema has no
+`msPKI-Minimal-Key-Size`; both are deliberate, and an `AD CS checks not completed` finding here would be a regression.
 Only the CA row carries a key, so only the CA's key algorithm (RSA) reaches the CBOM. No certificate enrollment, no CSR generation, no LDAP modify/add/delete
 operations (privacy invariant, enforced by ADCS-09). Idempotent — the seed sidecar uses
 `ldapadd -c` and swallows exit code 68.
@@ -1708,7 +1714,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 14443     | tls-rsa1024                | phaseA           | CERT_RSA_1024                                                                                 |
 | 15001     | tls-altport                | phaseA           | TLS_ON_ODD_PORT                                                                               |
 | 15353/tcp | bind9-dnssec               | dnssec           | none of its own: TCP only retries a truncated UDP reply (see §3.12)                           |
-| 15353/udp | bind9-dnssec               | dnssec           | `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` HIGH, `DNSSEC: NSEC` MEDIUM (needs `dnssec_resolver`) |
+| 15353/udp | bind9-dnssec               | dnssec           | `DNSSEC: RSASHA1` CRITICAL, `SHA1 DS`, `NONE` and `DS MISMATCH` HIGH, `NSEC` MEDIUM (needs `dnssec_resolver`) |
 | 15432     | postgres-plain             | phaseA           | DB_PLAINTEXT_POSTGRES                                                                         |
 | 15443     | tls-sha1                   | phaseA           | CERT_SHA1_SIG: HIGH "TLS certificate uses a weak signature hash" (CA-issued SHA-1 leaf, Phase 238) |
 | 15449     | keycloak-tls               | identity         | IDP_TLS                                                                                       |
