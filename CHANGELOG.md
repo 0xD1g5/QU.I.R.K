@@ -6,6 +6,39 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say plainly what they could not
+check. The first scan after upgrading can show new scan errors, and lower confidence, on targets where checks were
+silently lost before. Scoring rules are unchanged.
+
+### Fixed
+
+- AD CS: a CA certificate returned as `cACertificate;binary`, or under any other attribute option, is now read, so a
+  CA with a weak signature hash or a small RSA key is reported instead of being skipped.
+- AD CS: the scanner asks only for attributes the directory's schema publishes, so a directory without an attribute
+  that no check reads (such as `msPKI-Minimal-Key-Size`) no longer loses every template check.
+- AD CS: a check that gave no result, such as an unreadable CA certificate, a missing schema attribute, a search that
+  ended in an LDAP error, or a certificate container the directory reports as missing, is now one INFO finding,
+  "AD CS checks not completed", that says what was lost. Before, such a row read as "Informational protocol
+  observation", or nothing was recorded. No finding for the lost part is not a clean result.
+- DNSSEC: DS records are now read from the parent zone's nameservers. Before, the scanner looked for them at the
+  zone itself, where a real zone does not publish them, so a broken or SHA-1 DS record at the parent was usually not
+  found. The scanner now sends one DS query to the parent zone's nameservers for each signed zone.
+- DNSSEC: every nameserver of a zone is asked, and the chain is judged for each one, so a zone is no longer called
+  unsigned or valid because the first nameserver that answered said so. When only some nameservers fail, the "DNSSEC:
+  DS MISMATCH" finding names them.
+- DNSSEC: a DS or NSEC check that gets no answer is now one INFO finding, "DNSSEC checks not completed", counted as a
+  scan error, instead of being read as "no record". It also stops a scan from marking earlier findings for the
+  same zone as resolved.
+- DNSSEC: a zone that a validating resolver refuses because its chain of trust is broken is now assessed through the
+  zone's own nameservers, instead of reading as unreachable.
+- Kerberos: a domain controller in a child domain (for example `dc.ad.corp.com` serving `AD.CORP.COM`) is now
+  found and reported under its real realm. When the first guess, the last two labels of the name, is wrong, the
+  scanner asks the same host for the realm its reply, its directory or its parent domain names. This adds failed
+  ticket requests to the domain controller's log.
+- Kerberos: a KDC addressed by IP address that sends nothing is now reported as a KDC that did not answer, not as
+  an unknown realm, and a KDC that listens only on UDP is now assessed. One deadline of four times
+  `scan.timeouts.kerberos_seconds` now covers every connect, request and reply for a target.
+
 ## [5.34.1] - 2026-12-27
 
 This patch corrects two dashboard pages that could state something untrue, and one recommendation. No score

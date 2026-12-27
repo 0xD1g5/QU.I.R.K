@@ -512,6 +512,28 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > realm-unknown row because the rootDSE read used a subtree search, which Samba rejects; it is now a
 > base-scope search.
 
+> **Live result, 2026-12-27 (Phase 276, scratch ports, names `dc.*` mapped to `127.0.0.1`, KDC on
+> `127.0.0.1:18088` and LDAP on `18389`; three runs per case, old scanner and new scanner).** The real
+> realm is `QUIRK.LAB`. Evidence is in the phase directory, not in this repo.
+>
+> | Case | Old scanner | New scanner |
+> |---|---|---|
+> | Host name whose last two labels are the real realm | `etype:18` under `QUIRK.LAB`, 3 of 3 | the same, 3 of 3, no extra probe |
+> | IP target `127.0.0.1` | `etype:18` under `QUIRK.LAB`, 3 of 3 | the same, 3 of 3 (one run waited out a dropped request) |
+> | Host name with a wrong first guess (`dc.quirk.corp.com`, first realm `CORP.COM`) | `kerberos-etypes-unavailable-principal-unknown` under `CORP.COM`, 3 of 3 | one run `etype:18` under `QUIRK.LAB`, found through the rootDSE; one `kerberos-unreachable` (dropped requests); one principal unknown under `CORP.COM` with `realms_tried` showing `QUIRK.LAB` unreachable |
+> | Wrong first guess, account that does not exist | principal unknown under `CORP.COM`, 3 of 3 | principal unknown under `QUIRK.LAB` with `realms_tried`, 2 of 3; one `kerberos-unreachable` |
+> | IP address with nothing listening | `kerberos-unreachable`, "realm unknown ...", 3 of 3 | `kerberos-unreachable`, "the KDC did not answer ...", 3 of 3 |
+>
+> **Samba answers an unknown realm with error 6 and echoes the realm it was asked**, so the reply
+> and the placeholder reply name nothing here; the realm is found through the rootDSE. **This lab KDC
+> drops about half of all requests**: 48 tries per leg, interleaved old and new scanner, gave TCP
+> zero-byte closes 26 of 48 (old) against 27 of 48 (new) and UDP timeouts 22 of 48 against 21 of 48. The
+> rates are the same for both scanners, so the lab drops requests, not the scanner, and one run can
+> still miss the realm. More realms tried means more chances to meet a drop.
+> **Not measured:** the reply shapes of a real Microsoft Active Directory domain controller (error 68
+> naming the real realm). Only Samba was run live; the Microsoft and MIT shapes are covered by tests
+> that replay those replies.
+
 | Port | Service | Etype ID | Etype Name | Expected Row | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|
 | 88 | samba-dc | 18 | aes256-cts-hmac-sha1-96 | `etype:18:aes256-cts-hmac-sha1-96` KERBEROS endpoint, no finding | SAFE |

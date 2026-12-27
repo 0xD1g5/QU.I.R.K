@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,082 lines, in reading order.
+Five guides, 9,260 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -987,11 +987,17 @@ sub-table.
 How each slot bounds a probe:
 
 - **DNSSEC** and **SAML**: `dnssec_seconds` and `saml_seconds` are per-target deadlines. DNSSEC shares one
-  deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
+  deadline across every query for one zone, and splits it into stages: finding the nameservers and asking
+  each of them for the DNSKEY records end by 60% of the deadline (the nameservers share that time equally,
+  so many nameservers with a low timeout each get a short slice, and a single slow nameserver gets at most
+  60% of the timeout, less the time its name lookup took); the NSEC probe gets half of what is then left,
+  in up to two equal tries; the DS check, which asks the parent zone's nameservers, gets the rest. SAML shares one deadline
   across every redirect hop of the metadata fetch.
-- **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
-  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP and LDAP legs, and for a
-  target written as an IP address a fourth for the realm probe). The LDAP leg has one hard deadline of
+- **Kerberos**: a Kerberos target has one deadline of 4 x kerberos_seconds
+  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`) that covers every connect to every address the name resolves
+  to, every request and every reply, on every leg. Each leg gets `kerberos_seconds` or the time left on that
+  deadline, whichever is smaller. For a target written as an IP address, the placeholder-realm probe is one slice: TCP gets half
+  of it and UDP the rest. A realm that no longer fits the deadline is not probed. The LDAP leg has one hard deadline of
   `kerberos_seconds` covering connect, bind and its directory reads (Phase 266). Name resolution is not
   bounded on any leg.
 - **Not bounded by the SAML deadline:** a peer that drip-feeds bytes (the HTTP read timeout restarts on
@@ -1009,7 +1015,7 @@ How each slot bounds a probe:
 | `jwt_seconds` | int | `10` | JWT/REST endpoint probes |
 | `container_seconds` | int | `120` | Container image binary scans (per image) |
 | `source_seconds` | int | `300` | Source-tree crypto scan (per repo) |
-| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (per-target deadline) |
+| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (one deadline per zone, split into stages) |
 | `saml_seconds` | int | `10` | SAML metadata fetch (per-target deadline across redirect hops) |
 | `kerberos_seconds` | int | `10` | Kerberos KDC probe (per leg; up to 4 x this value per target) |
 | `vault_seconds` | int | `10` | HashiCorp Vault / KMS API call |
@@ -1151,7 +1157,7 @@ connector disposition table" below for all 25 keys.
 | `enable_azure` | bool | `false` | Enable Azure cloud connector (Key Vault, App Gateway) |
 | `enable_adcs` | bool | `false` | AD CS LDAP connector — inventories certificates issued by an Active Directory Certificate Services CA. The `enable_adcs` key is honored from release 5.19.0; earlier releases silently dropped it. Requires `quirk-scanner[adcs]` (ldap3). |
 | `adcs_targets` | list[string] | `[]` | LDAP URLs for AD CS discovery (e.g. `ldap://dc.corp.com:389`). Like every connector list field, a single value is read as one target and `null` or `""` as no targets. |
-| `adcs_search_base` | string | `null` | LDAP search base DN (e.g. `dc=corp,dc=com`) |
+| `adcs_search_base` | string | `null` | Domain base DN (e.g. `dc=corp,dc=com`), used only when the directory does not publish its configuration naming context |
 | `adcs_user` | string | `null` | LDAP bind username (no example value shipped — do not template credential-shaped strings into a client config) |
 | `adcs_password` | string | `null` | LDAP bind password — in real use leave it unset and export `QUIRK_ADCS_PASSWORD` instead (see "Credential environment variables"); never write it inline |
 | `adcs_timeout` | int | `10` | Per-connection timeout (seconds) for AD CS LDAP queries |
@@ -1229,16 +1235,16 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `jwt_targets` | list[str] | `[]` | `enable_jwt` | REST endpoint URLs for the JWT/API scanner |
 | `container_targets` | list[str] | `[]` | `enable_container` | Docker image refs for the container/binary scanner |
 | `source_targets` | list[str] | `[]` | `enable_source` | Local repository directory paths for the source scanner (URLs are rejected — clone first) |
-| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased. An IP address is never used as the realm: the scanner asks the KDC, then the directory's rootDSE, and if neither names a realm the target gets a "realm unknown" coverage row. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
+| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the first realm tried is the last two labels, uppercased. If the KDC answers that realm with a wrong-realm or unknown-principal error, or names another realm, the scanner asks the same host again, once per realm, for the realm named by its reply, by its placeholder reply, by its directory rootDSE and finally its own parent domain name, and reports the realm that answers. An IP address is never used as the realm: the scanner asks the KDC (TCP, then UDP), then the directory's rootDSE. If neither names a realm, the target gets a coverage row that reads "the KDC did not answer" when nothing replied, or "realm unknown" when the KDC replied without a realm. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
 | `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string with no backslash (write `Administrator` or `Administrator@REALM`) |
 | `saml_targets` | list[str] | `[]` | `enable_saml` | SAML IdP/SP metadata URLs |
-| `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture |
-| `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver host used for DNSSEC lookups |
+| `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture. The zone's own nameservers are asked for its keys, and its parent zone's nameservers for its DS records |
+| `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver (`host` or `host:port`) used to find nameservers for DNSSEC lookups. It also finds the nameservers of each zone's parent zone, and those nameservers receive one DS query per signed zone, on the resolver's port. Without it, the system resolver finds them and the queries go to port 53 |
 | `smime_targets` | list[str] | `[]` | `enable_smime` | LDAP URLs for S/MIME certificate discovery |
 | `smime_search_base` | str | `null` | `enable_smime` | LDAP search base DN for S/MIME discovery |
 | `smime_timeout` | int (1-300s) | `10` | `enable_smime` | Per-connection LDAP timeout for S/MIME queries |
 | `adcs_targets` | list[str] | `[]` | `enable_adcs` | LDAP URLs for AD CS discovery |
-| `adcs_search_base` | str | `null` | `enable_adcs` | LDAP search base DN for AD CS discovery |
+| `adcs_search_base` | str | `null` | `enable_adcs` | Domain base DN (for example `dc=corp,dc=com`) used to build the configuration naming context (`CN=Configuration,` plus this value) when the directory does not publish one in its rootDSE. A directory that does publish one ignores this setting |
 | `adcs_user` | str | `null` | `enable_adcs` | LDAP bind username (identifier, not a secret — D-04) |
 | `adcs_timeout` | int (1-300s) | `10` | `enable_adcs` | Per-connection LDAP timeout for AD CS queries |
 | `aws_region` | str | `"us-east-1"` | `enable_aws` / `enable_s3` / `enable_k8s` | AWS region for the cloud connector |
@@ -2314,7 +2320,7 @@ scan-behavior surface in Phase 198), each following the delta-only precedence ru
 | JWT timeout | `scan.timeouts.jwt_seconds` | integer seconds, 1-600 | `10` |
 | Container timeout | `scan.timeouts.container_seconds` | integer seconds, 1-600 | `120` |
 | Source timeout | `scan.timeouts.source_seconds` | integer seconds, 1-600 | `300` |
-| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (per-target deadline) | `10` |
+| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (one deadline per zone, split into stages) | `10` |
 | SAML timeout | `scan.timeouts.saml_seconds` | integer seconds, 1-600 (per-target deadline across redirect hops) | `10` |
 | Kerberos timeout | `scan.timeouts.kerberos_seconds` | integer seconds, 1-600 (per leg; up to 4 x this value per target) | `10` |
 | Vault timeout | `scan.timeouts.vault_seconds` | integer seconds, 1-600 | `10` |
@@ -5496,23 +5502,82 @@ signing algorithms (RSASHA1, RSASHA256, ECDSAP256SHA256, ED25519, etc.) against 
 (`nsec-exposure`), a DS record that matches no DNSKEY (`ds-chain-broken`), and SHA-1 DS
 digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependency.
 
-A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with
+A zone is unsigned only when its authoritative nameservers answer the DNSKEY query with
 NOERROR and no DNSKEY record, and that answer must carry the authoritative-answer (AA) flag.
 This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
 zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has
 NS records but none of whose nameserver names resolves to an address: the scanner then asks the
 configured resolver itself and trusts its answer without AA, since a recursive resolver never
 sets it. A name with no NS records (for example `www.example.com`) is not a zone and gives no
-row. The scanner asks each of
-the zone's nameservers in turn, within the DNSSEC timeout, and the first authoritative NOERROR
-answer decides whether the zone is signed or unsigned. A SERVFAIL, REFUSED or NXDOMAIN reply, a
-NOERROR reply without AA (a referral or a lame server), or no answer moves on to the next
-nameserver, so the result does not depend on nameserver order. Only when no nameserver answers
-authoritatively is the zone a target that did not answer: it produces no `unsigned-zone` row and
-no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
+row.
+
+The scanner asks every distinct address of the zone's nameservers, not only the first one that
+answers. Nameserver names are resolved to IPv4 addresses (A records). A server that is silent,
+answers SERVFAIL, REFUSED or NXDOMAIN, or answers NOERROR without AA (a referral or a lame
+server) has given no authoritative answer. If any authoritative answer carries a DNSKEY, the zone
+is signed, and the keys of all such answers are listed together. The zone is unsigned only when
+every authoritative answer lacks a DNSKEY. The result does not depend on nameserver order. If
+nameservers disagree (one signed, one not, or different keys), the scanner logs it and stores it
+with the row; the disagreement is not a finding by itself. A DNSKEY answer that holds no usable
+key is neither signed nor unsigned: it never outvotes a valid answer, and a zone whose only
+answers are of that kind is a target that did not answer, not a clean one. Only when no nameserver
+answers authoritatively is the zone a target that did not answer: it produces no `unsigned-zone`
+row and no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
 (it counts as one scan error and can lower confidence); when no zone answered, the DNSSEC
 phase is skipped with reason `unexpected-response`. Rows stored by earlier scans keep their
 finding until the zone is scanned again.
+
+Finding the nameservers can fail on a validating resolver, which answers SERVFAIL for exactly the
+zones whose chain of trust is broken. So the lookups of nameserver names and addresses set the DNS
+checking-disabled flag: always toward `dnssec_resolver`, and on the system resolver as one retry
+after it refused. That lookup only finds addresses. The zone's own nameservers are what is judged,
+so a zone a validating resolver refuses is still assessed.
+
+DS records are read from the parent zone, never from the zone itself. The scanner walks up the
+name until an ancestor has nameservers (for `example.com`, the `com` servers), finds that zone's
+nameservers the same way as the zone's own, and asks them in turn for the DS records until one
+answers authoritatively. An authoritative empty answer, or NXDOMAIN, means there is no DS at the
+parent; no row is made for that. A server that answers as the zone itself, not as its parent, is
+skipped. A DS record served by the zone itself is ignored. There is no fallback to a recursive
+resolver, so if no parent nameserver answers authoritatively, the DS check is not completed (see
+below). The one exception: when `dnssec_resolver` is set and none of the parent's nameserver names
+resolves to an address, the scanner asks the configured resolver itself, as it does for the zone,
+so that DS answer can come from the resolver and is accepted without AA.
+
+This means the scanner contacts more than the zone's own nameservers. For each signed zone it
+sends one DS query to the parent zone's nameservers, one at a time and stopping at the first
+authoritative answer, so the parent's servers (the TLD's, for a public zone) see one query from
+the scanning host. When `dnssec_resolver` is set, the resolver finds the parent's nameservers and
+those nameservers are queried on the resolver's port (for the lab, 15353). An unsigned zone gets
+no DS query at all and stays HIGH "DNSSEC: NONE", even when its parent publishes a DS record.
+
+The chain is judged for each nameserver on its own, never on the combined keys, because a
+validating resolver sees one server's keys. When DS records were read, the zone gets the HIGH
+"DNSSEC: DS MISMATCH" finding if any signed nameserver's own keys match none of the DS key tags,
+or if one nameserver answered unsigned while another is signed. When only some nameservers fail,
+the finding's description names them. A SHA-1 DS digest is reported even when a SHA-256 DS sits
+beside it. The scanner compares key tags only. It does not check the signatures, does not
+recompute the DS digest and does not validate the chain up to the root, so a clean result here
+is not a statement that a validating resolver would accept the zone.
+
+A DS check or NSEC check that gets no answer is not the same as a record that is absent. If a DS
+or NSEC query times out, errors, returns an error code or a non-authoritative answer, the scanner
+stores the check as not completed and adds one row for the zone, which reads as the INFO finding
+"DNSSEC checks not completed" and names the check or checks that were lost. That row counts as one
+scan error and can lower confidence, and it stops a scan from marking earlier findings for the
+same zone as resolved. The absence of a DS or NSEC finding on such a zone is not a clean result:
+re-scan once the parent zone's or the zone's nameservers answer.
+
+The DNSSEC timeout (`scan.timeouts.dnssec_seconds`, default 10 s) is one deadline for the whole
+zone, and each stage has its own share of it. Finding the nameservers and asking for the DNSKEY
+records end by 60% of the deadline (name lookup may use up to half of that), and the nameservers
+share that time equally, so with many nameservers and a low timeout each gets a short slice. The
+trade-off: a single slow nameserver gets at most 60% of the timeout (6 s of 10 s) for its DNSKEY
+answer, less the time its name lookup took. The NSEC probe gets half of the time left after that,
+with up to two tries (the first signed server, then the next) of equal length. The DS check gets
+everything that is left; finding the parent's nameservers may use up to half of it, and each
+parent nameserver is asked with the time left divided by the number still to ask, but by no more
+than three, so a TLD's 13 servers still leave each one a usable slice.
 
 ##### Kerberos scanner
 
@@ -5545,7 +5610,8 @@ does not exist, and for an IP-literal realm, plus 5 at the default 10 s timeout)
 `kerberos-etypes-unavailable-principal-unknown`, or as `kerberos-unreachable` when the UDP reply
 did not arrive through Docker Desktop's UDP proxy.
 
-If the KDC answers that the probe principal is unknown, the scanner emits the row
+If the KDC answers that the probe principal is unknown (for a host-name target, after the other
+realms described below have been tried), the scanner emits the row
 `kerberos-etypes-unavailable-principal-unknown`. This is an assessment gap: it derives no
 finding and no direct score penalty, and it is not a statement that the KDC is safe. Since
 scoring 4.0 (Phase 234), a Kerberos row with no scan error and no encryption types is counted
@@ -5622,25 +5688,29 @@ The UDP socket is connected to the probed address, so a reply from any other add
 and times out as unreachable. UDP uses the address family the name resolves to, so an IPv6 KDC
 is probed over IPv6 (an IPv4 address is preferred when a name has both).
 
-Every leg is bounded, so a silent or misbehaving listener cannot stall the scan. With the
-Kerberos timeout (`scan.timeouts.kerberos_seconds`, default 10 s), the TCP connect may take up to
-10 s for each address the target resolves to, and the request and reply then share one 10 s
-deadline that starts after the connect. The zero-byte retry connects only to the address the first
-attempt reached and gets only the time left before that deadline for its connect, request and
-reply, so it never makes the TCP leg longer than one attempt. A UDP fallback
-adds up to another 10 s. The LDAP probe that follows has one hard 10 s deadline covering its
-connect, bind and directory reads; a directory that answers slowly, a byte at a time, is cut off at
-that deadline and the row records the LDAP leg as skipped ("LDAP probe exceeded its 10 s
-deadline"). For an IP-address target the placeholder-realm probe is one more TCP attempt with the
-same bound. The per-target budget is 4 x `kerberos_seconds`: one slice each for TCP, UDP and LDAP,
-and for an IP-address target a fourth for the realm probe. Name resolution is not covered by these bounds
+Every leg is bounded, so a silent or misbehaving listener cannot stall the scan. A target has one
+deadline of 4 x the Kerberos timeout (`scan.timeouts.kerberos_seconds`, default 10 s, so 40 s). It
+covers every connect to every address the target resolves to, every request and every reply, and
+the legs that follow. Each leg gets the Kerberos timeout or the time left on the target's
+deadline, whichever is smaller, and the TCP leg stops early enough to leave the UDP leg its share.
+Within the TCP leg, the request and reply share one 10 s deadline that starts after the connect.
+The zero-byte retry connects only to the address the first attempt reached and gets only the time
+left before that deadline for its connect, request and reply, so it never makes the TCP leg longer
+than one attempt. A UDP fallback adds up to another 10 s. The LDAP probe that follows has one hard
+10 s deadline covering its connect, bind and directory reads; a directory that answers slowly, a
+byte at a time, is cut off at that deadline and the row records the LDAP leg as skipped ("LDAP
+probe exceeded its 10 s deadline"). For an IP-address target the placeholder-realm probe is one
+slice of one timeout: TCP gets half of it (connect, request and reply together, no retry) and UDP
+gets what is left. A realm that no longer fits in the target's deadline is not probed, and the
+stored `realms_tried` names it as not tried. Name resolution is not covered by these bounds
 on any leg: each leg that connects to a host name resolves it first (the TCP retry does not; it
 reuses the address), and only the system resolver limits how long that takes. The LDAP probe follows no referral, so a directory cannot redirect it to a
 host the trusted-targets check did not see.
 
-For a host-name target, the realm is the FQDN's last two labels (for example
+For a host-name target, the first realm tried is the FQDN's last two labels (for example
 `dc01.corp.local` gives realm `CORP.LOCAL`; a deeper name keeps only the last two, so
-`dc.corp.example.com` gives `EXAMPLE.COM`). An internationalised name's realm is its IDNA
+`dc.corp.example.com` gives `EXAMPLE.COM`). That is only the first try: see the realm rules
+below for a domain controller in a child domain. An internationalised name's realm is its IDNA
 A-label (`kdc.пример` gives `KDC.XN--E1AFMKFD`), because RFC 4120 says a Kerberos realm string
 should hold ASCII characters only. A target is probed, and reported, under exactly the name
 the system resolver is asked for when the trusted-targets check resolves it: surrounding
@@ -5667,27 +5737,87 @@ twice gives one row. `connectors.kerberos_probe_principal` may not contain a bac
 in the dashboard's Settings (impacket reads it as an escape); write `Administrator` or
 `Administrator@REALM`.
 
+When the first guess is wrong, the scanner asks the same host again. A domain controller in a
+child domain, such as `dc.ad.corp.com` serving the realm `AD.CORP.COM`, answers a request for
+`CORP.COM` with an error. If the KDC answers the first try with "wrong realm" (68), "client
+unknown" (6) or "server unknown" (7), or with any Kerberos error that names a different valid
+realm, the scanner tries other realms on that host, each at most once, in this order:
+
+1. the realm named in the KDC's own reply;
+2. the realm named in the reply to the placeholder-realm request (the same request an IP-address
+   target gets, below);
+3. the realm in the directory's rootDSE (the LDAP read is made once per target);
+4. the host's own parent domain (`dc.ad.corp.com` gives `AD.CORP.COM`). This is a guess, and it is
+   used only if its probe returns encryption types. A name with fewer than two labels after the
+   first (`dc.corp.local`) has no such guess.
+
+The scanner stops at the first realm that answers with encryption types (a KDC that answers
+without requiring pre-authentication also counts, except for the parent-domain guess). Every
+request goes to the host you listed; the scanner never follows a referral to another host. A
+realm only selects the next request to the same host. The extra requests are real ticket requests
+that fail, so a wrong first guess adds failed ticket requests to the domain controller's log: one
+for the placeholder realm and, normally, one for each other realm tried (up to four more). They
+all stay within the target's deadline.
+
+A target gives one set of rows. When a later realm answers, only that realm is reported. When none
+does, the first try's row stays, and its stored `kerberos_scan_json` gains `realms_tried` (each
+realm, where it came from and what it answered) and `realm_discovery` (the steps that named no
+realm). Those keys are stored with the row; the report and the dashboard do not show them. One
+exception: if a realm the host itself named (in a reply, in the placeholder reply or in the
+rootDSE, never the parent-domain guess) answers "principal unknown" or "pre-authentication required"
+without encryption types, that row is reported under that realm instead of the first wrong-realm
+row, because the wrong-realm row would hide the real cause. That is usually a probe principal that
+does not exist: set `kerberos_probe_principal` to an account that does.
+
+Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
+standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the
+change the target was reported as principal unknown under `CORP.COM` in 3 of 3 runs. After it,
+one run found `QUIRK.LAB` through the rootDSE and gave the `aes256-cts-hmac-sha1-96` row, one met
+dropped requests and was reported as `kerberos-unreachable`, and one reported principal unknown
+under `CORP.COM` with `QUIRK.LAB` unreachable in `realms_tried`. Samba answers an unknown realm
+with error 6 and echoes the realm it was asked, so steps 1 and 2 named nothing here. With an
+account that does not exist, 2 of 3 runs were reported under `QUIRK.LAB` as principal unknown,
+with `realms_tried`, and one met dropped requests. The lab KDC drops about half of all TCP connections and UDP requests
+for the old and the new scanner at the same rate (TCP zero-byte closes 26 of 48 against 27 of 48,
+UDP timeouts 22 of 48 against 21 of 48), so a single run can still miss the realm, and more
+realms tried means more chances to meet a dropped request. The reply shapes of a real Microsoft
+Active Directory domain controller were not measured: only Samba was. The Microsoft shape (error
+68 naming the real realm) and the MIT shape (error 6 or 7 echoing the asked realm) are covered by
+tests that replay those replies, not by a live capture.
+
 An IP address is never used as the realm (Phase 266). Before that, an IP-literal target's address
 was itself the realm, and a real KDC answered that the principal was unknown in that realm, so a
 bare IP address gave the principal-unknown row, never the etypes (measured against Samba on
 2026-10-23). For an IP-address target the scanner now finds the realm in this order:
 
-1. It sends one AS-REQ under the reserved placeholder realm. If the KDC answers with a
+1. It sends one AS-REQ under the reserved placeholder realm, over TCP and, if TCP gets no reply,
+   over UDP, so a KDC that listens only on UDP is assessed too. If the KDC answers with a
    wrong-realm error, or an error that names a different valid realm, that realm is adopted and
    the normal probe runs once under it. The placeholder is never reported or used as a row's realm.
 2. Otherwise it reads `defaultNamingContext` from the directory's rootDSE (a base-scope read of
    the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
-   (`DC=corp,DC=local` gives `CORP.LOCAL`).
+   (`DC=corp,DC=local` gives `CORP.LOCAL`). If the directory names a realm although the KDC was
+   silent, that realm is probed as usual.
 3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
-   `realm` empty, `scan_error_category` `exception`, and the reason "realm unknown: the target
-   is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
-   the KDC's host name", followed by the steps it tried. That row counts as a scan error for a
-   target that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
-   Trends like a KDC error reply. It is not reported as a refused configuration entry.
+   `realm` empty and `scan_error_category` `exception`. Its reason depends on what the KDC did:
+   - Nothing answered on TCP or UDP: "the KDC did not answer: the target is an IP address, nothing
+     replied on TCP or UDP port 88, and the directory did not expose a realm; check that the host
+     runs a KDC and is reachable, or use the KDC's host name".
+   - The KDC replied without naming a realm (a TCP reply that is not a Kerberos error counts as a
+     reply): "realm unknown: the target is an IP address, the KDC reply did not name a realm, and
+     the directory did not expose one; use the KDC's host name".
+
+   Either reason is followed by the steps it tried. Both rows count as a scan error for a target
+   that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
+   Trends like a KDC error reply. A target that did not answer is counted the same way as a
+   host-name KDC that did not answer. Neither is reported as a refused configuration entry.
 
 There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
 by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads
-`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`.
+`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`. Measured again on
+2026-12-27 against the same lab: an IP target with the right realm still gave the same row in 3 of
+3 runs, with no extra probe, and an IP address with nothing listening was reported as "the KDC did
+not answer" in 3 of 3 runs, where the earlier scanner called it realm unknown.
 
 ##### SAML scanner
 
@@ -5808,10 +5938,57 @@ carries the Subordinate CA EKU is a MEDIUM partial signal for ESC6 (ESC6 itself 
 LDAP cannot read). ESC4, ESC5,
 ESC7 and ESC8 cannot be observed over LDAP, so each target gets one
 `coverage-gap|ESC<n>|reason=not-ldap-observable` row per class, reported as one INFO "AD CS escalation
-checks not observable over LDAP" finding per host and port that counts in the Identity score, and a target that
-cannot be bound or searched gets one LOW `adcs-unreachable` row. Gated by
+checks not observable over LDAP" finding per host and port that counts in the Identity score. Gated by
 `connectors.enable_adcs`; credentials come from `adcs_user` and `adcs_password` (or the
 `QUIRK_ADCS_PASSWORD` environment variable); needs `ldap3` from `quirk-scanner[adcs]`.
+
+The scanner reads each directory attribute whatever option the server attaches to it, so a CA
+certificate returned as `cACertificate;binary` is read like `cACertificate`. Names are compared
+without regard to case, and values returned under several options of one attribute are read as one
+list. A CA that is published with a weak signature hash or a small RSA key is reported whichever
+form the directory uses.
+
+Every check the scanner could not make is recorded and reported, not dropped. Each one is one LOW
+row on the target (protocol `ADCS`, category `exception` unless noted) and reads as one INFO finding,
+"AD CS checks not completed", whose description names what was lost. That finding counts as a scan
+error and can lower confidence. The absence of an AD CS finding for the lost part is not a clean
+result. The cases are:
+
+- The LDAP bind failed, or no configuration naming context was found: all AD CS checks on the
+  target gave no result (`adcs-unreachable`). When no configuration naming context was found, the
+  category is `config` instead.
+- The search for CAs or for certificate templates raised an error: that search gave no result
+  and the other one still ran.
+- A search ended in an LDAP result other than success without raising an error (for example size
+  limit exceeded, result 4): the row names the result code. Entries the directory returned before it
+  stopped are still assessed, and the row says the checks may be incomplete. The scanner follows no
+  referral (result 10), so a referral is reported the same way.
+- A CA has no readable certificate (`ca|cn=<name>|not-assessed`): one row for that CA, named in the
+  finding, whether the directory holds no certificate for it, one that cannot be parsed, or only
+  some that can. Certificates that can be read on the same CA are still assessed.
+- The directory's published schema lacks an attribute a check reads (`adcs-schema-gap`): the
+  scanner asks only for attributes the schema has, runs every check it still can, and reports one
+  row for the CAs or one for the templates. The finding names the missing attributes and the checks
+  lost or only partly run. For templates, a missing name flag, enrollment flag, RA signature or
+  extended key usage loses ESC1, and the application policy and extended key usage between them
+  lose or partly lose ESC2, ESC3 and the ESC6 signal. A missing `cACertificate` loses the CA
+  signature-hash and RSA-key checks. A scan never reports a weakness from an attribute it could not
+  read. Attributes no check reads (`msPKI-Minimal-Key-Size`, `pKIKeyUsage`) are not requested and
+  never cause a row.
+
+When LDAP answers "no such object" (result 32) for the CA container, the template container, or
+both, the directory itself reported that the container does not exist. The finding says so. AD CS
+may not be installed on that directory, or the search base may be wrong, and QUIRK cannot tell
+which. It is neither a scan failure nor a clean result: the directory answered, but the checks
+asked for produced no result, so no AD CS finding exists for the part that was not searched. If
+AD CS is not used there, remove the target from `adcs_targets`; the finding is then not raised
+again. If AD CS is used there, check where the scanner looked. The scanner takes the forest's
+configuration naming context from the directory's own rootDSE. `adcs_search_base` (a domain DN such
+as `dc=corp,dc=com`; the scanner adds `CN=Configuration,` in front of it) is used only when the
+directory does not publish a configuration naming context, so with a directory that publishes one
+changing `adcs_search_base` changes nothing. Both containers missing for one cause give one finding,
+not two. It still counts once in the scan-error total, because the checks asked for gave no result.
+Two lost areas on one host, for example the CA search and the template search, are two findings.
 
 ##### Code-signing inventory
 
@@ -6785,8 +6962,9 @@ Set in `config.yaml` under the `scan.timeouts` block. All values are in seconds.
 
 These are the values used when a key is absent. The `fingerprint_seconds` default of 4
 is the `standard` scan profile's value (`quick` 3, `deep` 6); the others do not change
-with the profile. `dnssec_seconds`, `saml_seconds` and `kerberos_seconds` are accepted
-but not currently read: the DNSSEC, SAML and Kerberos scanners always use 10 seconds.
+with the profile. `dnssec_seconds`, `saml_seconds` and `kerberos_seconds` are all read: the DNSSEC
+and SAML timeouts are per-target deadlines, and a Kerberos target can take up to 4 x
+`kerberos_seconds` in total (see the DNSSEC and Kerberos scanner sections).
 
 See [`docs/timeout-retry-audit.md`](timeout-retry-audit.md) for retry policies and jitter.
 
