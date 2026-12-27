@@ -964,6 +964,31 @@ def _is_retryable_tcp_drop(exc) -> bool:
             and exc.kind in ("eof", "reset"))
 
 
+def _kdc_udp_exchange(host: str, port: int, message: bytes, timeout: float) -> bytes:
+    """Send one raw datagram to the KDC and return the one reply (276-04).
+
+    The socket part of the UDP leg, shared by ``_probe_kdc_udp`` and the
+    IP-target placeholder probe so no transport reads a reply differently.
+    ``message`` is the bare AS-REQ (no length prefix; only TCP frames).  The
+    address family and sockaddr come from ``getaddrinfo`` (230-08 D-30), an A
+    record preferred over AAAA; the socket is ``connect()``ed to it, so the
+    kernel discards a reply from any other source and an ICMP
+    port-unreachable surfaces as ConnectionRefusedError.  Bounded by
+    ``settimeout(timeout)``: one send and one recv.  Every failure (timeout,
+    refusal, send error, a name that does not resolve or cannot be
+    IDNA-encoded) raises OSError; the reply bytes are returned undecoded.
+    """
+    family, sockaddr = _resolve_udp(host, port)
+    sock = socket.socket(family, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(sockaddr)
+        sock.send(message)
+        return sock.recv(65535)
+    finally:
+        sock.close()
+
+
 def _probe_kdc_udp(host: str, realm: str, timeout: int,
                    principal: str = DEFAULT_PROBE_PRINCIPAL, port=None) -> list:
     """UDP fallback for KDC probing; follows the same rule as the TCP probe.
@@ -994,22 +1019,12 @@ def _probe_kdc_udp(host: str, realm: str, timeout: int,
     client_name, message = _build_request(principal, realm)
 
     try:
-        family, sockaddr = _resolve_udp(host, port)
-        sock = socket.socket(family, socket.SOCK_DGRAM)
+        data = _kdc_udp_exchange(host, port, message, timeout)
     except OSError as e:
+        # socket.timeout, ConnectionRefusedError (ICMP unreachable), send
+        # errors, a name that does not resolve.
         logger.warning("KDC UDP probe transport failed for %r: %s", host, e)
         raise
-    try:
-        sock.settimeout(timeout)
-        sock.connect(sockaddr)
-        sock.send(message)
-        data = sock.recv(65535)
-    except OSError as e:
-        # socket.timeout, ConnectionRefusedError (ICMP unreachable), send errors.
-        logger.warning("KDC UDP probe transport failed for %r: %s", host, e)
-        raise
-    finally:
-        sock.close()
 
     try:
         return _classify_kdc_reply(data, realm, client_name, principal)
@@ -1436,26 +1451,70 @@ def _krb_error_field(err, name):
 def _probe_kdc_placeholder(host: str, timeout, principal: str) -> Optional[tuple]:
     """One AS-REQ under ``REALM_PROBE_PLACEHOLDER`` to learn an IP target's realm.
 
-    266-07 D-17 step 1.  TCP only, a single attempt (no retry, no UDP) inside
-    one deadline, to ``KDC_PORT`` read at call time (the wire tests' seam),
-    with the canonicalize KDC option.  Returns ``(error_code, realm_field,
-    crealm_field)`` from a KRB_ERROR reply, or None on any build, transport or
-    decode failure, or a reply that is not a whole KRB_ERROR (266-06 D-22
-    remainder rule).  Never raises.
+    266-07 D-17 step 1, with the 276-04 D-14/D-15 three-way answer.  One
+    request is built, with the canonicalize KDC option, and sent to
+    ``KDC_PORT`` (read at call time, the wire tests' seam) inside ONE slice of
+    ``timeout`` seconds: TCP first, with half the slice for connect, send and
+    reply together and no retry; when TCP gave no reply, one UDP attempt with
+    exactly what is left of the slice (skipped when none is, never granted a
+    minimum past it), so a UDP-only KDC addressed by IP is assessed.
+
+    Returns None when neither transport replied (the KDC did not answer),
+    ``(error_code, realm_field, crealm_field)`` for a KRB_ERROR reply, and
+    ``(None, None, None)`` for a reply that is not a whole KRB_ERROR (garbage,
+    an empty datagram, a framing violation, or bytes after the message: the
+    266-06 D-22 remainder rule).  Raises only KerberosRequestBuildError: a
+    request that cannot be built sends nothing and is not "no reply".
     """
     try:
         _client, message = _build_request(principal, REALM_PROBE_PLACEHOLDER,
                                           canonicalize=True)
-        reply = _kdc_tcp_exchange(host, KDC_PORT, message, timeout)
-        err, rest = decoder.decode(reply, asn1Spec=KRB_ERROR())
-        if rest:
-            return None
-        return (int(err['error-code']), _krb_error_field(err, 'realm'),
-                _krb_error_field(err, 'crealm'))
+    except KerberosRequestBuildError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - best effort
+        logger.debug("Kerberos realm probe to %r gave no realm: %s", host,
+                     safe_str(exc)[:200])
+        return None
+    started = time.monotonic()
+    slice_end = started + timeout
+    reply = None
+    try:
+        reply = _kdc_tcp_exchange(host, KDC_PORT, message, timeout,
+                                  target_deadline=started + timeout / 2)
+    except KerberosTransportError as exc:
+        if exc.answered:
+            # Bytes arrived but broke the framing: something replied.
+            return (None, None, None)
+    except OSError:
+        pass  # connect refused or timed out: no TCP reply
     except Exception as exc:  # noqa: BLE001 - best effort, never raises
         logger.debug("Kerberos realm probe to %r gave no realm: %s", host,
                      safe_str(exc)[:200])
         return None
+    if reply is None:
+        left = slice_end - time.monotonic()
+        if left <= 0:
+            return None
+        try:
+            reply = _kdc_udp_exchange(host, KDC_PORT, message, left)
+        except OSError as exc:
+            logger.debug("Kerberos realm probe to %r: no UDP reply: %s", host,
+                         safe_str(exc)[:200])
+            return None
+        except Exception as exc:  # noqa: BLE001 - best effort, never raises
+            logger.debug("Kerberos realm probe to %r gave no realm: %s", host,
+                         safe_str(exc)[:200])
+            return None
+    try:
+        err, rest = decoder.decode(reply, asn1Spec=KRB_ERROR())
+        if rest:
+            return (None, None, None)
+        return (int(err['error-code']), _krb_error_field(err, 'realm'),
+                _krb_error_field(err, 'crealm'))
+    except Exception as exc:  # noqa: BLE001 - untrusted bytes
+        logger.debug("Kerberos realm probe to %r: reply is not a KRB_ERROR: %s",
+                     host, safe_str(exc)[:200])
+        return (None, None, None)
 
 
 # 266-07 D-17 step 3: the cause, named on the honest row.
@@ -1463,6 +1522,20 @@ _REALM_UNKNOWN_REASON = (
     "realm unknown: the target is an IP address, the KDC reply did not name a "
     "realm, and the directory did not expose one; use the KDC's host name"
 )
+
+# 276-04 D-14: the cause when the KDC did not answer at all.
+_KDC_NO_REPLY_REASON = (
+    "the KDC did not answer: the target is an IP address, nothing replied on "
+    "TCP or UDP port 88, and the directory did not expose a realm; check that "
+    "the host runs a KDC and is reachable, or use the KDC's host name"
+)
+
+
+# 276-04 D-14: the first step when the KDC sent nothing on TCP or UDP.  A
+# module constant, so the caller tells silence from "replied without a realm"
+# without parsing text.
+_STEP_NO_REPLY = ("KDC reply (placeholder realm): the KDC did not answer on "
+                  "TCP or UDP")
 
 
 def _discover_realm_for_ip(target: str, timeout, logger, principal: str) -> tuple:
@@ -1476,11 +1549,19 @@ def _discover_realm_for_ip(target: str, timeout, logger, principal: str) -> tupl
     target's rows reuse it (one LDAP leg per target).  ``steps_tried`` names
     each step and its outcome for the realm-unknown row.  An adopted realm
     only selects the realm of the next probe to the SAME target.
+
+    276-04 D-14: a KDC that sent nothing on TCP or UDP puts ``_STEP_NO_REPLY``
+    first in ``steps_tried``; a reply that is not a KRB_ERROR says so; LDAP
+    runs in both cases.  Raises KerberosRequestBuildError when the request
+    cannot be built (nothing was sent, so nothing else is asked either).
     """
     steps = []
     reply = _probe_kdc_placeholder(target, timeout, principal)
     if reply is None:
-        steps.append("KDC reply (placeholder realm): no KRB_ERROR reply")
+        steps.append(_STEP_NO_REPLY)
+    elif reply[0] is None:
+        steps.append("KDC reply (placeholder realm): reply was not a Kerberos "
+                     "error")
     else:
         code, realm_field, crealm_field = reply
         adopted = adopt_realm_from_krb_error(code, realm_field, crealm_field,
@@ -1513,6 +1594,11 @@ def _realm_unknown_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoi
     kerberos-unreachable shape, ``realm`` null, and the reason names the
     steps tried.  The placeholder realm is never written.
 
+    276-04 D-14: this is the row for a KDC that REPLIED (a KRB_ERROR with no
+    realm, or bytes that are not a KRB_ERROR) and so is recorded as
+    OUTCOME_ANSWERED.  A KDC that sent nothing on TCP or UDP gets
+    ``_kdc_no_reply_row`` and OUTCOME_UNREACHABLE instead.
+
     267-02 D-13: ``scan_error_category`` is ``exception``, the counted
     category of the other probed-but-unassessable Kerberos rows
     (``_krb_error_row``, ``_unrecognised_reply_row``), never the
@@ -1530,6 +1616,36 @@ def _realm_unknown_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoi
         scanned_at=now,
         scan_error=(f"{_REALM_UNKNOWN_REASON}. Steps tried: KDC reply "
                     f"(placeholder realm), LDAP rootDSE."),
+        scan_error_category="exception",
+    )
+    row.kerberos_scan_json = json.dumps({
+        "realm": None, "etypes": [], "etype_details": [],
+        "ldap": ldap_result,
+        "ldap_status": ldap_result.get("ldap_status", "skipped"),
+        "realm_discovery": list(steps_tried),
+    })
+    return row
+
+
+def _kdc_no_reply_row(host: str, now, steps_tried, ldap_result) -> CryptoEndpoint:
+    """Honest row for an IP target whose KDC sent nothing on TCP or UDP (D-14).
+
+    Same shape as ``_realm_unknown_row`` (kerberos-unreachable, ``realm`` null,
+    the steps in ``realm_discovery``, category ``exception``, a counted row),
+    with its own reason: the KDC did not answer, which is a different thing
+    from a KDC that answered without naming a realm.  The placeholder realm is
+    never written.
+    """
+    ldap_result = ldap_result or {}
+    row = CryptoEndpoint(
+        host=host,
+        port=88,
+        protocol="KERBEROS",
+        cert_pubkey_alg="kerberos-unreachable",
+        service_detail="kerberos-unreachable",
+        scanned_at=now,
+        scan_error=(f"{_KDC_NO_REPLY_REASON}. Steps tried: KDC reply "
+                    f"(placeholder realm, TCP and UDP), LDAP rootDSE."),
         scan_error_category="exception",
     )
     row.kerberos_scan_json = json.dumps({
@@ -1925,14 +2041,31 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
         # honest realm-unknown row and send nothing more.
         ldap_result = None
         if realm is None:
-            realm, ldap_result, steps_tried = _discover_realm_for_ip(
-                target, timeout, logger, principal)
+            try:
+                realm, ldap_result, steps_tried = _discover_realm_for_ip(
+                    target, timeout, logger, principal)
+            except KerberosRequestBuildError as exc:
+                # 276-04: the placeholder AS-REQ cannot be built, so nothing
+                # was sent and nothing more is asked (no LDAP): the not-probed
+                # row, as for an unbuildable request on a host name.
+                _rec(OUTCOME_INVALID_CONFIG, "not-probed", True)
+                results.append(_not_probed_row(target, None, now, safe_str(exc)))
+                continue
             if realm is None:
-                # 267-02 D-13: a probed target whose result could not be
-                # assessed, recorded like a KRB_ERROR or unrecognised reply
-                # (the phase ran; its counted row carries the reason).  Not
-                # OUTCOME_INVALID_CONFIG: that kind means "refused before any
-                # probe", which is false here and hid the scan error.
+                if steps_tried and steps_tried[0] == _STEP_NO_REPLY:
+                    # 276-04 D-14 (amends 266 D-17, 267-02 D-13): the KDC sent
+                    # nothing on TCP or UDP.  Unreachable, and it says so;
+                    # the row is a counted one (category ``exception``).
+                    _rec(OUTCOME_UNREACHABLE, "kdc-no-reply", True)
+                    results.append(_kdc_no_reply_row(target, now, steps_tried,
+                                                     ldap_result))
+                    continue
+                # 267-02 D-13: a probed target that REPLIED but whose result
+                # could not be assessed, recorded like a KRB_ERROR or
+                # unrecognised reply (the phase ran; its counted row carries
+                # the reason).  Not OUTCOME_INVALID_CONFIG: that kind means
+                # "refused before any probe", which is false here and hid the
+                # scan error.
                 _rec(OUTCOME_ANSWERED, "realm-unknown")
                 results.append(_realm_unknown_row(target, now, steps_tried,
                                                   ldap_result))

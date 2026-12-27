@@ -139,6 +139,8 @@ def test_placeholder_probe_uses_kdc_port_seam_once_and_silent_peer_gives_none(mo
 
 
 def test_placeholder_probe_never_raises_on_refused_or_garbage(monkeypatch):
+    # 276-04 D-14: a TCP reply that is not a KRB_ERROR is a reply, so it is the
+    # all-None tuple, no longer None ("the KDC did not answer").
     from tests.kerberos_wire_helpers import RawPeer, framed, run_with_watchdog
 
     calls = []
@@ -150,14 +152,17 @@ def test_placeholder_probe_never_raises_on_refused_or_garbage(monkeypatch):
             lambda: ks._probe_kdc_placeholder("127.0.0.1", 1, "Administrator"), 6)
     finally:
         peer.close()
-    assert exc is None and result is None
+    assert exc is None and result == (None, None, None)
 
 
-def test_placeholder_probe_build_failure_gives_none(monkeypatch):
+def test_placeholder_probe_build_failure_raises(monkeypatch):
+    # 276-04 D-14: a request that cannot be built sent nothing, which is not
+    # "no reply"; it is the one exception the placeholder probe raises.
     def boom(principal, realm, canonicalize=False):
         raise ks.KerberosRequestBuildError("cannot build")
     monkeypatch.setattr(ks, "_build_request", boom)
-    assert ks._probe_kdc_placeholder("127.0.0.1", 1, "Administrator") is None
+    with pytest.raises(ks.KerberosRequestBuildError):
+        ks._probe_kdc_placeholder("127.0.0.1", 1, "Administrator")
 
 
 # --- the chain inside scan_kerberos_targets ---------------------------------
@@ -243,7 +248,10 @@ def test_chain_neither_gives_one_honest_row(monkeypatch):
     import json
     from quirk.scanner.target_outcome import OUTCOME_ANSWERED, TargetOutcomes
 
-    legs = _Legs(monkeypatch, placeholder=None, ldap=LDAP_NO_NC)
+    # 276-04 D-14: a stubbed ``None`` now means "the KDC did not answer"
+    # (the no-reply row, next test); this test is the KDC that REPLIED without
+    # naming a realm: the all-None tuple.
+    legs = _Legs(monkeypatch, placeholder=(None, None, None), ldap=LDAP_NO_NC)
     outcomes = TargetOutcomes(["10.0.0.1"])
     rows = ks.scan_kerberos_targets(["10.0.0.1"], timeout=1, outcomes=outcomes)
     assert legs.kdc_calls == [] and legs.udp_calls == []
@@ -264,6 +272,27 @@ def test_chain_neither_gives_one_honest_row(monkeypatch):
     assert doc["realm"] is None
     assert PH not in row.kerberos_scan_json and PH not in row.scan_error
     assert outcomes.items["10.0.0.1"][0][0] == OUTCOME_ANSWERED
+
+
+def test_chain_silent_kdc_gives_the_no_reply_row(monkeypatch):
+    """276-04 D-14: the placeholder probe got nothing on TCP or UDP."""
+    import json
+    from quirk.scanner.target_outcome import OUTCOME_UNREACHABLE, TargetOutcomes
+
+    legs = _Legs(monkeypatch, placeholder=None, ldap=LDAP_NO_NC)
+    outcomes = TargetOutcomes(["10.0.0.1"])
+    rows = ks.scan_kerberos_targets(["10.0.0.1"], timeout=1, outcomes=outcomes)
+    assert legs.kdc_calls == [] and legs.udp_calls == []
+    assert legs.ldap_calls == ["10.0.0.1"], "the directory is still asked"
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.service_detail == "kerberos-unreachable"
+    assert row.scan_error_category == "exception"
+    assert "did not answer" in row.scan_error
+    assert "realm unknown" not in row.scan_error
+    assert json.loads(row.kerberos_scan_json)["realm_discovery"][0] == ks._STEP_NO_REPLY
+    assert PH not in row.kerberos_scan_json and PH not in row.scan_error
+    assert outcomes.items["10.0.0.1"] == [(OUTCOME_UNREACHABLE, "kdc-no-reply", True)]
 
 
 def test_chain_fqdn_target_runs_no_discovery(monkeypatch):

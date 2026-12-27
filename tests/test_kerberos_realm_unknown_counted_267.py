@@ -42,8 +42,13 @@ LDAP_NO_NC = {"ldap_status": "skipped", "ldap_error": "x",
               "default_naming_context": ""}
 
 
-def _stub_legs(monkeypatch, placeholder=None):
-    """No realm from either step; any further KDC leg is a test failure."""
+def _stub_legs(monkeypatch, placeholder=(None, None, None)):
+    """No realm from either step; any further KDC leg is a test failure.
+
+    276-04 D-14: the default is a reply WITHOUT a realm (the all-None tuple).
+    It used to be ``None``, which then meant "nothing useful"; ``None`` now
+    means "the KDC did not answer on TCP or UDP" and gives the no-reply row
+    (``test_silent_ip_kdc_is_counted_like_an_unreachable_host_name_kdc``)."""
     def _fail(*_a, **_k):
         raise AssertionError("no KDC probe may follow a realm-unknown result")
 
@@ -56,7 +61,7 @@ def _stub_legs(monkeypatch, placeholder=None):
                         lambda host, timeout, logger=None, *, port=389: dict(LDAP_NO_NC))
 
 
-def _classified(monkeypatch, placeholder=None):
+def _classified(monkeypatch, placeholder=(None, None, None)):
     """Scan one IP target, then run the real connector outcome classifier."""
     _stub_legs(monkeypatch, placeholder)
     outcomes = TargetOutcomes([TARGET])
@@ -119,3 +124,44 @@ def test_kdc_error_reply_without_a_realm_is_the_same_counted_row(monkeypatch):
     summary = evidence.build_evidence_summary(all_rows, [])
     assert summary["probe_error"]["count"] == 1
     assert sum(trends._error_weight(r) for r in all_rows) == 1
+
+
+def test_silent_ip_kdc_is_counted_like_an_unreachable_host_name_kdc(monkeypatch):
+    """276-04 D-14: an IP target whose KDC sent nothing is ONE counted scan
+    error, exactly as a host-name KDC that is unreachable is counted today; the
+    host-name side is computed here, not typed in."""
+    def measure(target):
+        outcomes = TargetOutcomes([target])
+        rows = ks.scan_kerberos_targets([target], timeout=1, outcomes=outcomes)
+        rec = run_scan._PhaseRecorder()
+        error_endpoints = []
+        result = run_scan._classify_connector_outcomes(
+            "kerberos_scanner", outcomes, rows, error_endpoints, rec)
+        kept = [] if result is run_scan._PHASE_SKIPPED else list(result)
+        all_rows = kept + error_endpoints
+        summary = evidence.build_evidence_summary(all_rows, [])
+        return (
+            [kind for kind, _d, _e in outcomes.items[target]],
+            result is run_scan._PHASE_SKIPPED,
+            getattr(rec, "_pending_reason", None),
+            summary["scan_error"]["count"],
+            summary["probe_error"]["count"],
+            sum(trends._error_weight(r) for r in all_rows),
+            [r.scan_error_category for r in all_rows],
+        )
+
+    # An unreachable host-name KDC: refused on TCP and on UDP, no directory.
+    monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+    monkeypatch.setattr(ks, "_probe_kdc",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("refused")))
+    monkeypatch.setattr(ks, "_probe_kdc_udp",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("silent")))
+    monkeypatch.setattr(ks, "_probe_ldap_anon",
+                        lambda host, timeout, logger=None, *, port=389: dict(LDAP_NO_NC))
+    by_name = measure("dc.quirk.lab")
+    assert by_name[0] == ["unreachable"]
+
+    _stub_legs(monkeypatch, placeholder=None)  # the KDC did not answer at all
+    by_ip = measure(TARGET)
+    assert by_ip == by_name
+    assert by_ip[4] == by_ip[5] >= 1
