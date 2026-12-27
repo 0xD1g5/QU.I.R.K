@@ -51,6 +51,7 @@
 - ✅ **v5.32 Report Truth** — Phases 255–261, 101 plans (**SHIPPED 2026-12-06 → 2026-12-21 — tag `v5.32.0` on `8f2f3234`, published to PyPI + GitHub Releases**; audit `tech_debt`, 51/51 requirements, phases 7/7, integration 25/27, flows 5/5, Nyquist 7/7; merged to main via PRs #125–#132) → `.planning/milestones/v5.32-ROADMAP.md`
 - ✅ **v5.33 Evidence Truth** — Phases 262–267, 52 plans (**SHIPPED 2026-12-23 — tag `v5.33.0` on `3a7d710e`, published to PyPI + GitHub Releases**; audit `tech_debt`, 29/29 requirements, phases 6/6, integration 6/6, flows 7/8, Nyquist 6/6; merged to main via PRs #134–#136) → `.planning/milestones/v5.33-ROADMAP.md`
 - ✅ **v5.34 Operator Surfaces Truth** — Phases 268–275, 48 plans (**SHIPPED 2026-12-27 — tags `v5.34.0` on `d09eee41` and `v5.34.1` on `9367d9e3`, published to PyPI + GitHub Releases**; audit `tech_debt`, 46/46 requirements, phases 8/8, integration 12/14 with both defects fixed in 275, flows 8/9, Nyquist 8/8; merged to main via PRs #140–#142) → `.planning/milestones/v5.34-ROADMAP.md`
+- 🚧 **v5.35 Detection Truth** — Phases 276–280 (opened 2026-12-27) → `## Current Milestone` below
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -106,6 +107,94 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280)
+
+**Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
+could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale after 2027-01-26.
+Requirements are in `.planning/REQUIREMENTS.md` (27, all mapped). Scope: `.planning/research/v5.35-PM-REVIEW.md`.
+
+**Order:** 276 and 277 are independent of each other and change what the scanners record, not scoring rules. 278
+depends on both and is the only phase that changes scoring rules: it bumps `SCORING_VERSION` to 4.3 and measures the
+movement once. 279 depends on 278 so cards and filters cover the final finding set. 280 depends on all of them and
+changes no score code. Run order 276 → 280 on the stacked branch `v535-open`, stopping before 280 (publish). If the
+release slips past about 2027-01-22, the `hw_cve` re-verification lands first as a standalone `chore:` commit.
+
+- [ ] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
+- [ ] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
+- [ ] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
+- [ ] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
+- [ ] **Phase 280: Release 5.35.0** - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
+
+## Phase Details
+
+### Phase 276: Identity Scanner Truth
+**Goal**: An AD CS, DNSSEC or Kerberos scan assesses everything it reaches and says plainly what it could not check, so silence never stands in for a missed weakness.
+**Depends on**: Nothing in this milestone (independent of 277).
+**Requirements**: ADCS-10, ADCS-11, ADCS-12, DNSSEC-08, DNSSEC-09, DNSSEC-10, KERB-06, KERB-07, LAB-08
+**Success Criteria** (what must be TRUE):
+  1. A weak CA certificate returned as `cACertificate;binary` raises the same HIGH finding as one returned as `cACertificate`; a CA entry with no readable certificate shows as not assessed.
+  2. A directory without `msPKI-Minimal-Key-Size` in its schema still gets its other template findings, and a failed enumeration reads as lost checks on the report and the dashboard.
+  3. A zone whose parent holds a mismatched or SHA-1 DS record gets the matching finding; the verdict is the same for every nameserver order; a failed DS or NSEC query reads as not checked and closes nothing.
+  4. A KDC named `dc.ad.corp.com` serving realm `AD.CORP.COM` is assessed under that realm, and a silent KDC addressed by IP reads as unreachable.
+  5. A live scan of the lab's DNSSEC and AD CS profiles yields the findings their oracles document, with the oracles, lab README and `docs/chaos-lab.md` in step.
+**Plans**: TBD
+
+### Phase 277: Broker, Certificate Key & API Target Truth
+**Goal**: Brokers, certificate keys and API targets are identified as what they are, and none is skipped or mislabelled without the scan saying so.
+**Depends on**: Nothing in this milestone (independent of 276).
+**Requirements**: DETECT-15, DETECT-16, DETECT-17, DETECT-18, FUZZ-12
+**Success Criteria** (what must be TRUE):
+  1. A scan reaching a host whose only open port is a broker port either records the broker or states that the host was not probed for brokers.
+  2. A password-protected plaintext Redis is reported as plaintext without "no auth"; an open one still says "no auth"; both keep remediation, compliance and closure behaviour, with stored findings handled per 277-CONTEXT.md.
+  3. Redis over TLS on an override port is stored and reported as `REDIS-TLS`; the mislabel is reproduced before it is fixed.
+  4. An RSA-PSS certificate shows as RSA-PSS and raises the same findings as an RSA certificate of that size, with no scoring change, proven by a before/after test.
+  5. With a spec server of `http://api.example.com/v1`, the fuzzer's requests go to paths under `/v1`, still inside the consent and scope gates.
+**Plans**: TBD
+
+### Phase 278: OpenAPI Findings & SCORING_VERSION 4.3
+**Goal**: Every weakness that costs a client points is a finding they can read, each fact is charged once, and a score that could not be computed never shows as zero.
+**Depends on**: Phases 276 and 277 (the movement is measured once, over the rows they add).
+**Requirements**: SPEC-04, SPEC-05, SCORE-29, SCORE-30, SCORE-31, SCORE-32
+**Success Criteria** (what must be TRUE):
+  1. A spec with an `http://` server and unauthenticated operations yields a HIGH and a grouped MEDIUM finding with the same titles on the CLI, reports, dashboard and /print, pinned by the cross-surface parity tests; the same plaintext server is not reported twice when the REST fuzzer also ran.
+  2. A server declared as `http://api.example.com:8080` is stored and shown as host `api.example.com`, port 8080.
+  3. A single OpenAPI or REST fuzz fact moves the score through one path only; a stored fuzz row with no finding moves it by nothing; identity counters equal the findings they back.
+  4. When scoring raises, `/api/scan/latest`, Executive and /print show "not computed" with a reason.
+  5. `SCORING_VERSION` is 4.3, the movement table covers rises and falls on the fixture corpus, and `docs/report-interpretation.md` and `docs/configuration.md` match what renders.
+**Plans**: TBD
+
+### Phase 279: Identity Cards, Findings Filters & QRAMM Print
+**Goal**: The dashboard and /print never reassure an operator about something that has a finding, failed, or was not assessed.
+**Depends on**: Phase 278 (cards and filters cover the final finding set).
+**Requirements**: DASH-17, DASH-18, DASH-19, QRAMM-23
+**Success Criteria** (what must be TRUE):
+  1. A protocol card holding only MEDIUM findings, or whose enumeration failed, does not read "Clean"; the new label meets WCAG AA contrast in both themes.
+  2. Every protocol that can carry a finding has a Findings filter option, and a parity test fails when a new one is added without it.
+  3. Identity and other evaluator-built findings show a coloured risk badge and their true source.
+  4. With some questions answered in a dimension, its unanswered practice areas read "Not assessed" on the Compliance Map and in the /print tables, and are left out of rollups.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 280: Release 5.35.0
+**Goal**: v5.35 ships before `hw_cve` goes stale, with catalogs checked against their sources and the ledger's umbrella rows telling the truth.
+**Depends on**: Phases 276–279
+**Requirements**: REL-31, REL-32, REL-33
+**Success Criteria** (what must be TRUE):
+  1. `hw_cve` is re-verified before 2027-01-26 in a standalone `chore:` commit, every other catalog due within 30 days of the tag is re-verified, the staleness gates are green at the release commit, and the CBOM guidance check is recorded.
+  2. `999.131`, `999.132`, `999.134` and `999.136` are each closed or list their remaining members by id.
+  3. `v5.35.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.3 change and its measured movement in both directions.
+**Plans**: TBD
+
+### Progress
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 276. Identity Scanner Truth | 0/TBD | Not started | - |
+| 277. Broker, Certificate Key & API Target Truth | 0/TBD | Not started | - |
+| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/TBD | Not started | - |
+| 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Not started | - |
+| 280. Release 5.35.0 | 0/TBD | Not started | - |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
 
