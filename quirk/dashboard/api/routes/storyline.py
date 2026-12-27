@@ -36,7 +36,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from quirk.dashboard.api.deps import get_db
-from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
+from quirk.dashboard.api.finding_title_bridge import (
+    UNBRIDGED_DASHBOARD_TITLES,
+    canonical_cli_title,
+)
 from quirk.dashboard.api.middleware.auth import require_auth
 from quirk.dashboard.api.finding_derivation import (
     FINDING_KEY_RE,
@@ -50,8 +53,13 @@ from quirk.dashboard.api.routes.scan import (
 )
 from quirk.dashboard.api.schemas import FindingStoryline
 from quirk.errors import format_error
-from quirk.intelligence.remediation import REMEDIATION_KIND_SLUGS, item_progress
-from quirk.models import RemediationItemFingerprint
+from quirk.intelligence.remediation import (
+    REMEDIATION_CONSTITUENCY,
+    REMEDIATION_KIND_SLUGS,
+    item_progress,
+)
+from quirk.intelligence.remediation_persist import _select_constituent_findings
+from quirk.models import RemediationItem, RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG, _classify_finding
 from quirk.ticketing.base import TicketingChannel
 
@@ -121,10 +129,41 @@ def _theme_attribution_for_finding(
         host=ep.host,
         port=ep.port,
         title=finding.title,
+        severity=finding.severity,
+        category=finding.category,
         run_id=ep.scan_run_id,
         lift_for_slug=lambda slug: _theme_lift_for_scan(db, ep, slug, scan_id),
         log_id=ep.id if ep is not None else None,
     )
+
+
+def _no_theme_claims(
+    db: Session, run_id: Optional[str], title: str, severity: Any, category: Any,
+) -> bool:
+    """Whether it is TRUE that no theme claims a finding with no stored link.
+
+    Phase 275. True when the finding's type maps to no theme, or when this
+    scan's stored roadmap raised none of the themes it maps to. False when a
+    link should exist but does not: the scan stored no roadmap (a legacy scan, a
+    sensor push, a failed snapshot write), or stored the theme without this
+    finding (a scan stored under an older title). The type rule is the snapshot
+    writer's own selector, never a copy of it.
+    """
+    finding = {"title": title, "severity": severity, "category": category}
+    themes = {
+        slug
+        for slug, (kind, titles) in REMEDIATION_CONSTITUENCY.items()
+        if _select_constituent_findings(kind, titles, [finding])
+    }
+    if not themes:
+        return True
+    raised = {
+        slug
+        for (slug,) in db.query(RemediationItem.slug).filter(
+            RemediationItem.scan_run_id == run_id
+        )
+    }
+    return bool(raised) and not raised & themes
 
 
 def _theme_attribution(
@@ -133,6 +172,8 @@ def _theme_attribution(
     host: Any,
     port: Any,
     title: str,
+    severity: Any,
+    category: Any,
     run_id: Optional[str],
     lift_for_slug: Callable[[str], Optional[int]],
     log_id: Any = None,
@@ -146,7 +187,9 @@ def _theme_attribution(
     `remediation_item_fingerprints` table, including a pre-Phase-179 DB
     raising `OperationalError: no such table`). The seventh,
     `theme_status` (Phase 269 D-08), is never `None`: it is `themed`,
-    `no_theme`, or `undeterminable`. The whole block is wrapped
+    `no_theme`, or `undeterminable`. `no_theme` means no theme claims the
+    finding in this scan; a link that should be stored but is not reads
+    `undeterminable` (`_no_theme_claims`; Phase 275, amending 269 D-08). The whole block is wrapped
     in the same advisory try/except posture `_derive_roadmap` uses, so a
     fingerprint-join failure never turns a 200 into a 500 and never blanks
     the narrative section assembled independently by the caller.
@@ -174,9 +217,12 @@ def _theme_attribution(
     }
 
     try:
-        cli_title = canonical_cli_title(title)
-        if cli_title is None:
-            return result  # A1 — unbridged or unrecognised dashboard title.
+        if title in UNBRIDGED_DASHBOARD_TITLES:
+            return result  # A1 — declared to have no report counterpart.
+        # Phase 275: None from the bridge means "nothing to translate", as in
+        # finding_derivation, trends and evidence. The stored rows hash the
+        # report's title, so a title with no counterpart simply matches nothing.
+        cli_title = canonical_cli_title(title) or title
 
         fingerprint = TicketingChannel.compute_fingerprint(
             {"host": host, "port": port, "title": cli_title}
@@ -193,8 +239,9 @@ def _theme_attribution(
         slugs = sorted({row.slug for row in rows if row.slug})
 
         if not slugs:
-            result["theme_status"] = "no_theme"
-            return result  # A1 — genuinely no theme (e.g. untrusted-CA class).
+            if _no_theme_claims(db, run_id, cli_title, severity, category):
+                result["theme_status"] = "no_theme"
+            return result  # A1 — no theme (e.g. untrusted CA), or none stored.
 
         if len(slugs) == 1:
             slug = slugs[0]
@@ -459,6 +506,8 @@ def get_finding_storyline_by_key(
             host=match.host,
             port=match.port,
             title=match.title,
+            severity=match.severity,
+            category=match.category,
             run_id=coverage_run_id,
             lift_for_slug=_lift,
             log_id=match.id,

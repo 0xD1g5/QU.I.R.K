@@ -121,7 +121,7 @@ function AttributionPanel({ data }: { data: FindingStoryline | null }) {
         <p className="text-sm text-muted-foreground">
           {theme_status === "no_theme"
             ? "Not mapped to a remediation theme — no score-lift attribution exists for this finding."
-            : "This finding's type is not linked to a remediation theme in this build, so its theme, and any score-lift, cannot be determined."}
+            : "This finding's remediation theme could not be determined from this scan's records, so no score-lift is shown."}
         </p>
       ) : (
         <>
