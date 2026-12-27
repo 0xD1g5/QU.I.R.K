@@ -4,8 +4,7 @@ import { fetchApi } from "@/lib/api"
 import { useSelectedScan } from "@/hooks/useSelectedScan"
 
 interface FindingStorylineTarget {
-  id: number | null
-  title: string
+  finding_key: string
 }
 
 interface UseFindingStorylineResult {
@@ -15,18 +14,15 @@ interface UseFindingStorylineResult {
   retry: () => void
 }
 
-// Phase 202-02 / STORY-01 / D-02, D-06, D-07 — lazy per-finding storyline
-// fetch. Mirrors useHardwareDrift's idiom (cancelled flag, synchronous
-// pre-await state resets, finally { setLoading(false) }), with three
+// Phase 202-02 / STORY-01 / D-02, D-06, D-07; Phase 272 D-09 — lazy per-finding
+// storyline fetch. Mirrors useHardwareDrift's idiom (cancelled flag,
+// synchronous pre-await state resets, finally { setLoading(false) }), with two
 // deliberate differences:
 //
-//   - The fetch key is the (endpoint id, title) PAIR, not id alone —
-//     FindingItem.id is CryptoEndpoint.id and is shared across every
-//     finding derived from the same endpoint (D-06). Effect deps are
-//     therefore keyed on both finding?.id AND finding?.title.
-//   - A finding with a null id (or no finding selected at all) issues NO
-//     request — this is the A6 disabled-trigger guard, not a fetch that
-//     is expected to fail.
+//   - The fetch key is the finding's `finding_key` (Phase 272 D-09): every
+//     derived finding carries one, so no finding is unreachable and no title or
+//     segment is sent. Effect deps are keyed on finding?.finding_key.
+//     Only "no finding selected" issues no request.
 //   - Error is a single fixed operator-facing string for every failure
 //     cause (D-07, UI-SPEC Copywriting Contract) and is representationally
 //     distinct from absence: a failed fetch NEVER leaves data as a
@@ -53,16 +49,15 @@ export function useFindingStoryline(
   }, [])
 
   useEffect(() => {
-    // A6 guard: no finding selected, or the finding has no stable id —
-    // issue no request at all. This is a guard, not a fetch that fails.
-    if (finding == null || finding.id == null) {
+    // No finding selected: issue no request at all.
+    if (finding == null) {
       setData(null)
       setLoading(false)
       setError(null)
       return
     }
 
-    const { id, title } = finding
+    const { finding_key } = finding
     let cancelled = false
 
     setData(null)
@@ -72,9 +67,9 @@ export function useFindingStoryline(
     async function fetchStoryline() {
       try {
         const scanParam =
-          selectedScanId != null ? `&scan_id=${encodeURIComponent(selectedScanId)}` : ""
+          selectedScanId != null ? `?scan_id=${encodeURIComponent(selectedScanId)}` : ""
         const resp = await fetchApi(
-          `/api/findings/${id}/storyline?title=${encodeURIComponent(title)}${scanParam}`,
+          `/api/findings/by-key/${encodeURIComponent(finding_key)}/storyline${scanParam}`,
         )
         if (!resp.ok) {
           if (!cancelled) {
@@ -102,7 +97,7 @@ export function useFindingStoryline(
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finding?.id, finding?.title, selectedScanId, nonce])
+  }, [finding?.finding_key, selectedScanId, nonce])
 
   return { data, loading, error, retry }
 }

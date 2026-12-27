@@ -48,7 +48,7 @@ def send_webhook(cfg, payload: dict) -> None:
         )
 
     # ISEC-01: SSRF validation at delivery time, before any urlopen call
-    result = validate_external_url(url)
+    result = validate_external_url(url, allow_internal=cfg.allow_internal)
     if not result.ok:
         raise ValueError(
             f"SSRF blocked ({result.reason}) for webhook URL"

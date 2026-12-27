@@ -1,13 +1,18 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-23)
+## Current State (updated 2026-12-24)
+
+**v5.34 Operator Surfaces Truth is OPEN (2026-12-24, Phases 268–274).** See `## Current Milestone` below.
+It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.34-PM-REVIEW.md`). That review
+re-checked every in-scope row and umbrella member against `main` at `851d00b6` and found none already fixed
+(eight partly fixed). The milestone-boundary version-drift audit was clean: 5.33.0 in `pyproject.toml`,
+README, UAT-1-02 and the UAT-SERIES header.
 
 **v5.33 Evidence Truth CLOSED 2026-12-23, shipped as `v5.33.0`.** 6 phases (262–267), 52 plans, **29/29
 requirements**. Audit `tech_debt`, no blockers: phases 6/6 (262, 264, 265 `human_needed`, every batched HUMAN-UAT
 item since PASS), integration 6/6 seams, flows 7/8, Nyquist 6/6. The operator completed the milestone and accepted
-the audit's tech debt. Archive: `.planning/milestones/v5.33-ROADMAP.md`. No milestone is open; the next is chosen
-at `/gsd-new-milestone` after the PM review of `.planning/LEDGER.md` (Scope B "Operator Surfaces Truth" in
-`.planning/research/v5.33-PM-REVIEW.md` is the standing v5.34 candidate).
+the audit's tech debt. Archive: `.planning/milestones/v5.33-ROADMAP.md`. v5.34 opened 2026-12-24, after PR #137 carried the
+close and archive to `main` and PR #139 fixed the port-443 CI flake (`851d00b6`).
 
 **Release:** `v5.33.0` (2026-12-23, annotated tag `8363df6b` on `3a7d710e`, PR #135, release run 51424742614), on
 PyPI as `quirk-scanner` 5.33.0 with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS
@@ -768,6 +773,40 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274)
+
+**Goal:** every surface an operator acts on (Export PDF, Compare, the dashboard pages and panels, notifications,
+tickets, the findings list) states what actually happened, and every REST fuzzer result reaches the findings it
+is documented to produce. 5.34.0 ships before `hw_cve` goes stale on 2027-01-22.
+
+**Target features:**
+- **Export and compare truth (268):** Export PDF prints the scan on screen and fails fast with "scan not found"
+  for a deleted scan; Compare marks Incomplete scans and withholds their numbers, tolerates an empty body and
+  tells multi-key findings apart; the /print coverage headline counts only phases that should have run, in plain
+  words; the exposure-map tab shows why it could not be computed.
+- **Dashboard text and state truth (269, `999.137`):** the executive verdict, New Scan panels, blank-credential
+  warnings, connector overlay validation, sidebar scan-date badge, QRAMM states, A1 storyline copy, sidebar at
+  877px, scanner-status overflow and Roadmap light contrast all match the behaviour behind them.
+- **Notifications and ticketing truth (270, `999.135`):** internal notify endpoints via a YAML/server-policy
+  `allow_internal` (cloud metadata always refused); `quirk ticket create` and `export --siem` exit codes tell
+  the truth; parse failures and skipped Slack deliveries are visible; drift notifications pair scan runs, not
+  sensor pushes; ticket fingerprints keep multi-key findings apart; the OT/ICS strip reason reaches stderr.
+- **REST fuzz findings (271):** every REST_FUZZ row at MEDIUM or above (`http_creds`, `hsts_missing`,
+  `cipher_weak`, `tls_downgrade_accepted`, `alg_confusion`) is a finding on the CLI, dashboard and report
+  surfaces, with `SCORING_VERSION` 4.2 and a measured before/after.
+- **Finding identity and closure truth (272):** each derived finding carries a stable per-finding key used by
+  the storyline; email, broker and code-signing findings on `/api/scan/latest` carry provenance; fleet sensors no
+  longer block closure between two CLI scans.
+- **Generated CLI reference (273, `999.123` minimal):** `docs/cli-reference.md` generated from the argparse
+  surface with a byte-match freshness gate, replacing the hand-written flag tables.
+- **Release 5.34.0 (274):** `hw_cve` re-verified before 2027-01-22; the port-443 CI row closed on several green
+  `main` runs; the CBOM-guidance watch re-checked; 5.34.0 published.
+
+**Out of this milestone (ledger-owned):** Scope C Lab Truth (`999.119`, 261012, 261023, 261105, 261109, 261110,
+261111, auto-merge xfails), Docker-bound; `999.118` colour decisions; `999.134` sensor cluster and
+`261208-sensor-phase-record-push-and-merged-coverage-chips`; the cloud-init VM boot; `999.123`'s full scope
+(config reference, finding-title catalogue, the UAT-224-10 re-audit).
 
 ## Previous Milestone: v5.33 Evidence Truth — SHIPPED 2026-12-23 (tag `v5.33.0`; opened 2026-12-21, Phases 262–267)
 
@@ -1702,14 +1741,16 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-**v5.33 Evidence Truth is open** (see Current Milestone above; requirements in
+**v5.34 Operator Surfaces Truth is open** (see Current Milestone above; requirements in
 `.planning/REQUIREMENTS.md`):
 
-- [ ] A scan's reports and CBOM list only that scan's hardware, and the merged CBOM carries firmware CVE ids
-- [ ] The CBOM states FIPS status, protocol components and CMVP coverage truthfully
-- [ ] Each past sensor session is scored with its own merge calibration
-- [ ] Mail, broker, API and Kerberos scanners record assessed results instead of scan errors or false findings
-- [ ] v5.33.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (2027-01-09)
+- [ ] Export PDF, Compare, /print coverage and the exposure map state what actually happened
+- [ ] Dashboard verdicts, panels, badges and QRAMM states match the behaviour behind them
+- [ ] Notifications and tickets report their real outcome and reach internal endpoints only by server policy
+- [ ] Every REST fuzzer result at MEDIUM or above is a finding on every surface (`SCORING_VERSION` 4.2)
+- [ ] Findings carry a stable per-finding key and full provenance; sensors do not block CLI closure
+- [ ] The CLI reference is generated from source and gated for drift
+- [ ] v5.34.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (2027-01-22)
 
 (The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
 `## Previous Milestone` section.)
@@ -2533,7 +2574,7 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Complete v5.33 and accept the audit's two warnings and 40 P3 rows as ledgered debt (operator, 2026-12-23) | No blocker, 6/6 seams connected, FUZZ-06 holds as written | — Pending; `261223-fuzz-http-creds-row-has-no-rendered-finding-title` (P2) opened for v5.34 |
 
 ---
-*Last updated: 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

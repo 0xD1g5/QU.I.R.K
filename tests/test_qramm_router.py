@@ -603,3 +603,24 @@ def test_utcnow_gate_detects_synthetic_offender(tmp_path):
     offenders = _find_utcnow_call_sites(tmp_path)
     assert len(offenders) == 1
     assert "synthetic_offender.py" in offenders[0]
+
+
+def test_compliance_map_row_coverage_status_is_closed():
+    """Phase 269 / D-17: coverage_status is the closed RowCoverageStatus set."""
+    from pydantic import ValidationError
+
+    from quirk.dashboard.api.routes.qramm import ComplianceMapRow
+
+    base = dict(
+        practice_number="1.1-NIST_PQC",
+        practice_area="1.1",
+        dimension="CVI",
+        framework="NIST_PQC",
+        static_weight=0.5,
+        relevance_score=None,
+        scanner_informed=False,
+    )
+    with pytest.raises(ValidationError):
+        ComplianceMapRow(**base, coverage_status="bogus")
+    for ok in ("covered", "partial", "self-assessed", "pending", "n/a", "stale", None):
+        assert ComplianceMapRow(**base, coverage_status=ok).coverage_status == ok

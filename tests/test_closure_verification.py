@@ -1288,3 +1288,114 @@ def test_host_port_rechecked_pure_cases():
     assert _host_port_rechecked({"http", "saml"}, set(), {"saml"}, {"SAML"}, healthy) is False
     assert _host_port_rechecked({"http"}, {"http"}, {"tls"}, {"TLS"}, healthy) is True
     assert _host_port_rechecked({"http"}, {"http", "tls"}, {"tls"}, {"TLS"}, healthy) is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 272 CLOSE-04 (D-15/D-17): the enrolled fleet must not decide comparability
+# between two identical CLI scans. These run the REAL persist_scope_signature
+# (not a hand-seeded digest), so the sensor_set the signature records is the
+# one production writes.
+# ---------------------------------------------------------------------------
+from quirk.intelligence.closure import compute_closure, scans_are_comparable  # noqa: E402
+
+
+def _fleet_scan(db_path, sid, endpoints):
+    """One CLI scan in pipeline order with the real scope-signature writer."""
+    from quirk.engine.findings_evaluator import derive_report_findings
+    from quirk.intelligence.scope_signature import persist_scope_signature
+    from tests.test_closure_state_model_e2e import FAST_TIMINGS
+    from tests.test_scan_scope_signature import _cfg
+
+    with get_session(db_path) as s:
+        for ep in endpoints:
+            ep.scan_run_id = sid
+            s.add(ep)
+        s.commit()
+        for ep in endpoints:
+            s.refresh(ep)
+        s.expunge_all()
+    persist_remediation_snapshot(db_path, sid, endpoints, derive_report_findings(endpoints))
+    digest = persist_scope_signature(
+        db_path, sid, _cfg(), endpoints, {"timings_sec": FAST_TIMINGS})
+    assert digest is not None, "persist_scope_signature swallowed an exception"
+    return digest
+
+
+def _fleet_pair(tmp_path, between):
+    """Scan 1 (8 plaintext-HTTP hosts), ``between(db)``, scan 2 (h7 fixed)."""
+    from tests.test_closure_state_model_e2e import http_ep, tls_ep
+
+    db = str(tmp_path / "q.db")
+    init_db(db)
+    d1 = _fleet_scan(db, "fleet-1", [http_ep(i) for i in range(8)])
+    between(db)
+    d2 = _fleet_scan(
+        db, "fleet-2", [tls_ep(i) if i == 7 else http_ep(i) for i in range(8)])
+    with get_session(db) as s:
+        verdict = scans_are_comparable(
+            s, current_scan_run_id="fleet-2", prior_scan_run_id="fleet-1")
+    return db, d1, d2, verdict
+
+
+def _add_sensor(db, sid):
+    from quirk.models import Sensor
+
+    with get_session(db) as s:
+        s.add(Sensor(sensor_id=sid, segment="seg", engagement="eng",
+                     enrolled_at=datetime.now(timezone.utc),
+                     expected_cadence_minutes=60))
+        s.commit()
+
+
+def _del_sensor(db, sid):
+    from quirk.models import Sensor
+
+    with get_session(db) as s:
+        s.query(Sensor).filter(Sensor.sensor_id == sid).delete()
+        s.commit()
+
+
+def test_closure_sensor_enrolled_between_identical_cli_scans(tmp_path):
+    """272 D-17(1): a sensor enrolled between two identical CLI scans must not block closure."""
+    db, d1, d2, verdict = _fleet_pair(
+        tmp_path, lambda db: _add_sensor(db, "11111111-1111-1111-1111-111111111111"))
+    assert verdict == (True, "comparable")
+    assert d1 == d2
+    counters = compute_closure(db, "fleet-2")
+    assert counters["closed"] >= 1
+
+
+def test_closure_sensor_revoked_between_identical_cli_scans(tmp_path):
+    """272 D-17(2): a sensor removed between two identical CLI scans must not block closure."""
+    from tests.test_closure_state_model_e2e import http_ep, tls_ep
+
+    sid = "22222222-2222-2222-2222-222222222222"
+    db = str(tmp_path / "q.db")
+    init_db(db)
+    _add_sensor(db, sid)
+    _fleet_scan(db, "fleet-1", [http_ep(i) for i in range(8)])
+    _del_sensor(db, sid)
+    _fleet_scan(db, "fleet-2", [tls_ep(i) if i == 7 else http_ep(i) for i in range(8)])
+    with get_session(db) as s:
+        verdict = scans_are_comparable(
+            s, current_scan_run_id="fleet-2", prior_scan_run_id="fleet-1")
+    assert verdict == (True, "comparable")
+    assert compute_closure(db, "fleet-2")["closed"] >= 1
+
+
+def test_closure_static_fleet_is_comparable_not_the_regression(tmp_path):
+    """272 D-17(3): NOT the regression. A fleet enrolled before both scans and left
+    unchanged was comparable before 272 too, so this passes on the parent tree as well;
+    it pins that the narrowing did not break the unchanged-fleet case."""
+    from tests.test_closure_state_model_e2e import http_ep, tls_ep
+
+    db = str(tmp_path / "q.db")
+    init_db(db)
+    _add_sensor(db, "33333333-3333-3333-3333-333333333333")
+    _fleet_scan(db, "fleet-1", [http_ep(i) for i in range(8)])
+    _fleet_scan(db, "fleet-2", [tls_ep(i) if i == 7 else http_ep(i) for i in range(8)])
+    with get_session(db) as s:
+        verdict = scans_are_comparable(
+            s, current_scan_run_id="fleet-2", prior_scan_run_id="fleet-1")
+    assert verdict == (True, "comparable")
+    assert compute_closure(db, "fleet-2")["closed"] >= 1

@@ -1,3 +1,4 @@
+import { ScanListProvider } from "@/context/ScanListProvider"
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/context/AuthProvider"
@@ -10,6 +11,7 @@ import { Sidebar } from "@/components/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { LoginPage } from "@/pages/login"
 import { PrintPage } from "@/pages/print"
+import { PrintErrorBoundary } from "@/components/PrintErrorBoundary"
 import { ExecutivePage } from "@/pages/executive"
 import { FindingsPage } from "@/pages/findings"
 import { IdentityPage } from "@/pages/identity"
@@ -80,11 +82,16 @@ export function AppShell() {
   // auth gate to "simplify" this would quietly turn an authenticated view into
   // an anonymous one.
   if (location.pathname.replace(/\/+$/, "") === "/print") {
-    return <PrintPage />
+    return (
+      <PrintErrorBoundary>
+        <PrintPage />
+      </PrintErrorBoundary>
+    )
   }
 
   // status === "authenticated" — render full dashboard
   return (
+    <ScanListProvider>
     <div className="flex min-h-screen bg-background text-foreground">
       <Sidebar />
       {/* Main content offset by sidebar width */}
@@ -126,6 +133,7 @@ export function AppShell() {
         </div>
       </main>
     </div>
+    </ScanListProvider>
   )
 }
 

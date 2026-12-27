@@ -43,6 +43,7 @@ from quirk.notify.config import (
     load_notifications_config,
     NotifyCfg,
 )
+from quirk.notify.errors import DeliverySkipped
 from quirk.notify.payload import (
     HardwareLifecycleSummary,
     build_drift_summary,
@@ -54,6 +55,22 @@ from quirk.notify.payload import (
 from quirk.util.safe_exc import safe_str
 
 logger = logging.getLogger(__name__)
+
+_REDACTED_SKIP_REASON = "skip reason withheld (credential-shaped)"
+
+
+def _safe_skip_reason(exc: DeliverySkipped) -> str:
+    """Return a DeliverySkipped reason that has passed safe_str's redactor.
+
+    270 review WR-01: the reason is persisted in ``error_summary``, so it gets
+    the same credential screen as a failure message. ``safe_str`` collapses a
+    credential-shaped message to the class name; that case stores a fixed
+    reason, never the original text.
+    """
+    screened = safe_str(exc)
+    if screened == type(exc).__name__:
+        return _REDACTED_SKIP_REASON
+    return str(exc.reason)
 
 
 # ---------------------------------------------------------------------------
@@ -144,9 +161,12 @@ def _find_two_sessions(db: Session) -> Tuple[Optional[datetime], Optional[dateti
     Thin wrapper over the shared list_session_timestamps() (Phase 229 D-10):
     sessions are identified by scan_run_id, not by a millisecond string key
     (FIND-12). NULL scanned_at rows excluded (D-13). Phase 237 D-08: running or
-    interrupted scans are skipped (complete_only=True).
+    interrupted scans are skipped (complete_only=True). Phase 270 D-08: sensor
+    pushes are never a session here (scan runs only).
     """
-    sessions = list_session_timestamps(db, limit=2, complete_only=True)
+    sessions = list_session_timestamps(
+        db, limit=2, complete_only=True, scan_runs_only=True
+    )
     current = sessions[0] if sessions else None
     previous = sessions[1] if len(sessions) > 1 else None
     return current, previous
@@ -328,7 +348,7 @@ def dispatch_notifications(
     payload = to_integration_payload(report)
 
     # Fan out to each enabled channel with per-channel failure isolation.
-    # Each channel attempt produces one IntegrationDelivery row (status ok/failed).
+    # Each channel attempt produces one IntegrationDelivery row (status ok/failed/skipped).
     # All rows are collected first, then committed in a single db.commit() at the end
     # (WR-01): a per-channel db.commit() outside the try/except means a transient DB
     # error on one channel's commit propagates and skips subsequent channels entirely.
@@ -345,6 +365,10 @@ def dispatch_notifications(
         )
         try:
             _channel_send_slack(notify_cfg.slack, summary)
+        except DeliverySkipped as exc:
+            # NOTIFY-10: not sent, not failed; the channel already logged why.
+            row_slack.status = "skipped"
+            row_slack.error_summary = _safe_skip_reason(exc)
         except Exception as exc:
             row_slack.status = "failed"
             row_slack.error_summary = safe_str(exc)

@@ -124,6 +124,23 @@ def test_timeline_excludes_incomplete(client_and_db):
     assert [p["session_ts"][:19] for p in points] == ["2026-03-01T11:00:00", "2026-03-01T10:00:00"]
 
 
+def test_trends_api_sensor_push_unchanged(client_and_db):
+    """Phase 270 D-09: /api/trends keeps sensor pushes as sessions (only the
+    notifier's pairing is scan-runs-only)."""
+    client, db = client_and_db
+    _session(db, "run-a", _ts(0))
+    _session(db, "run-b", _ts(2))
+    db.add(CryptoEndpoint(
+        host="sensor.example", port=443, protocol="tls", scanned_at=_ts(1),
+        scan_run_id=None, sensor_id="sensor-1", push_payload_id="p" * 64,
+    ))
+    db.commit()
+    points = client.get("/api/trends/timeline?n=30").json()["sessions"]
+    stamps = [p["session_ts"][:19] for p in points]
+    assert "2026-03-01T11:00:00" in stamps
+    assert len(stamps) == 3
+
+
 # ---------------------------------------------------------------------------
 # Lister
 # ---------------------------------------------------------------------------

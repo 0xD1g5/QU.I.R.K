@@ -20,9 +20,10 @@ import type { AdvancedScanFields, AssessmentRequestFields, ConnectorOverlayValue
  * expand only — never on mount — so operators who never open it pay zero
  * fetch cost.
  *
- * Grouped and Raw YAML tabs render the exact same server-redacted payload
+ * Grouped and Raw JSON tabs render the exact same server-redacted payload
  * (single serialization path, D-07 / T-192-35): the raw view is `data.raw`
- * JSON-stringified, never a second, less-redacted fetch. Credential fields
+ * JSON-stringified, never a second, less-redacted fetch. JSON is valid YAML,
+ * so the raw tab text can be pasted into a config file (Phase 269 D-03). Credential fields
  * are display-only Badges — never any editable form control (T-192-37,
  * Phase 193's edit-form scope).
  *
@@ -200,7 +201,7 @@ export function EffectiveConfigPanel(props: EffectiveConfigPanelProps) {
             <Tabs defaultValue="grouped">
               <TabsList>
                 <TabsTrigger value="grouped">Grouped</TabsTrigger>
-                <TabsTrigger value="raw">Raw YAML</TabsTrigger>
+                <TabsTrigger value="raw">Raw JSON</TabsTrigger>
               </TabsList>
 
               <TabsContent value="grouped">
@@ -260,6 +261,9 @@ export function EffectiveConfigPanel(props: EffectiveConfigPanelProps) {
               </TabsContent>
 
               <TabsContent value="raw">
+                <p className="text-xs text-muted-foreground mb-2">
+                  JSON is valid YAML, so this text can be pasted into a config file.
+                </p>
                 <pre className="text-xs font-mono whitespace-pre-wrap p-3 rounded-md bg-muted overflow-auto">
                   {JSON.stringify(data.raw, null, 2)}
                 </pre>

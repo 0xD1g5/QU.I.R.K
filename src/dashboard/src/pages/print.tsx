@@ -7,6 +7,7 @@ import { extractCN } from "@/lib/cert-parse"
 import { formatScanDateTime, formatDateOnly } from "@/lib/datetime"
 import { formatScoreNumber } from "@/lib/utils"
 import { phaseRecordText } from "@/lib/coverage-reason"
+import { coverageHeadline } from "@/lib/coverage-reason"
 import {
   stateFromCoverageStatus,
   ASSESSMENT_LABEL,
@@ -435,6 +436,11 @@ function PrintQRAMM({
     dimensionState[d] = first ? stateFromCoverageStatus(first.coverage_status) : "not-assessed"
   }
 
+  const naCvi = dimensionState["CVI"] === "not-assessed"
+  const naSgrm = dimensionState["SGRM"] === "not-assessed"
+  const naDpe = dimensionState["DPE"] === "not-assessed"
+  const naItr = dimensionState["ITR"] === "not-assessed"
+
   // Phase 231 D-06a: per-framework composition — practice-area rows counted by assessment state.
   const frameworkCounts: Record<string, Record<AssessmentState, number>> = {}
   for (const fw of FRAMEWORK_ORDER) {
@@ -475,8 +481,8 @@ function PrintQRAMM({
   return (
     <div>
       {/* Layout order per UI-SPEC §Layout Structure: radar SVG FIRST, then executive intro paragraph. */}
-      <div style={{ width: 200, height: 200, margin: "16px 0" }}>
-        <svg viewBox="0 0 200 200" width={200} height={200} className="qramm-radar">
+      <div style={{ width: 200, height: 240, margin: "16px 0" }}>
+        <svg viewBox="0 -20 200 240" width={200} height={240} className="qramm-radar">
           {/* Axis lines */}
           <line x1={100} y1={100} x2={100} y2={20}  stroke="var(--print-border)" strokeWidth={1} />
           <line x1={100} y1={100} x2={180} y2={100} stroke="var(--print-border)" strokeWidth={1} />
@@ -490,11 +496,23 @@ function PrintQRAMM({
             stroke="var(--ds-accent)"
             strokeWidth={2}
           />
-          {/* Axis labels */}
-          <text x={100} y={14}  textAnchor="middle" fontSize={12} fill="var(--print-muted)">CVI</text>
-          <text x={194} y={104} textAnchor="end"    fontSize={12} fill="var(--print-muted)">SGRM</text>
-          <text x={100} y={196} textAnchor="middle" fontSize={12} fill="var(--print-muted)">DPE</text>
-          <text x={6}   y={104} textAnchor="start"  fontSize={12} fill="var(--print-muted)">ITR</text>
+          {/* Axis labels — D-18 IN-04 / U-09: a not-assessed dimension adds a second line. */}
+          <text x={100} y={naCvi ? -2 : 14} textAnchor="middle" fontSize={12} fill="var(--print-muted)">
+            <tspan x={100}>CVI</tspan>
+            {naCvi && <tspan x={100} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={194} y={104} textAnchor="end" fontSize={12} fill="var(--print-muted)">
+            <tspan x={194}>SGRM</tspan>
+            {naSgrm && <tspan x={194} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={100} y={196} textAnchor="middle" fontSize={12} fill="var(--print-muted)">
+            <tspan x={100}>DPE</tspan>
+            {naDpe && <tspan x={100} dy={16}>(not assessed)</tspan>}
+          </text>
+          <text x={6} y={104} textAnchor="start" fontSize={12} fill="var(--print-muted)">
+            <tspan x={6}>ITR</tspan>
+            {naItr && <tspan x={6} dy={16}>(not assessed)</tspan>}
+          </text>
           {/* Score values adjacent to each polygon vertex */}
           <text x={cviPt[0] + 4}  y={cviPt[1] - 4}  fontSize={12} fontWeight={600} fill="var(--print-fg)">{cviScore.toFixed(1)}</text>
           <text x={sgrmPt[0] - 4} y={sgrmPt[1] - 4} fontSize={12} fontWeight={600} fill="var(--print-fg)" textAnchor="end">{sgrmScore.toFixed(1)}</text>
@@ -601,7 +619,9 @@ export function PrintPage() {
   // 261120: Export PDF opens /print?scan_id=... in a fresh browser with no dashboard
   // state; read it once so the first fetch already targets the selected scan.
   const [urlScanId] = useState(() => new URLSearchParams(window.location.search).get("scan_id"))
-  const { data, loading, error } = useScanData(urlScanId)
+  // Phase 268 D-03: the export route pins the scan it expects ("Latest" exports); read once.
+  const [expectScanId] = useState(() => new URLSearchParams(window.location.search).get("expect"))
+  const { data, loading, error, errorStatus } = useScanData(urlScanId)
   const {
     scoreResult,
     complianceRows,
@@ -616,8 +636,15 @@ export function PrintPage() {
   // Empty dep array — runs once on mount, cleanup on unmount only.
   useEffect(() => {
     document.body.removeAttribute('data-ready')
-    return () => { document.body.removeAttribute('data-ready') }
+    document.body.removeAttribute('data-error-status')
+    return () => {
+      document.body.removeAttribute('data-ready')
+      document.body.removeAttribute('data-error-status')
+    }
   }, [])
+
+  // Phase 268 D-03: the scan that loaded is not the one the export asked for.
+  const mismatch = !!(expectScanId && data && data.meta.scan_id !== expectScanId)
 
   // QRAMM hook errors should not block the rest of the PDF — log and render the no-session fallback in that section.
   if (qrammError) {
@@ -627,13 +654,22 @@ export function PrintPage() {
   // Set data-ready only when both hooks have resolved. No cleanup return: removing the
   // attribute on every dependency change creates a transient window that PDF renderers
   // polling the attribute could observe before the re-set fires.
+  // Phase 268 D-06: this single effect owns data-ready, in the order
+  // error -> expect mismatch -> ready, so the route can map a terminal failure
+  // (data-error-status) instead of timing out into DASHBOARD-012.
   useEffect(() => {
-    // D-03 (WR-07): also gate on !qrammError so the PDF renderer never
-    // captures a page that is missing the Q section due to a QRAMM hook error.
-    if (data && !loading && !qrammLoading && !qrammError) {
+    if (error) {
+      document.body.setAttribute('data-ready', 'error')
+      document.body.setAttribute('data-error-status', String(errorStatus ?? 0))
+    } else if (mismatch) {
+      document.body.setAttribute('data-ready', 'error')
+      document.body.setAttribute('data-error-status', '409')
+    } else if (data && !loading && !qrammLoading && !qrammError) {
+      // D-03 (WR-07): also gate on !qrammError so the PDF renderer never
+      // captures a page that is missing the Q section due to a QRAMM hook error.
       document.body.setAttribute('data-ready', 'true')
     }
-  }, [data, loading, qrammLoading, qrammError])
+  }, [data, loading, error, errorStatus, mismatch, qrammLoading, qrammError])
 
   // T-213-11 (213-06): every return path is rooted in an element carrying
   // both `light` (pins descendant var(--token) reads to the .light block's
@@ -656,17 +692,21 @@ export function PrintPage() {
       </div>
     )
   }
+  if (mismatch) {
+    return (
+      <div className="light quirk-print" style={{ padding: 40, fontFamily: "sans-serif", color: "var(--print-critical)" }}>
+        The latest scan changed after this page loaded, so this report would not match the screen. Reload the dashboard and export again.
+      </div>
+    )
+  }
   if (!data) return null
 
   const { meta, score, confidence, findings, certificates, cbom_components, roadmap, coverage } = data
   const coveragePhases = coverage && coverage.recorded ? coverage.phases : []
-  const showCoverage = coveragePhases.some((p) => p.status !== "ran")
+  // Phase 268 D-14: one counting rule (lib/coverage-reason.ts); disabled phases never show the section.
+  const { show: showScanCoverage, headline: coverageHeadlineText } = coverageHeadline(coveragePhases)
   const actionablePhases = coveragePhases.filter((p) => p.status !== "ran" && p.reason !== "disabled-by-config")
   const disabledPhases = coveragePhases.filter((p) => p.status !== "ran" && p.reason === "disabled-by-config")
-  // IN-03 (237 UI review): coverage.py counts only "ran" and "skipped", so a failed phase would
-  // vanish from the headline while still appearing as a "Failed: ..." bullet below it. Derive the
-  // failed count here rather than changing the ScanCoverageResponse payload contract.
-  const failedCount = coveragePhases.filter((p) => p.status !== "ran" && p.status !== "skipped").length
   // D-13: /print is a client deliverable and must not depend on which laptop rendered it — the
   // four Python renderers already emit "%Y-%m-%d %H:%M UTC" (quirk/reports/executive.py,
   // technical.py), so this fixes the zone to UTC and adds the label rather than following the
@@ -757,13 +797,12 @@ export function PrintPage() {
           <p className="meta">
             Confidence: {confidence.confidence_rating} ({confidence.confidence_score}%)
           </p>
-          {showCoverage && coverage && (
+          {showScanCoverage && coverage && (
             <div className="print-coverage" data-testid="print-scan-coverage">
               <h3>Scan Coverage</h3>
               <p>
                 <strong>
-                  {coverage.ran} ran / {coverage.skipped} skipped
-                  {failedCount > 0 && ` / ${failedCount} failed`}
+                  {coverageHeadlineText}
                 </strong>
               </p>
               <p className="meta">

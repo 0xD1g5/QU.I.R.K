@@ -60,6 +60,7 @@ MAPPING: dict[str, str] = {
     "docs/architecture.md": "Guides/Architecture.md",
     "docs/cbom-guide.md": "Guides/CBOM-Guide.md",
     "docs/chaos-lab.md": "Guides/Chaos-Lab.md",
+    "docs/cli-reference.md": "Guides/CLI-Reference.md",
     "docs/configuration.md": "Guides/Configuration.md",
     "docs/connector-field-reference.md": "Guides/Connector-Field-Reference.md",
     "docs/dead-code-candidates.md": "Guides/Dead-Code-Candidates.md",

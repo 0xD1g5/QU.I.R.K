@@ -105,6 +105,7 @@ function AttributionPanel({ data }: { data: FindingStoryline | null }) {
     theme_score_lift,
     theme_finding_count,
     theme_closed_count,
+    theme_status,
     finding_position,
   } = data
 
@@ -112,11 +113,15 @@ function AttributionPanel({ data }: { data: FindingStoryline | null }) {
     <div className={ATTRIBUTION_PANEL_CLASS}>
       <p className={SECTION_LABEL_CLASS}>Score-lift attribution</p>
       {theme_slug == null ? (
-        // A1: not mapped to any remediation theme. No theme line, no
-        // number, no position, no closure, no disclaimer.
+        // A1: no theme. No theme line, no number, no position, no closure,
+        // no disclaimer. A1a ("no_theme") is a true absence: the finding's
+        // type maps to no theme. A1b is every other case ("undeterminable",
+        // or a missing/unknown value): the theme could not be determined, so
+        // it is never claimed to be absent (Phase 269 D-09).
         <p className="text-sm text-muted-foreground">
-          Not mapped to a remediation theme — no score-lift attribution
-          exists for this finding.
+          {theme_status === "no_theme"
+            ? "Not mapped to a remediation theme — no score-lift attribution exists for this finding."
+            : "This finding's type is not linked to a remediation theme in this build, so its theme, and any score-lift, cannot be determined."}
         </p>
       ) : (
         <>

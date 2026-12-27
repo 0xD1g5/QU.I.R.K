@@ -28,6 +28,13 @@ PLAIN_NOTIFY_FIELDS = {
     },
     "webhook": {"timeout_seconds"},
 }
+# Phase 270 D-02: reviewed fields that exist but are NEVER admin-settable
+# (YAML / server policy only). Deliberately not part of PLAIN_NOTIFY_FIELDS.
+SERVER_POLICY_NOTIFY_FIELDS = {
+    "slack": {"allow_internal"},
+    "email": {"allow_internal"},
+    "webhook": {"allow_internal"},
+}
 PLAIN_NOTIFY_TOP = {"trigger_score_floor", "notify_on_hardware_lifecycle"}
 
 
@@ -57,7 +64,10 @@ def test_every_live_notify_field_is_dispositioned():
         for f in dataclasses.fields(cls):
             if f.name.endswith("_env"):
                 continue
-            assert f.name in PLAIN_NOTIFY_FIELDS.get(ch, set()), (
+            assert f.name in (
+                PLAIN_NOTIFY_FIELDS.get(ch, set())
+                | SERVER_POLICY_NOTIFY_FIELDS.get(ch, set())
+            ), (
                 f"notifications.{ch}.{f.name} is new: name it *_env if it holds a "
                 "secret's env-var name, or review it and add it to PLAIN_NOTIFY_FIELDS"
             )
@@ -114,6 +124,7 @@ _GOOD_EMAIL = {
     {"slack": {"dashboard_base_url": "https://dash.example.com"}},
     {"webhook": {"hmac_key_env": "QUIRK_NOTIFY_HMAC"}},
     {"webhook": {"url_env": "QUIRK_NOTIFY_URL", "timeout_seconds": None}},
+    {"email": {**_GOOD_EMAIL, "allow_internal": True}},
     {"trigger_score_floor": None},
     {"trigger_score_floor": "-5"},
     {"notify_on_hardware_lifecycle": "yes"},
@@ -145,6 +156,33 @@ def test_put_null_smtp_port_is_422_not_saved(env):
     )
     assert r.status_code == 422, r.text
     assert "notifications.email.smtp_port" in r.text
+    from quirk.models import ServerSetting
+
+    assert Session().query(ServerSetting).count() == 0
+
+
+_CHANNEL_BLOCKS = {
+    "email": _GOOD_EMAIL,
+    "webhook": {"url_env": "QUIRK_NOTIFY_URL"},
+    "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK"},
+}
+
+
+@pytest.mark.parametrize("flag", [True, False])
+@pytest.mark.parametrize("ch", ["email", "webhook", "slack"])
+def test_put_allow_internal_is_422_server_policy(env, ch, flag):
+    client, Session, _p = env
+    r = client.put(
+        "/api/settings",
+        json={"changes": {"notifications": {ch: {**_CHANNEL_BLOCKS[ch], "allow_internal": flag}}}},
+        headers=H,
+    )
+    assert r.status_code == 422, r.text
+    expected = f"notifications.{ch}.allow_internal: is server policy; set it in config.yaml"
+    assert expected in r.text
+    # names the key only: the submitted value never follows it
+    assert expected + "true" not in r.text.lower()
+    assert "true" not in r.text.lower().replace(expected, "")
     from quirk.models import ServerSetting
 
     assert Session().query(ServerSetting).count() == 0
@@ -197,6 +235,13 @@ def test_yaml_notifications_are_filtered_before_leaving_the_server(env):
         texts += [a.old_value_json or "", a.new_value_json or ""]
     blob = _json.dumps(texts)
     assert "LEAK" not in blob
+
+
+def test_yaml_allow_internal_is_projected_read_only():
+    out = ss._project_yaml_notifications(
+        {"email": {"smtp_host": "smtp.corp.example", "allow_internal": True}}
+    )
+    assert out["email"]["allow_internal"] is True
 
 
 # ---------------------------------------------------------------- WR-03
@@ -279,3 +324,68 @@ def test_yaml_retention_in_bounds_is_kept(monkeypatch, tmp_path):
     monkeypatch.setenv("QUIRK_CONFIG_PATH", str(path))
     r = ss.resolve_server_settings(_db())
     assert r.values["scan.hardware_drift_event_retention_days"] == 3650
+
+
+def test_allow_internal_reason_does_not_overstate_the_metadata_guard():
+    """270 review WR-05: the guard checks the destination once before sending and
+    the channel then reconnects by name (accepted DNS-rebind window, T-120-04),
+    so the user-facing reason must not promise an unconditional refusal."""
+    from quirk.util.server_settings import YAML_ONLY_REASONS
+
+    for ch in ("email", "slack", "webhook"):
+        reason = YAML_ONLY_REASONS[f"notifications.{ch}.allow_internal"]
+        assert "always" not in reason.lower()
+        assert "checked before sending" in reason
+        assert "link-local" in reason
+
+
+# ---------------------------------------------------------------------------
+# 270 review IN-04: allow_internal never leaves the server through a
+# non-config.yaml source. Today the admin validator refuses the key, so these
+# tests simulate a stored value that got past it (a future relaxation, or a
+# row written by hand) and prove each defensive strip fires.
+# ---------------------------------------------------------------------------
+
+_ADMIN_NOTIFY_WITH_INTERNAL = {
+    "trigger_score_floor": -5,
+    "slack": {"slack_webhook_env": "QUIRK_NOTIFY_SLACK", "allow_internal": True},
+    "email": {
+        "smtp_host": "relay.internal", "smtp_port": 587, "from_addr": "a@b.c",
+        "to_addrs": ["x@y.z"], "allow_internal": True,
+    },
+    "webhook": {"url_env": "QUIRK_NOTIFY_HOOK", "allow_internal": True},
+}
+
+
+def test_server_job_block_strips_allow_internal_from_admin_notifications():
+    from quirk.util import server_settings as ss
+
+    resolved = ss.ResolvedServerSettings(
+        values={"notifications": _ADMIN_NOTIFY_WITH_INTERNAL},
+        sources={"notifications": "admin"},
+    )
+    block = ss.server_job_block(resolved)
+    notif = block["notifications"]
+    for ch in ("slack", "email", "webhook"):
+        assert "allow_internal" not in notif[ch], ch
+    # The resolved value itself is not mutated.
+    assert _ADMIN_NOTIFY_WITH_INTERNAL["slack"]["allow_internal"] is True
+    # The job YAML the lifecycle notifier reads therefore cannot opt in.
+    cfg = ss.apply_server_block({}, block)
+    assert all("allow_internal" not in cfg["notifications"][c] for c in ("slack", "email", "webhook"))
+
+
+def test_load_admin_notifications_force_clear_fires(monkeypatch):
+    import quirk.util.server_settings as ss
+    from quirk.notify.config import load_admin_notifications_config
+
+    resolved = ss.ResolvedServerSettings(
+        values={"notifications": _ADMIN_NOTIFY_WITH_INTERNAL},
+        sources={"notifications": "admin"},
+    )
+    monkeypatch.setattr(ss, "resolve_server_settings", lambda db: resolved)
+    cfg = load_admin_notifications_config(object())
+    assert cfg is not None
+    assert cfg.slack.allow_internal is False
+    assert cfg.email.allow_internal is False
+    assert cfg.webhook.allow_internal is False

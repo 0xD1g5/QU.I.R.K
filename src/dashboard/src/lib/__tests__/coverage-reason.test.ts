@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest"
 import {
   emptyStateFor,
   humanSkipReason,
+  coverageHeadline,
   isPhaseError,
   phaseRecordText,
   COVERAGE_SKIP_ADVISORY_CATEGORIES,
@@ -113,12 +114,16 @@ describe("emptyStateFor", () => {
 })
 
 describe("humanSkipReason", () => {
-  it("maps the four reasons with bespoke wording and keeps the rest", () => {
+  it("maps every skip reason to plain wording and keeps the slug fallback for unknown reasons", () => {
     // Without the detail the two "failed" writers cannot be told apart, so the
     // bare wording claims no cause (C-WR-04).
     expect(humanSkipReason("failed")).toBe("failed or no target answered")
     expect(humanSkipReason("auth-failed")).toBe("credentials rejected")
-    expect(humanSkipReason("missing-extra")).toBe("missing-extra")
+    expect(humanSkipReason("missing-extra")).toBe("an optional QUIRK component is not installed")
+    expect(humanSkipReason("missing-binary")).toBe("a required tool is not installed")
+    expect(humanSkipReason("no-eligible-targets")).toBe("no targets were configured for it")
+    expect(humanSkipReason("disabled-by-config")).toBe("not enabled in this scan's configuration")
+    expect(humanSkipReason("some-future-reason")).toBe("some-future-reason")
     expect(humanSkipReason(null)).toBe("unclassified")
   })
 
@@ -214,5 +219,39 @@ describe("COVERAGE_SKIP_ADVISORY_CATEGORIES", () => {
         "unexpected_response",
       ],
     )
+  })
+})
+
+describe("coverageHeadline", () => {
+  const ran = { status: "ran", reason: null }
+  const off = { status: "skipped", reason: "disabled-by-config" }
+  const cred = { status: "skipped", reason: "missing-credentials" }
+  const fail = { status: "failed", reason: "error" }
+
+  it("hides the section when every phase ran", () => {
+    expect(coverageHeadline([ran, ran]).show).toBe(false)
+  })
+
+  it("hides the section when only disabled phases did not run", () => {
+    const h = coverageHeadline([ran, ran, off, off, off])
+    expect(h.show).toBe(false)
+    expect(h.notEnabled).toBe(3)
+    expect(h.skipped).toBe(0)
+  })
+
+  it("prints skipped and not-enabled counts separately", () => {
+    const phases = [...Array(5).fill(ran), cred, cred, ...Array(18).fill(off)]
+    const h = coverageHeadline(phases)
+    expect(h.show).toBe(true)
+    expect(h.headline).toBe("5 ran / 2 skipped / 18 not enabled")
+  })
+
+  it("puts failed before not enabled and counts a disabled failed phase as not enabled", () => {
+    expect(coverageHeadline([ran, ran, ran, fail, off, off]).headline).toBe(
+      "3 ran / 0 skipped / 1 failed / 2 not enabled",
+    )
+    const h = coverageHeadline([ran, { status: "failed", reason: "disabled-by-config" }])
+    expect(h.failed).toBe(0)
+    expect(h.notEnabled).toBe(1)
   })
 })

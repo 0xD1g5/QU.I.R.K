@@ -183,8 +183,13 @@ class FindingItem(BaseModel):
     # backward compat — NULL-sensor local scans are unaffected).
     sensor_id: Optional[str] = None
     segment: Optional[str] = None
-    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
+    # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator. Four families set
+    # it (270 D-17): JWKS keys, SAML weak certs, S/MIME certs and ADCS CA/templates.
     instance: Optional[str] = None
+    # Phase 272 D-01/D-02: unique within one derived list, stable across
+    # re-derivation; set on every item by finding_derivation.assign_finding_keys;
+    # never null on any API response.
+    finding_key: Optional[str] = None
 
 
 # Phase 202 (STORY-01, D-06): response payload for GET
@@ -202,7 +207,11 @@ class FindingItem(BaseModel):
 # quantum_impact/remediation_guidance only; the six theme_*/finding_position
 # fields are declared now and left `None` — 202-05 fills them.
 class FindingStoryline(BaseModel):
-    finding_id: int
+    # 272 D-08: finding_key follows finding_id; finding_id is null for a
+    # finding with no row id (identity and container findings; email, broker,
+    # code-signing and bearer findings carry their row id since D-12).
+    finding_id: Optional[int] = None
+    finding_key: str
     narrative: Optional[str] = None
     quantum_impact: Optional[str] = None
     remediation_guidance: Optional[str] = None
@@ -212,6 +221,11 @@ class FindingStoryline(BaseModel):
     theme_finding_count: Optional[int] = None
     theme_closed_count: Optional[int] = None
     finding_position: Optional[int] = None
+    # Phase 269 / D-08: closed; set only from the branches the theme join
+    # already has.  "no_theme" is a real absence (bridged title, no theme
+    # rows); "undeterminable" is an unbridged title or a failed join.  The
+    # default is the honest answer when nothing set it.
+    theme_status: Literal["themed", "no_theme", "undeterminable"] = "undeterminable"
 
 
 # ---- Certificates ----
@@ -693,6 +707,14 @@ class PartialFailureEntry(BaseModel):
 
 class ScanMeta(BaseModel):
     scan_id: str          # ISO timestamp of most recent scan
+    # Phase 268 D-02 (Pitfall 6): the run key the response was resolved from.
+    # On the omitted-scan_id branch it is the latest row's scan_run_id (None
+    # only for a NULL-key legacy/sensor session); on the explicit branch it
+    # always echoes the requested id after _resolve_scan_endpoints validated
+    # it, even when that id resolved NULL-key rows (never None there). Additive:
+    # `scan_id` above stays the contract value (MAX(scanned_at)) and does NOT
+    # round-trip as ?scan_id=; this field does.
+    scan_run_id: Optional[str] = None
     scanned_at: Optional[UTCDateTime] = None
     total_endpoints: int
     total_findings: int
@@ -925,6 +947,10 @@ class CompareScanSummary(BaseModel):
     calibration_profile: Optional[str] = None
     calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
+    # Phase 237 D-09 / 268 D-08: 'complete' | 'running' | 'incomplete', from
+    # quirk/intelligence/scan_completion.py. The client withholds numbers for a
+    # non-complete side; the server keeps sending them.
+    status: str = "complete"
 
 
 class SubscoreDelta(BaseModel):
@@ -947,6 +973,9 @@ class CompareFinding(BaseModel):
     # Phase 237 D-04: finding identity (additive, optional).
     port: Optional[int] = None
     title: Optional[str] = None
+    # Phase 268 D-12: finding instance (cert serial / JWKS kid / template CN),
+    # so same-title rows on one host:port are distinguishable. Additive.
+    instance: Optional[str] = None
 
 
 class CompareEndpoint(BaseModel):
@@ -1138,6 +1167,12 @@ def validate_connectors_overlay(v: Optional[dict]) -> Optional[dict]:
     """
     if v is None:
         return v
+
+    # Phase 269 / A-02: the guard lives here, not in a caller, so submit,
+    # YAML merge and preview all reject a non-object (a string would
+    # otherwise be iterated character by character into the message).
+    if not isinstance(v, dict):
+        raise ValueError("connectors must be a JSON object of connector overlay values")
 
     from quirk.config import _KNOWN_CONNECTOR_KEYS
 
@@ -1658,10 +1693,10 @@ class ScanSubmitRequest(BaseModel):
             raise ValueError("@file paths are not supported from the dashboard — use the CLI")
         return v
 
-    @field_validator("connectors")
+    @field_validator("connectors", mode="before")
     @classmethod
     def known_connector_toggle_keys_only(
-        cls, v: Optional[Dict[str, Any]]
+        cls, v: Any
     ) -> Optional[Dict[str, Any]]:
         """Thin delegation to the module-level `validate_connectors_overlay`
         (Phase 197 / PARITY-05 / PARITY-06 / D-09) -- the actual
@@ -1671,6 +1706,10 @@ class ScanSubmitRequest(BaseModel):
         reuse the EXACT SAME validation this submit-path validator applies
         (RESEARCH Pitfall 1's lockstep requirement -- widening only a subset
         of the three call sites reproduces the bug this delegation avoids).
+
+        Phase 269 D-10: ``mode="before"`` so this sees the raw submitted
+        value (10.0 is not coerced to 10 first), the same input the preview
+        passes to the same function.
         """
         return validate_connectors_overlay(v)
 

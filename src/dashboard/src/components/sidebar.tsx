@@ -1,6 +1,7 @@
 // D-13 color audit (Phase 7): all component color tokens verified to use CSS variables.
 // Hardcoded values found and resolved: ScoreGauge.tsx hsl() literals -> hsl(var(--token)) CSS variable refs;
 // chart.tsx #ccc/#fff are CSS attribute selectors targeting Recharts internals (intentional one-off).
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import {
   LayoutDashboard,
@@ -60,6 +61,23 @@ export function Sidebar() {
   const navigate = useNavigate()
   const { logout } = useAuth()
   const vertical = useVertical()
+
+  // 269 D-21 / U-05: the nav is the only scroller; a bottom fade shows only while more links are below.
+  const navRef = useRef<HTMLElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
+  const updateCue = useCallback(() => {
+    const el = navRef.current
+    if (!el) return
+    setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+  }, [])
+  useEffect(() => {
+    updateCue()
+    const el = navRef.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(updateCue)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [updateCue])
 
   // Build the rendered nav list: base items + optional vertical-specific item
   const navItems = vertical.navItem
@@ -124,7 +142,10 @@ export function Sidebar() {
 
       {/* Navigation — scrollable so all items remain reachable on short/small screens.
           min-h-0 lets this flex child shrink below its content height so overflow-y-auto can kick in. */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <nav
+        ref={navRef}
+        onScroll={updateCue}
         className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 py-4 px-2"
         aria-label="Dashboard navigation"
       >
@@ -165,6 +186,15 @@ export function Sidebar() {
           )
         })}
       </nav>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 transition-opacity duration-150 motion-reduce:transition-none"
+        style={{
+          background: "linear-gradient(to bottom, transparent, hsl(var(--card)))",
+          opacity: moreBelow ? 1 : 0,
+        }}
+      />
+      </div>
 
       {/* User Guide — external docs link, opens in a new tab */}
       <div className="px-2 py-2 border-t border-border">

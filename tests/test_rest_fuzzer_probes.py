@@ -486,8 +486,11 @@ class TestProbeHsts:
         assert probe_hsts({"strict-transport-security": "max-age=31536000"}) is False
 
     def test_probe_hsts_case_insensitive_key(self):
-        """probe_hsts handles lowercase header key (as returned by requests)."""
+        """probe_hsts reads the header in any case (Phase 271 D-04.1)."""
+        from requests.structures import CaseInsensitiveDict
         from quirk.scanner.rest_fuzzer import probe_hsts
+        assert probe_hsts(CaseInsensitiveDict({"Strict-Transport-Security": "max-age=1"})) is False
+        assert probe_hsts({"Strict-Transport-Security": "max-age=1"}) is False
         assert probe_hsts({"strict-transport-security": "max-age=1"}) is False
 
 
@@ -504,7 +507,8 @@ class TestProbeTlsDowngrade:
             mock_socket_mod.create_connection.side_effect = OSError("connection refused")
             result = _probe_tls_downgrade("example.com", 443)
 
-        assert isinstance(result, bool)
+        # Phase 271 D-04.3: the probe returns the accepted version or None.
+        assert result is None
 
     def test_probe_tls_downgrade_returns_false_on_ssl_error(self):
         """_probe_tls_downgrade returns False when TLS 1.0/1.1 is rejected."""
@@ -515,7 +519,7 @@ class TestProbeTlsDowngrade:
             mock_socket_mod.create_connection.side_effect = ssl.SSLError("bad protocol version")
             result = _probe_tls_downgrade("example.com", 443)
 
-        assert result is False
+        assert result is None
 
 
 # ---------------------------------------------------------------------------
@@ -651,10 +655,15 @@ class TestAlgConfusionProbeAccepted:
         cred_ctx, pub_pem = self._make_rs256_cred_ctx()
 
         session_mock = MagicMock()
-        # First call: normal dispatch returns 200
-        # JWKS fetch returns public key
-        # Alg-confusion probe request returns 200 (accepted!)
-        session_mock.request.return_value = _make_response(200)
+        # Normal dispatch and the forged HS256 token get 200 (accepted!). The
+        # 271 review CR-01 / A-11 control token (the forged token with a bad
+        # signature, 43 "A" characters) is refused with 401, as a server that
+        # checks signatures would. Without that refusal no row is written.
+        def _respond(**kw):
+            auth = (kw.get("headers") or {}).get("Authorization", "")
+            return _make_response(401 if auth.endswith("." + "A" * 43) else 200)
+
+        session_mock.request.side_effect = _respond
 
         cfg = MagicMock()
         cfg.security = MagicMock()
@@ -699,6 +708,7 @@ class TestAlgConfusionProbeAccepted:
             and getattr(f, "service_detail", None) == "alg_confusion"
         ]
         assert len(critical_findings) >= 1
+        assert critical_findings[0].tls_enum_notes == "rest_fuzz_observed:control=401;forged=200"
 
     def test_alg_confusion_no_public_key_skips_info(self):
         """When no public key is discoverable, INFO probe_skipped finding, no forged request."""

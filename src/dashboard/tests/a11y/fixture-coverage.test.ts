@@ -200,6 +200,7 @@ describe("a11y fixture table covers every /api/ fetch target (D-14, 221 D-06)", 
       "theme_score_lift",
       "theme_finding_count",
       "theme_closed_count",
+      "theme_status",
       "finding_position",
     ]
     for (const key of lockedKeys) {

@@ -70,6 +70,7 @@ import { AxePuppeteer } from '@axe-core/puppeteer'
 import { buildBaselineEntries, compareToBaseline, resolveVariant, resolveTheme, baselineFilename } from './baseline-diff.mjs'
 import { renderStateViolations, requiredEmptyWitnesses, DEFAULT_LOADING_SELECTOR } from './variant-guard.mjs'
 import { matchHandler } from './fixture-handlers.mjs'
+import { judgeNavReachability, judgeNavScrollable, judgeNoTextOverflow } from './layout-probes.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -847,6 +848,275 @@ for (const { slug, path: routePath, contentMarker, interaction, variantMarkers, 
 
   summary.push({ slug, violations: newViolationsCount, console: unallowlisted.length, incomplete: incompleteCount, status: routeStatus })
   await page.close()
+}
+
+// 269 D-20 / D-22 (A11Y-06, DASH-16), A-03 / A-07: layout block. Default fixture variant only and
+// never under --update-baselines (the Linux baseline regeneration job must not be failed by it).
+// A FRESH page (never a sweep page, whose recording request listener is route-scoped) with exactly
+// one interception handler serves a two-session /api/scans (so ScanSelector renders in the sidebar
+// footer) and a targets_unreachable partial failure, both built in memory: fixture-scans.json and
+// fixture-scan.json are not edited (fixture-coverage.test.ts requires one session in the file).
+if (VARIANT === 'default' && !UPDATE_BASELINES) {
+  // Review IN-10: declared outside the try so the finally closes it even when the block throws
+  // (otherwise it stays open, with interception on, until browser teardown).
+  let lpage = null
+  try {
+    const NAV_SEL = 'nav[aria-label="Dashboard navigation"]'
+    const baseScans = JSON.parse(readFileSync(resolve(A11Y_DIR, 'fixture-scans.json'), 'utf8'))
+    const baseScan = JSON.parse(readFileSync(resolve(A11Y_DIR, 'fixture-scan.json'), 'utf8'))
+    const scansBody = [
+      ...baseScans,
+      { ...baseScans[0], scan_id: 'a11y-scan-0000', scanned_at: '2026-09-29T14:20:00Z' },
+    ]
+    const scanBody = {
+      ...baseScan,
+      partial_failures: [
+        {
+          stage: 'discovery',
+          scanner: 'tls',
+          error_category: 'targets_unreachable',
+          error_message: 'Could not reach any of the 42 configured targets within the connection timeout; check routing, firewalls and the target list before re-running this stage of the scan',
+        },
+      ],
+    }
+    lpage = await browser.newPage()
+    await lpage.evaluateOnNewDocument((key, value) => { localStorage.setItem(key, value) }, THEME_STORAGE_KEY, THEME)
+    await lpage.setViewport({ width: 1440, height: 877 })
+    const layoutConsole = []
+    lpage.on('console', m => { if (m.type() === 'warn' || m.type() === 'error') layoutConsole.push(m.text()) })
+    lpage.on('pageerror', e => layoutConsole.push(String(e)))
+    await lpage.setRequestInterception(true)
+    lpage.on('request', req => {
+      let pathname = ''
+      try { pathname = new URL(req.url()).pathname } catch {}
+      if (pathname === '/api/scans') {
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(scansBody) })
+      } else if (pathname === '/api/scan/latest') {
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(scanBody) })
+      } else {
+        req.continue()
+      }
+    })
+    const origin = `http://${PREVIEW_HOST}:${PREVIEW_PORT}`
+    const loadAt = async path => {
+      await lpage.goto(`${origin}${path}`, { waitUntil: 'networkidle0' })
+      await lpage.waitForSelector(NAV_SEL, { timeout: 10_000 })
+    }
+    const loadHome = () => loadAt('/')
+    // Review IN-06: console messages are checked after every navigation, not once before the
+    // link loop. Each call examines only the messages that arrived since the previous call.
+    let consoleCursor = 0
+    let layoutConsoleCount = 0
+    const checkConsole = where => {
+      const fresh = layoutConsole.slice(consoleCursor)
+      consoleCursor = layoutConsole.length
+      const unallowlisted = fresh.filter(msg => !ALLOWLIST_REGEXES.some(re => re.test(msg)))
+      if (unallowlisted.length > 0) {
+        exitCode = 1
+        layoutConsoleCount += unallowlisted.length
+        console.error(`[a11y] FAIL [layout-console]: ${unallowlisted.length} unallowlisted console message(s) ${where}`)
+        for (const msg of unallowlisted) console.error(`  - ${msg}`)
+      }
+      return unallowlisted.length
+    }
+    await loadHome()
+    const selectorPresent = await lpage.waitForSelector('[aria-label="Select scan"]', { timeout: 10_000 }).catch(() => null)
+    if (!selectorPresent) {
+      console.error('[a11y] FAIL [layout-sidebar-877]: ScanSelector did not render with two sessions; the reachability probe must not run without it')
+      exitCode = 1
+      summary.push({ slug: 'layout-sidebar-877', violations: 0, console: 0, incomplete: 0, status: 'FAIL' })
+    } else {
+      // D-22: Scanner Status category text measured against its cell and the detail cell.
+      await lpage.waitForFunction(() => document.body.innerText.includes('Scanner Status'), { timeout: 10_000 }).catch(() => {})
+      const measure = await lpage.evaluate(() => {
+        const heading = [...document.querySelectorAll('*')].find(
+          el => el.children.length === 0 && el.textContent.trim() === 'Scanner Status',
+        )
+        const card = heading?.closest('[class*="border"]') ?? heading?.parentElement?.parentElement
+        const row = card?.querySelector('div.border-b')
+        const spans = row ? [...row.children].filter(c => c.tagName === 'SPAN') : []
+        const cell = spans.find(c => c.classList.contains('w-28'))
+        const detail = spans[spans.length - 1]
+        if (!cell || !detail || cell === detail) return null
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const rects = [...range.getClientRects()]
+        return {
+          textRight: rects.length ? Math.max(...rects.map(r => r.right)) : null,
+          cellScrollWidth: cell.scrollWidth,
+          cellClientWidth: cell.clientWidth,
+          neighbourLeft: detail.getBoundingClientRect().left,
+        }
+      })
+      console.log(`[a11y] layout [scanner-status-1440] measure: ${JSON.stringify(measure)}`)
+      const statusViolations = judgeNoTextOverflow(measure ?? {})
+      const statusConsole = checkConsole('on the first load (scanner-status measure)')
+      for (const v of statusViolations) {
+        exitCode = 1
+        console.error(`[a11y] FAIL [layout-scanner-status-1440]: ${v}`)
+      }
+      summary.push({
+        slug: 'layout-scanner-status-1440', violations: statusViolations.length, console: statusConsole,
+        incomplete: 0, status: statusViolations.length || statusConsole ? 'FAIL' : 'PASS',
+      })
+      if (statusViolations.length === 0) console.log('[a11y] PASS [layout-scanner-status-1440]: category text inside its cell')
+
+      // D-20, review WR-04: ONE per-link routine, shared by the real probe and both negative
+      // controls, so each control exercises the live measurement code rather than a copy. A link
+      // is brought into view the way a user does it, with the mouse wheel over the nav, never with
+      // scrollIntoView: that also scrolls overflow:hidden containers, so a nav a mouse or trackpad
+      // user cannot scroll still passed hit=true navigated=true. `prepare` runs after every load.
+      const measureNav = () => lpage.evaluate(sel => {
+        const nav = document.querySelector(sel)
+        if (!nav) return null
+        return { scrollHeight: nav.scrollHeight, clientHeight: nav.clientHeight, overflowY: getComputedStyle(nav).overflowY }
+      }, NAV_SEL)
+      const wheelIntoView = async idx => {
+        for (let step = 0; step < 40; step++) {
+          const pos = await lpage.evaluate((sel, i) => {
+            const nav = document.querySelector(sel)
+            const a = nav?.querySelectorAll('a')[i]
+            if (!nav || !a) return null
+            const nr = nav.getBoundingClientRect()
+            const r = a.getBoundingClientRect()
+            return {
+              inView: r.top >= nr.top && r.bottom <= nr.bottom,
+              below: r.bottom > nr.bottom,
+              x: nr.left + nr.width / 2,
+              y: nr.top + Math.min(nr.height / 2, 40),
+              scrollTop: nav.scrollTop,
+            }
+          }, NAV_SEL, idx)
+          if (!pos || pos.inView) return
+          await lpage.mouse.move(pos.x, pos.y)
+          await lpage.mouse.wheel({ deltaY: pos.below ? 120 : -120 })
+          await new Promise(r => setTimeout(r, 150))
+          const after = await lpage.evaluate(sel => document.querySelector(sel)?.scrollTop ?? 0, NAV_SEL)
+          if (after === pos.scrollTop) return // the wheel cannot scroll this nav: leave the link where it is
+        }
+      }
+      // Review IN-06: the probe starts on a route that is not the link's own, so `navigated` can
+      // only pass because of the click (the `/` link used to pass while still sitting on `/`).
+      const probeLink = async (idx, prepare, linkPaths) => {
+        const target = linkPaths[idx]
+        const startPath = target === '/' ? (linkPaths.find(p => p && p !== '/') ?? '/') : '/'
+        await loadAt(startPath)
+        if (prepare) await prepare()
+        await wheelIntoView(idx)
+        const info = await lpage.evaluate((sel, i) => {
+          const a = document.querySelectorAll(`${sel} a`)[i]
+          if (!a) return null
+          const r = a.getBoundingClientRect()
+          const x = r.left + r.width / 2
+          const y = r.top + r.height / 2
+          const el = document.elementFromPoint(x, y)
+          return {
+            label: (a.getAttribute('aria-label') || a.textContent || '').trim() || a.getAttribute('href'),
+            pathname: new URL(a.href, location.href).pathname,
+            x, y, hitIsLink: !!el && (el === a || a.contains(el)),
+          }
+        }, NAV_SEL, idx)
+        if (!info) return { label: `link #${idx}`, pathname: target, startPath, hitIsLink: false, navigated: false }
+        const base = { label: info.label, pathname: info.pathname, startPath }
+        // A covered or off-screen centre is not clicked: the click would land on whatever covers it.
+        if (!info.hitIsLink) return { ...base, hitIsLink: false, navigated: false }
+        await lpage.mouse.click(info.x, info.y)
+        const navigated = await lpage
+          .waitForFunction(p => location.pathname === p, { timeout: 5_000 }, info.pathname)
+          .then(() => true, () => false)
+        // Settle the destination page before reading its console messages.
+        await lpage.waitForNetworkIdle({ idleTime: 200, timeout: 5_000 }).catch(() => {})
+        return { ...base, hitIsLink: info.hitIsLink, navigated }
+      }
+      // Runs the whole probe. `stopOnViolation` lets a control stop at its first red link.
+      const runNavProbe = async ({ prepare, stopOnViolation = false, log = null } = {}) => {
+        await loadHome()
+        if (prepare) await prepare()
+        const navMeasure = await measureNav()
+        const linkPaths = await lpage.evaluate(
+          sel => [...document.querySelectorAll(`${sel} a`)].map(a => new URL(a.href, location.href).pathname),
+          NAV_SEL,
+        )
+        const results = []
+        for (let i = 0; i < linkPaths.length; i++) {
+          const r = await probeLink(i, prepare, linkPaths)
+          results.push(r)
+          if (log) log(r)
+          checkConsole(`after navigating to ${r.label} (${r.pathname ?? '?'})`)
+          if (stopOnViolation && judgeNavReachability([r]).length) break
+        }
+        return {
+          navMeasure,
+          results,
+          scrollViolations: judgeNavScrollable(navMeasure),
+          linkViolations: judgeNavReachability(results),
+        }
+      }
+
+      const real = await runNavProbe({
+        log: r => console.log(`[a11y] layout [sidebar-877] ${r.label}: from=${r.startPath} hit=${r.hitIsLink} navigated=${r.navigated}`),
+      })
+      console.log(`[a11y] layout [sidebar-877] nav measure: ${JSON.stringify(real.navMeasure)}`)
+      const navViolations = [...real.scrollViolations, ...real.linkViolations]
+      for (const v of navViolations) {
+        exitCode = 1
+        console.error(`[a11y] FAIL [layout-sidebar-877]: ${v}`)
+      }
+      summary.push({
+        slug: 'layout-sidebar-877', violations: navViolations.length, console: layoutConsoleCount - statusConsole, incomplete: 0,
+        status: navViolations.length || layoutConsoleCount > statusConsole ? 'FAIL' : 'PASS',
+      })
+      if (navViolations.length === 0) console.log(`[a11y] PASS [layout-sidebar-877]: ${real.results.length} links reachable`)
+
+      // Negative controls (A-03, review WR-04), both through runNavProbe above. Their expected
+      // failure is consumed only by the detected / NOT-detected check: no exitCode, no FAIL line,
+      // no summary row unless a control is NOT detected.
+      //  1. A-03's control: the nav set to overflow-y: hidden. Detected only if BOTH the
+      //     scrollability judge and the wheel-driven per-link probe go red, which proves the
+      //     scrollIntoView masking is gone. If the nav does not overflow at 1440x877, the control
+      //     runs at a shorter viewport so it always has links below the fold.
+      //  2. An opaque overlay over the lower half of the nav: hit-testing alone must go red.
+      const reportControl = (name, detected, detail) => {
+        if (detected) {
+          console.log(`[a11y] layout negative control [${name}]: detected (${detail})`)
+        } else {
+          console.error(`[a11y] layout negative control [${name}]: NOT detected: ${detail}`)
+          exitCode = 1
+          summary.push({ slug: `layout-negative-control-${name}`, violations: 0, console: 0, incomplete: 0, status: 'FAIL' })
+        }
+      }
+      const hideOverflow = () => lpage.evaluate(sel => { document.querySelector(sel).style.overflowY = 'hidden' }, NAV_SEL)
+      const realOverflows = real.navMeasure && real.navMeasure.scrollHeight > real.navMeasure.clientHeight
+      if (!realOverflows) await lpage.setViewport({ width: 1440, height: 560 })
+      const hidden = await runNavProbe({ prepare: hideOverflow, stopOnViolation: true })
+      if (!realOverflows) await lpage.setViewport({ width: 1440, height: 877 })
+      const hiddenRed = hidden.results.find(r => !r.hitIsLink)
+      reportControl(
+        'overflow-hidden',
+        hidden.scrollViolations.length > 0 && !!hiddenRed,
+        `viewport ${realOverflows ? '1440x877' : '1440x560'}, scroll judge ${hidden.scrollViolations.length ? 'red' : 'green'}, `
+          + `first unreachable link ${hiddenRed ? hiddenRed.label : 'none'}`,
+      )
+      const addOverlay = () => lpage.evaluate(sel => {
+        const nr = document.querySelector(sel).getBoundingClientRect()
+        const ov = document.createElement('div')
+        ov.id = 'a11y-negative-control-overlay'
+        ov.style.cssText = `position:fixed;left:${nr.left}px;width:${nr.width}px;top:${nr.top + nr.height / 2}px;height:${nr.height / 2}px;background:#000;z-index:2147483647;pointer-events:auto`
+        document.body.appendChild(ov)
+      }, NAV_SEL)
+      const overlay = await runNavProbe({ prepare: addOverlay, stopOnViolation: true })
+      const overlayRed = overlay.results.find(r => !r.hitIsLink)
+      reportControl('overlay', !!overlayRed, `first covered link ${overlayRed ? overlayRed.label : 'none'}`)
+      // The controls navigate too; a console message raised there is a real failure, not part
+      // of a control's expected red.
+      checkConsole('during the negative controls')
+    }
+  } catch (err) {
+    console.error(`[a11y] FAIL [layout]: layout block aborted: ${err?.stack ?? err}`)
+    exitCode = 1
+  } finally {
+    if (lpage) await lpage.close().catch(() => {})
+  }
 }
 } catch (err) {
   // 221 WR-10: a signal that closes the browser (or a terminal/CI group SIGINT that kills Chrome

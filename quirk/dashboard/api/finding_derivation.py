@@ -5,9 +5,24 @@ FastAPI-free: ``quirk.notify.dispatcher`` and the CLI scheduler import it
 without the ``[dashboard]`` extra installed.  Never import fastapi, starlette,
 ``quirk.dashboard.api.deps`` or ``middleware.auth`` here.  ``routes/scan.py``
 re-exports every public name for backward compatibility.
+
+Phase 272 D-05: four finding identities exist, and this module owns one of them.
+
+| Identity | Used by | Changes in 272? |
+|---|---|---|
+| ``finding_key`` | one finding within one derived list; storyline, drawer | added |
+| ticket fingerprint (270) | Jira label / ServiceNow correlation_id | no; it is the key's base |
+| ``compute_fingerprint`` | ``RemediationItemFingerprint``, closure, storyline theme join | no |
+| ``trends.finding_key`` tuple | Compare, Trends, notify diff across scans | no |
+
+``finding_key`` is unique within ONE derived list only (a ``-N`` suffix breaks
+base collisions), so a segment-filtered derivation can suffix differently from
+the unfiltered one. ``quirk.intelligence.trends.finding_key`` is a different
+function that returns a tuple; it is not this key (Pitfall 4).
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -23,10 +38,11 @@ from quirk.engine.findings_evaluator import (
     cert_key_quantum_findings,
     evaluate_container_endpoints,
     evaluate_identity_endpoints,
-    evaluate_protocol_service_endpoints,
+    evaluate_protocol_service_endpoints_with_rows,
     legacy_suite_findings,
     report_dedupe_key,
     report_endpoint_findings,
+    rest_fuzz_findings,
     rewrite_http_findings,
     scan_error_findings,
     severity_outranks,
@@ -41,6 +57,7 @@ from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
 from quirk.dashboard.api.schemas import FindingItem, IdentityFinding
 from quirk.models import CryptoEndpoint
+from quirk.ticketing.base import TicketingChannel
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
@@ -59,7 +76,84 @@ _QS_DISPLAY = {
 }
 
 
-def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
+# Phase 272 D-02: one severity rank, shared by the sorts below and the key order.
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+# Phase 272 D-02: the finding_key contract (64 hex, optional -N collision suffix).
+# routes validate a path parameter against this; never rely on Path(pattern=).
+# 272 IN-04: ends in \Z, not $, so .match cannot accept a trailing newline.
+FINDING_KEY_RE = re.compile(r"^[0-9a-f]{64}(-[1-9][0-9]*)?\Z")
+
+
+def _natural(s: str):
+    # 256 review R3-WR-02: digit runs compare as numbers, so the text
+    # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
+    # No int(): digit runs come from untrusted row text, and Python 3.11+ raises
+    # ValueError past 4300 digits. A stripped run compares by length then text,
+    # which is numeric order with no limit; the raw run keeps the tuple total.
+    parts = re.split(r"([0-9]+)", s or "")
+    return tuple(
+        (0, len(d), d, t) if k % 2 else (1, 0, t, t)
+        for k, t in enumerate(parts)
+        for d in [(t.lstrip("0") or "0") if k % 2 else ""]
+    )
+
+
+def base_finding_key(host, port, title, instance) -> str:
+    """Phase 272 D-01: the base identity of one finding.
+
+    Phase 270's ticket fingerprint over the canonical title; never hashed here.
+    Instance-less findings equal ``TicketingChannel.compute_fingerprint``.
+    """
+    return TicketingChannel.compute_ticket_fingerprint({
+        "host": host,
+        "port": port,
+        "title": canonical_cli_title(title) or title,
+        "instance": instance,
+    })
+
+
+def _member_order(f: FindingItem):
+    """Total order inside one colliding group (D-02).
+
+    The D-02 fields come first; title and the canonical JSON are the tail that
+    makes the order total.  None of it reads the clock or the input order.
+    """
+    return (
+        (f.id is None, f.id or 0),
+        f.segment or "",
+        f.sensor_id or "",
+        _SEVERITY_ORDER.get(f.severity, 99),
+        _natural(f.description),
+        _natural(f.remediation),
+        _natural(f.title),
+        json.dumps(f.model_dump(exclude={"finding_key"}), sort_keys=True,
+                   default=str),
+    )
+
+
+def assign_finding_keys(items: list[FindingItem]) -> list[FindingItem]:
+    """Phase 272 D-01/D-02: set a unique ``finding_key`` on every item.
+
+    Pure function of the derived items.  The first member of a group sharing a
+    base key keeps the bare base; the n-th (n >= 2) gets ``-n``.  Unique within
+    ONE derived list only: a segment-filtered derivation can suffix differently.
+    """
+    groups: dict[str, list[FindingItem]] = {}
+    for f in items:
+        groups.setdefault(
+            base_finding_key(f.host, f.port, f.title, f.instance), []
+        ).append(f)
+    for base, members in groups.items():
+        members.sort(key=_member_order)
+        for n, f in enumerate(members, start=1):
+            f.finding_key = base if n == 1 else f"{base}-{n}"
+    return items
+
+
+def _evaluator_item(
+    ep: CryptoEndpoint, d: dict, source: str = "tls"
+) -> FindingItem:
     """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
     (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
     evaluator dict; the bridge extractor allows it here only."""
@@ -74,7 +168,7 @@ def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
         remediation=d["recommendation"],
         quantum_risk=d.get("quantum_risk"),
         category=d.get("category"),
-        source="tls",
+        source=source,
         sensor_id=ep.sensor_id,
         segment=ep.segment,
     )
@@ -162,6 +256,14 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
     for _d in scan_error_findings(ep):
         findings.append(_evaluator_item(ep, _d))
     if scan_error_is_terminal(ep):
+        return findings
+
+    # Phase 271 D-06 (Phase 256 D-12 pattern): REST fuzz rows get their
+    # findings from the builder the report calls, same order as
+    # evaluate_endpoints, and stop here (they run no TLS certificate checks).
+    if (ep.protocol or "") == "REST_FUZZ":
+        for _d in rest_fuzz_findings(ep):
+            findings.append(_evaluator_item(ep, _d, source="rest_fuzz"))
         return findings
 
     # Unencrypted HTTP
@@ -482,8 +584,7 @@ def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpo
         pairs.extend((f, ep) for f in findings_for_endpoint(ep))
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
-    _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    pairs.sort(key=lambda p: _severity_order.get(p[0].severity, 99))
+    pairs.sort(key=lambda p: _SEVERITY_ORDER.get(p[0].severity, 99))
     return pairs
 
 
@@ -594,12 +695,6 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
             else:
                 keys[i] = report_dedupe_key(d["host"], d["port"], titles[i], rec)
 
-    def _natural(s: str):
-        # 256 review R3-WR-02: digit runs compare as numbers, so the text
-        # naming the weakest row wins (512 < 768 < 1024; TLSv1 < TLSv1.1).
-        parts = re.split(r"([0-9]+)", s or "")
-        return tuple((0, int(t)) if k % 2 else (1, t) for k, t in enumerate(parts))
-
     def _text(f: FindingItem):
         return (_natural(f.title), _natural(f.description),
                 _natural(f.remediation), f.title or "", f.description or "",
@@ -624,6 +719,22 @@ def _rewrite_and_dedupe(eps, pairs) -> list[FindingItem]:
             # (the gate's row-order leg).
             out[j] = f
     return out
+
+
+def _row_provenance(row) -> dict:
+    """id / sensor_id / segment of a source row, None when absent or mistyped.
+
+    Rows may be SimpleNamespace or MagicMock(spec=) test doubles, so every read
+    is getattr + isinstance (Phase 272 A-05).
+    """
+    rid = getattr(row, "id", None)
+    sid = getattr(row, "sensor_id", None)
+    seg = getattr(row, "segment", None)
+    return {
+        "id": rid if isinstance(rid, int) and not isinstance(rid, bool) else None,
+        "sensor_id": sid if isinstance(sid, str) else None,
+        "segment": seg if isinstance(seg, str) else None,
+    }
 
 
 def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
@@ -652,13 +763,20 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
             category=idf.category,  # Phase 256 AGREE-02
         ))
-    for d in evaluate_protocol_service_endpoints(eps):
+    for d, row in evaluate_protocol_service_endpoints_with_rows(eps):
+        # Phase 272 D-12: provenance comes from the row that produced the
+        # finding (paired at creation, never a host:port lookup).
+        row_protocol = getattr(row, "protocol", None)
         findings.append(FindingItem(
             host=d["host"],
             port=d["port"],
             severity=d["severity"],
             title=d["title"],
-            protocol=d.get("protocol"),
+            protocol=d.get("protocol") or (
+                row_protocol if isinstance(row_protocol, str) else None
+            ),
+            compliance=list(d.get("compliance") or []),
+            **_row_provenance(row),
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
@@ -676,7 +794,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             quantum_risk=d.get("quantum_risk"),
             source=d.get("source"),
         ))
-    return findings
+    return assign_finding_keys(findings)
 
 
 def derive_dashboard_scoring_findings(endpoints) -> list[dict]:
@@ -801,7 +919,6 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
         ))
 
     # Sort by severity
-    _severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
-    results.sort(key=lambda f: _severity_order.get(f.severity, 99))
+    results.sort(key=lambda f: _SEVERITY_ORDER.get(f.severity, 99))
     return results
 

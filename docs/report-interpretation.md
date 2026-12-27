@@ -108,9 +108,9 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Bearer token weak algorithm | −6 pts | Number of assessable endpoints whose bearer token carries a declared algorithm the CBOM classifier rates quantum-vulnerable or does not recognise. RS256, PS256, ES256, EdDSA and HS256 count, and so does a name the classifier does not know (an unrecognised algorithm is never assumed quantum-safe); `ML-DSA-44/65/87` and the SLH-DSA parameter sets do not (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
 | OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
-| Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing |
+| Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing. Since scoring v4.2 that means `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows only; `tls_downgrade_accepted` (LOW) and `hsts_missing` (MEDIUM) do not count here |
 
-The REST fuzz row `http_creds` reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". It is MEDIUM since Phase 266, so it does not enter the fuzz posture count above. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
+Since scoring v4.2 (Phase 271) REST fuzz results are findings on every surface, not only inventory rows. There are five, with the titles and severities in [`docs/configuration.md`](configuration.md#findings-produced) ("REST Fuzzing"): CRITICAL "JWT algorithm confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". The last one is the `http_creds` row. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
 
 The "High-impact findings ratio" driver that earlier scoring versions listed here no longer exists. Open CRITICAL and HIGH findings now limit the headline score through the ceilings described in §3.6, not through the agility subscore.
 
@@ -158,7 +158,7 @@ plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)", instead of
 
 These changes move the scores of estates that have a mail server without STARTTLS, an unreachable
 mail port or a plaintext Redis listener on a non-default port; the measured movement is in the
-CHANGELOG. The readiness score version stays 4.1, because the scoring formula did not change and
+CHANGELOG. The readiness score version stayed 4.1 in that release, because the scoring formula did not change and
 rows stored before Phase 265 score exactly as before.
 
 ---
@@ -239,7 +239,7 @@ changes — not just the underlying findings — a score computed under one scor
 directly comparable to one computed under another, even for the identical estate. The executive
 and scorecard markdown, the HTML and DOCX reports, the dashboard executive page and
 `intelligence-{stamp}.json` carry a version marker next to the headline score, currently
-`Scoring version: 4.1` (on the dashboard, hovering it shows `scoring v4.1 — not comparable with v4.0 or
+`Scoring version: 4.2` (on the dashboard, hovering it shows `scoring v4.2 — not comparable with v4.1 or
 earlier scores`), for
 exactly this reason; see `CHANGELOG.md`'s 5.25.0 entry for the v3 migration decision record.
 The dashboard's Export PDF (`/print`), trend timeline, scan history and Compare page show scores
@@ -248,7 +248,7 @@ files to make old and new scores artificially comparable, so compare those only 
 scoring version. The dashboard keeps no per-scan score: its trend timeline, scan history and
 Compare page rescore every past scan from its stored endpoints with the current scoring code and
 with that scan's own recorded calibration (see "One scan, one calibration" below), so
-an old scan shows a v4.1 score there. Saved report files, `intelligence-{stamp}.json` files and
+an old scan shows a v4.2 score there. Saved report files, `intelligence-{stamp}.json` files and
 merge-run records keep the version they were written with: a scan from 2026-09-14 whose
 intelligence file records `scoring_version: "3.0"` and a score of 15 (computed 61) reads 18
 (computed 71) when the dashboard rescored it under 4.0, before the 4.1 changes.
@@ -272,9 +272,43 @@ open MEDIUM finding limits the score to 95" below), which moves only a score tha
 be 96 to 100, so no rating changes because of it. The pristine calibration estate has no open
 MEDIUM finding, so it stays at 100. The project's
 oqs-nginx lab (an ML-DSA leaf certificate from an untrusted CA plus a hybrid post-quantum key
-exchange) moves from 100 to 95. On the dashboard, hovering the marker shows `scoring v4.1 — not
+exchange) moves from 100 to 95. In that release the dashboard marker read `scoring v4.1 — not
 comparable with v4.0 or earlier scores`. `CHANGELOG.md` names every other estate whose score moved
-in this release and why.
+in that release and why.
+
+**What moves under scoring v4.2.** v4.2 keeps the v4 curve, the weights and every ceiling. It changes
+one rule for the same evidence: REST fuzz results become findings on every surface, and
+`tls_downgrade_accepted` (now LOW) and `hsts_missing` (now MEDIUM) leave the fuzz agility count, so
+only `alg_confusion` and `cipher_weak` rows count there. Rows written before 4.2 by the three
+defective probes (`cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`), and `alg_confusion` rows
+written before the control-token check, carry no observation marker and raise no finding. They are not
+inventory-only for the score: the agility count reads the stored severity, so such a row stored as
+CRITICAL or HIGH still costs agility points. The numbers below were measured on a companion estate
+that scored 75 under 4.1 (a TLS 1.3 host with an RSA-2048 certificate that verifies, held at 75 by the
+no post-quantum key exchange ceiling). Adding one finding to it:
+
+- A JWT algorithm confusion finding (CRITICAL) moves it from 74 to 30, GOOD to POOR. 34 is the
+  CRITICAL ceiling, not the score: the computed score of 88 is compressed onto 0 to 34, which gives 30.
+- A weak-cipher finding (HIGH, with the observation marker) moves it from 74 to 61, GOOD to MODERATE.
+  69 is the HIGH ceiling, not the score: the same computed 88 compresses onto 0 to 69, which gives 61. A
+  scan whose computed score is 100 lands on 69.
+- A missing-HSTS finding (now MEDIUM, HTTPS only) moves it from 74 to 75, and a legacy-TLS finding (now
+  LOW) from 74 to 75. The 75 cap binds before the MEDIUM ceiling of 95.
+- A plaintext-spec finding (`http_creds`, MEDIUM, unchanged) stays at 75; it is now listed as a finding.
+- Rows stored before 4.2 for the three defective probes, and `alg_confusion` rows stored before the
+  control-token check, stay at 74: they carry no observation marker and raise no finding.
+- Several `alg_confusion` rows with the marker on one host and port collapse to one finding: 1 or 3
+  rows both give 74 to 30.
+- A PQC-hybrid estate with a computed score of 100: the plaintext-spec finding moves it from 100 to 95,
+  and a weak-cipher finding from 100 to 69.
+- A fuzz finding on the same host and port as the TLS scanner's finding for the same fact merges with it
+  into one finding, and the higher severity wins; a different host string stands alone.
+
+Across the 138 families of the project's census, 136 are byte-identical; of the eleven REST fuzz families
+only two move: `alg_confusion` from 83 to 34 and the observed `cipher_weak` family from 83 to 68. Those
+two are fuzz rows alone with no companion, so the scores sit just under the ceilings. These figures
+were measured, not predicted. On the dashboard, hovering the marker shows `scoring v4.2 — not
+comparable with v4.1 or earlier scores`, and `CHANGELOG.md` records the same movement.
 
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
@@ -285,7 +319,11 @@ changes a client will notice:
   one. An attacker needs one. A count of open CRITICAL or HIGH findings now sets a **ceiling**
   on the score regardless of how small a fraction of the estate they represent: 1 or more CRITICAL
   caps the score at 34, 5 or more CRITICAL at 25, 3 or more HIGH at 54, and 1 or 2 HIGH at 69 (the
-  lowest applicable ceiling wins). The ceiling
+  lowest applicable ceiling wins). Since scoring v4.2 the REST fuzz findings count toward these ceilings
+  like any other finding: the CRITICAL JWT algorithm confusion (`alg_confusion`) and the HIGH weak-cipher
+  finding (`cipher_weak`) raise the CRITICAL and HIGH ceilings, the MEDIUM HSTS and plaintext-spec
+  findings (`hsts_missing`, `http_creds`) raise only the MEDIUM ceiling of 95 (below), and the LOW
+  legacy-TLS finding (`tls_downgrade_accepted`) raises no ceiling. The ceiling
   *compresses* the score into the permitted range rather than flattening it, so remediation still
   moves the number — a capped estate is not a frozen one.
 - **A perfect classical score no longer reaches 100.** An estate with no observed hybrid
@@ -297,7 +335,7 @@ changes a client will notice:
   nothing post-quantum was observed, and the ceiling's reason ("no post-quantum key exchange
   observed") stays true. Re-scan from a host with OpenSSL 3.5 or later to get a real answer (§3.4).
 
-**An open MEDIUM finding limits the score to 95 (scoring v4.1).** A scan with at least one open
+**An open MEDIUM finding limits the score to 95 (introduced in scoring v4.1, still in force).** A scan with at least one open
 MEDIUM finding cannot score above 95, which is still EXCELLENT (§2). Unlike the CRITICAL and HIGH
 ceilings, this one does not compress the range: a score of 95 or below keeps its number, and a
 score that would otherwise be 96 to 100 reads 95. Its reason reads *"N open MEDIUM findings —
@@ -469,6 +507,9 @@ The table below maps common finding titles to their plain-English explanation an
 | Only legacy TLS versions offered (no TLS 1.2+) | HIGH | The highest TLS version the endpoint offers is TLS 1.1 or older, including servers that offer only SSLv2 or SSLv3; no modern protocol is available to negotiate | Enable TLS 1.2 or 1.3 and retire the legacy protocols |
 | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW | Server offers TLS 1.0/1.1 alongside TLS 1.2+; on the dashboard the same finding is titled "Legacy TLS versions offered alongside TLS 1.2+" | Disable TLS 1.0/1.1 in server config |
 | Weak TLS cipher suites accepted | HIGH | The endpoint accepts RC4, 3DES, NULL, EXPORT or MD5 cipher suites, or SSLv2/SSLv3 (the dashboard titles it "Weak cipher suites enabled") | Remove the weak suites from the server cipher list |
+| JWT algorithm confusion: server accepted a forged HS256 token | CRITICAL | (REST fuzz, `--fuzz-jwt-alg-confusion`) The API accepted a token QUIRK re-signed with HS256 using the server's published verification key as the shared secret, so anyone who can read that key can mint accepted tokens. It is reported only when the same path refused a control token with a bad signature (401 or 403), so a public endpoint that ignores the token is not reported | Pin the accepted algorithm per key on the server and reject HS256 wherever an asymmetric key verifies the token |
+| HSTS header missing on HTTPS API | MEDIUM | (REST fuzz) No successful (2xx or 3xx) HTTPS response in the run carried a Strict-Transport-Security header. Error responses are not judged, and a missing header over plain HTTP is not reported | Send Strict-Transport-Security with a max-age of at least 31536000 on every HTTPS response |
+| Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM | (REST fuzz) The OpenAPI spec declares an `http://` server and declared authentication. Read from the spec, never tested against the server | Change the spec's servers to `https://` and serve the API only over TLS |
 | TLS certificate expired | CRITICAL | Certificate past its `Not After` date | Renew certificate immediately |
 | TLS certificate is self-signed | HIGH | Certificate not issued by a trusted CA | Replace with CA-issued cert |
 | TLS certificate issued by untrusted CA | MEDIUM | Certificate chain does not validate to a trusted root | Replace with a cert from a trusted CA, or install the correct chain |
@@ -735,7 +776,7 @@ CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibilit
 
 **Stale — recalculate.** A saved score records how many questions were answered in each dimension and the value of each answer. If a dimension's answered count or any of its answer values changes after the score was saved, that dimension reads "Stale — recalculate" until **Calculate Score** is run again. A stale dimension is never shown as Self-assessed and never counts toward a maturity level, because its saved score no longer describes its answers. The overall of a stale score reads "Stale — recalculate" too, on the Scorecard tab, on the print page and in the API (`score_overall_state` is `stale`), never a maturity level or "N of 4 dimensions assessed". Re-answering a question that was already answered, with a different value, marks its dimension stale too. A score saved by an earlier version recorded only the counts, so for it only a change in the number of answered questions is detected until it is recalculated.
 
-**Scores saved before this release.** A QRAMM score saved before Phase 234 carries no answer counts and its stored overall still averaged a Not assessed dimension in as 0. No surface shows it as a maturity level: its overall reads "Recalculate to apply the updated overall", and every answered dimension of that session reads "Stale — recalculate", because without saved counts newer answers cannot be ruled out. Both clear when the session is scored again. The print page is where this shows today, since it reads the saved score; the dashboard Scorecard tab shows a score only after a fresh Calculate Score.
+**Scores saved before this release.** A QRAMM score saved before Phase 234 carries no answer counts and its stored overall still averaged a Not assessed dimension in as 0. No surface shows it as a maturity level: its overall reads "Recalculate to apply the updated overall", and every answered dimension of that session reads "Stale — recalculate", because without saved counts newer answers cannot be ruled out. Both clear when the session is scored again. The print page and the dashboard Scorecard tab both read the saved score: when the QRAMM page opens for a session that already has a saved score, the Scorecard shows it straight away, so this state appears there without a new Calculate Score. A score calculated during the current visit is never replaced by the saved one.
 
 The footnote in the PDF states which dimensions are measured and which are self-assessed:
 
@@ -746,7 +787,7 @@ The footnote in the PDF states which dimensions are measured and which are self-
 
 ### Dashboard QRAMM tabs
 
-The dashboard's QRAMM Assessment page uses the same states on its Compliance Map and Scorecard tabs, with the same footnote sentence, so the dashboard and the PDF never disagree about which dimensions were assessed. See `docs/operators-guide.md` §22 for how the tabs behave, including the refresh after Calculate Score.
+The dashboard's QRAMM Assessment page uses the same states on its Compliance Map and Scorecard tabs, with the same footnote sentence, so the dashboard and the PDF never disagree about which dimensions were assessed. If the question catalog fails to load, the page shows an error strip, "The question catalog could not be loaded. Select Reload Questions to try again.", with a **Reload Questions** button, and the Scorecard says "The question catalog could not be loaded, so per-dimension progress is unavailable." in place of a dimension table that would read every dimension as unanswered. The Dimension Radar labels a dimension that was not assessed "(not assessed)" on a second line by its name (above it on the top axis, so it never runs into the grid), and the Compliance Map tab carries the caption "Scores appear after Calculate Score." until a score exists. See `docs/operators-guide.md` §22 for how the tabs behave, including the refresh after Calculate Score.
 
 ---
 
@@ -1360,18 +1401,25 @@ appears only when more than one scan exists, and only in the expanded `lg`+ side
 
 | State | Rendering |
 |-------|-----------|
-| At least one completed scan exists | `Last scan: {date} {time}` for the newest session, expanded sidebar. Collapsed (`<lg`) sidebar shows a calendar icon with the same text in a hover tooltip. |
-| No scan has ever been run, or the scan list could not be loaded | `No scan yet` placeholder text (plain text in the badge row; it does not use the `EmptyStateCard` component other pages use for empty states). |
+| At least one completed scan exists | `Latest scan: {date} {time}` for the newest complete session, or `Viewing scan: {date} {time}` when you picked a scan in the selector (`Viewing scan: loading date` while the list is refetched to find it, then `Viewing scan: date unavailable` if that scan is not in the list). Expanded sidebar. Collapsed (`<lg`) sidebar shows a calendar icon with the same text in a hover tooltip. |
+| No scan has ever been run | `No scan yet` placeholder text (plain text in the badge row; it does not use the `EmptyStateCard` component other pages use for empty states). |
+| The scan list could not be loaded | `Scan list could not be loaded` in red with a crossed-calendar icon; the hover tooltip adds "Open another page or reload to retry." If an earlier load succeeded, the date line from that list stays below the red line (and at the end of the tooltip). |
 
-The badge sources data from the existing `useScanList()` hook — no new API endpoint was added.
+The badge sources data from the shared `useScanList()` hook (one `/api/scans` fetch, refreshed on page change) — no new API endpoint was added.
 It exists purely to give an operator a quick "is this data current?" answer without navigating
 into the scan history page.
 
 > **Client Conversation — Scan-Date Badge:**
-> "The date in the sidebar tells you when the newest scan in this QUIRK instance ran (even while
-> you are looking at an older scan picked from the scan history) —
+> "The date in the sidebar names the scan you are looking at: 'Latest scan' when it is the newest
+> one, 'Viewing scan' when you picked an older one from the scan history —
 > useful when reviewing a report days or weeks after the scan actually ran, or when
 > multiple people share the same QUIRK instance."
+
+**Scanner Status category (Executive page).** When a scan finished with partial failures, the
+Executive page's Scanner Status card lists each scanner with its status badge and a category. The category
+is written in plain words (for example "credentials rejected" or "a required tool is not installed on
+the sensor") and wraps inside its cell instead of running into the detail text. Hover it to see the raw
+category token the server recorded.
 
 ---
 
@@ -1602,8 +1650,10 @@ matching Scan History and the report, and publishing a fourth weak key reports e
 finding. Every other finding has no instance and keys exactly as before, as does a SAML certificate
 row that recorded no serial. Scans stored before 5.30 do not churn: findings are derived again from
 the stored endpoints on every read, so both sides of a comparison carry the instance. The trend
-sample entries and the Compare finding entries do not show the instance, so two such findings can
-appear as two entries with the same host, port and title.
+sample entries do not show the instance, so two such findings can appear as two entries with the same
+host, port and title. Compare's Added and Removed entries do show it: a finding with an instance
+carries an "Instance:" line, so two findings on one URL that differ only by instance appear as two
+distinguishable rows.
 
 **Scan-error counts and the category split.** The scan-error figure is a net count of error rows
 that weighs outages. The categories `missing_extra`, `missing_binary`, `internal_target_refused`
@@ -1640,10 +1690,35 @@ dashboard's Executive page, the sidebar scan date, Trends and notify all keep us
 **completed** scan while another runs. Scans recorded before 5.29 have no checkpoints and read as
 complete.
 
+Compare treats an Incomplete or Running side the same way. Each such side carries Scan History's
+badge, a "Comparison is provisional" banner explains that the numbers are not final, and that side's
+score, subscores and every count are withheld (shown as a dash), as are the deltas that depend on
+them. The Added and Removed lists are labelled "(provisional)". A comparison response that is
+malformed, or whose error detail is not plain text, shows the comparison error card instead of
+a blank page.
+
 **Export PDF Scan Coverage.** The dashboard's Export PDF (`/print`) carries a "Scan Coverage"
-subsection with the per-phase ran and skipped counts and the recorded reason for each skipped
-connector (see §22). It renders when the scan recorded phase coverage; a scan with no coverage data
-omits the subsection.
+subsection. Its headline counts only the phases that should have run, in the form
+`{ran} ran / {skipped} skipped`, then ` / {failed} failed` and ` / {notEnabled} not enabled` only
+when those counts are not zero, for example `5 ran / 2 skipped / 18 not enabled`. A phase turned
+off in your config counts as "not enabled", not as skipped, and when config-disabled phases are the
+only ones that did not run the subsection is not printed at all. Every skip reason has plain wording
+(see §22). The subsection renders when the scan recorded phase coverage; a scan with no coverage
+data omits it.
+
+**Drift notifications compare scan runs, Trends counts a sensor push (Phase 270).** The drift alert a
+scheduled scan sends (Slack, email or webhook) compares the two most recent complete scan runs and
+never a sensor push, so a push that lands between two scheduled scans cannot become the "previous"
+session and cause or hide an alert. The Trends page still counts each sensor push as its own session,
+because a console fed only by sensors would otherwise have no Trends sessions. The score and the
+notifier's thresholds are unchanged; only which two sessions the notifier compares moved, so a
+scheduled run may alert, or stay quiet, differently from how it did before.
+
+**Notification channels on the Settings page (Phase 270).** Settings › Notifications shows the line
+"Internal hosts: allowed by config.yaml" under a channel whose `config.yaml` block sets the
+`allow_internal` option, and a notice that saving on the page replaces that block, after which the
+channel cannot reach internal hosts. The page never sets `allow_internal`: it is read-only there and
+changed only in `config.yaml`.
 
 > **Client Conversation — Trends:**
 > "This trend report compares your two most recent scans. New and resolved counts are endpoint-
@@ -2077,11 +2152,14 @@ Two client-visible surfaces apply that UTC instant differently, deliberately:
 - **`/print` and the PDF / DOCX / HTML report exports** all show the scan instant in fixed,
   labeled UTC, regardless of which machine or time zone generated the export. The report exports
   write it as `2026-09-04 15:28 UTC`; `/print` writes the same instant in the dashboard's date
-  format, `Sep 4, 2026, 3:28 PM UTC`. For the latest scan this means the same scan, exported any
-  way, from any machine, states the same instant, although `/print` formats it differently from
-  the report files. When a scan is picked in the dashboard's scan selector, `/print` shows that
-  run's identifier stamp (the time the run started) instead, which can be minutes earlier than
-  the report's `Scan Completed` (the newest endpoint `scanned_at`). `/print` was deliberately
+  format, `Sep 4, 2026, 3:28 PM UTC`. For a scan with a run key, `/print` shows that run's
+  identifier stamp (the time the run started), whether or not a scan is picked in the dashboard's
+  scan selector: Export PDF now sends the run key of the scan on screen, so the no-selection
+  export takes the same path as a selected one. That time can be minutes earlier than the report's
+  `Scan Completed` (the newest endpoint `scanned_at`). Only a legacy or sensor session with no run
+  key still shows the newest-row time, so `/print` can differ from the report files for a keyed
+  scan. This is an open follow-up (ledger 261224-export-pdf-keyed-latest-prints-run-start-time).
+  `/print` was deliberately
   aligned to fixed UTC in this phase so that a client comparing a live `/print` view against a
   delivered PDF/DOCX/HTML report reads both in the same zone
   — it does not follow the browser-local rule the rest of the interactive dashboard follows.
@@ -2277,17 +2355,24 @@ the score back from what it would otherwise be.
 
 ### The honest-absence state
 
-A scan whose payload carries no `rating` value at
-all (the panel's own wording attributes this to data from before v5.21). Rather than guessing a band from the raw score alone, the verdict panel renders:
+Two different causes show two different sentences, so the wording
+names the actual cause. Rather than guessing a band from the raw score alone, the verdict panel renders:
 
 ```
-Verdict not available for this scan (pre-v5.21 data).
+Readiness score not computed — no domain had assessable evidence.
 ```
 
-The same card is also shown when the scan assessed no domain at all (rating `NOT_ASSESSED`, §3.6), in which
-case the "pre-v5.21" wording does not describe the cause; read it there as "no verdict was computed".
-In practice this is the case you will see: `/api/scan/latest` recomputes the rating from the stored
-endpoints on every request, so data written before v5.21 also arrives with a rating.
+when the scan assessed no domain at all (rating `NOT_ASSESSED`, §3.6). The score gauge shows the same
+sentence for a `NOT_ASSESSED` scan. When the rating is missing, or is a value this dashboard does not
+recognise, it renders:
+
+```
+Verdict not available: no recognised rating was stored with this scan.
+```
+
+Neither sentence claims the scan is old: `/api/scan/latest` recomputes the rating from the stored
+endpoints on every request, so a missing or unrecognised rating points at what was stored with the
+scan, not at its age.
 
 **This is not a poor result — it is an honest statement that no band was computed for this
 scan.** Treat it exactly as you would a missing field in any other report section: the absence of a
@@ -2476,6 +2561,13 @@ eleven skip reasons, each implying a specific operator action:
 | `scanner-error` | (5.30) QUIRK could not assess any target, because its own probe library failed rather than the target: today, an explicit broker target (`connectors.broker_targets`) whose sslyze call raised an internal error (§12a). It says nothing about whether the target answered. The detail reads `N of N targets could not be assessed (scanner error)` and names each target, for example `h:9093 (TLS not assessed: sslyze API error (reinstall quirk-scanner))`. The domain is Not assessed. The skip is not a scan error and does not lower the readiness score; it still counts toward the confidence rating's probe-error ceiling (§17). | Reinstall `quirk-scanner` (`pip install -U quirk-scanner`, then `pip check`) and re-scan; if it persists, report the exception class named in the scan's WARNING line. |
 | `invalid-config` | (Phase 247) Every entry of the connector was refused as invalid configuration before any probe: a malformed Kubernetes cluster entry, a URL in `source_targets`, an invalid image reference or Kerberos name. The detail names each refused entry. It does not lower confidence or add a Trends outage. | Fix the named entry in your config and re-scan. |
 | `failed` | Either the phase started and aborted with an error, or (5.28.2) none of its targets answered and no more specific reason applies. The detail tells them apart: a no-answer row reads `N of N targets did not answer`, and the dashboard empty state says "no target answered" rather than "the scanner stopped with an error". | For a no-answer row, check that the targets are reachable from the scanning host. For an aborted phase, check the error rows / logs for that phase; that case is a runtime failure, not a configuration gap. |
+
+The `{N} ran / {M} skipped` line describes the HTML, DOCX and markdown reports, which still list
+every phase, including the ones your config turned off. The dashboard's Export PDF (`/print`) counts
+those config-disabled phases separately as "not enabled" (`5 ran / 2 skipped / 18 not enabled`), and
+omits the section when they are the only phases that did not run. On `/print` and the Identity page
+every skip reason, including `disabled-by-config`, `missing-extra`, `missing-binary` and
+`no-eligible-targets`, is shown in plain language rather than as the raw reason slug.
 
 Source code scanning runs semgrep with the ruleset bundled in the package, so it needs no network. It records its phase as `failed` when semgrep cannot load that bundled ruleset (semgrep exit 7, reported as an error saying the bundled ruleset could not be loaded by this semgrep), or when every target failed: a target whose only entries are errors counts as failed, and if only some targets failed the phase reads `ran` with partial failures. A source target list in which every entry was refused (a URL, which is not a local directory) reads skipped `invalid-config`, not `failed`; a refused entry beside a real failure still reads `failed`. When Semgrep is not installed and `source_targets` is set (or Syft is not installed and `container_targets` is set), the phase is recorded as skipped with reason `missing-binary` and the domain reads *Not assessed*; the missing tool is not a scan error. URL targets are refused with "URLs are not supported; clone the repository and list the local directory in source_targets". Source rows carry the bundled rule id and `file:line` and feed the CBOM algorithm list and Scan Coverage. The random and hard-coded-key rules are heuristics and can match code that is not security-sensitive. That failure is a broken semgrep install, not a configuration gap.
 
@@ -2699,8 +2791,9 @@ It shows:
 
 Read this exactly like any other honest-absence state in this product: it is not a failure or a
 weaker result than a populated graph, it is a true statement about what this particular scan's
-data did and did not prove. One exception: if the map computation fails, the API returns an empty map
-with an `unavailable_reason`, and the tab does not read that field, so it shows this same empty state.
+data did and did not prove. One exception: when the server sets an `unavailable_reason` (the map computation failed, or
+there is no completed scan yet), the tab shows "Exposure map could not be computed" and the
+server's reason instead, never this honest-absence card.
 
 ### The score firewall — exposure map data never affects the readiness score (MAP-03, D-10)
 
@@ -2766,6 +2859,35 @@ drawer narrates the finding's quantum-risk story, using the same narrative catal
 CLI/HTML/DOCX report uses (`ALGO_IMPACT_MAP` / `REMEDIATION_CATALOG`, introduced in Phase 99), and
 shows the finding's score-lift attribution. It is an interactive dashboard affordance only — it is
 **not** part of the PDF/DOCX/HTML report, and a reader should not look for it in a deliverable.
+
+The Storyline opens for every finding on the page, including identity-protocol findings (Kerberos,
+SAML, DNSSEC, S/MIME, AD CS), container findings and service findings (email, broker, code-signing).
+Earlier releases left the button disabled for a finding that carried no endpoint id.
+
+### How findings are identified (Phase 272)
+
+Four different identities are used for a finding, and they are not interchangeable. None of them
+is shown on screen.
+
+| Identity | Used by | Changed in Phase 272 |
+|---|---|---|
+| `finding_key` | One finding within one derived list: the Storyline drawer fetches its story by this key | Added |
+| Ticket fingerprint | The Jira label and the ServiceNow `correlation_id` | No. It is the base of `finding_key` |
+| `compute_fingerprint` | Remediation-item closure, and the drawer's theme join | No |
+| The cross-scan finding tuple | Compare, Trends and notification diffs between scans | No |
+
+`finding_key` is unique within one derived list and stable when the same scan is derived again. It
+is built from the ticket fingerprint, which hashes the finding's host, port and canonical title (plus
+the instance, for JWKS, SAML, S/MIME and AD CS findings). When two different findings share that fingerprint, the
+later ones get a `-2`, `-3` suffix. Because the suffix only separates findings inside one list, a
+key is not carried from one scan to another: Compare, Trends and notifications keep the cross-scan
+tuple, and a Jira label or ServiceNow `correlation_id` equals the key without any suffix.
+
+Email, broker, code-signing and bearer-token findings now carry the id, segment and sensor of the
+endpoint row that produced them, along with their compliance mappings, so the Findings page's
+segment filter includes them. Broker findings match the `BROKER` protocol filter. Email findings (SMTPS,
+IMAP-STARTTLS and the other mail protocols) and code-signing findings have no filter option of their
+own and appear only under All Protocols.
 
 ### The theme framing — read this before trusting the number
 
@@ -2855,6 +2977,13 @@ example, a certificate issued by an untrusted CA, which is MEDIUM severity and o
 constituency). This is a genuinely different case from the honest-absence narrative message above:
 one says "no story text exists for this algorithm class," the other says "no theme owns this finding
 at all, so there is no lift number to show."
+
+The storyline distinguishes two cases, using the API field `theme_status` on the finding storyline.
+When `theme_status` is `no_theme`, the finding's type maps to no remediation theme, and the message above
+is shown (A1a). Every other case, meaning the type is not linked to a theme in this build or the join
+that finds the theme failed, shows `This finding's type is not linked to a remediation theme in this build,
+so its theme, and any score-lift, cannot be determined.` (A1b). That second message does not claim the
+theme is absent; it says the dashboard could not determine it.
 
 ## 26. Downloading report deliverables from the dashboard (Phase 209, v5.25 — DELIV-01/DELIV-02)
 

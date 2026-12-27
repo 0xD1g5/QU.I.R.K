@@ -12,6 +12,7 @@ Test DB setup mirrors test_scheduler_cmd.py (tmp_path + init_db pattern).
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from unittest.mock import MagicMock
 
@@ -20,6 +21,7 @@ import pytest
 from quirk.db import init_db, get_session
 from quirk.models import ScheduledScan, ScheduledRun, IntegrationDelivery
 from quirk.cli.scheduler_cmd import _utcnow_naive
+from quirk.notify.errors import DeliverySkipped
 
 
 # ---------------------------------------------------------------------------
@@ -326,6 +328,147 @@ def test_dispatch_email_channel_reaches_transport(tmp_path, monkeypatch):
     # Exactly one email delivery row, status ok (no AttributeError crash).
     assert len(rows) == 1
     assert rows[0].status == "ok"
+
+
+def _run_slack_skip_case(
+    tmp_path, monkeypatch, *, sdk_installed, env_name="QUIRK_SLACK_WEBHOOK"
+):
+    """Drive the real send_slack through the dispatcher; return Slack rows."""
+    import quirk.notify.channels.slack as slack_mod
+    from quirk.notify import dispatcher
+    from quirk.notify.config import NotifyCfg, SlackNotifyCfg
+
+    cfg = NotifyCfg(
+        trigger_score_floor=-5,
+        slack=SlackNotifyCfg(slack_webhook_env=env_name),
+    )
+    monkeypatch.setattr(dispatcher, "load_notifications_config", lambda: cfg)
+    monkeypatch.setattr(
+        dispatcher, "_find_two_sessions",
+        lambda db: (datetime(2026, 1, 2, 12), datetime(2026, 1, 1, 12)),
+    )
+    monkeypatch.setattr(
+        dispatcher, "compute_trend_report",
+        lambda cur, prev, db, **kw: _make_trend_report(
+            new_high=1, score_delta=-8, previous_score=80
+        ),
+    )
+    monkeypatch.setattr(
+        slack_mod, "find_spec", (lambda n: object()) if sdk_installed else (lambda n: None)
+    )
+    monkeypatch.delenv(env_name, raising=False)
+
+    db_path = _make_db(tmp_path)
+    schedule = _add_schedule(db_path)
+    with get_session(db_path) as db:
+        run = ScheduledRun(
+            schedule_id=schedule.id,
+            dispatched_at=_utcnow_naive(),
+            status="completed",
+            scan_output_path=None,
+            scan_id=None,
+        )
+        db.add(run)
+        db.commit()
+        dispatcher.dispatch_notifications(run=run, schedule=schedule, db=db)
+        return [
+            (r.status, r.error_summary)
+            for r in db.query(IntegrationDelivery).filter_by(destination="slack").all()
+        ]
+
+
+def test_slack_skipped_missing_sdk_audited_skipped(tmp_path, monkeypatch):
+    """NOTIFY-10: a Slack send skipped for a missing slack_sdk is audited 'skipped'."""
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=False)
+    assert rows == [("skipped", "slack_sdk not installed")]
+
+
+def test_slack_skipped_env_unset_audited_skipped(tmp_path, monkeypatch):
+    """NOTIFY-10: a Slack send skipped for an unset webhook env var is audited 'skipped'."""
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=True)
+    assert rows == [("skipped", "env var QUIRK_SLACK_WEBHOOK not set")]
+
+
+_PASTED_URL = "https://hooks.slack.com/services/T000/B000/SENTINELsecret"
+
+
+def test_slack_skip_reason_never_stores_a_pasted_webhook_url(tmp_path, monkeypatch, caplog):
+    """WR-01 (270 review): a webhook URL pasted into slack_webhook_env is a secret.
+
+    It must never reach the audit row's error_summary or any log record.
+    """
+    with caplog.at_level(logging.DEBUG):
+        rows = _run_slack_skip_case(
+            tmp_path, monkeypatch, sdk_installed=True, env_name=_PASTED_URL
+        )
+    assert rows == [
+        ("skipped", "configured webhook env var name is invalid or not set")
+    ]
+    assert "SENTINELsecret" not in caplog.text
+    assert "hooks.slack.com" not in caplog.text
+
+
+def test_skip_reason_is_redacted_by_dispatcher(tmp_path, monkeypatch):
+    """WR-01: the dispatcher runs every skip reason through safe_str's redactor."""
+    from quirk.notify import dispatcher
+
+    def _skip(cfg, summary):
+        raise DeliverySkipped(f"env var {_PASTED_URL} not set")
+
+    monkeypatch.setattr(dispatcher, "_channel_send_slack", _skip)
+    rows = _run_slack_skip_case(tmp_path, monkeypatch, sdk_installed=True)
+    assert len(rows) == 1
+    status, summary = rows[0]
+    assert status == "skipped"
+    assert "SENTINELsecret" not in (summary or "")
+    assert "hooks.slack.com" not in (summary or "")
+
+
+def test_slack_redirect_is_audited_failed(tmp_path, monkeypatch):
+    """WR-04 (270 review): a Slack 302 to the metadata address is not followed
+    and the delivery is audited ``failed``."""
+    from quirk.notify import dispatcher
+    from quirk.notify.config import NotifyCfg, SlackNotifyCfg
+    from tests.test_notify_slack import _redirect_rig
+
+    opened = _redirect_rig(monkeypatch)
+    cfg = NotifyCfg(
+        trigger_score_floor=-5,
+        slack=SlackNotifyCfg(slack_webhook_env="QUIRK_SLACK_WEBHOOK"),
+    )
+    monkeypatch.setattr(dispatcher, "load_notifications_config", lambda: cfg)
+    monkeypatch.setattr(
+        dispatcher, "_find_two_sessions",
+        lambda db: (datetime(2026, 1, 2, 12), datetime(2026, 1, 1, 12)),
+    )
+    monkeypatch.setattr(
+        dispatcher, "compute_trend_report",
+        lambda cur, prev, db, **kw: _make_trend_report(
+            new_high=1, score_delta=-8, previous_score=80
+        ),
+    )
+    db_path = _make_db(tmp_path)
+    schedule = _add_schedule(db_path)
+    with get_session(db_path) as db:
+        run = ScheduledRun(
+            schedule_id=schedule.id,
+            dispatched_at=_utcnow_naive(),
+            status="completed",
+            scan_output_path=None,
+            scan_id=None,
+        )
+        db.add(run)
+        db.commit()
+        dispatcher.dispatch_notifications(run=run, schedule=schedule, db=db)
+        rows = [
+            (r.status, r.error_summary)
+            for r in db.query(IntegrationDelivery).filter_by(destination="slack").all()
+        ]
+    assert not any("169.254.169.254" in u for u in opened), opened
+    assert opened, "the Slack URL itself was never requested"
+    assert len(rows) == 1
+    assert rows[0][0] == "failed", rows
+    assert "IMDS-SECRET" not in (rows[0][1] or "")
 
 
 def test_dispatch_delivery_failure_isolated(tmp_path, monkeypatch):

@@ -572,3 +572,56 @@ def test_embedded_v4_forms_with_public_v4_pass_when_internal_allowed(url):
     """Positive control: the extra embedded forms add metadata candidates only;
     with allow_internal they do not reject an address carrying a public IPv4."""
     assert validate_external_url(url, allow_internal=True).ok is True
+
+
+# ---------------------------------------------------------------------------
+# 270 review WR-03: container/pod credential endpoints and the link-local
+# ranges stay refused with allow_internal=True.
+# ---------------------------------------------------------------------------
+
+_WR03_ALWAYS_REFUSED = [
+    # (url, expected reason)
+    ("http://169.254.170.2/v2/credentials/x", RC_METADATA_SERVICE_IP),    # AWS ECS
+    ("http://169.254.170.23/v1/credentials", RC_METADATA_SERVICE_IP),     # EKS Pod Identity
+    ("http://[fd00:ec2::23]/v1/credentials", RC_METADATA_SERVICE_IP),     # EKS Pod Identity v6
+    ("http://[fd00:ec2::254]/latest/", RC_METADATA_SERVICE_IP),           # IMDS v6
+    ("http://[fd00:ec2:0:1::5]/", RC_METADATA_SERVICE_IP),                # rest of fd00:ec2::/32
+    ("http://192.0.0.192/", RC_METADATA_SERVICE_IP),                      # OCI legacy
+    ("http://169.254.0.5/x", RC_LINK_LOCAL),                              # rest of 169.254/16
+    ("http://169.254.255.254/", RC_LINK_LOCAL),
+    ("http://[fe80::1]/", RC_LINK_LOCAL),                                 # fe80::/10
+    ("http://[febf::1]/", RC_LINK_LOCAL),
+    ("http://[::ffff:169.254.170.2]/", RC_METADATA_SERVICE_IP),           # IPv4-mapped forms
+    ("http://[::ffff:169.254.170.23]/", RC_METADATA_SERVICE_IP),
+    ("http://[::ffff:192.0.0.192]/", RC_METADATA_SERVICE_IP),
+    ("http://[::ffff:169.254.0.5]/", RC_LINK_LOCAL),
+]
+
+
+@pytest.mark.parametrize("url,reason", _WR03_ALWAYS_REFUSED)
+@pytest.mark.parametrize("allow_internal", [False, True])
+def test_link_local_and_credential_endpoints_refused_even_with_allow_internal(
+    url, reason, allow_internal, monkeypatch
+):
+    monkeypatch.delenv("QUIRK_SERVE_HOST", raising=False)
+    monkeypatch.delenv("QUIRK_SERVE_PORT", raising=False)
+    r = validate_external_url(url, allow_internal=allow_internal)
+    assert r.ok is False
+    if allow_internal or reason == RC_METADATA_SERVICE_IP:
+        assert r.reason == reason
+
+
+@patch("quirk.util.url_allowlist.socket.getaddrinfo")
+def test_hostname_resolving_to_ecs_credentials_refused_with_allow_internal(mock_gai):
+    mock_gai.return_value = [_ai_v4("169.254.170.2")]
+    r = validate_external_url("http://innocent.example/", allow_internal=True)
+    assert r.ok is False
+    assert r.reason == RC_METADATA_SERVICE_IP
+
+
+def test_allow_internal_still_admits_rfc1918_and_loopback(monkeypatch):
+    """WR-03 must not widen into a general refusal: RFC1918 and loopback pass."""
+    monkeypatch.delenv("QUIRK_SERVE_HOST", raising=False)
+    monkeypatch.delenv("QUIRK_SERVE_PORT", raising=False)
+    for url in ("http://10.0.0.5/", "http://127.0.0.1/", "http://[fd00::5]/"):
+        assert validate_external_url(url, allow_internal=True).ok is True, url

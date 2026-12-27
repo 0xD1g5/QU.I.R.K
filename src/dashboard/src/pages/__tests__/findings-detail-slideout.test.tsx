@@ -45,6 +45,7 @@ const FIXTURE: { findings: FindingItem[] } = {
   findings: [
     {
       id: 1,
+      finding_key: "a".repeat(64),
       host: "alpha-host.example.com",
       port: 8443,
       severity: "LOW",
@@ -56,6 +57,7 @@ const FIXTURE: { findings: FindingItem[] } = {
     },
     {
       id: 2,
+      finding_key: "b".repeat(64),
       host: "bravo-host.example.com",
       port: 9443,
       severity: "CRITICAL",

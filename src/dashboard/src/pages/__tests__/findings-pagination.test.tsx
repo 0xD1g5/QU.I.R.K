@@ -25,6 +25,7 @@ vi.mock("@/hooks/useScanData", () => ({
 function makeFinding(index: number): FindingItem {
   return {
     id: index,
+    finding_key: index.toString(16).padStart(64, "0"),
     host: `host-${index}.example.com`,
     port: 443,
     severity: "MEDIUM",

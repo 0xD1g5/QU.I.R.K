@@ -7,14 +7,17 @@ CRITICAL CONSTRAINT (Pitfall 1):
   The scheduler's --config is a SQLite .db path, NOT a YAML file.  This loader
   MUST resolve the YAML config via QUIRK_CONFIG_PATH (or an explicit path),
   never via the scheduler DB-path argument plumbed from _dispatch_schedule.  If a
-  binary/non-YAML file is encountered the function silently returns None so
-  notification failure never aborts a running scan.
+  binary/non-YAML file is encountered the function returns None after one
+  WARNING naming the path and the error class (never file content), so
+  notification failure never aborts a running scan.  There is no ``.db``
+  suffix exception.
 
 NOTIFY-06: Secrets are stored as env-var NAMES (e.g. smtp_password_env="SMTP_PASS"),
   never as literal values.  The caller resolves os.environ[name] at delivery time.
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -40,6 +43,7 @@ class SlackNotifyCfg:
 
     slack_webhook_env: str              # name of env var holding the webhook URL
     dashboard_base_url: Optional[str] = None
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -57,6 +61,7 @@ class EmailNotifyCfg:
     smtp_password_env: Optional[str] = None   # env-var NAME, not the password
     use_ssl: bool = False
     timeout_seconds: int = 10
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -70,6 +75,7 @@ class WebhookNotifyCfg:
     url_env: str
     hmac_key_env: Optional[str] = None   # env-var NAME, not the key material
     timeout_seconds: int = 10
+    allow_internal: bool = False  # YAML/server policy only (Phase 270 D-02); never set from the admin layer
 
 
 @dataclass
@@ -105,6 +111,7 @@ def _parse_slack(raw: dict) -> Optional[SlackNotifyCfg]:
     return SlackNotifyCfg(
         slack_webhook_env=str(webhook_env),
         dashboard_base_url=raw.get("dashboard_base_url") or None,
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -126,6 +133,7 @@ def _parse_email(raw: dict) -> Optional[EmailNotifyCfg]:
         smtp_password_env=raw.get("smtp_password_env") or None,
         use_ssl=bool(raw.get("use_ssl", False)),
         timeout_seconds=int(raw.get("timeout_seconds", 10)),
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -139,6 +147,7 @@ def _parse_webhook(raw: dict) -> Optional[WebhookNotifyCfg]:
         url_env=str(url_env),
         hmac_key_env=raw.get("hmac_key_env") or None,
         timeout_seconds=int(raw.get("timeout_seconds", 10)),
+        allow_internal=raw.get("allow_internal") is True,
     )
 
 
@@ -177,7 +186,8 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
     Returns None when:
     - No path is resolvable (notifications disabled — not an error).
     - The file does not exist.
-    - The file is not valid YAML (e.g. a SQLite .db file — Pitfall 1).
+    - The file exists but cannot be read or parsed (e.g. a SQLite .db file —
+      Pitfall 1): one WARNING names the path and error class, never content.
     - The YAML has no [notifications] top-level key.
 
     Notification config failure MUST NEVER abort a running scan.
@@ -201,8 +211,26 @@ def load_notifications_config(path: str | None = None) -> "NotifyCfg | None":
             "%s config ignored: CONFIG-005 %s", "notifications", exc
         )
         return None
-    except Exception:
-        # Binary / malformed / non-YAML files (Pitfall 1) return None silently.
+    except Exception as exc:  # noqa: BLE001
+        # Phase 270 D-05: an existing file we cannot use is announced once,
+        # by path + exception class (+ position). Never the message: PyYAML
+        # messages quote file lines and this file holds credential references.
+        mark = getattr(exc, "problem_mark", None)
+        line = getattr(exc, "line", None)
+        if mark is not None:
+            where = f" at line {mark.line + 1}, column {mark.column + 1}"
+        elif isinstance(line, int) and not isinstance(line, bool):
+            # 270 review IN-03: AliasNotAllowedError carries a 1-based .line
+            # and no problem_mark. Only an int is printed, never text.
+            where = f" at line {line}"
+        else:
+            where = ""
+        logging.getLogger(__name__).warning(
+            "notifications config ignored: %s could not be read (%s%s)",
+            effective_path,
+            type(exc).__name__,
+            where,
+        )
         return None
 
 
@@ -226,7 +254,17 @@ def load_admin_notifications_config(db) -> "NotifyCfg | None":
         value = resolved.values.get("notifications")
         if not value:
             return None
-        return _parse_notify_cfg(value)
+        cfg = _parse_notify_cfg(value)
+        # Phase 270 D-02 (defense in depth): the admin layer can never widen
+        # SSRF reach, even if a stored value carries allow_internal. The admin
+        # validator refuses the key, so this only fires if that check is ever
+        # relaxed; server_job_block strips it on the job-YAML path the same way
+        # (270 review IN-04; pinned by test_load_admin_notifications_force_clear_fires).
+        for name in ("slack", "email", "webhook"):
+            channel = getattr(cfg, name)
+            if channel is not None:
+                setattr(cfg, name, dataclasses.replace(channel, allow_internal=False))
+        return cfg
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning(
             "admin notifications block ignored (%s); falling back to the config file",

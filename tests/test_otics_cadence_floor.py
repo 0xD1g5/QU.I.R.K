@@ -256,6 +256,51 @@ def test_dispatch_time_sub_floor_strips_otics_keys(tmp_path, caplog):
     assert any(schedule.name in rec.message for rec in caplog.records)
 
 
+@pytest.mark.parametrize(
+    "opt_in", [True, False], ids=["cadence_floor", "opt_in_not_enabled"]
+)
+def test_strip_reason_on_stderr_no_logging_config(tmp_path, opt_in):
+    """Phase 270 D-20: the strip line reaches stderr with NO logging config.
+
+    A real subprocess is required: pytest's logging plugin installs root
+    handlers, so an in-process capsys test would pass for the wrong reason.
+    """
+    import os
+    import pathlib
+    import sys
+
+    from tests.cli_helpers import run_fork_safe
+
+    repo_root = str(pathlib.Path(__file__).resolve().parent.parent)
+    scan_config_path = _write_scan_config(
+        tmp_path,
+        {
+            "enable_modbus": True,
+            "enable_bacnet": True,
+            "enable_recurring_otics": opt_in,
+        },
+    )
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    code = (
+        "import sys, pathlib\n"
+        f"sys.path.insert(0, {repo_root!r})\n"
+        "import run_scan  # noqa: F401  (load the real import graph)\n"
+        "from quirk.models import ScheduledScan\n"
+        "from quirk.cli.scheduler_cmd import _materialize_scan_config\n"
+        "s = ScheduledScan(id=1, name='otics-probe-270', cron_expr='0 0 * * *',"
+        " target='10.0.0.5', profile=None, enabled=True)\n"
+        f"_materialize_scan_config(s, {scan_config_path!r}, pathlib.Path({str(out_dir)!r}))\n"
+    )
+    proc = run_fork_safe(
+        [sys.executable, "-c", code],
+        env={**os.environ, "QUIRK_DB_PATH": str(tmp_path / "q.db")},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "OT/ICS probing suppressed" in proc.stderr
+    assert "otics-probe-270" in proc.stderr
+
+
 def test_dispatch_time_no_opt_in_strips_regardless_of_cadence(tmp_path):
     """enable_bacnet without enable_recurring_otics is stripped even at a compliant cadence."""
     scan_config_path = _write_scan_config(

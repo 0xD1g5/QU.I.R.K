@@ -683,12 +683,14 @@ export function ConnectorsPanel(props: ConnectorsPanelProps) {
                               </p>
                             </div>
                           ))}
+                          {/* Phase 269 review WR-01: this note sees only the form.
+                              The server also counts a token from config.yaml or
+                              VAULT_TOKEN, so the Vault copy hedges on that. */}
                           {allCredentialsBlank && (
                             <p className="text-xs mt-1" style={{ color: "var(--ds-high)" }}>
-                              {entry.label} is enabled with no credentials supplied. The scan
-                              will run and record a missing-credentials skip for this connector
-                              if it can&apos;t authenticate. Submit anyway, or add credentials
-                              above.
+                              {entry.flag === "enable_vault"
+                                ? `${entry.label} is enabled with no token. Unless a Vault token is already configured on the server (config.yaml or VAULT_TOKEN), the Vault phase will be skipped and recorded as missing credentials. Submit anyway, or add the token above.`
+                                : `${entry.label} is enabled with no credentials supplied. The scan will still try this connector and report whatever error it gets, for example a failed login. Submit anyway, or add credentials above.`}
                             </p>
                           )}
                         </div>

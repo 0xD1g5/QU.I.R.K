@@ -2,6 +2,7 @@ import { useEffect, useState, useContext, useRef, useCallback } from "react"
 import { QRAMMContext, type AnswerState } from "@/context/QRAMMContext"
 import type { QRAMMSessionSummary, QRAMMAnswerRead } from "@/types/api"
 import { fetchApi } from "@/lib/api"
+import { isSavedScoreShape } from "@/lib/qramm-assessment"
 
 interface UseQRAMMSessionResult {
   session: QRAMMSessionSummary | null
@@ -18,6 +19,8 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const seededRef = useRef<number | null>(null)
+  // Review WR-02: once-per-session saved-score hydration, set only on completion.
+  const hydratedRef = useRef<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -103,6 +106,7 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
             seededRef.current = latest.session_id
           }
         }
+        return latest.session_id
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Failed to load QRAMM session")
@@ -110,9 +114,36 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
       } finally {
         if (!cancelled) setLoading(false)
       }
+      return null
     }
 
-    fetchData()
+    // Phase 269 D-19 (QRAMM-22): show the session's saved score, as the print page
+    // does. Advisory only: any failure is swallowed and never sets `error`. The
+    // provider refuses to apply it over a score calculated since `startedGeneration`.
+    // Review WR-02: it runs after `loading` clears, so a slow or hung detail fetch
+    // never holds the page spinner, and `hydratedRef` is set only once a detail
+    // response has been read, so a reload that cancels this run retries it.
+    async function hydrate(sid: number) {
+      if (cancelled || hydratedRef.current === sid) return
+      const startedGeneration = ctx.getCalcGeneration?.() ?? 0
+      try {
+        const detailResp = await fetchApi(`/api/qramm/sessions/${sid}`)
+        if (!detailResp.ok) return
+        const detail = await detailResp.json()
+        if (cancelled) return
+        hydratedRef.current = sid
+        // Review IN-08: a malformed saved score is dropped, never cast to ScoreResult.
+        if (isSavedScoreShape(detail?.score)) {
+          ctx.hydrateSavedScore?.(detail.score, startedGeneration)
+        }
+      } catch {
+        // SPA-fallback HTML, network failure or 5xx: hydration is best-effort.
+      }
+    }
+
+    fetchData().then((sid) => {
+      if (sid != null) void hydrate(sid)
+    })
     return () => { cancelled = true }
   }, [tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -122,6 +153,7 @@ export function useQRAMMSession(): UseQRAMMSessionResult {
   // would not be loaded into the QRAMM context.
   const resetSession = useCallback(() => {
     seededRef.current = null
+    hydratedRef.current = null
   }, [])
 
   return {

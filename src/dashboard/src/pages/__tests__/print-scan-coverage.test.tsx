@@ -121,12 +121,19 @@ describe("PrintPage Scan Coverage (COUNT-05)", () => {
     expect(el.textContent).toContain("Not enabled in this scan's configuration: Kubernetes, Vault.")
   })
 
-  it("omits the list when every non-ran phase is disabled-by-config", async () => {
+  it("hides the whole section when every non-ran phase is disabled-by-config", async () => {
     const { container } = await renderWith({ recorded: true, ran: 1, skipped: 1, phases: [TLS, OFF1] })
+    expect(container.querySelector(sel)).toBeNull()
+  })
+
+  it("prints the not-enabled count separately from skipped phases", async () => {
+    const { container } = await renderWith({ recorded: true, ran: 1, skipped: 3, phases: [TLS, OFF1, DB, OFF2] })
     const el = container.querySelector(sel)!
-    expect(el).not.toBeNull()
-    expect(el.querySelector("ul.coverage-list")).toBeNull()
-    expect(el.textContent).toContain("Not enabled in this scan's configuration: Kubernetes.")
+    expect(el.querySelector("p strong")!.textContent).toBe("1 ran / 1 skipped / 2 not enabled")
+    const many = [TLS, TLS, TLS, TLS, TLS, DB, DB, ...Array.from({ length: 18 }, () => OFF1)]
+    cleanup()
+    const r2 = await renderWith({ recorded: true, ran: 5, skipped: 20, phases: many })
+    expect(r2.container.querySelector(`${sel} p strong`)!.textContent).toBe("5 ran / 2 skipped / 18 not enabled")
   })
 
   it("counts a failed phase in the Scan Coverage headline", async () => {

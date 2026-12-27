@@ -154,7 +154,7 @@ export const FIXTURE_HANDLERS = Object.freeze([
     id: "findings",
     match: {
       prefix: "/api/findings",
-      subpaths: "useFindingStoryline.ts:68 requests /api/findings/{id}/storyline; this handler exists only to serve that sub-path (fixture-storyline.json)",
+      subpaths: "useFindingStoryline requests /api/findings/by-key/{finding_key}/storyline; this handler exists only to serve that sub-path (fixture-storyline.json)",
     },
     default: { file: "fixture-storyline.json" },
     empty: { na: NA_FINDINGS },

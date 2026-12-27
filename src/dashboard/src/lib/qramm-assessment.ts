@@ -1,6 +1,22 @@
 // QRAMM assessment-state vocabulary — Phase 231 D-05/D-07/D-09; the one definition every QRAMM surface imports. Python twin: quirk/qramm/assessment_state.py.
 
-import type { QRAMMRowCoverageStatus } from "@/types/api"
+import type { QRAMMRowCoverageStatus, QRAMMScoreResponse } from "@/types/api"
+
+// Phase 269 review IN-08: a persisted score is a server-side Dict[str, Any], so check the
+// fields the Scorecard and print index (`dimensions[dim].score`, `overall`) before treating it
+// as a score. A blob that fails this is never hydrated (Scorecard) and is an error on print.
+export function isSavedScoreShape(v: unknown): v is QRAMMScoreResponse {
+  if (v == null || typeof v !== "object" || Array.isArray(v)) return false
+  const s = v as Record<string, unknown>
+  if (!(s.overall === null || typeof s.overall === "number")) return false
+  const dims = s.dimensions
+  if (dims == null || typeof dims !== "object" || Array.isArray(dims)) return false
+  return Object.values(dims as Record<string, unknown>).every((d) => {
+    if (d == null || typeof d !== "object") return false
+    const score = (d as Record<string, unknown>).score
+    return score === null || typeof score === "number"
+  })
+}
 
 // Phase 234 D-15: "stale" = answers changed after the saved score; never counted as self-assessed or toward a maturity level.
 export type AssessmentState = "scanner-measured" | "self-assessed" | "not-assessed" | "stale"

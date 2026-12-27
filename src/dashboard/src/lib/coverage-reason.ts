@@ -31,6 +31,14 @@ const HUMAN_REASON: Record<string, string> = {
   "scanner-error": "a target could not be assessed (scanner error)",
   // 247 D-11: refused before any probe; a config fact, advisory-only.
   "invalid-config": "an entry was refused as invalid configuration (never probed)",
+  // 268 D-16: plain wording for the four reasons that used to render as slugs.
+  "disabled-by-config": "not enabled in this scan's configuration",
+  // 268 D-16
+  "missing-extra": "an optional QUIRK component is not installed",
+  // 268 D-16
+  "missing-binary": "a required tool is not installed",
+  // 268 D-16
+  "no-eligible-targets": "no targets were configured for it",
 }
 
 /**
@@ -92,6 +100,32 @@ export function phaseRecordText(p: { label: string; reason: string | null; detai
   if (detail && lead && human.includes(lead)) return `Skipped (${p.label}) — ${detail}`
   const base = `Skipped: ${human} (${p.label})`
   return detail ? `${base} — ${detail}` : base
+}
+
+/**
+ * Phase 268 D-14: the /print Scan Coverage headline counts only phases that should have run.
+ * Phases disabled by configuration are reported separately as "not enabled" and never make the
+ * section appear. Derived client-side from the phase list (237 IN-03: coverage.py counts only
+ * "ran" and "skipped", so a failed phase would otherwise vanish; no payload change).
+ */
+export function coverageHeadline(
+  phases: readonly { status: string; reason: string | null }[],
+): { ran: number; skipped: number; failed: number; notEnabled: number; show: boolean; headline: string } {
+  let ran = 0
+  let skipped = 0
+  let failed = 0
+  let notEnabled = 0
+  for (const p of phases) {
+    if (p.status === "ran") ran += 1
+    else if (p.reason === "disabled-by-config") notEnabled += 1
+    else if (p.status === "skipped") skipped += 1
+    else failed += 1
+  }
+  const headline =
+    `${ran} ran / ${skipped} skipped` +
+    (failed > 0 ? ` / ${failed} failed` : "") +
+    (notEnabled > 0 ? ` / ${notEnabled} not enabled` : "")
+  return { ran, skipped, failed, notEnabled, show: skipped + failed > 0, headline }
 }
 
 /** Human wording for a skip reason; reasons without a bespoke phrase keep their chip wording. */

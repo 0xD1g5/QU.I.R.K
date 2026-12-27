@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { ScannerStatusCard } from "../executive"
 import type { PartialFailureEntry } from "@/types/api"
+import { humanSkipCategory } from "@/lib/coverage-reason"
 
 function entry(error_category: string): PartialFailureEntry {
   return {
@@ -48,5 +49,16 @@ describe("ScannerStatusCard skip classification", () => {
     render(<ScannerStatusCard failures={[entry("target_unanswered")]} />)
     expect(screen.queryByLabelText("status: Skipped")).not.toBeInTheDocument()
     expect(screen.getByLabelText("status: Partial")).toBeInTheDocument()
+  })
+
+  // Phase 269-06 (D-22 / U-06): the category cell shows plain words, wraps, and keeps the raw token in title.
+  it("renders the category in plain words that wrap, with the raw token only in title", () => {
+    render(<ScannerStatusCard failures={[entry("targets_unreachable")]} />)
+    const words = humanSkipCategory("targets_unreachable")
+    const cell = screen.getByText(words)
+    expect(words).not.toBe("targets_unreachable")
+    expect(cell).toHaveAttribute("title", "targets_unreachable")
+    expect(screen.queryByText("targets_unreachable")).not.toBeInTheDocument()
+    for (const c of ["whitespace-normal", "break-words", "w-28"]) expect(cell.className).toContain(c)
   })
 })

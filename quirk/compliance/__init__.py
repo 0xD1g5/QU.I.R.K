@@ -260,7 +260,16 @@ _IDENTITY_BEARING_PREFIXES: FrozenSet[str] = frozenset({
 #   2. One NEW entry is ADDED: the cert-expiry title. This is the
 #      demonstrated daily-churn defect IDENT-01 fixes — days_to_expiry
 #      decrements every re-scan while the underlying certificate (and thus
-#      the underlying finding) has not changed at all.
+#      the underlying finding) has not changed at all. NOTE (Phase 270
+#      D-18): on the TICKET path this entry never fires, because the CLI
+#      finding title is the constant "TLS certificate expiring within 30
+#      days"; "Certificate expiring in {N} day(s)" exists only in the
+#      dashboard deriver. The entry is kept because removing it would change
+#      fingerprints on remediation/storyline paths that feed a dashboard
+#      title; on the ticket path it is a no-op. The five container-image
+#      families (End-of-life, Severely outdated / Outdated Python
+#      cryptography, Outdated pyOpenSSL, Outdated libgcrypt) are what
+#      actually re-keyed on the ticket path.
 FINGERPRINT_TITLE_ALIASES: Dict[str, str] = {
     prefix: canonical
     for prefix, canonical in TITLE_PREFIX_ALIASES.items()
@@ -555,6 +564,14 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # against a source (D-16a). Do not add via _pci()/_soc2()/_iso() without reading
     # the control text and stamping a new verified date.
     "Bearer token is unsigned (alg:none)",
+    # Phase 271 D-01 (FUZZ-09): REST fuzz findings. No control mapping verified
+    # against a source; a compliance mapping is a dated control attestation, so
+    # do not add via _pci()/_soc2()/_iso() without reading the control text and
+    # stamping a new verified date. The TLS-shaped fuzz titles reuse the TLS
+    # scanner's mapped titles (D-07).
+    "JWT algorithm confusion: server accepted a forged HS256 token",
+    "HSTS header missing on HTTPS API",
+    "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
     # Phase 238 IDENT-05: JWKS key findings; no control mapping verified against a
     # source. Do not add via _pci()/_soc2()/_iso() without reading the control text
     # and stamping a new verified date.

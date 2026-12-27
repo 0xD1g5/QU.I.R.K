@@ -76,6 +76,10 @@ vi.mock("@/hooks/useScanData", () => ({
   useScanData: () => ({ data: FIXTURE, loading: false, error: null }),
 }))
 
+vi.mock("@/context/ScanListProvider", () => ({
+  ScanListProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+
 vi.mock("@/hooks/useScanList", () => ({
   useScanList: () => ({ sessions: [], loading: false, error: null }),
 }))

@@ -16,9 +16,10 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from quirk.config import get_cors_origins
@@ -114,6 +115,24 @@ def create_app(db_path: str | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.db_path = db_path
+
+    # 0. Phase 269 / D-11 (T-197-03): pydantic v2 puts the submitted value in
+    #    each error's `input` (and `ctx`/`url`).  Keep only type/loc/msg.  It
+    #    is app-wide because the echo reached every body model, including the
+    #    credentials and login bodies.
+    @application.exception_handler(RequestValidationError)
+    async def _validation_error_no_echo(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        detail = [
+            {
+                "type": err.get("type"),
+                "loc": list(err.get("loc", ())),
+                "msg": err.get("msg"),
+            }
+            for err in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     # -------------------------------------------------------------------------
     # Middleware — Phase 58 / HARDEN-API-02, HARDEN-API-03

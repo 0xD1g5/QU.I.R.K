@@ -52,6 +52,13 @@ _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ADMIN_NOTIFY_ENV_PREFIX = "QUIRK_NOTIFY_"
 
 # D-16: keys that stay YAML-only, with the reason the settings page shows.
+_NOTIFY_INTERNAL_REASON = (
+    "Server policy: lets this channel reach loopback and private addresses, "
+    "which loosens the SSRF guard. Set it in config.yaml; a channel saved on "
+    "this page cannot reach internal hosts. Cloud-metadata and link-local "
+    "addresses are refused when the destination is checked before sending."
+)
+
 YAML_ONLY_REASONS: dict[str, str] = {
     "security.api_token": "This page is protected by the API token, so it cannot change the token.",
     "security.cors_origins": "Read once at startup. A change needs a server restart.",
@@ -59,6 +66,9 @@ YAML_ONLY_REASONS: dict[str, str] = {
         "The browser cannot name files on the server. Upload a spec or use a URL on New Scan."
     ),
     "assessment.logo_path": "The browser cannot name files on the server.",
+    "notifications.email.allow_internal": _NOTIFY_INTERNAL_REASON,
+    "notifications.webhook.allow_internal": _NOTIFY_INTERNAL_REASON,
+    "notifications.slack.allow_internal": _NOTIFY_INTERNAL_REASON,
 }
 
 # No D-15 key has an environment variable (A-04).
@@ -212,6 +222,13 @@ def _notifications(key: str, value: Any) -> dict:
         if not isinstance(sub, Mapping):
             raise ValueError(f"{key}.{top}: must be a mapping")
         for field_name, field_value in sub.items():
+            if field_name == "allow_internal":
+                # Phase 270 D-02: SSRF reach widens only through config.yaml.
+                # Refused before the schema check so it holds whether or not
+                # the dataclass field exists; names the key, never the value.
+                raise ValueError(
+                    f"{key}.{top}.allow_internal: is server policy; set it in config.yaml"
+                )
             if field_name not in _NOTIFY_SCHEMA[top]:
                 raise ValueError(f"{key}.{top}: unknown field {str(field_name)[:32]!r}")
             _check_notify_field(
@@ -460,8 +477,26 @@ def server_job_block(resolved: ResolvedServerSettings) -> dict:
     if v.get("remediation_aliases"):
         block["remediation_aliases"] = dict(v["remediation_aliases"])
     if s.get("notifications") == "admin" and v.get("notifications"):
-        block["notifications"] = v["notifications"]
+        block["notifications"] = _without_allow_internal(v["notifications"])
     return block
+
+
+def _without_allow_internal(notifications: Mapping) -> dict:
+    """Copy of an admin notifications block with every channel's
+    ``allow_internal`` removed (270 review IN-04).
+
+    The admin validator already refuses the key, so this never changes a value
+    today. It keeps the job YAML, which the hardware-lifecycle notifier reads
+    through ``load_notifications_config``, from carrying an opt-in that did not
+    come from config.yaml if that validator is ever relaxed (Phase 270 D-02).
+    """
+    out: dict = {}
+    for top, sub in notifications.items():
+        if isinstance(sub, Mapping):
+            out[top] = {k: val for k, val in sub.items() if k != "allow_internal"}
+        else:
+            out[top] = sub
+    return out
 
 
 def apply_server_block(config: dict, server_block: Optional[Mapping]) -> dict:

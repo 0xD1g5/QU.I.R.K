@@ -9,7 +9,9 @@ import {
   MATURITY_LABEL,
   DIMENSION_COUNT,
   DIMENSIONS,
+  dimensionMaturityLevel,
 } from "@/lib/qramm-constants"
+import { overallMaturityLabel } from "@/lib/qramm-assessment"
 import type { Dimension } from "@/lib/qramm-constants"
 import { buildAnswers, buildCatalog, buildCtx, withAnsweredCounts } from "./scorecard-fixtures"
 
@@ -183,6 +185,22 @@ function levelCount(level: number): string | null {
   return levelRow?.querySelector(".font-data")?.textContent ?? null
 }
 
+describe("ScorecardTab — 269-1 UAT: a dimension below 1.0 reads Below Basic", () => {
+  it("labels and buckets each dimension by the CSNP floor, matching the overall mapping", () => {
+    renderWith(score({ CVI: 0, SGRM: 0.99, DPE: 1, ITR: 1.49 }))
+    expect(summaryRow("CVI").cells[4].textContent).toBe("Below Basic")
+    expect(summaryRow("SGRM").cells[4].textContent).toBe("Below Basic")
+    expect(summaryRow("DPE").cells[4].textContent).toBe("Basic")
+    expect(summaryRow("ITR").cells[4].textContent).toBe("Basic")
+    expect(levelCount(0)).toBe("2")
+    expect(levelCount(1)).toBe("2")
+    // Every word the scorecard shows for a dimension agrees with the overall mapping at that score.
+    for (const s of [0, 0.99, 1, 1.49]) {
+      expect(MATURITY_LABEL[dimensionMaturityLevel(s)]).toBe(overallMaturityLabel(s))
+    }
+  })
+})
+
 describe("ScorecardTab — Phase 231 QRAMM-18 Not assessed dimensions", () => {
   it("renders Not assessed for a dimension with no answered question", () => {
     renderWith(score({ CVI: 2, SGRM: 3, DPE: 3, ITR: 0 }), { CVI: 1, SGRM: 1, DPE: 1, ITR: 0 })
@@ -223,10 +241,13 @@ describe("ScorecardTab — Phase 231 QRAMM-18 Not assessed dimensions", () => {
     // SGRM answered but its stored score is the 0.0 placeholder (scored before
     // the answer); ITR unanswered but carries a stale non-zero score.
     renderWith(score({ CVI: 2, SGRM: 0, DPE: 2, ITR: 2 }), { CVI: 1, SGRM: 1, DPE: 1 })
-    expect(summaryRow("SGRM").cells[4].textContent).toBe(MATURITY_LABEL[1])
+    // 269-1 UAT: an assessed 0.00 is below the CSNP floor (Basic = 1.0), so it reads "Below Basic",
+    // the same word the Overall card uses for a sub-1.0 score, never "Basic".
+    expect(summaryRow("SGRM").cells[4].textContent).toBe("Below Basic")
     expect(summaryRow("SGRM").cells[1].textContent).toBe("0.00")
     expect(summaryRow("ITR").cells[4].textContent).toBe("Not assessed")
-    expect(levelCount(1)).toBe("1")
+    expect(levelCount(0)).toBe("1")
+    expect(levelCount(1)).toBe("0")
     expect(levelCount(2)).toBe("2")
     expect(screen.getByTestId("maturity-not-assessed").textContent).toBe("1 dimension not assessed")
   })
@@ -271,3 +292,64 @@ describe("ScorecardTab — Phase 231 QRAMM-18 Not assessed dimensions", () => {
     expect(screen.getByTestId("maturity-not-assessed").textContent).toBe("2 dimensions not assessed")
   })
 })
+
+// Phase 269 D-18 IN-04 / U-09: a not-assessed dimension's radar tick carries a second line.
+describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
+  function tickTexts(): Record<string, string[]> {
+    const out: Record<string, string[]> = {}
+    for (const text of Array.from(document.querySelectorAll("text.recharts-polar-angle-axis-tick-value"))) {
+      const spans = Array.from(text.querySelectorAll("tspan")).map((t) => t.textContent ?? "")
+      out[spans[0] ?? ""] = spans
+    }
+    return out
+  }
+
+  function renderTicks(questionsError: boolean) {
+    const qnToDim = buildCatalog(30)
+    const answers = buildAnswers(qnToDim, { CVI: 1, SGRM: 1 })
+    return render(
+      <QRAMMContext.Provider value={buildCtx(null, answers)}>
+        <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
+      </QRAMMContext.Provider>,
+    )
+  }
+
+  it("puts (not assessed) in a second tspan for unanswered dimensions only", () => {
+    renderTicks(false)
+    const ticks = tickTexts()
+    expect(ticks.CVI).toEqual(["CVI"])
+    expect(ticks.SGRM).toEqual(["SGRM"])
+    expect(ticks.DPE).toEqual(["DPE", "(not assessed)"])
+    expect(ticks.ITR).toEqual(["ITR", "(not assessed)"])
+  })
+
+  it("269 review IN-05: ticks keep Recharts' textAnchor, and the top label's second line stacks upward", () => {
+    const qnToDim = buildCatalog(30)
+    const answers = buildAnswers(qnToDim, { SGRM: 1, DPE: 1 })
+    render(
+      <QRAMMContext.Provider value={buildCtx(null, answers)}>
+        <ScorecardTab qnToDim={qnToDim} questionsError={false} />
+      </QRAMMContext.Provider>,
+    )
+    const byDim: Record<string, SVGTextElement> = {}
+    for (const text of Array.from(document.querySelectorAll<SVGTextElement>("text.recharts-polar-angle-axis-tick-value"))) {
+      byDim[text.querySelector("tspan")?.textContent ?? ""] = text
+    }
+    // CVI is the top axis, SGRM right, DPE bottom, ITR left (clockwise from 90 degrees).
+    expect(byDim.CVI.getAttribute("text-anchor")).toBe("middle")
+    expect(byDim.SGRM.getAttribute("text-anchor")).toBe("start")
+    expect(byDim.ITR.getAttribute("text-anchor")).toBe("end")
+    const cviSpans = Array.from(byDim.CVI.querySelectorAll("tspan"))
+    expect(cviSpans.map((t) => t.textContent)).toEqual(["CVI", "(not assessed)"])
+    expect(cviSpans[1].getAttribute("dy")).toBe("-16")
+    const itrSpans = Array.from(byDim.ITR.querySelectorAll("tspan"))
+    expect(itrSpans[1].getAttribute("dy")).toBe("16")
+  })
+
+  it("suppresses the suffix under a catalog error", () => {
+    renderTicks(true)
+    expect(document.body.textContent).not.toContain("(not assessed)")
+    expect(Object.keys(tickTexts()).sort()).toEqual(["CVI", "DPE", "ITR", "SGRM"])
+  })
+})
+

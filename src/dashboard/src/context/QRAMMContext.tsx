@@ -41,6 +41,11 @@ interface QRAMMContextValue {
   setProfile: (p: OrgProfile | null) => void
   scoreResult: ScoreResult | null
   setScoreResult: (r: ScoreResult | null) => void
+  // Phase 269 D-19: saved-score hydration. Applies `score` only if no score is
+  // set and no operator calculation happened since `startedGeneration` was read.
+  // Optional so hand-built test context values need not supply them.
+  hydrateSavedScore?: (score: ScoreResult, startedGeneration: number) => void
+  getCalcGeneration?: () => number
   confirmAnswer: (questionNumber: number, value: 1 | 2 | 3 | 4) => void
   clearPendingDebounces: () => void
 }
@@ -55,6 +60,8 @@ export const QRAMMContext = createContext<QRAMMContextValue>({
   setProfile: () => {},
   scoreResult: null,
   setScoreResult: () => {},
+  hydrateSavedScore: () => {},
+  getCalcGeneration: () => 0,
   confirmAnswer: () => {},
   clearPendingDebounces: () => {},
 })

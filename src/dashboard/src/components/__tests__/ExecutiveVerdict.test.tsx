@@ -26,9 +26,9 @@ function makeData(overrides: Partial<ScanLatestResponse> = {}): ScanLatestRespon
     },
     confidence: { confidence_score: 85, confidence_rating: "HIGH", factor_breakdown: {} },
     findings: [
-      { id: 1, host: "a", port: 443, severity: "CRITICAL", title: "x", quantum_risk: "Vulnerable" },
-      { id: 2, host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk" },
-      { id: 3, host: "c", port: 22, severity: "MEDIUM", title: "z", quantum_risk: "Vulnerable" },
+      { id: 1, finding_key: "1".repeat(64), host: "a", port: 443, severity: "CRITICAL", title: "x", quantum_risk: "Vulnerable" },
+      { id: 2, finding_key: "2".repeat(64), host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk" },
+      { id: 3, finding_key: "3".repeat(64), host: "c", port: 22, severity: "MEDIUM", title: "z", quantum_risk: "Vulnerable" },
     ],
     certificates: [],
     cbom_components: [],
@@ -54,7 +54,8 @@ function makeData(overrides: Partial<ScanLatestResponse> = {}): ScanLatestRespon
   }
 }
 
-const HONEST_ABSENCE_TEXT = "Verdict not available for this scan (pre-v5.21 data)."
+const NOT_COMPUTED_TEXT = scoreStrings.not_computed_statement
+const NO_RATING_TEXT = "Verdict not available: no recognised rating was stored with this scan."
 
 describe("ExecutiveVerdict", () => {
   it("renders the score, band, and harvest-now framing", () => {
@@ -87,7 +88,7 @@ describe("ExecutiveVerdict", () => {
       <ExecutiveVerdict
         data={makeData({
           score: { ...makeData().score, score: 88, rating: "EXCELLENT" },
-          findings: [{ id: 1, host: "a", port: 443, severity: "LOW", title: "x", quantum_risk: "Safe" }],
+          findings: [{ id: 1, finding_key: "4".repeat(64), host: "a", port: 443, severity: "LOW", title: "x", quantum_risk: "Safe" }],
         })}
       />,
     )
@@ -114,7 +115,9 @@ describe("ExecutiveVerdict", () => {
         data={makeData({ score: { ...makeData().score, rating: "NOT_ASSESSED" } })}
       />,
     )
-    expect(screen.getByText(HONEST_ABSENCE_TEXT)).toBeInTheDocument()
+    expect(screen.getByText(NOT_COMPUTED_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(NO_RATING_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(/pre-v5\.21/)).not.toBeInTheDocument()
     expect(screen.queryByText("QUANTUM-READY")).not.toBeInTheDocument()
     expect(screen.queryByText("PARTIALLY READY")).not.toBeInTheDocument()
     expect(screen.queryByText("NOT QUANTUM-READY")).not.toBeInTheDocument()
@@ -126,7 +129,9 @@ describe("ExecutiveVerdict", () => {
   // explicitly marked NOT_ASSESSED, even though both render the same card.
   it("renders the honest-absence card for rating: null, with no band label", () => {
     render(<ExecutiveVerdict data={makeData({ score: { ...makeData().score, rating: null } })} />)
-    expect(screen.getByText(HONEST_ABSENCE_TEXT)).toBeInTheDocument()
+    expect(screen.getByText(NO_RATING_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(NOT_COMPUTED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(/pre-v5\.21/)).not.toBeInTheDocument()
     expect(screen.queryByText("QUANTUM-READY")).not.toBeInTheDocument()
     expect(screen.queryByText("PARTIALLY READY")).not.toBeInTheDocument()
     expect(screen.queryByText("NOT QUANTUM-READY")).not.toBeInTheDocument()
@@ -136,7 +141,15 @@ describe("ExecutiveVerdict", () => {
     render(
       <ExecutiveVerdict data={makeData({ score: { ...makeData().score, rating: "SUPERB" } })} />,
     )
-    expect(screen.getByText(HONEST_ABSENCE_TEXT)).toBeInTheDocument()
+    expect(screen.getByText(NO_RATING_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(NOT_COMPUTED_TEXT)).not.toBeInTheDocument()
+  })
+
+  it.each(["", "BOGUS"])("renders the no-rating sentence for rating %j", (rating) => {
+    render(<ExecutiveVerdict data={makeData({ score: { ...makeData().score, rating } })} />)
+    expect(screen.getByText(NO_RATING_TEXT)).toBeInTheDocument()
+    expect(screen.queryByText(NOT_COMPUTED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(/pre-v5\.21/)).not.toBeInTheDocument()
   })
 
   it("renders the cap-reason note when rating_cap_reason is present", () => {

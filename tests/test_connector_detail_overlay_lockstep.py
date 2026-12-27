@@ -122,6 +122,10 @@ PAYLOAD_CASES: list[tuple[dict, bool, str | None]] = [
     ({"bogus_field": "x"}, False, "bogus_field"),  # unknown key
     ({"jwt_targets": "not-a-list"}, False, "jwt_targets"),  # wrong scalar type
     ({"smime_timeout": True}, False, "smime_timeout"),  # bool-for-int
+    # Phase 269 / D-10: submit validates the RAW value, so a float or a
+    # numeric string is rejected on submit exactly as the preview rejects it.
+    ({"smime_timeout": 10.0}, False, "smime_timeout"),  # float-for-int
+    ({"smime_timeout": "10"}, False, "smime_timeout"),  # str-for-int
     ({"gke_clusters": ["prod-1"]}, False, "gke_clusters"),  # bare-string element
     (
         {"gke_clusters": [{"name": "p" * 513, "location": "us-central1"}]},
@@ -296,3 +300,39 @@ def test_per_scan_fields_lockstep(monkeypatch, field, value, expect_ok, offender
         assert submit.status_code == 422 and preview.status_code == 422
         assert offender in submit.text
         assert offender in preview.text
+
+
+@pytest.mark.parametrize("bad", ["abc", ["x"], 5])
+def test_non_object_connectors_is_422_not_500_and_never_echoed(monkeypatch, bad):
+    """Phase 269 / A-02: a non-object overlay is a 422 from the shared
+    validator itself (never a 500) and its value is never echoed."""
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    _app, tc = _app_with_db()
+    r = tc.post(
+        "/api/jobs",
+        json={"targets": "example.com", "profile": "quick", "connectors": bad},
+        headers={"X-Quirk-Request": "1"},
+    )
+    assert r.status_code == 422, r.text
+    assert "abc" not in r.text
+
+
+def test_null_connectors_lockstep(monkeypatch):
+    """Phase 269 review IN-01: submit accepts ``connectors: null`` (no
+    overlay); the preview must reach the same verdict instead of rejecting it
+    with a route-local isinstance check ahead of the shared validator."""
+    monkeypatch.setattr("quirk.dashboard.api.routes.jobs.subprocess.Popen", _fake_popen)
+    fake_map = _all_available_probe_map()
+    monkeypatch.setattr(
+        "quirk.dashboard.api.connector_availability.probe_all_connectors",
+        lambda: fake_map,
+    )
+    _app, tc = _app_with_db()
+    submit = tc.post(
+        "/api/jobs",
+        json={"targets": "example.com", "profile": "quick", "connectors": None},
+        headers={"X-Quirk-Request": "1"},
+    )
+    preview = tc.get("/api/config/effective", params={"connectors": "null"})
+    assert submit.status_code == 201, submit.text
+    assert preview.status_code == 200, preview.text

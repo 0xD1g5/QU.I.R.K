@@ -36,6 +36,7 @@ from quirk.qramm.compliance_map import (
     PRACTICE_AREA_TO_DIMENSION,
     QRAMM_COMPLIANCE_WEIGHTS,
     SCANNER_COVERAGE,
+    RowCoverageStatus,
 )
 from quirk.qramm.assessment_state import (
     DIMENSIONS,
@@ -242,7 +243,7 @@ class ComplianceMapRow(BaseModel):
     # answered manual dimension (SGRM/DPE/ITR) scored at full weight with no
     # scanner ceiling; any dimension with zero answered questions is
     # 'pending' (D-02a). Derived per session (quirk.qramm.assessment_state).
-    coverage_status: Optional[str] = None
+    coverage_status: Optional[RowCoverageStatus] = None
 
 
 # ---------- Phase 54 Plan 01: multiplier helper ----------

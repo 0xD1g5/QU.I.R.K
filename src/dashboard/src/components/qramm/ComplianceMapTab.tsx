@@ -155,6 +155,13 @@ export function ComplianceMapTab() {
       return
     }
     let cancelled = false
+    // Review WR-05 (D-16, Phase 231 D-21c): each request takes the arm when it
+    // starts and clears the shared ref, so only the request a Calculate Score
+    // triggered can announce. A stale or cancelled request can neither disarm a
+    // newer one nor leave the ref armed for an unrelated later load, and a
+    // failed reload never announces.
+    const announceThis = announceNextLoad.current
+    announceNextLoad.current = false
     setLoading(true)
     setError(null)
     fetchApi(`/api/qramm/sessions/${ctx.sessionId}/compliance-map`)
@@ -163,10 +170,7 @@ export function ComplianceMapTab() {
         if (cancelled) return
         setRows(data)
         setLoading(false)
-        if (announceNextLoad.current) {
-          setStatusMessage("Compliance map updated.")
-          announceNextLoad.current = false
-        }
+        if (announceThis) setStatusMessage("Compliance map updated.")
       })
       .catch(() => {
         if (cancelled) return
@@ -242,6 +246,13 @@ export function ComplianceMapTab() {
               </div>
             ) : (
               <>
+                {/* Review WR-03: keyed on what the table shows (the persisted
+                    relevance_score), not on client score state. */}
+                {isUnscored && rows.length > 0 && (
+                  <p className="text-xs text-muted-foreground mb-2">
+                    Scores appear after Calculate Score.
+                  </p>
+                )}
                 <Table aria-label="QRAMM compliance framework coverage by practice area">
                   <TableHeader>
                     <TableRow>

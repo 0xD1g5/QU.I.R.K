@@ -54,6 +54,11 @@ from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str
 from quirk.util.url_allowlist import validate_external_url
 from quirk.util.pinned_adapter import PinnedIPAdapter
+from quirk.util.weak_crypto import is_weak_cipher_classification
+from quirk.scanner.rest_fuzz_catalog import (
+    REST_FUZZ_OBSERVED_PREFIX,
+    REST_FUZZ_SEVERITY,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -313,25 +318,36 @@ def confirm_fuzz_gate(
 # Crypto probes
 # ---------------------------------------------------------------------------
 
-def probe_hsts(response_headers: dict) -> bool:
+def probe_hsts(response_headers: Any) -> bool:
     """Return True if the Strict-Transport-Security header is absent (a finding).
 
+    Phase 271 D-04.1: the lookup is case-insensitive for any mapping. The old
+    lowercase-only ``.get`` read a canonical-case ``Strict-Transport-Security``
+    key as missing, so every plain-dict caller reported a false ``hsts_missing``.
+
     Args:
-        response_headers: Dict of response headers (lowercase keys as returned
-            by requests).
+        response_headers: Mapping of response headers in any key case (a
+            ``requests`` CaseInsensitiveDict or a plain dict).
 
     Returns:
         True when HSTS is missing (a crypto weakness); False when present.
     """
-    hsts = response_headers.get("strict-transport-security", "")
-    return not bool(hsts)
+    for key, value in dict(response_headers or {}).items():
+        if str(key).lower() == "strict-transport-security" and value:
+            return False
+    return True
 
 
-def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> bool:
-    """Return True if the server accepts TLS 1.0 or TLS 1.1 (a crypto weakness).
+def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> Optional[str]:
+    """Return the legacy TLS version the server accepts, or None.
 
-    Attempts to open a TLS connection with each legacy version. Returns True
-    on the first accepted version, False if all are rejected/refused.
+    Attempts a handshake pinned to TLS 1.1 then TLS 1.0. Returns the accepted
+    version string (``"TLSv1.1"`` or ``"TLSv1"``) on the first success, None if
+    all are rejected/refused.
+
+    Phase 271 D-04.3: the client offers ``DEFAULT:@SECLEVEL=0``. At the default
+    security level OpenSSL refuses to offer TLS 1.0/1.1 at all, so the old probe
+    could never succeed against a genuinely legacy server (measured).
 
     Wraps the deprecated TLSVersion constants with warnings.catch_warnings to
     suppress DeprecationWarning on Python 3.12+ (Pitfall 7).
@@ -345,7 +361,7 @@ def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> 
             ``host`` (preserves behavior for IP-literal targets).
 
     Returns:
-        True if TLS 1.0 or 1.1 is accepted; False otherwise.
+        The accepted legacy version string, or None.
     """
     sni = server_hostname or host
     for tls_ver in (ssl.TLSVersion.TLSv1_1, ssl.TLSVersion.TLSv1):
@@ -355,24 +371,47 @@ def _probe_tls_downgrade(host: str, port: int, *, server_hostname: str = "") -> 
             try:
                 ctx.minimum_version = tls_ver
                 ctx.maximum_version = tls_ver
-            except (AttributeError, ssl.SSLError):
+            except (AttributeError, ssl.SSLError, ValueError):
                 continue
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         try:
+            ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+        except ssl.SSLError:
+            continue
+        try:
             with socket.create_connection((host, port), timeout=5) as sock:
-                with ctx.wrap_socket(sock, server_hostname=sni):
-                    return True  # accepted legacy TLS version
+                with ctx.wrap_socket(sock, server_hostname=sni) as tls_sock:
+                    negotiated = tls_sock.version()
         except (ssl.SSLError, OSError):
             continue  # refused or unsupported
-    return False
+        # 271 review IN-02: report only a legacy version. If an OpenSSL build or
+        # provider ignored the min=max pin, a TLS 1.2+ handshake is not a downgrade.
+        if negotiated in _LEGACY_DOWNGRADE_VERSIONS:
+            return negotiated
+    return None
 
 
-def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> bool:
-    """Return True if the server accepts a known weak cipher suite.
+_LEGACY_DOWNGRADE_VERSIONS = frozenset({"TLSv1", "TLSv1.1"})
 
-    Uses stdlib ssl to attempt a connection with an explicit weak cipher list.
-    Currently targets RC4, NULL, EXPORT, anon, and DES/3DES suites.
+
+# Phase 271 A-01: classifier-weak families only. aNULL is dropped because the TLS
+# scanner's predicate (is_weak_cipher_classification) does not count anonymous
+# suites, so a probe that reported one would disagree with the TLS scanner.
+# 271 review IN-03: DES and LOW are dropped for the same reason. The predicate
+# matches RC4/3DES/CBC3/NULL/EXPORT/MD5 only, so a negotiated single-DES suite
+# (DES-CBC-SHA) could only ever return None; offering it changed no result.
+_WEAK_CIPHER_OFFER = "eNULL:RC4:EXPORT:3DES:MD5:@SECLEVEL=0"
+
+
+def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> Optional[str]:
+    """Return the negotiated weak cipher suite name, or None.
+
+    Phase 271 D-04.2 + A-01. The client is capped at TLS 1.2 and offers only
+    classifier-weak suites at ``@SECLEVEL=0``. Without the cap a TLS 1.3 server
+    negotiated a TLS 1.3 suite (the weak list does not constrain 1.3) and the old
+    probe reported "weak cipher" on every modern server (measured false positive).
+    The suite is returned only when the TLS scanner's own predicate calls it weak.
 
     Args:
         host: Target connect address — the pinned/validated IP when supplied by
@@ -382,26 +421,30 @@ def _probe_cipher_weak(host: str, port: int, *, server_hostname: str = "") -> bo
             when empty.
 
     Returns:
-        True if any weak cipher is negotiated; False otherwise.
+        The negotiated suite name when it is classifier-weak; None otherwise.
     """
     sni = server_hostname or host
-    # Known weak cipher patterns (matches openssl cipher string format)
-    weak_cipher_string = "RC4:NULL:EXPORT:aNULL:LOW:3DES:DES"
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        try:
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        except (AttributeError, ssl.SSLError, ValueError):
+            return None
     try:
-        ctx.set_ciphers(weak_cipher_string)
+        ctx.set_ciphers(_WEAK_CIPHER_OFFER)
     except ssl.SSLError:
-        # Platform does not support these (good — cipher string likely blocked)
-        return False
+        # Nothing weak can be built on this host's OpenSSL: no observation.
+        return None
     try:
         with socket.create_connection((host, port), timeout=5) as sock:
             with ctx.wrap_socket(sock, server_hostname=sni) as tls_sock:
-                negotiated = tls_sock.cipher()
-                return negotiated is not None  # any cipher negotiated from the weak set
+                name = (tls_sock.cipher() or (None,))[0]
     except (ssl.SSLError, OSError):
-        return False
+        return None
+    return name if is_weak_cipher_classification(name) else None
 
 
 def _is_http_url(url: str) -> bool:
@@ -574,6 +617,26 @@ def _forge_hs256_token(bearer_token: str, public_key_pem: bytes) -> bytes | None
         return None
 
 
+def _control_token(forged: bytes) -> str:
+    """The forged token with its signature replaced by one no key produces.
+
+    271 review CR-01 / A-11: the control request for the alg-confusion probe.
+    Header and claims are the forged token's, so a server that checks signatures
+    must refuse it, while a server that ignores the Authorization header (a
+    public endpoint) accepts it as readily as the forged token. The replacement
+    is 43 ``A`` characters, the base64url form of 32 zero bytes, or 43 ``B``
+    characters if the forged signature happens to be that string.
+    """
+    text = forged.decode("utf-8", "replace")
+    head, sep, sig = text.rpartition(".")
+    if not sep:
+        head = text
+    bad = "A" * 43
+    if sig == bad:
+        bad = "B" * 43
+    return f"{head}.{bad}"
+
+
 def _fetch_jwks_public_key_pem(
     base_url: str,
     session: requests.Session,
@@ -732,7 +795,7 @@ def run_fuzz_scan(
             port=_parsed_base.port or (443 if _parsed_base.scheme == "https" else 80),
             protocol="REST_FUZZ",
             service_detail="http_creds",
-            severity="MEDIUM",
+            severity=REST_FUZZ_SEVERITY["http_creds"],
             scanned_at=_now_utc(),
         ))
 
@@ -849,10 +912,17 @@ def _run_fuzz_dispatch(
             limiter.acquire()
             budget_used += 1
             try:
-                if _probe_tls_downgrade(_pinned_ip, port, server_hostname=host):
+                accepted = _probe_tls_downgrade(_pinned_ip, port, server_hostname=host)
+                # Phase 271 D-02: the product's severity for the same fact (legacy TLS
+                # accepted alongside 1.2+ is LOW), so this kind leaves fuzz_finding_count
+                # (CRITICAL/HIGH only). D-05: the marker is built only from the
+                # OpenSSL-reported version string (266 D-04: no URL, header or body).
+                if isinstance(accepted, str) and accepted:
                     findings.append(CryptoEndpoint(
                         host=host, port=port, protocol="REST_FUZZ",
-                        service_detail="tls_downgrade_accepted", severity="HIGH",
+                        service_detail="tls_downgrade_accepted",
+                        severity=REST_FUZZ_SEVERITY["tls_downgrade_accepted"],
+                        tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}accepted={accepted}",
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
@@ -861,10 +931,13 @@ def _run_fuzz_dispatch(
             limiter.acquire()
             budget_used += 1
             try:
-                if _probe_cipher_weak(_pinned_ip, port, server_hostname=host):
+                negotiated = _probe_cipher_weak(_pinned_ip, port, server_hostname=host)
+                if isinstance(negotiated, str) and negotiated:
                     findings.append(CryptoEndpoint(
                         host=host, port=port, protocol="REST_FUZZ",
-                        service_detail="cipher_weak", severity="HIGH",
+                        service_detail="cipher_weak",
+                        severity=REST_FUZZ_SEVERITY["cipher_weak"],
+                        tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}negotiated={negotiated}",
                         scanned_at=_scanned_at,
                     ))
             except Exception as exc:
@@ -872,9 +945,17 @@ def _run_fuzz_dispatch(
 
     # AUDIT-02: per-scan dedup set — each finding type is emitted at most once per
     # run_fuzz_scan call, regardless of how many operations match.  Keyed by the
-    # service_detail literal (hsts_missing; http_creds is spec-level and emitted once
-    # by run_fuzz_scan before dispatch, Phase 266 D-07).
+    # service_detail literal (hsts_missing and, Phase 271 D-03, alg_confusion;
+    # http_creds is spec-level and emitted once by run_fuzz_scan before dispatch,
+    # Phase 266 D-07).
     _dedup_seen: set = set()
+
+    # 271 review WR-01: HSTS is judged per run, on 2xx/3xx https responses only, and
+    # the row is written after the loop if none of them carried the header. nginx's
+    # add_header without ``always`` sends HSTS on 2xx/3xx only, so a fuzzed 400/404
+    # without it says nothing about the API's real responses.
+    hsts_judged = False
+    hsts_present = False
 
     # Enumerate GET-only operations via schemathesis (FUZZ-02 guardrail 1)
     try:
@@ -952,7 +1033,7 @@ def _run_fuzz_dispatch(
                 continue
 
             resp_status = getattr(response, "status_code", 0)
-            resp_headers = dict(getattr(response, "headers", {}))
+            resp_headers = getattr(response, "headers", {}) or {}
 
             # 5xx cascade tracker (FUZZ-02 guardrail 6)
             # D-06 (TD-02): consecutive_failures counts both 5xx and request
@@ -969,17 +1050,22 @@ def _run_fuzz_dispatch(
 
             # ---- Crypto probes ----
 
-            # HSTS probe (AUDIT-02: emit at most once per scan via _dedup_seen)
-            if probe_hsts(resp_headers) and "hsts_missing" not in _dedup_seen:
-                _dedup_seen.add("hsts_missing")
-                findings.append(CryptoEndpoint(
-                    host=host,
-                    port=port,
-                    protocol="REST_FUZZ",
-                    service_detail="hsts_missing",
-                    severity="HIGH",
-                    scanned_at=_scanned_at,
-                ))
+            # HSTS probe (AUDIT-02: at most one row per scan, written after the loop)
+            # Phase 271 D-04.1: only an https:// response can be missing HSTS. RFC 6797
+            # section 8.1: a user agent ignores the header over plain HTTP, so its
+            # absence there is not a finding (plaintext has its own rows).
+            # 271 review WR-01: only 2xx/3xx responses are judged.
+            # 271 review IN-08: a response whose headers are not a mapping is skipped
+            # (not judged) instead of raising out of the loop and ending the run.
+            if urlparse(url).scheme == "https" and 200 <= resp_status < 400:
+                try:
+                    missing = probe_hsts(resp_headers)
+                except Exception as exc:
+                    logger.debug("HSTS check skipped for one response: %s", _scrub(exc, cred_ctx))
+                else:
+                    hsts_judged = True
+                    if not missing:
+                        hsts_present = True
 
             # (TLS-downgrade + cipher probes are connection-level and run once before this
             # loop — see the CR-02 block above. Not repeated per request.)
@@ -1024,21 +1110,73 @@ def _run_fuzz_dispatch(
                                 consecutive_failures += 1
                             else:
                                 consecutive_failures = 0
-                            if 200 <= alg_status < 300:
-                                # Server accepted the forged HS256 token — CRITICAL
+                        except Exception as exc:
+                            alg_status = None
+                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
+                        # 271 review CR-01 / A-11: a 2xx to the forged token alone proves
+                        # nothing; a public endpoint answers 2xx whatever token is sent.
+                        # Send a control (the forged token with a bad signature) and count
+                        # acceptance only when the control is refused with 401/403. The
+                        # control goes out only for an operation whose forged request got
+                        # a 2xx, until the row is written, so the forged-request count per
+                        # run is unchanged. It counts against the budget like any request.
+                        if (
+                            alg_status is not None
+                            and 200 <= alg_status < 300
+                            and "alg_confusion" not in _dedup_seen
+                            and budget_used < effective_budget
+                        ):
+                            limiter.acquire()
+                            try:
+                                ctrl_resp = session.request(
+                                    method="GET",
+                                    url=url,
+                                    headers={"Authorization": f"Bearer {_control_token(forged)}"},
+                                    timeout=10,
+                                    allow_redirects=False,
+                                )
+                                budget_used += 1
+                                ctrl_status = getattr(ctrl_resp, "status_code", 0)
+                            except Exception as exc:
+                                ctrl_status = None
+                                logger.debug(
+                                    "Alg-confusion control request failed: %s", _scrub(exc, cred_ctx)
+                                )
+                            if ctrl_status in (401, 403):
+                                # Server refused a bad signature and accepted the token
+                                # signed with its public key as the HMAC secret: CRITICAL.
+                                # Phase 271 D-03 / A-02: one row per run. D-05 / A-11: the
+                                # marker holds only the two status codes (T-96-06: no token).
+                                _dedup_seen.add("alg_confusion")
                                 findings.append(CryptoEndpoint(
                                     host=host,
                                     port=port,
                                     protocol="REST_FUZZ",
-                                    # No raw token in any field — T-96-06
                                     service_detail="alg_confusion",
-                                    severity="CRITICAL",
+                                    severity=REST_FUZZ_SEVERITY["alg_confusion"],
+                                    tls_enum_notes=(
+                                        f"{REST_FUZZ_OBSERVED_PREFIX}"
+                                        f"control={ctrl_status};forged={alg_status}"
+                                    ),
                                     scanned_at=_scanned_at,
                                 ))
-                        except Exception as exc:
-                            logger.debug("Alg-confusion probe request failed: %s", _scrub(exc, cred_ctx))
 
     except Exception as exc:
         logger.error("REST fuzz scan error: %s", _scrub(exc, cred_ctx))
+
+    # 271 review WR-01: one hsts_missing row when at least one 2xx/3xx https response
+    # was judged and none of them carried the header (case-insensitive, D-04.1).
+    if hsts_judged and not hsts_present and "hsts_missing" not in _dedup_seen:
+        _dedup_seen.add("hsts_missing")
+        findings.append(CryptoEndpoint(
+            host=host,
+            port=port,
+            protocol="REST_FUZZ",
+            service_detail="hsts_missing",
+            # Phase 271 D-02: MEDIUM is the product's severity for a missing header.
+            severity=REST_FUZZ_SEVERITY["hsts_missing"],
+            tls_enum_notes=f"{REST_FUZZ_OBSERVED_PREFIX}https",
+            scanned_at=_scanned_at,
+        ))
 
     return findings

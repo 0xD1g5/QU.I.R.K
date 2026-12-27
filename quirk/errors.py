@@ -154,6 +154,11 @@ ERROR_REGISTRY: dict[str, ErrorEntry] = {
         cause="Server settings need an API token.",
         fix="Set QUIRK_API_TOKEN on the server, restart the dashboard, then sign in.",
     ),
+    "DASHBOARD-016": ErrorEntry(
+        code="DASHBOARD-016",
+        cause="The latest scan changed after this page loaded, so the PDF would not match the screen.",
+        fix="Reload the page and export again.",
+    ),
 
     # --- SCHED domain (scheduled scans) ---
     "SCHED-001": ErrorEntry(

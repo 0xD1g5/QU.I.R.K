@@ -65,3 +65,23 @@ def test_ts_target_outcome_kinds_mirror_python():
     ts_kinds = re.findall(r'"([a-z_]+)"', m.group(1))
     assert len(ts_kinds) == 8  # Phase 247 D-11 added invalid_config; Phase 246 review WR-04 added scanner_error
     assert sorted(ts_kinds) == sorted(OUTCOME_KINDS)
+
+
+def test_every_skip_reason_has_plain_wording():
+    """Phase 268 D-16: HUMAN_REASON covers every skip reason with words, never a slug."""
+    src = _read("lib/coverage-reason.ts")
+    m = re.search(
+        r"const HUMAN_REASON: Record<string, string> = \{(.*?)\n\}",
+        src,
+        re.S,
+    )
+    assert m, "HUMAN_REASON not found in coverage-reason.ts"
+    body = "\n".join(
+        line for line in m.group(1).splitlines() if not line.strip().startswith("//")
+    )
+    pairs = re.findall(r'^\s*"?([a-z-]+)"?\s*:\s*"([^"]*)"', body, re.M)
+    assert len(pairs) == len(SCAN_PHASE_SKIP_REASONS), pairs
+    assert {k for k, _ in pairs} == set(SCAN_PHASE_SKIP_REASONS)
+    for key, value in pairs:
+        assert value != key, f"{key} renders as its own slug"
+        assert not re.search(r"\b[a-z]+-[a-z]+\b", value), f"{key}: slug in {value!r}"

@@ -21,6 +21,7 @@ CRITICAL CONSTRAINTS:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -89,11 +90,18 @@ class TicketingChannel(ABC):
         Phase 105 inherits this staticmethod — NEVER override in subclasses.
 
         ONE-TIME RE-KEY: prior to Phase 178, this formula hashed the RAW
-        title, so any already-issued ticket for a title that now normalizes
-        differently (in practice, only the "Certificate expiring in {N}
-        day(s)" family — the only title whose classification changed) will
-        no longer match its old fingerprint. On the next scan/dispatch
-        cycle, the dedup lookup for that finding misses exactly ONCE:
+        title, so any already-issued ticket whose title now normalizes
+        differently no longer matches its old fingerprint. On the ticket
+        path that is the five container-image title families, whose
+        version-bearing parenthetical normalizes away: "End-of-life ",
+        "Severely outdated Python cryptography package (",
+        "Outdated Python cryptography package (",
+        "Outdated pyOpenSSL package (" and "Outdated libgcrypt (".
+        The "Certificate expiring in " alias never fires on the ticket path:
+        the CLI finding title is the constant "TLS certificate expiring
+        within 30 days", and the day-counting title exists only in the
+        dashboard deriver. For each re-keyed family the dedup lookup misses
+        exactly ONCE:
         Jira's ``find_by_fingerprint`` (quirk/ticketing/jira.py) matches on
         the fingerprint stored as an issue **label** (``labels: [fp]``,
         queried via ``JQL labels = "<fp>"``), and ServiceNow's
@@ -104,9 +112,11 @@ class TicketingChannel(ABC):
         After that one miss, the new fingerprint is stable and dedup works
         normally. No migration of already-issued tickets is performed;
         tracker readback/migration is explicitly out of scope per
-        REQUIREMENTS.md. Only the cert-expiry family is affected — it is
-        the only title whose fingerprint-relevant classification changed in
-        Phase 178.
+        REQUIREMENTS.md.
+
+        For findings that carry an ``instance`` (JWKS, SAML, S/MIME, ADCS)
+        the ticket path uses ``compute_ticket_fingerprint`` instead; this
+        method stays the remediation/closure identity.
         """
         host = str(finding.get("host") or "")
         port = str(finding.get("port") or "")
@@ -114,6 +124,39 @@ class TicketingChannel(ABC):
             str(finding.get("title") or ""), FINGERPRINT_TITLE_ALIASES
         )
         raw = f"{host}:{port}::{title}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def compute_ticket_fingerprint(finding: dict) -> str:
+        """Ticket-path identity: ``compute_fingerprint`` plus ``instance``.
+
+        Used ONLY for the tracker-facing identity (Jira label, ServiceNow
+        ``correlation_id``, audit ``finding_hash``). For a finding with no
+        ``instance`` (absent, None or empty) it returns
+        ``compute_fingerprint(finding)`` unchanged. Otherwise it returns
+        ``SHA256(json.dumps([f"{host}:{port}", title, instance]))`` (compact
+        separators, UTF-8) with host, port and the normalised title read exactly
+        as ``compute_fingerprint`` does. The JSON array keeps the three parts
+        apart, so a title containing ``::`` cannot collide with an instance
+        (270 review IN-01).
+
+        ``instance`` is set by JWKS, SAML, S/MIME and ADCS findings, which
+        share a title across distinct keys/subjects at one host:port.
+        ``compute_fingerprint`` stays the remediation/closure identity and is
+        deliberately not changed (Phase 270 D-16). Phase 272 consumes this
+        function by name; do not rename it.
+        """
+        inst = str(finding.get("instance") or "")
+        if not inst:
+            return TicketingChannel.compute_fingerprint(finding)
+        host = str(finding.get("host") or "")
+        port = str(finding.get("port") or "")
+        title = normalize_finding_title(
+            str(finding.get("title") or ""), FINGERPRINT_TITLE_ALIASES
+        )
+        raw = json.dumps(
+            [f"{host}:{port}", title, inst], ensure_ascii=False, separators=(",", ":")
+        )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     @staticmethod
@@ -140,10 +183,12 @@ class TicketingChannel(ABC):
             lines += ["", f"**Quantum Risk:** {qr}"]
         return "\n".join(lines)
 
-    def dispatch_finding(self, finding: dict, db, scan_id: str) -> None:
+    def dispatch_finding(self, finding: dict, db, scan_id: str) -> str:
         """Orchestrate dedup + create/update + audit for one finding.
 
         Never raises — all failures captured in audit row (NOTIFY-07 pattern).
+        Returns the delivery status, ``"ok"`` or ``"failed"``. A failed audit
+        commit is logged and does not change the returned status (D-12).
         Commit is always outside the try block (WR-01): the row is committed
         even on delivery failure so the audit record is never lost.
 
@@ -154,12 +199,16 @@ class TicketingChannel(ABC):
         also fails, get_session rolls back all rows and re-raises; ticket_cmd.py
         catches this with a descriptive "audit-row persistence failed" message.
         """
-        fp = self.compute_fingerprint(finding)
-        evidence = self.build_ticket_evidence(finding)
+        fp: Optional[str] = None
         status = "ok"
         error_summary: Optional[str] = None
 
         try:
+            # 270 review WR-02: a malformed (non-dict) finding raises here, so
+            # the fingerprint and evidence are built inside the try and the
+            # finding is audited "failed" instead of aborting the run.
+            fp = self.compute_ticket_fingerprint(finding)
+            evidence = self.build_ticket_evidence(finding)
             existing_key = self.find_by_fingerprint(fp)
             if existing_key:
                 self.add_rediscovery_comment(existing_key, fp)
@@ -168,16 +217,21 @@ class TicketingChannel(ABC):
         except Exception as exc:
             status = "failed"
             error_summary = safe_str(exc)  # NEVER str(exc) — may contain credentials
+            title = (
+                finding.get("title", "")
+                if isinstance(finding, dict)
+                else f"<{type(finding).__name__}>"
+            )
             logger.warning(
                 "Ticket delivery failed [%s] finding=%r: %s",
                 self.destination,
-                finding.get("title", ""),
+                title,
                 error_summary,
             )
 
         row = IntegrationDelivery(
             scan_id=scan_id,
-            finding_hash=fp,            # SHA256 dedup key — TICKET-03
+            finding_hash=fp,            # SHA256 dedup key — TICKET-03 (None if malformed)
             destination=self.destination,
             status=status,
             attempted_at=datetime.now(timezone.utc).replace(tzinfo=None),
@@ -188,3 +242,4 @@ class TicketingChannel(ABC):
             db.commit()                 # commit outside try — WR-01 pattern
         except Exception as exc:
             logger.warning("Ticket audit row commit failed: %s", safe_str(exc))
+        return status

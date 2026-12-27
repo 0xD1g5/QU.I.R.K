@@ -182,4 +182,85 @@ describe("ExposureMapPage", () => {
       screen.getByText(/does not affect the quantum-readiness score/i),
     ).toBeDefined()
   })
+
+  it("states the exposure map could not be computed and shows the server's failure reason", async () => {
+    const reason =
+      "Exposure-map derivation failed; this is a computation error, not a verified zero-exposure result. See the API server log for the cause."
+    mockFetchApi.mockResolvedValue(
+      mockResponse({ nodes: [], edges: [], unavailable_reason: reason }),
+    )
+
+    render(<ExposureMapPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText("Exposure map could not be computed")).toBeDefined()
+    })
+    expect(screen.getByText(reason)).toBeDefined()
+    expect(screen.queryByText(/No path data available/)).toBeNull()
+    expect(screen.queryByText(/Nothing is fabricated/)).toBeNull()
+    expect(screen.queryByRole("img")).toBeNull()
+    expect(screen.queryByLabelText("Zoom in")).toBeNull()
+    expect(screen.queryByText("Edge types")).toBeNull()
+    expect(screen.getByText(/does not affect the quantum-readiness score/i)).toBeDefined()
+  })
+
+  it("shows the no-completed-scan reason instead of the honest-absence card", async () => {
+    const reason =
+      "No completed scan yet; the exposure map is drawn once a scan finishes, not from a running or interrupted scan's partial rows."
+    mockFetchApi.mockResolvedValue(
+      mockResponse({ nodes: [], edges: [], unavailable_reason: reason }),
+    )
+
+    render(<ExposureMapPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText("Exposure map could not be computed")).toBeDefined()
+    })
+    expect(screen.getByText(reason)).toBeDefined()
+    expect(screen.queryByText(/No path data available/)).toBeNull()
+    expect(screen.queryByText(/Nothing is fabricated/)).toBeNull()
+    expect(screen.getByText(/does not affect the quantum-readiness score/i)).toBeDefined()
+  })
+
+  it("keeps the honest-absence card when the reason is null and there are no edges", async () => {
+    mockFetchApi.mockResolvedValue(
+      mockResponse({ nodes: [], edges: [], unavailable_reason: null }),
+    )
+
+    render(<ExposureMapPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText("No path data available")).toBeDefined()
+    })
+    expect(screen.queryByText(/could not be computed/)).toBeNull()
+    expect(screen.getByText(/does not affect the quantum-readiness score/i)).toBeDefined()
+  })
+
+  it("treats a whitespace-only reason as no reason", async () => {
+    mockFetchApi.mockResolvedValue(
+      mockResponse({ nodes: [], edges: [], unavailable_reason: "   " }),
+    )
+
+    render(<ExposureMapPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText("No path data available")).toBeDefined()
+    })
+    expect(screen.queryByText(/could not be computed/)).toBeNull()
+  })
+
+  it("renders HTML in the reason as literal text", async () => {
+    const reason = "Failed <b>x</b> badly"
+    mockFetchApi.mockResolvedValue(
+      mockResponse({ nodes: [], edges: [], unavailable_reason: reason }),
+    )
+
+    const { container } = render(<ExposureMapPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText("Exposure map could not be computed")).toBeDefined()
+    })
+    expect(screen.getByText(reason)).toBeDefined()
+    expect(container.querySelector("b")).toBeNull()
+  })
 })

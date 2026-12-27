@@ -2455,10 +2455,11 @@ def _build_serve_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help=(
-            "Allow binding a network-reachable interface with no "
-            "QUIRK_API_TOKEN set. Off by default; the server refuses such a "
-            "bind so a public console cannot be left auth-disabled by "
-            "accident. Use only on trusted, firewalled segments."
+            "Allow binding a network-reachable interface with no API token "
+            "configured (QUIRK_API_TOKEN or security.api_token). Off by default; "
+            "without it the server refuses such a bind (exit code 2) so a public "
+            "console cannot be left auth-disabled by accident. Use only on "
+            "trusted, firewalled segments."
         ),
     )
     return serve_parser
@@ -3016,7 +3017,11 @@ def main():
     parser.add_argument("--score-profile",
         choices=["lenient", "balanced", "strict"],
         default=None,
-        help="Scoring calibration profile (lenient|balanced|strict). Does NOT affect scan behavior.",)
+        help=(
+            "Scoring calibration profile (lenient|balanced|strict). Overrides the "
+            "config's intelligence.profile, which defaults to balanced. Does NOT "
+            "affect scan behavior."
+        ),)
     parser.add_argument("--report-profile",
         dest="report_profile",
         default=None,
@@ -3040,7 +3045,13 @@ def main():
 
     parser.add_argument("--cache", action="store_true", help="Enable cache for discovery/fingerprint (recommended)")
     parser.add_argument("--cache-ttl-hours", type=int, default=24, help="Cache TTL in hours")
-    parser.add_argument("--resume", action="store_true", help="Reuse cache if valid")
+    parser.add_argument(
+        "--resume", action="store_true",
+        help=(
+            "Reuse the discovery and fingerprint cache if it is still valid; the "
+            "cache is read only when --cache is also set."
+        ),
+    )
     parser.add_argument("--force-discovery", action="store_true", help="Ignore discovery cache and re-run")
 
     # Phase 67 RESUME-01: checkpoint resume flags
@@ -3077,9 +3088,11 @@ def main():
         "--allow-internal-targets",
         action="store_true", default=False,
         help=(
-            "Permit SAML/broker fetches to RFC1918, loopback, and link-local IPs. "
-            "Cloud metadata IPs (169.254.169.254, fd00:ec2::254) remain blocked. "
-            "Emits HIGH advisory per affected target. Phase 57 / CR-04."
+            "Let the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer "
+            "fetches reach RFC1918 and loopback IPs. Link-local and cloud metadata "
+            "addresses (such as 169.254.169.254 and fd00:ec2::254) are still "
+            "refused. Broker probes never read this flag. Only the SAML scanner "
+            "emits a HIGH advisory, one per internal target. Phase 57 / CR-04."
         ),
     )
     parser.add_argument(
@@ -3087,16 +3100,17 @@ def main():
         action="store_true", default=False,
         help=(
             "Permit broker management API probes over HTTP (no TLS) and Redis "
-            "ssl_cert_reqs=none. Emits HIGH advisory per affected target. "
-            "Phase 57 / CR-06."
+            "ssl_cert_reqs=none. Emits one HIGH advisory per RabbitMQ host "
+            "scanned; Redis targets get none. Phase 57 / CR-06."
         ),
     )
     parser.add_argument(
         "--allow-insecure-jwks",
         action="store_true", default=False,
         help=(
-            "Disable TLS certificate verification for JWKS fetches. "
-            "Emits HIGH advisory per affected target. Phase 57 / CR-01."
+            "Disable TLS certificate verification for JWKS fetches. Each JWKS URL "
+            "fetched this way appears as one HIGH finding, counted in the findings "
+            "totals but not in the readiness score. Phase 57 / CR-01."
         ),
     )
     parser.add_argument(
@@ -3107,7 +3121,14 @@ def main():
     parser.add_argument(
         "--db-path",
         default=None,
-        help="Explicit SQLite path for job progress writes (Phase 65). Required when --job-id is set.",
+        help=(
+            "SQLite path for dashboard job-progress writes (Phase 65). Progress is "
+            "written only when --job-id is also set; nothing checks that the two "
+            "are given together. When set, stage checkpoints for --resume-scan-id "
+            "are written here instead of output.db_path, and --resume-scan-id reads "
+            "them from here, so pass the same --db-path to resume. Per-batch "
+            "discovery checkpoints are written only when it is set."
+        ),
     )
 
     # Phase 93 / AUTH-01: authenticated scan flags.
@@ -3173,7 +3194,8 @@ def main():
         default=None,
         metavar="REF",
         help=(
-            "HTTP Basic credentials as user:password (QUIRK base64-encodes them; do not pre-encode). "
+            "HTTP Basic credentials as user:password (QUIRK base64-encodes them; do not pre-encode); "
+            "a value with no colon is rejected. "
             "Bare flag triggers getpass prompt; or supply ENVVAR_NAME or @/path/to/creds."
         ),
     )
@@ -3211,8 +3233,10 @@ def main():
         action="store_true",
         default=False,
         help=(
-            "Enable active REST crypto-posture fuzzing of discovered OpenAPI endpoints "
-            "(FUZZ-01). Requires --openapi-spec. Presents an interactive CONFIRM gate "
+            "Enable active REST crypto-posture fuzzing of the endpoints in the OpenAPI "
+            "spec named by scan.openapi_spec_path, a local file or an in-scope URL "
+            "(FUZZ-01); --openapi-spec overrides that config value, and with no spec "
+            "the fuzz phase is skipped. Presents an interactive CONFIRM gate "
             "before any request is sent; hard-aborts in non-TTY/CI environments (FUZZ-03). "
             "Schemathesis [api] extra must be installed."
         ),
@@ -3224,8 +3248,10 @@ def main():
         default=False,
         help=(
             "Enable JWT RS256→HS256 alg-confusion probe during REST fuzzing (FUZZ-04). "
-            "Requires --fuzz. Attempts to forge a HS256 token using the target's RS256 "
-            "public key and reports CRITICAL if the server accepts it."
+            "Requires --fuzz, and runs only when --auth-bearer supplies a token whose "
+            "declared alg is RS256. Forges a HS256 token using the target's RS256 "
+            "public key and reports CRITICAL if the server accepts the forged token "
+            "and refuses a bad-signature control token."
         ),
     )
     parser.add_argument(
@@ -3236,7 +3262,8 @@ def main():
         metavar="N",
         help=(
             "Maximum number of HTTP requests dispatched during REST fuzzing "
-            "(FUZZ-02). Default: 50. Hard maximum: 500."
+            "(FUZZ-02). Default: 50. Must be between 1 and 500; both limits are "
+            "checked only when --fuzz is set."
         ),
     )
 
@@ -3285,8 +3312,10 @@ def main():
             "targets building automation controllers — a materially different risk class "
             "than IT scanning; industry-documented incidents include controller crashes "
             "from benign read-only queries. Recommend written authorization before "
-            "enabling on production OT networks. Sends a single directed-unicast Who-Is "
-            "probe over the standard BACnet/IP UDP port. Requires 'quirk-scanner[hw]' extras."
+            "enabling on production OT networks. Sends a directed-unicast Who-Is over "
+            "the standard BACnet/IP UDP port and, to a device that answers, two "
+            "ReadProperty requests (model name and firmware revision). Requires "
+            "'quirk-scanner[hw]' extras."
         ),
     )
 
@@ -3597,12 +3626,21 @@ def main():
             logger.error(f"--resume-scan-id '{_resume_scan_id}' is not a valid ISO timestamp. Starting fresh scan.")
             _resume_scan_id = None
 
+    # Phase 237 D-14: every scan writes checkpoints, to --db-path when it is
+    # set and otherwise to output.db_path, the DB a plain CLI/scheduled scan
+    # writes endpoints to. Job rows stay on args.db_path: they live only in
+    # the dashboard DB.
+    # 273 WR-04: resolved BEFORE the resume read, so --resume-scan-id reads
+    # checkpoints from the DB they were written to, the same one
+    # --list-resumable lists (it reads args.db_path first too).
+    _ckpt_db = args.db_path or cfg.output.db_path
+
     if _resume_scan_id:
         scan_run_id = _resume_scan_id  # override: use the original scan's run_id
         run_stats["started_utc"] = scan_run_id  # keep consistent
 
         try:
-            with get_session(cfg.output.db_path) as _db:
+            with get_session(_ckpt_db) as _db:
                 from quirk.models import ScanCheckpoint as _SC, CryptoEndpoint as _CE
                 from datetime import datetime as _dt, timezone as _tz, timedelta as _td
 
@@ -3645,8 +3683,12 @@ def main():
                                 file=sys.stderr,
                             )
 
-                # Load existing endpoints for this scan_run_id (best-effort; used to
-                # populate stage endpoint lists when skipping completed stages).
+            # Load existing endpoints for this scan_run_id (best-effort; used to
+            # populate stage endpoint lists when skipping completed stages).
+            # 273 WR-04: endpoints are flushed to output.db_path
+            # (_flush_stage_endpoints), so they are read there even when the
+            # checkpoints above came from --db-path.
+            with get_session(cfg.output.db_path) as _db:
                 # CR-01: strip tz offset so the filter matches tz-naive scanned_at
                 # values stored in SQLite (stored via .replace(tzinfo=None) at
                 # persist time — tz-aware strings fail SQLite string comparison).
@@ -3672,11 +3714,6 @@ def main():
     # resume override) so a running job can be joined to its checkpoints.
     if args.job_id and args.db_path:
         mark_job_scan_run_id(args.db_path, args.job_id, scan_run_id)
-
-    # Phase 237 D-14: every scan writes checkpoints to the DB it writes
-    # endpoints to (a plain CLI/scheduled scan has no --db-path). Job rows stay
-    # on args.db_path: they live only in the dashboard DB.
-    _ckpt_db = args.db_path or cfg.output.db_path
 
     limiter = TokenBucket(args.rate_limit, capacity=max(1.0, args.rate_limit)) if args.rate_limit and args.rate_limit > 0 else None
 

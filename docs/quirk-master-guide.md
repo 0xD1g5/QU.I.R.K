@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 8,956 lines, in reading order.
+Five guides, 9,082 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -24,6 +24,7 @@ Five guides, 8,956 lines, in reading order.
 Guides deliberately **not** merged here, because they are reference rather than
 operation: [`chaos-lab.md`](chaos-lab.md), [`report-interpretation.md`](report-interpretation.md),
 [`architecture.md`](architecture.md), [`error-codes.md`](error-codes.md) (generated),
+[`cli-reference.md`](cli-reference.md) (generated),
 and the connector guides under [`connectors/`](connectors/).
 
 ---
@@ -1191,9 +1192,8 @@ delta-overlay path (`connectors` key of `POST /api/jobs` and `GET /api/config/ef
 accept these 37 additional non-secret fields, enforced by a single shared validator
 (`quirk.dashboard.api.schemas.validate_connectors_overlay`,
 `_CONNECTOR_DETAIL_KEY_TYPES`) called at all three enforcement points — submit, job-YAML merge,
-and preview — so submit and preview apply the same rules (PARITY-06). One exception: the submit
-request model converts a whole-number float such as `10.0` to an integer before that check, so
-submit accepts it where preview rejects it. See
+and preview — so submit and preview apply the same rules (PARITY-06). Submit and preview validate the
+overlay identically, so `10.0`, `"10"` and `true` for an integer key are rejected by both. See
 [`docs/operators-guide.md` §3.1.4](#314-connectors-panel--enabling-connectors-and-supplying-credentials-from-the-dashboard-parity-02parity-03-phase-193-parity-05parity-06-phase-197)
 for how these fields render and behave from the New Scan page.
 
@@ -1205,8 +1205,8 @@ timeout is bounds-checked `1 <= value <= 300` seconds; a bare `true`/`false` is 
 where an `int` is expected (`type(value) is bool` is explicitly rejected for int fields, since
 Python's `bool` is a subtype of `int`). An unrecognized key, or a key with the wrong wire type,
 is rejected with an HTTP 422. The error message names only the offending key, not its value
-(T-197-03), but the `POST /api/jobs` 422 body also carries FastAPI's `input` field, which echoes
-the submitted overlay back to the caller.
+(T-197-03), and the 422 body lists only `type`, `loc` and `msg` for each entry: it never echoes the
+submitted overlay or any other submitted value back to the caller.
 
 **`gke_clusters` / `aks_clusters` object shape:** unlike every other list field (plain strings),
 these two are `list[dict]`. Each GKE element requires exactly `{"name": str, "location": str}`;
@@ -1872,9 +1872,9 @@ install lightweight. Running `--fuzz` without `[api]` installed sends no fuzz re
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing. Requires `--openapi-spec` (endpoint source): a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. Also requires an interactive `CONFIRM` prompt before any request is sent. |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. Combines a Phase 93 bearer token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. |
-| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500 — values above 500 are rejected before any request is sent; values below 1 are rejected with `QRK-FUZZ-003`). |
+| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing of the spec named by `scan.openapi_spec_path`, which `--openapi-spec` overrides: a local file, or an HTTP(S) URL inside the scan targets, which the OpenAPI phase fetches once and the fuzz phase reuses. With no spec the fuzz phase is skipped. Also requires an interactive `CONFIRM` prompt before any request is sent. |
+| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe. It runs only when `--auth-bearer` supplies a token whose declared alg is RS256, and combines that token with the target's JWKS public key to forge a symmetric token; acceptance yields a CRITICAL finding. Acceptance means the forged token got a 2xx while a control token with a bad signature was refused with 401 or 403 on the same request path. |
+| `--fuzz-budget N` | `50` | Maximum number of probe requests (hard max 500). Both limits are checked only when `--fuzz` is set: then values above 500 are rejected before any request is sent, and values below 1 are rejected with `QRK-FUZZ-003`. |
 
 #### CONFIRM gate and non-TTY hard-abort (FUZZ-01, FUZZ-03)
 
@@ -1926,16 +1926,56 @@ text.
 
 #### Findings produced
 
-REST fuzzing results appear as `CryptoEndpoint(protocol="REST_FUZZ")` rows in the
-standard findings table:
+REST fuzzing results are stored as `CryptoEndpoint(protocol="REST_FUZZ")` rows. Since Phase 271
+(scoring v4.2) five of the row kinds are also **findings**:
 
-| Finding type | Severity | Description |
-|-------------|----------|-------------|
-| TLS downgrade accepted | HIGH | Server accepted a downgraded TLS version on a REST endpoint |
-| Weak cipher accepted | HIGH | Server negotiated a weak cipher suite on a REST endpoint |
-| HSTS header missing | HIGH | `Strict-Transport-Security` header absent on an HTTPS endpoint |
-| HTTP-only credential transmission (`http_creds`) | MEDIUM | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested). One row per run when a top-level `servers` URL is `http://` and the spec declares authentication (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential to an `http://` URL. Being MEDIUM, it does not feed `agility_fuzz_crypto_posture_ratio` |
-| JWT alg-confusion acceptance | CRITICAL | Server accepted an RS256→HS256 forged token (requires `--fuzz-jwt-alg-confusion`) — feeds `agility_fuzz_crypto_posture_ratio` scoring penalty |
+| Row key (`service_detail`) | Finding title | Severity |
+|----------------------------|---------------|----------|
+| `alg_confusion` | JWT algorithm confusion: server accepted a forged HS256 token | CRITICAL |
+| `cipher_weak` | Weak TLS cipher suites accepted | HIGH |
+| `tls_downgrade_accepted` | Legacy TLS versions allowed (TLS 1.0/1.1) | LOW |
+| `hsts_missing` | HSTS header missing on HTTPS API | MEDIUM |
+| `http_creds` | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM |
+
+`probe_skipped` and `schemathesis not installed` are INFO inventory rows and raise no finding.
+`alg_confusion` needs `--fuzz-jwt-alg-confusion` and is recorded as one row per run. It is recorded
+only when the forged token gets a 2xx and a control request on the same path, carrying the forged
+token with a bad signature, is refused with 401 or 403. An endpoint that answers 2xx to both, such as
+a public endpoint that ignores the `Authorization` header, gives no row. The control is sent only
+after a forged request got a 2xx and before the row is written, and it counts against
+`--fuzz-budget`. `http_creds` is
+one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
+(`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
+a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
+to an `http://` URL.
+
+- **Where they appear.** The findings are in the findings list of the Executive and Technical
+  reports, the dashboard, the /print page, Compare, Trends, notifications, merge, and the
+  `findings-*.json` file that `ticket create` and SIEM export read.
+- **HSTS is an HTTPS-only rule.** `hsts_missing` is reported only for an HTTPS response. A missing
+  header over plain HTTP is not a finding, because a client ignores it there (RFC 6797 section 8.1).
+  Only successful responses (2xx or 3xx) are judged, and the row is written only when none of them
+  carried the header, in any letter case. Error responses are not judged, because some servers
+  (nginx's `add_header` without `always`) send the header only on successful responses, and a
+  fuzzed request often gets a 400 or 404.
+- **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
+  suites the scanning host's OpenSSL still builds, which on current OpenSSL 3.x means the NULL
+  suites. RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not
+  offered, because the weak-cipher check the TLS scanner uses does not count them.
+  A run with no `cipher_weak` row proves nothing about the server, so the TLS scanner's cipher
+  enumeration is the authoritative check.
+- **Rows stored before Phase 271.** `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and
+  `alg_confusion` rows written by earlier releases carry no observation marker and raise no finding.
+  The earlier `alg_confusion` probe counted any 2xx to the forged token, so its rows cannot be told
+  apart from a public endpoint. They are not inventory-only for the score, though: the agility
+  term's `fuzz_finding_count` reads the stored severity, so such a row stored as CRITICAL or HIGH
+  still counts there (see Scoring impact). Stored `http_creds` rows do raise findings, because that
+  row is read from the spec.
+- **One finding per fact.** A fuzz finding and the TLS scanner's finding for the same fact on the
+  same host and port collapse into one finding, and the higher severity wins. Where the host strings
+  differ (a hostname on one side, an IP address on the other) both findings stand.
+- **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
+  for REST fuzz rows. This is tracked for Phase 272.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
@@ -1944,9 +1984,20 @@ standard findings table:
 
 #### Scoring impact
 
-CRITICAL and HIGH REST fuzz findings feed the `agility_fuzz_crypto_posture_ratio` signal
-in `SCORE_WEIGHTS` (weight: `4.0`). INFO `probe_skipped` rows are excluded from
-the finding count to prevent score drift when endpoints are unreachable.
+`alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows count in `fuzz_finding_count`, which drives
+the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
+"Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
+`hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
+do. The count reads each row's stored severity, not the observation marker, so a row stored by an
+earlier release as CRITICAL or HIGH (including an unmarked `alg_confusion`, `cipher_weak`,
+`tls_downgrade_accepted` or `hsts_missing` row that raises no finding) still counts. INFO
+`probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
+unreachable.
+
+Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
+34, one open HIGH to 69, and an open MEDIUM to 95. These are ceilings the computed score is
+compressed onto, not the score itself. See [Report Interpretation, section 3.6](report-interpretation.md)
+for the ceiling rules and the measured movement under scoring v4.2.
 
 #### Example: fuzz a local OpenAPI target
 
@@ -2358,7 +2409,7 @@ outside it:
 
 #### `security.allow_internal_targets`
 
-`security.allow_internal_targets` (default `false`) controls whether the scanners that fetch a URL, namely the JWT/JWKS, OpenAPI spec and SAML metadata probes and the REST fuzzer, may contact internal and loopback addresses (RFC1918 ranges, `127.x.x.x`, link-local). A URL on the cloud-metadata address `169.254.169.254` is still refused when it is `true`. The dashboard reads this flag from the server's own config file (`QUIRK_CONFIG_PATH`, default `./config.yaml`) and copies it into each job it dispatches; a browser cannot set it. The CLI equivalent is `--allow-internal-targets`. It does **not** restrict which targets you can scan: the core TLS, SSH and fingerprint scans, and the dashboard's New Scan form, accept loopback and RFC1918 targets either way.
+`security.allow_internal_targets` (default `false`) controls whether the scanners that fetch a URL, namely the JWT/JWKS, OpenAPI spec and SAML metadata probes and the REST fuzzer, may contact internal and loopback addresses (RFC1918 ranges, `127.x.x.x`). Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the cloud-metadata and container-credential addresses (`169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `fd00:ec2::/32`, `192.0.0.192`) are still refused when it is `true`. The dashboard reads this flag from the server's own config file (`QUIRK_CONFIG_PATH`, default `./config.yaml`) and copies it into each job it dispatches; a browser cannot set it. The CLI equivalent is `--allow-internal-targets`. It does **not** restrict which targets you can scan: the core TLS, SSH and fingerprint scans, and the dashboard's New Scan form, accept loopback and RFC1918 targets either way.
 
 ```yaml
 security:
@@ -2447,7 +2498,7 @@ default shown; unknown keys under `security:` are ignored.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `allow_internal_targets` | bool | `false` | Let the URL-fetching scanners (JWT/JWKS, OpenAPI spec, SAML metadata, REST fuzzer) contact RFC1918, loopback and link-local addresses; a URL on the cloud-metadata address `169.254.169.254` is still refused. CLI: `--allow-internal-targets`. See `security.allow_internal_targets` above. |
+| `allow_internal_targets` | bool | `false` | Let the URL-fetching scanners (JWT/JWKS, OpenAPI spec, SAML metadata, REST fuzzer) contact RFC1918 and loopback addresses; a URL on a link-local or cloud-metadata address (such as `169.254.169.254`) is still refused. CLI: `--allow-internal-targets`. See `security.allow_internal_targets` above. |
 | `allow_cleartext_broker_probe` | bool | `false` | Permit broker management-API probes over plain HTTP and Redis probes with `ssl_cert_reqs=none`. CLI: `--allow-cleartext-broker-probe`. Each RabbitMQ host scanned gets a HIGH advisory; Redis targets get none. |
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
@@ -2488,7 +2539,7 @@ row (key, old value, new value, time, and a fingerprint of the token that made i
 
 | Admin setting | Notes |
 |---------------|-------|
-| `security.allow_internal_targets` | Lets scans target loopback, private and link-local addresses. Loosens the SSRF guard; the page asks for confirmation. |
+| `security.allow_internal_targets` | Lets scans target loopback and private addresses (link-local and cloud-metadata addresses stay refused). Loosens the SSRF guard; the page asks for confirmation. |
 | `security.trusted_targets` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. |
 | `security.allow_cleartext_broker_probe` | Permits broker management-API probes over plain HTTP and Redis probes with certificate checks off. Loosens a safety default; confirmation required. |
 | `security.allow_insecure_jwks` | Disables TLS certificate verification for JWKS fetches. Loosens a safety default; confirmation required. |
@@ -2541,6 +2592,9 @@ Settings that this page does not edit are listed next, with the reason each stay
 | `console.auto_merge.trigger_condition` | install topology |
 | `intelligence.calibration_overrides` | a structured per-finding override map that is edited as YAML |
 | `intelligence.intelligence_version` | server-stamped internal version |
+| `notifications.email.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
+| `notifications.slack.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
+| `notifications.webhook.allow_internal` | Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending. |
 | `output.db_path` | server-owned: the dashboard chooses each job's output directory and database |
 | `output.directory` | server-owned: the dashboard chooses each job's output directory and database |
 | `report.branding.client_name` | Excluded from the dashboard by the Phase 200/209 decision (exclusion, not exposure): report branding and template settings name server files or carry engagement branding, and are set in config.yaml. |
@@ -2576,62 +2630,28 @@ Settings that this page does not edit are listed next, with the reason each stay
 
 #### `quirk` — Scan Flags
 
-The table lists every flag that `run_scan.py --help` prints, grouped by topic rather than in help order.
+Every scan flag, its value form and its default is listed in the generated [CLI reference](cli-reference.md#quirk), built from the live parser.
 Authenticated-scanning, fuzzing and OpenAPI flags are covered in more depth in their own sections above.
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `-h`, `--help` | | Show the help message and exit |
-| `--version` | | Print the program version and exit |
-| `--quiet` | `false` | Suppress banner and decorative output |
-| `--config PATH` | (none; bare `quirk` opens the dashboard, `quirk wizard` is the guided setup) | Path to config.yaml; runs the scan non-interactively |
-| `--targets-file PATH` | none | File of targets, one per line, `#` comments allowed. Replaces the config's `targets.fqdns` and `targets.cidrs` (does not merge); `targets.include_ips` and `targets.exclude_ips` from the config still apply |
-| `--profile` | `standard` | Scan profile: `quick`, `standard`, `deep` |
-| `--score-profile` | unset (the config's `intelligence.profile`, default `balanced`) | Scoring calibration: `lenient`, `balanced`, `strict`. Overrides `intelligence.profile`; does not affect scan behavior |
-| `--report-profile NAME` | none | Named report branding/template profile to apply (see `quirk report profile list`). Only fills unset `report.branding.*` / `report.template_dir` values; does not affect scan behavior or scoring |
-| `--verbose` | `false` | Verbose output during scan |
-| `--progress` | `false` | Show tqdm progress bars |
-| `--discovery` | `builtin` | Discovery mode: `builtin` or `nmap` |
-| `--nmap-path` | `nmap` | Path to nmap executable |
-| `--nmap-timeout` | `1800` | **Deprecated — has no effect** (Phase 146 DISC-05). Chunked discovery derives its per-batch budget from `discovery_timeout_for_batch()` = `min(300, 30 + 0.26 × batch_size)` seconds; no code path reads this flag. To change the budget, reduce discovery scope or adjust the `_DISCOVERY_TIMEOUT_*` constants in `quirk/discovery/nmap_provider.py`. See operators-guide.md §11.4. |
-| `--nmap-extra-args` | `""` | Extra nmap arguments (pass as quoted string) |
-| `--safe-mode` | `false` | Reduce concurrency and increase timeouts for fragile networks |
-| `--check-in` | `false` | Lightweight check-in re-probe of already-known hardware devices only; skips network discovery, all non-hardware scanner phases, scoring and report generation |
-| `--rate-limit` | `0.0` | Targets per second rate limit (0 = disabled) |
-| `--cache` | `false` | Enable discovery/fingerprint result cache |
-| `--cache-ttl-hours` | `24` | Cache time-to-live in hours |
-| `--resume` | `false` | Reuse cache if valid (skip re-discovery); the discovery cache is only read when `--cache` is also set |
-| `--force-discovery` | `false` | Ignore existing discovery cache and re-run |
-| `--resume-scan-id SCAN_RUN_ID` | none | Resume an interrupted scan from its last completed stage; use `--list-resumable` to find valid IDs. Only a scan run with `--db-path` writes the stage checkpoints this needs |
-| `--list-resumable` | `false` | List interrupted scans that can be resumed with `--resume-scan-id`, then exit |
-| `--azure-servicebus-namespace NAME` | none (repeatable) | Azure Service Bus namespace to probe; may be given more than once |
-| `--aws-sqs-region REGION` | none (repeatable) | AWS SQS region to probe; may be given more than once |
-| `--allow-internal-targets` | `false` | Let the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer fetches reach RFC1918, loopback and link-local IPs; a URL on the cloud-metadata address `169.254.169.254` is still refused. The SAML scanner emits a HIGH advisory for each internal target it fetches. Same as `security.allow_internal_targets` |
-| `--allow-cleartext-broker-probe` | `false` | Permit broker management-API probes over HTTP (no TLS) and Redis `ssl_cert_reqs=none`. Emits one HIGH advisory per RabbitMQ host scanned; Redis targets get none. Same as `security.allow_cleartext_broker_probe` |
-| `--allow-insecure-jwks` | `false` | Disable TLS certificate verification for JWKS fetches. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). Same as `security.allow_insecure_jwks` |
-| `--job-id ID` | none | Dashboard job ID for progress reporting; does nothing when absent (set by the dashboard) |
-| `--db-path PATH` | none | SQLite path for dashboard job-progress writes and for the stage checkpoints `--resume-scan-id` needs; without it no checkpoints are written. Job progress is written only when `--job-id` is also set; nothing checks that the two are given together (set by the dashboard) |
-| `--auth-bearer [REF]` | none | Bearer token reference for the JWT/API scanner: an environment variable name or `@/path/to/file` (the file must be inside the current directory); the bare flag prompts for the value. The header is sent with the JWKS request |
-| `--auth-api-key [REF]` | none | API-key reference for the `X-Api-Key` header; same reference forms as `--auth-bearer`. The header is sent with the JWKS request |
-| `--auth-api-key-query [REF]` | none | API-key reference for the `api_key` query parameter on the JWKS/endpoint fetch URL, never a header; same reference forms. The value is sent to the target and replaced with `REDACTED` only in log output |
-| `--auth-basic [REF]` | none | HTTP Basic credential reference; the resolved value must be `user:password` (QUIRK base64-encodes it; do not pre-encode; a value with no colon is rejected); same reference forms. The header is sent with the JWKS request |
-| `--openapi-spec FILE_OR_URL` | none | Local OpenAPI/Swagger spec file, or an HTTP(S) URL within the configured scan targets (scope gate enforced before any fetch). Overrides `scan.openapi_spec_path` |
-| `--inventory-code-signing` | `false` | Inventory code-signing certificates from LDAP `userCertificate` attributes (Phase 95 CSIGN-01) and from the Code Signing EKU on leaf certificates the TLS phase captured |
-| `--fuzz` | `false` | Enable active REST crypto-posture fuzzing (needs an OpenAPI spec from `--openapi-spec` or `scan.openapi_spec_path`: a local file, or an in-scope URL that is fetched once and fuzzed; TTY `CONFIRM` prompt; hard-aborts in non-TTY) |
-| `--fuzz-jwt-alg-confusion` | `false` | Also run the JWT RS256→HS256 algorithm-confusion probe; it needs `--auth-bearer` carrying an RS256 token. Acceptance = CRITICAL |
-| `--fuzz-budget N` | `50` | Maximum probe requests (hard max **500**; with `--fuzz`, values above 500 are rejected, never clamped, and values below 1 are rejected with `QRK-FUZZ-003`) |
-| `--enable-snmp` | `false` | Enable SNMP hardware fingerprinting: probes discovered hosts on UDP/161 with SNMP v2c for `sysDescr`/`sysName`/`sysObjectID`. Needs the `quirk-scanner[hw]` extra |
-| `--enable-modbus` | `false` | Enable Modbus/TCP fingerprinting (one read-only Read Device Identification request to port 502). Targets PLCs and RTUs: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
-| `--enable-bacnet` | `false` | Enable BACnet/IP fingerprinting (a directed-unicast Who-Is over the standard BACnet/IP UDP port, then two ReadProperty requests, for model name and firmware revision, to a device that answers). Targets building-automation controllers: get written authorization before enabling on production OT networks. Needs the `quirk-scanner[hw]` extra |
+Conditions to know when using these flags:
+
+- `--resume` reuses the discovery and fingerprint cache only when `--cache` is also set.
+- `--resume-scan-id` resumes from stage checkpoints, which a scan writes whether or not `--db-path` is given; it reads them from `--db-path` when given, otherwise from the config's `output.db_path`, so resume with the same `--db-path` the interrupted scan used.
+- `--db-path` (set by the dashboard) sends the stage checkpoints to that file instead of `output.db_path`, `--resume-scan-id` reads them back from it, and the per-batch nmap discovery checkpoints are written only when it is set. Job progress is written there only when `--job-id` is also given; nothing checks that the two are given together.
+- `--score-profile` is unset by default, so the scan uses the config's `intelligence.profile`, which defaults to `balanced`; the flag overrides that key and does not change scan behaviour.
+- `--allow-internal-targets` lets the JWT/JWKS, OpenAPI spec URL, SAML metadata and REST-fuzzer fetches reach RFC1918 and loopback addresses; link-local and cloud-metadata addresses (such as `169.254.169.254`) stay refused, broker probes never read the flag, and only the SAML scanner emits a HIGH advisory, one per internal target.
+- `--auth-api-key-query` sends the key only as the `api_key` query parameter, never as a header; the value reaches the target and is replaced with `REDACTED` only in log output.
+- `--inventory-code-signing` reads the Code Signing EKU on the leaf certificates the TLS phase captured, as well as LDAP `userCertificate` attributes.
+- `--fuzz` fuzzes the spec named by `scan.openapi_spec_path` (a local file or an in-scope URL), which `--openapi-spec` overrides; with no spec the fuzz phase is skipped.
+- `--fuzz-jwt-alg-confusion` runs only when `--auth-bearer` supplies a token whose declared alg is RS256, and it reports CRITICAL only when the forged token gets a 2xx while a bad-signature control token gets 401 or 403.
+- The `--fuzz-budget` limits (at least 1, at most 500) are checked only when `--fuzz` is set.
+- `--enable-bacnet` sends a Who-Is and, only to a device that answers, two ReadProperty requests (model name and firmware revision); it needs the `quirk-scanner[hw]` extra.
 
 #### `quirk serve` — Dashboard Flags
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--port` | `8512` | Port to serve the dashboard on |
-| `--host` | `127.0.0.1` | Host address to bind |
-| `--no-open` | `false` | Suppress auto-opening of browser on startup |
-| `--insecure` | `false` | Allow binding a network-reachable interface with no API token configured (`QUIRK_API_TOKEN` or `security.api_token`). Without it, `quirk serve` refuses (exit code 2) to bind a non-loopback host unless an API token is configured. Use only on trusted, firewalled segments |
+Every `quirk serve` flag and its default is listed in the generated [CLI reference](cli-reference.md#quirk-serve).
+
+Note: on a non-loopback `--host` with no API token configured (`QUIRK_API_TOKEN` or `security.api_token`), `quirk serve` refuses to start and exits 2 unless `--insecure` is given. Use `--insecure` only on trusted, firewalled segments.
 
 ```bash
 # Start dashboard on default port
@@ -2976,11 +2996,12 @@ Notifications are **never** sent on:
 - The very first scan (no previous baseline to compare against)
 - MEDIUM-only changes with score delta within the floor
 
-The notifier compares the two most recent scan runs. Rows are grouped by scan run, and each run is
+The notifier compares the two most recent complete scan runs. Rows are grouped by scan run, and each run is
 represented by its earliest endpoint timestamp; older rows that carry no scan run id are grouped by
-millisecond. This is the same grouping the dashboard's Trends page uses. A sensor push that lands between
-two scheduled scans counts as its own session, so it can become the "previous" session for the next drift
-comparison, exactly as it does on the Trends page.
+millisecond. A sensor push is never one of the two sessions the notifier pairs, so a push that lands between
+two scheduled scans cannot become the "previous" session for the next drift comparison. The dashboard's Trends
+page still counts each sensor push as its own session. Only which two sessions the notifier compares changed;
+no score moved.
 
 #### Notification config block
 
@@ -2994,6 +3015,7 @@ notifications:
   # Optional: Slack incoming-webhook delivery (NOTIFY-03)
   slack:
     slack_webhook_env: QUIRK_SLACK_WEBHOOK      # env var NAME holding the webhook URL
+    allow_internal: false       # config.yaml only; true lets this channel reach loopback/RFC1918 hosts
     dashboard_base_url: https://quirk.internal  # optional dashboard link in drift Slack/email messages (not lifecycle alerts)
 
   # Optional: Email delivery via SMTP (NOTIFY-04)
@@ -3008,13 +3030,20 @@ notifications:
     smtp_password_env: QUIRK_SMTP_PASSWORD  # env var NAME holding the password
     use_ssl: false              # true = SMTP_SSL (set smtp_port to 465 yourself); false = STARTTLS
     timeout_seconds: 10
+    allow_internal: false       # config.yaml only; true lets the SMTP host be on a private address
 
   # Optional: Generic outbound webhook (NOTIFY-05)
   webhook:
     url_env: QUIRK_WEBHOOK_URL          # env var NAME holding the target URL
     hmac_key_env: QUIRK_WEBHOOK_HMAC_KEY  # env var NAME for HMAC-SHA256 signing key (optional)
     timeout_seconds: 10
+    allow_internal: false       # config.yaml only; true lets the webhook target be on a private address
 ```
+
+A notifications file that exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING,
+`notifications config ignored: <path> could not be read (<ErrorClass>)`, with ` at line L, column C` added
+when YAML reports a position, and notifications are skipped for that run. The message names the file and the
+error class and never echoes file content. A missing file, or a file with no `notifications:` block, stays silent.
 
 #### `notify_on_hardware_lifecycle` (Phase 161 — HWLC-14)
 
@@ -3071,7 +3100,7 @@ are documented in [Admin Guide §3.5](#35-hardening-environment-variables).
 
 | Control | Description |
 |---------|-------------|
-| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). There is no `allow_internal` option for notification channels, so an SMTP relay or webhook on a private address is refused. |
+| **SSRF protection** | Every channel validates the destination URL/host via `validate_external_url()` before connecting — loopback and RFC1918 addresses are blocked, and a destination on the cloud-metadata address `169.254.169.254` is refused (ISEC-01). Each channel refuses loopback and RFC1918 addresses unless its own block in `config.yaml` sets `allow_internal: true` (the YAML boolean `true`; any other value means `false`). Cloud-metadata and link-local addresses are refused even then, when the destination is checked before sending, and no channel follows a redirect. That check resolves the host name once and the channel then connects by name again, so a DNS answer that changes between the two (DNS rebinding) is not caught. `allow_internal` is `config.yaml`-only: a notifications block saved on the Server Settings page can never carry it, saving there replaces the `config.yaml` block, and the channels saved on that page cannot reach internal hosts. |
 | **Secret scrubbing** | Any exception raised during delivery is passed through `safe_str()` before being written to the `integration_deliveries` audit log. When the message matches a credential pattern (Slack `xox*` tokens, `hooks.slack.com` webhook URLs, `smtp://user:pass@` strings, `Authorization` headers, AWS access IDs (`AKIA` or `ASIA` followed by 16 upper-case letters or digits) and similar), the whole message is replaced by the exception class name (ISEC-02). Other text is kept as is. |
 | **Failure isolation** | A delivery failure on one channel never blocks other channels or corrupts the scan record. The scheduler `_dispatch_schedule` wraps the entire notification call in `try/except` (NOTIFY-07). |
 | **Optional Slack dep** | `slack_sdk` is an optional dependency. Missing `slack_sdk` logs a WARNING instead of raising `ImportError`. Install with `pip install quirk-scanner[notify]` (ISEC-04). |
@@ -3095,12 +3124,15 @@ Every delivery attempt — successful or failed — writes one row to the `integ
 |--------|-------------|
 | `scan_id` | ISO timestamp identifying the scan session |
 | `destination` | `"slack"` / `"email"` / `"webhook"` |
-| `status` | `"ok"` or `"failed"` |
+| `status` | `"ok"`, `"failed"` or `"skipped"` |
 | `attempted_at` | UTC timestamp of the delivery attempt |
-| `error_summary` | `safe_str(exc)` on failure — credential-shaped messages are reduced to the exception class name |
+| `error_summary` | `safe_str(exc)` on failure — credential-shaped messages are reduced to the exception class name; the reason on a `skipped` row |
 
-A Slack delivery skipped because `slack_sdk` is not installed or the webhook env var is unset
-still writes a row with `status="ok"`. Hardware lifecycle alerts write `scan_id` as
+A Slack delivery that is skipped writes a row with `status="skipped"` and the reason in `error_summary`:
+`slack_sdk not installed` or `env var <NAME> not set`. When `slack_webhook_env` is not a valid env-var name (for
+example a webhook URL pasted in by mistake), the reason is `configured webhook env var name is invalid or not set`
+and the configured value is never stored or logged. A webhook delivery whose env var is unset stays
+`failed`. Hardware lifecycle alerts write `scan_id` as
 `host:port:event_type:event_id` instead of a timestamp.
 
 Query the audit log from the QUIRK database:
@@ -3172,10 +3204,10 @@ quirk export --siem --output-dir /var/lib/quirk/output
 
 **Prerequisites:**
 - `QUIRK_CONFIG_PATH` must be set and point to a YAML config with a `siem:` block.
-- `QUIRK_DB_PATH` must point to an initialised QUIRK SQLite database (used to write the audit row). When it is unset the command resolves the database like `quirk db migrate` (`./quirk-output/quirk.db`, or the one legacy database; several exit `2`); if that file is not an initialised QUIRK database the events are still sent, but the audit write fails and the command exits `2`. A default scan's database is `quirk-output/quirk.db`.
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write the audit row. When it is unset the command resolves the database like `quirk db migrate` (`./quirk-output/quirk.db`, or the one legacy database; several exit `2`). The command creates the audit tables when they are missing. If the audit log still cannot be written, the events are still sent, a `WARNING` goes to stderr, and the exit code stays the delivery-based one. A default scan's database is `quirk-output/quirk.db`.
 - A default scan writes `findings-*.json` to `quirk-output/`, while `quirk export` searches `./output` unless you pass `--output-dir quirk-output` or `--input`.
 
-Exit codes: `0` = all events delivered; `1` = `--siem` was not given (the help is printed); `2` = no findings file, an unreadable or non-list findings file, no `siem:` config, no event delivered, or an export failure; `3` = some but not all events delivered.
+Exit codes: `0` = every event delivered (an empty findings list sends nothing and exits `0`); `1` = `--siem` was not given (the help is printed); `2` = no findings file, an unreadable or non-list findings file, no `siem:` config, no event delivered, or an export failure; `3` = some but not all events delivered. The exit code depends only on how many events were delivered. A failure to write the audit row is a `WARNING` on stderr and never changes it.
 
 #### CEF field mapping
 
@@ -3340,25 +3372,32 @@ quirk ticket create --output-dir /var/lib/quirk/output
 **Prerequisites:**
 - `pip install "quirk-scanner[tickets]"` (or `[all]`)
 - `QUIRK_CONFIG_PATH` set and pointing to a YAML config with a valid `ticketing.jira` block
-- `QUIRK_DB_PATH` set to the QUIRK SQLite database (used to write audit rows)
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write audit rows; the command initialises it (creating the tables) before it contacts Jira, so failed rows are kept even on a fresh database
 - `QUIRK_JIRA_USER` and `QUIRK_JIRA_TOKEN` set in the environment
 
-Exit codes: `0` = the run finished; `2` = an error before dispatch (missing `[tickets]` extra,
-no findings file or an unreadable one, no `ticketing` config, the `ticketing.jira` block missing or
-invalid, backend start-up failure such as an SSRF block), or audit rows that could not be saved
-after dispatch, in which case the issues were already created.
-Exit `1` is not used on purpose, but a Jira server that cannot be reached when the run starts ends it
-with a traceback and exit 1. A per-finding delivery failure is recorded in the audit log
-(`status="failed"`) and does **not** change the exit code, so check the audit log (below) rather
-than the exit code to see whether every ticket was created.
+Exit codes: `0` = every dispatch succeeded (a run with no findings included); `3` = some dispatches
+failed and at least one succeeded; `2` = every dispatch failed, or an error before dispatch (missing
+`[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the `ticketing.jira`
+block missing or invalid, the audit database could not be initialised, or a backend start-up failure
+such as an SSRF block or an unreachable Jira server), or audit rows that could not be saved after
+dispatch. Exit `2` after an audit-persistence failure can follow issues that were actually created in
+Jira; the `ERROR:` line then gives the ok and failed counts. A findings entry that is not a JSON object
+counts as one failed dispatch, and the run goes on. Exit `1` is not used.
+The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, and a `WARNING` on stderr
+points at the audit log when any dispatch failed. A backend that cannot start prints a single
+`ERROR: ticketing backend init failed: ...` line and exits `2` with no traceback. An unreachable Jira
+server takes about a minute and a half to give up, because the Jira client retries before it fails,
+so expect that wait before the `ERROR` line. Each failed dispatch is also recorded in the audit log
+(`status="failed"`).
 
 #### Dedup and rediscovery behavior
 
 QUIRK computes a SHA-256 fingerprint for each finding using the formula
 `SHA256(host:port::title)`, where the title is first passed through a small normalisation table so
-that titles differing only in an embedded day count or package version (for example "Certificate
-expiring in N days") share one fingerprint. On every `quirk ticket create` run it asks Jira whether the fingerprint is
-already present:
+that titles differing only in an embedded package version or label (for example "Outdated libgcrypt
+(1.8.4) in container image" and the same title at another version) share one fingerprint. A finding that
+carries an `instance` (see the note below) hashes it too: `SHA256(host:port::title::instance)`. On every
+`quirk ticket create` run it asks Jira whether the fingerprint is already present:
 
 - **New finding** (no Jira issue in the project carries the fingerprint as a label): one Jira
   issue is created with the fingerprint as its label, and an audit row is written.
@@ -3367,6 +3406,13 @@ already present:
 
 Re-running `quirk ticket create` against the same findings file adds rediscovery comments instead
 of new issues, provided Jira's search already returns the issues the earlier run labelled.
+
+**One-time duplicate after upgrading:** findings that carry an `instance` (the JWKS, SAML, S/MIME and
+ADCS findings, which can share one title across several keys, certificates or subjects at the same
+host and port) now get one ticket per instance. The first `quirk ticket create` after the upgrade finds
+no ticket carrying the new fingerprint, so it opens one new issue per instance and the old issue
+stops receiving rediscovery comments. Close the old issue by hand. Findings without an `instance`
+keep their fingerprint.
 
 #### Audit log
 
@@ -3501,15 +3547,21 @@ quirk ticket create --backend servicenow --output-dir /var/lib/quirk/output
 **Prerequisites:**
 - `pip install "quirk-scanner[tickets]"` (or `[all]`)
 - `QUIRK_CONFIG_PATH` set and pointing to a YAML config with a valid `ticketing.servicenow` block
-- `QUIRK_DB_PATH` set to the QUIRK SQLite database (used to write audit rows)
+- `QUIRK_DB_PATH` names the QUIRK SQLite database used to write audit rows; the command initialises it (creating the tables) before it contacts ServiceNow, so failed rows are kept even on a fresh database
 - `QUIRK_SNOW_USER` and `QUIRK_SNOW_PASSWORD` set in the environment
 
-Exit codes: `0` = the run finished; `2` = an error before dispatch (missing `[tickets]` extra,
-no findings file or an unreadable one, no `ticketing` config, the `ticketing.servicenow` block
-missing or invalid, backend start-up failure such as an SSRF block), or audit rows that could not
-be saved after dispatch, in which case the incidents were already created. Exit `1` is not used.
-A per-finding delivery failure is recorded in the audit log
-(`status="failed"`) and does **not** change the exit code.
+Exit codes: `0` = every dispatch succeeded (a run with no findings included); `3` = some dispatches
+failed and at least one succeeded; `2` = every dispatch failed, or an error before dispatch (missing
+`[tickets]` extra, no findings file or an unreadable one, no `ticketing` config, the
+`ticketing.servicenow` block missing or invalid, the audit database could not be initialised, or a
+backend start-up failure such as an SSRF block), or audit rows that could not be saved after dispatch.
+Exit `2` after an audit-persistence failure can follow incidents that were actually created in
+ServiceNow; the `ERROR:` line then gives the ok and failed counts. A findings entry that is not a JSON
+object counts as one failed dispatch, and the run goes on. Exit `1` is not used.
+The run ends with `Ticket run complete: N finding(s): X ok, Y failed.`, a `WARNING` on stderr points at
+the audit log when any dispatch failed, and a backend that cannot start prints a single
+`ERROR: ticketing backend init failed: ...` line. Each failed dispatch is recorded in the audit log
+(`status="failed"`).
 
 #### Dedup and rediscovery behavior
 
@@ -3529,6 +3581,13 @@ the Jira backend, ensuring cross-backend identity consistency. On every
 
 Re-running `quirk ticket create --backend servicenow` against the same findings file is
 safe — it produces zero duplicate incidents on all subsequent runs.
+
+**One-time duplicate after upgrading:** findings that carry an `instance` (the JWKS, SAML, S/MIME and
+ADCS findings) hash it into the `correlation_id` as `SHA256(host:port::title::instance)`, so each key,
+certificate or subject at one host and port gets its own incident. The first run after the upgrade finds
+no incident with the new `correlation_id`, opens one new incident per instance, and the old incident stops
+receiving rediscovery work notes. Close the old incident by hand. Findings without an `instance` keep
+their fingerprint.
 
 #### Audit log
 
@@ -3834,10 +3893,14 @@ EHR/PACS/portal scan preset; general installs are unchanged. See
 Three small operator-facing additions shipped in Phase 143:
 
 - **Scan-date badge** — every page that has the dashboard sidebar (all except the sign-in screen
-  and the `/print` export page) shows a persistent "Last scan: {date} {time}" (or "No scan yet")
-  badge in the sidebar. It shows the newest scan in the database as of page load, not the scan
-  picked in the scan selector, so it tells you how current the latest data is, not which scan you
-  are viewing. See [`docs/report-interpretation.md`](report-interpretation.md) §11.
+  and the `/print` export page) shows a persistent "Latest scan: {date} {time}" (or "No scan yet")
+  badge in the sidebar. When you pick an older scan in the scan selector it reads "Viewing scan:
+  {date} {time}" instead, and "Scan list could not be loaded" in red if the list failed to load.
+  It refreshes on each page change and when a scan finishes (it does not poll), so it tells you
+  which scan you are looking at. "No scan yet" appears only when the list loaded and holds no
+  complete scan. If a later refresh fails, the red line is shown above the date the badge already
+  had, which stays. While the list is being refetched to find a scan that just finished, it reads
+  "Viewing scan: loading date". See [`docs/report-interpretation.md`](report-interpretation.md) §11.
 - **`security.trusted_targets` scan-consent allowlist** — an opt-in list of exact hosts/IPs and
   CIDR ranges QUIRK is authorized to scan. Empty/absent = allow-all (backward compatible). The
   two entry points check the same inputs. The CLI checks the config's `targets.fqdns`,
@@ -3863,6 +3926,9 @@ Three small operator-facing additions shipped in Phase 143:
   unchanged). The signing step activates automatically, with no code changes, the moment a real
   certificate secret is configured; the release notes' unsigned-binary notice is static text and
   would then need editing.
+
+On a short browser window the sidebar's link list scrolls. A fade at its bottom edge means more links
+are below; it disappears once you reach the last link.
 
 #### 2.4.1 `GET /api/config/effective` — auth-gated, unlike `GET /api/config` (PARITY-01, Phase 192)
 
@@ -4099,13 +4165,14 @@ Two tabs render the same server response two ways:
   (the job config the form generates sets the value, rather than the built-in default) or
   "Preset: {profile}" (the scan profile's preset applied it, for example "Preset: standard"); a
   field with neither badge is a plain default.
-- **Raw YAML** — the identical redacted payload, rendered as indented JSON text under the "Raw
-  YAML" tab label (JSON is valid YAML), for operators who want to copy the exact config into a file.
+- **Raw JSON** — the identical redacted payload, rendered as indented JSON text under the "Raw
+  JSON" tab label (JSON is valid YAML, so the text can be pasted into a config file), for
+  operators who want to copy the exact config.
 
 **Credentials never leave the server.** Any credential-bearing field (e.g. `connectors.vault_token`,
 `security.api_token`) renders only the literal placeholder text `•••• (set)` or `•••• (not set)` —
 never a real value, in either tab, and never inside an editable input. If you ever see a real
-credential value in the Raw YAML tab, that is a redaction bypass and should be reported
+credential value in the Raw JSON tab, that is a redaction bypass and should be reported
 immediately.
 
 The preview shows `•••• (set)` for a credential field you have filled in on the New Scan form, even
@@ -4185,8 +4252,14 @@ default credentials) and have no dashboard-fillable secret.
 **Enabling a connector with no credential supplied is allowed, not blocked.** Submission succeeds
 rather than the job being rejected. Two checks run before launch, and both only warn. The panel
 shows a non-blocking amber note beneath a connector that is enabled with every credential field
-blank. At submit time the server also returns blank-credential warnings for AD CS, Database and
-SNMP (not Vault or Broker), and the job page repeats them. Neither warning stops you from submitting.
+blank. At submit time the server also returns blank-credential warnings (`credential_warnings`) for
+AD CS, Database, SNMP and Vault (not Broker), and the job page repeats them. Neither warning stops
+you from submitting. The wording says what will happen. The panel sees only the form, so for Vault it
+reads "Unless a Vault token is already configured on the server (config.yaml or VAULT_TOKEN), the Vault
+phase will be skipped and recorded as missing credentials". The server also counts a token from
+`config.yaml` or `VAULT_TOKEN`, so its `enable_vault` warning fires only when no token is set anywhere,
+and says the phase will be skipped. For the others, the scan still tries the connector without
+credentials and reports whatever error it gets, for example a failed login.
 Once the scan is running, the Vault phase is the only one that skips for a missing credential: with
 Vault enabled, a Vault address set, and neither `vault_token` nor a `VAULT_TOKEN` environment
 variable, the scan records a `missing-credentials` skip for that phase in its Scan Coverage
@@ -4298,8 +4371,12 @@ Inside, the panel exposes 24 controls, in these groups:
   connector scanning.
 - **TLS-Designated Ports** — a second port/range field beside TLS Ports, overriding
   `scan.tls_designated_ports`: a plaintext HTTP service found on a port listed here is reported
-  as the HIGH "HTTP on TLS-designated port" finding, in addition to the well-known TLS ports. Same
-  comma-separated format and inline format validation as TLS Ports.
+  as the HIGH "HTTP on TLS-designated port" finding, in addition to the well-known TLS ports.
+  Nothing is scanned differently: the field only changes how a plaintext answer on those ports is
+  reported. Same comma-separated format and inline format validation as TLS Ports. The value you set
+  reaches that scan's own report; dashboard views of a scan (Findings, Trends, notifications) use the
+  console's configured list, not a per-scan one, so they can differ for a scan run with a different
+  list (ledger `261222-designated-ports-not-persisted-per-scan`).
 - **Data Classification** — a Public/Internal/Confidential/Regulated dropdown controlling
   `assessment.data_classification`; see D-21 in the configuration reference for why there is no
   fifth option.
@@ -4356,6 +4433,14 @@ one. The group is backed by two latest routes and two per-scan routes, all auth-
 `quirk/dashboard/api/routes/reports.py`. See
 `docs/report-interpretation.md` §26 for what each format contains and the difference between these
 downloads and the Export PDF button; this section documents the endpoints themselves.
+
+**Export PDF follows the scan on screen (Phase 268).** With a scan selected, the PDF prints that scan.
+With none selected, it prints the scan the page shows by its run key. For a legacy or sensor-only
+session that has no run key, the page asks the server to check that the latest scan is still the one
+on screen, and the server refuses with `QRK-DASHBOARD-016` ("Reload the page and export again.") if a
+newer scan finished. A scan id that no longer exists is answered at once with `QRK-DASHBOARD-005`
+(not found), and the browser is never started. The Playwright install hint appears only when the
+server reports that the browser is unavailable.
 
 **`GET /api/reports/latest/manifest`** — returns every format's availability, never empty and
 never 404/500:
@@ -4734,6 +4819,23 @@ to know before wiring `--fuzz` into automation:
   ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not counted:
   only top-level `servers` are read, the same rule the OpenAPI scanner uses for its
   `plaintext_server` row. Being MEDIUM, it does not count toward the fuzz posture score input.
+- **Fuzz results are findings that move the score (Phase 271, scoring v4.2).** The five result
+  kinds (`alg_confusion`, `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`, `http_creds`)
+  appear as findings in the findings list of the report, the dashboard and the /print page, with the
+  titles and severities listed in [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes).
+  They move the readiness score through the existing consequence ceilings: one open CRITICAL
+  finding (such as `alg_confusion`) caps the score at the top of the POOR band, and one open HIGH
+  finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
+  carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
+  finding. `hsts_missing` is reported only for an HTTPS response, because a browser ignores the
+  header over plain HTTP, and only when no successful (2xx or 3xx) HTTPS response in the run carried
+  the header. Error responses are not judged.
+- **The weak-cipher probe cannot prove a server refuses weak suites.** It can only offer the weak
+  suites the scanning host's OpenSSL still builds. On current OpenSSL 3.x that is the NULL suites;
+  RC4, 3DES and EXPORT suites cannot be offered. Anonymous and single-DES suites are not offered,
+  because the weak-cipher check the TLS scanner uses does not count them. A fuzz
+  run without a `cipher_weak` row therefore does not mean the server rejects weak suites: the TLS
+  scanner's cipher enumeration is the authoritative check.
 
 See [`docs/error-codes.md`](error-codes.md) for the full `FUZZ` error-domain cause/fix
 text for `FUZZ-001`, `FUZZ-002` and `FUZZ-003`.
@@ -5738,7 +5840,7 @@ spec.
 
 `--fuzz` (with `--openapi-spec`) sends a bounded number of live requests to the API:
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
-(`cipher_weak`), a missing HSTS header (`hsts_missing`), a spec that declares authentication
+(`cipher_weak`), a missing HSTS header on an HTTPS response (`hsts_missing`), a spec that declares authentication
 and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
 (`alg_confusion`). It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
@@ -7608,12 +7710,21 @@ Notification delivery is advisory-only and can never abort a scan. The dispatch 
 `persist_and_reconcile()` and is wrapped so that a failing SMTP server, an unreachable webhook, a
 misconfigured credential, or an entirely uninstalled notification extra is logged (and a failed
 send is also audited) but
-leaves the scan, the sensor push, or the air-gap import completely unaffected. If you enable
+leaves the scan, the sensor push, or the air-gap import completely unaffected. A notifications file that
+exists but cannot be read (a YAML syntax error, a binary file) logs one WARNING that names the file and the
+error class, and notifications are skipped for that run. A Slack delivery skipped because `slack_sdk` is not
+installed or the webhook env var is unset is recorded as `skipped` with its reason, not as `ok`; an unset
+webhook env var on the webhook channel stays `failed`. Each channel refuses loopback and private addresses
+unless its block in `config.yaml` sets `allow_internal: true`; cloud-metadata and link-local addresses are refused
+when the destination is checked before sending,
+and the option is `config.yaml`-only. Settings › Notifications shows "Internal hosts: allowed by config.yaml"
+on a channel that opts in, with a notice that saving on the page replaces that block and that channels saved
+there cannot reach internal hosts. If you enable
 notifications and see nothing arrive, check the `integration_deliveries` rows first — the attempt
 will be recorded there with its error summary even when delivery failed. No rows at all after a
 qualifying change means neither the scan's own config nor `QUIRK_CONFIG_PATH` names a config that
 enables the key, that config has neither an `email:` nor a `webhook:` block, or the file failed to parse (a malformed
-YAML file disables notifications silently, with no log line).
+YAML file disables notifications for that run, with one WARNING on stderr naming the file and the error class).
 
 ---
 
@@ -7795,9 +7906,9 @@ allow Modbus/BACnet probing to reach a device if **both** of these hold:
    Floor](#otics-recurring-scan-cadence-floor-phase-156) section for
    exactly how that gap is derived.
 
-If either condition fails, `enable_modbus`/`enable_bacnet` are silently stripped from that run's
-generated config and the rest of the scheduled scan proceeds normally — the run is never failed
-because of this.
+If either condition fails, `enable_modbus`/`enable_bacnet` are stripped from that run's
+generated config, with a WARNING on the scheduler's stderr, and the rest of the scheduled scan proceeds
+normally — the run is never failed because of this.
 
 **What an operator sees when creating a sub-floor schedule.** Creating the schedule always
 succeeds — it is never rejected for this reason:
@@ -7816,7 +7927,7 @@ for that schedule.
 appear in scheduled-scan results stop showing up, open that run's generated config,
 `scan-config.generated.yaml`, in `<output directory>/scheduled/<schedule name>/<timestamp>/`. A
 suppressed run has no `enable_modbus`/`enable_bacnet` keys under `connectors` there. Each
-suppressed dispatch also logs a line of this shape at INFO level (logger `quirk.cli.scheduler_cmd`):
+suppressed dispatch also logs a line of this shape at WARNING level (logger `quirk.cli.scheduler_cmd`):
 
 ```
 OT/ICS probing suppressed for schedule 'nightly-plant-scan' (cron='0 * * * *'): removed keys ['enable_modbus', 'enable_bacnet'] — reason: cadence floor
@@ -7824,8 +7935,9 @@ OT/ICS probing suppressed for schedule 'nightly-plant-scan' (cron='0 * * * *'): 
 
 It names the schedule, the exact keys stripped from the generated config, and the reason
 (`cadence floor`, or `opt-in not enabled` when the recurring opt-in is off). `quirk scheduler run`
-configures no log handler, so this INFO line is not printed to the terminal by default; the
-generated config is the record you can always check.
+configures no log handler, but Python writes WARNING lines to stderr without one, so check the scheduler
+output first; the generated config, `scan-config.generated.yaml`, is the second place to look and the
+record you can always check.
 
 ### 13. Discovery Batch Resume
 
@@ -8002,6 +8114,14 @@ fingerprinting deliberately does NOT collapse findings that differ only in which
 package they name (T-178-01). Only the five container-image titles above changed fingerprint;
 everything else that already deduplicated correctly continues to do so.
 
+**Phase 270 re-key: findings that carry an `instance`.** Everything above describes the Phase 178 re-key. Phase 270 adds a second one: the ticket fingerprint now includes a
+finding's `instance`, which JWKS, SAML, S/MIME and AD CS findings set (a JWKS key, a SAML certificate, an
+S/MIME subject, an AD CS common name). Before, several of these on one host and port shared one title and
+therefore one ticket. On the first `quirk ticket create` after the upgrade, each instance-bearing finding
+misses its old ticket once and opens one new ticket per instance; the old ticket stays open and stops
+receiving rediscovery comments or work notes. Close the old ticket by hand. After that single miss
+the new fingerprint is stable. Findings without an `instance` keep their fingerprint.
+
 ### 15. Remediation Tracking Scope (first released in 5.19.0 — Phase 179)
 
 Phase 179 changed what a remediation item *is*. Previously, roadmap items were computed fresh on
@@ -8019,8 +8139,8 @@ Three things operators should understand about how this tracking behaves:
 
 - **A per-scan scope signature is recorded**, capturing what the scan actually covered — port
   scope, `--profile`, which optional extras were enabled, whether credentials were supplied, and
-  which sensors are enrolled with the console (the enrolled fleet, not the sensors whose data is in
-  this scan, so enrolling or removing a sensor between two scans makes them non-comparable). Closure
+  which sensors' data is in the scan (none for a CLI scan, so enrolling or removing a sensor
+  between two scans does not affect whether they are comparable). Closure
   comparisons are refused outright when two scans' signatures
   don't match, rather than silently comparing scans that covered different ground. A re-engagement
   run with `--profile quick` cannot be misread as having verified — let alone closed — findings
@@ -8235,7 +8355,7 @@ is one of:
 - **No comparable prior scan exists.** This is the first scan of this estate, or no prior scan's
   scope signature matches closely enough to compare against.
 - **The scope signature is missing or mismatched.** Port scope, `--profile`, enabled optional
-  extras, credential presence, sensor set, or the target set itself differ between the two scans —
+  extras, credential presence, the set of sensors whose data is in the scan, or the target set itself differ between the two scans —
   see `docs/operators-guide.md` §15 for what a scope signature captures. Two scans covering
   different ground are never treated as comparable, no matter how similar the counts look.
   Comparability now also depends on the **target set** — two different estates scanned with the
@@ -8270,7 +8390,7 @@ empty block: it shows closed rows on the scan that observed the fixes. Check, in
 - **No comparable prior scan exists** — this is the first scan of this estate, or nothing prior
   matches closely enough.
 - **The scope signature is missing, from a different signature version, or differs** — port
-  scope, `--profile`, enabled optional extras, credential presence, sensor set, **or the target
+  scope, `--profile`, enabled optional extras, credential presence, the set of sensors whose data is in the scan, **or the target
   set** (the scope signature, §15). The report's refusal statement names which of five reasons
   applied: "Closure not computed: no comparable prior scan exists.", "...a scope signature is
   missing on one side of the comparison.", "...the scope signature version differs between the two
@@ -8492,10 +8612,9 @@ it is fully keyboard-operable: `Tab` to the button and press `Enter` (or click i
 opens in place without leaving the findings view. Pressing `Escape` closes the drawer and returns
 focus to the row's `Storyline` button, so keyboard navigation is never lost.
 
-If the button is disabled with a tooltip reading "Storyline unavailable — this finding has no
-stable identifier in this scan," that finding has no addressable ID for this scan (a known case:
-identity-protocol findings such as Kerberos/SAML/DNSSEC). No action fixes this from the UI — it is
-a property of how that finding was derived, not a bug in this scan.
+Every finding's `Storyline` opens, including identity-protocol (Kerberos, SAML, DNSSEC), container,
+email, broker and code-signing findings, because the drawer resolves a finding by an internal
+finding key rather than by its endpoint ID.
 
 In brief: the drawer shows the finding's narrative (when the algorithm-keyword catalogs have one —
 most findings legitimately do not, and a blank narrative is normal, not an error) plus its
@@ -8586,55 +8705,55 @@ and expecting it to pass there, you will think something has broken — it has n
 
 The CLI covers every scan capability (the dashboard launches `run_scan.py` itself) and is the supported path for automation, scheduling, sensors and repeat engagements; the dashboard is the primary interactive path.
 
-This table was enumerated from the argv dispatch in `run_scan.py` and from each command's `--help`; "CLI only" means no `/api` route of the dashboard backs the command.
+This table was enumerated from the argv dispatch in `run_scan.py`; "CLI only" means no `/api` route of the dashboard backs the command. Every command's flags, values and defaults are listed in the generated [CLI reference](cli-reference.md).
 
-| Command | Purpose | Key flags | Dashboard counterpart |
-|---------|---------|-----------|-----------------------|
-| `quirk init` | Generate a starter config.yaml | `--output` | CLI only |
-| `quirk wizard` | Guided scan setup in the terminal (what bare `quirk` used to run); accepts the scan flags | `--config`, `--profile`, `--targets-file` | New Scan page (`/scan/new`) |
-| `quirk serve` | Start the QU.I.R.K. web dashboard | `--port`, `--host`, `--no-open`, `--insecure` | This command starts the dashboard |
-| `quirk compliance` | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | `status`, `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
-| `quirk compliance status` | Print per-framework version, last_verified date, and source URL | `--format` (`text` or `json`) | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
-| `quirk compliance cmvp` | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | `status`, `refresh` | CLI only |
-| `quirk compliance cmvp status` | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | `--format` (`text` or `json`) | CLI only |
-| `quirk compliance cmvp refresh` | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | `--dry-run` | CLI only |
-| `quirk doctor` | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | none (`-h`/`--help` only; extra arguments exit 2) | Health Check page (`/health`) runs the same checks |
-| `quirk schedule` | Manage scheduled scans | `add`, `list`, `enable`, `disable`, `remove` | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
-| `quirk schedule add` | Add a new scheduled scan | `--name`, `--cron`, `--target`, `--check-in` | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
-| `quirk schedule list` | List all scheduled scans | `--config` | Schedules page: `GET /api/schedules` |
-| `quirk schedule enable` | Enable a scheduled scan | `name`, `--config` | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
-| `quirk schedule disable` | Disable a scheduled scan | `name`, `--config` | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
-| `quirk schedule remove` | Remove a scheduled scan | `name`, `--config` | Schedules page delete: `DELETE /api/schedules/{schedule_id}` |
-| `quirk scheduler` | Run the scheduled-scan dispatcher (action `run`) | `run` | CLI only |
-| `quirk scheduler run` | Start the scheduler dispatch loop; a failing schedule is recorded as a failed run with a reason and the loop continues | `--config`, `--scan-config`, `--once` | CLI only |
-| `quirk qramm` | QRAMM model utilities (action `status`); `quirk qramm --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
-| `quirk qramm status` | Print the QRAMM model version, last_verified date, days remaining and freshness status | none (`--help`) | CLI only |
-| `quirk cve` | Firmware CVE catalog utilities (action `status`); `quirk cve --help` lists actions, an unknown or missing action exits 2 | `status` | CLI only |
-| `quirk cve status` | Print the firmware CVE catalog source, last_verified date, days remaining and freshness status | `--format` (`text` or `json`) | CLI only |
-| `quirk analyze-token` | Decode and classify a bearer/JWT token; passive: no signature verification, no network requests, no DB writes | `--json`, `TOKEN`, `@FILE` or `-` (stdin) | CLI only |
-| `quirk token` | Dashboard API token management (actions `generate`, `rotate`, `show`) | `generate`, `rotate`, `show` | CLI only |
-| `quirk token generate` | Generate and persist a new dashboard API token | `--config` | CLI only |
-| `quirk token rotate` | Write a new `security.api_token` to the `--config` file; a server reading that file rejects the old token from its next request, but a `QUIRK_API_TOKEN` set in the server's environment takes precedence and stays valid | `--config` | CLI only |
-| `quirk token show` | Show the persisted YAML token (not the env-var value) | `--config` | CLI only |
-| `quirk export` | Export scan findings to an external destination; needs at least one destination flag | `--siem`, `--input`, `--output-dir` | CLI only |
-| `quirk ticket` | Create tickets from scan findings (action `create`) | `create`, `--backend`, `--input`, `--output-dir` | CLI only |
-| `quirk ticket create` | Create Jira or ServiceNow tickets from the latest (or a named) findings file; per-finding delivery failures are recorded as failed and do not change the exit status, but an unreachable backend or a database without the audit table fails the run | `--backend`, `--input`, `--output-dir` | CLI only |
-| `quirk sensor` | Distributed sensor management | `enroll`, `push`, `export-results`, `merge` | Sensors page lists enrolled sensors (read-only); every action is CLI |
-| `quirk sensor enroll` | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console | `console_url` (`https://`, or `http://` for loopback), `--segment`, `--sensor-id`, `--api-token`, `--allow-internal-console`, `--allow-insecure-console` | CLI only |
-| `quirk sensor push` | Run a local scan and push the results to the console | `--config`, `--scan-config` | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |
-| `quirk sensor export-results` | Export results to a .qpush file for air-gap transfer | `--config`, `--scan-config`, `--output` | CLI only |
-| `quirk sensor merge` | Merge sensor data into a unified CBOM and score (see section 8) | `--db`, `--stale-days`, `--config` | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
-| `quirk console` | Console-side management for distributed sensors | `import-results`, `enroll`, `revoke-sensor` | Sensors page lists enrolled sensors (read-only); every action is CLI |
-| `quirk console import-results` | Import a .qpush air-gap file into the console | `file`, `--config` | CLI only |
-| `quirk console enroll` | Provision a new sensor: write the sensor and token rows and mint a bearer token | `--segment`, `--sensor-id`, `--engagement`, `--config` | CLI only |
-| `quirk console revoke-sensor` | Revoke the active token(s) for a sensor | `sensor_id`, `--config` | CLI only |
-| `quirk errors` | Print the QU.I.R.K. operator error code reference | `code`, `--domain`, `--dump-md` | CLI only |
-| `quirk report` | Manage named report branding/template profiles (action `profile`) | `profile` | CLI only |
-| `quirk report profile` | Save or list report branding/template profiles | `save`, `list` | CLI only |
-| `quirk report profile save` | Save the current config's report branding/template settings as a named profile | `name`, `--config` | CLI only |
-| `quirk report profile list` | List saved report profile names | none | CLI only |
-| `quirk db` | Database maintenance subcommands (action `migrate`) | `migrate` | CLI only |
-| `quirk db migrate` | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | `--db`, `--config`, `--dry-run` | CLI only |
+| Command | Purpose | Dashboard counterpart |
+|---------|---------|-----------------------|
+| [`quirk init`](cli-reference.md#quirk-init) | Generate a starter config.yaml | CLI only |
+| [`quirk wizard`](cli-reference.md#quirk-wizard) | Guided scan setup in the terminal (what bare `quirk` used to run); takes no options other than `-h`/`--help` and `--version`, and any other argument exits 2 | New Scan page (`/scan/new`) |
+| [`quirk serve`](cli-reference.md#quirk-serve) | Start the QU.I.R.K. web dashboard | This command starts the dashboard |
+| [`quirk compliance`](cli-reference.md#quirk-compliance) | Inspect QUIRK's compliance mapping data (FIPS 140-3, HIPAA, ISO 27001, PCI-DSS, SOC 2); actions `status` and `cmvp` | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| [`quirk compliance status`](cli-reference.md#quirk-compliance-status) | Print per-framework version, last_verified date, and source URL | Partial: the Health Check page shows the aggregate compliance freshness check; the per-framework detail is CLI |
+| [`quirk compliance cmvp`](cli-reference.md#quirk-compliance-cmvp) | Inspect the CMVP attestation cache (actions `status` and `refresh`; use only `status`) | CLI only |
+| [`quirk compliance cmvp status`](cli-reference.md#quirk-compliance-cmvp-status) | Print CMVP cache freshness and the Active and Historical certificate counts (read-only) | CLI only |
+| [`quirk compliance cmvp refresh`](cli-reference.md#quirk-compliance-cmvp-refresh) | Refresh CMVP cache from NIST. **Do not run it**: see the warning below the table | CLI only |
+| [`quirk doctor`](cli-reference.md#quirk-doctor) | Pre-engagement health check: Python, nmap, syft and semgrep binaries (informational), compliance freshness, QRAMM module, database, configuration, DNS and dashboard reachability | Health Check page (`/health`) runs the same checks |
+| [`quirk schedule`](cli-reference.md#quirk-schedule) | Manage scheduled scans | Schedules page (list, enable, disable, delete); the page cannot create a schedule |
+| [`quirk schedule add`](cli-reference.md#quirk-schedule-add) | Add a new scheduled scan | `POST /api/schedules` also creates one, but no page calls it: the Schedules page's Add Schedule sheet only prints this command |
+| [`quirk schedule list`](cli-reference.md#quirk-schedule-list) | List all scheduled scans | Schedules page: `GET /api/schedules` |
+| [`quirk schedule enable`](cli-reference.md#quirk-schedule-enable) | Enable a scheduled scan | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
+| [`quirk schedule disable`](cli-reference.md#quirk-schedule-disable) | Disable a scheduled scan | Schedules page toggle: `PATCH /api/schedules/{schedule_id}` |
+| [`quirk schedule remove`](cli-reference.md#quirk-schedule-remove) | Remove a scheduled scan | Schedules page delete: `DELETE /api/schedules/{schedule_id}` |
+| [`quirk scheduler`](cli-reference.md#quirk-scheduler) | Run the scheduled-scan dispatcher (action `run`) | CLI only |
+| [`quirk scheduler run`](cli-reference.md#quirk-scheduler-run) | Start the scheduler dispatch loop; a failing schedule is recorded as a failed run with a reason and the loop continues | CLI only |
+| [`quirk qramm`](cli-reference.md#quirk-qramm) | QRAMM model utilities (action `status`); `quirk qramm --help` lists actions, an unknown or missing action exits 2 | CLI only |
+| [`quirk qramm status`](cli-reference.md#quirk-qramm-status) | Print the QRAMM model version, last_verified date, days remaining and freshness status | CLI only |
+| [`quirk cve`](cli-reference.md#quirk-cve) | Firmware CVE catalog utilities (action `status`); `quirk cve --help` lists actions, an unknown or missing action exits 2 | CLI only |
+| [`quirk cve status`](cli-reference.md#quirk-cve-status) | Print the firmware CVE catalog source, last_verified date, days remaining and freshness status | CLI only |
+| [`quirk analyze-token`](cli-reference.md#quirk-analyze-token) | Decode and classify a bearer/JWT token; passive: no signature verification, no network requests, no DB writes | CLI only |
+| [`quirk token`](cli-reference.md#quirk-token) | Dashboard API token management (actions `generate`, `rotate`, `show`) | CLI only |
+| [`quirk token generate`](cli-reference.md#quirk-token-generate) | Generate and persist a new dashboard API token | CLI only |
+| [`quirk token rotate`](cli-reference.md#quirk-token-rotate) | Write a new `security.api_token` to the `--config` file; a server reading that file rejects the old token from its next request, but a `QUIRK_API_TOKEN` set in the server's environment takes precedence and stays valid | CLI only |
+| [`quirk token show`](cli-reference.md#quirk-token-show) | Show the persisted YAML token (not the env-var value) | CLI only |
+| [`quirk export`](cli-reference.md#quirk-export) | Export scan findings to an external destination; needs at least one destination flag; `--siem` exits 0 when every event is delivered (an empty findings list included), 3 when some are and 2 when none are, and an audit-log failure is only a warning | CLI only |
+| [`quirk ticket`](cli-reference.md#quirk-ticket) | Create tickets from scan findings (action `create`) | CLI only |
+| [`quirk ticket create`](cli-reference.md#quirk-ticket-create) | Create Jira or ServiceNow tickets from the latest (or a named) findings file; exits 0 when every dispatch succeeds (or there are no findings), 3 when some fail and 2 when all fail or the run cannot start; each failure is recorded as failed in the audit log, and an unreachable backend prints one `ERROR: ticketing backend init failed` line | CLI only |
+| [`quirk sensor`](cli-reference.md#quirk-sensor) | Distributed sensor management | Sensors page lists enrolled sensors (read-only); every action is CLI |
+| [`quirk sensor enroll`](cli-reference.md#quirk-sensor-enroll) | Write the sensor's local `sensor.yaml` (console URL, `sensor_id`, segment, push token, HMAC key); it does not contact the console; the console URL must be `https://`, or `http://` for a loopback host | CLI only |
+| [`quirk sensor push`](cli-reference.md#quirk-sensor-push) | Run a local scan and push the results to the console | Sending is CLI only; the console receives pushes at `POST /api/sensor/push` |
+| [`quirk sensor export-results`](cli-reference.md#quirk-sensor-export-results) | Export results to a .qpush file for air-gap transfer | CLI only |
+| [`quirk sensor merge`](cli-reference.md#quirk-sensor-merge) | Merge sensor data into a unified CBOM and score (see section 8) | Read-only: `GET /api/merge/latest` feeds the Executive page; the merge itself is CLI only |
+| [`quirk console`](cli-reference.md#quirk-console) | Console-side management for distributed sensors | Sensors page lists enrolled sensors (read-only); every action is CLI |
+| [`quirk console import-results`](cli-reference.md#quirk-console-import-results) | Import a .qpush air-gap file into the console | CLI only |
+| [`quirk console enroll`](cli-reference.md#quirk-console-enroll) | Provision a new sensor: write the sensor and token rows and mint a bearer token | CLI only |
+| [`quirk console revoke-sensor`](cli-reference.md#quirk-console-revoke-sensor) | Revoke the active token(s) for a sensor | CLI only |
+| [`quirk errors`](cli-reference.md#quirk-errors) | Print the QU.I.R.K. operator error code reference | CLI only |
+| [`quirk report`](cli-reference.md#quirk-report) | Manage named report branding/template profiles (action `profile`) | CLI only |
+| [`quirk report profile`](cli-reference.md#quirk-report-profile) | Save or list report branding/template profiles | CLI only |
+| [`quirk report profile save`](cli-reference.md#quirk-report-profile-save) | Save the current config's report branding/template settings as a named profile | CLI only |
+| [`quirk report profile list`](cli-reference.md#quirk-report-profile-list) | List saved report profile names | CLI only |
+| [`quirk db`](cli-reference.md#quirk-db) | Database maintenance subcommands (action `migrate`) | CLI only |
+| [`quirk db migrate`](cli-reference.md#quirk-db-migrate) | Idempotent, additive-only schema migration of an existing quirk.db; without `--db` it migrates the database the dashboard uses (see the note below the table) | CLI only |
 
 **Dashboard triage.**
 
@@ -8719,10 +8838,12 @@ A dimension counts as assessed as soon as one of its questions is answered. A sc
 
 - A dimension with no answered question shows a **Not assessed** badge in the Maturity Level column of the Dimension Summary table, and "—" for its Raw and Weighted Score. The stored 0.0 is a placeholder, not a measurement.
 - Not assessed dimensions are left out of the Maturity Distribution buckets, and a line under the buckets reads "1 dimension not assessed" or "N dimensions not assessed".
+- An assessed dimension that scores below 1.0 reads **Below Basic** in the Dimension Summary and is counted in the Maturity Distribution's Below Basic row, the same floor the Overall Maturity card uses.
 - The Dimension Radar still plots an unanswered dimension at 0. That is unchanged in Phase 231.
 - An **Overall Maturity** card, shown once the session has a score, reads the overall score, the maturity level and "N of 4 dimensions assessed" (for example 0.67, Below Basic, "3 of 4 dimensions assessed"). With no dimension assessed it reads "—" and "Indeterminate". The level follows the QRAMM maturity levels (Basic from 1.0, Developing from 1.5, Established from 2.5, Advanced from 3.5, Optimizing from 3.95); an overall below 1.0 reads **Below Basic**, because it is under Basic's own floor. Partly answered dimensions often score 0.0, because a dimension's score is its weakest practice area and an unanswered practice scores 0, so a 0.x overall is common early in an assessment.
 - A dimension whose answers changed after the score was saved shows a **Stale — recalculate** badge, "—" for its Raw and Weighted Score, and is left out of the Maturity Distribution. The card's overall itself reads "Stale — recalculate", with no number, maturity level or "N of 4 dimensions assessed", because the saved overall no longer describes the answers either, and the card adds the line "Stale — recalculate: answers changed after this score was saved". Staleness is detected by comparing answered-question **counts**: changing the value of a question that was already answered does not mark the dimension stale, so run **Calculate Score** after any change to the answers.
-- A score saved before Phase 234 carries no answer counts, and its stored overall still averaged a Not assessed dimension in as 0. Its overall reads "Recalculate to apply the updated overall" instead of a maturity level, and every answered dimension reads "Stale — recalculate", because newer answers cannot be ruled out. Both clear when you run **Calculate Score**. Today you see this state on the print/PDF page, which reads the saved score; the Scorecard tab shows a score only after a fresh Calculate Score.
+- A score saved before Phase 234 carries no answer counts, and its stored overall still averaged a Not assessed dimension in as 0. Its overall reads "Recalculate to apply the updated overall" instead of a maturity level, and every answered dimension reads "Stale — recalculate", because newer answers cannot be ruled out. Both clear when you run **Calculate Score**. You see this state on the print/PDF page and on the Scorecard tab, since both read the saved score; the Scorecard loads the session's saved score when the page opens, and a score calculated during the current visit is never replaced by it.
+- If the question catalog fails to load, the page shows "The question catalog could not be loaded. Select Reload Questions to try again." with a **Reload Questions** button. The Scorecard then says "The question catalog could not be loaded, so per-dimension progress is unavailable." instead of listing every dimension as not assessed. The Dimension Radar labels a dimension that was not assessed "(not assessed)" on a second line by its name (above it on the top axis, so it never runs into the grid), and the Compliance Map tab shows "Scores appear after Calculate Score." until a score exists.
 
 #### Answering after scoring
 
@@ -9042,6 +9163,12 @@ page itself and [Configuration](#configuration) ("Dashboard parity") for the key
 - **Channels are validated at save.** An incomplete or mistyped channel is a 422. The page shows the
   `config.yaml` notifications layer only when `QUIRK_CONFIG_PATH` is set, the file the scheduler reads.
   When server settings cannot be resolved, job submission and the preview return 503 `DASHBOARD-014`.
+- **Saved notification channels cannot reach internal hosts.** `allow_internal` is a `config.yaml`-only
+  option on each notification channel (Slack, email, webhook). The page shows it read-only, a save is refused
+  if it carries the key, and saving replaces the `config.yaml` block, so a channel saved on the page always
+  refuses loopback and private addresses. Cloud-metadata and link-local addresses are refused for every channel
+  either way, when the destination is checked before sending.
+  To deliver to an internal relay or webhook, set `allow_internal: true` in the channel's `config.yaml` block.
 - **Stays in `config.yaml`:** `security.api_token` and `security.cors_origins` (startup-time), file paths,
   report branding, SIEM and ticketing integrations, and install topology.
 

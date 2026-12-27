@@ -125,7 +125,8 @@ class TestHSTSDedup:
             pytest.skip("schemathesis not installed")
 
         n_ops = 5
-        base_url = "http://example.com"
+        # Phase 271 D-04.1: hsts_missing is https-only (RFC 6797 section 8.1).
+        base_url = "https://example.com"
         schema_mock = _build_schema_mock_http(n_ops, base_url)
 
         # All responses: 200, no STS header
@@ -254,7 +255,10 @@ class TestDedupDoesNotCollapseDifferentTypes:
             pytest.skip("schemathesis not installed")
 
         n_ops = 3
-        base_url = "http://example.com"
+        # Phase 271 D-04.1: dispatch over https so hsts_missing can fire; the spec
+        # still declares an http:// server, which is what raises the spec-level row.
+        base_url = "https://example.com"
+        spec_base = "http://example.com"
         schema_mock = _build_schema_mock_http(n_ops, base_url)
 
         responses = [_make_headerless_response(f"{base_url}/endpoint{i}") for i in range(n_ops)]
@@ -275,7 +279,7 @@ class TestDedupDoesNotCollapseDifferentTypes:
             mock_validate.return_value = SimpleNamespace(ok=True, reason="", resolved_ip="")
 
             findings = run_fuzz_scan(
-                spec_dict=_make_multi_path_spec(n_ops, base_url, with_auth=True),
+                spec_dict=_make_multi_path_spec(n_ops, spec_base, with_auth=True),
                 base_url=base_url,
                 cfg=_make_cfg(),
                 budget=n_ops + 5,

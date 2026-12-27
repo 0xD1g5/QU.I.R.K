@@ -30,7 +30,7 @@ is READ-ONLY — no row is ever added or persisted here — and degrades to hone
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -38,12 +38,18 @@ from sqlalchemy.orm import Session
 from quirk.dashboard.api.deps import get_db
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.dashboard.api.middleware.auth import require_auth
-from quirk.dashboard.api.finding_derivation import finding_by_id_and_title
+from quirk.dashboard.api.finding_derivation import (
+    FINDING_KEY_RE,
+    base_finding_key,
+    derive_dashboard_finding_items,
+    finding_by_id_and_title,
+)
 from quirk.dashboard.api.routes.scan import (
     _resolve_scan_endpoints,
     lift_context_for_endpoints,
 )
 from quirk.dashboard.api.schemas import FindingStoryline
+from quirk.errors import format_error
 from quirk.intelligence.remediation import REMEDIATION_KIND_SLUGS, item_progress
 from quirk.models import RemediationItemFingerprint
 from quirk.reports.content_model import ALGO_IMPACT_MAP, REMEDIATION_CATALOG, _classify_finding
@@ -71,6 +77,8 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 _DETAIL_NO_SUCH_ENDPOINT = "Finding not found"
 _DETAIL_NO_SUCH_TITLE = "Finding not found for the given title"
 _DETAIL_INTERNAL_ERROR = "Storyline lookup failed"
+# 272 A-03: the by-key route validates the key by hand and never echoes it.
+_DETAIL_INVALID_KEY = "Invalid finding key"
 
 
 def _theme_lift_for_scan(db: Session, ep: Any, slug: str, scan_id: Optional[str]) -> Optional[int]:
@@ -103,14 +111,42 @@ def _theme_lift_for_scan(db: Session, ep: Any, slug: str, scan_id: Optional[str]
 def _theme_attribution_for_finding(
     db: Session, ep: Any, finding: Any, scan_id: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Legacy wrapper: the theme join for one (endpoint row, finding) pair.
+
+    Passes the row's own host/port/scan_run_id and the 264 lift rule
+    (`_theme_lift_for_scan`: None when the row is not in the resolved set).
+    """
+    return _theme_attribution(
+        db,
+        host=ep.host,
+        port=ep.port,
+        title=finding.title,
+        run_id=ep.scan_run_id,
+        lift_for_slug=lambda slug: _theme_lift_for_scan(db, ep, slug, scan_id),
+        log_id=ep.id if ep is not None else None,
+    )
+
+
+def _theme_attribution(
+    db: Session,
+    *,
+    host: Any,
+    port: Any,
+    title: str,
+    run_id: Optional[str],
+    lift_for_slug: Callable[[str], Optional[int]],
+    log_id: Any = None,
+) -> Dict[str, Any]:
     """The D-08/D-09 theme join, per <interfaces> in 202-05-PLAN.md.
 
-    Read-only. Returns a dict of the six theme_*/finding_position fields,
-    all `None` on any absence branch (A1: no CLI title, no fingerprint
-    match, or no theme; A2: no modelable lift; A3: item_progress total is
-    0) or on ANY internal failure (missing/empty
+    Read-only. Returns a dict of the seven theme_*/finding_position fields.
+    The six value fields are `None` on any absence branch (A1: no CLI title,
+    no fingerprint match, or no theme; A2: no modelable lift; A3:
+    item_progress total is 0) or on ANY internal failure (missing/empty
     `remediation_item_fingerprints` table, including a pre-Phase-179 DB
-    raising `OperationalError: no such table`) — the whole block is wrapped
+    raising `OperationalError: no such table`). The seventh,
+    `theme_status` (Phase 269 D-08), is never `None`: it is `themed`,
+    `no_theme`, or `undeterminable`. The whole block is wrapped
     in the same advisory try/except posture `_derive_roadmap` uses, so a
     fingerprint-join failure never turns a 200 into a 500 and never blanks
     the narrative section assembled independently by the caller.
@@ -133,21 +169,23 @@ def _theme_attribution_for_finding(
         "theme_finding_count": None,
         "theme_closed_count": None,
         "finding_position": None,  # UI-SPEC A4 — see docstring; never computed, always null.
+        # Phase 269 / D-08: undeterminable until a branch below proves otherwise.
+        "theme_status": "undeterminable",
     }
 
     try:
-        cli_title = canonical_cli_title(finding.title)
+        cli_title = canonical_cli_title(title)
         if cli_title is None:
             return result  # A1 — unbridged or unrecognised dashboard title.
 
         fingerprint = TicketingChannel.compute_fingerprint(
-            {"host": ep.host, "port": ep.port, "title": cli_title}
+            {"host": host, "port": port, "title": cli_title}
         )
 
         rows = (
             db.query(RemediationItemFingerprint)
             .filter(
-                RemediationItemFingerprint.scan_run_id == ep.scan_run_id,
+                RemediationItemFingerprint.scan_run_id == run_id,
                 RemediationItemFingerprint.finding_fingerprint == fingerprint,
             )
             .all()
@@ -155,6 +193,7 @@ def _theme_attribution_for_finding(
         slugs = sorted({row.slug for row in rows if row.slug})
 
         if not slugs:
+            result["theme_status"] = "no_theme"
             return result  # A1 — genuinely no theme (e.g. untrusted-CA class).
 
         if len(slugs) == 1:
@@ -190,23 +229,24 @@ def _theme_attribution_for_finding(
                 )
 
         result["theme_slug"] = slug
+        result["theme_status"] = "themed"
         result["theme_title"] = _TITLE_FOR_SLUG.get(slug)
 
-        closed_count, total_count = item_progress(db, scan_run_id=ep.scan_run_id, slug=slug)
+        closed_count, total_count = item_progress(db, scan_run_id=run_id, slug=slug)
         if total_count > 0:
             # Never write 0 for a genuinely-zero total (A3's territory) —
             # `0 of 0` / `1 of 0` / `1 of null` are all UI-SPEC-forbidden.
             result["theme_finding_count"] = total_count
             result["theme_closed_count"] = closed_count
 
-        result["theme_score_lift"] = _theme_lift_for_scan(db, ep, slug, scan_id)
+        result["theme_score_lift"] = lift_for_slug(slug)
 
         return result
     except Exception:
         logger.exception(
             "Theme attribution join failed for finding_id=%s (advisory-only, "
             "degrading to honest absence)",
-            ep.id if ep is not None else None,
+            log_id,
         )
         return {
             "theme_slug": None,
@@ -215,7 +255,64 @@ def _theme_attribution_for_finding(
             "theme_finding_count": None,
             "theme_closed_count": None,
             "finding_position": None,
+            "theme_status": "undeterminable",
         }
+
+
+def _narrative_fields(finding: Any) -> Dict[str, Optional[str]]:
+    """Catalog-sourced narrative, quantum impact and remediation for one finding.
+
+    Shared by the legacy (id, title) route and the by-key route (272 D-07).
+    """
+    narrative: Optional[str] = None
+    quantum_impact: Optional[str] = None
+    remediation_guidance: Optional[str] = None
+
+    # _classify_finding reads severity/title/description/category/
+    # check_id (quirk/reports/content_model.py:690-710). FindingItem has
+    # no `category` or `check_id` counterpart, so only the three fields
+    # it actually carries are supplied.
+    classify_input: Dict[str, Any] = {
+        "severity": finding.severity,
+        "title": finding.title,
+        "description": finding.description or "",
+    }
+    crypto_class = _classify_finding(classify_input)
+
+    if crypto_class is not None:
+        # ALGO_IMPACT_MAP[key] is a 3-tuple:
+        # (risk_label, impact_sentence, quantum_risk_sentence)
+        # (quirk/reports/content_model.py:230-232).
+        #
+        # narrative: composed the same way the executive report composes
+        # risk_label + impact_sentence — mirrors the markdown join at
+        # quirk/reports/executive.py:432
+        # (f"- **{risk.risk_label}** — {risk.impact_sentence}"), minus
+        # the markdown emphasis since this is a plain-text API field.
+        #
+        # quantum_impact: index [2] verbatim — the same composition
+        # findings_evaluator._build_finding uses for its own
+        # `quantum_risk` field (quirk/engine/findings_evaluator.py:122-125).
+        #
+        # remediation_guidance: REMEDIATION_CATALOG[key] verbatim — the
+        # same composition findings_evaluator._build_finding uses for its
+        # own `recommendation` field when a catalog entry exists
+        # (quirk/engine/findings_evaluator.py:115-116). No fallback
+        # boilerplate (NIST_IR_8547_DEPRECATION) is appended here: that
+        # branch only fires in _build_finding when there is NO catalog
+        # match, which is exactly the case this route leaves as honest
+        # `None` per D-07 rather than authoring new text.
+        if crypto_class in ALGO_IMPACT_MAP:
+            risk_label, impact_sentence, quantum_risk_sentence = ALGO_IMPACT_MAP[crypto_class]
+            narrative = f"{risk_label} — {impact_sentence}"
+            quantum_impact = quantum_risk_sentence
+        if crypto_class in REMEDIATION_CATALOG:
+            remediation_guidance = REMEDIATION_CATALOG[crypto_class]
+    return {
+        "narrative": narrative,
+        "quantum_impact": quantum_impact,
+        "remediation_guidance": remediation_guidance,
+    }
 
 
 @router.get(
@@ -243,6 +340,11 @@ def get_finding_storyline(
     scan the dashboard has selected, the same value the roadmap request
     sends. The theme lift is computed over that scan's resolved endpoint
     set; an unresolvable or stale `scan_id` gives a None lift with a 200.
+
+    Phase 272 D-08: the response carries `finding_key`, the BASE key
+    (`base_finding_key`, no `-N` suffix). It needs no scan derivation, so for
+    a finding that collided with another in the scan's list it may differ from
+    the list's key by that suffix. Use the by-key route for exact resolution.
     """
     try:
         ep, finding = finding_by_id_and_title(db, finding_id, title)
@@ -262,50 +364,7 @@ def get_finding_storyline(
         raise HTTPException(status_code=404, detail=_DETAIL_NO_SUCH_TITLE)
 
     try:
-        narrative: Optional[str] = None
-        quantum_impact: Optional[str] = None
-        remediation_guidance: Optional[str] = None
-
-        # _classify_finding reads severity/title/description/category/
-        # check_id (quirk/reports/content_model.py:690-710). FindingItem has
-        # no `category` or `check_id` counterpart, so only the three fields
-        # it actually carries are supplied.
-        classify_input: Dict[str, Any] = {
-            "severity": finding.severity,
-            "title": finding.title,
-            "description": finding.description or "",
-        }
-        crypto_class = _classify_finding(classify_input)
-
-        if crypto_class is not None:
-            # ALGO_IMPACT_MAP[key] is a 3-tuple:
-            # (risk_label, impact_sentence, quantum_risk_sentence)
-            # (quirk/reports/content_model.py:230-232).
-            #
-            # narrative: composed the same way the executive report composes
-            # risk_label + impact_sentence — mirrors the markdown join at
-            # quirk/reports/executive.py:432
-            # (f"- **{risk.risk_label}** — {risk.impact_sentence}"), minus
-            # the markdown emphasis since this is a plain-text API field.
-            #
-            # quantum_impact: index [2] verbatim — the same composition
-            # findings_evaluator._build_finding uses for its own
-            # `quantum_risk` field (quirk/engine/findings_evaluator.py:122-125).
-            #
-            # remediation_guidance: REMEDIATION_CATALOG[key] verbatim — the
-            # same composition findings_evaluator._build_finding uses for its
-            # own `recommendation` field when a catalog entry exists
-            # (quirk/engine/findings_evaluator.py:115-116). No fallback
-            # boilerplate (NIST_IR_8547_DEPRECATION) is appended here: that
-            # branch only fires in _build_finding when there is NO catalog
-            # match, which is exactly the case this route leaves as honest
-            # `None` per D-07 rather than authoring new text.
-            if crypto_class in ALGO_IMPACT_MAP:
-                risk_label, impact_sentence, quantum_risk_sentence = ALGO_IMPACT_MAP[crypto_class]
-                narrative = f"{risk_label} — {impact_sentence}"
-                quantum_impact = quantum_risk_sentence
-            if crypto_class in REMEDIATION_CATALOG:
-                remediation_guidance = REMEDIATION_CATALOG[crypto_class]
+        narrative_fields = _narrative_fields(finding)
 
         # 202-05 (STORY-02, D-06/D-08/D-09): the theme-attribution join is
         # independent of the narrative assembly above — its own advisory
@@ -317,13 +376,102 @@ def get_finding_storyline(
 
         return FindingStoryline(
             finding_id=finding_id,
-            narrative=narrative,
-            quantum_impact=quantum_impact,
-            remediation_guidance=remediation_guidance,
+            finding_key=base_finding_key(
+                ep.host, ep.port, finding.title, getattr(finding, "instance", None)
+            ),
+            **narrative_fields,
             **theme_fields,
         )
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — deliberate catch-all, see T-202-08
         logger.exception("Storyline narrative assembly failed for finding_id=%s", finding_id)
+        raise HTTPException(status_code=500, detail=_DETAIL_INTERNAL_ERROR) from exc
+
+
+@router.get(
+    "/findings/by-key/{finding_key}/storyline",
+    response_model=FindingStoryline,
+)
+def get_finding_storyline_by_key(
+    finding_key: str,
+    scan_id: Optional[str] = Query(
+        default=None,
+        max_length=64,
+        description="scan_id of the selected scan; omit for latest",
+    ),
+    segment: Optional[str] = Query(
+        default=None,
+        min_length=1,
+        description="Filter by segment label, as /api/scan/latest; omit for all",
+    ),
+    db: Session = Depends(get_db),
+) -> FindingStoryline:
+    """Phase 272 D-07: one finding's storyline, resolved by `finding_key`.
+
+    The scan is resolved with `_resolve_scan_endpoints` and the segment filter
+    is applied exactly as `/api/scan/latest` applies it, then the same
+    `derive_dashboard_finding_items` recipe runs and the item whose
+    `finding_key` matches is returned. So a finding with no row id (identity,
+    container) and the email, broker, code-signing and bearer findings open
+    like any TLS finding.
+
+    Resolution is within ONE derived list: a segment-filtered derivation can
+    suffix a collided key differently from the unfiltered one (Pitfall 1). The
+    dashboard sends no segment (D-09). No caching (D-10).
+
+    The key is untrusted path input: it is a plain `str`, validated by hand
+    against `FINDING_KEY_RE` (A-03) so a malformed value gets a fixed 422 that
+    never echoes it, and it is only ever compared in Python, never put in SQL.
+    The theme join hashes the canonical CLI title through
+    `TicketingChannel.compute_fingerprint` (never the key) and takes its lift
+    from the UNFILTERED resolved endpoints (A-08).
+    """
+    if not FINDING_KEY_RE.fullmatch(finding_key):
+        raise HTTPException(status_code=422, detail=_DETAIL_INVALID_KEY)
+
+    # Resolver errors (400 bad scan_id, 404 no such scan) propagate as-is.
+    all_eps, _latest_ts, coverage_run_id = _resolve_scan_endpoints(db, scan_id)
+    endpoints = all_eps
+    if segment is not None:
+        endpoints = [ep for ep in endpoints if ep.segment == segment]
+        if not endpoints:
+            raise HTTPException(status_code=404, detail=format_error("DASHBOARD-006"))
+
+    try:
+        match = None
+        for item in derive_dashboard_finding_items(endpoints):
+            if item.finding_key == finding_key:
+                match = item
+                break
+        if match is None:
+            raise HTTPException(status_code=404, detail=_DETAIL_NO_SUCH_ENDPOINT)
+
+        lift_cache: Dict[str, Dict[str, Any]] = {}
+
+        def _lift(slug: str) -> Optional[int]:
+            if "ctx" not in lift_cache:
+                lift_cache["ctx"] = lift_context_for_endpoints(db, all_eps, coverage_run_id)
+            return lift_cache["ctx"].get(slug)
+
+        theme_fields = _theme_attribution(
+            db,
+            host=match.host,
+            port=match.port,
+            title=match.title,
+            run_id=coverage_run_id,
+            lift_for_slug=_lift,
+            log_id=match.id,
+        )
+        return FindingStoryline(
+            finding_id=match.id,
+            finding_key=match.finding_key,
+            **_narrative_fields(match),
+            **theme_fields,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — deliberate catch-all, see T-202-08
+        # Constant message: never the key, scan_id or title (A-03).
+        logger.exception("Storyline by-key lookup failed")
         raise HTTPException(status_code=500, detail=_DETAIL_INTERNAL_ERROR) from exc

@@ -265,3 +265,23 @@ describe("PrintQRAMM — Phase 231 three-state print rendering", () => {
     expect(css).not.toContain(".tier-manual")
   })
 })
+
+// Phase 269 D-18 IN-04 / U-09: the print radar labels a not-assessed dimension on a second line.
+describe("PrintPage QRAMM radar — not-assessed labels", () => {
+  it("adds a (not assessed) second line for ITR (pending) only", async () => {
+    const section = await renderQramm()
+    const svg = section.querySelector("svg.qramm-radar")
+    expect(svg).not.toBeNull()
+    const label = (dim: string) =>
+      Array.from(svg!.querySelectorAll("text")).find((t) => t.querySelector("tspan")?.textContent === dim)
+    const second = (dim: string) => label(dim)?.querySelectorAll("tspan")[1]?.textContent
+    expect(label("ITR")).toBeTruthy()
+    expect(second("ITR")).toBe("(not assessed)")
+    expect(label("ITR")!.querySelectorAll("tspan")[1].getAttribute("dy")).toBe("16")
+    for (const dim of ["CVI", "SGRM", "DPE"]) {
+      expect(label(dim)).toBeTruthy()
+      expect(second(dim)).toBeUndefined()
+    }
+  })
+})
+

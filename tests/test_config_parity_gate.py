@@ -167,3 +167,39 @@ def test_yaml_only_reasons_are_documented():
     ]
     assert missing == []
     assert check_parity() == []
+
+
+def _notify_internal_channels() -> set[str]:
+    import dataclasses
+    import typing
+
+    from quirk.notify.config import NotifyCfg
+
+    out = set()
+    for name, hint in typing.get_type_hints(NotifyCfg).items():
+        for arg in typing.get_args(hint):
+            if dataclasses.is_dataclass(arg) and any(
+                f.name == "allow_internal" for f in dataclasses.fields(arg)
+            ):
+                out.add(name)
+    return out
+
+
+def test_notify_allow_internal_keys_enumerated_and_yaml_only():
+    from quirk.util.server_settings import YAML_ONLY_REASONS
+
+    keys = set(enumerate_config_keys())
+    for ch in ("email", "webhook", "slack"):
+        k = f"notifications.{ch}.allow_internal"
+        assert k in keys
+        assert CONFIG_KEY_DISPOSITIONS[k].kind == "yaml-only"
+        assert CONFIG_KEY_DISPOSITIONS[k].target == YAML_ONLY_REASONS[k]
+
+
+def test_notify_allow_internal_enumerator_follows_dataclasses():
+    got = {
+        k.split(".")[1]
+        for k in cp._notify_internal_keys()
+    }
+    assert got == _notify_internal_channels()
+    assert got  # derived, non-empty

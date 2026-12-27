@@ -1,16 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v5.33
-milestone_name: Evidence Truth
-status: milestone_complete
-last_updated: "2026-12-24T01:30:00.000Z"
-last_activity: "2026-12-23 -- v5.33 Evidence Truth CLOSED and archived (shipped as 5.33.0; audit tech_debt accepted by the operator; stale row 261222-cbom-tls-component-for-starttls-not-offered closed, P2 261223-fuzz-http-creds-row-has-no-rendered-finding-title opened); next /gsd-new-milestone"
+milestone: v5.34
+milestone_name: Operator Surfaces Truth
+status: executing
+last_updated: "2026-12-25T18:00:00.000Z"
+last_activity: "2026-12-25 -- Phase 273 Generated CLI Reference complete (VERIFICATION done, branch CI green at 372e594f); STOP before Phase 274 (release) and the milestone audit"
 progress:
-  total_phases: 6
+  total_phases: 7
   completed_phases: 6
-  total_plans: 52
-  completed_plans: 52
-  percent: 100
+  total_plans: 48
+  completed_plans: 48
+  percent: 86
 ---
 
 # Project State
@@ -501,7 +501,7 @@ See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1658,6 +1658,12 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
   `### Roadmap Evolution` under Accumulated Context instead of using this section. Hand-edited instead.
 
 ## Current Position
+
+Phase: 274 of 268–274 (next; operator-gated release)
+Plan: — (Phases 268–273 complete on v534-open; 274 Release 5.34.0 not started)
+Status: Phase 273 complete 2026-12-25 (6/6 plans + 1 early-CI fix + 11 review fixes incl. WR-04 --resume-scan-id reads checkpoints from the DB they were written to; generated docs/cli-reference.md with an AST coverage gate and a byte-match freshness gate, byte-identical on 3.11 and 3.14; operators-guide §21 and configuration.md link to it; branch CI green at `372e594f`, Python CI 51762999944 + Dashboard Quality 51763003116). Phase 272 complete 2026-12-25 (7/7 plans + 9 review fixes incl. WR-01 broker first-row-wins pinned to row id; finding_key on every derived finding, by-key Storyline route, service-finding provenance, participant sensor_set with SCOPE_SIGNATURE_VERSION kept at 2.0.0; branch CI green at `b99bcb2d`, Python CI 51739102643 + Dashboard Quality 51739105290; UAT-272-08 GAP and 272-HUMAN-UAT item 1 open). Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
+
+## v5.33 Close Record — superseded as Current Position 2026-12-24 (v5.34 opened)
 
 Phase: None — between milestones. v5.33 Evidence Truth (Phases 262–267) closed and archived 2026-12-23.
 Plan: —

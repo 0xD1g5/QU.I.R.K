@@ -66,6 +66,18 @@ async function open() {
   await screen.findByRole("heading", { level: 2, name: "Target security" })
 }
 
+const EMAIL_INTERNAL = (flag: boolean): Record<string, Record<string, unknown>> => ({
+  email: {
+    smtp_host: "smtp.corp.example",
+    smtp_from: "q@corp.example",
+    recipients: ["a@corp.example"],
+    allow_internal: flag,
+  },
+})
+
+const INTERNAL_REASON =
+  "Server policy: lets this channel reach loopback and private addresses, which loosens the SSRF guard. Set it in config.yaml; a channel saved on this page cannot reach internal hosts. Cloud-metadata and link-local addresses are refused when the destination is checked before sending."
+
 describe("ServerSettingsPage sections", () => {
   it("Save Target Security is disabled until the section changes", async () => {
     await open()
@@ -189,6 +201,68 @@ describe("ServerSettingsPage sections", () => {
         slack: { slack_webhook_env: "QUIRK_NOTIFY_SLACK_WEBHOOK" },
       },
     })
+  })
+
+  it("shows the config.yaml internal-hosts line and the save notice for an opted-in channel", async () => {
+    current = { notifications: { source: "config.yaml", value: EMAIL_INTERNAL(true) } }
+    await open()
+    const line = document.getElementById("notify-email-internal")
+    expect(line).not.toBeNull()
+    expect(line?.textContent).toContain("Internal hosts: allowed by config.yaml")
+    expect(line?.textContent).toContain(
+      "Set in config.yaml only. This lets the channel reach loopback and private addresses; cloud-metadata and link-local addresses are refused when the destination is checked before sending.",
+    )
+    expect(line?.querySelector('[role="switch"]')).toBeNull()
+    const notice = document.getElementById("notifications-internal-notice")
+    expect(notice?.getAttribute("role")).toBe("note")
+    expect(notice?.textContent).toBe(
+      "Saving here replaces the notifications block from config.yaml. Channels saved on this page cannot reach internal hosts. To keep internal delivery, edit config.yaml instead.",
+    )
+  })
+
+  it("shows neither the line nor the notice when allow_internal is false or absent", async () => {
+    current = { notifications: { source: "config.yaml", value: EMAIL_INTERNAL(false) } }
+    const first = render(
+      <MemoryRouter>
+        <ServerSettingsPage />
+      </MemoryRouter>,
+    )
+    await screen.findByRole("heading", { level: 2, name: "Target security" })
+    expect(document.getElementById("notify-email-internal")).toBeNull()
+    expect(document.getElementById("notifications-internal-notice")).toBeNull()
+    first.unmount()
+    const noKey = EMAIL_INTERNAL(false)
+    delete (noKey.email as Record<string, unknown>).allow_internal
+    current = { notifications: { source: "config.yaml", value: noKey } }
+    await open()
+    expect(document.getElementById("notify-email-internal")).toBeNull()
+    expect(document.getElementById("notifications-internal-notice")).toBeNull()
+  })
+
+  it("shows neither the line nor the notice for an admin-saved block", async () => {
+    current = { notifications: { source: "admin", value: EMAIL_INTERNAL(true) } }
+    await open()
+    expect(document.getElementById("notify-email-internal")).toBeNull()
+    expect(document.getElementById("notifications-internal-notice")).toBeNull()
+  })
+
+  it("never sends allow_internal in the saved notifications payload", async () => {
+    current = { notifications: { source: "config.yaml", value: EMAIL_INTERNAL(true) } }
+    await open()
+    fireEvent.change(screen.getByLabelText("SMTP host"), { target: { value: "smtp2.corp.example" } })
+    await userEvent.click(screen.getByRole("button", { name: "Save Notifications" }))
+    await waitFor(() => expect(puts).toHaveLength(1))
+    const sent = puts[0].notifications as Record<string, Record<string, unknown>>
+    expect(sent.email.smtp_host).toBe("smtp2.corp.example")
+    expect(JSON.stringify(puts[0])).not.toContain("allow_internal")
+  })
+
+  it("lists the three notification allow_internal keys in the config.yaml-only card with the server-policy reason", async () => {
+    await open()
+    for (const ch of ["email", "webhook", "slack"]) {
+      expect(screen.getByText(`notifications.${ch}.allow_internal`)).toBeDefined()
+    }
+    expect(screen.getAllByText(INTERNAL_REASON)).toHaveLength(3)
   })
 
   it("retention saves both day values", async () => {

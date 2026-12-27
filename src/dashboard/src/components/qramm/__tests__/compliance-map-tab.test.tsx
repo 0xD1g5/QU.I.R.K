@@ -265,3 +265,146 @@ describe("ComplianceMapTab — Phase 231 QRAMM-17 refetch after Calculate Score"
     expect(screen.getByRole("status").textContent).toBe("")
   })
 })
+
+// Phase 269 D-16 (QRAMM-21): a failed post-score reload disarms the pending announcement, so a
+// later successful load never speaks "Compliance map updated." for a reload that failed.
+describe("ComplianceMapTab — Phase 269 D-16 announcement disarm", () => {
+  it("does not announce after a failed reload, even when a later load succeeds", async () => {
+    let mapIndex = 0
+    fetchSpy.mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/score")) {
+        return { ok: true, status: 200, json: async () => SCORE_RESPONSE }
+      }
+      mapIndex += 1
+      if (mapIndex === 2) return { ok: false, status: 500, json: async () => ({}) }
+      return { ok: true, status: 200, json: async () => UNSCORED_CONTRACT_ROWS }
+    })
+    const { rerender } = renderTab(1)
+    await waitFor(() => expect(mapCalls()).toHaveLength(1))
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(2))
+    expect(await screen.findByText("Could not load compliance map")).toBeTruthy()
+
+    rerender(
+      <QRAMMContext.Provider value={ctxValue({ sessionId: 2 })}>
+        <ComplianceMapTab />
+      </QRAMMContext.Provider>
+    )
+    await waitFor(() => expect(mapCalls()).toHaveLength(3))
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    await new Promise((r) => setTimeout(r, 10))
+    expect(screen.queryByText("Compliance map updated.")).toBeNull()
+    expect(screen.getByRole("status").textContent).toBe("")
+  })
+})
+
+// Phase 269 review WR-05: the announcement arm belongs to the request that consumed it, so a
+// stale or cancelled request can neither disarm a newer one nor leave the arm set.
+describe("ComplianceMapTab — Phase 269 review WR-05 per-request announcement", () => {
+  function heldMapStub() {
+    const releases: Array<(ok: boolean) => void> = []
+    let mapIndex = 0
+    fetchSpy.mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/score")) {
+        return { ok: true, status: 200, json: async () => SCORE_RESPONSE }
+      }
+      mapIndex += 1
+      if (mapIndex === 1) return { ok: true, status: 200, json: async () => UNSCORED_CONTRACT_ROWS }
+      const ok = await new Promise<boolean>((resolve) => { releases.push(resolve) })
+      return ok
+        ? { ok: true, status: 200, json: async () => UNSCORED_CONTRACT_ROWS }
+        : { ok: false, status: 500, json: async () => ({}) }
+    })
+    return releases
+  }
+
+  it("a stale reload that rejects does not disarm the newer reload's announcement", async () => {
+    const releases = heldMapStub()
+    renderTab(1)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(2))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Calculate Score" })).toBeTruthy())
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(3))
+    await waitFor(() => expect(releases).toHaveLength(2))
+
+    releases[0](false)
+    await new Promise((r) => setTimeout(r, 10))
+    releases[1](true)
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Compliance map updated.")
+    )
+    expect(screen.queryByText("Could not load compliance map")).toBeNull()
+  })
+
+  it("a cancelled reload does not leave the arm set for a later sessionId-change load", async () => {
+    const releases = heldMapStub()
+    const { rerender } = renderTab(1)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(2))
+    await waitFor(() => expect(releases).toHaveLength(1))
+    rerender(
+      <QRAMMContext.Provider value={ctxValue({ sessionId: 2 })}>
+        <ComplianceMapTab />
+      </QRAMMContext.Provider>
+    )
+    await waitFor(() => expect(mapCalls()).toHaveLength(3))
+    await waitFor(() => expect(releases).toHaveLength(2))
+    releases[0](true)
+    await new Promise((r) => setTimeout(r, 10))
+    releases[1](true)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    await new Promise((r) => setTimeout(r, 10))
+    expect(screen.getByRole("status").textContent).toBe("")
+  })
+})
+
+// Phase 269 D-18 IN-01 / U-10: the pre-score caption explains the "—" cells and only shows
+// while the session has no score.
+describe("ComplianceMapTab — Phase 269 pre-score caption", () => {
+  const CAPTION = "Scores appear after Calculate Score."
+
+  it("shows the caption above the table while there is no score and drops it once scored", async () => {
+    // Review WR-03: "scored" is what the table shows (rows carrying relevance_score after the
+    // post-Calculate reload), not client context.
+    routeStub("ok", [UNSCORED_CONTRACT_ROWS, CONTRACT_ROWS])
+    renderTab(1)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    const caption = screen.getByText(CAPTION)
+    const table = screen.getByRole("table", { name: /QRAMM compliance framework coverage/ })
+    expect(
+      caption.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    clickCalculate()
+    await waitFor(() => expect(mapCalls()).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByText(CAPTION)).toBeNull())
+  })
+
+  it("269 review WR-03: no caption when the rows carry scores but the context has none", async () => {
+    routeStub("ok", [CONTRACT_ROWS])
+    renderTab(1)
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    expect(screen.queryByText(CAPTION)).toBeNull()
+  })
+
+  it("269 review WR-03: the caption shows for unscored rows even when the context holds a score", async () => {
+    routeStub("ok", [UNSCORED_CONTRACT_ROWS])
+    render(
+      <QRAMMContext.Provider
+        value={ctxValue({ sessionId: 1, scoreResult: SCORE_RESPONSE as unknown as ScoreResult })}
+      >
+        <ComplianceMapTab />
+      </QRAMMContext.Provider>
+    )
+    await screen.findByText("Cryptographic Discovery & Inventory Management")
+    expect(screen.getByText(CAPTION)).toBeTruthy()
+  })
+})
+

@@ -26,6 +26,11 @@ from quirk.reports.content_model import (
     _classify_finding,
 )
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
+from quirk.scanner.rest_fuzz_catalog import (
+    REST_FUZZ_OBSERVED_KINDS,
+    REST_FUZZ_SEVERITY,
+    has_observation_for,
+)
 from quirk.scanner.saml_scanner import OIDC_ALG_SEVERITY
 from quirk.scanner.target_outcome import (
     COVERAGE_SKIP_ADVISORY_CATEGORIES,
@@ -823,6 +828,147 @@ def _postprocess_findings(cfg, endpoints, findings: List[Dict[str, Any]]) -> Lis
     return _dedupe_findings(findings)
 
 
+def legacy_tls_versions_finding(host: str, port: int) -> Dict[str, Any]:
+    """LOW "Legacy TLS versions allowed (TLS 1.0/1.1)" for ``host:port``.
+
+    Phase 271 D-07: extracted verbatim from the TLS branch of
+    ``evaluate_endpoints``. The TLS scanner and the REST fuzz path
+    (``rest_fuzz_findings``) both call it, so the same fact at one host:port
+    dedupes to a single finding. Any edit to this text changes both surfaces.
+    """
+    return _build_finding(
+        severity="LOW",
+        host=host,
+        port=port,
+        title="Legacy TLS versions allowed (TLS 1.0/1.1)",
+        description=(
+            "This service accepts TLS 1.0 or TLS 1.1, protocols deprecated "
+            "by the IETF (RFC 8996) and prohibited by PCI-DSS, FedRAMP, and "
+            "most enterprise security baselines. Attackers can downgrade "
+            "connections and exploit known cipher weaknesses."
+        ),
+        recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
+    )
+
+
+def weak_tls_cipher_finding(host: str, port: int) -> Dict[str, Any]:
+    """HIGH "Weak TLS cipher suites accepted" for ``host:port``.
+
+    Phase 271 D-07: extracted verbatim from the TLS branch of
+    ``evaluate_endpoints`` (Phase 236 D-02). Shared with the REST fuzz path so
+    the same fact at one host:port dedupes to a single finding. Any edit to
+    this text changes both surfaces.
+    """
+    return _build_finding(
+        severity="HIGH",
+        host=host,
+        port=port,
+        title="Weak TLS cipher suites accepted",
+        description=(
+            "The endpoint accepts weak cipher suites (RC4, 3DES, NULL, "
+            "EXPORT or MD5-based suites) or the SSLv2/SSLv3 protocols, "
+            "which are cryptographically broken and allow traffic to be "
+            "decrypted or downgraded."
+        ),
+        recommendation=(
+            "Remove RC4/3DES/NULL/EXPORT/MD5 suites and SSLv2/SSLv3, and keep "
+            "only AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
+        ),
+    )
+
+
+def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
+    """Findings for one REST_FUZZ row (Phase 271 D-01/D-05/D-06).
+
+    The one builder both derivers call: ``evaluate_endpoints`` (report) and
+    ``findings_for_endpoint`` (dashboard). The row kind is ``service_detail``.
+
+    * D-01: severity is read from ``REST_FUZZ_SEVERITY``, never from the stored
+      row, so a stored row with a stale severity still scores correctly.
+    * D-05 / A-11: ``cipher_weak``, ``tls_downgrade_accepted``, ``hsts_missing``
+      and ``alg_confusion`` raise a finding only when the row carries the
+      ``rest_fuzz_observed:`` marker with that kind's payload (271 review
+      IN-01); a stored row written before the probe fix raises no finding.
+      ``http_creds`` is read from the spec and needs none.
+    * D-07: the two TLS kinds reuse the TLS scanner's titles through
+      ``weak_tls_cipher_finding`` / ``legacy_tls_versions_finding``.
+    * INFO kinds (probe_skipped, "schemathesis not installed") and unknown
+      values raise nothing.
+
+    A-08: closure does not auto-close REST_FUZZ findings (Phase 272).
+    """
+    kind = (getattr(e, "service_detail", "") or "").strip()
+    if kind not in REST_FUZZ_SEVERITY:
+        return []
+    if kind in REST_FUZZ_OBSERVED_KINDS and not has_observation_for(
+        kind, getattr(e, "tls_enum_notes", None)
+    ):
+        return []
+    host = getattr(e, "host", "")
+    port = int(getattr(e, "port", 0) or 0)
+    if kind == "cipher_weak":
+        return [weak_tls_cipher_finding(host, port)]
+    if kind == "tls_downgrade_accepted":
+        return [legacy_tls_versions_finding(host, port)]
+    if kind == "alg_confusion":
+        return [_build_finding(
+            severity=REST_FUZZ_SEVERITY["alg_confusion"],
+            host=host,
+            port=port,
+            title="JWT algorithm confusion: server accepted a forged HS256 token",
+            description=(
+                "The API accepted a token that QUIRK re-signed with HS256 using "
+                "the server's published verification key as the shared secret. "
+                "Anyone who can read that public key can mint tokens the API "
+                "accepts, which is an authentication bypass."
+            ),
+            recommendation=(
+                "Pin the accepted algorithm per key on the server and never take "
+                "it from the token header. Reject HS256 wherever an asymmetric "
+                "key verifies the token."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )]
+    if kind == "hsts_missing":
+        return [_build_finding(
+            severity=REST_FUZZ_SEVERITY["hsts_missing"],
+            host=host,
+            port=port,
+            title="HSTS header missing on HTTPS API",
+            description=(
+                "The API answered over HTTPS without a Strict-Transport-Security "
+                "header, so a client sent to the http:// address can be "
+                "downgraded before TLS starts."
+            ),
+            recommendation=(
+                "Send Strict-Transport-Security with a max-age of at least "
+                "31536000 on every HTTPS response."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )]
+    # http_creds
+    return [_build_finding(
+        severity=REST_FUZZ_SEVERITY["http_creds"],
+        host=host,
+        port=port,
+        title="Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
+        description=(
+            "The OpenAPI spec declares an http:// server and also declares "
+            "authentication, so a client that follows the spec sends its "
+            "credentials in plaintext. This is read from the spec; it was not "
+            "tested against the server."
+        ),
+        recommendation=(
+            "Change the spec's servers to https:// and serve the API only "
+            "over TLS."
+        ),
+        use_catalog_recommendation=False,
+        quantum_vulnerable=False,
+    )]
+
+
 def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
     """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
 
@@ -1336,6 +1482,12 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
         if scan_error_is_terminal(e):
             continue
 
+        # Phase 271 D-06: REST fuzz rows get their findings from the one
+        # builder the dashboard also calls, then skip the generic branches.
+        if proto == "REST_FUZZ":
+            findings.extend(rest_fuzz_findings(e))
+            continue
+
         if proto == "HTTP":
             findings.append(_build_finding(
                 severity="HIGH",
@@ -1389,19 +1541,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     ),
                 ))
             elif _has_legacy_tls_versions(e):
-                findings.append(_build_finding(
-                    severity="LOW",
-                    host=host,
-                    port=port,
-                    title="Legacy TLS versions allowed (TLS 1.0/1.1)",
-                    description=(
-                        "This service accepts TLS 1.0 or TLS 1.1, protocols deprecated "
-                        "by the IETF (RFC 8996) and prohibited by PCI-DSS, FedRAMP, and "
-                        "most enterprise security baselines. Attackers can downgrade "
-                        "connections and exploit known cipher weaknesses."
-                    ),
-                    recommendation="Disable TLS 1.0/1.1 and standardize on TLS 1.2+ (prefer TLS 1.3).",
-                ))
+                findings.append(legacy_tls_versions_finding(host, port))
 
             # BUG-01: Legacy cipher suites (non-AEAD, non-PFS). Phase 256 D-12:
             # one helper shared with the dashboard.
@@ -1411,22 +1551,7 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
             # SSLv2/SSLv3) are HIGH. Independent of the LOW legacy-suites site above:
             # distinct column (tls_weak_ciphers_present), never merged (T-236-10).
             if getattr(e, "tls_weak_ciphers_present", False):
-                findings.append(_build_finding(
-                    severity="HIGH",
-                    host=host,
-                    port=port,
-                    title="Weak TLS cipher suites accepted",
-                    description=(
-                        "The endpoint accepts weak cipher suites (RC4, 3DES, NULL, "
-                        "EXPORT or MD5-based suites) or the SSLv2/SSLv3 protocols, "
-                        "which are cryptographically broken and allow traffic to be "
-                        "decrypted or downgraded."
-                    ),
-                    recommendation=(
-                        "Remove RC4/3DES/NULL/EXPORT/MD5 suites and SSLv2/SSLv3, and keep "
-                        "only AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
-                    ),
-                ))
+                findings.append(weak_tls_cipher_finding(host, port))
 
             # BUG-02: Certificate expiry
             cert_not_after = getattr(e, "cert_not_after", None)
@@ -1626,7 +1751,16 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
     These findings are merged into the main findings list before _dedupe_findings()
     runs in evaluate_endpoints(); layered findings (D-11) survive because titles differ.
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _email_pairs(endpoints)]
+
+
+def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_email_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1640,7 +1774,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         # plaintext broker listeners; text shared with the Motion tab (D-16).
         if is_starttls_not_offered_row(e):
             desc, rec = starttls_not_offered_text(e)
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1653,7 +1787,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         # EMAIL-08: STARTTLS downgrade risk — port 25 ONLY, only when TLS
         # actually negotiated (predicate shared with the Motion tab, D-16).
         if is_starttls_downgrade_row(e):
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1682,7 +1816,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
         ) and "ECDHE" not in cipher and "DHE-" not in cipher
 
         if is_rsa_kex and tls_version:
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1703,7 +1837,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
         elif pfs is False and tls_version and tls_version != "TLSv1.3":
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1721,7 +1855,7 @@ def evaluate_email_endpoints(endpoints) -> List[Dict[str, Any]]:
                 quantum_vulnerable=True,
             ))
 
-    return findings
+    return pairs
 
 
 # Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
@@ -1756,19 +1890,24 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
     Weak-cipher findings (HIGH) for TLS_RSA_WITH_*, 3DES, RC4, or non-AEAD *-SHA on
     any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _broker_pairs(endpoints)]
+
+
+def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_broker_endpoints (272 D-11); first row wins."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
     # Phase 256 D-20: one finding per (host, port, title). The three broker
     # drivers share one port_overrides map, so one endpoint can arrive as rows
     # under several broker labels.
     seen: set = set()
 
-    def _emit(finding: Dict[str, Any], label: str) -> None:
+    def _emit(row: Any, finding: Dict[str, Any], label: str) -> None:
         key = (finding.get("host"), finding.get("port"), finding.get("title"))
         if key in seen:
             return
         seen.add(key)
         # Phase 256 D-22: broker findings carry the source row's protocol label.
-        findings.append(dict(finding, protocol=label))
+        pairs.append((dict(finding, protocol=label), row))
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1778,7 +1917,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
         tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Kafka listener detected",
                 description=(
@@ -1790,7 +1929,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
             ), protocol)
             continue
         if protocol == "AMQP-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext AMQP listener detected",
                 description=(
@@ -1802,7 +1941,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
             ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            _emit(_build_finding(
+            _emit(e, _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="Plaintext Redis listener (no auth)",
                 description=(
@@ -1819,7 +1958,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
         broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
             if is_weak_broker_cipher(cipher):
-                _emit(_build_finding(
+                _emit(e, _build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
                     description=(
@@ -1834,7 +1973,7 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
                     ),
                     quantum_vulnerable=True,
                 ), protocol)
-    return findings
+    return pairs
 
 
 def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
@@ -1856,7 +1995,16 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
     All findings are constructed through ``_build_finding`` so they carry
     ``quantum_risk`` automatically (D-06).
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _codesign_pairs(endpoints)]
+
+
+def _codesign_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_codesign_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
 
     for e in endpoints:
         host = getattr(e, "host", "") or ""
@@ -1891,7 +2039,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
             reasons = []
 
         if "expired" in reasons:
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1910,7 +2058,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 check_id="CODESIGN_EXPIRY",
             ))
         elif "approaching-expiry" in reasons:
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="MEDIUM",
                 host=host,
                 port=port,
@@ -1945,7 +2093,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 "",
             )
             reasons_str = ", ".join(reasons)
-            findings.append(_build_finding(
+            _add(e, _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
@@ -1964,7 +2112,7 @@ def evaluate_codesign_endpoints(endpoints) -> List[Dict[str, Any]]:
                 check_id=dominant_check_id,
             ))
 
-    return findings
+    return pairs
 
 
 # ---------------------------------------------------------------------------
@@ -2739,7 +2887,16 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
     finding is about the token's construction. Only the alg metadata reaches
     this function -- the raw token is never available here.
     """
-    findings: List[Dict[str, Any]] = []
+    return [d for d, _ in _bearer_token_pairs(endpoints)]
+
+
+def _bearer_token_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_bearer_token_endpoints (272 D-11): each finding with its source row."""
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+
+    def _add(row: Any, finding: Dict[str, Any]) -> None:
+        # 272 IN-01: the source row is passed in, never read from the loop.
+        pairs.append((finding, row))
     for e in endpoints:
         alg = getattr(e, "cert_pubkey_alg", None)
         detail = getattr(e, "service_detail", "") or ""
@@ -2751,7 +2908,7 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
             cause = "The token header carries no alg, so no signature algorithm is declared."
         else:
             continue
-        findings.append(_build_finding(
+        _add(e, _build_finding(
             severity="CRITICAL",
             host=getattr(e, "host", ""),
             port=int(getattr(e, "port", 0) or 0),
@@ -2768,7 +2925,7 @@ def evaluate_bearer_token_endpoints(endpoints) -> List[Dict[str, Any]]:
             ),
             quantum_vulnerable=False,
         ))
-    return findings
+    return pairs
 
 
 def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
@@ -2784,6 +2941,36 @@ def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
         + evaluate_broker_endpoints(eps)
         + evaluate_codesign_endpoints([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + evaluate_bearer_token_endpoints([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+    )
+
+
+def _row_id_order(row: Any) -> Tuple[bool, int]:
+    """Stable sort key: integer row ids ascending, rows without one last (WR-01)."""
+    rid = getattr(row, "id", None)
+    if isinstance(rid, int) and not isinstance(rid, bool):
+        return (False, rid)
+    return (True, 0)
+
+
+def evaluate_protocol_service_endpoints_with_rows(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """Row-paired form of evaluate_protocol_service_endpoints (272 D-11).
+
+    Same partitions, same order; each finding dict comes with the endpoint row
+    that produced it so callers read provenance from the row, never by a
+    (host, port) lookup.
+
+    272 review WR-01: the broker partition is fed in row-id order (rows with no
+    integer id after, in input order), so D-11's first-row-wins dedupe picks
+    the lowest-id row whatever order the unordered SQL query returned. Only
+    this dashboard pairing path is sorted; the public dict-returning function
+    keeps the caller's order, so report output stays byte-identical.
+    """
+    eps = list(endpoints)
+    return (
+        _email_pairs([e for e in eps if getattr(e, "protocol", "") in EMAIL_PROTOCOLS])
+        + _broker_pairs(sorted(eps, key=_row_id_order))
+        + _codesign_pairs([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
+        + _bearer_token_pairs([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
     )
 
 

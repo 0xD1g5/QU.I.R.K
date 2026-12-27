@@ -6,6 +6,180 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+### Added
+
+- API consumers: `ScanMeta.scan_run_id` on `GET /api/scan/latest`, `CompareScanSummary.status` and
+  `CompareFinding.instance` on `GET /api/compare`, and `ExportPdfRequest.expected_scan_id` on the Export PDF request.
+  All four are additive.
+- New error code `QRK-DASHBOARD-016`: the latest scan changed after the page loaded, so the PDF would not match the
+  screen. Reload the page and export again.
+- NOTIFY-08: each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
+  relay or webhook on a private address can be used. It is `config.yaml`-only: Server Settings refuses it and shows it
+  read-only, and cloud-metadata and link-local addresses are refused when the destination is checked before sending.
+- Every finding on the dashboard now carries a `finding_key`, an identifier that is unique within one derived list and
+  stable when the same scan is derived again. It is not shown on screen. New endpoint
+  `GET /api/findings/by-key/{finding_key}/storyline` returns a finding's Storyline by that key.
+- `docs/cli-reference.md`: a generated reference listing every `quirk` command, subcommand and flag with its value
+  form and default, built from the live argparse parsers by `scripts/build_cli_reference.py` (DOCS-09/10/11).
+  `tests/test_cli_reference_freshness.py` fails when the committed file differs from the generator, and
+  `tests/test_cli_reference_coverage.py` fails when a command found in the CLI source is missing from it.
+
+### Changed
+
+- The Identity cards and the Export PDF's Scan Coverage section now word the `disabled-by-config`, `missing-extra`,
+  `missing-binary` and `no-eligible-targets` skips in plain language instead of showing the raw reason.
+- Export PDF failures now appear as alerts that say what failed, instead of one generic message.
+- API consumers: validation errors (HTTP 422) from the dashboard API no longer include the submitted value. Each
+  `detail` entry now carries only `type`, `loc` and `msg`; `input`, `ctx` and `url` are removed.
+  The port-list errors (`advanced.ports_tls`, `advanced.tls_designated_ports` and `custom_ports`) on `POST /api/jobs`
+  and `GET /api/config/effective`, and the `targets` error on `POST /api/jobs`, now return a fixed sentence that names
+  the field, not the rejected token. The CLI still names the bad token.
+- The effective-config panel's "Raw YAML" tab is now "Raw JSON". The content is unchanged.
+- `quirk ticket create` now exits 0 when every ticket was dispatched, 3 when some failed and 2 when all failed, instead
+  of 0 whatever happened. Its summary line gives the counts.
+- The ticket fingerprint now includes a finding's `instance`. On the first `quirk ticket create` after upgrading, each
+  JWKS, SAML, S/MIME or AD CS finding that carries an instance opens one new ticket, and the old ticket stops receiving
+  updates. Close the old ticket by hand.
+- Drift notifications compare the two most recent complete scan runs and no longer pair with a sensor push, so a
+  scheduled run may alert, or stay quiet, differently than before. The score is unchanged and Trends is unchanged.
+- REST fuzz results are findings on every surface (the report, dashboard, `/print`, Compare, Trends, notifications,
+  merge, and the `findings-*.json` that `ticket create` and SIEM export read). Five kinds: CRITICAL "JWT algorithm
+  confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions
+  allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a
+  plaintext HTTP server (declared in the spec, not tested)". Before, those rows were inventory only. Rows stored by
+  earlier releases for `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing` and `alg_confusion` carry no
+  observation marker and raise no finding, but a stored CRITICAL or HIGH row still counts in the REST fuzz agility
+  term, which reads the stored severity.
+- Readiness score: scoring v4.2 — not comparable with v4.1 or earlier scores. `tls_downgrade_accepted` rows are now LOW
+  and `hsts_missing` rows MEDIUM, so neither counts toward the REST fuzz agility term. Measured on a companion estate
+  that scored 75 under 4.1: one JWT algorithm confusion finding moves it from 74 to 30 (GOOD to POOR), and one weak-cipher
+  finding from 74 to 61 (GOOD to MODERATE). 34 and 69 are the CRITICAL and HIGH severity ceilings that the computed
+  score is compressed onto, not the score. A missing-HSTS or legacy-TLS finding moves it from 74 to 75, and stored rows
+  from the three fixed probes, and stored `alg_confusion` rows from before the control-token check, stay at 74. The curve, weights and ceilings are unchanged.
+- The scope signature's sensor set now records the sensors whose data is in the scan, not the enrolled fleet, so it is
+  empty for a CLI scan. The signature version is unchanged, so no install loses closure across the upgrade.
+- API consumers: `FindingStoryline.finding_id` may now be null, and the response gains `finding_key`.
+- The operators guide's command list (section 21) and the configuration guide's CLI Flag Reference now link to the
+  generated `docs/cli-reference.md` instead of listing flags and defaults. Section 21 no longer has a Key flags column,
+  and the Scan and Serve flag tables are replaced by links plus a list of the conditions that apply to particular
+  flags.
+- The guides no longer say `quirk wizard` accepts the scan flags. It takes no options besides `-h`/`--help` and
+  `--version`; any other argument is a usage error.
+- The `--help` text of 12 flags now says what the flag really does. `--allow-internal-targets`: only the SAML scanner
+  emits the HIGH advisory, link-local addresses stay refused, and broker probes ignore the flag.
+  `--allow-cleartext-broker-probe`: one HIGH advisory per RabbitMQ host, none for Redis. `--allow-insecure-jwks`: one
+  HIGH finding per JWKS URL, not counted in the readiness score. `--fuzz`: reads the spec from
+  `scan.openapi_spec_path`, which `--openapi-spec` overrides, and is skipped with no spec.
+  `--fuzz-jwt-alg-confusion`: runs only when `--auth-bearer` supplies an RS256 token, and reports only if a
+  bad-signature control token is refused. `--fuzz-budget`: 1 to 500, checked only when `--fuzz` is set.
+  `--enable-bacnet`: sends Who-Is plus two ReadProperty requests. `--score-profile`: overrides
+  `intelligence.profile`. `--resume`: the cache is read only with `--cache`. `--db-path`: progress is written only
+  with `--job-id`, and it moves the `--resume-scan-id` checkpoints. `--auth-basic`: a value with no colon is rejected.
+  `quirk serve --insecure`: names `security.api_token` as well as `QUIRK_API_TOKEN`, and exit code 2.
+- The configuration guide's REST-fuzzing flag rows were corrected the same way: `--fuzz` reads
+  `scan.openapi_spec_path` (which `--openapi-spec` overrides), the JWT algorithm confusion probe needs an RS256
+  `--auth-bearer` token, and the `--fuzz-budget` limits apply only when `--fuzz` is set.
+
+### Fixed
+
+- The QRAMM Scorecard's Dimension Radar no longer cuts off "(not assessed)" beside a dimension name, its bottom label no
+  longer touches the chart, and the chart scales down on narrow screens.
+- A QRAMM dimension that scores below 1.0 now reads "Below Basic" in the Dimension Summary and the Maturity Distribution,
+  matching the Overall Maturity card. It read "Basic" before. No score changes.
+- `--resume-scan-id` now reads stage checkpoints from `--db-path` when it is given, the file the scan wrote them
+  to and the one `--list-resumable` lists from. It used to read only the config's `output.db_path`, so a scan run with a
+  different `--db-path` was listed as resumable but re-ran every stage. Endpoints are still read from `output.db_path`.
+- EXPORT-01: Export PDF follows the scan on screen. With no scan selected it sends that scan's run key, and for a scan
+  without one it refuses with `QRK-DASHBOARD-016` if a newer scan has finished, instead of printing the wrong scan.
+- EXPORT-02: Export PDF for a scan that no longer exists answers at once with `QRK-DASHBOARD-005`, and a `/print` page
+  that cannot load its scan reports its own error. The Playwright install hint no longer appears for failures that
+  have nothing to do with Playwright.
+- COMPARE-01: Compare marks an Incomplete or Running scan as provisional and withholds that side's score, subscores
+  and counts, instead of presenting partial numbers as final.
+- COMPARE-02: Compare shows a finding's instance, so two findings on one URL that differ only by instance appear as two
+  rows, and a malformed comparison response shows the error card instead of a blank page.
+- COVTRUTH-07: the Export PDF Scan Coverage headline counts only the phases that should have run, with phases turned
+  off in config shown as "not enabled" and hidden when they are the only phases that did not run.
+- DASH-10: the Exposure Map tab says "Exposure map could not be computed" and shows the server's reason when the map
+  failed or there is no completed scan, instead of the "No path data available" card.
+- DASH-11: the executive verdict says why it has no rating. "Readiness score not computed — no domain had assessable
+  evidence." for a scan that assessed nothing, and "Verdict not available: no recognised rating was stored with this
+  scan." when the rating is missing or unrecognised. The old "pre-v5.21 data" wording is gone.
+- DASH-12: the effective-config raw tab is labelled "Raw JSON", and the TLS-Designated Ports field says what it does
+  and that nothing is scanned differently.
+- DASH-13: enabling Vault with no token now warns, in the panel and in the server's `credential_warnings`, that the
+  Vault phase will be skipped and recorded as missing credentials. The panel sees only the form, so it adds "unless a
+  Vault token is already configured on the server"; the server warns only when no token is set anywhere. The other
+  connectors say the scan will still try without credentials.
+- DASH-14: starting a scan and previewing its effective config now reject the same connector overlay values. `10.0`,
+  `"10"` and `true` for an integer key are refused by both.
+- DASH-15: the sidebar scan-date badge names the scan on screen ("Viewing scan" or "Latest scan"), refreshes when a
+  scan finishes and on each page change, and says "Scan list could not be loaded" instead of "No scan yet" when the
+  list fails.
+- DASH-16: the Executive Scanner Status category is shown in plain words and wraps inside its cell instead of
+  running into the detail text.
+- QRAMM-21: a question catalog that fails to load shows an error strip with Reload Questions, the Scorecard no longer
+  reports every dimension as not assessed, a failed reload no longer announces "Compliance map updated.", and the
+  compliance map's coverage status is a closed set of values.
+- QRAMM-22: the QRAMM Scorecard shows the session's saved score when the page opens, without a new Calculate Score.
+- STORY-03: the finding storyline says "Not mapped to a remediation theme" only when the finding's type maps to no
+  theme, and otherwise says the theme cannot be determined.
+- A11Y-06: all sidebar links are reachable on a 877px-tall window, and a fade at the bottom of the link list shows
+  when more links are below.
+- A11Y-07: the roadmap Projected score has enough contrast in the light theme.
+- NOTIFY-09: a notifications config that exists but cannot be parsed now logs one WARNING naming the file and the
+  error class, instead of turning notifications off with no sign.
+- NOTIFY-10: a Slack delivery skipped for a missing `slack_sdk` or an unset webhook env var is recorded as `skipped`
+  with its reason, not as `ok`.
+- NOTIFY-11: the drift notifier no longer treats a sensor push as the previous session.
+- TICKET-06: `quirk ticket create` prints one `ERROR: ticketing backend init failed` line for an unreachable backend
+  instead of a traceback, and keeps its failed audit rows on a fresh database.
+- TICKET-08: the ticket re-key documentation names the findings that really re-key.
+- SIEM-03: `quirk export --siem` exits 0 once every event was delivered, an empty findings list included, and reports a
+  failure to write the audit log as a warning instead of exit 2.
+- OTICS-07: the reason an OT/ICS probe was stripped from a scheduled run now reaches the scheduler's stderr.
+- `quirk export --siem` now sends every event when the audit database path cannot be used (for example a parent
+  directory that is a file), and exits by the delivery count with the audit-log WARNING. It used to send nothing and
+  exit 2.
+- A webhook URL pasted into `slack_webhook_env` by mistake is no longer stored in the audit log or written to the
+  log. The skip reason is `configured webhook env var name is invalid or not set`, and every skip reason is screened
+  for credentials before it is stored.
+- The Slack channel no longer follows HTTP redirects. A redirect is recorded as a failed delivery, as on the webhook
+  channel.
+- With `allow_internal: true` (notification channels) or `--allow-internal-targets` (URL-fetching scanners),
+  link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the AWS ECS and EKS credential, `fd00:ec2::/32` and OCI
+  `192.0.0.192` metadata addresses are now refused too. Before, only `169.254.169.254`, `fd00:ec2::254` and
+  `100.100.100.200` were refused when the option was on.
+- `quirk ticket create` counts a findings entry that is not a JSON object as one failed dispatch and goes on, instead
+  of stopping with exit 2. When audit rows cannot be saved after tickets were dispatched, the error gives the ok and
+  failed counts and no longer says that no audit records were saved.
+- `quirk ticket create` no longer creates the audit database when the chosen backend's block is missing from the
+  config.
+- `hsts_missing` no longer fires when the server sends the header in a different letter case, or over plain HTTP.
+- `cipher_weak` no longer fires on every TLS 1.3 server, and now detects NULL suites. A run without a `cipher_weak` row
+  does not prove the server refuses weak suites: the probe can only offer suites the scanning host's OpenSSL builds.
+- `tls_downgrade_accepted` now detects TLS 1.0 and 1.1 under OpenSSL 3's default security level.
+- `alg_confusion` records one row per run instead of one per operation.
+- `alg_confusion` is no longer reported for an endpoint that ignores the `Authorization` header. After the forged
+  token gets a 2xx, the fuzzer sends the same token with a bad signature and records the finding only if that one is
+  refused with 401 or 403. `alg_confusion` rows stored by earlier releases raise no finding. The fuzz-target lab's
+  `/probe` accepts every token, so it no longer produces this finding.
+- `hsts_missing` is judged only on successful (2xx or 3xx) HTTPS responses, and is reported only when none of them
+  carried the header. Servers that send the header only on successful responses (nginx `add_header` without
+  `always`) are no longer reported because a fuzzed request drew a 404.
+- A REST fuzz row's observation marker must now carry the value its probe records, the legacy-TLS probe reports only
+  TLS 1.0 or 1.1, the weak-cipher probe no longer offers single-DES suites (the weak-cipher check never counted them),
+  and one response with malformed headers no longer ends a fuzz run.
+- The finding title the docs promised for `http_creds` ("Spec sends authenticated requests to a plaintext HTTP server
+  (declared in the spec, not tested)") now renders.
+- FIND-14: finding keys are unique and stable within a scan, including findings that share a title at one host and port.
+- FIND-15: the Storyline opens for every finding. Identity, container and service findings, which have no endpoint id,
+  used to show a disabled Storyline button.
+- XSURF-15: email, broker, code-signing and bearer-token findings on `/api/scan/latest` now carry their endpoint row's
+  id, segment, sensor and compliance mappings, so the segment filter includes them.
+- CLOSE-04: enrolling or revoking a fleet sensor between two identical CLI scans no longer blocks closure
+  verification with a scope mismatch.
+
 ## [5.33.0] - 2026-12-23
 
 Evidence Truth. Hardware, CBOM compliance properties, sensor history, mail and broker detection, and API and
