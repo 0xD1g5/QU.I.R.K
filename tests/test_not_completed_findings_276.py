@@ -170,7 +170,8 @@ def test_container_not_found_text_on_both_surfaces(family, n_bases):
     desc = f["description"]
     for base in json.loads(rows[0].adcs_scan_json)["bases"]:
         assert base in desc
-    assert "does not exist" in desc
+    assert ("do not exist" if n_bases > 1 else "does not exist") in desc
+    assert "could not run all" not in desc
     assert "AD CS may not be installed here" in desc
     assert "search base may be wrong" in desc
     assert "cannot tell which" in desc

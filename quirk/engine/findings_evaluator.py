@@ -1160,11 +1160,16 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
     if cause == "container-not-found" and area in (
             "all", "ca-enumeration", "template-enumeration"):
         bases = _clean_list(data.get("bases"))
-        named = (" ".join(f"({b})" for b in bases) if bases
-                 else "the AD CS container")
+        named = " and ".join(bases) if bases else "the AD CS container"
+        verb = "do" if len(bases) > 1 else "does"
         lost_long, lost_short, label = _ADCS_LOST_AREAS[area]
+        if area == "all":
+            # "could not run all checks" would read as "ran some of them".
+            lost_long = ("any AD CS check on this target (neither the CA "
+                         "certificate checks nor the certificate template "
+                         "checks)")
         description = (
-            f"The directory reported that {named} does not exist, so QUIRK "
+            f"The directory reported that {named} {verb} not exist, so QUIRK "
             f"could not run {lost_long}. AD CS may not be installed here, or "
             "the search base may be wrong, and QUIRK cannot tell which. This "
             "is neither a scan failure nor a clean result: the directory "
@@ -1205,7 +1210,8 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
         lost = _clean_list(data.get("lost_checks"))
         partial = _clean_list(data.get("partial_checks"))
         description = (
-            f"AD CS checks were not completed: QUIRK did not run {lost_long}."
+            f"AD CS checks were not completed: QUIRK could not complete "
+            f"{lost_long}."
         )
         if missing:
             description += f" Missing attributes: {_join_names(missing)}."
