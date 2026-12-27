@@ -1,6 +1,47 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-24)
+## Current State (updated 2026-12-27)
+
+**v5.34 Operator Surfaces Truth CLOSED 2026-12-27, shipped as `v5.34.0` and `v5.34.1`.** 8 phases (268–275), 48 plans,
+**46/46 requirements**. Audit `tech_debt`, no blockers: requirements 41/41, phases 7/7 (271 and 272 `human_needed`, every human item since PASS),
+integration 12/14 seams with two defects (W1, W2), flows 8/9, Nyquist 7/7. The operator had both defects fixed first, in
+Phase 275 (5 more requirements, verified 5/5), and shipped them as 5.34.1.
+Archive: `.planning/milestones/v5.34-ROADMAP.md`. No milestone is open.
+
+**Releases:**
+- `v5.34.0` on `d09eee41` (PR #141, 2026-12-27, release run 52062768956): Phases 268–274.
+- `v5.34.1` on `9367d9e3` (PR #142, 2026-12-27, release run 52153253842): Phase 275.
+- Both on PyPI as `quirk-scanner` with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS on
+  each published wheel (clean venv, Python 3.13). `SCORING_VERSION` moved from 4.1 to 4.2 in 5.34.0.
+
+**What shipped:**
+- **Export and compare truth (268).** Export PDF prints the scan on screen and fails fast for a deleted one; Compare
+  withholds numbers for Incomplete scans; /print coverage counts only phases that should have run.
+- **Dashboard text and state truth (269).** The executive verdict, New Scan panels, credential warnings, scan-date
+  badge, QRAMM states and Roadmap contrast match the behaviour behind them.
+- **Notifications and ticketing truth (270).** Internal notify endpoints need a server-policy opt-in; skipped and failed
+  deliveries are visible; ticket and SIEM exit codes tell the truth; ticket fingerprints keep instances apart.
+- **REST fuzz findings (271).** Every REST fuzz result at MEDIUM or above is a finding on every surface;
+  `SCORING_VERSION` 4.2.
+- **Finding identity and closure (272).** Every derived finding has a stable `finding_key`; idle fleet sensors no longer
+  block closure between CLI scans.
+- **Generated CLI reference (273).** `docs/cli-reference.md` is built from the parsers and gated for drift.
+- **Releases (274, 275).** 5.34.0, then 5.34.1 with the audit's two P2 findings fixed: the Storyline theme and the Compare
+  Endpoints tab, plus the weak-cipher advice.
+
+**What to carry forward:**
+- **P2:** `261224-openapi-scanner-rows-reach-no-finding-surface` (the fix moves the score); the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`); the CBOM minimum-elements watch (`cbom-cisa-minimum-elements-watch`,
+  due 2027-03-19).
+- **Next milestone, operator decision:** /print labels QRAMM state per practice area
+  (`261226-qramm-print-unanswered-practice-self-assessed`).
+- **P3 from Phase 275:** four Compare Endpoints edge cases, the key-size gap, the storyline API's RC4-only guidance, and
+  the container job that can start before pip sees a new release (`261227-*`).
+- **Dates:** `hw_cve` was verified 2026-12-27 on a 30-day cadence, so it goes stale after 2027-01-26.
+- 56 pending todos, 30 with no owner field, 2 high priority. `.planning/LEDGER.md`: 396 open (23 P2, 373 P3), 0 P1, 0 P0.
+
+<details>
+<summary>Current State at the v5.34 open (2026-12-24) — superseded</summary>
 
 **v5.34 Operator Surfaces Truth is OPEN (2026-12-24, Phases 268–274).** See `## Current Milestone` below.
 It opened after the PM review of `.planning/LEDGER.md` (`.planning/research/v5.34-PM-REVIEW.md`). That review
@@ -55,6 +96,8 @@ planning or docs (the Phase 267 close `75e589bc`, PR #136, and this archive). Th
   2027-01-22). Work out ages from source rather than reading this line.
 - 81 pending todos, 35 with no owner field, 2 high priority. `.planning/LEDGER.md`: 376 open (37 P2, 339 P3), 0 P1,
   0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.33 open (2026-12-21) — superseded</summary>
@@ -774,7 +817,11 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274)
+## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`; opened 2026-12-24, Phases 268–275)
+
+**Outcome:** all 46 requirements satisfied; shipped as 5.34.0 (PR #141) and 5.34.1 (PR #142). The audit found two operator
+surfaces still stating something untrue (Storyline theme, Compare Endpoints); Phase 275 fixed both before the archive.
+Archive: `.planning/milestones/v5.34-ROADMAP.md`.
 
 **Goal:** every surface an operator acts on (Export PDF, Compare, the dashboard pages and panels, notifications,
 tickets, the findings list) states what actually happened, and every REST fuzzer result reaches the findings it
@@ -1741,16 +1788,7 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-**v5.34 Operator Surfaces Truth is open** (see Current Milestone above; requirements in
-`.planning/REQUIREMENTS.md`):
-
-- [ ] Export PDF, Compare, /print coverage and the exposure map state what actually happened
-- [ ] Dashboard verdicts, panels, badges and QRAMM states match the behaviour behind them
-- [ ] Notifications and tickets report their real outcome and reach internal endpoints only by server policy
-- [ ] Every REST fuzzer result at MEDIUM or above is a finding on every surface (`SCORING_VERSION` 4.2)
-- [ ] Findings carry a stable per-finding key and full provenance; sensors do not block CLI closure
-- [ ] The CLI reference is generated from source and gated for drift
-- [ ] v5.34.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (2027-01-22)
+None: no milestone is open. The next one starts with `/gsd-new-milestone`, which writes a fresh `.planning/REQUIREMENTS.md`.
 
 (The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
 `## Previous Milestone` section.)
@@ -2572,9 +2610,12 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Relabel `http_creds` as a MEDIUM spec-level statement and never send a credential to an `http://` URL to test it (Phase 266 D-06/D-07) | The old HIGH claimed a test that was never run | ⚠️ Revisit — the row has no rendered finding title (`261223-fuzz-http-creds-row-has-no-rendered-finding-title`, P2) |
 | Run 262–266 autonomously on one stacked branch, each phase verified against branch CI at its own HEAD, close commit first on the next phase, one milestone PR (operator, 2026-12-21) | One PR instead of five full-suite waits | ✓ Good — PR #134 merged 2026-12-23; batched HUMAN-UAT at one checkpoint found and fixed the rootDSE scope bug before merge |
 | Complete v5.33 and accept the audit's two warnings and 40 P3 rows as ledgered debt (operator, 2026-12-23) | No blocker, 6/6 seams connected, FUZZ-06 holds as written | — Pending; `261223-fuzz-http-creds-row-has-no-rendered-finding-title` (P2) opened for v5.34 |
+| Make every REST fuzz row at MEDIUM or above a finding and bump `SCORING_VERSION` to 4.2 (Phase 271) | Documented results reached no surface, so the score ignored them | ✓ Good — 74 to 30 and 74 to 61 measured on `--fuzz` scans; other scans unchanged |
+| Fix the audit's two P2 findings and ship 5.34.1 before archiving, amending 269 D-08 (operator, 2026-12-27) | The milestone's goal was that surfaces tell the truth, and two did not | ✓ Good — verified 5/5; four P3 Compare edge cases ledgered |
+| /print labels QRAMM state per practice area (operator, 2026-12-26) | An unanswered practice reads as self-assessed | — Pending; next milestone, `261226-qramm-print-unanswered-practice-self-assessed` |
 
 ---
-*Last updated: 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-27 after the v5.34 Operator Surfaces Truth milestone close (shipped as 5.34.0 and 5.34.1); previously 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

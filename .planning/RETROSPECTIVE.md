@@ -1808,6 +1808,50 @@ PASS), integration 6/6, flows 7/8, Nyquist 6/6. The operator accepted the two in
 ### Cost Observations
 - Not measured for this milestone (no per-model session data was recorded).
 
+## Milestone: v5.34 — Operator Surfaces Truth
+
+**Shipped:** 5.34.0 and 5.34.1 on 2026-12-27. Opened 2026-12-24, closed 2026-12-27.
+**Phases:** 8 (268–275) | **Plans:** 48, plus 274 and 275 inline
+**Audit:** `tech_debt`, no blockers: requirements 41/41, phases 7/7 (271 and 272 `human_needed`, every human item since PASS),
+integration 12/14 seams with two defects (W1, W2), flows 8/9, Nyquist 7/7. The operator had both defects fixed first, in
+Phase 275 (5 more requirements, verified 5/5), and shipped them as 5.34.1.
+
+### What Was Built
+- **Export and compare truth (268).** Export PDF prints the scan on screen and fails fast for a deleted one; Compare
+  withholds numbers for Incomplete scans; /print coverage counts only phases that should have run.
+- **Dashboard text and state truth (269).** The executive verdict, New Scan panels, credential warnings, scan-date
+  badge, QRAMM states and Roadmap contrast match the behaviour behind them.
+- **Notifications and ticketing truth (270).** Internal notify endpoints need a server-policy opt-in; skipped and failed
+  deliveries are visible; ticket and SIEM exit codes tell the truth; ticket fingerprints keep instances apart.
+- **REST fuzz findings (271).** Every REST fuzz result at MEDIUM or above is a finding on every surface;
+  `SCORING_VERSION` 4.2.
+- **Finding identity and closure (272).** Every derived finding has a stable `finding_key`; idle fleet sensors no longer
+  block closure between CLI scans.
+- **Generated CLI reference (273).** `docs/cli-reference.md` is built from the parsers and gated for drift.
+- **Releases (274, 275).** 5.34.0, then 5.34.1 with the audit's two P2 findings fixed: the Storyline theme and the Compare
+  Endpoints tab, plus the weak-cipher advice.
+
+### What Worked
+- **The milestone audit's integration check exercised real data end to end** and found two false statements that seven
+  phase verifications had missed.
+- **Fixing before archiving.** One short phase took both defects to a published release the same day.
+- **Independent review after the fix.** It found eleven points in the first version of the Compare rule, and the final
+  verifier found four more by feeding the function its own inputs.
+
+### What Was Inefficient
+- **The first Compare fix was too narrow.** It took two review rounds because the rule reads generic columns that several
+  scanners reuse with different meanings.
+- **Passed live walks were not written back.** Two UAT records stayed SKIP GAP after the operator's walk had passed.
+- **Release notes stated two things that were not true,** and the changelog gates check terms, not truth.
+
+### Key Lessons
+- Before comparing or displaying a stored column, list every scanner that writes it and what it means there.
+- A test that passes alone but fails in the full suite is an ordering problem: find what changed the shared state.
+- PyPI's JSON API and the index pip reads update separately. Wait on the one the next step uses.
+
+### Cost Observations
+- Not measured for this milestone.
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
