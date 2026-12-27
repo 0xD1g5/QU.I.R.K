@@ -86,6 +86,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   longer touches the chart, and the chart scales down on narrow screens.
 - A QRAMM dimension that scores below 1.0 now reads "Below Basic" in the Dimension Summary and the Maturity Distribution,
   matching the Overall Maturity card. It read "Basic" before. No score changes.
+- On the Health Check page, a re-run clicked just as the first results appear, and which then fails, now moves keyboard and
+  screen-reader focus to the error message. The focus could stay on the button.
 - `--resume-scan-id` now reads stage checkpoints from `--db-path` when it is given, the file the scan wrote them
   to and the one `--list-resumable` lists from. It used to read only the config's `output.db_path`, so a scan run with a
   different `--db-path` was listed as resumable but re-ran every stage. Endpoints are still read from `output.db_path`.
