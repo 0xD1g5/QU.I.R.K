@@ -16,6 +16,7 @@ import json
 import socket
 import threading
 
+import pytest
 from pyasn1.codec.ber import decoder
 from pyasn1.error import PyAsn1Error
 from ldap3.protocol.rfc4511 import LDAPMessage
@@ -144,6 +145,22 @@ def test_rootdse_read_uses_base_scope_against_a_samba_like_peer():
     assert peer.searches[0] == ("", BASE_OBJECT), peer.searches
     assert result["ldap_status"] == "ok", result
     assert result["default_naming_context"] == ROOT_DN, result
+
+
+@pytest.mark.parametrize("timeout", [2.7, 0.9])
+def test_a_fractional_timeout_still_reads_the_rootdse(timeout):
+    """276-04 D-25: the LDAP leg may get what is left of the target deadline, a
+    fraction of a second included. ldap3 packs ``receive_timeout`` as a whole
+    number, so an unrounded float raised struct.error and lost the leg."""
+    peer = SambaLikeLdapPeer()
+    try:
+        result, exc, _elapsed = kwh.run_with_watchdog(
+            lambda: ks._probe_ldap_anon("127.0.0.1", timeout, port=peer.port), 10)
+    finally:
+        peer.close()
+    assert exc is None
+    assert result["ldap_status"] == "ok", result
+    assert result["default_naming_context"] == ROOT_DN
 
 
 def test_domain_etype_read_also_uses_base_scope():

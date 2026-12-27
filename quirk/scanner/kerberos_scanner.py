@@ -42,6 +42,7 @@ except ImportError:
 import ipaddress  # Phase 77 D-06 — closes scanners-protocol/IN-06
 import unicodedata
 import json
+import math
 import logging
 import re
 import secrets
@@ -1109,7 +1110,11 @@ def _ldap_anon_body(host: str, timeout: int, logger, port: int, box: dict) -> No
         server = ldap3.Server(host, port=port, connect_timeout=timeout,
                               allowed_referral_hosts=[], get_info=ldap3.NONE)
         conn = ldap3.Connection(
-            server, authentication=ldap3.ANONYMOUS, receive_timeout=timeout,
+            server, authentication=ldap3.ANONYMOUS,
+            # 276-04: ldap3 packs this as whole seconds, and the leg may get a
+            # fraction (what is left of the target deadline). Rounded up; the
+            # caller's join on the exact deadline still bounds the leg.
+            receive_timeout=math.ceil(timeout),
             auto_referrals=False,
         )
         box["conn"] = conn
