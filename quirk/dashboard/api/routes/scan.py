@@ -34,6 +34,7 @@ from quirk.engine.findings_evaluator import (
     starttls_not_offered_text,
 )
 from quirk.intelligence.evidence import is_unanswered_email_probe
+from quirk.dashboard.api.endpoint_diff import changed_endpoint_reasons
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
     CbomComponent,
@@ -1903,24 +1904,16 @@ def compare_scans(
         _to_compare(f) for f in sorted((kb[k] for k in kb.keys() - ka.keys()), key=_sort_key)
     ]
 
-    # Endpoint diff: host sets + posture comparison
-    hosts_a: dict[str, CryptoEndpoint] = {ep.host: ep for ep in eps_a if ep.host}
-    hosts_b: dict[str, CryptoEndpoint] = {ep.host: ep for ep in eps_b if ep.host}
-    only_in_a = sorted(set(hosts_a) - set(hosts_b))
-    only_in_b = sorted(set(hosts_b) - set(hosts_a))
-    common = sorted(set(hosts_a) & set(hosts_b))
-    changed_endpoints: list[CompareEndpoint] = []
-    for host in common:
-        ea, eb = hosts_a[host], hosts_b[host]
-        reasons = []
-        if ea.tls_version != eb.tls_version:
-            reasons.append("tls_version changed")
-        if ea.cipher_suite != eb.cipher_suite:
-            reasons.append("cipher_suite changed")
-        if ea.cert_pubkey_alg != eb.cert_pubkey_alg:
-            reasons.append("cert_pubkey_alg changed")
-        if reasons:
-            changed_endpoints.append(CompareEndpoint(host=host, reason="; ".join(reasons)))
+    # Endpoint diff: host sets, plus the posture rule in endpoint_diff (Phase
+    # 275): one row per host is not enough to compare (a host has many rows).
+    hosts_a = {ep.host for ep in eps_a if ep.host}
+    hosts_b = {ep.host for ep in eps_b if ep.host}
+    only_in_a = sorted(hosts_a - hosts_b)
+    only_in_b = sorted(hosts_b - hosts_a)
+    changed_endpoints = [
+        CompareEndpoint(host=host, reason=reason)
+        for host, reason in changed_endpoint_reasons(eps_a, eps_b)
+    ]
 
     # Scan-pair-scoped hardware lifecycle drift block (Phase 156 HWLC-10/D-04).
     # Advisory-only: a drift-read failure must never turn a working comparison
