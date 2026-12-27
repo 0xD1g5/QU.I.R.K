@@ -1,16 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v5.34
-milestone_name: Operator Surfaces Truth
-status: milestone_complete
-last_updated: "2026-12-27T20:00:00.000Z"
-last_activity: "2026-12-27 -- v5.34 Operator Surfaces Truth CLOSED and archived (shipped as 5.34.0 and 5.34.1; audit tech_debt, its two P2 findings fixed in Phase 275); next /gsd-new-milestone"
+milestone: v5.35
+milestone_name: Detection Truth
+status: planning
+last_updated: "2026-12-27T22:00:00.000Z"
+last_activity: "2026-12-27 -- Milestone v5.35 Detection Truth started on branch v535-open (from origin/main 245a732e); Phases 276-280, 27 requirements; roadmap approved; next /gsd-discuss-phase 276"
 progress:
-  total_phases: 8
-  completed_phases: 8
-  total_plans: 48
-  completed_plans: 48
-  percent: 100
+  total_phases: 5
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -519,7 +519,7 @@ See: .planning/PROJECT.md (updated 2026-12-27)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** None — between milestones. **v5.34 Operator Surfaces Truth is closed and archived (2026-12-27)**, shipped as 5.34.0 and 5.34.1. Next is `/gsd-new-milestone`, after a PM review of `.planning/LEDGER.md`. *Superseded:* v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** v5.35 Detection Truth (opened 2026-12-27, Phases 276–280), roadmap approved. Scope from `.planning/research/v5.35-PM-REVIEW.md`. Next: `/gsd-discuss-phase 276` Identity Scanner Truth. Deadline: `hw_cve` goes stale after 2027-01-26. *Superseded:* None — between milestones. **v5.34 Operator Surfaces Truth is closed and archived (2026-12-27)**, shipped as 5.34.0 and 5.34.1. Next is `/gsd-new-milestone`, after a PM review of `.planning/LEDGER.md`. *Superseded:* v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1676,6 +1676,13 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
   `### Roadmap Evolution` under Accumulated Context instead of using this section. Hand-edited instead.
 
 ## Current Position
+
+Phase: 276 of 276–280 (Identity Scanner Truth), not started
+Plan: —
+Status: Roadmap approved; ready to discuss Phase 276
+Last activity: 2026-12-27 — Milestone v5.35 Detection Truth started on branch `v535-open` (from `origin/main` `245a732e`). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
+
+## v5.34 Close Record — superseded as Current Position 2026-12-27 (v5.35 opened)
 
 Phase: None — between milestones. v5.34 Operator Surfaces Truth (Phases 268–275) closed and archived 2026-12-27.
 Plan: —

@@ -2,11 +2,15 @@
 
 ## Current State (updated 2026-12-27)
 
+**v5.35 Detection Truth is OPEN (2026-12-27, Phases 276–280).** See `## Current Milestone` below. It opened after the
+PM review of `.planning/LEDGER.md` (`.planning/research/v5.35-PM-REVIEW.md`), with the main in-scope defects
+re-checked in source at `245a732e`. `pyproject.toml` and README both read 5.34.1.
+
 **v5.34 Operator Surfaces Truth CLOSED 2026-12-27, shipped as `v5.34.0` and `v5.34.1`.** 8 phases (268–275), 48 plans,
 **46/46 requirements**. Audit `tech_debt`, no blockers: requirements 41/41, phases 7/7 (271 and 272 `human_needed`, every human item since PASS),
 integration 12/14 seams with two defects (W1, W2), flows 8/9, Nyquist 7/7. The operator had both defects fixed first, in
 Phase 275 (5 more requirements, verified 5/5), and shipped them as 5.34.1.
-Archive: `.planning/milestones/v5.34-ROADMAP.md`. No milestone is open.
+Archive: `.planning/milestones/v5.34-ROADMAP.md`. v5.35 opened the same day.
 
 **Releases:**
 - `v5.34.0` on `d09eee41` (PR #141, 2026-12-27, release run 52062768956): Phases 268–274.
@@ -816,6 +820,26 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280)
+
+**Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
+could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale after 2027-01-26.
+
+**Target features:**
+- **Identity scanners (276):** AD CS assesses every CA it reads and reports lost checks as lost; DNSSEC reads DS
+  records from the parent and does not depend on nameserver order; Kerberos finds the real realm and tells a silent
+  KDC from bad input; the DNSSEC lab zones load.
+- **Broker, certificate key and API targets (277):** broker-only hosts are not skipped silently; Redis and RSA-PSS
+  are identified correctly without losing findings; the REST fuzzer keeps the API's base path.
+- **OpenAPI findings and scoring 4.3 (278):** plaintext servers and unauthenticated operations are findings on every
+  surface; OpenAPI and REST fuzz facts are charged once; a failed score reads "not computed".
+- **Identity cards, Findings filters and QRAMM (279):** no "Clean" over a finding or a failed check; every protocol
+  with findings can be filtered to; QRAMM state is labelled per practice area.
+- **Release 5.35.0 (280):** `hw_cve` re-verified before 2027-01-26; umbrella ledger rows recounted; 5.35.0 published.
+
+**Out of this milestone (ledger-owned):** the rest of Lab Truth (suggested for v5.36), Dashboard Parity, the
+`999.134` sensor cluster, `999.118` colour decisions, `999.123`'s full scope and the cloud-init VM boot.
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`; opened 2026-12-24, Phases 268–275)
 
@@ -1788,7 +1812,13 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-None: no milestone is open. The next one starts with `/gsd-new-milestone`, which writes a fresh `.planning/REQUIREMENTS.md`.
+**v5.35 Detection Truth is open** (see Current Milestone above; requirements in `.planning/REQUIREMENTS.md`):
+
+- [ ] AD CS, DNSSEC and Kerberos scans assess what they reach and name what they could not check
+- [ ] Brokers, RSA-PSS keys and API targets are identified correctly and never skipped silently
+- [ ] OpenAPI weaknesses are findings on every surface and each fact is charged once (`SCORING_VERSION` 4.3)
+- [ ] Identity cards, Findings filters and QRAMM labels never reassure over a finding, a failure or a gap
+- [ ] v5.35.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (after 2027-01-26)
 
 (The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
 `## Previous Milestone` section.)
@@ -2613,9 +2643,11 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Make every REST fuzz row at MEDIUM or above a finding and bump `SCORING_VERSION` to 4.2 (Phase 271) | Documented results reached no surface, so the score ignored them | ✓ Good — 74 to 30 and 74 to 61 measured on `--fuzz` scans; other scans unchanged |
 | Fix the audit's two P2 findings and ship 5.34.1 before archiving, amending 269 D-08 (operator, 2026-12-27) | The milestone's goal was that surfaces tell the truth, and two did not | ✓ Good — verified 5/5; four P3 Compare edge cases ledgered |
 | /print labels QRAMM state per practice area (operator, 2026-12-26) | An unanswered practice reads as self-assessed | — Pending; next milestone, `261226-qramm-print-unanswered-practice-self-assessed` |
+| v5.35 is Detection Truth, ahead of Lab Truth and Dashboard Parity (operator, 2026-12-27) | A missed weakness or a false "Clean" costs a client more than a lab or parity gap | — Pending |
+| OpenAPI rows become findings, and OpenAPI and REST fuzz facts are charged once, under `SCORING_VERSION` 4.3 (operator, 2026-12-27) | One scoring change for clients to absorb; some scores rise and some fall | — Pending (Phase 278) |
 
 ---
-*Last updated: 2026-12-27 after the v5.34 Operator Surfaces Truth milestone close (shipped as 5.34.0 and 5.34.1); previously 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-27 at the v5.35 Detection Truth milestone open; previously 2026-12-27 after the v5.34 Operator Surfaces Truth milestone close (shipped as 5.34.0 and 5.34.1); previously 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 
