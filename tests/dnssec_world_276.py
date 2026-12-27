@@ -30,6 +30,8 @@ Interface
 * ``ns_failures`` (plan 07): ``{name: "servfail" | "refused" | "timeout"}``, how
   the NS lookup of that one name fails (direct path: ``NoNameservers`` or a
   silent lookup; resolver path: that rcode, or silence).
+* ``bogus`` (D-34): zones a validating resolver refuses: an NS or A lookup at or
+  below one is SERVFAIL unless the query has checking disabled.
 * ``clock``: a ``FakeClock``; a silent reply or a dead-name lookup advances it
   by the timeout it was given, exactly as a real silent server would.
 * ``nonzone``: what a lookup of the NS records of a name that is not a zone
@@ -75,7 +77,7 @@ class FakeClock:
 
 class DnsWorld:
     def __init__(self, zones, replies=None, *, dead_names=(), clock=None,
-                 nonzone="noanswer", ns_failures=None):
+                 nonzone="noanswer", ns_failures=None, bogus=()):
         self.zones = {dns.name.from_text(z): list(ips) for z, ips in zones.items()}
         self.replies = dict(replies or {})
         self.dead = {dns.name.from_text(n) for n in dead_names}
@@ -83,6 +85,7 @@ class DnsWorld:
         self.nonzone = nonzone
         self.ns_failures = {dns.name.from_text(n): how
                             for n, how in (ns_failures or {}).items()}
+        self.bogus = {dns.name.from_text(z) for z in bogus}
         self.calls = []
         self.addr = {}
         for zone, ips in self.zones.items():
@@ -107,9 +110,17 @@ class DnsWorld:
         return [c for c in self.calls
                 if c[2] == "DNSKEY" and (address is None or c[0] == address)]
 
+    def _is_bogus(self, name):
+        return any(name.is_subdomain(z) for z in self.bogus)
+
     # -- direct path: dns.resolver.resolve --------------------------------
-    def resolve(self, qname, rdtype, lifetime=None, **kw):
+    def resolve_unchecked(self, qname, rdtype, lifetime):
+        return self.resolve(qname, rdtype, lifetime, checking_disabled=True)
+
+    def resolve(self, qname, rdtype, lifetime=None, checking_disabled=False, **kw):
         name = dns.name.from_text(str(qname))
+        if self._is_bogus(name) and not checking_disabled:
+            raise dns.resolver.NoNameservers()
         rdtype = rdtype if isinstance(rdtype, str) else dns.rdatatype.to_text(rdtype)
         self.calls.append(("direct", name.to_text(omit_final_dot=True), rdtype, lifetime))
         if rdtype == "NS":
@@ -178,6 +189,11 @@ class DnsWorld:
         t = dns.rdatatype.to_text(q.rdtype)
         self.calls.append((where, name.to_text(omit_final_dot=True), t, timeout))
         self._timeout = timeout
+        if (where == RESOLVER_IP and t in ("NS", "A") and self._is_bogus(name)
+                and not request.flags & dns.flags.CD):
+            r = dns.message.make_response(request)
+            r.set_rcode(dns.rcode.SERVFAIL)
+            return r, False
         if where == RESOLVER_IP and t == "NS":
             how = self.ns_failures.get(name)
             if how == "timeout":
@@ -206,6 +222,10 @@ class DnsWorld:
         with ExitStack() as stack:
             stack.enter_context(patch(
                 "quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=self.resolve))
+            # create: absent on the pre-276 tree the red runs use
+            stack.enter_context(patch(
+                "quirk.scanner.dnssec_scanner._resolve_unchecked",
+                side_effect=self.resolve_unchecked, create=True))
             stack.enter_context(patch(
                 "quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                 side_effect=self.udp))

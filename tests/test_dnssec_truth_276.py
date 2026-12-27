@@ -10,6 +10,7 @@ paths, and a fake clock replaces wall time in every timing test.
 """
 import itertools
 import json
+import time
 
 import pytest
 
@@ -739,3 +740,49 @@ def test_several_servers_failing_the_chain_are_all_named():
         f"The DS records match the keys of the other nameservers but not those of {CHILD2}, {ip3}: "
         "they serve keys that no DS record matches, or answer without DNSSEC keys. "
         "A resolver that asks one of them cannot validate this zone.")
+
+
+@pytest.mark.parametrize("zone, probe", [
+    (".", "_quirk_probe_."), ("example.test.", "_quirk_probe_.example.test."),
+    ("example.test", "_quirk_probe_.example.test"),
+])
+def test_nsec_probe_name_is_valid_for_every_target_spelling(monkeypatch, zone, probe):
+    """276-07: the root became "_quirk_probe_..", an empty label, so its probe
+    was never sent (seen live against the real root servers)."""
+    import dns.name
+    from quirk.scanner import dnssec_scanner as ds
+
+    asked = []
+    monkeypatch.setattr(ds, "_query_rrset",
+                        lambda name, *a, **k: asked.append(name))
+    ds._detect_nsec(zone, ["10.0.0.1"], 53, None, time.monotonic() + 5)
+    assert [dns.name.from_text(n) for n in asked] == [dns.name.from_text(probe)]
+
+
+@pytest.mark.parametrize("resolver", PATHS)
+def test_a_broken_chain_is_found_behind_a_validating_resolver(resolver):
+    """D-34: a validating resolver answers SERVFAIL for exactly the zones whose
+    chain is broken, so without checking disabled the finding could never appear
+    there (seen live with dnssec-failed.org)."""
+    world = DnsWorld(
+        {"example": ["10.0.1.1"], "zone.example": ["10.0.0.1"]},
+        {("10.0.0.1", "DNSKEY"): "signed",
+         ("10.0.1.1", "DS"): ["12345 13 2 " + "AB" * 32]},
+        bogus=["zone.example"])
+    from quirk.scanner.target_outcome import OUTCOME_ANSWERED
+
+    outcomes = TargetOutcomes(["zone.example"])
+    rows = world.scan(["zone.example"], resolver=resolver, outcomes=outcomes)
+    assert "ds-chain-broken" in [r.service_detail for r in rows]
+    assert outcomes.items["zone.example"][0][0] == OUTCOME_ANSWERED
+
+
+def test_a_servfail_that_survives_checking_disabled_is_unreachable():
+    """D-34: the retry changes nothing for a zone that really does not resolve."""
+    world = DnsWorld({"zone.example": ["10.0.0.1"]}, ns_failures={"zone.example": "servfail"})
+    from quirk.scanner.target_outcome import OUTCOME_UNREACHABLE
+
+    outcomes = TargetOutcomes(["zone.example"])
+    assert world.scan(["zone.example"], outcomes=outcomes) == []
+    assert outcomes.items["zone.example"][0][0] == OUTCOME_UNREACHABLE
+    assert [c[2] for c in world.calls] == ["NS", "NS"]

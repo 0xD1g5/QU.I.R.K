@@ -141,6 +141,37 @@ def _remaining(deadline: float) -> float:
     return left
 
 
+def _resolve_unchecked(name, rdtype, lifetime: float):
+    """System-resolver lookup with the CD (checking disabled) flag set."""
+    resolver = dns.resolver.Resolver()
+    resolver.set_flags(dns.flags.RD | dns.flags.CD)
+    return resolver.resolve(name, rdtype, lifetime=lifetime)
+
+
+def _system_lookup(name, rdtype, lifetime: float):
+    """System-resolver lookup that still works for a zone with a broken chain.
+
+    276 D-34: a validating resolver answers SERVFAIL for exactly the zones this
+    scanner exists to report. When every server refused (``NoNameservers``) the
+    lookup is asked once more with checking disabled, inside the same
+    *lifetime*. If that fails too, the first error stands. The answer is used
+    only to find nameserver addresses, never as evidence about the zone.
+    """
+    end = time.monotonic() + lifetime
+    try:
+        return dns.resolver.resolve(name, rdtype, lifetime=lifetime)
+    except dns.resolver.NoNameservers as exc:
+        left = end - time.monotonic()
+        if left <= 0:
+            raise
+        try:
+            return _resolve_unchecked(name, rdtype, left)
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            raise
+        except Exception:
+            raise exc
+
+
 def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = None) -> list:
     """Resolve authoritative nameserver IPs for a domain.
 
@@ -164,6 +195,7 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
         if resolver_host:
             # Query the custom resolver directly for NS records
             request = dns.message.make_query(domain, dns.rdatatype.NS)
+            request.flags |= dns.flags.CD  # 276 D-34, see _system_lookup
             result = dns.query.udp_with_fallback(
                 request, resolver_host, port=resolver_port,
                 timeout=_remaining(deadline),
@@ -209,6 +241,7 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                     break  # budget gone: keep the NS IPs already resolved
                 try:
                     a_request = dns.message.make_query(ns_name, dns.rdatatype.A)
+                    a_request.flags |= dns.flags.CD
                     a_result = dns.query.udp_with_fallback(
                         a_request, resolver_host, port=resolver_port,
                         timeout=_remaining(deadline) / (len(ns_names) - index),
@@ -229,7 +262,7 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 ips = [resolver_host]
             return ips
         else:
-            ns_answer = dns.resolver.resolve(domain, "NS", lifetime=_remaining(deadline))
+            ns_answer = _system_lookup(domain, "NS", _remaining(deadline))
             diag["kind"] = OUTCOME_ANSWERED
             ips = []
             # 276 D-07/D-08: sorted names and a per-name share of the time left
@@ -239,9 +272,9 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 if deadline - time.monotonic() <= 0:
                     break  # budget gone: keep the NS IPs already resolved
                 try:
-                    a_answer = dns.resolver.resolve(
+                    a_answer = _system_lookup(
                         ns_name, "A",
-                        lifetime=_remaining(deadline) / (len(ns_names) - index),
+                        _remaining(deadline) / (len(ns_names) - index),
                     )
                     for a_rdata in a_answer:
                         ips.append(a_rdata.address)
@@ -418,7 +451,8 @@ def _detect_nsec(domain: str, signed_ips: list, ns_port: int, resolver_host,
     server, then to the next signed one if that fails, at most _NSEC_TRIES; each
     try gets an equal half of the share that ends at *share_deadline*.
     """
-    probe_domain = f"_quirk_probe_.{domain}"
+    # strip: the root (".") must not become an empty label
+    probe_domain = f"_quirk_probe_.{domain.strip('.')}"
     per_try = max(share_deadline - time.monotonic(), 0) / _NSEC_TRIES
     reasons = []
     for ns_ip in signed_ips[:_NSEC_TRIES]:
