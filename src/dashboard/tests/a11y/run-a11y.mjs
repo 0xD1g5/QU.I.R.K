@@ -71,6 +71,7 @@ import { buildBaselineEntries, compareToBaseline, resolveVariant, resolveTheme, 
 import { renderStateViolations, requiredEmptyWitnesses, DEFAULT_LOADING_SELECTOR } from './variant-guard.mjs'
 import { matchHandler } from './fixture-handlers.mjs'
 import { judgeNavReachability, judgeNavScrollable, judgeNoTextOverflow } from './layout-probes.mjs'
+import { SETTLE_TIMEOUT_MS, waitForAnimationsSettled } from './settle.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -126,6 +127,14 @@ const allowlistRaw = JSON.parse(readFileSync(resolve(DASHBOARD_DIR, 'tests/conso
 const ALLOWLIST_REGEXES = allowlistRaw.entries.map(e => new RegExp(e.pattern))
 
 // --- Helper: wait for TCP port to accept connections ---
+// 261016: a scan taken mid-transition measures a colour no user rests on. Never settling is a
+// failure, not a skip: scanning anyway would bring the flake back silently.
+async function requireSettled(page, slug) {
+  if (await waitForAnimationsSettled(page)) return
+  console.error(`[a11y] FAIL [${slug}]: animations still running after ${SETTLE_TIMEOUT_MS}ms, colours are not stable to scan`)
+  exitCode = 1
+}
+
 function waitForPort(host, port, timeoutMs) {
   return new Promise((resolveP, rejectP) => {
     const deadline = Date.now() + timeoutMs
@@ -557,6 +566,7 @@ for (const { slug, path: routePath, contentMarker, interaction, variantMarkers, 
   }
 
   // Run axe with WCAG 2A/2AA tags
+  await requireSettled(page, slug)
   const results = await new AxePuppeteer(page).withTags(['wcag2a', 'wcag2aa']).analyze()
   // RESEARCH Pitfall 3 / Assumption A2: axe's `incomplete` array holds rules it could not
   // resolve either way (e.g. a `color-contrast` check it cannot compute) — never gated on
@@ -712,6 +722,7 @@ for (const { slug, path: routePath, contentMarker, interaction, variantMarkers, 
           // Second, independent axe scan of the opened state — reuses the exact same
           // helpers the primary route scan above uses (buildBaselineEntries /
           // compareToBaseline / baselineFilename); no parallel baseline code path.
+          await requireSettled(page, interactionSlug)
           const interactionResults = await new AxePuppeteer(page).withTags(['wcag2a', 'wcag2aa']).analyze()
           const interactionIncompleteCount = interactionResults.incomplete.length
           console.log(`[a11y] ${interactionSlug} [${THEME}]: violations=${interactionResults.violations.length} incomplete=${interactionIncompleteCount}`)

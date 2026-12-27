@@ -32,3 +32,8 @@ is REQUIRED, so a recurrence blocks phase closes.
 - **Effort: S** if transition timing; **M** if it needs a deterministic rendering mode.
 - **Unknowns:** which element; whether it recurs.
 - **Spike:** a 20-run repetition loop first.
+
+## Update 2026-12-27 (Phase 274)
+
+Cause confirmed: axe sampled the Storyline button during its hover-out fade after the drawer overlay took the
+pointer. Fixed on `v534-phase-274` (`src/dashboard/tests/a11y/settle.mjs`). Move to completed once on `main`.

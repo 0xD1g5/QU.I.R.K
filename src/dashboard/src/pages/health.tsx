@@ -65,11 +65,19 @@ export function HealthCheckPage() {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const bannerRef = useRef<HTMLDivElement>(null)
   const rerunRequested = useRef(false)
+  const rerunStarted = useRef(false)
 
   // UI-3 focus: after a re-run, success or error, return to the button; after a failed
   // re-run, to the banner. Never on first load.
   useEffect(() => {
-    if (!running && rerunRequested.current) {
+    // Arm only once the re-run is seen running: the first load's effect can still be pending when
+    // the button is clicked, and must not count as the end of the re-run.
+    if (running) {
+      rerunStarted.current = rerunRequested.current
+      return
+    }
+    if (rerunStarted.current) {
+      rerunStarted.current = false
       rerunRequested.current = false
       if (refreshFailed) bannerRef.current?.focus()
       else buttonRef.current?.focus()

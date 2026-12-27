@@ -6,6 +6,12 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.34.0] - 2026-12-27
+
+Operator Surfaces Truth. What the dashboard, exports, notifications, tickets and guides tell you now matches what the
+scan did. The score version moves to **4.2**: a new scan with REST fuzzing can score much lower than under 4.1, and
+scores from the two versions are not comparable. Scans that do not use `--fuzz` are not affected by the change.
+
 ### Added
 
 - API consumers: `ScanMeta.scan_run_id` on `GET /api/scan/latest`, `CompareScanSummary.status` and
@@ -13,16 +19,14 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   All four are additive.
 - New error code `QRK-DASHBOARD-016`: the latest scan changed after the page loaded, so the PDF would not match the
   screen. Reload the page and export again.
-- NOTIFY-08: each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
+- Each notification channel (Slack, email, webhook) accepts an `allow_internal` option in `config.yaml`, so a
   relay or webhook on a private address can be used. It is `config.yaml`-only: Server Settings refuses it and shows it
   read-only, and cloud-metadata and link-local addresses are refused when the destination is checked before sending.
 - Every finding on the dashboard now carries a `finding_key`, an identifier that is unique within one derived list and
   stable when the same scan is derived again. It is not shown on screen. New endpoint
   `GET /api/findings/by-key/{finding_key}/storyline` returns a finding's Storyline by that key.
 - `docs/cli-reference.md`: a generated reference listing every `quirk` command, subcommand and flag with its value
-  form and default, built from the live argparse parsers by `scripts/build_cli_reference.py` (DOCS-09/10/11).
-  `tests/test_cli_reference_freshness.py` fails when the committed file differs from the generator, and
-  `tests/test_cli_reference_coverage.py` fails when a command found in the CLI source is missing from it.
+  form and default, built from the live argument parsers so it matches the installed version.
 
 ### Changed
 
@@ -86,58 +90,60 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   longer touches the chart, and the chart scales down on narrow screens.
 - A QRAMM dimension that scores below 1.0 now reads "Below Basic" in the Dimension Summary and the Maturity Distribution,
   matching the Overall Maturity card. It read "Basic" before. No score changes.
+- On the Health Check page, a re-run clicked just as the first results appear, and which then fails, now moves keyboard and
+  screen-reader focus to the error message. The focus could stay on the button.
 - `--resume-scan-id` now reads stage checkpoints from `--db-path` when it is given, the file the scan wrote them
   to and the one `--list-resumable` lists from. It used to read only the config's `output.db_path`, so a scan run with a
   different `--db-path` was listed as resumable but re-ran every stage. Endpoints are still read from `output.db_path`.
-- EXPORT-01: Export PDF follows the scan on screen. With no scan selected it sends that scan's run key, and for a scan
+- Export PDF follows the scan on screen. With no scan selected it sends that scan's run key, and for a scan
   without one it refuses with `QRK-DASHBOARD-016` if a newer scan has finished, instead of printing the wrong scan.
-- EXPORT-02: Export PDF for a scan that no longer exists answers at once with `QRK-DASHBOARD-005`, and a `/print` page
+- Export PDF for a scan that no longer exists answers at once with `QRK-DASHBOARD-005`, and a `/print` page
   that cannot load its scan reports its own error. The Playwright install hint no longer appears for failures that
   have nothing to do with Playwright.
-- COMPARE-01: Compare marks an Incomplete or Running scan as provisional and withholds that side's score, subscores
+- Compare marks an Incomplete or Running scan as provisional and withholds that side's score, subscores
   and counts, instead of presenting partial numbers as final.
-- COMPARE-02: Compare shows a finding's instance, so two findings on one URL that differ only by instance appear as two
+- Compare shows a finding's instance, so two findings on one URL that differ only by instance appear as two
   rows, and a malformed comparison response shows the error card instead of a blank page.
-- COVTRUTH-07: the Export PDF Scan Coverage headline counts only the phases that should have run, with phases turned
+- The Export PDF Scan Coverage headline counts only the phases that should have run, with phases turned
   off in config shown as "not enabled" and hidden when they are the only phases that did not run.
-- DASH-10: the Exposure Map tab says "Exposure map could not be computed" and shows the server's reason when the map
+- The Exposure Map tab says "Exposure map could not be computed" and shows the server's reason when the map
   failed or there is no completed scan, instead of the "No path data available" card.
-- DASH-11: the executive verdict says why it has no rating. "Readiness score not computed — no domain had assessable
+- The executive verdict says why it has no rating. "Readiness score not computed — no domain had assessable
   evidence." for a scan that assessed nothing, and "Verdict not available: no recognised rating was stored with this
   scan." when the rating is missing or unrecognised. The old "pre-v5.21 data" wording is gone.
-- DASH-12: the effective-config raw tab is labelled "Raw JSON", and the TLS-Designated Ports field says what it does
+- The effective-config raw tab is labelled "Raw JSON", and the TLS-Designated Ports field says what it does
   and that nothing is scanned differently.
-- DASH-13: enabling Vault with no token now warns, in the panel and in the server's `credential_warnings`, that the
+- Enabling Vault with no token now warns, in the panel and in the server's `credential_warnings`, that the
   Vault phase will be skipped and recorded as missing credentials. The panel sees only the form, so it adds "unless a
   Vault token is already configured on the server"; the server warns only when no token is set anywhere. The other
   connectors say the scan will still try without credentials.
-- DASH-14: starting a scan and previewing its effective config now reject the same connector overlay values. `10.0`,
+- Starting a scan and previewing its effective config now reject the same connector overlay values. `10.0`,
   `"10"` and `true` for an integer key are refused by both.
-- DASH-15: the sidebar scan-date badge names the scan on screen ("Viewing scan" or "Latest scan"), refreshes when a
+- The sidebar scan-date badge names the scan on screen ("Viewing scan" or "Latest scan"), refreshes when a
   scan finishes and on each page change, and says "Scan list could not be loaded" instead of "No scan yet" when the
   list fails.
-- DASH-16: the Executive Scanner Status category is shown in plain words and wraps inside its cell instead of
+- The Executive Scanner Status category is shown in plain words and wraps inside its cell instead of
   running into the detail text.
-- QRAMM-21: a question catalog that fails to load shows an error strip with Reload Questions, the Scorecard no longer
+- A question catalog that fails to load shows an error strip with Reload Questions, the Scorecard no longer
   reports every dimension as not assessed, a failed reload no longer announces "Compliance map updated.", and the
   compliance map's coverage status is a closed set of values.
-- QRAMM-22: the QRAMM Scorecard shows the session's saved score when the page opens, without a new Calculate Score.
-- STORY-03: the finding storyline says "Not mapped to a remediation theme" only when the finding's type maps to no
+- The QRAMM Scorecard shows the session's saved score when the page opens, without a new Calculate Score.
+- The finding storyline says "Not mapped to a remediation theme" only when the finding's type maps to no
   theme, and otherwise says the theme cannot be determined.
-- A11Y-06: all sidebar links are reachable on a 877px-tall window, and a fade at the bottom of the link list shows
+- All sidebar links are reachable on a 877px-tall window, and a fade at the bottom of the link list shows
   when more links are below.
-- A11Y-07: the roadmap Projected score has enough contrast in the light theme.
-- NOTIFY-09: a notifications config that exists but cannot be parsed now logs one WARNING naming the file and the
+- The roadmap Projected score has enough contrast in the light theme.
+- A notifications config that exists but cannot be parsed now logs one WARNING naming the file and the
   error class, instead of turning notifications off with no sign.
-- NOTIFY-10: a Slack delivery skipped for a missing `slack_sdk` or an unset webhook env var is recorded as `skipped`
+- A Slack delivery skipped for a missing `slack_sdk` or an unset webhook env var is recorded as `skipped`
   with its reason, not as `ok`.
-- NOTIFY-11: the drift notifier no longer treats a sensor push as the previous session.
-- TICKET-06: `quirk ticket create` prints one `ERROR: ticketing backend init failed` line for an unreachable backend
+- The drift notifier no longer treats a sensor push as the previous session.
+- `quirk ticket create` prints one `ERROR: ticketing backend init failed` line for an unreachable backend
   instead of a traceback, and keeps its failed audit rows on a fresh database.
-- TICKET-08: the ticket re-key documentation names the findings that really re-key.
-- SIEM-03: `quirk export --siem` exits 0 once every event was delivered, an empty findings list included, and reports a
+- The ticket re-key documentation names the findings that really re-key.
+- `quirk export --siem` exits 0 once every event was delivered, an empty findings list included, and reports a
   failure to write the audit log as a warning instead of exit 2.
-- OTICS-07: the reason an OT/ICS probe was stripped from a scheduled run now reaches the scheduler's stderr.
+- The reason an OT/ICS probe was stripped from a scheduled run now reaches the scheduler's stderr.
 - `quirk export --siem` now sends every event when the audit database path cannot be used (for example a parent
   directory that is a file), and exits by the delivery count with the audit-log WARNING. It used to send nothing and
   exit 2.
@@ -172,13 +178,30 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
   and one response with malformed headers no longer ends a fuzz run.
 - The finding title the docs promised for `http_creds` ("Spec sends authenticated requests to a plaintext HTTP server
   (declared in the spec, not tested)") now renders.
-- FIND-14: finding keys are unique and stable within a scan, including findings that share a title at one host and port.
-- FIND-15: the Storyline opens for every finding. Identity, container and service findings, which have no endpoint id,
+- Finding keys are unique and stable within a scan, including findings that share a title at one host and port.
+- The Storyline opens for every finding. Identity, container and service findings, which have no endpoint id,
   used to show a disabled Storyline button.
-- XSURF-15: email, broker, code-signing and bearer-token findings on `/api/scan/latest` now carry their endpoint row's
+- Email, broker, code-signing and bearer-token findings on `/api/scan/latest` now carry their endpoint row's
   id, segment, sensor and compliance mappings, so the segment filter includes them.
-- CLOSE-04: enrolling or revoking a fleet sensor between two identical CLI scans no longer blocks closure
+- Enrolling or revoking a fleet sensor between two identical CLI scans no longer blocks closure
   verification with a scope mismatch.
+
+### Security
+
+- The six entries of the hardware firmware CVE catalog were checked again against their sources on 2026-12-27: NVD for
+  all six, and the vendor record and advisory for the Juniper entry. Nothing changed.
+
+### Known defects
+
+- A REST API that answers a bad token with 400 or 422, instead of 401 or 403, produces no JWT algorithm confusion
+  finding, because the control check needs a refusal to compare with.
+- A later scan does not close REST fuzz findings automatically.
+- The print view and Export PDF label a QRAMM practice area "Self-assessed" when any other area of its dimension was
+  answered, even if none of its own questions were.
+- An unreachable Jira server takes about 100 seconds to fail.
+- An IPv6 literal as the email channel's SMTP host is not supported.
+- Merged, notification and Trends findings still use the console's current designated TLS ports, not the list a scan ran
+  with.
 
 ## [5.33.0] - 2026-12-23
 

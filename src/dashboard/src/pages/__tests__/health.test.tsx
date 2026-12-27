@@ -204,6 +204,34 @@ describe("HealthCheckPage", () => {
     expect(banner.getAttribute("tabindex")).toBe("-1")
   })
 
+  it("focuses the banner when the re-run is clicked before the first load's effects have run", async () => {
+    let n = 0
+    server.use(
+      http.get("/api/doctor", () => {
+        n += 1
+        if (n === 1) return HttpResponse.json(body([check({ name: "Kept" })]))
+        return new HttpResponse(null, { status: 503 })
+      }),
+    )
+    // A MutationObserver callback runs after React commits the results and before it flushes
+    // that commit's effects, which is the gap a loaded CI runner hit at random.
+    let clicked = false
+    const observer = new MutationObserver(() => {
+      if (clicked || !screen.queryByText("Kept")) return
+      clicked = true
+      screen.getByRole("button", { name: "Run Health Check Again" }).click()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    try {
+      renderPage()
+      const banner = await screen.findByRole("alert")
+      expect(clicked).toBe(true)
+      await waitFor(() => expect(document.activeElement).toBe(banner))
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it("does not poll", async () => {
     let n = 0
     server.use(
