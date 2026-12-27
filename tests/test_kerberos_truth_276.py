@@ -673,3 +673,518 @@ def test_ldap_given_the_time_left_not_a_fresh_slice(monkeypatch):
     doc = json.loads(rows[0].kerberos_scan_json)
     assert doc["ldap_status"] == "skipped"
     assert _outcome(outcomes, "dc.quirk.lab") == OUTCOME_UNREACHABLE
+
+
+# --- KERB-06 (276-08): the host's real realm, D-12 / D-13 / D-25 ----------------
+#
+# A host name's first realm is the last two labels.  When the KDC answers wrong
+# realm / unknown principal (68, 6, 7) or names another valid realm, the SAME
+# host is asked about further candidates, in this order: the realm in the
+# reply, the placeholder probe's reply, the LDAP rootDSE, the host's parent
+# domain.  Every leg here is a stand-in below ``_probe_kdc`` / ``_probe_kdc_udp``
+# (the real ``_run_kdc_probe`` and the real scan loop run), so nothing needs
+# impacket.
+
+HOST = "dc.ad.corp.com"
+FIRST = "CORP.COM"
+CHILD = "AD.CORP.COM"
+LDAP_CHILD = {"ldap_status": "ok", "msDS-SupportedEncryptionTypes": None,
+              "default_naming_context": "DC=ad,DC=corp,DC=com"}
+
+
+class _Chain:
+    """Stand-ins for every network leg; the kdc legs answer per realm.
+
+    ``kdc`` maps a realm to what ``_probe_kdc`` does for it: an exception is
+    raised, a list is returned.  Unlisted realms are refused with a plain
+    wrong-realm error naming nothing.  ``events`` is the order of every leg.
+    """
+
+    def __init__(self, monkeypatch, *, kdc=None, placeholder=None, ldap=LDAP_NO_NC,
+                 udp=None):
+        self.kdc = dict(kdc or {})
+        self.udp = dict(udp or {})
+        self.placeholder = placeholder
+        self.ldap = ldap
+        self.events = []
+        self.kdc_calls = []
+        self.kdc_timeouts = []
+        self.udp_calls = []
+        self.placeholder_calls = []
+        self.placeholder_timeouts = []
+        self.ldap_calls = []
+        monkeypatch.setattr(ks, "IMPACKET_AVAILABLE", True)
+        monkeypatch.setattr(ks, "_probe_kdc", self._tcp)
+        monkeypatch.setattr(ks, "_probe_kdc_udp", self._udp)
+        monkeypatch.setattr(ks, "_probe_kdc_placeholder", self._ph)
+        monkeypatch.setattr(ks, "_probe_ldap_anon", self._ldap)
+
+    @staticmethod
+    def _act(spec):
+        if isinstance(spec, BaseException):
+            raise spec
+        return list(spec)
+
+    def _tcp(self, host, realm, timeout, port=None, principal=None, deadline=None,
+             peer=None, target_deadline=None):
+        self.events.append(("kdc", realm))
+        self.kdc_calls.append((host, realm))
+        self.kdc_timeouts.append(timeout)
+        return self._act(self.kdc.get(realm, _krb_error(68)))
+
+    def _udp(self, host, realm, timeout, principal=None, port=None):
+        self.udp_calls.append((host, realm))
+        return self._act(self.udp.get(realm, OSError("udp")))
+
+    def _ph(self, host, timeout, principal):
+        self.events.append(("placeholder",))
+        self.placeholder_calls.append(host)
+        self.placeholder_timeouts.append(timeout)
+        if isinstance(self.placeholder, BaseException):
+            raise self.placeholder
+        return self.placeholder
+
+    def _ldap(self, host, timeout, logger=None, *, port=389):
+        self.events.append(("ldap",))
+        self.ldap_calls.append((host, timeout))
+        return dict(self.ldap)
+
+    def scan(self, target=HOST, timeout=1):
+        outcomes = TargetOutcomes([target])
+        rows = ks.scan_kerberos_targets([target], timeout=timeout, outcomes=outcomes)
+        return rows, outcomes
+
+    @property
+    def probed(self):
+        return [r for _h, r in self.kdc_calls]
+
+
+def _realms(rows):
+    return [json.loads(r.kerberos_scan_json)["realm"] for r in rows if r.kerberos_scan_json]
+
+
+def _tried(rows):
+    doc = json.loads(rows[0].kerberos_scan_json)
+    return [(e["realm"], e["source"], e["result"]) for e in doc.get("realms_tried", [])]
+
+
+def _etypes_win(rows, realm):
+    assert {r.service_detail for r in rows} == {"etype:18:aes256-cts-hmac-sha1-96:SAFE"}
+    assert _realms(rows) == [realm]
+
+
+def test_fqdn_reply_crealm_is_adopted(monkeypatch):
+    """A 68 naming the realm in crealm: that realm is probed on the same host
+    and reported alone; no placeholder probe, one LDAP leg."""
+    legs = _Chain(monkeypatch, kdc={FIRST: _krb_error(68, FIRST, CHILD), CHILD: [18]})
+    rows, outcomes = legs.scan()
+    assert legs.kdc_calls == [(HOST, FIRST), (HOST, CHILD)]
+    assert legs.placeholder_calls == []
+    assert len(legs.ldap_calls) == 1
+    _etypes_win(rows, CHILD)
+    assert "realms_tried" not in json.loads(rows[0].kerberos_scan_json)
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+@pytest.mark.parametrize("code", [68, 7, 6, 24])
+def test_fqdn_reply_realm_is_adopted(monkeypatch, code):
+    """The realm only in the ``realm`` field, under each code."""
+    if code == 6:
+        first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, CHILD, None))
+    else:
+        first = _krb_error(code, CHILD, None)
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]})
+    rows, _outcomes = legs.scan()
+    assert legs.kdc_calls == [(HOST, FIRST), (HOST, CHILD)]
+    assert legs.placeholder_calls == []
+    _etypes_win(rows, CHILD)
+
+
+def test_fqdn_reply_naming_another_realm_with_preauth_required(monkeypatch):
+    """Code 25 naming another valid realm also starts the chain (any KRB_ERROR)."""
+    first = ks.KerberosPreauthNoEtypes("Administrator", 25, _FakeErr(25, CHILD, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]})
+    rows, _ = legs.scan()
+    assert legs.probed == [FIRST, CHILD]
+    _etypes_win(rows, CHILD)
+
+
+def test_fqdn_placeholder_names_the_realm(monkeypatch):
+    """Code 6 echoing the first realm: the placeholder probe names the real
+    one.  Order: first try, placeholder, the named realm, then the one LDAP leg
+    (it was not needed before the probe)."""
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]},
+                  placeholder=(6, PH, CHILD))
+    rows, _ = legs.scan()
+    assert legs.events == [("kdc", FIRST), ("placeholder",), ("kdc", CHILD), ("ldap",)]
+    assert legs.placeholder_calls == [HOST]
+    _etypes_win(rows, CHILD)
+
+
+def test_fqdn_rootdse_names_the_realm(monkeypatch):
+    """The placeholder probe names nothing: the rootDSE does, and that one LDAP
+    result is the one the winning row carries."""
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]},
+                  placeholder=(6, PH, None), ldap=LDAP_CHILD)
+    rows, _ = legs.scan()
+    assert legs.events == [("kdc", FIRST), ("placeholder",), ("ldap",), ("kdc", CHILD)]
+    assert len(legs.ldap_calls) == 1, "LDAP runs once per target"
+    _etypes_win(rows, CHILD)
+    doc = json.loads(rows[0].kerberos_scan_json)
+    assert doc["ldap"]["default_naming_context"] == "DC=ad,DC=corp,DC=com"
+
+
+def test_fqdn_parent_domain_guess(monkeypatch):
+    """Nothing named a realm: the host's parent domain is a guess, adopted
+    because its probe yields etypes."""
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]},
+                  placeholder=(6, PH, None), ldap=LDAP_NO_NC)
+    rows, _ = legs.scan()
+    assert legs.events == [("kdc", FIRST), ("placeholder",), ("ldap",), ("kdc", CHILD)]
+    assert len(legs.ldap_calls) == 1
+    _etypes_win(rows, CHILD)
+
+
+def test_candidate_order_reply_beats_placeholder_beats_rootdse_beats_parent(monkeypatch):
+    """All four sources name different realms and every probe fails: they are
+    tried in the D-12 order, once each."""
+    first = _krb_error(68, FIRST, "K.CORP.COM")
+    legs = _Chain(monkeypatch, kdc={FIRST: first},
+                  placeholder=(68, PH, "P.CORP.COM"),
+                  ldap={"ldap_status": "ok", "default_naming_context": "DC=l,DC=corp,DC=com"})
+    rows, outcomes = legs.scan()
+    assert legs.probed == [FIRST, "K.CORP.COM", "P.CORP.COM", "L.CORP.COM", CHILD]
+    assert legs.events.index(("placeholder",)) > legs.events.index(("kdc", "K.CORP.COM"))
+    assert len(legs.ldap_calls) == 1
+    assert _tried(rows) == [
+        (FIRST, "last-two-labels", "krb_error"),
+        ("K.CORP.COM", "kdc-reply", "krb_error"),
+        ("P.CORP.COM", "placeholder-reply", "krb_error"),
+        ("L.CORP.COM", "ldap-rootdse", "krb_error"),
+        (CHILD, "parent-domain-guess", "krb_error"),
+    ]
+    assert len(rows) == 1 and rows[0].service_detail == "kerberos-etypes-unavailable-krb-error"
+    assert _realms(rows) == [FIRST], "the first probe's honest row stays"
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+def test_each_source_wins_when_the_earlier_ones_name_nothing(monkeypatch):
+    """The realm that answers is the first row in the order, even when a later
+    source names a different realm that would also answer."""
+    first = _krb_error(68, FIRST, "K.CORP.COM")
+    legs = _Chain(monkeypatch, kdc={FIRST: first, "K.CORP.COM": [18], "P.CORP.COM": [17],
+                                    "L.CORP.COM": [23], CHILD: [20]},
+                  placeholder=(68, PH, "P.CORP.COM"),
+                  ldap={"ldap_status": "ok", "default_naming_context": "DC=l,DC=corp,DC=com"})
+    rows, _ = legs.scan()
+    assert legs.probed == [FIRST, "K.CORP.COM"], "later legs never run once a realm answers"
+    assert legs.placeholder_calls == []
+    _etypes_win(rows, "K.CORP.COM")
+
+
+def test_placeholder_realm_wins_over_rootdse_and_parent(monkeypatch):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, "P.CORP.COM": [18], "L.CORP.COM": [17],
+                                    CHILD: [20]},
+                  placeholder=(68, PH, "P.CORP.COM"),
+                  ldap={"ldap_status": "ok", "default_naming_context": "DC=l,DC=corp,DC=com"})
+    rows, _ = legs.scan()
+    assert legs.probed == [FIRST, "P.CORP.COM"]
+    assert legs.ldap_calls and len(legs.ldap_calls) == 1
+    _etypes_win(rows, "P.CORP.COM")
+
+
+def test_rootdse_realm_wins_over_the_parent_guess(monkeypatch):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, "L.CORP.COM": [18], CHILD: [20]},
+                  placeholder=None,
+                  ldap={"ldap_status": "ok", "default_naming_context": "DC=l,DC=corp,DC=com"})
+    rows, _ = legs.scan()
+    assert legs.probed == [FIRST, "L.CORP.COM"]
+    _etypes_win(rows, "L.CORP.COM")
+
+
+@pytest.mark.parametrize("parent_answer", [[], _krb_error(24), OSError("refused"),
+                                           ks.KerberosUnrecognisedReply("garbage")])
+def test_parent_guess_without_etypes_is_not_adopted(monkeypatch, parent_answer):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: parent_answer})
+    rows, outcomes = legs.scan()
+    assert legs.probed == [FIRST, CHILD]
+    assert len(rows) == 1
+    assert rows[0].service_detail == "kerberos-etypes-unavailable-principal-unknown"
+    assert _realms(rows) == [FIRST]
+    assert [t[:2] for t in _tried(rows)] == [(FIRST, "last-two-labels"),
+                                             (CHILD, "parent-domain-guess")]
+    assert len(legs.ldap_calls) == 1
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+def test_other_sources_may_win_with_a_no_preauth_answer(monkeypatch):
+    """An empty etype list from a placeholder-named realm is a real answer."""
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: []}, placeholder=(68, PH, CHILD))
+    rows, _ = legs.scan()
+    assert [r.service_detail for r in rows] == ["kerberos-no-preauth"]
+    assert _realms(rows) == [CHILD]
+
+
+@pytest.mark.parametrize("named", ["corp.com", "Corp.Com.", " ", "a b.com", "10.0.0.1",
+                                   "x" * 300, "ad.corp.com/evil", "ünï.corp.com"])
+def test_a_reply_realm_equal_or_invalid_is_ignored(monkeypatch, named):
+    """The tried realm in other case, and anything that is not a valid realm,
+    start no probe; the chain falls through to the next source (here: nothing)."""
+    first = _krb_error(68, named, named)
+    legs = _Chain(monkeypatch, kdc={FIRST: first})
+    legs.ldap = LDAP_NO_NC
+    legs.scan(target="dc.corp.com")
+    assert legs.probed == [FIRST]
+
+
+def test_two_sources_naming_one_realm_probe_it_once(monkeypatch):
+    first = _krb_error(68, FIRST, CHILD)
+    legs = _Chain(monkeypatch, kdc={FIRST: first}, placeholder=(68, PH, CHILD),
+                  ldap=LDAP_CHILD)
+    rows, outcomes = legs.scan()
+    assert legs.probed == [FIRST, CHILD]
+    assert [t[:2] for t in _tried(rows)] == [(FIRST, "last-two-labels"), (CHILD, "kdc-reply")]
+    assert len(rows) == 1 and len(legs.ldap_calls) == 1
+
+
+@pytest.mark.parametrize("first", [
+    OSError("refused"),
+    ks.KerberosUnrecognisedReply("garbage"),
+    _krb_error(24),
+    ks.KerberosPreauthNoEtypes("Administrator", 25, _FakeErr(25, FIRST, None)),
+    ks.KerberosRequestBuildError("build"),
+    [18],
+])
+def test_no_discovery_when_the_reply_does_not_say_wrong_realm(monkeypatch, first):
+    legs = _Chain(monkeypatch, kdc={FIRST: first})
+    rows, outcomes = legs.scan()
+    assert legs.probed == [FIRST]
+    assert legs.placeholder_calls == []
+    assert all("realms_tried" not in json.loads(r.kerberos_scan_json)
+               for r in rows if r.kerberos_scan_json)
+    assert len(legs.ldap_calls) == (0 if isinstance(first, ks.KerberosRequestBuildError) else 1)
+
+
+def test_parent_equal_to_first_adds_no_probe(monkeypatch):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, "CORP.LOCAL", None))
+    legs = _Chain(monkeypatch, kdc={"CORP.LOCAL": first}, placeholder=None)
+    rows, _ = legs.scan(target="dc.corp.local")
+    assert legs.probed == ["CORP.LOCAL"]
+    # The discovery legs did run (code 6), so the row names the one realm tried.
+    assert _tried(rows) == [("CORP.LOCAL", "last-two-labels", "principal_unknown")]
+    assert len(legs.ldap_calls) == 1
+
+
+def test_single_label_host_has_no_parent_guess(monkeypatch):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, "DC1", None))
+    legs = _Chain(monkeypatch, kdc={"DC1": first})
+    legs.scan(target="dc1")
+    assert legs.probed == ["DC1"]
+
+
+def test_two_label_host_has_no_parent_guess(monkeypatch):
+    """``dc.corp`` leaves one label: not a realm guess (it would be a TLD)."""
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, "DC.CORP", None))
+    legs = _Chain(monkeypatch, kdc={"DC.CORP": first})
+    legs.scan(target="dc.corp")
+    assert legs.probed == ["DC.CORP"]
+
+
+def test_ip_target_with_a_discovered_realm_starts_no_second_discovery(monkeypatch):
+    legs = _Chain(monkeypatch, kdc={"QUIRK.LAB": _krb_error(68, "QUIRK.LAB", "OTHER.LAB")},
+                  placeholder=(68, PH, "QUIRK.LAB"))
+    rows, outcomes = legs.scan(target="10.0.0.5")
+    assert legs.placeholder_calls == ["10.0.0.5"], "one placeholder probe, not two"
+    assert legs.probed == ["QUIRK.LAB"]
+    assert len(legs.ldap_calls) == 1
+    assert "realms_tried" not in json.loads(rows[0].kerberos_scan_json)
+
+
+def test_chain_probes_only_the_original_host(monkeypatch):
+    first = _krb_error(68, FIRST, CHILD)
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]})
+    legs.scan(target="DC.AD.CORP.COM.")
+    assert {h for h, _r in legs.kdc_calls} == {legs.kdc_calls[0][0]}
+
+
+def test_a_build_error_for_a_later_realm_is_a_failed_candidate(monkeypatch):
+    first = _krb_error(68, FIRST, CHILD)
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: ks.KerberosRequestBuildError("x")})
+    rows, outcomes = legs.scan()
+    assert len(rows) == 1 and _realms(rows) == [FIRST]
+    assert _tried(rows)[-1] == (CHILD, "kdc-reply", "not_built")
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+def test_a_failing_placeholder_build_does_not_stop_the_chain(monkeypatch):
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, kdc={FIRST: first, CHILD: [18]},
+                  placeholder=ks.KerberosRequestBuildError("x"))
+    rows, _ = legs.scan()
+    _etypes_win(rows, CHILD)
+
+
+# --- D-25: the chain stays inside the one deadline ------------------------------
+
+def _chain_names():
+    def names(port, type):
+        if type == socket.SOCK_DGRAM:
+            return [(socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("127.0.0.1", port))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+    return names
+
+
+def _real_legs_after_the_first(monkeypatch):
+    """The first realm is answered by a stand-in (wrong realm naming CHILD);
+    every other realm goes through the REAL ``_probe_kdc`` / ``_probe_kdc_udp``
+    to the loopback peers, so connect, send and reply are all really bounded."""
+    real_tcp, real_udp = ks._probe_kdc, ks._probe_kdc_udp
+
+    def tcp(host, realm, timeout, **kw):
+        if realm == FIRST:
+            raise _krb_error(68, FIRST, CHILD)
+        return real_tcp(host, realm, timeout, **kw)
+
+    def udp(host, realm, timeout, **kw):
+        if realm == FIRST:
+            raise OSError("udp")
+        return real_udp(host, realm, timeout, **kw)
+
+    monkeypatch.setattr(ks, "_probe_kdc", tcp)
+    monkeypatch.setattr(ks, "_probe_kdc_udp", udp)
+
+
+def test_chain_candidate_with_slow_connect_and_no_reply_stays_in_budget(monkeypatch):
+    timeout = 0.5
+    tcp, udp = _tcp_and_udp_peers(kwh.udp_silent)
+    try:
+        _arm(monkeypatch, tcp.port, ldap=LDAP_NC, ldap_sleeps=True)
+        _redirect_udp(monkeypatch, udp.port)
+        _real_legs_after_the_first(monkeypatch)
+        _Spy(monkeypatch, connect_delay=0.8 * timeout, names={HOST: _chain_names()})
+        rows, outcomes, elapsed = _scan(HOST, timeout)
+    finally:
+        tcp.close()
+        udp.close()
+    assert elapsed <= _upper(timeout), elapsed
+    assert elapsed >= timeout, "the candidate was really probed"
+    assert tcp.accepted >= 1
+    assert len(rows) == 1 and _realms(rows) == [FIRST]
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+def test_chain_candidate_with_a_blackhole_first_address_stays_in_budget(monkeypatch):
+    timeout = 0.4
+    udp = kwh.UdpPeer(kwh.udp_silent)
+    holes = tuple(f"192.0.2.{i}" for i in range(1, 6))
+
+    def names(port, type):
+        if type == socket.SOCK_DGRAM:
+            return [(socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("127.0.0.1", port))]
+        out = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (h, port)) for h in holes]
+        out.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)))
+        return out
+
+    try:
+        _arm(monkeypatch, udp.port, ldap=LDAP_NC, ldap_sleeps=True)
+        _real_legs_after_the_first(monkeypatch)
+        spy = _Spy(monkeypatch, blackholes=holes, names={HOST: names})
+        rows, outcomes, elapsed = _scan(HOST, timeout)
+    finally:
+        udp.close()
+    assert elapsed <= _upper(timeout), elapsed
+    assert len(rows) == 1 and _realms(rows) == [FIRST]
+    assert all(t is not None and t <= timeout + 1e-6 for _a, t in spy.connects)
+    assert _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+class _Clock:
+    """``time`` for the scanner with a monotonic clock the legs move."""
+
+    def __init__(self, real):
+        self._real = real
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def test_candidate_that_no_longer_fits_is_named_not_tried(monkeypatch):
+    """The first realm's answer spends the budget (clock moved by the stand-in):
+    the named candidate is not probed and says so; no leg is started late."""
+    clock = _Clock(time)
+    monkeypatch.setattr(ks, "time", clock)
+    timeout = 1
+    legs = _Chain(monkeypatch)
+
+    def first_spends_budget(host, realm, t, **kw):
+        legs.kdc_calls.append((host, realm))
+        clock.now += 3.9  # of 4.0
+        raise _krb_error(68, FIRST, CHILD)
+
+    monkeypatch.setattr(ks, "_probe_kdc", first_spends_budget)
+    rows, outcomes = legs.scan(timeout=timeout)
+    assert legs.probed == [FIRST], "the candidate was not probed"
+    assert legs.placeholder_calls == [], "no placeholder slice fits in 0.1 s"
+    assert _tried(rows) == [(FIRST, "last-two-labels", "krb_error"),
+                            (CHILD, "kdc-reply", "not-tried-deadline")]
+    assert all(t <= 0.1 + 1e-6 for _h, t in legs.ldap_calls), legs.ldap_calls
+    assert len(rows) == 1 and _outcome(outcomes, HOST) == OUTCOME_ANSWERED
+
+
+def test_no_candidate_leg_gets_more_than_the_time_left(monkeypatch):
+    clock = _Clock(time)
+    monkeypatch.setattr(ks, "time", clock)
+    timeout = 1
+    legs = _Chain(monkeypatch, kdc={CHILD: [18]}, placeholder=None)
+    seen = []
+
+    def tcp(host, realm, t, **kw):
+        left = 4.0 - (clock.now - 1000.0)
+        seen.append((realm, t, left))
+        legs.kdc_calls.append((host, realm))
+        if realm == FIRST:
+            clock.now += 3.2
+            raise _krb_error(68, FIRST, CHILD)
+        return [18]
+
+    monkeypatch.setattr(ks, "_probe_kdc", tcp)
+    rows, _ = legs.scan(timeout=timeout)
+    assert [s[0] for s in seen] == [FIRST, CHILD]
+    realm, t, left = seen[1]
+    assert t <= left + 1e-6 and t <= timeout, seen
+    _etypes_win(rows, CHILD)
+
+
+def test_placeholder_step_gets_what_is_left_not_a_fresh_slice(monkeypatch):
+    clock = _Clock(time)
+    monkeypatch.setattr(ks, "time", clock)
+    first = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+    legs = _Chain(monkeypatch, placeholder=None)
+
+    def tcp(host, realm, t, **kw):
+        legs.kdc_calls.append((host, realm))
+        clock.now += 3.5
+        raise first
+
+    monkeypatch.setattr(ks, "_probe_kdc", tcp)
+    rows, _ = legs.scan(timeout=1)
+    assert legs.placeholder_timeouts == [pytest.approx(0.5)]
+    assert all(t <= 0.5 + 1e-6 for _h, t in legs.ldap_calls)
+
+
+def test_chain_never_adds_traffic_for_a_first_try_success(monkeypatch):
+    legs = _Chain(monkeypatch, kdc={FIRST: [18]})
+    rows, _ = legs.scan()
+    assert legs.events == [("kdc", FIRST), ("ldap",)]
+    assert "realms_tried" not in json.loads(rows[0].kerberos_scan_json)

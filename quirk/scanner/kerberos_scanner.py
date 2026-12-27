@@ -92,7 +92,10 @@ KDC_PORT = 88
 # stretch it without bound).  That is three slices in the FQDN worst case;
 # the fourth is the IP-target placeholder-realm probe (266-07 D-17), whose TCP
 # and UDP attempts (276-04 D-15) share ONE slice; its LDAP fallback is the
-# same leg (3), shared with the rows, not a second one.
+# same leg (3), shared with the rows, not a second one.  276-08 D-12: a host
+# name whose first realm is wrong runs the same candidate legs (placeholder
+# probe, LDAP, further realm probes) inside the same one deadline, so the
+# count of legs grows but the 4 x timeout wall time does not.
 #
 # 276-04 D-25: the multiple is no longer only a sum of slices, it is enforced.
 # ``scan_kerberos_targets`` sets ONE ``time.monotonic()`` deadline per target at
@@ -1543,6 +1546,39 @@ _STEP_NO_REPLY = ("KDC reply (placeholder realm): the KDC did not answer on "
                   "TCP or UDP")
 
 
+def _realm_from_placeholder(target: str, timeout, logger, principal: str) -> tuple:
+    """One placeholder-realm probe of ``target``: ``(realm or None, step)``.
+
+    The shared step 1 of the IP discovery (266-07 D-17) and of the host-name
+    candidate chain (276-08 D-12).  ``step`` is the text the realm-unknown row
+    lists (``_STEP_NO_REPLY`` when nothing answered).  The realm is only ever
+    the realm of the next probe to this SAME host.  Raises
+    KerberosRequestBuildError when the request cannot be built.
+    """
+    reply = _probe_kdc_placeholder(target, timeout, principal)
+    if reply is None:
+        return None, _STEP_NO_REPLY
+    if reply[0] is None:
+        return None, ("KDC reply (placeholder realm): reply was not a Kerberos "
+                      "error")
+    code, realm_field, crealm_field = reply
+    adopted = adopt_realm_from_krb_error(code, realm_field, crealm_field,
+                                         REALM_PROBE_PLACEHOLDER)
+    if adopted is not None:
+        return adopted, "KDC reply (placeholder realm): realm named"
+    return None, f"KDC reply (placeholder realm): error {code}, no realm named"
+
+
+def _realm_from_rootdse(ldap_result: dict) -> tuple:
+    """``(realm or None, step)`` from an LDAP result's ``defaultNamingContext``
+    (the shared step 2 of 266-07 D-17 and 276-08 D-12)."""
+    adopted = realm_from_naming_context(ldap_result.get("default_naming_context"))
+    if adopted is not None:
+        return adopted, "LDAP rootDSE: realm named"
+    return None, (f"LDAP rootDSE: no usable defaultNamingContext "
+                  f"(ldap_status {ldap_result.get('ldap_status', 'skipped')})")
+
+
 def _discover_realm_for_ip(target: str, timeout, logger, principal: str) -> tuple:
     """Find the realm of an IP-literal KDC target (266-07 D-17).
 
@@ -1560,33 +1596,21 @@ def _discover_realm_for_ip(target: str, timeout, logger, principal: str) -> tupl
     runs in both cases.  Raises KerberosRequestBuildError when the request
     cannot be built (nothing was sent, so nothing else is asked either).
     """
-    steps = []
-    reply = _probe_kdc_placeholder(target, timeout, principal)
-    if reply is None:
-        steps.append(_STEP_NO_REPLY)
-    elif reply[0] is None:
-        steps.append("KDC reply (placeholder realm): reply was not a Kerberos "
-                     "error")
-    else:
-        code, realm_field, crealm_field = reply
-        adopted = adopt_realm_from_krb_error(code, realm_field, crealm_field,
-                                             REALM_PROBE_PLACEHOLDER)
-        if adopted is not None:
-            if logger:
-                logger.info("Kerberos target %s: realm %s named by the KDC reply",
-                            target, adopted)
-            return adopted, None, ["KDC reply (placeholder realm): realm named"]
-        steps.append(f"KDC reply (placeholder realm): error {code}, no realm named")
+    adopted, step = _realm_from_placeholder(target, timeout, logger, principal)
+    if adopted is not None:
+        if logger:
+            logger.info("Kerberos target %s: realm %s named by the KDC reply",
+                        target, adopted)
+        return adopted, None, [step]
+    steps = [step]
     ldap_result = _probe_ldap_anon(target, timeout, logger)
-    adopted = realm_from_naming_context(ldap_result.get("default_naming_context"))
+    adopted, step = _realm_from_rootdse(ldap_result)
+    steps.append(step)
     if adopted is not None:
         if logger:
             logger.info("Kerberos target %s: realm %s from the LDAP rootDSE",
                         target, adopted)
-        steps.append("LDAP rootDSE: realm named")
         return adopted, ldap_result, steps
-    steps.append(f"LDAP rootDSE: no usable defaultNamingContext "
-                 f"(ldap_status {ldap_result.get('ldap_status', 'skipped')})")
     return None, ldap_result, steps
 
 
@@ -1993,6 +2017,159 @@ def _probe_ldap_within(host: str, timeout, logger, deadline) -> dict:
     return _probe_ldap_anon(host, min(timeout, left), logger)
 
 
+def _parent_domain_realm(host: str) -> Optional[str]:
+    """The realm of a host's own parent domain (``dc.ad.corp.com`` gives
+    ``AD.CORP.COM``), or None for an IP literal or a name with fewer than two
+    labels left after the first.  A guess (276-08 D-12), never a fact."""
+    stripped = host.strip().rstrip(".")
+    try:
+        ipaddress.ip_address(stripped)
+        return None
+    except ValueError:
+        pass
+    try:
+        stripped = stripped.encode("idna").decode("ascii").rstrip(".")
+    except UnicodeError:
+        pass
+    labels = stripped.split(".")
+    if len(labels) < 3:
+        return None
+    return _normalise_realm(".".join(labels[1:]))
+
+
+_WRONG_REALM_CODES = (6, 7, 68)
+
+
+def _wrong_realm_signal(result: _KdcResult, realm: str) -> bool:
+    """True when the first probe's replies say the realm may be wrong (D-12):
+    code 6, 7 or 68, or any KRB_ERROR naming another valid realm."""
+    if result.kind in ("etypes", "not_built"):
+        return False
+    for code, realm_field, crealm_field in result.replies:
+        if code in _WRONG_REALM_CODES:
+            return True
+        if adopt_realm_from_krb_error(code, realm_field, crealm_field,
+                                      realm) is not None:
+            return True
+    return False
+
+
+def _realm_candidates(target: str, first_realm: str, first: _KdcResult, timeout,
+                      logger, principal: str, deadline, seen: set, ctx: dict):
+    """Yield ``(realm, source)`` in the D-12 order, lazily, so a later leg runs
+    only when every earlier candidate failed.  ``seen`` holds the realms
+    already tried or queued (never asked twice); ``ctx["ldap"]`` is the one
+    LDAP result of the target and ``ctx["steps"]`` names the legs that named no
+    realm.  A candidate's own reply is never a source.  Every realm comes from
+    an untrusted peer: only a valid, new one is yielded, and it only selects
+    the realm of the next probe to the SAME host."""
+    def fresh(name):
+        realm = _normalise_realm(name)
+        if realm is None or realm in seen:
+            return None
+        seen.add(realm)
+        return realm
+
+    # 1. the realm a KRB_ERROR of the first probe names.
+    for code, realm_field, crealm_field in first.replies:
+        named = fresh(adopt_realm_from_krb_error(code, realm_field, crealm_field,
+                                                 first_realm))
+        if named is not None:
+            yield named, "kdc-reply"
+
+    # 2. the placeholder probe's reply.
+    left = deadline - time.monotonic()
+    if left < MIN_TCP_RETRY_S:
+        ctx["steps"].append("KDC reply (placeholder realm): not tried, no time "
+                            "left before the target deadline")
+    else:
+        try:
+            adopted, step = _realm_from_placeholder(target, min(timeout, left),
+                                                    logger, principal)
+        except KerberosRequestBuildError as exc:
+            adopted, step = None, ("KDC reply (placeholder realm): not tried, "
+                                   "request cannot be built")
+            if logger:
+                logger.debug("Kerberos realm probe to %s: %s", target,
+                             safe_str(exc)[:200])
+        ctx["steps"].append(step)
+        named = fresh(adopted)
+        if named is not None:
+            yield named, "placeholder-reply"
+
+    # 3. the LDAP rootDSE; the leg runs once and the rows reuse its result.
+    if ctx["ldap"] is None:
+        ctx["ldap"] = _probe_ldap_within(target, timeout, logger, deadline)
+    adopted, step = _realm_from_rootdse(ctx["ldap"])
+    ctx["steps"].append(step)
+    named = fresh(adopted)
+    if named is not None:
+        yield named, "ldap-rootdse"
+
+    # 4. the host's own parent domain: a guess.
+    named = fresh(_parent_domain_realm(target))
+    if named is not None:
+        yield named, "parent-domain-guess"
+
+
+def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, timeout,
+                          logger, principal: str, deadline,
+                          ldap_result: Optional[dict]) -> tuple:
+    """Run the D-12 candidate chain for a host name whose first realm looks wrong.
+
+    Returns ``(realm, result, ldap_result, tried, steps)``.  ``realm`` and
+    ``result`` are the winning candidate's, and ``tried`` is None; or, when no
+    candidate answered, the FIRST probe's own (D-13: its honest row stays) with
+    ``tried`` the list of ``{"realm", "source", "result"}`` for every realm
+    asked, the first included.  Every probe goes to ``target``; no reply selects
+    a host.  A candidate that no longer fits the target deadline is not probed
+    and reads ``not-tried-deadline``.  The parent-domain guess is adopted only
+    when its probe yields etypes.
+    """
+    tried = [{"realm": first_realm, "source": "last-two-labels",
+              "result": first.kind}]
+    seen = {first_realm}
+    ctx = {"ldap": ldap_result, "steps": []}
+    stopped = False
+    for cand, source in _realm_candidates(target, first_realm, first, timeout,
+                                          logger, principal, deadline, seen, ctx):
+        left = deadline - time.monotonic()
+        if left < MIN_TCP_RETRY_S:
+            tried.append({"realm": cand, "source": source,
+                          "result": "not-tried-deadline"})
+            stopped = True
+            break
+        result = _run_kdc_probe(target, cand, min(timeout, left), logger,
+                                principal, deadline)
+        if result.kind == "etypes" and (source != "parent-domain-guess"
+                                        or result.etypes):
+            if logger:
+                logger.info("Kerberos target %s: realm %s adopted from %s "
+                            "(first try %s)", target, cand, source, first_realm)
+            return cand, result, ctx["ldap"], None, ctx["steps"]
+        tried.append({"realm": cand, "source": source, "result": result.kind})
+    if stopped:
+        # The parent-domain guess is known without a leg; name it too.
+        guess = _parent_domain_realm(target)
+        if guess is not None and guess not in seen:
+            tried.append({"realm": guess, "source": "parent-domain-guess",
+                          "result": "not-tried-deadline"})
+    return first_realm, first, ctx["ldap"], tried, ctx["steps"]
+
+
+def _name_realms_tried(rows: list, tried: list, steps: list) -> None:
+    """Add ``realms_tried`` (and the legs that named no realm) to the JSON of
+    the first probe's row when no later realm answered (276-08 D-13)."""
+    for row in rows:
+        if not row.kerberos_scan_json:
+            continue
+        doc = json.loads(row.kerberos_scan_json)
+        doc["realms_tried"] = tried
+        if steps:
+            doc["realm_discovery"] = list(steps)
+        row.kerberos_scan_json = json.dumps(doc)
+
+
 def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session_start=None,
                           principal: str = DEFAULT_PROBE_PRINCIPAL, *, outcomes=None) -> list:
     """Scan Kerberos KDCs for supported encryption types via unauthenticated AS-REQ probe.
@@ -2045,6 +2222,9 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
         # the KDC reply or the directory; when neither names one, emit the
         # honest realm-unknown row and send nothing more.
         ldap_result = None
+        # 276-08 D-12: only a realm guessed from the host name can be wrong in
+        # the way the candidate chain repairs; a discovered IP realm is not.
+        host_named = realm is not None
         if realm is None:
             try:
                 realm, ldap_result, steps_tried = _discover_realm_for_ip(
@@ -2077,11 +2257,20 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
                 continue
         probe = _run_kdc_probe(target, realm, timeout, logger, principal,
                                target_deadline)
+        tried = steps = None
+        if host_named and _wrong_realm_signal(probe, realm):
+            # 276-08 D-12/D-13/D-25: the SAME host, further realms, one
+            # outcome, one LDAP leg, inside the one target deadline.
+            realm, probe, ldap_result, tried, steps = _try_realm_candidates(
+                target, realm, probe, timeout, logger, principal,
+                target_deadline, ldap_result)
         if probe.kind != "not_built" and ldap_result is None:
             ldap_result = _probe_ldap_within(target, timeout, logger,
                                              target_deadline)
-        results.extend(_rows_for_result(target, realm, probe, timeout, logger,
-                                        principal, now, _rec,
-                                        ldap_result=ldap_result))
+        rows = _rows_for_result(target, realm, probe, timeout, logger,
+                                principal, now, _rec, ldap_result=ldap_result)
+        if tried is not None:
+            _name_realms_tried(rows, tried, steps)
+        results.extend(rows)
 
     return results

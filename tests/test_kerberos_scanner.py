@@ -477,7 +477,11 @@ def test_outcome_principal_unknown_is_answered():
     import quirk.scanner.kerberos_scanner as kmod
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_ANSWERED
     sink = TargetOutcomes(["kdc.example.com"])
+    # 276-08 D-12: a code 6 starts the realm candidate chain; its placeholder
+    # leg is stubbed (no reply), so the test touches no network and the row and
+    # outcome it asserts are unchanged.
     with patch.object(kmod, "IMPACKET_AVAILABLE", True), \
+         patch.object(kmod, "_probe_kdc_placeholder", return_value=None), \
          _patch_probe_kdc_raises(kmod, kmod.KerberosPrincipalUnknown("probe", 6)), \
          _patch_probe_ldap(kmod, {"ldap_status": "skipped"}):
         results = scan_kerberos_targets(["kdc.example.com"], timeout=5, outcomes=sink)
