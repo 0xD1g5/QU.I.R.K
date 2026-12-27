@@ -169,6 +169,14 @@ def _assert_absent(caplog, findings, needles: list[str]) -> None:
                 assert needle not in str(value), f"secret in finding field {field_name}"
 
 
+def _debug_logging(caplog) -> None:
+    """DEBUG on the root AND on urllib3: the kubernetes client's Configuration sets
+    the urllib3 logger to WARNING for the rest of the process, so with only the
+    root level these tests depended on which tests ran before them."""
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="urllib3")
+
+
 def _urllib3_request_lines(caplog) -> list[str]:
     return [
         r.getMessage() for r in caplog.records
@@ -329,7 +337,7 @@ def test_wire_sentinel_on_every_ordinary_probe_and_in_no_log(scheme, caplog, htt
     server, ca_path = https_server_factory(expect_credential=_has_credential(scheme, secret))
     base = f"https://127.0.0.1:{server.server_address[1]}"
 
-    caplog.set_level(logging.DEBUG)
+    _debug_logging(caplog)
     session, findings = _run(base, [f"{base}/a", f"{base}/b"], _ctx(scheme, secret), ca_path=ca_path)
 
     assert len(server.seen) == 2
@@ -356,7 +364,7 @@ def test_wire_short_query_key_absent_from_urllib3_debug_line(caplog, https_serve
     server, ca_path = https_server_factory(expect_credential=_has_credential("api_key_query", SHORT_KEY))
     base = f"https://127.0.0.1:{server.server_address[1]}"
 
-    caplog.set_level(logging.DEBUG)
+    _debug_logging(caplog)
     session, findings = _run(base, [f"{base}/a"], _ctx("api_key_query", SHORT_KEY), ca_path=ca_path)
 
     assert [r.status_code for r in session.responses] == [200]
@@ -371,7 +379,7 @@ def test_short_key_leaks_when_redact_is_identity(caplog, https_server_factory, m
     server, ca_path = https_server_factory(expect_credential=_has_credential("api_key_query", SHORT_KEY))
     base = f"https://127.0.0.1:{server.server_address[1]}"
 
-    caplog.set_level(logging.DEBUG)
+    _debug_logging(caplog)
     _run(base, [f"{base}/a"], _ctx("api_key_query", SHORT_KEY), ca_path=ca_path)
     assert any(SHORT_KEY in line for line in _urllib3_request_lines(caplog))
 
@@ -387,7 +395,7 @@ def test_wire_redirect_is_not_followed(caplog, https_server_factory):
     )
     base = f"https://127.0.0.1:{server.server_address[1]}"
 
-    caplog.set_level(logging.DEBUG)
+    _debug_logging(caplog)
     session, findings = _run(base, [f"{base}/moved"], _ctx("api_key_query", SHORT_KEY), ca_path=ca_path)
 
     assert other.seen == [], "redirect was followed to another host"
@@ -404,7 +412,7 @@ def test_request_failure_log_site_is_redacted(caplog):
         closed_port = s.getsockname()[1]
     base = f"https://127.0.0.1:{closed_port}"
 
-    caplog.set_level(logging.DEBUG)
+    _debug_logging(caplog)
     _, findings = _run(base, [f"{base}/a"], _ctx("api_key_query", SHORT_KEY))
 
     failed = [r for r in caplog.records if r.name == FUZZ_LOGGER and "Fuzz request failed" in r.getMessage()]
