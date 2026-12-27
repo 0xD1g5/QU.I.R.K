@@ -499,10 +499,13 @@ def _scan_over_loopback(monkeypatch, handler, timeout, budget):
     listener = kwh.RawPeer(handler)
     tcp_calls = []
 
-    def tcp(host, realm, t, principal=None, port=None, deadline=None, peer=None):
+    # 276-04 D-25: ``_run_kdc_probe`` passes the target deadline; forwarded.
+    def tcp(host, realm, t, principal=None, port=None, deadline=None, peer=None,
+            target_deadline=None):
         tcp_calls.append(time.monotonic())
         kw = ({"deadline": deadline, "peer": peer}
               if deadline is not None else {})
+        kw["target_deadline"] = target_deadline
         ks._kdc_tcp_exchange("127.0.0.1", listener.port, _REQ, t, **kw)
         return [18]
 

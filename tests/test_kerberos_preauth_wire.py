@@ -780,13 +780,17 @@ class TestKerberosPreauthWire:
         monkeypatch.setattr(ks, "_probe_ldap_anon",
                             lambda *a, **k: {"ldap_status": "skipped"})
         connects = []
-        real_cc = socket.create_connection
+        real_socket = socket.socket
 
-        def cc(address, *a, **k):
-            connects.append(tuple(address))
-            return real_cc(address, *a, **k)
+        # 276-04 D-25: the scanner now connects through a bounded loop of its
+        # own (``_connect_within``) instead of ``socket.create_connection``, so
+        # connects are recorded at the socket, which sees BOTH attempts.
+        class Recording(real_socket):
+            def connect(self, addr):
+                connects.append(tuple(addr[:2]))
+                return super().connect(addr)
 
-        monkeypatch.setattr(socket, "create_connection", cc)
+        monkeypatch.setattr(socket, "socket", Recording)
         try:
             rows, exc, elapsed = kwh.run_with_watchdog(
                 lambda: ks.scan_kerberos_targets(["127.0.0.1"], timeout=4),
@@ -795,10 +799,11 @@ class TestKerberosPreauthWire:
         finally:
             peer.close()
         assert exc is None, repr(exc)
-        # Only the first attempt resolves via create_connection; the retry
-        # reconnects to the recorded sockaddr directly (230-REVIEW-R6 WR-01).
-        # The peer seeing two connections is the behavioural proof.
-        assert connects == [("127.0.0.1", peer.port)]
+        # The first attempt and the retry each connect once, to the same
+        # address (the retry reconnects to the recorded sockaddr directly,
+        # 230-REVIEW-R6 WR-01).  The peer seeing two connections is the
+        # behavioural proof.
+        assert connects == [("127.0.0.1", peer.port)] * 2
         assert conns == [1, 1]
         assert udp_calls == [1]
         assert elapsed <= 4 + 0.5, f"TCP leg took {elapsed:.2f}s; one deadline is 4s"

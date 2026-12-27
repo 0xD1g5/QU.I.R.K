@@ -196,7 +196,9 @@ class _Legs:
             raise spec
         return list(spec)
 
-    def kdc(self, host, realm, timeout, port=None, principal=None, deadline=None, peer=None):
+    # 276-04 D-25: the stand-in accepts the target deadline keyword.
+    def kdc(self, host, realm, timeout, port=None, principal=None, deadline=None, peer=None,
+            target_deadline=None):
         self.kdc_calls.append((host, realm))
         return self._act(self._kdc)
 
