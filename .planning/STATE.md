@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.34
 milestone_name: Operator Surfaces Truth
 status: executing
-last_updated: "2026-12-27T02:00:00.000Z"
-last_activity: "2026-12-27 -- PR #140 (Phases 268-273) merged as c1320ad6; 39 ledger rows closed on main evidence; Phase 274 (release 5.34.0) not started, awaiting operator go-ahead"
+last_updated: "2026-12-27T06:00:00.000Z"
+last_activity: "2026-12-27 -- 5.34.0 published (tag v5.34.0 on PR #141 merge d09eee41); Phase 274 closed on branch v534-close; v5.34 ready for milestone audit"
 progress:
   total_phases: 7
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 48
   completed_plans: 48
-  percent: 86
+  percent: 100
 ---
 
 # Project State
@@ -1659,9 +1659,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 274 of 268–274 (next; operator-gated release)
-Plan: — (Phases 268–273 complete on v534-open; 274 Release 5.34.0 not started)
-Status: Phase 273 complete 2026-12-25 (6/6 plans + 1 early-CI fix + 11 review fixes incl. WR-04 --resume-scan-id reads checkpoints from the DB they were written to; generated docs/cli-reference.md with an AST coverage gate and a byte-match freshness gate, byte-identical on 3.11 and 3.14; operators-guide §21 and configuration.md link to it; branch CI green at `372e594f`, Python CI 51762999944 + Dashboard Quality 51763003116). Phase 272 complete 2026-12-25 (7/7 plans + 9 review fixes incl. WR-01 broker first-row-wins pinned to row id; finding_key on every derived finding, by-key Storyline route, service-finding provenance, participant sensor_set with SCOPE_SIGNATURE_VERSION kept at 2.0.0; branch CI green at `b99bcb2d`, Python CI 51739102643 + Dashboard Quality 51739105290; UAT-272-08 GAP and 272-HUMAN-UAT item 1 open). Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
+Phase: 274 of 268–274 (Release 5.34.0): CLOSED. All 7 phases (268–274) are CLOSED.
+Plan: —
+Status: Milestone v5.34 ready for audit (`/gsd-audit-milestone v5.34`, with the operator). 5.34.0 published 2026-12-27: tag `v5.34.0` on PR #141 merge d09eee41, release run 52062768956, both PyPI attestations OK, UAT-1-02 PASS on the published wheel. main CI green at d09eee41 on attempt 1. The Phase 274 close is the first commit on `v534-close`. *Earlier:* Phase 273 complete 2026-12-25 (6/6 plans + 1 early-CI fix + 11 review fixes incl. WR-04 --resume-scan-id reads checkpoints from the DB they were written to; generated docs/cli-reference.md with an AST coverage gate and a byte-match freshness gate, byte-identical on 3.11 and 3.14; operators-guide §21 and configuration.md link to it; branch CI green at `372e594f`, Python CI 51762999944 + Dashboard Quality 51763003116). Phase 272 complete 2026-12-25 (7/7 plans + 9 review fixes incl. WR-01 broker first-row-wins pinned to row id; finding_key on every derived finding, by-key Storyline route, service-finding provenance, participant sensor_set with SCOPE_SIGNATURE_VERSION kept at 2.0.0; branch CI green at `b99bcb2d`, Python CI 51739102643 + Dashboard Quality 51739105290; UAT-272-08 GAP and 272-HUMAN-UAT item 1 open). Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
 
 ## v5.33 Close Record — superseded as Current Position 2026-12-24 (v5.34 opened)
 

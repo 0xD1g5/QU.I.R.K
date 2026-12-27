@@ -128,7 +128,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 271: REST Fuzz Findings & SCORING_VERSION 4.2** (completed 2026-12-24) - Every REST_FUZZ row at MEDIUM or above is a finding on the CLI, dashboard and report surfaces, the docs match what renders, and `SCORING_VERSION` 4.2 ships with a measured before/after
 - [x] **Phase 272: Finding Identity & Closure Truth** (completed 2026-12-25) - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [x] **Phase 273: Generated CLI Reference** (completed 2026-12-25) - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
-- [ ] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
+- [x] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
 
 ## Phase Details
 
@@ -267,7 +267,7 @@ Plans:
   1. `hw_cve.py` is re-verified against its sources before 2027-01-22 in a standalone `chore:` commit (never a bare date bump), every other catalog due within 30 days of the tag is re-verified, the staleness gates are green at the release commit, and the CBOM minimum-elements guidance status is re-checked and recorded.
   2. Ledger row `261222-ci-chaos-lab-runner-port-443-held` is closed with the run ids of several green `main` runs after `851d00b6` that show no `port_bind` failure.
   3. `v5.34.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.2 change and its measured movement.
-**Plans**: TBD
+**Plans**: none; release prep, publish and post-publish checks run inline (274-SUMMARY.md)
 
 ## Previous Milestone: v5.33 Evidence Truth — SHIPPED 2026-12-23 (tag `v5.33.0`)
 
