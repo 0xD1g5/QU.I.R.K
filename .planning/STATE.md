@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v5.34
 milestone_name: Operator Surfaces Truth
 status: executing
-last_updated: "2026-12-25T18:00:00.000Z"
-last_activity: "2026-12-25 -- Phase 273 Generated CLI Reference complete (VERIFICATION done, branch CI green at 372e594f); STOP before Phase 274 (release) and the milestone audit"
+last_updated: "2026-12-27T02:00:00.000Z"
+last_activity: "2026-12-27 -- PR #140 (Phases 268-273) merged as c1320ad6; 39 ledger rows closed on main evidence; Phase 274 (release 5.34.0) not started, awaiting operator go-ahead"
 progress:
   total_phases: 7
   completed_phases: 6
