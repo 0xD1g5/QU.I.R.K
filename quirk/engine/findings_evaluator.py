@@ -858,6 +858,10 @@ def weak_tls_cipher_finding(host: str, port: int) -> Dict[str, Any]:
     ``evaluate_endpoints`` (Phase 236 D-02). Shared with the REST fuzz path so
     the same fact at one host:port dedupes to a single finding. Any edit to
     this text changes both surfaces.
+
+    Phase 275: the description must not name MD5. ``_classify_finding`` reads it,
+    and the MD5 class is about signing, so the finding used to tell readers to
+    replace MD5 signatures instead of removing the suites.
     """
     return _build_finding(
         severity="HIGH",
@@ -866,7 +870,8 @@ def weak_tls_cipher_finding(host: str, port: int) -> Dict[str, Any]:
         title="Weak TLS cipher suites accepted",
         description=(
             "The endpoint accepts weak cipher suites (RC4, 3DES, NULL, "
-            "EXPORT or MD5-based suites) or the SSLv2/SSLv3 protocols, "
+            "EXPORT, or suites with a broken message-authentication hash) or "
+            "the SSLv2/SSLv3 protocols, "
             "which are cryptographically broken and allow traffic to be "
             "decrypted or downgraded."
         ),
@@ -874,6 +879,7 @@ def weak_tls_cipher_finding(host: str, port: int) -> Dict[str, Any]:
             "Remove RC4/3DES/NULL/EXPORT/MD5 suites and SSLv2/SSLv3, and keep "
             "only AEAD suites with forward secrecy (AES-GCM, ChaCha20-Poly1305)."
         ),
+        use_catalog_recommendation=False,
     )
 
 

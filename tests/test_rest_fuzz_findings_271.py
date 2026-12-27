@@ -241,3 +241,16 @@ def test_fixture_marker_matches_catalogue_prefix():
     from tests.fixtures import divergence_rows
     assert divergence_rows._REST_FUZZ_MARKER == REST_FUZZ_OBSERVED_PREFIX
     assert "rest_fuzz_catalog" not in open(divergence_rows.__file__).read()
+
+
+def test_weak_cipher_finding_advises_removing_the_suites_275():
+    """Phase 275: the text says to remove the suites, on the finding and in the
+    classes the drawer and the executive report read from it."""
+    from quirk.engine.findings_evaluator import weak_tls_cipher_finding
+    from quirk.reports.content_model import _classify_finding
+
+    f = weak_tls_cipher_finding("h.example", 443)
+    assert f["recommendation"].startswith("Remove RC4/3DES/NULL/EXPORT/MD5 suites")
+    assert "sign" not in f["recommendation"].lower()
+    assert "MD5" not in f["quantum_risk"]
+    assert _classify_finding(f) == "RC4"
