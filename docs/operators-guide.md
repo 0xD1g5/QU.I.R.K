@@ -2238,11 +2238,13 @@ result. The cases are:
 
 When LDAP answers "no such object" (result 32) for the CA container, the template container, or
 both, the directory itself reported that the container does not exist. The finding says so. AD CS
-may not be installed on that directory, or the search base may be wrong, and QUIRK cannot tell
-which. It is neither a scan failure nor a clean result: the directory answered, but the checks
+may not be installed on that directory, the scan account may not be allowed to see the container
+(Active Directory reports a hidden object as missing), or the search base may be wrong. QUIRK cannot
+tell which. It is neither a scan failure nor a clean result: the directory answered, but the checks
 asked for produced no result, so no AD CS finding exists for the part that was not searched. If
 AD CS is not used there, remove the target from `adcs_targets`; the finding is then not raised
-again. If AD CS is used there, check where the scanner looked. The scanner takes the forest's
+again. If AD CS is used there, check that the target is a domain controller of the
+forest where it is installed and that the scan account can read `CN=Public Key Services`. The scanner takes the forest's
 configuration naming context from the directory's own rootDSE. `adcs_search_base` (a domain DN such
 as `dc=corp,dc=com`; the scanner adds `CN=Configuration,` in front of it) is used only when the
 directory does not publish a configuration naming context, so with a directory that publishes one

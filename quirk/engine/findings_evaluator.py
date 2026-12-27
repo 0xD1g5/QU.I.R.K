@@ -1181,8 +1181,10 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
                          "checks)")
         description = (
             f"The directory reported that {named} {verb} not exist. QUIRK "
-            f"therefore could not run {lost_long}. AD CS may not be installed here, or "
-            "the search base may be wrong, and QUIRK cannot tell which. This "
+            f"therefore could not run {lost_long}. AD CS may not be installed here, "
+            "the scan account may not be allowed to see the container (Active "
+            "Directory reports a hidden object as missing), or the search base "
+            "may be wrong. QUIRK cannot tell which. This "
             "is neither a scan failure nor a clean result: the directory "
             "answered, but the checks asked for produced no result, and no AD "
             "CS finding exists for the part that was not searched."
@@ -1190,9 +1192,12 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
         recommendation = (
             f"If AD CS is not used here, no certificate authority or template "
             f"action is needed for {lost_short} and the AD CS target can be "
-            "removed from the scan. If AD CS is used here, correct "
-            "adcs_search_base so it points at the forest configuration "
-            "naming context and re-scan."
+            "removed from the scan. If AD CS is used here, check that the "
+            "target is a domain controller of the forest where it is installed "
+            "and that the scan account can read CN=Public Key Services in that "
+            "forest's configuration, then re-scan. adcs_search_base matters "
+            "only when the directory does not publish its own configuration "
+            "naming context."
         )
         instance = label
     elif area == "ca-certificate":

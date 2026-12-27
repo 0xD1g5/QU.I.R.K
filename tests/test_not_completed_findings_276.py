@@ -178,7 +178,12 @@ def test_container_not_found_text_on_both_surfaces(family, n_bases):
     assert "neither a scan failure nor a clean result" in desc
     assert "scan failed" not in (desc + f["recommendation"]).lower()
     rec = f["recommendation"]
-    assert "not used here" in rec and "adcs_search_base" in rec
+    assert "not used here" in rec
+    # The scanner takes the base from the rootDSE; adcs_search_base is a
+    # fallback, so "correct adcs_search_base" was advice that changes nothing.
+    assert "can read CN=Public Key Services" in rec
+    assert "adcs_search_base matters only when the directory does not publish" in rec
+    assert "reports a hidden object as missing" in desc
     # differs from an ordinary failed search
     ordinary = scan_error_findings(
         _old_adcs_row("CN=Certificate Templates,CN=Configuration"))[0]
