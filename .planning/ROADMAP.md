@@ -138,7 +138,20 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
   3. A zone whose parent holds a mismatched or SHA-1 DS record gets the matching finding; the verdict is the same for every nameserver order; a failed DS or NSEC query reads as not checked and closes nothing.
   4. A KDC named `dc.ad.corp.com` serving realm `AD.CORP.COM` is assessed under that realm, and a silent KDC addressed by IP reads as unreachable.
   5. A live scan of the lab's DNSSEC and AD CS profiles yields the findings their oracles document, with the oracles, lab README and `docs/chaos-lab.md` in step.
-**Plans**: TBD
+**Plans**: 11 plans in 6 waves
+
+Plans:
+- [ ] 276-01-PLAN.md (wave 1) — Before state: source extracts, score and test baselines
+- [ ] 276-02-PLAN.md (wave 2) — Honest wording for lost AD CS and DNSSEC checks
+- [ ] 276-03-PLAN.md (wave 2) — Nameserver-order-independent DNSSEC verdict
+- [ ] 276-04-PLAN.md (wave 2) — Kerberos probe split, target deadline, silent IP target
+- [ ] 276-05-PLAN.md (wave 2) — Signed lab zones with a parent zone
+- [ ] 276-06-PLAN.md (wave 3) — AD CS attribute options, schema gaps, not-assessed rows
+- [ ] 276-07-PLAN.md (wave 3) — DS from the parent zone, not-checked DS and NSEC
+- [ ] 276-08-PLAN.md (wave 3) — Kerberos realm candidates for host names
+- [ ] 276-09-PLAN.md (wave 4) — Live lab scans and oracles
+- [ ] 276-10-PLAN.md (wave 5) — Operator guides and changelog
+- [ ] 276-11-PLAN.md (wave 6) — UAT series, score movement, ledger, vault, full suite
 
 ### Phase 277: Broker, Certificate Key & API Target Truth
 **Goal**: Brokers, certificate keys and API targets are identified as what they are, and none is skipped or mislabelled without the scan saying so.
@@ -190,7 +203,7 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 276. Identity Scanner Truth | 0/TBD | Not started | - |
+| 276. Identity Scanner Truth | 0/11 | In progress | - |
 | 277. Broker, Certificate Key & API Target Truth | 0/TBD | Not started | - |
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/TBD | Not started | - |
 | 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Not started | - |
