@@ -121,9 +121,19 @@ _ERRORED = {
     "http_scan_error": ("INFO", "Informational protocol observation"),
     "container_scan_error": ("INFO", "Informational protocol observation"),
     "kerberos_scan_error": ("INFO", "Informational protocol observation"),
-    "dnssec_scan_error": ("INFO", "Informational protocol observation"),
+    # Phase 276 D-10: a failed DNSSEC check reads as a lost check, not as the
+    # generic observation.
+    "dnssec_scan_error": ("INFO", "DNSSEC checks not completed"),
     "smime_scan_error": ("INFO", "Informational protocol observation"),
-    "adcs_scan_error": ("INFO", "Informational protocol observation"),
+    # Phase 276 D-04: same for AD CS, plus the seven 276-02 families.
+    "adcs_scan_error": ("INFO", "AD CS checks not completed"),
+    "adcs_ca_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_two_cas_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_schema_gap": ("INFO", "AD CS checks not completed"),
+    "adcs_ca_named_esc1_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_container_not_found": ("INFO", "AD CS checks not completed"),
+    "adcs_template_container_not_found": ("INFO", "AD CS checks not completed"),
+    "dnssec_not_checked": ("INFO", "DNSSEC checks not completed"),
     "source_scan_error": ("INFO", "Source scan incomplete for repo-58"),
 }
 

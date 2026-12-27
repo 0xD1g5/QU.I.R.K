@@ -179,7 +179,7 @@ def test_wr01_rewrite_has_no_one_sided_flag():
 # ---------------------------------------------------------------------------
 # WR-02: the dashboard collapses same-address duplicates like the report
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("family", ["adcs_two_errored_rows", "tls_two_timeout_rows",
+@pytest.mark.parametrize("family", ["tls_two_timeout_rows",
                                     "rsa_2048_two_rows", "ssh_two_rows"])
 def test_wr02_duplicate_rows_give_one_finding_on_both_surfaces(family):
     from tests.fixtures.divergence_rows import FAMILY_ROWS
@@ -187,6 +187,18 @@ def test_wr02_duplicate_rows_give_one_finding_on_both_surfaces(family):
     rep, dash = _both(FAMILY_ROWS[family]())
     assert rep == dash, (rep, dash)
     assert rep and all(n == 1 for n in rep.values()), rep
+
+
+def test_wr02_adcs_two_errored_rows_give_two_findings_on_both_surfaces():
+    """Phase 276 D-24 (changes WR-02 on purpose): the two AD CS error rows at
+    one host:port are a lost CA search and a lost template search. They used
+    to collapse into one generic finding, hiding one lost area. The builder's
+    recommendation now names the lost check, so both surfaces keep two."""
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rep, dash = _both(FAMILY_ROWS["adcs_two_errored_rows"]())
+    assert rep == dash, (rep, dash)
+    assert list(rep.values()) == [2], rep
 
 
 def test_wr02_kept_item_resolves_in_the_storyline():
@@ -197,7 +209,8 @@ def test_wr02_kept_item_resolves_in_the_storyline():
     )
     from tests.fixtures.divergence_rows import FAMILY_ROWS
 
-    rows = FAMILY_ROWS["adcs_two_errored_rows"]()
+    # Phase 276 D-24: the AD CS pair no longer collapses; the TLS pair does.
+    rows = FAMILY_ROWS["tls_two_timeout_rows"]()
     items = derive_dashboard_finding_items(rows)
     by_id = {r.id: r for r in rows}
     assert len(items) == 1

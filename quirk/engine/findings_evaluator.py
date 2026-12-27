@@ -503,7 +503,8 @@ def _normalize_finding(f: Dict[str, Any]) -> Dict[str, Any]:
         out["severity"] = "MEDIUM"
     elif title == "Legacy TLS versions allowed (TLS 1.0/1.1)":
         out["severity"] = "LOW"
-    elif title in {"SSH quantum planning advisory", "mTLS required", "Informational protocol observation"}:
+    elif title in {"SSH quantum planning advisory", "mTLS required", "Informational protocol observation",
+                   "AD CS checks not completed", "DNSSEC checks not completed"}:
         out["severity"] = "INFO"
 
     return out
@@ -1081,6 +1082,221 @@ def scan_error_is_terminal(e) -> bool:
     return bool(getattr(e, "scan_error", None)) and not is_post_handshake_failure(e)
 
 
+ADCS_NOT_COMPLETED_TITLE = "AD CS checks not completed"
+DNSSEC_NOT_COMPLETED_TITLE = "DNSSEC checks not completed"
+
+# Phase 276 D-04/D-21/D-31: what each lost AD CS area covers. Keyed by the
+# ``not_assessed`` value of ``adcs_scan_json`` (the row contract of the AD CS
+# scanner), never by parsing error prose.
+_ADCS_LOST_AREAS = {
+    "all": (
+        "all AD CS checks on this target (the CA certificate checks and the "
+        "certificate template checks)",
+        "all AD CS checks", "all-checks"),
+    "ca-enumeration": (
+        "the search for certificate authorities, so the CA certificate checks "
+        "(weak signature hash, undersized RSA key) were not run",
+        "the CA search", "ca-enumeration"),
+    "template-enumeration": (
+        "the search for certificate templates, so the template checks "
+        "(ESC1, ESC2, ESC3 and the ESC6 signal) were not run",
+        "the template search", "template-enumeration"),
+    "ca-attributes": (
+        "the CA attribute checks, because the directory schema lacks "
+        "attributes they read",
+        "the CA attribute checks", "ca-attributes"),
+    "template-attributes": (
+        "the template attribute checks, because the directory schema lacks "
+        "attributes they read",
+        "the template attribute checks", "template-attributes"),
+}
+
+
+def _json_dict(raw: Any) -> Dict[str, Any]:
+    """``raw`` parsed as a JSON object, or ``{}`` for anything else."""
+    if not raw or not isinstance(raw, str):
+        return {}
+    try:
+        val = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def _clean_list(val: Any) -> List[str]:
+    if not isinstance(val, (list, tuple)):
+        return []
+    return [sanitize_scanner_text(str(v)) for v in val if str(v).strip()]
+
+
+def _join_names(names: List[str]) -> str:
+    return ", ".join(names)
+
+
+def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
+    """The INFO finding for an AD CS row whose checks gave no result.
+
+    Phase 276 ADCS-12 (D-04, D-21, D-24, D-31). Reads the structured
+    ``adcs_scan_json`` keys; a row stored before they existed (no JSON) is
+    worded from the base DN in ``service_detail``.
+    """
+    data = _json_dict(getattr(e, "adcs_scan_json", None))
+    sd = getattr(e, "service_detail", "") or ""
+    area = data.get("not_assessed") if isinstance(
+        data.get("not_assessed"), str) else None
+    if area is None:
+        # D-21: old rows carry no structure; infer the lost check from the
+        # base DN. The cause (D-31) is never inferred, only read.
+        base = (_sd_token(sd, "base=") or "").strip().lower()
+        if base.startswith("cn=enrollment services"):
+            area = "ca-enumeration"
+        elif base.startswith("cn=certificate templates"):
+            area = "template-enumeration"
+        else:
+            area = "all"
+    cause = data.get("cause") if isinstance(data.get("cause"), str) else None
+    instance = None
+
+    if cause == "container-not-found" and area in (
+            "all", "ca-enumeration", "template-enumeration"):
+        bases = _clean_list(data.get("bases"))
+        named = (" ".join(f"({b})" for b in bases) if bases
+                 else "the AD CS container")
+        lost_long, lost_short, label = _ADCS_LOST_AREAS[area]
+        description = (
+            f"The directory reported that {named} does not exist, so QUIRK "
+            f"could not run {lost_long}. AD CS may not be installed here, or "
+            "the search base may be wrong, and QUIRK cannot tell which. This "
+            "is neither a scan failure nor a clean result: the directory "
+            "answered, but the checks asked for produced no result, and no AD "
+            "CS finding exists for the part that was not searched."
+        )
+        recommendation = (
+            f"If AD CS is not used here, no certificate authority or template "
+            f"action is needed for {lost_short} and the AD CS target can be "
+            "removed from the scan. If AD CS is used here, correct "
+            "adcs_search_base so it points at the forest configuration "
+            "naming context and re-scan."
+        )
+        instance = label
+    elif area == "ca-certificate":
+        ca = sanitize_scanner_text(
+            str(data.get("ca_cn") or _sd_token(sd, "cn=") or "")) or "unnamed CA"
+        why = {
+            "absent": "the CA publishes no certificate in the directory",
+            "partly-unreadable": ("some of the certificates published for the "
+                                  "CA could not be read"),
+        }.get(data.get("cause"), "the CA certificate could not be read")
+        description = (
+            f"The certificate checks for the CA {ca} did not complete: {why}. "
+            "Its signature hash and RSA key size were not assessed. Other "
+            "checks on this target still ran. The absence of an AD CS finding "
+            "for this CA is not a clean result."
+        )
+        recommendation = (
+            f"Check that the CA {ca} publishes a readable certificate in its "
+            "enrollment services entry, grant the scan account read access, "
+            "and re-scan."
+        )
+        instance = ca
+    elif area in _ADCS_LOST_AREAS:
+        lost_long, lost_short, label = _ADCS_LOST_AREAS[area]
+        missing = _clean_list(data.get("missing_attributes"))
+        lost = _clean_list(data.get("lost_checks"))
+        partial = _clean_list(data.get("partial_checks"))
+        description = (
+            f"AD CS checks were not completed: QUIRK did not run {lost_long}."
+        )
+        if missing:
+            description += f" Missing attributes: {_join_names(missing)}."
+        if lost:
+            description += f" Checks lost: {_join_names(lost)}."
+        if partial:
+            description += f" Checks only partly run: {_join_names(partial)}."
+        description += (
+            " Other checks on this target still ran. The absence of an AD CS "
+            "finding for the lost part is not a clean result."
+        )
+        if area == "all":
+            description = (
+                "AD CS checks were not completed: all AD CS checks on this "
+                "target gave no result (the bind failed or no configuration "
+                "naming context was found), so neither the CA certificate "
+                "checks nor the certificate template checks ran. The absence "
+                "of AD CS findings is not a clean result."
+            )
+        recommendation = (
+            f"Restore {lost_short} on this AD CS target (check the directory "
+            "bind, the account's read access to the certificate authority "
+            "and template containers, and the schema) and re-scan."
+        )
+        instance = label
+    else:
+        description = (
+            "AD CS checks were not completed: the AD CS checks on this target "
+            "gave no result. The absence of an AD CS finding is not a clean "
+            "result."
+        )
+        recommendation = (
+            "Check the directory bind and the account's read access to the "
+            "certificate authority and template containers, and re-scan."
+        )
+        instance = "all-checks"
+    f = _build_finding(
+        severity="INFO", host=host, port=port, title=ADCS_NOT_COMPLETED_TITLE,
+        description=description, recommendation=recommendation,
+        quantum_vulnerable=False, use_catalog_recommendation=False)
+    f["quantum_risk"] = ""
+    f["source"] = "adcs"
+    if instance:
+        f["instance"] = instance
+    return f
+
+
+def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
+    """The INFO finding for a DNSSEC row whose checks gave no result
+    (Phase 276 DNSSEC-10, D-10). Reads ``dnssec_scan_json["not_checked"]``."""
+    data = _json_dict(getattr(e, "dnssec_scan_json", None))
+    raw = data.get("not_checked")
+    checks: List[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            name = str(item.get("check") if isinstance(item, dict) else item
+                       or "").strip().upper()
+            if name in ("DS", "NSEC") and name not in checks:
+                checks.append(name)
+    meaning = {"DS": "the DS chain of trust and digest check",
+               "NSEC": "the NSEC zone-walking exposure check"}
+    if checks:
+        lost = " and ".join(meaning[c] for c in checks)
+        description = (
+            f"DNSSEC checks were not completed: {lost} gave no result for "
+            "this zone. The absence of a DNSSEC finding for the lost part is "
+            "not a clean result."
+        )
+        recommendation = (
+            f"Re-scan once the parent zone's or the zone's nameservers answer "
+            f"so that {_join_names(checks)} can be checked."
+        )
+    else:
+        description = (
+            "DNSSEC checks were not completed: the DNSSEC checks for this "
+            "zone gave no result. The absence of a DNSSEC finding is not a "
+            "clean result."
+        )
+        recommendation = (
+            "Re-scan once the parent zone's and the zone's nameservers answer."
+        )
+    f = _build_finding(
+        severity="INFO", host=host, port=port,
+        title=DNSSEC_NOT_COMPLETED_TITLE, description=description,
+        recommendation=recommendation, quantum_vulnerable=False,
+        use_catalog_recommendation=False)
+    f["quantum_risk"] = ""
+    f["source"] = "dnssec"
+    return f
+
+
 def scan_error_findings(e) -> List[Dict[str, Any]]:
     """Findings for a row carrying a scan error (Phase 256 D-15).
 
@@ -1206,6 +1422,12 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
                 "output, ruleset availability) and re-run the scan."
             ),
         )
+    elif proto == "ADCS":
+        # Phase 276 D-04: lost AD CS checks are not a benign observation.
+        f = _adcs_not_completed_finding(e, host, port)
+    elif proto == "DNSSEC":
+        # Phase 276 D-10: same for DNSSEC.
+        f = _dnssec_not_completed_finding(e, host, port)
     else:
         f = _build_finding(
             severity="INFO",

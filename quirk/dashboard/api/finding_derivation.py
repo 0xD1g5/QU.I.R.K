@@ -168,7 +168,10 @@ def _evaluator_item(
         remediation=d["recommendation"],
         quantum_risk=d.get("quantum_risk"),
         category=d.get("category"),
-        source=source,
+        # Phase 276 D-24: the builder's source and instance reach the item
+        # (a dict without them keeps the caller's source and no instance).
+        source=d.get("source") or source,
+        instance=d.get("instance"),
         sensor_id=ep.sensor_id,
         segment=ep.segment,
     )

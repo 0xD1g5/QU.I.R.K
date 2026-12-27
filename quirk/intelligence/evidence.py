@@ -559,6 +559,13 @@ def build_evidence_summary(
             if "expired=true" in _smime_detail:
                 smime_expired_count += 1
 
+        elif proto == "ADCS" and getattr(ep, "scan_error", None):
+            # Phase 276 D-30: a not-assessed row carries a CA or template name
+            # chosen by the directory; it must tick no AD CS counter (a CA
+            # named "ESC1-CA" would otherwise count as a weak template). Its
+            # scan error is counted above, once.
+            pass
+
         elif proto == "ADCS":
             _adcs_detail  = str(getattr(ep, "service_detail", "") or "").lower()
             _adcs_sig_raw = getattr(ep, "cert_sig_alg", "") or ""

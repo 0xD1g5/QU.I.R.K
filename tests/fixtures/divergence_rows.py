@@ -998,6 +998,86 @@ def _rest_fuzz_with_scan_error():
                   scan_error="TIMEOUT: timed out")]
 
 
+# (v) Phase 276 (ADCS-12, DNSSEC-10): AD CS and DNSSEC checks that did not
+# complete. The structured key (adcs_scan_json["not_assessed"],
+# dnssec_scan_json["not_checked"]) is the row contract plans 06 and 07 emit.
+def _adcs_na_row(host, na, scan_error, sd, **extra):
+    body = {"not_assessed": na}
+    body.update(extra)
+    return _ep(host, port=389, protocol="ADCS", service_detail=sd,
+               severity="LOW", scan_error=scan_error,
+               scan_error_category="exception",
+               adcs_scan_json=json.dumps(body))
+
+
+def _adcs_ca_not_assessed():
+    return [_adcs_na_row(
+        _fam_host(140), "ca-certificate",
+        "CA certificate for Corp-Issuing-CA could not be read",
+        "ca|cn=Corp-Issuing-CA|not-assessed",
+        ca_cn="Corp-Issuing-CA", cause="unreadable")]
+
+
+def _adcs_two_cas_not_assessed():
+    return [_adcs_na_row(
+        _fam_host(141), "ca-certificate",
+        "CA certificate for %s could not be read" % cn,
+        "ca|cn=%s|not-assessed" % cn, ca_cn=cn, cause="absent")
+        for cn in ("Corp-Issuing-CA", "Corp-Root-CA")]
+
+
+def _adcs_schema_gap():
+    return [_adcs_na_row(
+        _fam_host(142), "template-attributes",
+        "Template attributes missing from the schema: msPKI-RA-Signature",
+        "adcs-schema-gap|template",
+        missing_attributes=["msPKI-RA-Signature"],
+        lost_checks=["ESC3"], partial_checks=["ESC2"])]
+
+
+def _adcs_ca_named_esc1_not_assessed():
+    # A hostile CA name must not tick the weak-template counter (D-30).
+    return [_adcs_na_row(
+        _fam_host(143), "ca-certificate",
+        "CA certificate for ESC1-CA could not be read",
+        "ca|cn=ESC1-CA|not-assessed", ca_cn="ESC1-CA", cause="unreadable")]
+
+
+def _adcs_container_not_found():
+    return [_adcs_na_row(
+        _fam_host(144), "all",
+        "LDAPOperationResult: noSuchObject",
+        "adcs-unreachable|base=CN=Configuration,DC=corp,DC=example",
+        cause="container-not-found",
+        bases=["CN=Enrollment Services,CN=Public Key Services,CN=Services,"
+               "CN=Configuration,DC=corp,DC=example",
+               "CN=Certificate Templates,CN=Public Key Services,CN=Services,"
+               "CN=Configuration,DC=corp,DC=example"])]
+
+
+def _adcs_template_container_not_found():
+    base = ("CN=Certificate Templates,CN=Public Key Services,CN=Services,"
+            "CN=Configuration,DC=corp,DC=example")
+    return [_adcs_na_row(
+        _fam_host(145), "template-enumeration",
+        "LDAPOperationResult: noSuchObject",
+        "adcs-unreachable|base=" + base,
+        cause="container-not-found", bases=[base])]
+
+
+def _dnssec_not_checked():
+    err = _ep(_fam_host(146), port=53, protocol="DNSSEC",
+              cert_pubkey_alg=None, severity="LOW",
+              service_detail="dnssec-checks-not-completed",
+              scan_error="TIMEOUT: The DNS operation timed out",
+              scan_error_category="timeout",
+              dnssec_scan_json=json.dumps({
+                  "domain": "zone.example", "not_checked": [
+                      {"check": "DS", "reason": "parent zone did not answer"},
+                      {"check": "NSEC", "reason": "NSEC query timed out"}]}))
+    return [err] + _dnskey_rows(146, "ECDSAP256SHA256", 13)
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1154,6 +1234,14 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "rest_fuzz_cipher_weak_with_tls_twin": _rest_fuzz_cipher_weak_with_tls_twin,
     "rest_fuzz_downgrade_with_tls_twin": _rest_fuzz_downgrade_with_tls_twin,
     "rest_fuzz_with_scan_error": _rest_fuzz_with_scan_error,
+    # (v) Phase 276 ADCS-12 / DNSSEC-10: checks that did not complete.
+    "adcs_ca_not_assessed": _adcs_ca_not_assessed,
+    "adcs_two_cas_not_assessed": _adcs_two_cas_not_assessed,
+    "adcs_schema_gap": _adcs_schema_gap,
+    "adcs_ca_named_esc1_not_assessed": _adcs_ca_named_esc1_not_assessed,
+    "adcs_container_not_found": _adcs_container_not_found,
+    "adcs_template_container_not_found": _adcs_template_container_not_found,
+    "dnssec_not_checked": _dnssec_not_checked,
 }
 
 
