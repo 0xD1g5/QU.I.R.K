@@ -914,7 +914,8 @@ services:
       - "15353:53/udp"
       - "15353:53/tcp"
     healthcheck:
-      test: ["CMD", "dig", "@127.0.0.1", "weak.chaos.local", "SOA"]
+      # dig exits 0 on SERVFAIL, so require a non-empty answer from the child and the parent
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q . && dig +short @127.0.0.1 chaos.local SOA | grep -q ."]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -1,40 +1,82 @@
-; broken.chaos.local — ECDSAP256SHA256 zone with deliberately broken DS chain
-; DNSSEC-06: DS key_tag (99999) does not match any DNSKEY key_tag (12345)
-; This simulates a misconfigured DS record at the parent zone
-; NOTE: These are hardcoded test records for chaos lab use.
-$TTL 300
-$ORIGIN broken.chaos.local.
-
-@ IN SOA ns1.broken.chaos.local. admin.broken.chaos.local. (
-    2024010101 ; serial
-    3600       ; refresh
-    900        ; retry
-    604800     ; expire
-    300        ; minimum
-)
-
-@ IN NS ns1.broken.chaos.local.
-
-ns1 IN A 127.0.0.1
-@ IN A 127.0.0.1
-
-; DNSKEY — KSK (flags=257), algorithm 13 (ECDSAP256SHA256)
-; key_tag for this DNSKEY = 12345
-@ IN DNSKEY 257 3 13 (
-    xLkRkSRPNAJLN1VQWGkBt3sL9eAG4Fmgj7N8K9v3kNBkE5Y4T6h8FXOm
-    HbP1Kj9VNY2eIk3u7gFBZ+OlX6vWc==
-) ; key tag = 12345
-
-; RRSIG for DNSKEY (synthetic)
-@ IN RRSIG DNSKEY 13 2 300 (
-    20991231000000 20240101000000 12345 broken.chaos.local.
-    AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl
-    MnOpQrStUvWxYz0123456789XyZa==
-)
-
-; DS record with WRONG key_tag (99999 != 12345) — simulates broken chain
-; Format: key_tag algorithm digest_type digest
-; This DS record intentionally references a non-existent KSK
-@ IN DS 99999 13 2 (
-    0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-)
+; File written on Sun Dec 27 22:21:38 2026
+; dnssec_signzone version 9.18.50
+broken.chaos.local.	300	IN SOA	ns1.broken.chaos.local. admin.broken.chaos.local. (
+					2026122701 ; serial
+					3600       ; refresh (1 hour)
+					900        ; retry (15 minutes)
+					604800     ; expire (1 week)
+					300        ; minimum (5 minutes)
+					)
+			300	RRSIG	SOA 13 3 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					9NHCIsSSA+06RsBlHhUbZ/0L8jHdGiUkjW0D
+					wX9P5dQ1eAACmZbaUj+WmxjqFEz4T3G7gYBD
+					pQlbv3N9Ub4lUw== )
+			300	NS	ns1.broken.chaos.local.
+			300	RRSIG	NS 13 3 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					kCA6PY3rUckgx8mDvNeaaZelGggWRTUnMJpL
+					QGrWLvyMy8dVG1E5Ud8krLXVmAKLvZBsUdJH
+					CzXlRdJU/Hyh+A== )
+			300	DNSKEY	256 3 13 (
+					Sdza6l0IEVE4/VFJRugI0rqFJ4gHFaYw5n+w
+					WMn3Q7IomAHl8LKJWkHs5dRAVRNikmNz7kdP
+					g4ekLeyGzAQufw==
+					) ; ZSK; alg = ECDSAP256SHA256 ; key id = 8553
+			300	DNSKEY	257 3 13 (
+					QCvNB8fRXYbPtwTni3H/IciWg9O9fLctiaZB
+					AzIN9JiLtSex8mTwdyv4JEen1ahli5AvsP3C
+					An68p4CbYZclxg==
+					) ; KSK; alg = ECDSAP256SHA256 ; key id = 65296
+			300	RRSIG	DNSKEY 13 3 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					0tRubTy+OmHiXZYHQ+3owoaxC3SbSR8tLe8N
+					x6gKzz3NVLQte6dU+EdnBAsUdT29OnSOEfU9
+					HSEZUN/rboDeGQ== )
+			300	RRSIG	DNSKEY 13 3 300 (
+					20900101000000 20261227212138 65296 broken.chaos.local.
+					nyB+b/hvLJj3OF8Puv44b9K4ertfr122z0vC
+					xC6og19RPm2uLI975NGXBuEBRszbdWyH3q8c
+					1XSIiA85CxEs2Q== )
+			0	NSEC3PARAM 1 0 0 -
+			0	RRSIG	NSEC3PARAM 13 3 0 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					ZmKvv7Q9ZIUVXPuNHQ74UdG2XwCl72bUyYK3
+					8riqOmyh5SN/YfWCW/2ffqK/L6HmjH43YjsG
+					0ULO1QuU92GVtg== )
+www.broken.chaos.local.	300	IN A	127.0.0.1
+			300	RRSIG	A 13 4 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					2p9pSbh+93teupgcex1x1iTepf9XHgv/1/t1
+					JWFGBF/qJafeCsP9RzOyOG7S2LT/YYFxpLVe
+					N2XiGY4VGONtZA== )
+RCDI3OHFHIN0TLME9OI0L8LGCFV1QBFA.broken.chaos.local. 300 IN NSEC3 1 0 0 - (
+					CATP5FSSKH6QAFOGEHK88GHRSCD755CU
+					A RRSIG )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					lqfsBiB7o4ImSCE9NBdJjtDhotZbYjKEbL3J
+					i5KA+dSUqocWpy8J18Q+SR4ePvlJSqBqRQIt
+					TvTHShe8nk09sw== )
+ns1.broken.chaos.local.	300	IN A	127.0.0.1
+			300	RRSIG	A 13 4 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					cUGcXaVY7CqfX+yp1y53lVFEjrirxpjD2BQm
+					ACsWfsb3uHiEmdAyAGphaKUEvFMPWsEm/Abq
+					lRejt8UBCILLOg== )
+CATP5FSSKH6QAFOGEHK88GHRSCD755CU.broken.chaos.local. 300 IN NSEC3 1 0 0 - (
+					KLQGMFJJAG76TBBQO04LIJ9O4VJ9D5LN
+					A RRSIG )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					FfFpKnhtSH9/HT2qVWQzgZoVB+jlp4DEshB1
+					MkFE8KdEMjFu3pk94LERvp/nJmQpcaVBJhH6
+					bp2PoIFvygAWbg== )
+KLQGMFJJAG76TBBQO04LIJ9O4VJ9D5LN.broken.chaos.local. 300 IN NSEC3 1 0 0 - (
+					RCDI3OHFHIN0TLME9OI0L8LGCFV1QBFA
+					NS SOA RRSIG DNSKEY NSEC3PARAM )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261227212138 8553 broken.chaos.local.
+					5bNHFoonvCHgaGagC3P3kCW5BrC1DUmJBzZe
+					7/L7jEJSP1yCLZbCeUo3CNGWNBk3s/4SJgx/
+					rZuLCPwLNN9cLA== )

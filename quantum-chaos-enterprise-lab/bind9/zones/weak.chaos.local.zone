@@ -1,44 +1,102 @@
-; weak.chaos.local — RSASHA1 (algorithm 5) signed zone with NSEC records
-; DNSSEC-02: RSASHA1 algorithm must produce CRITICAL finding
-; DNSSEC-05: NSEC records must produce nsec-exposure finding
-; NOTE: These are hardcoded test records for chaos lab use.
-; In production, generate with: dnssec-keygen -a RSASHA1 -b 2048 -f KSK weak.chaos.local
-;                                dnssec-signzone -o weak.chaos.local weak.chaos.local.zone
-$TTL 300
-$ORIGIN weak.chaos.local.
-
-@ IN SOA ns1.weak.chaos.local. admin.weak.chaos.local. (
-    2024010101 ; serial
-    3600       ; refresh
-    900        ; retry
-    604800     ; expire
-    300        ; minimum
-)
-
-@ IN NS ns1.weak.chaos.local.
-
-ns1 IN A 127.0.0.1
-@ IN A 127.0.0.1
-
-; DNSKEY — KSK (flags=257), algorithm 5 (RSASHA1), 2048-bit
-; This key material is synthetic for chaos lab testing
-@ IN DNSKEY 257 3 5 (
-    AwEAAb/UqORoVrjNiMqt6PaujxFnN8dFN2Q3GdSmBHZ2J1E3B+KgfNjl
-    Oc4rNmQdlT7QMkLMpjy7bqOoKpgv3D8p5k1l9vOHXbE4rPkmz0qT3M5n
-    C2u2sUQHG5qJzYzkmX1Y4S4g3B7mOKQvAeNhJ7UiLO2lJWb9fV8q3M7Q
-    wJXqVYCaDl7fJGnHpvqX5yM4gL3Mh2YzPcJkONtVsrDU9rMcNqBkE5Y4
-    T6h8FXOmHbP1Kj9VNY2eIk3u7gFBZ+OlX6vWc8LjmNrDSk1oTp7fRqB/
-    sY3n6JXMkQzWPlOaHuE9VfR5Bi4cLgZYNiK7J2mXpO5vCe8dKJfVTrWw
-    K5aMnDpQb1h3Yc2jEoRlFU9sZOi7vJkM3XqBfWcLeTp9HNYzDmQoSgPl
-    AUrVk5T8JBzMxNpQFd7RoWCI4CfYKe2blJ3U6M/mLqR0WDfZ5KcHxQ==
-) ; key tag = 28456
-
-; RRSIG for DNSKEY (synthetic)
-@ IN RRSIG DNSKEY 5 2 300 (
-    20991231000000 20240101000000 28456 weak.chaos.local.
-    AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrSt
-    UvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz012345678==
-)
-
-; NSEC record for zone enumeration exposure
-@ IN NSEC ns1.weak.chaos.local. A NS SOA RRSIG NSEC DNSKEY
+; File written on Sun Dec 27 22:21:37 2026
+; dnssec_signzone version 9.18.50
+weak.chaos.local.	300	IN SOA	ns1.weak.chaos.local. admin.weak.chaos.local. (
+					2026122701 ; serial
+					3600       ; refresh (1 hour)
+					900        ; retry (15 minutes)
+					604800     ; expire (1 week)
+					300        ; minimum (5 minutes)
+					)
+			300	RRSIG	SOA 5 3 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					RyHTjw8n159zfE0CWcphr0u1v9NQDWgYlat5
+					7oBmR7GSkYG9FahxTJKterWFd44ddMpjBVAF
+					5uadae6RLez901UamlLxAuWUI+U3qMsAN1qN
+					vXs/C+n7F50xb/gktFhj/2B5L2OA/vE+zJRz
+					/8/uKEd9FaY6uIBnOu4XIuQzNNU= )
+			300	NS	ns1.weak.chaos.local.
+			300	RRSIG	NS 5 3 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					l6efZKVYoQN9DBzMntfZpWR4NN9NrGwc0pDW
+					1okeRNmXHRWb2tLm6Rt9aTCtJfX4AJFm/Pgo
+					bXYLXWZe+QmfRol5CWSRUULLawZogxFy0DRC
+					1NclFLPdDyUgo3ABRQFE0GmZpkBka7Mm2yWf
+					dk3YkjerMfeDCuawQpZNixaJybY= )
+			300	NSEC	ns1.weak.chaos.local. NS SOA RRSIG NSEC DNSKEY
+			300	RRSIG	NSEC 5 3 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					G6yga/shk1t41ws9A10f47eqna7bJgZ7j1dk
+					rKG+/KLifMTOpQVpMKlktwq5mXQDG6wA0ZbU
+					/UjzNZdQpuKb3COCppCb4qv/Q3Hib2FfDJWh
+					gCnl/Az9s6Kuqq3wWpw8BGUHz7/5k0BZ6Ls5
+					cdQ3++ooAYkjYr3WxmRvivJ+yXw= )
+			300	DNSKEY	256 3 5 (
+					AwEAAbBdUovQ+Ubu1JJat3p7ch22bbpFfwQz
+					3S1UQaaJXvoz+Potn8XKFuI/8zCaMZGw8mAp
+					qWOLSLsICipjXAzBXrInFGT8+3EUibVUuF0x
+					6KKubXI5iSKMLzwI/NBclEURSFXzx1Dpo+Or
+					5l751OfInPabT4m1qfsQomncmONl23Gn
+					) ; ZSK; alg = RSASHA1 ; key id = 12922
+			300	DNSKEY	257 3 5 (
+					AwEAAaUYXhiTFrrPY47zZZOeK/25jD4PJlw6
+					oacVp0FqbbMHz2wXvZ+dKNQopSd4R+/cg7Vg
+					EtzhbwCk+BX6LTtPEBiqf7DLIT2uESjbE938
+					94WT5YurIfSlkHPWfx/7CXCas4lrzIHsR/Lx
+					THChQn3iOHbRRBAFqSXJRz1fT/8GAIizEtss
+					J5MGoeOkO021Er+LuIEaz7XV0DMfMitT4Hl3
+					r9gq6E5m10LWnaYW6Nty/JSiJAWQ7AZlQMkS
+					igeMBurFDQMItwfR9JZPMfEXLwunQLKc32K/
+					/mEpYkh3mfAVRyLbJCVJUdinHpGofSwSBCai
+					x2xZCgfjAH/JcmIR00iMJQk=
+					) ; KSK; alg = RSASHA1 ; key id = 29882
+			300	RRSIG	DNSKEY 5 3 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					U9ZPbzgbETGsK8ZjRzfyp88NCxxVsAS83yk+
+					nlqLgqXe2V5L+lVR1EpDTygHu6kaC72NChws
+					TOmMMAYULxxFaf+iOlcqy+yyxTBQR3TixIZ1
+					sYm4hqRRrLQ0o4RgYih5AHz2N20GX6dDSvQt
+					t4fuw8vpLWgFnQoxo2k2EfBpW58= )
+			300	RRSIG	DNSKEY 5 3 300 (
+					20900101000000 20261227212137 29882 weak.chaos.local.
+					g5uY2dZL0i3IQe1u65RkMINfKayV9YxkjyFQ
+					N6vLqwL8kYSfKzJLQLOnmF3IPxyNqTry/vLC
+					kpy8z55xLpkGSKFlG760VO1vvO6N8f8FvR+A
+					UwmYuHWH0+2vd/7Vgka4QIt1fxSEts8UPblK
+					uwtq/iFqOIYUocyMVSTwVzHveHu6uJ9B+x1M
+					6wWEXd+Qu/Fc2i0v6acUnxNqOKJedWslmXxR
+					RuTflEt50TFQb0dFBKacaZJHBm2yBUJ4eMVu
+					LFadtrUx9vaNYB4dY9TtJCveYCBxbjDkOgJv
+					yGNH8eVhFMkz8oyPCX0DG3Kp33LexIVSyNHa
+					P+FP9/9GBrqC89iHmA== )
+www.weak.chaos.local.	300	IN A	127.0.0.1
+			300	RRSIG	A 5 4 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					eZRI4pfnERaE4VrvfEaCUZ2zC2J8O/SI2tLs
+					uAyAyHSQ6lxseCwUhk1T77khfwHBN+m8p1wc
+					08opZlDEPZlFMfvi1krzk5xgcF0kd8xiKPCM
+					l5qh6WJtqGeF9+x75UusdG1k23FzTJbWZklz
+					gHsizdp+UU5ljCu1NIeg1uBi4Ps= )
+			300	NSEC	weak.chaos.local. A RRSIG NSEC
+			300	RRSIG	NSEC 5 4 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					rtVvoN/TbcuRaePB2d1ROCHeAk/pExLrm94v
+					m+yM+bXu8GZ5PAxOkc2FTnCu0/LbV6Y6JHVm
+					E+Pj9iVxWIYlUX1ZUEOAqmkAS4XSynLHB47W
+					63ONyJakP9bH+fyQ63VDt6dIfFVZvuLNQVXJ
+					nSPByGgCf6gYrBpFtsH5YClGPVg= )
+ns1.weak.chaos.local.	300	IN A	127.0.0.1
+			300	RRSIG	A 5 4 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					J2opvngtxXZvsnvQUqa+6iEGYSxtPVQ7mc5H
+					Tn7y5ZiNLzeH9MM5XoL/KGmiIJg8L6iPoKmD
+					CoCGfUCswy4dsbbhZarnppiDphFa6XiPNXNC
+					P5ZeSyDeuobHhwWe6+h0JT2LY7MBbnVT5azY
+					O3U9xuGdd9jXv1wKsuVig1vXOqk= )
+			300	NSEC	www.weak.chaos.local. A RRSIG NSEC
+			300	RRSIG	NSEC 5 4 300 (
+					20900101000000 20261227212137 12922 weak.chaos.local.
+					Gv2kCUQsnqTsRhLqWLjkK1EqQxAR+nSgO6n0
+					gXhgUWSHqBKb+chkCejtjFjFUPv1b8XgWiBD
+					MsaJgsqyfs8Eyot4OlEjQMJtHbBZSIbkUMKr
+					t+A8id1LF8mDRgJtB24cKca632ngEwTRNLOh
+					hpHVFuBeAiL55nLRt0sjyTY2Sk0= )
