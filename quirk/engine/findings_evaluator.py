@@ -1319,7 +1319,8 @@ def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any
         )
         recommendation = (
             f"Re-scan once the parent zone's or the zone's nameservers answer "
-            f"so that {_join_names(checks)} can be checked."
+            f"so that the {' and '.join(checks)} "
+            f"{'check' if len(checks) == 1 else 'checks'} can be completed."
         )
     else:
         description = (
@@ -2611,6 +2612,38 @@ _DNSSEC_REMEDIATION = {
 }
 
 
+def _ds_mismatch_servers_sentence(e: Any) -> str:
+    """The sentence naming the nameservers that break the chain (Phase 276 D-32).
+
+    Added only when ``dnssec_scan_json["chain_broken_at"]`` is a non-empty list
+    shorter than the servers that answered (``ns_answered``): then the DS records
+    match some of this zone's nameservers and not others. When every server
+    fails, or the row predates the keys, the base text stands unchanged. The
+    addresses are scanner-recorded strings, sanitised and bounded here.
+    """
+    data = _json_dict(getattr(e, "dnssec_scan_json", None))
+    broken = data.get("chain_broken_at")
+    answered = data.get("ns_answered")
+    if not (isinstance(broken, list) and broken and isinstance(answered, list)
+            and len(broken) < len(answered)):
+        return ""
+    shown = [sanitize_scanner_text(str(a))[:64] for a in broken[:8]]
+    names = _join_names(shown) + (f" and {len(broken) - 8} more" if len(broken) > 8 else "")
+    if len(broken) == 1:
+        return (
+            f". The DS records match the keys of the other nameservers but not "
+            f"those of {names}: it serves keys that no DS record matches, or "
+            f"answers without DNSSEC keys. A resolver that asks it cannot "
+            f"validate this zone."
+        )
+    return (
+        f". The DS records match the keys of the other nameservers but not "
+        f"those of {names}: they serve keys that no DS record matches, or "
+        f"answer without DNSSEC keys. A resolver that asks one of them cannot "
+        f"validate this zone."
+    )
+
+
 def _sd_token(service_detail: str, prefix: str) -> Optional[str]:
     """Value of the first ``prefix``-led pipe token in a service_detail string."""
     for token in (service_detail or "").split("|"):
@@ -2961,6 +2994,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             if dalg not in _DNSSEC_WEAK_MAP:
                 continue
             dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
+            if dalg == "DS-MISMATCH":
+                ddesc += _ds_mismatch_servers_sentence(e)
             dhost = getattr(e, "host", "") or ""
             dport = int(getattr(e, "port", 0) or 0)
             dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"

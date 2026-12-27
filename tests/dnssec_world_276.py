@@ -20,10 +20,16 @@ Interface
     - ``"lame"``: NOERROR, AA clear, no answer; ``"servfail"``: SERVFAIL
     - a list of rdata strings: NOERROR, AA, that answer for the query type
     - a dict with optional ``rcode`` (int), ``aa`` (default True), ``answer``
-      (list of rdata strings), ``authority_soa`` (owner name) and
-      ``authority_ns`` (owner name)
+      (list of rdata strings), ``owner`` (owner name of that answer, default the
+      query name), ``extra`` (``[(type, [rdata strings])]`` added to the answer
+      section beside it, as a DS riding in a DNSKEY answer), ``authority_soa``
+      and ``authority_ns`` (owner names) and ``authority_nsec`` (``"NSEC"`` or
+      ``"NSEC3"``)
   DNSKEY replies are keyed per address, so servers can disagree.
 * ``dead_names``: nameserver names whose A lookup is silent.
+* ``ns_failures`` (plan 07): ``{name: "servfail" | "refused" | "timeout"}``, how
+  the NS lookup of that one name fails (direct path: ``NoNameservers`` or a
+  silent lookup; resolver path: that rcode, or silence).
 * ``clock``: a ``FakeClock``; a silent reply or a dead-name lookup advances it
   by the timeout it was given, exactly as a real silent server would.
 * ``nonzone``: what a lookup of the NS records of a name that is not a zone
@@ -69,12 +75,14 @@ class FakeClock:
 
 class DnsWorld:
     def __init__(self, zones, replies=None, *, dead_names=(), clock=None,
-                 nonzone="noanswer"):
+                 nonzone="noanswer", ns_failures=None):
         self.zones = {dns.name.from_text(z): list(ips) for z, ips in zones.items()}
         self.replies = dict(replies or {})
         self.dead = {dns.name.from_text(n) for n in dead_names}
         self.clock = clock
         self.nonzone = nonzone
+        self.ns_failures = {dns.name.from_text(n): how
+                            for n, how in (ns_failures or {}).items()}
         self.calls = []
         self.addr = {}
         for zone, ips in self.zones.items():
@@ -105,6 +113,11 @@ class DnsWorld:
         rdtype = rdtype if isinstance(rdtype, str) else dns.rdatatype.to_text(rdtype)
         self.calls.append(("direct", name.to_text(omit_final_dot=True), rdtype, lifetime))
         if rdtype == "NS":
+            how = self.ns_failures.get(name)
+            if how == "timeout":
+                self._silent(lifetime)
+            if how:
+                raise dns.resolver.NoNameservers()
             if name not in self.zones:
                 if self.nonzone == "nxdomain":
                     raise dns.resolver.NXDOMAIN()
@@ -139,14 +152,24 @@ class DnsWorld:
         if "rcode" in spec:
             r.set_rcode(spec["rcode"])
         if spec.get("answer"):
-            r.answer.append(dns.rrset.from_text(q.name, 300, "IN", t, *spec["answer"]))
+            r.answer.append(dns.rrset.from_text(
+                dns.name.from_text(spec["owner"]) if "owner" in spec else q.name, 300, "IN", t, *spec["answer"]))
+        for extra_type, extra_rdata in spec.get("extra", ()):
+            r.answer.append(dns.rrset.from_text(
+                q.name, 300, "IN", extra_type, *extra_rdata))
+        if spec.get("authority_nsec") == "NSEC":
+            r.authority.append(dns.rrset.from_text(
+                q.name, 300, "IN", "NSEC", "next.example. A RRSIG NSEC"))
+        elif spec.get("authority_nsec") == "NSEC3":
+            r.authority.append(dns.rrset.from_text(
+                q.name, 300, "IN", "NSEC3", "1 0 0 - " + "0" * 32 + " A"))
         if spec.get("authority_soa"):
             r.authority.append(dns.rrset.from_text(
-                spec["authority_soa"], 300, "IN", "SOA",
+                dns.name.from_text(spec["authority_soa"]), 300, "IN", "SOA",
                 "ns0.example. hostmaster.example. 1 3600 600 86400 300"))
         if spec.get("authority_ns"):
             r.authority.append(dns.rrset.from_text(
-                spec["authority_ns"], 300, "IN", "NS", "ns0.example."))
+                dns.name.from_text(spec["authority_ns"]), 300, "IN", "NS", "ns0.example."))
         return r
 
     def udp(self, request, where, port=53, timeout=None, **kw):
@@ -156,7 +179,13 @@ class DnsWorld:
         self.calls.append((where, name.to_text(omit_final_dot=True), t, timeout))
         self._timeout = timeout
         if where == RESOLVER_IP and t == "NS":
+            how = self.ns_failures.get(name)
+            if how == "timeout":
+                self._silent(timeout)
             r = dns.message.make_response(request)
+            if how:
+                r.set_rcode(dns.rcode.SERVFAIL if how == "servfail" else dns.rcode.REFUSED)
+                return r, False
             if name in self.zones:
                 r.answer.append(dns.rrset.from_text(
                     name, 300, "IN", "NS", *[n.to_text() for n in self._ns_names(name)]))

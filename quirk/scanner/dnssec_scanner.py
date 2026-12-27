@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ try:
     import dns.resolver
     import dns.dnssec
     import dns.flags
+    import dns.name
     DNSPYTHON_AVAILABLE = True
 except ImportError:
     DNSPYTHON_AVAILABLE = False
@@ -81,6 +83,22 @@ _DNSKEY_STAGE_SHARE = 0.6
 # 276 D-08: the part of that stage name resolution may use. The other half is
 # always kept for the DNSKEY queries, so one dead nameserver name cannot use it up.
 _RESOLVE_SHARE_OF_STAGE = 0.5
+# 276 D-08: the NSEC probe may use this share of the time left after the DNSKEY
+# stage, split in equal halves over at most _NSEC_TRIES servers, so a silent first
+# server leaves the second a full try and the DS stage always keeps the rest.
+_NSEC_STAGE_SHARE = 0.5
+_NSEC_TRIES = 2
+# 276 D-05/D-08: the DS stage is everything left on the domain deadline after the
+# NSEC probe. Finding the parent zone's nameservers (the walk up the labels, all
+# ancestors together) must end by this share of it; the rest is kept for the DS
+# queries, which also get what the walk did not use.
+_DS_WALK_SHARE = 0.5
+# 276 D-05: each parent server is asked with the time left divided by the
+# servers still to ask, but by no more than this, so a long list of parent
+# nameservers (a TLD has 13) leaves every one a usable slice.
+_DS_MAX_SPLIT = 3
+# Longest reason or detail text stored in a not-checked entry.
+_REASON_LIMIT = 240
 
 
 def _address_key(address: str):
@@ -241,7 +259,18 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
         return []
 
 
-def _query_rrset(domain: str, rdtype, ns_ip: str, timeout: int, ns_port: int = 53):
+def _bounded(text, limit: int = _REASON_LIMIT) -> str:
+    """Single-line, printable, length-bounded text for a stored reason.
+
+    DNS answers are untrusted: names and addresses taken from them are cut and
+    stripped of control characters wherever they are stored or shown.
+    """
+    cleaned = re.sub(r"[^\x20-\x7e]", "?", str(text))
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 3] + "..."
+
+
+def _query_rrset(domain: str, rdtype, ns_ip: str, timeout: int, ns_port: int = 53,
+                 diag: dict = None):
     """Query a specific RR type from an authoritative nameserver.
 
     Creates a query with DO bit (want_dnssec=True) and clears RD flag so
@@ -250,7 +279,9 @@ def _query_rrset(domain: str, rdtype, ns_ip: str, timeout: int, ns_port: int = 5
     *ns_port* defaults to 53 but can be overridden for lab resolvers on
     non-standard ports (e.g. bind9-dnssec on 15353).
 
-    Returns the DNS response message, or None on failure.
+    Returns the DNS response message, or None on failure. *diag* (optional dict)
+    is an out-parameter, in the style of ``_resolve_ns``: on failure
+    ``diag["detail"]`` says why (a timeout, or the credential-safe exception).
     """
     try:
         request = dns.message.make_query(domain, rdtype, want_dnssec=True)
@@ -262,7 +293,13 @@ def _query_rrset(domain: str, rdtype, ns_ip: str, timeout: int, ns_port: int = 5
         if isinstance(result, tuple):
             return result[0]
         return result
-    except Exception:
+    except dns.exception.Timeout:
+        if diag is not None:
+            diag["detail"] = "timed out"
+        return None
+    except Exception as exc:
+        if diag is not None:
+            diag["detail"] = _bounded(safe_str(exc), 120)
         return None
 
 
@@ -341,30 +378,156 @@ def _check_chain(dnskeys: list, ds_records: list) -> bool:
 
     Returns True if chain is valid (at least one matching key_tag found).
     Returns False if chain is broken (no DS matches any DNSKEY).
+
+    276 D-32: the caller passes ONE nameserver's own keys, never the merged keys
+    of several servers, because a validating resolver sees one server's keys.
     """
     dnskey_tags = {d["tag"] for d in dnskeys}
     ds_tags = {ds["key_tag"] for ds in ds_records}
     return bool(dnskey_tags & ds_tags)
 
 
-def _detect_nsec_type(domain: str, ns_ip: str, timeout: int, ns_port: int = 53):
-    """Detect NSEC vs NSEC3 by sending NXDOMAIN probe query and inspecting authority section.
+def _is_answer(response, ns_ip: str, resolver_host) -> bool:
+    """True when *response* is an authoritative NOERROR or NXDOMAIN answer.
 
-    Returns "NSEC", "NSEC3", or None if neither found.
+    The AA flag is waived only for the configured resolver host, which is
+    resolver-trusting and never sets it (257 review R2-WR-01).
     """
-    try:
-        probe_domain = f"_quirk_probe_.{domain}"
-        response = _query_rrset(probe_domain, dns.rdatatype.A, ns_ip, timeout, ns_port=ns_port)
+    if response.rcode() not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+        return False
+    queried_resolver = bool(resolver_host) and ns_ip == resolver_host
+    return queried_resolver or bool(response.flags & dns.flags.AA)
+
+
+def _why_not_answer(response, ns_ip: str) -> str:
+    """Why *response* from *ns_ip* is not an authoritative answer."""
+    rc = response.rcode()
+    if rc not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+        return f"{ns_ip} answered {dns.rcode.to_text(rc)}"
+    return f"{ns_ip} answered non-authoritatively (AA flag clear)"
+
+
+def _detect_nsec(domain: str, signed_ips: list, ns_port: int, resolver_host,
+                 share_deadline: float):
+    """Detect NSEC vs NSEC3 with an NXDOMAIN probe, as a three-state result.
+
+    Returns ``(status, nsec_type, reason)``: ``present`` (type NSEC or NSEC3),
+    ``absent`` (an authoritative answer carrying neither) or ``not_checked``
+    (every try timed out, errored, returned a non-answer rcode or lacked AA, or
+    no time was left; never read as absent). The probe goes to the first signed
+    server, then to the next signed one if that fails, at most _NSEC_TRIES; each
+    try gets an equal half of the share that ends at *share_deadline*.
+    """
+    probe_domain = f"_quirk_probe_.{domain}"
+    per_try = max(share_deadline - time.monotonic(), 0) / _NSEC_TRIES
+    reasons = []
+    for ns_ip in signed_ips[:_NSEC_TRIES]:
+        left = share_deadline - time.monotonic()
+        if left <= 0:
+            reasons.append("no time left for the NSEC probe")
+            break
+        diag: dict = {}
+        response = _query_rrset(probe_domain, dns.rdatatype.A, ns_ip,
+                                min(per_try, left), ns_port=ns_port, diag=diag)
         if response is None:
-            return None
+            reasons.append(f"{ns_ip} did not answer the NSEC probe ({diag.get('detail', 'no reply')})")
+            continue
+        if not _is_answer(response, ns_ip, resolver_host):
+            reasons.append(_why_not_answer(response, ns_ip))
+            continue
         for rrset in response.authority:
             if rrset.rdtype == dns.rdatatype.NSEC:   # 47
-                return "NSEC"
+                return "present", "NSEC", ""
             if rrset.rdtype == dns.rdatatype.NSEC3:  # 50
-                return "NSEC3"
-        return None
-    except Exception:
-        return None
+                return "present", "NSEC3", ""
+        return "absent", None, ""
+    return "not_checked", None, _bounded("; ".join(reasons) or "no signed nameserver to probe")
+
+
+def _find_parent_zone(domain: str, resolver, walk_deadline: float):
+    """Find the enclosing parent zone of *domain* and its nameserver addresses.
+
+    Starts at the parent label and goes up while an ancestor answers NXDOMAIN or
+    has no NS records (RFC 4035 delegation can skip labels); the first ancestor
+    with nameserver addresses is the parent. The root is a valid parent and has
+    none above it. Any other failure (SERVFAIL, REFUSED, silence, a resolver
+    error, names that do not resolve, no time left) ends the walk: skipping up
+    past it would let the root's NXDOMAIN read as a false "no DS" (D-05, walk
+    rule 4). Every ancestor goes through ``_resolve_ns`` on the same path as the
+    zone's own nameservers, and all of them together end by *walk_deadline*.
+
+    Returns ``(parent_text, addresses, reason)``; addresses are de-duplicated and
+    sorted, and empty with a reason when the parent could not be found.
+    """
+    ancestor = dns.name.from_text(domain).parent()
+    while True:
+        label = ancestor.to_text(omit_final_dot=True) or "."
+        left = walk_deadline - time.monotonic()
+        if left <= 0:
+            return None, [], f"ran out of time looking for the nameservers of {label}"
+        diag: dict = {}
+        ips = _resolve_ns(ancestor.to_text(), left, resolver=resolver, diag=diag)
+        if ips:
+            return label, sorted(set(ips), key=_address_key), ""
+        no_ns = (diag.get("kind") == OUTCOME_ANSWERED
+                 and diag.get("detail") in ("nxdomain", "no-ns-answer"))
+        if not no_ns:
+            why = diag.get("detail") or "its nameserver names did not resolve"
+            return None, [], _bounded(f"nameservers of {label} not found: {why}")
+        if ancestor == dns.name.root:
+            return None, [], "no enclosing zone with nameservers was found"
+        ancestor = ancestor.parent()
+
+
+def _query_parent_ds(domain: str, parent: str, addresses: list, ns_port: int,
+                     resolver_host, deadline: float):
+    """Ask the parent zone's servers in turn for the DS records of *domain*.
+
+    Returns ``(status, ds_records, queried_ip, reason)``. An answer is an
+    authoritative (or resolver-waived) NOERROR or NXDOMAIN. DS records count
+    only when their owner is the scanned zone. An empty answer whose authority
+    SOA owner is the zone itself came from a child-only server, and under the
+    resolver waiver an empty NOERROR with NS and no SOA is a referral (D-26):
+    both move on to the next server. Any other empty answer is ``absent``. When
+    no server qualifies the result is ``not_checked`` with a reason; there is no
+    recursive-resolver fallback (D-06).
+    """
+    zone = dns.name.from_text(domain)
+    last = "no parent nameserver was asked"
+    asked = 0
+    for index, ns_ip in enumerate(addresses):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            last = "no time left"
+            break
+        diag: dict = {}
+        response = _query_rrset(
+            domain, dns.rdatatype.DS, ns_ip,
+            left / min(len(addresses) - index, _DS_MAX_SPLIT),
+            ns_port=ns_port, diag=diag)
+        asked += 1
+        if response is None:
+            last = f"{ns_ip} did not answer ({diag.get('detail', 'no reply')})"
+            continue
+        if not _is_answer(response, ns_ip, resolver_host):
+            last = _why_not_answer(response, ns_ip)
+            continue
+        for rrset in response.answer:
+            if rrset.rdtype == dns.rdatatype.DS and rrset.name == zone:
+                return "present", _parse_ds_records(rrset), ns_ip, ""
+        soa_owners = [r.name for r in response.authority if r.rdtype == dns.rdatatype.SOA]
+        if zone in soa_owners:
+            last = f"{ns_ip} answered as the zone itself, not as its parent"
+            continue
+        waived = bool(resolver_host) and ns_ip == resolver_host
+        if (waived and response.rcode() == dns.rcode.NOERROR and not soa_owners
+                and any(r.rdtype == dns.rdatatype.NS for r in response.authority)):
+            last = f"{ns_ip} answered with a referral"
+            continue
+        return "absent", [], ns_ip, ""
+    return "not_checked", [], None, _bounded(
+        f"no authoritative DS answer from the parent zone {parent} "
+        f"({asked} of {len(addresses)} nameservers asked): {last}")
 
 
 def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver: str = None, outcomes=None) -> list:
@@ -376,6 +539,20 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     non-standard ports (e.g. 127.0.0.1:15353).
 
     Returns list of CryptoEndpoint objects for this domain.
+
+    Stages inside the one per-domain deadline (276 D-08): name resolution and
+    DNSKEY queries (a fixed share), the NSEC probe (half of what is then left),
+    and the DS check (everything left; finding the parent zone ends by half of
+    it). DS records are read from the parent zone's authoritative servers
+    (D-05, D-26), never from the child; the chain is judged per nameserver
+    (D-32). A DS or NSEC query that gives no answer is recorded as
+    ``not_checked`` in ``dnssec_scan_json`` and as one extra row with a
+    ``scan_error`` (D-09), never as an absent record. New ``dnssec_scan_json``
+    keys on every row of a signed zone: ``ds_status`` (present, absent,
+    not_checked, not_applicable for the root), ``nsec_status`` (present, absent,
+    not_checked), ``ds_parent_zone``, ``ds_queried``, ``ns_answered``,
+    ``chain_broken_at`` and ``not_checked`` (a list of ``{"check", "reason"}``).
+    ``chain_valid`` stays None unless DS records were read.
     """
     resolver_host, resolver_port = _parse_resolver(resolver)
     # 249-01 D-02: one deadline for every query this domain issues.
@@ -446,7 +623,7 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     unsigned_ips = []        # authoritative answers without one
     key_sets = {}            # address -> frozenset of (flags, alg, tag)
     merged_keys = {}         # (flags, alg, tag) -> key dict
-    first_signed_response = None
+    key_tags = {}            # address -> set of that server's own key tags (D-32)
     failure_kind = OUTCOME_UNREACHABLE
     failure_detail = ""
     for candidate_ip in addresses:
@@ -489,10 +666,24 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         if dnskey_rrset is None:
             unsigned_ips.append(candidate_ip)
             continue
-        signed_ips.append(candidate_ip)
-        if first_signed_response is None:
-            first_signed_response = response
         keys = _parse_dnskeys(dnskey_rrset)
+        if not keys:
+            # 276 D-33: a DNSKEY RRset with no usable key is not signed, not
+            # unsigned and never outvotes a valid answer; it is an unexpected
+            # response (the address is one the scanner itself asked).
+            failure_kind = OUTCOME_UNEXPECTED_RESPONSE
+            failure_detail = (
+                f"malformed DNSKEY RRset from authoritative nameserver "
+                f"{_bounded(candidate_ip, 64)}: no usable key"
+            )
+            if logger:
+                logger.warning(
+                    "DNSSEC: %s returned a DNSKEY RRset with no usable key for %s",
+                    candidate_ip, domain,
+                )
+            continue
+        signed_ips.append(candidate_ip)
+        key_tags[candidate_ip] = {k["tag"] for k in keys}
         key_sets[candidate_ip] = frozenset((k["flags"], k["alg"], k["tag"]) for k in keys)
         for key in keys:
             merged_keys.setdefault((key["flags"], key["alg"], key["tag"]), key)
@@ -513,7 +704,6 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         return []
 
     ns_ip = signed_ips[0] if signed_ips else unsigned_ips[0]
-    dnskey_response = first_signed_response
 
     ns_disagreement = None
     if (signed_ips and unsigned_ips) or len(set(key_sets.values())) > 1:
@@ -559,34 +749,54 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
 
     # Signed zone — keys merged across the signed answers, sorted
     dnskeys = [merged_keys[k] for k in sorted(merged_keys)]
+    not_checked = []
 
-    # Detect NSEC type
-    _t = _left()
-    nsec_type = (
-        _detect_nsec_type(domain, ns_ip, _t, ns_port=resolver_port) if _t else None
+    # 276 D-08/D-09: the NSEC probe, a three-state result. It may use half of
+    # what is left after the DNSKEY stage, so the DS stage keeps the rest.
+    nsec_start = time.monotonic()
+    nsec_status, nsec_type, nsec_reason = _detect_nsec(
+        domain, signed_ips, resolver_port, resolver_host,
+        nsec_start + max(deadline - nsec_start, 0) * _NSEC_STAGE_SHARE,
     )
+    if nsec_status == "not_checked":
+        not_checked.append({"check": "NSEC", "reason": nsec_reason})
 
-    # Query DS records — may be in the same response or separate
+    # 276 D-05/D-06/D-26: DS records live in the parent zone, so find that zone
+    # (the walk ends by its share of the DS stage) and ask its servers; a DS held
+    # at the child, in its DNSKEY answer or at its apex, is never used.
+    ds_start = time.monotonic()
+    ds_status = "not_checked"
     ds_records = []
-    if dnskey_response:
-        for rrset in dnskey_response.answer:
-            if rrset.rdtype == dns.rdatatype.DS:
-                ds_records = _parse_ds_records(rrset)
-                break
+    ds_parent_zone = None
+    ds_queried = None
+    if dns.name.from_text(domain) == dns.name.root:
+        ds_status = "not_applicable"   # the root has no parent zone
+    else:
+        parent, parent_ips, ds_reason = _find_parent_zone(
+            domain, resolver, ds_start + max(deadline - ds_start, 0) * _DS_WALK_SHARE)
+        ds_parent_zone = parent
+        if parent_ips:
+            ds_status, ds_records, ds_queried, ds_reason = _query_parent_ds(
+                domain, parent, parent_ips, resolver_port, resolver_host, deadline)
+        if ds_status == "not_checked":
+            not_checked.append({"check": "DS", "reason": ds_reason})
 
-    if not ds_records:
-        _t = _left()
-        ds_response = (
-            _query_rrset(domain, dns.rdatatype.DS, ns_ip, _t, ns_port=resolver_port)
-            if _t else None
-        )
-        if ds_response:
-            for rrset in ds_response.answer:
-                if rrset.rdtype == dns.rdatatype.DS:
-                    ds_records = _parse_ds_records(rrset)
-                    break
+    # Stable order, whichever stage ran first: DS, then NSEC.
+    not_checked.sort(key=lambda n: n["check"] != "DS")
 
-    chain_valid = _check_chain(dnskeys, ds_records) if ds_records else None
+    # 276 D-32: the chain is judged per nameserver, never on the merged keys: a
+    # validating resolver sees one server's keys. A signed server whose own keys
+    # match no DS, and every server that answered unsigned beside a signed one,
+    # break the chain. Only a DS actually read can say so.
+    chain_valid = None
+    chain_broken_at = []
+    if ds_records:
+        ds_tags = {ds["key_tag"] for ds in ds_records}
+        failing = [ip for ip in signed_ips if not (key_tags[ip] & ds_tags)]
+        failing += unsigned_ips
+        chain_broken_at = sorted(set(failing), key=_address_key)
+        chain_valid = not chain_broken_at
+    ns_answered = sorted(set(signed_ips) | set(unsigned_ips), key=_address_key)
 
     scan_dict = {
         "domain": domain,
@@ -597,6 +807,13 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         "nsec_type": nsec_type,
         "chain_valid": chain_valid,
         "ns_disagreement": ns_disagreement,
+        "ns_answered": ns_answered,
+        "chain_broken_at": chain_broken_at,
+        "ds_status": ds_status,
+        "nsec_status": nsec_status,
+        "ds_parent_zone": ds_parent_zone,
+        "ds_queried": ds_queried,
+        "not_checked": not_checked,
     }
 
     endpoints = []
@@ -655,6 +872,25 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
                 scanned_at=now,
             ))
 
+    # 276 D-09: a DS or NSEC check that gave no result is one extra row at the
+    # zone's host and port. Its scan_error makes closure refuse there; with no
+    # algorithm it adds nothing to the CBOM, and it renders as INFO "DNSSEC
+    # checks not completed" (D-10). The target outcome stays the one ANSWERED.
+    if not_checked:
+        endpoints.append(CryptoEndpoint(
+            host=domain,
+            port=resolver_port,
+            protocol="DNSSEC",
+            cert_pubkey_alg=None,
+            cert_pubkey_size=None,
+            service_detail="dnssec-not-checked",
+            dnssec_scan_json=json.dumps(scan_dict),
+            scan_error=_bounded("DNSSEC checks not completed: " + "; ".join(
+                f"{n['check']}: {n['reason']}" for n in not_checked), 500),
+            scan_error_category="exception",
+            scanned_at=now,
+        ))
+
     return endpoints
 
 
@@ -675,7 +911,12 @@ def scan_dnssec_targets(
     on non-standard ports (e.g. ``127.0.0.1:15353``).
 
     Returns list of CryptoEndpoint objects — one per DNSKEY record found, plus
-    additional entries for unsigned zones, NSEC exposure, and DS chain breaks.
+    additional entries for unsigned zones, NSEC exposure, DS chain breaks and,
+    when a DS or NSEC check gave no result, one ``dnssec-not-checked`` row.
+
+    With a *resolver* set, the resolver also finds the nameservers of each
+    zone's parent zone, and those nameservers receive one DS query per signed
+    zone, on the resolver's port.
 
     Degrades gracefully if dnspython is not installed (returns empty list).
     """

@@ -273,7 +273,9 @@ CONNECTOR_HOST_FIELD_DISPOSITION: Final[dict] = {
     "k8s_kubeconfig": "check-kubeconfig",
     "dnssec_resolver": (
         "exempt: resolver infrastructure the operator configures for DNSSEC "
-        "queries; not a scan target"
+        "queries; not a scan target. It also finds the nameservers of each "
+        "zone's parent zone, and those nameservers receive one DS query per "
+        "signed zone (Phase 276 DNSSEC-08)"
     ),
     "source_targets": (
         "exempt: repository paths scanned from the local filesystem or a clone the "
