@@ -1,5 +1,6 @@
 """DNSSEC scanner module — queries DNSKEY/DS records and classifies algorithms per RFC 8624/9905."""
 
+import ipaddress
 import json
 import logging
 import time
@@ -71,6 +72,25 @@ DNSSEC_ALG_MAP: dict = {
     15: ("ED25519",             "SAFE"),
     16: ("ED448",               "SAFE"),
 }
+
+
+# 276 D-08: name resolution plus every DNSKEY query end by this share of the one
+# per-domain deadline, so silent nameservers cannot starve the NSEC and DS checks
+# that follow. No config key: the share is fixed.
+_DNSKEY_STAGE_SHARE = 0.6
+# 276 D-08: the part of that stage name resolution may use. The other half is
+# always kept for the DNSKEY queries, so one dead nameserver name cannot use it up.
+_RESOLVE_SHARE_OF_STAGE = 0.5
+
+
+def _address_key(address: str):
+    """Sort key for nameserver addresses: IPv4 before IPv6, numeric within a
+    family, and anything that is not an IP literal (a resolver host name) last."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return (2, 0, address)
+    return (ip.version, int(ip), "")
 
 
 def _parse_resolver(resolver: str):
@@ -161,14 +181,19 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 return []
             # Resolve each NS name via the same custom resolver
             ips = []
-            for ns_name in ns_names:
+            # 276 D-07/D-08: sorted names, so a budget cut drops the same names
+            # whatever order the answer came in; each lookup gets the time left
+            # divided by the names not yet looked up, so a dead name costs only
+            # its own share.
+            ns_names = sorted(ns_names)
+            for index, ns_name in enumerate(ns_names):
                 if deadline - time.monotonic() <= 0:
                     break  # budget gone: keep the NS IPs already resolved
                 try:
                     a_request = dns.message.make_query(ns_name, dns.rdatatype.A)
                     a_result = dns.query.udp_with_fallback(
                         a_request, resolver_host, port=resolver_port,
-                        timeout=_remaining(deadline),
+                        timeout=_remaining(deadline) / (len(ns_names) - index),
                     )
                     if isinstance(a_result, tuple):
                         a_result = a_result[0]
@@ -189,13 +214,16 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
             ns_answer = dns.resolver.resolve(domain, "NS", lifetime=_remaining(deadline))
             diag["kind"] = OUTCOME_ANSWERED
             ips = []
-            for rdata in ns_answer:
+            # 276 D-07/D-08: sorted names and a per-name share of the time left
+            # (see the resolver path above).
+            ns_names = sorted(str(rdata.target) for rdata in ns_answer)
+            for index, ns_name in enumerate(ns_names):
                 if deadline - time.monotonic() <= 0:
                     break  # budget gone: keep the NS IPs already resolved
-                ns_name = str(rdata.target)
                 try:
                     a_answer = dns.resolver.resolve(
-                        ns_name, "A", lifetime=_remaining(deadline),
+                        ns_name, "A",
+                        lifetime=_remaining(deadline) / (len(ns_names) - index),
                     )
                     for a_rdata in a_answer:
                         ips.append(a_rdata.address)
@@ -351,7 +379,13 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     """
     resolver_host, resolver_port = _parse_resolver(resolver)
     # 249-01 D-02: one deadline for every query this domain issues.
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    deadline = started + timeout
+    # 276 D-08: name resolution and the DNSKEY queries end by a fixed share of
+    # it; name resolution may use half of that stage.
+    stage_timeout = timeout * _DNSKEY_STAGE_SHARE
+    stage_deadline = started + stage_timeout
+    resolve_timeout = stage_timeout * _RESOLVE_SHARE_OF_STAGE
 
     def _left():
         """Remaining budget, or None when it is spent (treated as a silent server)."""
@@ -360,11 +394,16 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         except dns.exception.Timeout:
             return None
 
+    def _stage_left():
+        """Remaining DNSKEY-stage budget, or None when it is spent."""
+        left = stage_deadline - time.monotonic()
+        return left if left > 0 else None
+
     if outcomes is None:
-        ns_ips = _resolve_ns(domain, timeout, resolver=resolver)
+        ns_ips = _resolve_ns(domain, resolve_timeout, resolver=resolver)
     else:
         diag: dict = {}
-        ns_ips = _resolve_ns(domain, timeout, resolver=resolver, diag=diag)
+        ns_ips = _resolve_ns(domain, resolve_timeout, resolver=resolver, diag=diag)
         kind = diag.get("kind", OUTCOME_ANSWERED if ns_ips else OUTCOME_UNREACHABLE)
         detail = diag.get("detail", "" if kind == OUTCOME_ANSWERED else "ns-resolution-failed")
         if not ns_ips:
@@ -384,37 +423,43 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             logger.warning("DNSSEC: could not resolve NS for %s", domain)
         return []
 
-    # 257 review R2-WR-02: decide per nameserver. Each of the zone's
-    # nameservers is asked in order, within the per-domain deadline (the time
-    # left is shared among the servers not yet asked, so one silent server
-    # cannot use up the budget). The first authoritative NOERROR answer
-    # decides: DNSKEY present -> signed, absent -> unsigned. A silent server,
-    # a non-NOERROR rcode (D-35) or a NOERROR answer without the AA flag (a
-    # referral, lame or stale server) moves on to the next one. Only when no
-    # server answers authoritatively is the zone an unanswered target with no
-    # row (D-35's shape), so the verdict does not depend on NS order when at
-    # least one server is authoritative.
+    # 276 D-07 (replaces the 257 "first authoritative answer decides" rule):
+    # every distinct nameserver address is asked, in sorted address order, each
+    # with an equal slice of the DNSKEY stage fixed before the first query, so
+    # the verdict is a function of the set of servers, not their order. A silent
+    # server, a non-NOERROR rcode (D-35) or a NOERROR answer without the AA flag
+    # (a referral, lame or stale server) is not an authoritative answer. Any
+    # authoritative answer carrying a DNSKEY makes the zone signed and the keys
+    # of all such answers are merged; the zone is unsigned only when every
+    # authoritative answer lacks a DNSKEY. With no authoritative answer at all
+    # the zone is an unanswered target with no row (D-35's shape). Servers that
+    # disagree are recorded as ns_disagreement and logged, never a finding.
     #
     # 257 review R2-WR-01: AA is waived only for a query that actually went to
     # the configured resolver (``_resolve_ns`` falls back to the resolver host
     # when no NS address resolved). That answer is resolver-trusting: a
     # recursive resolver never sets AA. A query to a zone's own nameserver
     # needs AA whether or not a resolver is configured.
-    ns_ip = ns_ips[0]
-    dnskey_response = None
+    addresses = sorted(set(ns_ips), key=_address_key)
+    slice_seconds = (_stage_left() or 0) / len(addresses)
+    signed_ips = []          # authoritative answers carrying a DNSKEY
+    unsigned_ips = []        # authoritative answers without one
+    key_sets = {}            # address -> frozenset of (flags, alg, tag)
+    merged_keys = {}         # (flags, alg, tag) -> key dict
+    first_signed_response = None
     failure_kind = OUTCOME_UNREACHABLE
     failure_detail = ""
-    for index, candidate_ip in enumerate(ns_ips):
-        _t = _left()
+    for candidate_ip in addresses:
+        _t = _stage_left()
         if not _t:
-            break
-        _t = _t / (len(ns_ips) - index)
+            break  # a server reached with no stage time left is not answering
         response = _query_rrset(
-            domain, dns.rdatatype.DNSKEY, candidate_ip, _t, ns_port=resolver_port,
+            domain, dns.rdatatype.DNSKEY, candidate_ip, min(slice_seconds, _t),
+            ns_port=resolver_port,
         )
         if response is None:
             # 235.3 review A-WR-06: a silent server is not an answer.
-            if failure_kind == OUTCOME_UNREACHABLE:
+            if failure_kind == OUTCOME_UNREACHABLE and not failure_detail:
                 failure_detail = (
                     f"authoritative nameserver {candidate_ip} did not answer the DNSKEY query"
                 )
@@ -436,17 +481,29 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
                 "non-authoritatively (NOERROR, AA flag clear)"
             )
             continue
-        ns_ip = candidate_ip
-        dnskey_response = response
-        break
+        dnskey_rrset = None
+        for rrset in response.answer:
+            if rrset.rdtype == dns.rdatatype.DNSKEY:
+                dnskey_rrset = rrset
+                break
+        if dnskey_rrset is None:
+            unsigned_ips.append(candidate_ip)
+            continue
+        signed_ips.append(candidate_ip)
+        if first_signed_response is None:
+            first_signed_response = response
+        keys = _parse_dnskeys(dnskey_rrset)
+        key_sets[candidate_ip] = frozenset((k["flags"], k["alg"], k["tag"]) for k in keys)
+        for key in keys:
+            merged_keys.setdefault((key["flags"], key["alg"], key["tag"]), key)
 
-    if dnskey_response is None:
+    if not signed_ips and not unsigned_ips:
         if not failure_detail:
             failure_detail = (
-                f"authoritative nameserver {ns_ip} did not answer the DNSKEY query"
+                f"authoritative nameserver {addresses[0]} did not answer the DNSKEY query"
             )
-        if len(ns_ips) > 1:
-            failure_detail += f" (no authoritative answer from {len(ns_ips)} nameservers)"
+        if len(addresses) > 1:
+            failure_detail += f" (no authoritative answer from {len(addresses)} nameservers)"
         if outcomes is not None:
             outcomes.record(domain, failure_kind, failure_detail)
         if logger:
@@ -455,20 +512,30 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             )
         return []
 
-    # Find DNSKEY rrset in answer section
-    dnskey_rrset = None
-    for rrset in dnskey_response.answer:
-        if rrset.rdtype == dns.rdatatype.DNSKEY:
-            dnskey_rrset = rrset
-            break
+    ns_ip = signed_ips[0] if signed_ips else unsigned_ips[0]
+    dnskey_response = first_signed_response
+
+    ns_disagreement = None
+    if (signed_ips and unsigned_ips) or len(set(key_sets.values())) > 1:
+        ns_disagreement = {
+            "signed": list(signed_ips),
+            "unsigned": list(unsigned_ips),
+            "key_sets_differ": len(set(key_sets.values())) > 1,
+        }
+        if logger:
+            logger.warning(
+                "DNSSEC: nameservers for %s disagree: signed=%s unsigned=%s key_sets_differ=%s",
+                domain, ns_disagreement["signed"], ns_disagreement["unsigned"],
+                ns_disagreement["key_sets_differ"],
+            )
 
     if outcomes is not None:
         outcomes.record(domain, OUTCOME_ANSWERED)
 
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 
-    # Unsigned zone — no DNSKEY
-    if dnskey_rrset is None:
+    # Unsigned zone — every authoritative answer lacks a DNSKEY
+    if not signed_ips:
         scan_dict = {
             "domain": domain,
             "ns_queried": ns_ip,
@@ -477,6 +544,7 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             "ds_records": [],
             "nsec_type": None,
             "chain_valid": None,
+            "ns_disagreement": ns_disagreement,
         }
         return [CryptoEndpoint(
             host=domain,
@@ -489,8 +557,8 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             scanned_at=now,
         )]
 
-    # Signed zone — parse keys
-    dnskeys = _parse_dnskeys(dnskey_rrset)
+    # Signed zone — keys merged across the signed answers, sorted
+    dnskeys = [merged_keys[k] for k in sorted(merged_keys)]
 
     # Detect NSEC type
     _t = _left()
@@ -528,6 +596,7 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         "ds_records": ds_records,
         "nsec_type": nsec_type,
         "chain_valid": chain_valid,
+        "ns_disagreement": ns_disagreement,
     }
 
     endpoints = []

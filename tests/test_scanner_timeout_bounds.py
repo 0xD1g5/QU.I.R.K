@@ -40,7 +40,11 @@ def test_dnssec_silent_resolver_bounded():
             10)
         assert exc is None
         assert len(peer.requests) >= 1, "resolver never received a query"
-        assert 0.9 <= elapsed <= 1.5, elapsed
+        # 276 D-08: a silent resolver ends at the name-resolution part of the
+        # DNSKEY stage, earlier than the whole deadline. Upper bound unchanged.
+        resolve_part = (dnssec_scanner._DNSKEY_STAGE_SHARE
+                        * dnssec_scanner._RESOLVE_SHARE_OF_STAGE)
+        assert 0.9 * resolve_part <= elapsed <= 1.5, elapsed
     finally:
         peer.close()
 
@@ -66,7 +70,9 @@ def test_dnssec_ns_fanout_stops_at_deadline(monkeypatch):
         10)
     assert exc is None
     assert any(rt == dns.rdatatype.A for rt, _ in calls), "no A query was issued"
-    assert 0.9 <= elapsed <= 1.5, (elapsed, calls)
+    # 276 D-08: the fan-out ends by the DNSKEY stage share, not the whole
+    # deadline. Upper bound unchanged.
+    assert 0.9 * dnssec_scanner._DNSKEY_STAGE_SHARE <= elapsed <= 1.5, (elapsed, calls)
 
 
 def test_saml_silent_peer_bounded():

@@ -74,6 +74,7 @@ def _fake_udp(dnskey_by_zone):
         q = request.question[0]
         resp = dns.message.make_response(request)
         if q.rdtype != dns.rdatatype.DNSKEY:
+            resp.flags |= dns.flags.AA  # 276: a real authoritative server sets AA
             return resp, False
         zone = q.name.to_text(omit_final_dot=True)
         shape, rc = dnskey_by_zone[zone]
@@ -274,6 +275,7 @@ def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=N
     def fake(request, where, port=53, timeout=None, **kw):
         q = request.question[0]
         resp = dns.message.make_response(request)
+        resp.flags |= dns.flags.AA  # 276: real authoritative servers set AA on every reply
         if q.rdtype == dns.rdatatype.NS and where == RESOLVER_IP:
             if ns_rcode is not None:
                 resp.set_rcode(ns_rcode)
@@ -398,15 +400,17 @@ def test_resolver_ns_query_error_rcode_is_an_unanswered_target(ns_rcode, rcode_t
 
 @pytest.mark.parametrize("order", ["as-listed", "swapped"])
 @pytest.mark.parametrize("shapes, expected", [
+    pytest.param(["signed", "unsigned"], "signed", id="signed+unsigned"),
     pytest.param(["lame", "unsigned"], "unsigned", id="lame+good-unsigned"),
     pytest.param(["signed", "lame"], "signed", id="good-signed+lame"),
     pytest.param(["lame-signed", "unsigned"], "unsigned", id="lame-signed+good-unsigned"),
     pytest.param(["servfail", "signed"], "signed", id="servfail+good-signed"),
     pytest.param(["timeout", "unsigned"], "unsigned", id="silent+good-unsigned"),
 ])
-def test_first_authoritative_nameserver_decides_in_any_order(shapes, expected, order):
-    """R2-WR-02: every NS is tried; the first authoritative NOERROR answer
-    decides, and the verdict does not depend on NS order."""
+def test_every_authoritative_answer_counts_in_any_order(shapes, expected, order):
+    """R2-WR-02, changed by 276 D-07: every NS is asked and every authoritative
+    NOERROR answer counts (any signed answer makes the zone signed), so the
+    verdict does not depend on NS order."""
     if order == "swapped":
         shapes = list(reversed(shapes))
     ips = ["10.0.0.1", "10.0.0.2"]
@@ -484,17 +488,21 @@ def test_silent_nameservers_share_the_deadline_evenly():
     """Four silent NS within T=4: each gets ~T/4 and together they stay within
     T. Without the split the first one takes all of T and the rest are never
     asked."""
+    # 276 D-08: the DNSKEY stage is a fixed share of the deadline, split evenly.
+    from quirk.scanner.dnssec_scanner import _DNSKEY_STAGE_SHARE
     rows, calls, elapsed = _timed_scan(["timeout"] * 4, scan_timeout=4)
     assert rows == []
     assert [ip for ip, _ in calls] == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
     for _ip, t in calls:
-        assert t == pytest.approx(1.0, abs=0.01)
-    assert elapsed <= 4 + 1e-6
+        assert t == pytest.approx(_DNSKEY_STAGE_SHARE * 4 / 4, abs=0.01)
+    assert elapsed <= _DNSKEY_STAGE_SHARE * 4 + 1e-6
 
 
 def test_silent_first_nameserver_does_not_starve_the_authoritative_one():
+    # 276 D-08: the slice comes from the stage share, not the whole deadline.
+    from quirk.scanner.dnssec_scanner import _DNSKEY_STAGE_SHARE
     rows, calls, elapsed = _timed_scan(["timeout", "unsigned"], scan_timeout=4)
     assert _verdict(rows) == "unsigned"
     assert [ip for ip, _ in calls] == ["10.0.0.1", "10.0.0.2"]
-    assert calls[0][1] == pytest.approx(2.0, abs=0.01)
-    assert elapsed <= 4 + 1e-6
+    assert calls[0][1] == pytest.approx(_DNSKEY_STAGE_SHARE * 4 / 2, abs=0.01)
+    assert elapsed <= _DNSKEY_STAGE_SHARE * 4 + 1e-6
