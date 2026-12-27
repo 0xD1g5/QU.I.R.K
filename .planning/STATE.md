@@ -2,20 +2,38 @@
 gsd_state_version: 1.0
 milestone: v5.34
 milestone_name: Operator Surfaces Truth
-status: executing
-last_updated: "2026-12-27T06:00:00.000Z"
-last_activity: "2026-12-27 -- v5.34 audited (tech_debt); operator chose to fix the two P2 findings first; Phase 275 (5.34.1) in progress on v534-phase-275"
+status: milestone_complete
+last_updated: "2026-12-27T20:00:00.000Z"
+last_activity: "2026-12-27 -- v5.34 Operator Surfaces Truth CLOSED and archived (shipped as 5.34.0 and 5.34.1; audit tech_debt, its two P2 findings fixed in Phase 275); next /gsd-new-milestone"
 progress:
   total_phases: 8
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 48
   completed_plans: 48
-  percent: 88
+  percent: 100
 ---
 
 # Project State
 
 ## Deferred Items
+
+### v5.34 milestone close (2026-12-27) — acknowledged and deferred
+
+Counted from disk, not from `gsd-sdk query audit-open` (it caps todos at 5):
+
+- **56 pending todos, 30 of them with no `owner:` field, 2 high priority.** Down from 81 / 35 / 2 at the v5.33 close. No
+  pending todo names a 268–275 `resolves_phase`.
+- **0 open debug sessions.**
+- **`.planning/LEDGER.md`: 396 open (23 P2, 373 P3), 0 P1, 0 P0.** 58 rows opened 2026-12-24 to 2026-12-27 stay OPEN.
+- **HUMAN-UAT open past close:** none. 271- and 272-VERIFICATION.md read `human_needed`; every item behind them passed.
+- **P2:** `261224-openapi-scanner-rows-reach-no-finding-surface` (the fix moves the score); the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`); the CBOM minimum-elements watch (`cbom-cisa-minimum-elements-watch`,
+  due 2027-03-19).
+- **Next milestone, operator decision:** /print labels QRAMM state per practice area
+  (`261226-qramm-print-unanswered-practice-self-assessed`).
+- **P3 from Phase 275:** four Compare Endpoints edge cases, the key-size gap, the storyline API's RC4-only guidance, and
+  the container job that can start before pip sees a new release (`261227-*`).
+- **Dates:** `hw_cve` was verified 2026-12-27 on a 30-day cadence, so it goes stale after 2027-01-26.
 
 ### v5.33 milestone close (2026-12-23) — acknowledged and deferred
 
@@ -497,11 +515,11 @@ Also carried, not in `audit-open`'s scope:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-23)
+See: .planning/PROJECT.md (updated 2026-12-27)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** None — between milestones. **v5.34 Operator Surfaces Truth is closed and archived (2026-12-27)**, shipped as 5.34.0 and 5.34.1. Next is `/gsd-new-milestone`, after a PM review of `.planning/LEDGER.md`. *Superseded:* v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1659,9 +1677,16 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 275 of 268–275 (Storyline & Compare Corrections, Release 5.34.1): IN PROGRESS on `v534-phase-275`. Phases 268–274 are CLOSED.
+Phase: None — between milestones. v5.34 Operator Surfaces Truth (Phases 268–275) closed and archived 2026-12-27.
+Plan: —
+Status: Milestone complete. Shipped as `v5.34.0` (d09eee41, PR #141) and `v5.34.1` (9367d9e3, PR #142). Next: `/gsd-new-milestone`.
+Last activity: 2026-12-27. Closed by hand from pre-images on branch `v534-archive`. No `phase.complete`, `milestone.complete`, `state.*` or roadmap write verb was used.
+
+## v5.34 Phase 275 Close Record — superseded as Current Position 2026-12-27 (v5.34 closed)
+
+Phase: 275 of 268–275 (Storyline & Compare Corrections, Release 5.34.1): CLOSED. All 8 phases (268–275) are CLOSED.
 Plan: — (inline)
-Status: Milestone v5.34 audited 2026-12-27 (`tech_debt`); the operator chose to fix its two P2 findings and ship 5.34.1 before archiving. *Earlier:* 5.34.0 published 2026-12-27: tag `v5.34.0` on PR #141 merge d09eee41, release run 52062768956, both PyPI attestations OK, UAT-1-02 PASS on the published wheel. main CI green at d09eee41 on attempt 1. The Phase 274 close is the first commit on `v534-close`. *Earlier:* Phase 273 complete 2026-12-25 (6/6 plans + 1 early-CI fix + 11 review fixes incl. WR-04 --resume-scan-id reads checkpoints from the DB they were written to; generated docs/cli-reference.md with an AST coverage gate and a byte-match freshness gate, byte-identical on 3.11 and 3.14; operators-guide §21 and configuration.md link to it; branch CI green at `372e594f`, Python CI 51762999944 + Dashboard Quality 51763003116). Phase 272 complete 2026-12-25 (7/7 plans + 9 review fixes incl. WR-01 broker first-row-wins pinned to row id; finding_key on every derived finding, by-key Storyline route, service-finding provenance, participant sensor_set with SCOPE_SIGNATURE_VERSION kept at 2.0.0; branch CI green at `b99bcb2d`, Python CI 51739102643 + Dashboard Quality 51739105290; UAT-272-08 GAP and 272-HUMAN-UAT item 1 open). Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
+Status: Milestone v5.34 audited 2026-12-27 (`tech_debt`); the operator chose to fix its two P2 findings and ship 5.34.1 before archiving. 5.34.1 published 2026-12-27: tag `v5.34.1` on PR #142 merge 9367d9e3, release run 52153253842, both PyPI attestations OK, UAT-1-02 PASS on the published wheel, main CI green at 9367d9e3. The Phase 275 close is the first commit on `v534-archive`. Next: archive v5.34. *Earlier:* 5.34.0 published 2026-12-27: tag `v5.34.0` on PR #141 merge d09eee41, release run 52062768956, both PyPI attestations OK, UAT-1-02 PASS on the published wheel. main CI green at d09eee41 on attempt 1. The Phase 274 close is the first commit on `v534-close`. *Earlier:* Phase 273 complete 2026-12-25 (6/6 plans + 1 early-CI fix + 11 review fixes incl. WR-04 --resume-scan-id reads checkpoints from the DB they were written to; generated docs/cli-reference.md with an AST coverage gate and a byte-match freshness gate, byte-identical on 3.11 and 3.14; operators-guide §21 and configuration.md link to it; branch CI green at `372e594f`, Python CI 51762999944 + Dashboard Quality 51763003116). Phase 272 complete 2026-12-25 (7/7 plans + 9 review fixes incl. WR-01 broker first-row-wins pinned to row id; finding_key on every derived finding, by-key Storyline route, service-finding provenance, participant sensor_set with SCOPE_SIGNATURE_VERSION kept at 2.0.0; branch CI green at `b99bcb2d`, Python CI 51739102643 + Dashboard Quality 51739105290; UAT-272-08 GAP and 272-HUMAN-UAT item 1 open). Phase 271 complete 2026-12-24 (7/7 plans + 11 review fixes incl. amendment A-11, alg_confusion needs a refused control token; SCORING_VERSION 4.2, measured C+alg_confusion 74→30 and C+cipher_weak 74→61; VERIFICATION passed; branch CI green at `ada22382`, Python CI 51714683251 + Dashboard Quality 51714685926). Phase 270 complete 2026-12-24 (10/10 plans + 10 review fixes + the db-resolution harness fix `6175db83`; VERIFICATION passed 5/5; branch CI green at `6175db83`, Python CI 51689761172 (shard 3 rerun after a Docker Hub 502) + Dashboard Quality 51689763804). Phase 269 complete 2026-12-24 (10/10 plans + review fixes + SC2 gap fix `f00d8c4d`; VERIFICATION passed 5/5 on re-verification; branch CI green at `747c6cdb`, Python CI 51671940745 + Dashboard Quality 51671944102). Phase 268 complete 2026-12-24 (CI green at `ce1f9331`). Ledger rows stay OPEN with branch evidence until the milestone PR merges.
 
 ## v5.33 Close Record — superseded as Current Position 2026-12-24 (v5.34 opened)
 

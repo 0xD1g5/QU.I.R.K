@@ -1,5 +1,54 @@
 # Milestones
 
+## v5.34 Operator Surfaces Truth (Shipped: 2026-12-27 — tags `v5.34.0`, `v5.34.1`; opened 2026-12-24, closed 2026-12-27)
+
+**Phases completed:** 8 phases (268–275), 48 plans (+ 274 and 275 inline), 50 SUMMARY files
+**Requirements:** **46/46 satisfied** (41 at scoping; STORY-04, COMPARE-03, FIND-16, DOCS-12, REL-30 added with Phase 275).
+**Audit:** `tech_debt`, no blockers: requirements 41/41, phases 7/7 (271 and 272 `human_needed`, every human item since PASS),
+integration 12/14 seams with two defects (W1, W2), flows 8/9, Nyquist 7/7. The operator had both defects fixed first, in
+Phase 275 (5 more requirements, verified 5/5), and shipped them as 5.34.1. (`.planning/milestones/v5.34-MILESTONE-AUDIT.md`)
+
+**Released:**
+- `v5.34.0` on `d09eee41` (PR #141, 2026-12-27, release run 52062768956): Phases 268–274.
+- `v5.34.1` on `9367d9e3` (PR #142, 2026-12-27, release run 52153253842): Phase 275.
+- Both on PyPI as `quirk-scanner` with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS on
+  each published wheel (clean venv, Python 3.13). `SCORING_VERSION` moved from 4.1 to 4.2 in 5.34.0.
+
+**Scale:** 222 commits (219 non-merge), 314 files, +19,186 / -1,769, 2026-12-24 -> 2026-12-27
+(range `851d00b6..9367d9e3`). Merged to `main` through PRs #140–#142.
+
+**Highlights:**
+- **Export and compare truth (268).** Export PDF prints the scan on screen and fails fast for a deleted one; Compare
+  withholds numbers for Incomplete scans; /print coverage counts only phases that should have run.
+- **Dashboard text and state truth (269).** The executive verdict, New Scan panels, credential warnings, scan-date
+  badge, QRAMM states and Roadmap contrast match the behaviour behind them.
+- **Notifications and ticketing truth (270).** Internal notify endpoints need a server-policy opt-in; skipped and failed
+  deliveries are visible; ticket and SIEM exit codes tell the truth; ticket fingerprints keep instances apart.
+- **REST fuzz findings (271).** Every REST fuzz result at MEDIUM or above is a finding on every surface;
+  `SCORING_VERSION` 4.2.
+- **Finding identity and closure (272).** Every derived finding has a stable `finding_key`; idle fleet sensors no longer
+  block closure between CLI scans.
+- **Generated CLI reference (273).** `docs/cli-reference.md` is built from the parsers and gated for drift.
+- **Releases (274, 275).** 5.34.0, then 5.34.1 with the audit's two P2 findings fixed: the Storyline theme and the Compare
+  Endpoints tab, plus the weak-cipher advice.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.34). Counted from disk:
+- 56 pending todos, 30 with no owner field, 2 high priority. 0 open debug sessions.
+- `.planning/LEDGER.md`: 396 open (23 P2, 373 P3; 0 P1, 0 P0).
+- Pending HUMAN-UAT: none.
+- **P2:** `261224-openapi-scanner-rows-reach-no-finding-surface` (the fix moves the score); the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`); the CBOM minimum-elements watch (`cbom-cisa-minimum-elements-watch`,
+  due 2027-03-19).
+- **Next milestone, operator decision:** /print labels QRAMM state per practice area
+  (`261226-qramm-print-unanswered-practice-self-assessed`).
+- **P3 from Phase 275:** four Compare Endpoints edge cases, the key-size gap, the storyline API's RC4-only guidance, and
+  the container job that can start before pip sees a new release (`261227-*`).
+- **Dates:** `hw_cve` was verified 2026-12-27 on a 30-day cadence, so it goes stale after 2027-01-26.
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`, `milestone.complete`, or
+mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was asserted byte-identical. No milestone tag
+was created: `v5.34.0` and `v5.34.1` are the release tags.
+
 ## v5.33 Evidence Truth (Shipped: 2026-12-23 — tag `v5.33.0`; opened 2026-12-21, closed 2026-12-23)
 
 **Phases completed:** 6 phases (262–267), 52 plans (+ the 267-03 release run inline), 53 SUMMARY files
