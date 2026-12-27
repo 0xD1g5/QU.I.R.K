@@ -1680,6 +1680,15 @@ recorded before this release is re-derived from its stored rows, so its counts c
 you downloaded at the time. Compare's Added and Removed tables carry **Finding** and
 **Port** columns, so each row names the finding rather than only a host.
 
+**Compare's Endpoints tab lists a host as changed only when both scans saw the same service and got
+different answers (5.34.1).** It compares the TLS version, cipher suite and certificate key algorithm for
+each host, port and protocol, and the reason names the port, for example `port 443: tls_version changed`.
+A port that spoke TLS in one scan and only plaintext in the other reads `TLS in one scan, plaintext in the
+other`, and so does a mail server that stopped offering STARTTLS. A failed handshake, a value one scan did not get, or a port only one scan covered is not listed,
+because it says nothing about a change. The cipher suite and key algorithm are compared only when both
+scans read them the same way, because QUIRK's fallback TLS check reports them differently from its main one. Earlier releases compared one row per host, so a scan with
+`--fuzz` against one without could list TLS and certificate changes that had not happened.
+
 **Running and Incomplete scans (D-24).** Scan History marks a scan that has not finished and
 withholds its score and counts (shown as a dash) until it completes. Only a dashboard job can show
 **Running**, because only a dashboard scan has a job row. An in-progress CLI or scheduled scan shows
@@ -2980,10 +2989,12 @@ at all, so there is no lift number to show."
 
 The storyline distinguishes two cases, using the API field `theme_status` on the finding storyline.
 When `theme_status` is `no_theme`, the finding's type maps to no remediation theme, and the message above
-is shown (A1a). Every other case, meaning the type is not linked to a theme in this build or the join
-that finds the theme failed, shows `This finding's type is not linked to a remediation theme in this build,
-so its theme, and any score-lift, cannot be determined.` (A1b). That second message does not claim the
-theme is absent; it says the dashboard could not determine it.
+is shown (A1a). Every other case shows `This finding's remediation theme could not be determined from
+this scan's records, so no score-lift is shown.` (A1b). You see it when the finding's type has a theme but
+this scan stored no link to it, such as an old scan, a sensor push or a roadmap that did not raise the theme, or when
+the lookup failed. It does not claim the theme is
+absent. Before 5.34.1 the drawer also showed a message like this for findings whose theme was stored,
+such as plaintext Kafka or weak Kerberos encryption; opening the same scan in 5.34.1 shows the theme.
 
 ## 26. Downloading report deliverables from the dashboard (Phase 209, v5.25 — DELIV-01/DELIV-02)
 

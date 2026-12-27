@@ -32,7 +32,7 @@ const baseStoryline: FindingStoryline = {
 const A1_TEXT =
   "Not mapped to a remediation theme — no score-lift attribution exists for this finding."
 const A1B_TEXT =
-  "This finding's type is not linked to a remediation theme in this build, so its theme, and any score-lift, cannot be determined."
+  "This finding's remediation theme could not be determined from this scan's records, so no score-lift is shown."
 const A2_TEXT = "Score lift could not be modelled for this theme in this scan."
 const A3_TEXT =
   "The theme's constituent findings could not be counted in this scan, so the lift cannot be stated with its condition."

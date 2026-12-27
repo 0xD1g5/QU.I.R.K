@@ -4,8 +4,8 @@ created: 2026-10-16
 source: Phase 229 CI (Dashboard Quality run 38851566456, first attempt at 00446a92)
 priority: low
 area: src/dashboard/tests/a11y/run-a11y.mjs; findings-storyline page (dark theme)
-status: pending
-resolves_phase: null
+status: completed
+resolves_phase: 274
 owner: "999.118"
 ---
 
@@ -37,3 +37,11 @@ is REQUIRED, so a recurrence blocks phase closes.
 
 Cause confirmed: axe sampled the Storyline button during its hover-out fade after the drawer overlay took the
 pointer. Fixed on `v534-phase-274` (`src/dashboard/tests/a11y/settle.mjs`). Move to completed once on `main`.
+
+## Resolution (Phase 274, closed 2026-12-27)
+
+- [x] Reproduced by forcing the hover to paint: 5 of 8 runs had the violation, contrast as low as 1.18.
+- [x] Fixed by `12c0a786`: `run-a11y.mjs` waits for finite animations to end before every axe scan and fails the route
+  if they never do (`tests/a11y/settle.mjs`, `settle.test.ts`). 0 of 8 runs had the violation afterwards (raw
+  output of both comparisons was not saved). On main via
+  PR #141 (merge `d09eee41`).

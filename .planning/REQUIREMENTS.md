@@ -160,12 +160,24 @@ Phase 274 cuts the tag and changes no score code.
 
 ### Release 5.34.0 (REL)
 
-- [ ] **REL-27**: `hw_cve` is re-verified against its sources before 2027-01-22 in a standalone `chore:`
+- [x] **REL-27**: `hw_cve` is re-verified against its sources before 2027-01-22 in a standalone `chore:`
   commit (never a bare date bump), every other catalog due within 30 days of the tag is re-verified, and the
   CBOM minimum-elements watch is re-checked.
-- [ ] **REL-28**: `261222-ci-chaos-lab-runner-port-443-held` is closed with the run ids of several green `main`
+- [x] **REL-28**: `261222-ci-chaos-lab-runner-port-443-held` is closed with the run ids of several green `main`
   runs after `851d00b6` that show no `port_bind` failure.
-- [ ] **REL-29**: 5.34.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
+- [x] **REL-29**: 5.34.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
+  passes on the published wheel in a fresh venv.
+
+### Corrections from the milestone audit, release 5.34.1 (added 2026-12-27)
+
+- [ ] **STORY-04**: The Storyline shows the remediation theme the scan stored for every finding type, and says a
+  finding is not mapped to a theme only when that is true (`261227-storyline-says-no-theme-link-for-cli-titled-findings`).
+- [ ] **COMPARE-03**: Compare's Endpoints tab lists a change only when both scans observed the same service and the
+  values differ (`261227-compare-endpoint-diff-uses-one-row-per-host`).
+- [ ] **FIND-16**: The weak TLS cipher finding advises removing the weak suites on every surface
+  (`261227-weak-cipher-finding-recommends-replacing-md5`).
+- [ ] **DOCS-12**: The wrong 5.34.0 documentation statements are corrected (`261227-5340-doc-statements-wrong`).
+- [ ] **REL-30**: 5.34.1 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
   passes on the published wheel in a fresh venv.
 
 ## Future Requirements (v5.35+ candidates)
@@ -229,6 +241,11 @@ Phase 274 cuts the tag and changes no score code.
 | DOCS-09 | Phase 273 | Complete |
 | DOCS-10 | Phase 273 | Complete |
 | DOCS-11 | Phase 273 | Complete |
-| REL-27 | Phase 274 | Pending |
-| REL-28 | Phase 274 | Pending |
-| REL-29 | Phase 274 | Pending |
+| REL-27 | Phase 274 | Complete |
+| REL-28 | Phase 274 | Complete |
+| REL-29 | Phase 274 | Complete |
+| STORY-04 | Phase 275 | In progress |
+| COMPARE-03 | Phase 275 | In progress |
+| FIND-16 | Phase 275 | In progress |
+| DOCS-12 | Phase 275 | In progress |
+| REL-30 | Phase 275 | In progress |

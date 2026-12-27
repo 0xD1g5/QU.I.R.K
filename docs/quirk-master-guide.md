@@ -1975,7 +1975,7 @@ to an `http://` URL.
   same host and port collapse into one finding, and the higher severity wins. Where the host strings
   differ (a hostname on one side, an IP address on the other) both findings stand.
 - **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
-  for REST fuzz rows. This is tracked for Phase 272.
+  for REST fuzz rows. Check the endpoint again with `--fuzz` and close the ticket by hand.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
