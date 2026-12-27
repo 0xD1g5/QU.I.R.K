@@ -6,6 +6,38 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.34.1] - 2026-12-27
+
+This patch corrects two dashboard pages that could state something untrue, and one recommendation. No score
+changes. The dashboard shows the corrections for scans you already have; run `quirk` again to refresh a report, ticket or
+SIEM export written by an earlier release.
+
+### Fixed
+
+- The Storyline drawer said a finding was not linked to a remediation theme when the scan had stored that link. This
+  affected many finding types, such as JWT algorithm confusion, weak Kerberos encryption, weak SAML certificates and
+  plaintext Kafka, and a weak-cipher finding on an endpoint that was also REST-fuzzed. These findings now show their theme. The drawer says a finding is not mapped to a theme only when its
+  type has none, and otherwise says the theme could not be determined.
+- Compare's Endpoints tab could list TLS version, cipher and certificate changes that had not happened, for example when
+  only one of the two scans used `--fuzz`, when a host had several open ports, or when a handshake failed in one scan. It
+  now compares each host, port and protocol, reports a change only when both scans observed a value, and names the port.
+  Changes on a second port, and a mail server that stopped offering STARTTLS, are now listed. S/MIME, AD CS and code-signing certificates are
+  no longer compared there; their changes are on the Findings tab.
+- The HIGH "Weak TLS cipher suites accepted" finding advised replacing MD5 in signing. It now advises removing the weak
+  suites, in reports, the dashboard, tickets and SIEM export. The finding's title, severity and ticket identity are
+  unchanged.
+
+### Changed
+
+- API consumers: `changed_endpoints[].reason` on `GET /api/compare` now starts with the port, for example
+  `port 443: tls_version changed`, and can read `TLS in one scan, plaintext in the other`.
+
+### Documentation
+
+- The 5.34.0 release notes said that every report and the dashboard state that 4.2 scores are not comparable with
+  earlier ones, and that no REST fuzz row stored by an earlier release raises a finding. Both statements are corrected.
+- The configuration guide no longer says automatic closure of REST fuzz findings is scheduled. It is not supported yet.
+
 ## [5.34.0] - 2026-12-27
 
 Operator Surfaces Truth. What the dashboard, exports, notifications, tickets and guides tell you now matches what the
