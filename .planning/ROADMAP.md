@@ -129,7 +129,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 272: Finding Identity & Closure Truth** (completed 2026-12-25) - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [x] **Phase 273: Generated CLI Reference** (completed 2026-12-25) - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
 - [x] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
-- [ ] **Phase 275: Storyline & Compare Corrections, Release 5.34.1** - The Storyline shows the remediation theme the scan stored, Compare's Endpoints tab lists only changes both scans observed, the weak-cipher finding gives the right advice, and 5.34.1 is published
+- [x] **Phase 275: Storyline & Compare Corrections, Release 5.34.1** - The Storyline shows the remediation theme the scan stored, Compare's Endpoints tab lists only changes both scans observed, the weak-cipher finding gives the right advice, and 5.34.1 is published
 
 ## Phase Details
 
