@@ -129,6 +129,7 @@ their final flags. 274 depends on all of them and changes no score code. Run ord
 - [x] **Phase 272: Finding Identity & Closure Truth** (completed 2026-12-25) - Every derived finding carries a stable, unique `finding_key` the storyline resolves by, service findings on `/api/scan/latest` carry provenance, and idle fleet sensors no longer block closure between CLI scans
 - [x] **Phase 273: Generated CLI Reference** (completed 2026-12-25) - `docs/cli-reference.md` is generated from the CLI dispatch source, gated by a byte-match freshness test, and the hand-written flag tables link to it instead of restating it
 - [x] **Phase 274: Release 5.34.0** - `hw_cve` and every catalog due near the tag are re-verified, the port-443 CI row is closed on green `main` runs, the CBOM guidance watch is re-checked, and 5.34.0 is published
+- [ ] **Phase 275: Storyline & Compare Corrections, Release 5.34.1** - The Storyline shows the remediation theme the scan stored, Compare's Endpoints tab lists only changes both scans observed, the weak-cipher finding gives the right advice, and 5.34.1 is published
 
 ## Phase Details
 
@@ -268,6 +269,18 @@ Plans:
   2. Ledger row `261222-ci-chaos-lab-runner-port-443-held` is closed with the run ids of several green `main` runs after `851d00b6` that show no `port_bind` failure.
   3. `v5.34.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.2 change and its measured movement.
 **Plans**: none; release prep, publish and post-publish checks run inline (274-SUMMARY.md)
+
+### Phase 275: Storyline & Compare Corrections, Release 5.34.1
+**Goal**: The two dashboard pages the milestone audit found stating something untrue are correct in a published release. Added 2026-12-27 by the operator ("B", fix before archiving).
+**Depends on**: Phase 274
+**Requirements**: STORY-04, COMPARE-03, FIND-16, DOCS-12, REL-30
+**Success Criteria** (what must be TRUE):
+  1. For every fixture finding type stored through the real snapshot writer, the Storyline shows a theme the database holds, and says "not mapped" only when the finding's type has no theme.
+  2. Compare lists an endpoint as changed only when both scans observed the same service and the values differ; a `--fuzz` scan against a plain scan of an unchanged host lists nothing.
+  3. "Weak TLS cipher suites accepted" advises removing the suites in reports, dashboard, tickets and SIEM.
+  4. The wrong 5.34.0 documentation statements and the two stale UAT records are corrected.
+  5. `v5.34.1` is on PyPI with both attestations and on GitHub Releases, and UAT-1-02 passes on the published wheel in a fresh venv.
+**Plans**: none; runs inline (275-CONTEXT.md, 275-SUMMARY.md)
 
 ## Previous Milestone: v5.33 Evidence Truth — SHIPPED 2026-12-23 (tag `v5.33.0`)
 
