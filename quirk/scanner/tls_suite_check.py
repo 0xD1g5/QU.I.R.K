@@ -135,13 +135,17 @@ class SuiteReading:
     ``(rfc name, openssl name)`` pairs (a control handshake needs one); ``doubtful`` the
     ``(rfc name, openssl name)`` of the FLAGGED suites that were refused by a reset or close
     (they need the confirmation); ``inconclusive`` is True when any suite was refused by a timeout,
-    an unknown message, or with no suite object to judge, or the rejected list could not be read.
+    an unknown message, or with no suite object to judge, or the rejected list could not be read;
+    ``unconfirmed`` is True when an UNFLAGGED suite was refused by a reset or close. That cannot hide a
+    weak suite, so the verdict ignores it, but it is no answer from the server either (D-61: every TLS
+    1.3 suite is unflagged, so a command whose probes were all dropped shows only here).
     """
 
     names: tuple
     accepted: tuple
     doubtful: tuple
     inconclusive: bool
+    unconfirmed: bool = False
 
 
 def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteReading]:
@@ -166,6 +170,7 @@ def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteRea
         return None
     doubtful: List[tuple] = []
     inconclusive = False
+    unconfirmed = False
     try:
         rejected = list(result.rejected_cipher_suites)
     except Exception:
@@ -181,11 +186,13 @@ def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteRea
             if kind == CONFIRM and isinstance(name, str) and isinstance(openssl, str) and openssl:
                 if is_weak_tls_suite(name):
                     doubtful.append((name, openssl))
-                continue  # an unflagged suite in doubt cannot hide a weak one
+                else:
+                    unconfirmed = True  # cannot hide a weak suite: no doubt for the verdict
+                continue
             inconclusive = True
         except Exception:
             inconclusive = True
-    return SuiteReading(tuple(names), tuple(accepted), tuple(doubtful), inconclusive)
+    return SuiteReading(tuple(names), tuple(accepted), tuple(doubtful), inconclusive, unconfirmed)
 
 
 def _tls_version_name(attr: str) -> Optional[str]:

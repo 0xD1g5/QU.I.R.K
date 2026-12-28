@@ -444,3 +444,61 @@ def test_a_failed_confirmation_with_nothing_accepted_returns_to_the_builtin_chec
     with _Dropper(False) as peer:
         ep = es.scan_one_email("127.0.0.1", peer.port, "SMTPS", None, 3)
     assert ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE and ep.tls_blocker_reason == "NOT_ANSWERED"
+
+
+# ----------------------------------------------------------------------------- implicit TLS, with real sslyze
+class ThrottledImplicitPeer(EmailPeer):
+    """Implicit TLS: the first ``limit_after`` connections are served, every later one is ended before a handshake."""
+
+    def __init__(self, *, limit_after=2, reset=False, **kw):
+        self.limit_after, self.reset = limit_after, reset
+        super().__init__("implicit", **kw)
+
+    def _serve_one(self, conn, rec):
+        if rec["index"] <= self.limit_after:
+            return super()._serve_one(conn, rec)
+        try:
+            if self.reset:
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            conn.close()
+        finally:
+            with self._lock:
+                self.live -= 1
+
+
+@pytest.mark.parametrize("reset", [False, True], ids=["close", "reset"])
+@pytest.mark.parametrize("label,port", [("SMTPS", 465), ("IMAPS", 993), ("POP3S", 995)])
+def test_an_implicit_port_that_starts_limiting_is_not_an_observation(label, port, reset):
+    """Every TLS 1.3 suite is unflagged, so a TLS 1.3 command whose probes were all dropped has no flagged suite in
+    doubt and used to read as finished: "refuses TLS 1.3", and the row was charged as plaintext."""
+    base, _, base_findings = _estate()
+    with ThrottledImplicitPeer(reset=reset) as peer:
+        ep = es.scan_one_email(peer.host, peer.port, label, None, 3)
+    assert ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE
+    assert (ep.tls_blocker_reason, ep.scan_error, ep.tls_version) == ("NOT_ANSWERED", None, None)
+    score, ev, findings = _estate([_as_row(ep, port, label)])
+    assert ev["motion_email_plaintext_count"] == ev["scan_error"]["count"] == 0
+    assert score["score"] == base["score"]
+    assert [f["title"] for f in findings] == [f["title"] for f in base_findings]
+
+
+def test_a_dropped_unflagged_suite_is_remembered_by_the_reading():
+    from quirk.scanner.tls_suite_check import read_suite_command
+
+    def reading(message, name="TLS_AES_256_GCM_SHA384"):
+        rejected = SimpleNamespace(cipher_suite=SimpleNamespace(name=name, openssl_name=name), error_message=message)
+        return read_suite_command(SimpleNamespace(status="done", result=SimpleNamespace(
+            accepted_cipher_suites=[], rejected_cipher_suites=[rejected])), "done")
+
+    dropped = reading("Server closed the connection during the TLS handshake")
+    assert dropped.unconfirmed and not dropped.doubtful and not dropped.inconclusive
+    assert not reading("TLS alert: handshake failure").unconfirmed
+
+
+def test_one_command_refused_with_alerts_still_counts_as_an_observation(monkeypatch):
+    """D-40 boundary: TLS 1.2 refused with alerts is an answer, also when the TLS 1.3 probes were dropped."""
+    step = _server_result(tls_1_2_cipher_suites=_attempt([], ALERT), tls_1_3_cipher_suites=_attempt([], RESET_MESSAGES),
+                          certificate_info=_attempt(status="ERROR"))
+    _stub(monkeypatch, step, _legacy())
+    ep = es.scan_one_email("127.0.0.1", 25, "SMTP-STARTTLS", SMTP_ENUM, 3)
+    assert ep.sslyze_fallback is None

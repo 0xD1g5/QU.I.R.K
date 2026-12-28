@@ -655,7 +655,11 @@ def _scan_one_sslyze_email(
                 logger.v(f"email suite confirmation for {host}:{port} failed ({type(exc).__name__}); verdict left NULL")
         if not accepted_by_version and (
             settled_step_one is None  # the confirmation itself failed: nothing is known either
-            or not (set(_EMAIL_STEP_ONE_ATTRS) & set(settled_step_one[0]))
+            or not any(
+                # A finished command with dropped probes of unflagged suites (all of TLS 1.3) is no answer.
+                attr in settled_step_one[0] and not readings[attr].unconfirmed
+                for attr in _EMAIL_STEP_ONE_ATTRS
+            )
         ):
             if logger:
                 logger.v(f"sslyze concluded nothing for {host}:{port} — using fallback")
