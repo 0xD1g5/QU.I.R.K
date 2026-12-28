@@ -1738,7 +1738,8 @@ def _stamp_scan_session(endpoints: list, scan_run_id: Optional[str]) -> None:
     ScanCheckpoint carry, and preserved across ``--resume-scan-id`` so a resumed
     scan's rows join its original session rather than forming a new one.
 
-    Also backfills ``scanned_at`` when a scanner left it unset: NULL-timestamp
+    Also converts an aware ``scanned_at`` to naive UTC (Phase 278 D-59), and
+    backfills ``scanned_at`` when a scanner left it unset: NULL-timestamp
     rows are filtered out of Scan History and Trends entirely, so an endpoint
     that reaches persistence without one is invisible on every read surface.
     """
@@ -1748,8 +1749,13 @@ def _stamp_scan_session(endpoints: list, scan_run_id: Optional[str]) -> None:
     for ep in endpoints:
         if scan_run_id and getattr(ep, "scan_run_id", None) is None:
             ep.scan_run_id = scan_run_id
-        if getattr(ep, "scanned_at", None) is None:
+        scanned_at = getattr(ep, "scanned_at", None)
+        if scanned_at is None:
             ep.scanned_at = fallback_ts
+        elif getattr(scanned_at, "tzinfo", None) is not None:
+            # Phase 278 D-59: the stored and compared form is naive UTC. An aware
+            # time is converted (not stripped) so a non-UTC offset keeps its instant.
+            ep.scanned_at = scanned_at.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _flush_stage_endpoints(

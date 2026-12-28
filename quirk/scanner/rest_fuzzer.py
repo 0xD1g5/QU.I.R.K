@@ -746,7 +746,12 @@ def _fetch_jwks_public_key_pem(
 # ---------------------------------------------------------------------------
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    """Naive UTC, like every other scanner's ``scanned_at`` (Phase 278 D-59).
+
+    An aware value mixed with the naive rows of the other scanners made the report
+    writer's ``max()`` over ``scanned_at`` raise ``TypeError``.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 # ---------------------------------------------------------------------------
