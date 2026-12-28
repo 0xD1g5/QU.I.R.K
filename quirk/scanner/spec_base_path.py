@@ -260,9 +260,25 @@ def _cut_authority(rest: str) -> Optional[str]:
             depth += 1
         elif ch == "}" and depth:
             depth -= 1
-        elif depth == 0 and ch in "/?#\\":  # a backslash ends it too, as browsers read it (D-52)
+        elif depth == 0 and ch in "/?#":
             return rest[:index]
     return rest
+
+
+def _end_at_backslash(authority: str) -> Optional[str]:
+    """The authority up to a backslash, as browsers read it (D-52); None when ambiguous.
+
+    A backslash followed by an ``@`` inside the authority (the text before the next
+    ``/``, ``?`` or ``#``) makes clients disagree about the host, so no reading is
+    chosen and nothing of the text is kept (D-54). ``authority`` is already cut at
+    ``/``, ``?`` and ``#`` outside braces.
+    """
+    index = authority.find("\\")
+    if index < 0:
+        return authority
+    if "@" in authority[index:]:
+        return None
+    return authority[:index]
 
 
 def _resolve_host(raw: Optional[str]) -> Optional[str]:
@@ -302,7 +318,12 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
     """
     if not isinstance(text, str) or len(text) > _MAX_AUTHORITY_LENGTH:
         return None, None, False
-    text = text.split("\\", 1)[0]  # a backslash ends the authority (D-52)
+    boundary = re.search(r"[/?#]", text)
+    authority = text[: boundary.start()] if boundary else text
+    cut = _end_at_backslash(authority)
+    if cut is None:  # D-54: ambiguous, nothing is read from it
+        return None, None, False
+    text = cut if "\\" in authority else text
     hostport = text.rpartition("@")[2].strip()
     if _NOT_AUTHORITY.search(hostport):  # raw URL text, not an authority
         return None, None, False
@@ -339,6 +360,10 @@ def _server_record(url: Any, server: dict) -> Optional[SpecServer]:
     host: Optional[str] = None
     port: Optional[int] = None
     authority = _cut_authority(rest[2:]) if rest.startswith("//") else ""
+    if authority:
+        authority = _end_at_backslash(authority)
+        if authority is None:  # D-54: the host is not known; keep the default port
+            authority = ""
     if authority:
         try:
             hostport = _expand(authority.rpartition("@")[2], server, _AUTH_DEFAULT_OK)

@@ -366,29 +366,69 @@ def test_records_are_frozen():
 
 
 # ---------------------------------------------------------------------------
-# D-52 (1): a backslash ends the authority, as browsers read it
+# D-52 (1) as replaced by D-54: a backslash ends the authority, unless an "@" follows it
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("url", [
+    "http://a.example\\v1",
+    "http://a.example\\v1/x@y",
+    "http://a.example\\?q=@",
+    "http://a.example\\#frag@x",
+])
+def test_backslash_without_a_later_at_ends_the_authority(url):
+    rec = _one(_oas(url))
+    assert (rec.host, rec.port, rec.flags) == ("a.example", 80, ())
+
+
+def test_backslash_without_a_later_at_keeps_the_declared_port():
+    rec = _one(_oas("http://a.example:8080\\v1"))
+    assert (rec.host, rec.port, rec.flags) == ("a.example", 8080, ())
+
 
 @pytest.mark.parametrize("url", [
     "http://a.example\\@localhost",
     "http://a.example\\@localhost:8080/v1",
-    "http://a.example\\@127.0.0.1",
+    "http://localhost\\@api.example.com",
     "http://a.example\\path@localhost",
+    "http://DOMAIN\\zuser:zpw9@h.example",
+    "http://zuser:zp\\w9@h.example",
+    "http://zuser:zp\\w9@h.example:8080/v1",
+    "http://a@b\\c@d",
 ])
-def test_backslash_ends_the_authority_so_the_host_is_the_text_before_it(url):
+def test_backslash_before_an_at_in_the_authority_is_ambiguous_and_stores_nothing_from_it(url):
     rec = _one(_oas(url))
-    assert rec.host == "a.example"
-    assert not is_spec_loopback(rec.host)
+    assert rec.host == PLACEHOLDER_HOST
+    assert "host" in rec.flags
     assert rec.port == 80
+    assert not is_spec_loopback(rec.host)
+    assert "zuser" not in repr(rec) and "zpw9" not in repr(rec) and "localhost" not in repr(rec)
 
 
-def test_backslash_at_the_start_leaves_no_host_and_keeps_the_http_row_unresolved():
-    rec = _one(_oas("http:\\\\@localhost"))
+def test_ambiguous_authority_never_keeps_a_declared_port():
+    assert _one(_oas("http://zuser:zp\\w9@h.example:8080/v1")).port == 80
+    assert _one(_oas("https://a\\@b:8443")).port == 443
+
+
+def test_a_variable_default_with_a_backslash_is_not_expanded():
+    url = {"url": "http://{h}/v1", "variables": {"h": {"default": "a.example\\@localhost"}}}
+    rec = _one(_oas(url))
     assert rec.host == PLACEHOLDER_HOST and "host" in rec.flags
+    url = {"url": "http://{h}/v1", "variables": {"h": {"default": "a.example\\v1"}}}
+    assert _one(_oas(url)).host == PLACEHOLDER_HOST
 
 
-def test_backslash_in_a_stored_old_host_column_reads_as_the_host_before_it():
+def test_swagger2_host_field_follows_the_same_rule():
+    ok = _one(_sw2(host="a.example\\v1", schemes=["http"]))
+    assert (ok.host, ok.port) == ("a.example", 80)
+    amb = _one(_sw2(host="a.example\\@localhost", schemes=["http"]))
+    assert amb.host == PLACEHOLDER_HOST and "host" in amb.flags
+
+
+def test_backslash_in_a_stored_old_host_column_follows_the_same_rule():
     from quirk.scanner.spec_base_path import parse_authority
 
-    assert parse_authority("a.example\\@localhost") == ("a.example", None, False)
-    assert parse_authority("a.example:8080\\@localhost")[0:2] == ("a.example", 8080)
+    assert parse_authority("a.example\\v1") == ("a.example", None, False)
+    assert parse_authority("a.example:8080\\v1")[0:2] == ("a.example", 8080)
+    for text in ("a.example\\@localhost", "localhost\\@api.example.com",
+                 "DOMAIN\\zuser:zpw9@h.example", "zuser:zp\\w9@h.example"):
+        assert parse_authority(text) == (None, None, False), text

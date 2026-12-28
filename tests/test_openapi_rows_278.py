@@ -514,14 +514,40 @@ def test_reader_imports_without_the_scanner_or_the_api_extra():
 # D-52: a backslash ends the authority (rows), and the API's host is not loopback when avoidable
 # ---------------------------------------------------------------------------
 
-def test_backslash_url_raises_a_high_row_for_the_host_before_it_not_a_loopback_info_row():
-    (row,) = _plain(extract_crypto_posture(_spec(["http://a.example\\@localhost"], OPS3)))
+def test_backslash_url_without_a_later_at_raises_a_high_row_for_the_host_before_it():
+    (row,) = _plain(extract_crypto_posture(_spec(["http://a.example\\v1"], OPS3)))
     assert (row.host, row.port, row.severity) == ("a.example", 80, "HIGH")
 
 
-def test_old_backslash_host_column_reads_as_the_host_before_it_and_is_not_loopback():
-    facts = read_openapi_rows([_old(1, "a.example\\@localhost", 80, "plaintext_server", "HIGH")])
+@pytest.mark.parametrize("url", [
+    "http://a.example\\@localhost", "http://localhost\\@api.example.com",
+    "http://DOMAIN\\zuser:zpw9@h.example", "http://zuser:zp\\w9@h.example",
+])
+def test_ambiguous_backslash_authority_is_one_high_row_under_the_placeholder_and_stores_no_login(url):
+    rows = extract_crypto_posture(_spec([url], OPS3))
+    (row,) = _plain(rows)
+    assert (row.host, row.port, row.severity) == ("unknown", 80, "HIGH")
+    assert row.tls_enum_notes == 'openapi_server:{"flags":["host"]}'
+    for r in rows:
+        for text in _every_column(r):
+            assert "zuser" not in text and "zpw9" not in text and "localhost" not in text and "a.example" not in text
+    (fact,) = read_openapi_rows(_new_rows(_spec([url], OPS3))).plaintext
+    assert (fact.host, fact.host_unresolved, fact.loopback) == ("unknown", True, False)
+
+
+@pytest.mark.parametrize("host_text", [
+    "a.example\\@localhost", "localhost\\@api.example.com",
+    "DOMAIN\\zuser:zpw9@h.example", "zuser:zp\\w9@h.example",
+])
+def test_old_ambiguous_backslash_host_column_reads_as_the_placeholder_never_loopback(host_text):
+    facts = read_openapi_rows(_old_rows(host_text))
     (fact,) = facts.plaintext
+    assert (fact.host, fact.host_unresolved, fact.loopback, fact.port) == ("unknown", True, False, 80)
+    assert "zuser" not in repr(facts) and "zpw9" not in repr(facts) and "localhost" not in repr(facts)
+
+
+def test_old_backslash_host_column_without_an_at_reads_as_the_host_before_it():
+    (fact,) = read_openapi_rows([_old(1, "a.example\\v1", 80, "plaintext_server", "HIGH")]).plaintext
     assert (fact.host, fact.loopback) == ("a.example", False)
 
 
