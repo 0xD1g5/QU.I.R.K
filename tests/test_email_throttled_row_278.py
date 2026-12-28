@@ -502,3 +502,27 @@ def test_one_command_refused_with_alerts_still_counts_as_an_observation(monkeypa
     _stub(monkeypatch, step, _legacy())
     ep = es.scan_one_email("127.0.0.1", 25, "SMTP-STARTTLS", SMTP_ENUM, 3)
     assert ep.sslyze_fallback is None
+
+
+@pytest.mark.parametrize("found_in", ["tls_1_2_cipher_suites", "tls_1_3_cipher_suites"])
+def test_a_weak_suite_found_by_the_confirmation_is_kept_when_every_probe_was_dropped(monkeypatch, found_in):
+    """The confirmation's accepted suite is an observation, whatever the unflagged probes did."""
+    monkeypatch.setattr(es, "_settle_in_time", lambda *a, **k: {found_in: (WEAK_RSA,)})
+    completed = es.ScanCommandAttemptStatusEnum.COMPLETED
+
+    def command():
+        rejected = [
+            SimpleNamespace(cipher_suite=SimpleNamespace(name=n, openssl_name=n),
+                            error_message="Server closed the connection during the TLS handshake")
+            for n in (WEAK_RSA, "TLS_AES_256_GCM_SHA384")
+        ]
+        return SimpleNamespace(status=completed, result=SimpleNamespace(
+            accepted_cipher_suites=[], rejected_cipher_suites=rejected))
+
+    step = _server_result(tls_1_2_cipher_suites=command(), tls_1_3_cipher_suites=command(),
+                          certificate_info=_attempt(status="ERROR"))
+    _stub(monkeypatch, step, _legacy())
+    with _Dropper(False) as peer:
+        ep = es.scan_one_email("127.0.0.1", peer.port, "SMTPS", None, 3)
+    assert ep.sslyze_fallback is None
+    assert (ep.tls_suite_check, ep.tls_weak_suites) == ("weak", WEAK_RSA)
