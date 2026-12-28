@@ -105,10 +105,14 @@ def redact_userinfo(text: Any) -> str:
 # ---------------------------------------------------------------------------
 
 def primary_server(servers: Sequence[SpecServer]) -> Optional[SpecServer]:
-    """The API's server: the first with a resolved host, else the first at all (D-02)."""
-    for server in servers:
-        if FLAG_HOST not in server.flags:
+    """The API's server (D-02, D-52): the first resolved server that is not loopback,
+    else the first resolved, else the first at all."""
+    resolved = [s for s in servers if FLAG_HOST not in s.flags]
+    for server in resolved:
+        if not is_spec_loopback(server.host):
             return server
+    if resolved:
+        return resolved[0]
     return servers[0] if servers else None
 
 

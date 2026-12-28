@@ -508,3 +508,43 @@ def test_reader_imports_without_the_scanner_or_the_api_extra():
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
                           close_fds=False, timeout=120)
     assert done.returncode == 0, done.stderr
+
+
+# ---------------------------------------------------------------------------
+# D-52: a backslash ends the authority (rows), and the API's host is not loopback when avoidable
+# ---------------------------------------------------------------------------
+
+def test_backslash_url_raises_a_high_row_for_the_host_before_it_not_a_loopback_info_row():
+    (row,) = _plain(extract_crypto_posture(_spec(["http://a.example\\@localhost"], OPS3)))
+    assert (row.host, row.port, row.severity) == ("a.example", 80, "HIGH")
+
+
+def test_old_backslash_host_column_reads_as_the_host_before_it_and_is_not_loopback():
+    facts = read_openapi_rows([_old(1, "a.example\\@localhost", 80, "plaintext_server", "HIGH")])
+    (fact,) = facts.plaintext
+    assert (fact.host, fact.loopback) == ("a.example", False)
+
+
+def test_spec_listing_localhost_first_files_its_operations_under_the_first_non_loopback_server():
+    rows = extract_crypto_posture(_spec(["http://localhost:8080", "https://api.example.com"], OPS3))
+    (ops,) = _ops(rows)
+    assert (ops.host, ops.port) == ("api.example.com", 443)
+
+
+def test_loopback_only_spec_still_files_its_operations_under_the_first_resolved_server():
+    rows = extract_crypto_posture(_spec(["http://{h}/x", "http://localhost:8080", "http://127.0.0.1:9"], OPS3))
+    (ops,) = _ops(rows)
+    assert (ops.host, ops.port) == ("localhost", 8080)
+
+
+def test_spec_with_only_unresolved_servers_uses_the_first_one():
+    rows = extract_crypto_posture(_spec(["http://{h}/x", "http://{g}/y"], OPS3))
+    (ops,) = _ops(rows)
+    assert ops.host == "unknown"
+
+
+def test_security_scheme_rows_follow_the_same_primary_server():
+    spec = _spec(["http://localhost:8080", "https://api.example.com"], OPS3,
+                 components={"securitySchemes": {"k": {"type": "apiKey"}}})
+    (row,) = [r for r in extract_crypto_posture(spec) if r.service_detail.startswith("security_scheme:")]
+    assert (row.host, row.port) == ("api.example.com", 443)

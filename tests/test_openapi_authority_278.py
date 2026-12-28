@@ -363,3 +363,32 @@ def test_records_are_frozen():
     assert isinstance(rec, SpecServer)
     with pytest.raises(dataclasses.FrozenInstanceError):
         rec.host = "x"  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# D-52 (1): a backslash ends the authority, as browsers read it
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("url", [
+    "http://a.example\\@localhost",
+    "http://a.example\\@localhost:8080/v1",
+    "http://a.example\\@127.0.0.1",
+    "http://a.example\\path@localhost",
+])
+def test_backslash_ends_the_authority_so_the_host_is_the_text_before_it(url):
+    rec = _one(_oas(url))
+    assert rec.host == "a.example"
+    assert not is_spec_loopback(rec.host)
+    assert rec.port == 80
+
+
+def test_backslash_at_the_start_leaves_no_host_and_keeps_the_http_row_unresolved():
+    rec = _one(_oas("http:\\\\@localhost"))
+    assert rec.host == PLACEHOLDER_HOST and "host" in rec.flags
+
+
+def test_backslash_in_a_stored_old_host_column_reads_as_the_host_before_it():
+    from quirk.scanner.spec_base_path import parse_authority
+
+    assert parse_authority("a.example\\@localhost") == ("a.example", None, False)
+    assert parse_authority("a.example:8080\\@localhost")[0:2] == ("a.example", 8080)

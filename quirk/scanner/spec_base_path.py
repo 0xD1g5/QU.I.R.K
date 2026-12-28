@@ -260,7 +260,7 @@ def _cut_authority(rest: str) -> Optional[str]:
             depth += 1
         elif ch == "}" and depth:
             depth -= 1
-        elif depth == 0 and ch in "/?#":
+        elif depth == 0 and ch in "/?#\\":  # a backslash ends it too, as browsers read it (D-52)
             return rest[:index]
     return rest
 
@@ -302,6 +302,7 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
     """
     if not isinstance(text, str) or len(text) > _MAX_AUTHORITY_LENGTH:
         return None, None, False
+    text = text.split("\\", 1)[0]  # a backslash ends the authority (D-52)
     hostport = text.rpartition("@")[2].strip()
     if _NOT_AUTHORITY.search(hostport):  # raw URL text, not an authority
         return None, None, False
