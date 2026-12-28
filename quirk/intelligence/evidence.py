@@ -713,36 +713,26 @@ def build_evidence_summary(
         # ---- Motion (Phase 34) — email STARTTLS protocols ----
         elif proto in {"SMTP-STARTTLS", "IMAP-STARTTLS", "POP3-STARTTLS"}:
             tls_v = str(getattr(ep, "tls_version", "") or "")
-            if not tls_v:
+            # Phase 278 D-19/D-35/D-40: the finding's own row predicate, so no charge lacks a finding. A
+            # weak verdict counts as a weak cipher whether or not the row has a version (a server that
+            # speaks only TLS 1.0 or 1.1 stores none): it is never "STARTTLS missing".
+            if has_weak_tls_suite(ep):
+                motion_email_weak_cipher_count += 1
+            elif not tls_v:
                 # A1 verified: email_scanner.py always sets ep.protocol = protocol_label
                 # even on STARTTLS failure; tls_version stays empty → ticks the counter.
                 # Refused/timed-out probes never reach here (skipped above, Phase 228).
                 motion_email_starttls_missing_count += 1
-            else:
-                cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                # Mirrors findings_evaluator.evaluate_email_endpoints' EMAIL-09 HIGH (A5).
-                # Phase 73 / D-02 (WR-11): token portion unified via is_weak_cipher
-                # — email now covers the same token set as broker.
-                if cipher and (
-                    cipher.startswith("TLS_RSA_WITH_")
-                    or is_weak_cipher(cipher)
-                ):
-                    motion_email_weak_cipher_count += 1
 
         # ---- Motion (Phase 34) — email implicit-TLS protocols ----
         elif proto in {"SMTPS", "IMAPS", "POP3S"}:
             tls_v = str(getattr(ep, "tls_version", "") or "")
-            if not tls_v:
+            if has_weak_tls_suite(ep):  # Phase 278 D-19/D-35/D-40, as above
+                motion_email_weak_cipher_count += 1
+            elif not tls_v:
                 # A2 verified: rows with an empty tls_version reaching here are answered-but-
                 # failed probes; refused/timed-out ports are skipped above (Phase 228).
                 motion_email_plaintext_count += 1
-            else:
-                cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                if cipher and (
-                    cipher.startswith("TLS_RSA_WITH_")
-                    or any(s in cipher for s in ("3DES", "RC4"))
-                ):
-                    motion_email_weak_cipher_count += 1
 
     plaintext_http_targets = _finding_targets(finding_list, "Plaintext HTTP service detected")
     http_on_tls_port_targets = _finding_targets(finding_list, "HTTP on TLS-designated port")

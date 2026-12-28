@@ -71,6 +71,7 @@ from quirk.util.weak_crypto import (
     is_weak_cipher,
     is_weak_saml_key,
     is_weak_signature_hash,
+    is_weak_tls_suite,  # Phase 278 D-35: the MEDIUM looks at the stored suite only
     kerberos_weak_etype,
 )
 
@@ -2414,10 +2415,15 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         # 272 IN-01: the source row is passed in, never read from the loop.
         pairs.append((finding, row))
 
+    # Phase 278 D-19: the email TLS rows of one host:port, so the text names the weak suites every row recorded.
+    tls_rows: Dict[Tuple[Any, int], List[Any]] = {}
+    for e in endpoints:
+        if (getattr(e, "protocol", "") or "") in EMAIL_PROTOCOLS:
+            tls_rows.setdefault((getattr(e, "host", ""), int(getattr(e, "port", 0) or 0)), []).append(e)
+
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
-        cipher = (getattr(e, "cipher_suite", "") or "").upper()
         tls_version = getattr(e, "tls_version", "") or ""
         pfs = getattr(e, "tls_pfs_supported", None)
 
@@ -2458,36 +2464,30 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 ),
             ))
 
-        # EMAIL-09: Weak RSA key exchange / 3DES / RC4 = HIGH
-        is_rsa_kex = (
-            cipher.startswith("TLS_RSA_WITH_")
-            or "AES128-SHA" in cipher
-            or "AES256-SHA" in cipher
-            or "3DES" in cipher
-            or "RC4" in cipher
-        ) and "ECDHE" not in cipher and "DHE-" not in cipher
-
-        if is_rsa_kex and tls_version:
-            _add(e, _build_finding(
+        # EMAIL-09: weak suite = HIGH. Phase 278 D-19/D-35/D-40: the row predicate and the text of the
+        # broker. A weak verdict of the complete check raises it also when the stored suite is better,
+        # and with no tls_version (a server that speaks only TLS 1.0 or 1.1); a flagged stored suite
+        # raises it when the row has a version. The MEDIUM below never fires for the same suite.
+        if has_weak_tls_suite(e):
+            text = weak_suite_text(tls_rows.get((host, port), [e]))
+            _finding = _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
                 title="Weak cipher suite on email TLS endpoint",
-                description=(
-                    "This email TLS endpoint negotiates a non-PFS RSA key-exchange "
-                    "or legacy 3DES/RC4 cipher suite. Sessions lack forward secrecy "
-                    "and the underlying RSA key exchange is quantum-vulnerable: "
-                    "captured traffic can be decrypted retroactively."
-                ),
-                recommendation=(
-                    "TLS_RSA_WITH_* suites use RSA key exchange (no forward secrecy) and are "
-                    "quantum-vulnerable. Disable non-PFS suites and require ECDHE or TLS 1.3 "
-                    "cipher suites across all email protocol ports. Plan migration to "
-                    "ML-KEM (FIPS 203) for key exchange."
-                ),
-                quantum_vulnerable=True,
-            ))
-        elif pfs is False and tls_version and tls_version != "TLSv1.3":
+                description=text.description,
+                recommendation=text.recommendation,
+                quantum_vulnerable=text.quantum_vulnerable,
+                use_catalog_recommendation=False,
+            )
+            _finding["quantum_risk"] = text.quantum_risk
+            _add(e, _finding)
+        if (
+            pfs is False
+            and tls_version
+            and tls_version != "TLSv1.3"
+            and not is_weak_tls_suite(getattr(e, "cipher_suite", None))
+        ):
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
             _add(e, _build_finding(
                 severity="MEDIUM",

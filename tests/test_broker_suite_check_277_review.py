@@ -406,6 +406,7 @@ def test_only_the_named_modules_read_the_column():
     assert readers == {
         "quirk/db.py", "quirk/models.py", "quirk/scanner/broker_scanner.py",
         "quirk/scanner/tls_suite_check.py", "quirk/util/weak_crypto.py",
+        "quirk/scanner/email_scanner.py",  # Phase 278 plan 06: writes the verdict of its own enumeration
         "quirk/engine/findings_evaluator.py",  # imports the text helper from quirk.scanner.tls_suite_check
         "quirk/intelligence/scope_signature.py", "run_scan.py",
     }

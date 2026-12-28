@@ -1177,6 +1177,31 @@ def _broker_weak_no_version():
                 tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_NULL_SHA")]
 
 
+# (y) Phase 278 plan 06 (D-19, D-35, D-40): the same for email TLS rows. The stored suite is the first of
+# the highest version; the weak verdict and its names travel beside it.
+def _email_weak_suite_not_stored():
+    return [_ep(_fam_host(170), port=25, protocol="SMTP-STARTTLS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_pfs_supported=True, tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _email_implicit_weak_suite_not_stored():
+    return [_ep(_fam_host(171), port=465, protocol="SMTPS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_pfs_supported=True, tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _email_weak_null():
+    # Before 278 a NULL suite fell into the MEDIUM "advertises ECDHE"; now it is the HIGH.
+    return [_ep(_fam_host(172), port=587, protocol="SMTP-STARTTLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_NULL_SHA", tls_pfs_supported=False)]
+
+
+def _email_weak_ecdhe_3des():
+    return [_ep(_fam_host(173), port=993, protocol="IMAPS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", tls_pfs_supported=True)]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1359,6 +1384,11 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "broker_weak_anon": _broker_weak_anon,
     "broker_weak_ecdhe_3des": _broker_weak_ecdhe_3des,
     "broker_weak_no_version": _broker_weak_no_version,
+    # (y) Phase 278 plan 06 D-19/D-35/D-40: weak email suites, stored or only named.
+    "email_weak_suite_not_stored": _email_weak_suite_not_stored,
+    "email_implicit_weak_suite_not_stored": _email_implicit_weak_suite_not_stored,
+    "email_weak_null": _email_weak_null,
+    "email_weak_ecdhe_3des": _email_weak_ecdhe_3des,
 }
 
 
