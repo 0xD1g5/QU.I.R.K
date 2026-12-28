@@ -109,7 +109,7 @@ def test_a_not_assessed_row_never_closes_raises_or_counts(monkeypatch, tmp_path,
     assert not ev.get("assessable_endpoint_count") and not ev.get("protocol_counts", {}).get("SMTPS")
 
 
-def test_the_warning_names_ports_with_no_probe_apart_from_ports_that_only_missed_sslyze():
+def test_the_warning_names_unassessed_ports_apart_from_ports_that_only_missed_sslyze():
     def mk(port, blocker, reason):
         ep = es.CryptoEndpoint(host="m.example", port=port, protocol="SMTPS")
         ep.tls_blocker_reason, ep.sslyze_fallback = blocker, reason
@@ -120,11 +120,10 @@ def test_the_warning_names_ports_with_no_probe_apart_from_ports_that_only_missed
     es._report_no_slot(rows, log)
     assert len(log.msgs) == 1
     msg = log.msgs[0]
-    first, _, second = msg.partition("built-in check")
+    first, _, second = msg.partition("scanned with the built-in check only")
     assert "m.example:25" in msg and "m.example:465" in msg and "587" not in msg
-    assert "no probe" in msg.lower()
-    # the port with no probe is not described as scanned with the built-in check
-    assert "m.example:25" not in second and "m.example:465" in second
+    assert "could not be assessed" in first and "m.example:25" in first and "m.example:465" not in first
+    assert "m.example:465" in second and "m.example:25" not in second
 
 
 def test_a_missing_worker_for_step_two_or_the_confirmation_leaves_the_verdict_null_and_the_row_unchanged(monkeypatch):

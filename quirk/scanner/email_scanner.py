@@ -253,12 +253,22 @@ _CONFIRM_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_CONFIRM_WORKERS)
 # before another host finds none. A port that finds no worker records FALLBACK_NO_SSLYZE_SLOT (not
 # "no_connectivity"), and the driver prints one warning naming the count and the ports.
 EMAIL_MAX_SSLYZE_PER_HOST = 3
-NOT_ASSESSED = "NOT_ASSESSED"  # tls_blocker_reason of a port no probe was made on (no worker free)
+# tls_blocker_reason of a port that could not be assessed because no worker was free for the built-in check.
+# What is known is only that: sslyze may or may not have run and connected for it (it did, and timed out,
+# when the fallback slots were the ones exhausted), so the row claims nothing about the server.
+NOT_ASSESSED = "NOT_ASSESSED"
 # Every port of a host gets its one fallback handshake as far as the host's own cap goes, so the cap of the
 # fallback is derived from the number of ports and never refuses a port (a refused port would be recorded
-# as never assessed). The process-wide _FALLBACK_SLOTS stays the bound: a fallback ends at its
-# per-connection timeouts, minutes sooner than an sslyze run, so about nine hosts stalling at once for
-# longer than that are needed to take its 64 slots, and the ports left without one are named NOT_ASSESSED.
+# as never assessed). The process-wide _FALLBACK_SLOTS (64) stays the bound. Measured (tests/
+# test_email_fallback_drip_278.py): a peer that drips a byte at a time used to hold its worker for as long
+# as it dripped, because the library timeouts are per recv; an abandoned fallback now has its connection
+# shut down at the deadline and ends, returning its slot, within a second of it, in every phase. So an
+# abandoned fallback does not accumulate. The pool of ``motion_concurrency`` (default 50) tasks holds at
+# most one live fallback worker per task, 50 of the 64 slots, so one scan cannot exhaust them; only other
+# concurrent scans in the process can, and a port that then finds none is named NOT_ASSESSED.
+# NOT covered: the sslyze workers and the confirmation worker (_handshake) use sslyze's own connection, whose
+# timeout is also per socket operation, so a dripping peer can hold one past its deadline; they are bounded
+# only by the per-host caps (3 and 2) and the process slots (64 and 32). Ledger item, see the 278-06 SUMMARY.
 EMAIL_MAX_FALLBACK_PER_HOST = len(EMAIL_PORTS)
 EMAIL_MAX_CONFIRM_PER_HOST = 2
 
@@ -739,8 +749,114 @@ def _peer_metadata(ssock) -> Tuple[Optional[str], Optional[str], Optional[bytes]
     return version, cipher_name, der
 
 
+# ---------------------------------------------------------------------------
+# D-57 review: an abandoned fallback must end. smtplib, imaplib and poplib apply their timeout per recv, so
+# a peer that drips one byte (or an endless "250-" line) restarts it each time and kept the worker and its
+# _FALLBACK_SLOTS slot almost for ever. When the caller leaves at the deadline the connection is shut down:
+# the socket is captured where the library creates it and a dup() of it is held, because shutdown() on the
+# dup reaches the connection even after wrap_socket detached the original. Every phase is covered: the
+# greeting (read inside the constructor), EHLO/CAPABILITY/CAPA, the TLS handshake and quit/logout, since all
+# of them block on that one connection. Limit: name resolution (getaddrinfo) cannot be interrupted, and a
+# connect() that is still pending is bounded by ``timeout`` once, not per byte.
+# ---------------------------------------------------------------------------
+_REAL_SMTP = smtplib.SMTP
+_REAL_IMAP4 = imaplib.IMAP4
+_REAL_POP3 = poplib.POP3
+_HOLD_LOCAL = threading.local()
+
+
+class _FallbackHold:
+    """The connections one fallback opened, so the caller can shut them down when it leaves."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._dups: list = []
+        self.abandoned = False
+
+    def register(self, sock) -> None:
+        """Hold a dup of ``sock``. Raises OSError (after shutting it down) if the caller already left."""
+        try:
+            dup = sock.dup()
+        except Exception:
+            dup = None
+        with self._lock:
+            left = self.abandoned
+            if dup is not None and not left:
+                self._dups.append(dup)
+        if left:
+            for s in (dup, sock):
+                try:
+                    if s is not None:
+                        s.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+            try:
+                if dup is not None:
+                    dup.close()
+            except Exception:
+                pass
+            raise OSError("email fallback abandoned at the port deadline")
+
+    def abandon(self) -> None:
+        """The caller leaves: shut every held connection down so a blocked read returns."""
+        with self._lock:
+            self.abandoned = True
+            dups = list(self._dups)
+        for d in dups:
+            try:
+                d.shutdown(socket.SHUT_RDWR)
+            except Exception:
+                pass
+
+    def release(self) -> None:
+        """Close every dup (the worker ended, whatever the way)."""
+        with self._lock:
+            dups, self._dups = self._dups, []
+        for d in dups:
+            try:
+                d.close()
+            except Exception:
+                pass
+
+
+def _hold_socket(sock):
+    """Register ``sock`` with the fallback running on this thread, if there is one. Returns ``sock``."""
+    hold = getattr(_HOLD_LOCAL, "hold", None)
+    if hold is not None and sock is not None:
+        hold.register(sock)
+    return sock
+
+
+class _HeldSMTP(smtplib.SMTP):
+    def _get_socket(self, host, port, timeout):
+        return _hold_socket(super()._get_socket(host, port, timeout))
+
+
+class _HeldIMAP4(imaplib.IMAP4):
+    def _create_socket(self, *args, **kwargs):
+        return _hold_socket(super()._create_socket(*args, **kwargs))
+
+
+class _HeldPOP3(poplib.POP3):
+    def _create_socket(self, *args, **kwargs):
+        return _hold_socket(super()._create_socket(*args, **kwargs))
+
+
+def _smtp_class():
+    """The held subclass for the real library; whatever a test patched in, untouched."""
+    return _HeldSMTP if smtplib.SMTP is _REAL_SMTP else smtplib.SMTP
+
+
+def _imap_class():
+    return _HeldIMAP4 if imaplib.IMAP4 is _REAL_IMAP4 else imaplib.IMAP4
+
+
+def _pop3_class():
+    return _HeldPOP3 if poplib.POP3 is _REAL_POP3 else poplib.POP3
+
+
 def _fallback_smtp_starttls(host, port, timeout, ctx):
-    smtp = smtplib.SMTP(host, port, timeout=timeout)
+    smtp = _smtp_class()(host, port, timeout=timeout)
     try:
         code, _msg = smtp.ehlo()
         if code != 250:
@@ -778,7 +894,7 @@ def _fallback_smtp_starttls(host, port, timeout, ctx):
 
 
 def _fallback_imap_starttls(host, port, timeout, ctx):
-    imap = imaplib.IMAP4(host, port, timeout=timeout)
+    imap = _imap_class()(host, port, timeout=timeout)
     try:
         # Phase 265 D-01: imaplib reads CAPABILITY at connect.
         if "STARTTLS" not in imap.capabilities:
@@ -798,7 +914,7 @@ def _fallback_imap_starttls(host, port, timeout, ctx):
 
 
 def _fallback_pop3_starttls(host, port, timeout, ctx):
-    pop = poplib.POP3(host, port=port, timeout=timeout)
+    pop = _pop3_class()(host, port=port, timeout=timeout)
     try:
         # Phase 265 D-01: STLS is advertised through CAPA (RFC 2595), so a CAPA
         # -ERR means the server cannot have advertised it either.
@@ -824,6 +940,7 @@ def _fallback_implicit_tls(host, port, timeout, ctx):
     """SMTPS/IMAPS/POP3S — direct TLS handshake on connect."""
     sock = socket.create_connection((host, port), timeout=timeout)
     try:
+        _hold_socket(sock)
         ssock = ctx.wrap_socket(sock, server_hostname=host)
         try:
             return _peer_metadata(ssock)
@@ -970,12 +1087,22 @@ def _scan_one_fallback_email(
 
 def _fallback_before_deadline(host, port, protocol_label, timeout, logger, wait: float) -> CryptoEndpoint:
     """The stdlib fallback, left at the deadline (D-42). A fallback that does not finish records a
-    timeout, as a probe that stalls does when it ends by itself; its daemon thread and socket end at
-    the per-connection ``timeout`` of each step and are bounded by ``_FALLBACK_SLOTS``."""
+    timeout, as a probe that stalls does when it ends by itself. Its connection is then shut down (D-57
+    review) so the worker ends promptly and returns its slot even when the peer drips bytes; the worker
+    is bounded by ``_FALLBACK_SLOTS`` and the host's cap. The row stays TIMEOUT: the shutdown is ours."""
+    hold = _FallbackHold()
+
+    def _work():
+        _HOLD_LOCAL.hold = hold
+        try:
+            return _scan_one_fallback_email(host, port, protocol_label, timeout, logger)
+        finally:
+            _HOLD_LOCAL.hold = None
+            hold.release()
+
     try:
         return _run_in_daemon(
-            lambda: _scan_one_fallback_email(host, port, protocol_label, timeout, logger),
-            wait, _FALLBACK_SLOTS, "quirk-email-fallback",
+            _work, wait, _FALLBACK_SLOTS, "quirk-email-fallback",
             _FALLBACK_HOST_CAP, _cap_key(host, port),
         )
     except _SlotUnavailable:
@@ -988,6 +1115,7 @@ def _fallback_before_deadline(host, port, protocol_label, timeout, logger, wait:
             logger.v(f"Email fallback for {host}:{port} had no free worker; the port was not assessed")
         return ep
     except _WorkerTimeout:
+        hold.abandon()
         ep = CryptoEndpoint(host=host, port=port, protocol=protocol_label)
         ep.tls_blocker_reason = "TIMEOUT"
         if logger:
@@ -1035,33 +1163,38 @@ def scan_one_email(
 
 
 def _report_no_slot(results, logger) -> None:
-    """One warning for the ports that got no sslyze run for lack of a worker (D-57). It names apart the
-    ports that were not probed at all (blocker NOT_ASSESSED: nothing is known about them) and the ports
-    that only missed sslyze (scanned with the built-in check, no cipher-suite verdict)."""
-    rows = [e for e in results if getattr(e, "sslyze_fallback", None) == FALLBACK_NO_SSLYZE_SLOT]
-    if not rows or not logger:
+    """One warning for the ports that could not be assessed or got no sslyze run for lack of a worker (D-57).
+
+    The two groups are selected independently. ``unassessed``: every NOT_ASSESSED row (no worker was free
+    for the built-in check; sslyze may have run and timed out, so nothing is known about the server).
+    ``missed``: no worker was free for sslyze but the built-in check ran (no cipher-suite verdict)."""
+    unassessed = [e for e in results if getattr(e, "tls_blocker_reason", None) == NOT_ASSESSED]
+    missed = [
+        e for e in results
+        if getattr(e, "sslyze_fallback", None) == FALLBACK_NO_SSLYZE_SLOT
+        and getattr(e, "tls_blocker_reason", None) != NOT_ASSESSED
+    ]
+    if not (unassessed or missed) or not logger:
         return
 
     def _named(group) -> str:
         named = sorted({f"{getattr(e, 'host', '?')}:{getattr(e, 'port', '?')}" for e in group})
         return ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
 
-    unprobed = [e for e in rows if getattr(e, "tls_blocker_reason", None) == NOT_ASSESSED]
-    missed = [e for e in rows if getattr(e, "tls_blocker_reason", None) != NOT_ASSESSED]
     parts = []
-    if unprobed:
+    if unassessed:
         parts.append(
-            f"{len(unprobed)} had no probe at all and were not assessed ({_named(unprobed)})"
+            f"{len(unassessed)} could not be assessed: no worker was free for the built-in check "
+            f"({_named(unassessed)})"
         )
     if missed:
         parts.append(
-            f"{len(missed)} were scanned with the built-in check and have no cipher-suite verdict "
+            f"{len(missed)} were scanned with the built-in check only and have no cipher-suite verdict "
             f"({_named(missed)})"
         )
     logger.warning(
-        f"sslyze could not run on {len(rows)} of {len(results)} email endpoints because too many "
-        f"stalling hosts still hold its workers: " + "; ".join(parts) + ". Rescan them, or lower the "
-        f"number of hosts that stall."
+        f"too many stalling hosts still hold scanner workers, so of {len(results)} email endpoints "
+        + "; ".join(parts) + ". Rescan them, or lower the number of hosts that stall."
     )
 
 
