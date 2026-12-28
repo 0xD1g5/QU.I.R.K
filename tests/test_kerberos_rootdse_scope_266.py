@@ -19,6 +19,7 @@ import threading
 import pytest
 from pyasn1.codec.ber import decoder
 from pyasn1.error import PyAsn1Error
+import ldap3
 from ldap3.protocol.rfc4511 import LDAPMessage
 
 from quirk.scanner import kerberos_scanner as ks
@@ -44,7 +45,8 @@ def _octets(value: str) -> bytes:
 
 
 def _message(msg_id: int, op: bytes) -> bytes:
-    return _tlv(0x30, _tlv(0x02, msg_id.to_bytes(4, "big").lstrip(b"\0") or b"\0") + op)
+    # An ASN.1 INTEGER is signed: 128 needs a leading zero byte or it reads as -128.
+    return _tlv(0x30, _tlv(0x02, msg_id.to_bytes(msg_id.bit_length() // 8 + 1, "big")) + op)
 
 
 def _result(app_tag: int, code: int) -> bytes:
@@ -133,6 +135,19 @@ def _probe(peer):
     assert exc is None, exc
     json.dumps(result)
     return result
+
+
+@pytest.mark.parametrize("counter", [126, 127, 200, 255, 32767])
+def test_the_peer_echoes_any_message_id(monkeypatch, counter):
+    """ldap3 numbers messages with one counter per process, so the ids seen here
+    depend on which tests ran before. The peer once sent 128 as -128."""
+    monkeypatch.setattr(ldap3.Server, "_message_counter", counter)
+    peer = SambaLikeLdapPeer()
+    try:
+        result = _probe(peer)
+    finally:
+        peer.close()
+    assert result["ldap_status"] == "ok", result
 
 
 def test_rootdse_read_uses_base_scope_against_a_samba_like_peer():
