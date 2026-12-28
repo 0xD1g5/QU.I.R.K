@@ -756,13 +756,13 @@ def compute_readiness_score(
         ("mTLS enforcement signals", (w["identity_mtls_ratio_bonus"] if mtls_present_count > 0 else 0.0)),
         ("RC4/DES Kerberos etypes detected", -_count_curve(kerberos_weak_count) * w["identity_kerberos_weak_etype_ratio"]),
         ("Weak SAML signing key", -_count_curve(saml_weak_count) * w["identity_saml_weak_signing_ratio"]),
-        ("Weak DNSSEC signing algorithm", -_count_curve(dnssec_weak_count) * w["identity_dnssec_weak_algo_ratio"]),
+        ("Weak DNSSEC signing or chain of trust", -_count_curve(dnssec_weak_count) * w["identity_dnssec_weak_algo_ratio"]),
         ("Weak S/MIME signing", -_count_curve(smime_weak_signing_count) * w["identity_smime_weak_signing_count"]),
         ("Expired S/MIME cert", -_count_curve(smime_expired_count) * w["identity_smime_expired_count"]),
         ("Weak S/MIME key",     -_count_curve(smime_weak_key_count) * w["identity_smime_weak_key_count"]),
         ("Weak AD CS template",         -_count_curve(adcs_weak_template_count) * w["identity_adcs_weak_template_count"]),
         ("AD CS template misconfig",    -_count_curve(adcs_misconfig_count)     * w["identity_adcs_misconfig_count"]),
-        ("Weak AD CS signing algo",     -_count_curve(adcs_weak_signing_count)  * w["identity_adcs_weak_signing_count"]),
+        ("Weak AD CS CA key or signature",  -_count_curve(adcs_weak_signing_count)  * w["identity_adcs_weak_signing_count"]),
         ("AD CS coverage gap (ESC4/5/7/8)", -_count_curve(adcs_coverage_gap_count) * w["identity_adcs_coverage_gap_count"]),
     ]
     identity_trust_score, identity_trust_drivers = _apply_weighted_impacts(identity_trust_impacts)

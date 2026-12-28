@@ -1202,6 +1202,37 @@ def _email_weak_ecdhe_3des():
                 cipher_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", tls_pfs_supported=True)]
 
 
+# (z) Phase 278 plan 08 D-12, D-13, D-33, D-36: identity counters equal their findings.
+def _smime_same_cert_two_attributes():
+    """One certificate (RSA-1024 and expired) published in both attributes: ONE finding, one weak key."""
+    host = _fam_host(174)
+    return [_smime_row(host, attr, "5a06", "RSA", 1024, "sha256", "HIGH",
+                       ["weak-rsa-key", "expired"], expired=True)
+            for attr in ("userCertificate", "userSMIMECertificate")]
+
+
+def _smime_ec256_healthy():
+    """An EC-256 certificate: not a weak key, no finding."""
+    return [_smime_row(_fam_host(175), "userCertificate", "5a07", "EC", 256, "sha256", "INFO", [])]
+
+
+def _adcs_ca_name_looks_weak():
+    """A CA whose NAME reads like a hash reason; its real reason is the undersized key."""
+    return [_ep(_fam_host(176), port=389, protocol="ADCS", cert_pubkey_alg="RSA",
+                cert_pubkey_size=1024, cert_sig_alg="sha256",
+                service_detail="ca|cn=weak-signing-alg|reason=weak-rsa-key", severity="HIGH",
+                adcs_scan_json=json.dumps({"key_alg": "RSA", "key_bits": 1024, "sig_hash": "sha256",
+                                           "reasons": ["weak-rsa-key"], "ca_cn": "weak-signing-alg"}))]
+
+
+def _adcs_template_name_looks_esc2():
+    """A template whose NAME reads like ESC2; its real finding is the ESC6 partial signal."""
+    return [_ep(_fam_host(177), port=389, protocol="ADCS",
+                service_detail="template|cn=esc2-web|esc6-subca-eku", severity="MEDIUM",
+                adcs_scan_json=json.dumps({"template_cn": "esc2-web", "esc": "ESC6",
+                                           "reasons": ["subca-eku"]}))]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1389,6 +1420,11 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "email_implicit_weak_suite_not_stored": _email_implicit_weak_suite_not_stored,
     "email_weak_null": _email_weak_null,
     "email_weak_ecdhe_3des": _email_weak_ecdhe_3des,
+    # (z) Phase 278 plan 08: identity counters equal their findings.
+    "smime_same_cert_two_attributes": _smime_same_cert_two_attributes,
+    "smime_ec256_healthy": _smime_ec256_healthy,
+    "adcs_ca_name_looks_weak": _adcs_ca_name_looks_weak,
+    "adcs_template_name_looks_esc2": _adcs_template_name_looks_esc2,
 }
 
 

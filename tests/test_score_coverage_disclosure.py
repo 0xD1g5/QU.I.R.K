@@ -351,7 +351,7 @@ def test_adcs_only_identity_evidence_marks_identity_assessed():  # 188 review WR
     def _esc1_row(i: int) -> CryptoEndpoint:
         return CryptoEndpoint(
             host=f"ca{i}.example.com", port=389, protocol="ADCS",
-            service_detail="esc1-enrollee-supplies-subject|template=WebServer",
+            service_detail="template|cn=WebServer|esc1-enrollee-supplies-subject",
         )
 
     one_row = compute_readiness_score(build_evidence_summary([_esc1_row(0)], []))

@@ -4,7 +4,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
 
-from quirk.engine.findings_evaluator import _saml_cert_serial
+from quirk.engine.findings_evaluator import (
+    _saml_cert_serial,
+    adcs_row_fact,
+    dnssec_weak_fact,
+    smime_row_fact,
+)
 from quirk.scanner.target_outcome import (
     ADVISORY_ONLY_ERROR_CATEGORIES,  # noqa: F401 - read via evidence.ADVISORY_ONLY_ERROR_CATEGORIES
     is_advisory_only_error_row,
@@ -260,6 +265,10 @@ def build_evidence_summary(
     # KeyDescriptors would otherwise double-count here too. Dedupe on the same
     # (host, port, cert serial) key XSURF-01 established, via the shared parser.
     _seen_saml_certs: Set[Tuple[str, int, str]] = set()
+    # Phase 278 D-12, D-13, D-33: the dedupe identities of the finding each identity counter stands for.
+    _seen_smime: Set[Tuple[str, int, str]] = set()
+    _seen_adcs: Set[Tuple[Any, ...]] = set()
+    _seen_dnssec: Set[Tuple[str, int, str]] = set()
     dnssec_weak_algo_count = 0
     smime_weak_signing_count = 0
     smime_expired_count = 0
@@ -528,30 +537,29 @@ def build_evidence_summary(
                     saml_weak_signing_count += 1
 
         elif proto == "DNSSEC":
-            _dnssec_alg = str(getattr(ep, "cert_pubkey_alg", "") or "").upper()
-            # Weak algorithms per RFC 8624/9905 plus unsigned/broken zone indicators
-            _DNSSEC_WEAK_ALGS = {"RSASHA1", "RSASHA1-NSEC3-SHA1", "RSAMD5", "DSA", "DSA-NSEC3-SHA1", "SHA1-DS"}
-            if _dnssec_alg in _DNSSEC_WEAK_ALGS:
-                dnssec_weak_algo_count += 1
-            elif _dnssec_alg == "NONE":
-                # Unsigned zone — no algorithm weakness but high security concern
+            # Phase 278 D-12, D-33: the finding's own classifier and grouping. Every condition of
+            # the finding's table counts (weak algorithm, unsigned, SHA-1 DS, DS-MISMATCH, NSEC),
+            # once per (host, port, title), so a KSK and a ZSK of one zone are one fact, a row with
+            # a scan_error counts nothing, and there is no second list of weak names here.
+            _dnssec_fact = dnssec_weak_fact(ep)
+            if _dnssec_fact is not None and _dnssec_fact.key not in _seen_dnssec:
+                _seen_dnssec.add(_dnssec_fact.key)
                 dnssec_weak_algo_count += 1
 
         elif proto == "SMIME":
-            _smime_alg     = str(getattr(ep, "cert_pubkey_alg", "") or "").upper()
-            _smime_size    = getattr(ep, "cert_pubkey_size", None)
-            _smime_detail  = str(getattr(ep, "service_detail", "") or "").lower()
-            _smime_sig_raw = getattr(ep, "cert_sig_alg", "") or ""
-            # weak signing — prefer cert_sig_alg if scanner sets it; fall back to
-            # is_weak_cipher across both alg+sig fields for resilience.
-            if is_weak_cipher(_smime_sig_raw) or is_weak_cipher(_smime_alg):
-                smime_weak_signing_count += 1
-            if isinstance(_smime_size, int) and _smime_size > 0 and _smime_size < 2048:
-                smime_weak_key_count += 1
-            # The scanner encodes expiry via "|expired=true" sentinel in service_detail
-            # (Plan 79-02 contract).
-            if "expired=true" in _smime_detail:
-                smime_expired_count += 1
+            # Phase 278 D-12, D-33: one certificate counts once, under the ONE reason its finding is
+            # raised for (weak hash, else undersized RSA, else expired), so the three counters add
+            # up to the S/MIME findings. A certificate in userCertificate and userSMIMECertificate
+            # is one fact; EC-256 is not a weak key; a row with a scan_error counts nothing.
+            _smime_fact = smime_row_fact(ep)
+            if _smime_fact is not None and _smime_fact.key not in _seen_smime:
+                _seen_smime.add(_smime_fact.key)
+                if _smime_fact.primary == "weak_hash":
+                    smime_weak_signing_count += 1
+                elif _smime_fact.primary == "weak_rsa":
+                    smime_weak_key_count += 1
+                else:
+                    smime_expired_count += 1
 
         elif proto == "ADCS" and getattr(ep, "scan_error", None):
             # Phase 276 D-30: a not-assessed row carries a CA or template name
@@ -561,29 +569,25 @@ def build_evidence_summary(
             pass
 
         elif proto == "ADCS":
-            _adcs_detail  = str(getattr(ep, "service_detail", "") or "").lower()
-            _adcs_sig_raw = getattr(ep, "cert_sig_alg", "") or ""
-
-            # Weak CA signing: scanner tags service_detail with "weak-signing-alg"
-            # and/or populates cert_sig_alg with a weak hash.
-            if "weak-signing-alg" in _adcs_detail or is_weak_cipher(_adcs_sig_raw):
-                adcs_weak_signing_count += 1
-
-            # Weak template: ESC1/ESC2/ESC3 → severe template misconfig.
-            elif any(tag in _adcs_detail for tag in ("esc1-", "esc2-", "esc3-")):
-                adcs_weak_template_count += 1
-
-            # General template misconfig (ESC6 MEDIUM bucket).
-            elif "esc6-" in _adcs_detail:
-                adcs_misconfig_count += 1
-
-            # Coverage-gap (ESC4/5/7/8 — not LDAP-observable per D-80-R8).
-            elif _adcs_detail.startswith("coverage-gap|"):
-                adcs_coverage_gap_count += 1
-
-            # ADCS-UNREACH (adcs-unreachable|base=...) deliberately falls through
-            # to none of the four counters — it is its own scan_error_category
-            # and surfaces as a LOW finding rather than a score-impacting count.
+            # Phase 278 D-13, D-36: matched on the delimited tokens of the detail by the finding's own
+            # classifier, so a CA or template NAME that looks like a reason ticks nothing. A weak
+            # signature hash or an undersized RSA key of a CA ticks the one signing counter (no new
+            # weight). Each CA and template counts once, as the finding does. The coverage-gap rows
+            # count one by one: the finding is one INFO per host and port (a named exception).
+            _adcs_fact = adcs_row_fact(ep)
+            if _adcs_fact is not None:
+                if _adcs_fact.kind == "gap":
+                    adcs_coverage_gap_count += 1
+                elif _adcs_fact.key not in _seen_adcs:
+                    _seen_adcs.add(_adcs_fact.key)
+                    if _adcs_fact.kind == "ca":
+                        adcs_weak_signing_count += 1
+                    elif _adcs_fact.variant == "ESC6":
+                        adcs_misconfig_count += 1
+                    else:
+                        adcs_weak_template_count += 1
+            # ADCS-UNREACH (adcs-unreachable|base=...) carries a scan_error and falls through to none
+            # of the four counters: it is its own scan_error_category and a LOW finding.
 
         elif proto == "POSTGRESQL":
             if getattr(ep, "scan_error", None) == "insufficient-privilege":

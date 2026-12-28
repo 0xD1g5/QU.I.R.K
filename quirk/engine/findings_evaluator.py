@@ -10,7 +10,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from cyclonedx.model.crypto import CryptoPrimitive
 
@@ -2974,6 +2974,38 @@ _DNSSEC_WEAK_MAP = {
     "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
 }
 
+class DnssecFact(NamedTuple):
+    """One DNSSEC condition of a zone (Phase 278 D-12, D-33).
+
+    ``key`` is the finding's identity, (host, port, condition): the finding is one per (host,
+    port, title) and the title is one-to-one with the condition, so the KSK and the ZSK of one
+    zone that share a condition are one fact and two different conditions are two. The evidence
+    counter counts distinct keys, so it follows the finding's grouping.
+    """
+
+    host: str
+    port: int
+    alg: str
+    severity: str
+    key: Tuple[str, int, str]
+
+
+def dnssec_weak_fact(e: Any) -> Optional[DnssecFact]:
+    """The weak condition of one DNSSEC row, or None (no condition, or a row with a scan_error).
+
+    Every condition of ``_DNSSEC_WEAK_MAP`` counts: a weak algorithm, an unsigned zone, a SHA-1
+    DS digest, a broken chain (DS-MISMATCH) and NSEC.
+    """
+    if getattr(e, "scan_error", None):
+        return None
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
+    if alg not in _DNSSEC_WEAK_MAP:
+        return None
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    return DnssecFact(host, port, alg, _DNSSEC_WEAK_MAP[alg][0], (host, port, alg))
+
+
 # Phase 256 D-05: remediation per DNSSEC condition. The CRITICAL text is the
 # locked sentence pair; emitted with use_catalog_recommendation=False.
 _DNSSEC_REMEDIATION = {
@@ -3059,17 +3091,36 @@ def _identity_extra(f: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
     return out
 
 
-def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
-    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+class SmimeFact(NamedTuple):
+    """What one S/MIME row says about its certificate (Phase 278 D-12, D-33).
 
-    Re-derived from columns with the same predicates evidence.py uses for
-    ``smime_weak_signing_count`` (``is_weak_cipher`` on cert_sig_alg or
-    cert_pubkey_alg) and the undersized-RSA predicate; expiry is the
-    ``expired=true`` service_detail sentinel. Primary reason order matches the
-    scanner: weak hash, undersized RSA, expired.
+    The one classifier of the S/MIME finding and of the three evidence counters, so a counter
+    cannot count a certificate the finding does not report, or twice. ``key`` is the dedupe
+    identity (host, port, serial), the serial-less case as the finding has always had it.
+    ``primary`` is the one reason the finding is raised for, in the scanner's order: weak
+    hash, undersized RSA, expired. ``expired`` and the other two flags are kept for the text.
+    """
+
+    host: str
+    port: int
+    serial: str
+    key: Tuple[str, int, str]
+    weak_hash: bool
+    weak_rsa: bool
+    expired: bool
+    primary: str
+
+
+def smime_row_fact(e: Any) -> Optional[SmimeFact]:
+    """The S/MIME fact of one row, or None for a row that is no finding.
+
+    A row with a ``scan_error`` counts nothing (D-33). A weak hash is
+    ``is_weak_cipher`` on the signature or the key algorithm; an undersized key is RSA below
+    2048 bits (``is_undersized_rsa``), so an EC-256 key is never weak; expiry is the
+    ``expired=true`` sentinel the scanner writes in the detail.
     """
     if getattr(e, "scan_error", None):
-        return []
+        return None
     host = getattr(e, "host", "") or ""
     port = int(getattr(e, "port", 0) or 0)
     sd = getattr(e, "service_detail", "") or ""
@@ -3080,12 +3131,30 @@ def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
     weak_rsa = is_undersized_rsa(alg, size)
     expired = "expired=true" in sd.lower()
     if not (weak_hash or weak_rsa or expired):
-        return []
+        return None
     serial = (_saml_cert_serial(sd) or str(getattr(e, "cert_serial", "") or "")).lower()
-    key = (host, port, serial)
-    if key in seen:
+    primary = "weak_hash" if weak_hash else ("weak_rsa" if weak_rsa else "expired")
+    return SmimeFact(host, port, serial, (host, port, serial), weak_hash, weak_rsa, expired, primary)
+
+
+def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+
+    Classified by ``smime_row_fact``, the same function evidence.py counts with (Phase 278
+    D-12). Primary reason order matches the scanner: weak hash, undersized RSA, expired.
+    """
+    fact = smime_row_fact(e)
+    if fact is None:
         return []
-    seen.add(key)
+    host, port = fact.host, fact.port
+    sd = getattr(e, "service_detail", "") or ""
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "")
+    size = getattr(e, "cert_pubkey_size", None)
+    sig = str(getattr(e, "cert_sig_alg", "") or "")
+    weak_hash, weak_rsa, expired = fact.weak_hash, fact.weak_rsa, fact.expired
+    if fact.key in seen:
+        return []
+    seen.add(fact.key)
     dn = sanitize_scanner_text(sd.split("|attr=")[0].split("|serial=")[0]) if sd else ""
     who = f" for {dn}" if dn else ""
     tail = (" The certificate has also expired." if expired and (weak_hash or weak_rsa)
@@ -3129,39 +3198,104 @@ def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
     return [_identity_extra(f, **extra)]
 
 
+class AdcsFact(NamedTuple):
+    """What one AD CS row says (Phase 278 D-13, D-36).
+
+    The one classifier of the AD CS findings and of the four evidence counters. A fact is
+    matched on the delimited tokens of the detail, never on a substring: a CA or template NAME
+    that looks like a reason (``esc2-web``, ``weak-signing-alg``) ticks nothing. ``kind`` is
+    ``ca`` (``variant`` ``hash`` or ``rsa``), ``template`` (``variant`` the ESC class,
+    ``ESC1``, ``ESC2``, ``ESC3`` or ``ESC6``) or ``gap`` (``variant`` the ESC class that
+    cannot be read over LDAP). ``key`` is the finding's dedupe identity.
+    """
+
+    kind: str
+    variant: str
+    host: str
+    port: int
+    cn: str
+    key: Tuple[Any, ...]
+
+
+_ADCS_ESC_TEMPLATE = ("esc1", "esc2", "esc3", "esc6")
+
+
+def adcs_row_fact(e: Any) -> Optional[AdcsFact]:
+    """The AD CS fact of one row, or None. A row with a ``scan_error`` is no evidence (D-14).
+
+    Detail formats: ``ca|cn=NAME|reason=weak-signing-alg`` (or ``weak-rsa-key``),
+    ``template|cn=NAME|esc1-...``, ``coverage-gap|ESC4|reason=not-ldap-observable``. The head is
+    the first ``|`` token; a CA is weak by its ``reason=`` token (or a bare reason token) or by
+    its signature hash and key columns; a template by an ``escN-`` token that is not the
+    ``cn=`` token.
+    """
+    if getattr(e, "scan_error", None):
+        return None
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    tokens = [t.strip() for t in sd.split("|")]
+    head = tokens[0].lower() if tokens else ""
+    if head == "coverage-gap":
+        if len(tokens) > 1 and tokens[1]:
+            esc = tokens[1].upper()
+            return AdcsFact("gap", esc, host, port, "", ("gap", host, port, esc))
+        return None
+    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
+    if head == "ca":
+        reasons = set()
+        for token in tokens[1:]:
+            token = token.lower()
+            reasons.add(token[len("reason="):].strip() if token.startswith("reason=") else token)
+        sig = str(getattr(e, "cert_sig_alg", "") or "")
+        alg = getattr(e, "cert_pubkey_alg", None)
+        size = getattr(e, "cert_pubkey_size", None)
+        if "weak-signing-alg" in reasons or is_weak_cipher(sig):
+            variant = "hash"
+        elif "weak-rsa-key" in reasons or is_undersized_rsa(alg, size):
+            variant = "rsa"
+        else:
+            return None
+        return AdcsFact("ca", variant, host, port, cn, (host, port, cn, variant))
+    if head == "template":
+        esc = ""
+        for token in tokens[1:]:
+            token = token.lower()
+            if token[:4] in _ADCS_ESC_TEMPLATE and token[4:5] == "-":
+                esc = token[:4].upper()
+        if not esc:
+            return None
+        return AdcsFact("template", esc, host, port, cn, (host, port, cn, esc))
+    return None
+
+
 def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                        ) -> List[Dict[str, Any]]:
     """Phase 256 D-07 / A-02: AD CS CA, template and coverage-gap rows.
 
     CA rows -> one finding per CA by primary reason; template rows -> ESC1/2/3
     HIGH and the ESC6 partial signal MEDIUM; coverage-gap rows are collected
-    into ``gaps`` and emitted once per (host, port) by the caller.
+    into ``gaps`` and emitted once per (host, port) by the caller. Classified by
+    ``adcs_row_fact``, the function evidence.py counts with (Phase 278 D-13, D-36).
     """
-    if getattr(e, "scan_error", None):
+    fact = adcs_row_fact(e)
+    if fact is None:
         return []
-    host = getattr(e, "host", "") or ""
-    port = int(getattr(e, "port", 0) or 0)
-    sd = getattr(e, "service_detail", "") or ""
-    head = sd.split("|", 1)[0].strip().lower()
-    if head == "coverage-gap":
-        toks = [t.strip() for t in sd.split("|")]
-        if len(toks) > 1 and toks[1]:
-            gaps.setdefault((host, port), [])
-            if toks[1].upper() not in gaps[(host, port)]:
-                gaps[(host, port)].append(toks[1].upper())
+    host, port, cn = fact.host, fact.port, fact.cn
+    if fact.kind == "gap":
+        gaps.setdefault((host, port), [])
+        if fact.variant not in gaps[(host, port)]:
+            gaps[(host, port)].append(fact.variant)
         return []
-    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
-    if head == "ca":
+    if fact.kind == "ca":
         sig = str(getattr(e, "cert_sig_alg", "") or "")
         alg = getattr(e, "cert_pubkey_alg", None)
         size = getattr(e, "cert_pubkey_size", None)
-        weak_hash = "weak-signing-alg" in sd.lower() or is_weak_cipher(sig)
-        weak_rsa = ("weak-rsa-key" in sd.lower()) or is_undersized_rsa(alg, size)
+        weak_hash = fact.variant == "hash"
         extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
                      algorithm=(f"{alg}-{size}" if alg and size else alg) or None)
         who = f" '{cn}'" if cn else ""
         if weak_hash:
-            title_key = "hash"
             f = _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="AD CS CA certificate uses a weak signature hash",
@@ -3174,8 +3308,7 @@ def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                     "reissue the CA hierarchy and retire the weak-hash CA "
                     "certificate."),
                 quantum_vulnerable=False, use_catalog_recommendation=False)
-        elif weak_rsa:
-            title_key = "rsa"
+        else:
             f = _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="AD CS CA certificate uses undersized RSA key",
@@ -3190,25 +3323,15 @@ def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                     "2048 bits, reissue the CA hierarchy and retire the "
                     "undersized CA certificate."),
                 quantum_vulnerable=False, use_catalog_recommendation=False)
-        else:
+        if fact.key in seen:
             return []
-        key = (host, port, cn, title_key)
-        if key in seen:
-            return []
-        seen.add(key)
+        seen.add(fact.key)
         return [_identity_extra(f, **extra)]
-    if head == "template":
-        esc = ""
-        for token in sd.split("|")[1:]:
-            token = token.strip().lower()
-            if token[:4] in ("esc1", "esc2", "esc3", "esc6") and token[4:5] == "-":
-                esc = token[:4].upper()
-        if not esc:
+    if fact.kind == "template":
+        esc = fact.variant
+        if fact.key in seen:
             return []
-        key = (host, port, cn, esc)
-        if key in seen:
-            return []
-        seen.add(key)
+        seen.add(fact.key)
         extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
                      algorithm=esc)
         who = f" '{cn}'" if cn else ""
@@ -3328,7 +3451,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     seen: set = set()  # (host, port, serial) — dedupe guard, weak-key branch only
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
     krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
-    dnssec_seen: set = set()  # (host, port, title) — one DNSSEC finding per zone (256 OQ3)
+    dnssec_seen: set = set()  # (host, port, condition) — one DNSSEC finding per zone and title (256 OQ3)
     smime_seen: set = set()  # (host, port, serial) — one S/MIME finding per certificate
     adcs_seen: set = set()  # (host, port, cn, kind) — one AD CS finding per CA/template
     adcs_gaps: Dict[Tuple[str, int], List[str]] = {}  # (host, port) -> ESC classes
@@ -3385,21 +3508,18 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
             continue
         if protocol == "DNSSEC":
-            if getattr(e, "scan_error", None):
+            dfact = dnssec_weak_fact(e)
+            if dfact is None:
                 continue
-            dalg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
-            if dalg not in _DNSSEC_WEAK_MAP:
-                continue
+            dalg = dfact.alg
             dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
             partial = _ds_mismatch_partial(e) if dalg == "DS-MISMATCH" else None
             if partial is not None:
                 ddesc = partial[0]
-            dhost = getattr(e, "host", "") or ""
-            dport = int(getattr(e, "port", 0) or 0)
-            dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"
-            if (dhost, dport, dtitle) in dnssec_seen:
+            dhost, dport = dfact.host, dfact.port
+            if dfact.key in dnssec_seen:
                 continue
-            dnssec_seen.add((dhost, dport, dtitle))
+            dnssec_seen.add(dfact.key)
             drem = _DNSSEC_REMEDIATION.get(
                 dalg, _DNSSEC_REMEDIATION["CRITICAL"] if dsev == "CRITICAL"
                 else _DNSSEC_REMEDIATION["NSEC"])
