@@ -15,7 +15,7 @@ from quirk.util.weak_crypto import (
     is_weak_bearer_alg,
     is_weak_cipher,
     is_weak_saml_key,
-    is_weak_tls_suite,
+    has_weak_tls_suite,
     kerberos_weak_etype,
 )
 from quirk.util.tls_rows import is_pqc_probe_row
@@ -304,7 +304,7 @@ def build_evidence_summary(
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
     _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
     _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
-    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors findings_evaluator.is_weak_broker_cipher)
+    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only; the finding's own row predicate, weak_crypto.has_weak_tls_suite)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
     # scoring.py's old `sev.get("LOW", 0)` severity-count proxy, which was
@@ -698,8 +698,9 @@ def build_evidence_summary(
             if is_legacy_tls_version(tls_v) and _bt not in _seen_broker_weak_tls:
                 _seen_broker_weak_tls.add(_bt)
                 motion_broker_weak_tls_count += 1
-            cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-            if is_weak_tls_suite(cipher):  # Phase 278 D-35: the one shared predicate
+            # Phase 278 D-18/D-35/D-40: the finding's own row predicate (a weak verdict, also
+            # with no version, or a flagged stored suite), so no charge lacks a finding.
+            if has_weak_tls_suite(ep):
                 # Phase 256 D-20: one weak-cipher broker endpoint per
                 # (host, port), so a stored scan holding duplicate rows from
                 # the shared override port re-derives like a new scan.

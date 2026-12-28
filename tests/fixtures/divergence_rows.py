@@ -1147,6 +1147,36 @@ def _openapi_with_fuzz_http_creds():
             _fuzz(_fam_host(154), "http_creds", "MEDIUM", scan_run_id=run)]
 
 
+# (x) Phase 278 plan 05 (D-18, D-35, D-40): weak suites a broker accepts, with the weak verdict and
+# its names stored beside a stored suite that is better (or none), and stored weak suites the
+# finding used to miss (NULL, anonymous, ECDHE with 3DES).
+def _broker_weak_suite_not_stored():
+    return [_ep(_fam_host(160), port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _broker_weak_null():
+    return [_ep(_fam_host(161), port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_NULL_SHA")]
+
+
+def _broker_weak_anon():
+    return [_ep(_fam_host(162), port=5671, protocol="AMQPS", tls_version="TLSv1.2",
+                cipher_suite="TLS_DH_anon_WITH_AES_128_CBC_SHA")]
+
+
+def _broker_weak_ecdhe_3des():
+    return [_ep(_fam_host(163), port=6380, protocol="REDIS-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA")]
+
+
+def _broker_weak_no_version():
+    # A TLS 1.0 only server: the verdict and names are stored, no version and no suite.
+    return [_ep(_fam_host(164), port=9093, protocol="KAFKA-TLS", tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_NULL_SHA")]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1323,6 +1353,12 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "openapi_loopback_server": _openapi_loopback_server,
     "openapi_scan_error": _openapi_scan_error,
     "openapi_with_fuzz_http_creds": _openapi_with_fuzz_http_creds,
+    # (x) Phase 278 plan 05 D-18/D-35/D-40: weak broker suites, stored or only named.
+    "broker_weak_suite_not_stored": _broker_weak_suite_not_stored,
+    "broker_weak_null": _broker_weak_null,
+    "broker_weak_anon": _broker_weak_anon,
+    "broker_weak_ecdhe_3des": _broker_weak_ecdhe_3des,
+    "broker_weak_no_version": _broker_weak_no_version,
 }
 
 

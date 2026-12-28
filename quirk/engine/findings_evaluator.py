@@ -59,9 +59,10 @@ from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
     mtls_required_variant,
     runs_tls_certificate_checks,
 )
+from quirk.scanner.tls_suite_check import weak_suite_text  # Phase 278 D-18: one text for broker and email
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
-    is_weak_broker_cipher,  # noqa: F401 - re-exported; defined in weak_crypto (Phase 277 review D-36)
+    has_weak_tls_suite,  # Phase 278 D-18/D-35: the one row predicate of the finding and its counter
     is_max_legacy_tls,
     is_quantum_vulnerable_cert_key,
     is_rsa_key_alg,
@@ -2527,8 +2528,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
       - amqp-plaintext-listener   (ep.protocol == "AMQP-PLAIN")
       - redis-plaintext-no-auth   (ep.protocol == "REDIS-PLAIN")
 
-    Weak-cipher findings (HIGH) for TLS_RSA_WITH_*, 3DES, RC4, or non-AEAD *-SHA on
-    any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
+    Weak-cipher findings (HIGH) on any broker TLS protocol (KAFKA-TLS, AMQPS,
+    AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS) when ``has_weak_tls_suite`` holds for
+    a row: a weak verdict of the complete suite check (also when the stored suite is better),
+    or a flagged stored suite (Phase 278 D-18, D-35, D-40).
     """
     return [d for d, _ in _broker_pairs(endpoints)]
 
@@ -2540,6 +2543,12 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     # drivers share one port_overrides map, so one endpoint can arrive as rows
     # under several broker labels.
     seen: set = set()
+    # Phase 278 D-18: the TLS rows of one host:port, so one finding (and one text, whatever the row
+    # order) covers the names every row recorded.
+    tls_rows: Dict[Tuple[Any, int], List[Any]] = {}
+    for e in endpoints:
+        if (getattr(e, "protocol", "") or "") in BROKER_TLS_PROTOCOLS:
+            tls_rows.setdefault((getattr(e, "host", ""), int(getattr(e, "port", 0) or 0)), []).append(e)
 
     def _emit(row: Any, finding: Dict[str, Any], label: str) -> None:
         key = (finding.get("host"), finding.get("port"), finding.get("title"))
@@ -2553,8 +2562,6 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
         protocol = getattr(e, "protocol", "") or ""
-        cipher = (getattr(e, "cipher_suite", "") or "").upper()
-        tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
             _emit(e, _build_finding(
@@ -2597,30 +2604,24 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 ), protocol)
             continue
 
-        # Weak-cipher detection on any broker TLS protocol
-        broker_tls = protocol in BROKER_TLS_PROTOCOLS
-        if broker_tls and tls_version:
-            if is_weak_broker_cipher(cipher):
-                _desc = (
-                    "This broker TLS endpoint negotiates a non-PFS RSA key-exchange "
-                    "or legacy 3DES/RC4/weak-CBC cipher suite. Sessions lack forward "
-                    "secrecy and the underlying RSA key exchange is quantum-vulnerable."
-                )
-                if broker_type_unconfirmed(getattr(e, "service_detail", None)):
-                    # Phase 277 D-10/D-23: one sentence, same on every surface.
-                    # Title, severity and identity are unchanged.
-                    _desc = f"{_desc} {UNCONFIRMED_SENTENCE}"
-                _emit(e, _build_finding(
-                    severity="HIGH", host=host, port=port,
-                    title="Weak cipher suite on broker TLS endpoint",
-                    description=_desc,
-                    recommendation=(
-                        "Broker is negotiating non-PFS RSA / 3DES / RC4 / weak-CBC suites. "
-                        "Disable TLS_RSA_WITH_* and legacy ciphers; require TLS 1.2+ AEAD or "
-                        "TLS 1.3. Plan migration to ML-KEM (FIPS 203) for key exchange."
-                    ),
-                    quantum_vulnerable=True,
-                ), protocol)
+        # Weak-cipher detection on any broker TLS protocol (Phase 278 D-18, D-35, D-40)
+        if protocol in BROKER_TLS_PROTOCOLS and has_weak_tls_suite(e):
+            text = weak_suite_text(tls_rows.get((host, port), [e]))
+            _desc = text.description
+            if broker_type_unconfirmed(getattr(e, "service_detail", None)):
+                # Phase 277 D-10/D-23: one sentence, same on every surface.
+                # Title, severity and identity are unchanged.
+                _desc = f"{_desc} {UNCONFIRMED_SENTENCE}"
+            _finding = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="Weak cipher suite on broker TLS endpoint",
+                description=_desc,
+                recommendation=text.recommendation,
+                quantum_vulnerable=text.quantum_vulnerable,
+                use_catalog_recommendation=False,
+            )
+            _finding["quantum_risk"] = text.quantum_risk
+            _emit(e, _finding, protocol)
     return pairs
 
 

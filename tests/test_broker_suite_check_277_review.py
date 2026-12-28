@@ -29,7 +29,7 @@ import quirk.scanner.broker_scanner as bs
 from tests.broker_tls_helpers import TlsPeer
 from quirk.engine.findings_evaluator import derive_report_findings
 from quirk.intelligence.scope_signature import (
-    broker_weak_cipher_check_allows_closure,
+    tls_suite_check_allows_closure,
     endpoint_has_family_evidence,
 )
 from quirk.models import CryptoEndpoint
@@ -94,7 +94,10 @@ def test_cr01_enabling_tls13_with_the_weak_tls12_suite_left_does_not_close(db):
         result, eps = _one_scan(db, S2, 1, second, listed=True)
     assert [e.tls_version for e in eps] == ["TLSv1.3"], "the row stores the TLS 1.3 suite"
     assert weak_finding_ports(db, S2, "closed") == set(), result
-    assert result["closed"] == 0 and result["refused_probe"] >= 1, result
+    # Phase 278 D-18: the weak verdict now raises the finding itself, so scan 2 still has it open
+    # (it used to be carried as refused_probe only because scan 2 raised no finding of its own).
+    assert weak_finding_ports(db, S2, "open") == {port}, result
+    assert result["closed"] == 0, result
     assert _check(eps) == {"weak"}
 
 
@@ -254,14 +257,14 @@ def _tls(label="KAFKA-TLS", check=None, **kw):
 ], ids=lambda v: str(v))
 def test_predicate_truth_table(verdicts, expected):
     rows = [_tls(check=v) for v in verdicts]
-    assert broker_weak_cipher_check_allows_closure(rows) is expected
+    assert tls_suite_check_allows_closure(rows) is expected
 
 
 def test_predicate_plaintext_rows_do_not_vouch_for_a_tls_row():
     plain = CryptoEndpoint(host=HOST, port=9093, protocol="KAFKA-PLAIN")
-    assert broker_weak_cipher_check_allows_closure([plain]) is True
-    assert broker_weak_cipher_check_allows_closure([plain, _tls(check=None)]) is False
-    assert broker_weak_cipher_check_allows_closure([plain, _tls(check="weak")]) is False
+    assert tls_suite_check_allows_closure([plain]) is True
+    assert tls_suite_check_allows_closure([plain, _tls(check=None)]) is False
+    assert tls_suite_check_allows_closure([plain, _tls(check="weak")]) is False
 
 
 @pytest.mark.parametrize("checks,expected", [
@@ -365,21 +368,24 @@ def test_the_closure_title_is_the_title_the_evaluator_emits():
     assert closure._BROKER_WEAK_CIPHER_TITLE in titles
 
 
-def test_the_predicate_lives_in_weak_crypto_and_the_evaluator_re_exports_it():
+def test_the_predicate_lives_in_weak_crypto_and_the_narrow_one_is_gone():
+    """Phase 278 D-35: one predicate, in weak_crypto; the evaluator no longer re-exports a second."""
     from quirk.engine import findings_evaluator as fe
     from quirk.util import weak_crypto
 
-    assert fe.is_weak_broker_cipher is weak_crypto.is_weak_broker_cipher
-    assert weak_crypto.is_weak_broker_cipher("TLS_RSA_WITH_AES_256_GCM_SHA384")
-    assert not weak_crypto.is_weak_broker_cipher("TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384")
-    assert not weak_crypto.is_weak_broker_cipher("TLS_AES_256_GCM_SHA384")
+    assert not hasattr(fe, "is_weak_broker_cipher") and not hasattr(weak_crypto, "is_weak_broker_cipher")
+    assert weak_crypto.is_weak_tls_suite("TLS_RSA_WITH_AES_256_GCM_SHA384")
+    assert not weak_crypto.is_weak_tls_suite("TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384")
+    assert not weak_crypto.is_weak_tls_suite("TLS_AES_256_GCM_SHA384")
 
 
 # --------------------------------------------------------------------------
 # D-38: nothing a score, finding or finding text reads changes
 # --------------------------------------------------------------------------
-@pytest.mark.parametrize("verdict", [None, "clean", "weak"])
+@pytest.mark.parametrize("verdict", [None, "clean"])
 def test_findings_and_their_texts_do_not_depend_on_the_verdict(verdict):
+    """Phase 278 D-18 replaced the 277 D-38 rule for ``weak`` (it now raises the finding, see
+    tests/test_broker_weak_suite_finding_278.py); NULL and ``clean`` still change nothing."""
     base = [row("KAFKA-TLS", 9093, weak=True, confirmed=True), row("REDIS-TLS", 6380, weak=False, confirmed=True)]
     plain = [e for e in derive_report_findings(base)]
     for e in base:
@@ -387,8 +393,10 @@ def test_findings_and_their_texts_do_not_depend_on_the_verdict(verdict):
     assert derive_report_findings(base) == plain
 
 
-def test_no_module_that_scores_or_words_a_finding_reads_the_column():
-    """The census (277-evidence/review-family-*.txt) is the measurement; this keeps it true."""
+def test_only_the_named_modules_read_the_column():
+    """Phase 278 D-18 changed the 277 rule: the weak verdict now raises the finding and the charge, but
+    only through ONE reader, ``weak_crypto.has_weak_tls_suite``; the evaluator and the evidence builder
+    call it and never name the column themselves."""
     root = Path(__file__).resolve().parent.parent
     readers = {
         str(p.relative_to(root)).replace("\\", "/")
@@ -397,6 +405,7 @@ def test_no_module_that_scores_or_words_a_finding_reads_the_column():
     }
     assert readers == {
         "quirk/db.py", "quirk/models.py", "quirk/scanner/broker_scanner.py",
-        "quirk/scanner/tls_suite_check.py",
+        "quirk/scanner/tls_suite_check.py", "quirk/util/weak_crypto.py",
+        "quirk/engine/findings_evaluator.py",  # imports the text helper from quirk.scanner.tls_suite_check
         "quirk/intelligence/scope_signature.py", "run_scan.py",
     }

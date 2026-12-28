@@ -24,7 +24,18 @@ import re
 from dataclasses import dataclass
 from typing import Collection, Iterable, Mapping, Optional, Sequence
 
-from quirk.util.weak_crypto import is_weak_tls_suite
+from quirk.util.weak_crypto import (
+    WEAK_KIND_BROKEN_CIPHER,
+    WEAK_KIND_EXPORT,
+    WEAK_KIND_NO_AUTHENTICATION,
+    WEAK_KIND_NO_ENCRYPTION,
+    WEAK_KIND_NO_FORWARD_SECRECY,
+    WEAK_KIND_ORDER,
+    is_rsa_key_exchange_suite,
+    is_weak_tls_suite,
+    weak_tls_suite_algorithms,
+    weak_tls_suite_kinds,
+)
 
 TLS_SUITE_CLEAN = "clean"
 TLS_SUITE_WEAK = "weak"
@@ -139,3 +150,140 @@ def union_weak_names(values: Iterable[object], stored_suites: Iterable[object] =
         if is_valid_suite_name(suite) and is_weak_tls_suite(suite):
             names.add(suite)
     return encode_weak_names(names, more)
+
+
+# ---------------------------------------------------------------------------
+# Finding text (Phase 278 D-18, D-35, D-38, D-45)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class WeakSuiteText:
+    """Description, recommendation and quantum fields of the "Weak cipher suite" finding."""
+
+    description: str
+    recommendation: str
+    quantum_vulnerable: bool
+    quantum_risk: str
+
+
+# Lead phrases, in order of seriousness. The lead sentence is first and short on purpose: HTML and
+# PDF cut a description at 200 characters (120 in Top Findings), so the most important fact comes first.
+_LEAD = {
+    WEAK_KIND_NO_ENCRYPTION: "no encryption",
+    WEAK_KIND_NO_AUTHENTICATION: "no server authentication",
+    WEAK_KIND_EXPORT: "export-grade",
+    WEAK_KIND_BROKEN_CIPHER: "broken cipher or hash",
+    WEAK_KIND_NO_FORWARD_SECRECY: "no forward secrecy",
+}
+_CONSEQUENCE = {
+    WEAK_KIND_NO_ENCRYPTION: "NULL suites do not encrypt, so traffic using them can be read and changed by anyone on the network path.",
+    WEAK_KIND_NO_AUTHENTICATION: "Anonymous suites do not authenticate the server, so anyone in the path can pose as it.",
+    WEAK_KIND_EXPORT: "Export-grade suites use deliberately weakened keys and can be broken.",
+}
+_QUANTUM = {
+    "rsa": "RSA key exchange is vulnerable to Shor's algorithm: a sufficiently powerful quantum computer can recover the key and decrypt recorded sessions.",
+    "dh": "Diffie-Hellman key exchange is vulnerable to Shor's algorithm: a quantum adversary can solve the discrete log problem on recorded sessions.",
+    WEAK_KIND_BROKEN_CIPHER: "Broken ciphers and hashes are weak classically already; Grover's algorithm only weakens them further.",
+    WEAK_KIND_NO_ENCRYPTION: "Not a quantum risk: NULL suites send data unencrypted today, and a post-quantum algorithm does not change that.",
+    WEAK_KIND_NO_AUTHENTICATION: "Not a quantum risk: anonymous suites authenticate nobody, so no quantum computer is needed to impersonate the server.",
+    WEAK_KIND_EXPORT: "Export-grade key material can be broken classically today; quantum acceleration only makes recovery faster.",
+}
+_NO_NAMES_QUANTUM = "Not determined: the names of the weak suites were not recorded."
+
+
+def collect_weak_suites(rows: Iterable[object]) -> tuple:
+    """``(names, more, stronger_stored)`` for the TLS rows of one host:port.
+
+    ``names``: the validated weak suite names of every row (``tls_weak_suites``, re-validated
+    here because a pushed payload is untrusted, D-45) plus each stored suite the shared predicate
+    flags, sorted, at most 12. ``more``: the well-formed ``+N more`` count. ``stronger_stored``:
+    some row stored a suite and none stored a flagged one, so the row's own suite is better than
+    the weak ones that were also accepted. An unflagged suite is never named (D-38).
+    """
+    names = set()
+    more = 0
+    stored = []
+    for row in rows:
+        got, n = parse_weak_names(getattr(row, "tls_weak_suites", None))
+        names.update(got)
+        more = max(more, n)
+        suite = getattr(row, "cipher_suite", None)
+        if isinstance(suite, str) and suite:
+            stored.append(suite)
+            if is_valid_suite_name(suite) and is_weak_tls_suite(suite):
+                names.add(suite)
+    stronger = bool(stored) and not any(is_weak_tls_suite(s) for s in stored)
+    ordered = tuple(sorted(names))[:MAX_WEAK_NAMES]
+    return ordered, max(more, len(names) - len(ordered)), stronger
+
+
+def weak_suite_text(rows: Iterable[object]) -> WeakSuiteText:
+    """The finding text for the weak suites the given rows (one host:port) accepted.
+
+    True for the kind of suite found: it names the suites and says they were accepted, then one
+    sentence per kind present. It never says RSA key exchange or lost forward secrecy about an
+    ECDHE or DHE suite, names no unflagged suite, and says a stronger suite is also offered when
+    the stored suite is better. When no valid name is left it says the names were not recorded.
+    """
+    names, more, stronger = collect_weak_suites(rows)
+    kinds = set()
+    algorithms = []
+    rsa = dh = False
+    for n in names:
+        kinds |= weak_tls_suite_kinds(n)
+        for a in weak_tls_suite_algorithms(n):
+            if a not in algorithms:
+                algorithms.append(a)
+        if is_rsa_key_exchange_suite(n):
+            rsa = True
+        elif WEAK_KIND_NO_FORWARD_SECRECY in weak_tls_suite_kinds(n):
+            dh = True
+    order = [k for k in WEAK_KIND_ORDER if k in kinds]
+    if not names:
+        description = (
+            "Accepts weak TLS suites; their names were not recorded. A weak suite may lack "
+            "encryption or server authentication, use a broken cipher or give no forward secrecy."
+        )
+        recommendation = (
+            "Disable the weak cipher suites the server accepts; offer only TLS 1.2 with ECDHE and "
+            "AES-GCM or CHACHA20-POLY1305, and TLS 1.3, then scan again."
+        )
+        return WeakSuiteText(description, recommendation, False, _NO_NAMES_QUANTUM)
+
+    phrases = [_LEAD[k] for k in order]
+    if WEAK_KIND_NO_FORWARD_SECRECY in kinds:
+        phrases[-1] = ("RSA key exchange (no forward secrecy)" if rsa else "static key exchange (no forward secrecy)")
+    lead = "Accepts weak TLS suites: " + ", ".join(phrases) + "."
+    listed = ", ".join(names) + (f" (and {more} more)" if more else "")
+    parts = [lead, f"Accepted: {listed}."]
+    if stronger:
+        parts.append("A stronger suite is also offered, but the weak ones remain available to any client that proposes them.")
+    for k in order:
+        if k in _CONSEQUENCE:
+            parts.append(_CONSEQUENCE[k])
+        elif k == WEAK_KIND_BROKEN_CIPHER:
+            parts.append(
+                (", ".join(algorithms) if algorithms else "The algorithms") + " "
+                + ("is" if len(algorithms) == 1 else "are") + " broken or too weak to protect traffic."
+            )
+        elif k == WEAK_KIND_NO_FORWARD_SECRECY:
+            parts.append(
+                "RSA key exchange gives no forward secrecy (a stolen server key exposes recorded sessions) and is quantum-vulnerable."
+                if rsa and not dh else
+                "A static key exchange gives no forward secrecy: a stolen server key exposes recorded sessions."
+                + (" RSA key exchange is also quantum-vulnerable." if rsa else "")
+            )
+    recommendation = (
+        "Disable the weak suites named above; offer only TLS 1.2 with ECDHE and AES-GCM or "
+        "CHACHA20-POLY1305, and TLS 1.3."
+    )
+    if WEAK_KIND_NO_FORWARD_SECRECY in kinds:
+        recommendation += " Plan migration of the key exchange to ML-KEM (FIPS 203)."
+    q = []
+    if rsa:
+        q.append(_QUANTUM["rsa"])
+    elif dh:
+        q.append(_QUANTUM["dh"])
+    for k in (WEAK_KIND_BROKEN_CIPHER, WEAK_KIND_NO_ENCRYPTION, WEAK_KIND_NO_AUTHENTICATION, WEAK_KIND_EXPORT):
+        if k in kinds:
+            q.append(_QUANTUM[k])
+    return WeakSuiteText(" ".join(parts), recommendation, rsa or dh, " ".join(q) or _NO_NAMES_QUANTUM)

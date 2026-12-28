@@ -128,7 +128,7 @@ from quirk.util.identity_aliases import alias_host, validate_alias_map
 from quirk.util.tls_rows import is_observed_mtls
 from quirk.intelligence.scope_signature import (
     SCOPE_SIGNATURE_VERSION,
-    broker_weak_cipher_check_allows_closure,
+    tls_suite_check_allows_closure,
     endpoint_has_family_evidence,
     family_for_protocol,
     kerberos_etype_realm,
@@ -919,7 +919,7 @@ def compute_closure(
                 # flagged suite (host aliases as above: the rows are the current host's).
                 if (
                     (row.finding_title or "") == _BROKER_WEAK_CIPHER_TITLE
-                    and not broker_weak_cipher_check_allows_closure(
+                    and not tls_suite_check_allows_closure(
                         current_broker_rows.get(endpoint_key, ())
                     )
                 ):

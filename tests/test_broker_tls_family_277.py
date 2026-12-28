@@ -550,8 +550,8 @@ def test_label_weak_suite_redis_is_redis_tls_with_its_real_suite():
     assert len(kept) == 1 and kept[0].protocol == "REDIS-TLS"
     assert kept[0].tls_version == "TLSv1.2"
     assert bs.is_redis_ping_reply(b"+PONG")  # sanity: judge module in use
-    from quirk.engine.findings_evaluator import is_weak_broker_cipher
-    assert is_weak_broker_cipher(kept[0].cipher_suite)
+    from quirk.util.weak_crypto import is_weak_tls_suite
+    assert is_weak_tls_suite(kept[0].cipher_suite)
 
 
 @pytest.mark.parametrize("peer_kwargs", [
@@ -736,7 +736,6 @@ def test_label_weak_suite_redis_with_real_sslyze_and_all_three_real_drivers():
 def test_every_rsa_key_exchange_suite_openssl_offers_is_stored_as_a_weak_name():
     """OpenSSL says AES256-GCM-SHA384 for TLS_RSA_WITH_AES_256_GCM_SHA384; only the
     second is recognised as a suite without forward secrecy."""
-    from quirk.engine.findings_evaluator import is_weak_broker_cipher
     from quirk.util.weak_crypto import is_weak_tls_suite
 
     suites = bs._permissive_client_context().get_ciphers()
@@ -745,7 +744,7 @@ def test_every_rsa_key_exchange_suite_openssl_offers_is_stored_as_a_weak_name():
     for name in rsa:
         stored = bs._stored_suite_name(name)
         assert stored.startswith("TLS_RSA_WITH_"), (name, stored)
-        assert is_weak_broker_cipher(stored) and is_weak_tls_suite(stored)
+        assert is_weak_tls_suite(stored)
     for c in suites:
         if c.get("kea") != "kx-rsa":
             assert bs._stored_suite_name(c["name"]) == c["name"]

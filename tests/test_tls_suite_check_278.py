@@ -280,6 +280,16 @@ def _all_suite_names():
     return sorted(names)
 
 
+def _old_narrow(cipher):
+    """The Phase 277 broker FINDING rule (is_weak_broker_cipher, removed in Phase 278 plan 05 task 3), copied
+    here as the reference the new predicate must cover."""
+    c = (cipher or "").upper()
+    return (
+        c.startswith("TLS_RSA_WITH_")
+        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
+    ) and "ECDHE" not in c and "DHE" not in c
+
+
 def _old_counter(cipher):
     """The Phase 277 counter rule, copied here as the reference the new predicate must equal."""
     c = str(cipher or "").upper()
@@ -305,7 +315,7 @@ def test_nothing_the_old_broker_or_email_finding_flagged_is_lost():
     ref = datetime(2026, 12, 28)
     lost = []
     for n in _all_suite_names():
-        old_broker = wc.is_weak_broker_cipher(n)
+        old_broker = _old_narrow(n)
         email_rows = [CryptoEndpoint(id=1, host="m", port=25, protocol="SMTP-STARTTLS", tls_version="TLSv1.2",
                                      cipher_suite=n, scanned_at=ref)]
         old_email = any(f.get("title") == "Weak cipher suite on email TLS endpoint" for f, _ in _email_pairs(email_rows))
@@ -478,7 +488,7 @@ def test_merge_the_stored_suite_choice_changes_only_for_two_different_weak_suite
     names = [n for n in _all_suite_names() if wc.is_weak_tls_suite(n)] + [OK_TLS12, "TLS_AES_256_GCM_SHA384"]
 
     def old_pick(a, b):
-        return min((a, b), key=lambda c: (not wc.is_weak_broker_cipher(c), not _old_counter(c), not c, c))
+        return min((a, b), key=lambda c: (not _old_narrow(c), not _old_counter(c), not c, c))
 
     def new_pick(a, b):
         return min((a, b), key=lambda c: (not wc.is_weak_tls_suite(c), not c, c))
@@ -487,8 +497,8 @@ def test_merge_the_stored_suite_choice_changes_only_for_two_different_weak_suite
     for a, b in itertools.combinations(names, 2):
         if old_pick(a, b) != new_pick(a, b):
             changed.append((a, b))
-            f, c = (a, b) if wc.is_weak_broker_cipher(a) else (b, a)
-            assert wc.is_weak_broker_cipher(f) and not wc.is_weak_broker_cipher(c) and wc.is_weak_tls_suite(c)
+            f, c = (a, b) if _old_narrow(a) else (b, a)
+            assert _old_narrow(f) and not _old_narrow(c) and wc.is_weak_tls_suite(c)
             assert c < f
     assert changed  # the ECDHE NULL beside TLS_RSA_WITH_AES_128_CBC_SHA case exists
     # and the real merge makes exactly the new choice, whatever the driver order

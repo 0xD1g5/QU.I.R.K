@@ -23,8 +23,8 @@ Public surface:
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
   kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
   is_weak_bearer_alg(alg: str | None) -> bool                  # Phase 257 SCORE-16 D-16
-  is_weak_broker_cipher(cipher: str | None) -> bool            # Phase 277 review D-36 (narrow; removed in Phase 278 plan 05 task 3)
   is_weak_tls_suite(cipher: str | None) -> bool                # Phase 278 D-35 (the one predicate)
+  has_weak_tls_suite(row) -> bool                              # Phase 278 D-18/D-40 (the row predicate)
   weak_tls_suite_kinds(cipher: str | None) -> frozenset[str]   # Phase 278 D-35
 """
 from __future__ import annotations
@@ -238,24 +238,6 @@ def is_weak_cipher_classification(cipher: str | None) -> bool:
     return any(token in upper for token in _WEAK_CLASSIFICATION_TOKENS)
 
 
-def is_weak_broker_cipher(cipher: str | None) -> bool:
-    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
-    exchange, 3DES, RC4, weak CBC).
-
-    Phase 277 review D-36: lives here so the broker scanner can judge every suite
-    sslyze enumerated with the very predicate the finding evaluator applies to the
-    stored suite (``quirk.engine.findings_evaluator`` re-exports it; the evaluator
-    imports the scanner's helpers, so the scanner cannot import the evaluator).
-    Shared with run_scan's row merge so the kept row carries a suite this
-    predicate would flag.
-    """
-    c = (cipher or "").upper()
-    return (
-        c.startswith("TLS_RSA_WITH_")
-        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
-    ) and "ECDHE" not in c and "DHE" not in c
-
-
 def is_weak_tls_suite(cipher: str | None) -> bool:
     """The one weak TLS suite predicate (Phase 278 D-35): broker finding, broker counter, closure
     and the suite check of an enumeration all use it; email follows in plan 06.
@@ -263,7 +245,7 @@ def is_weak_tls_suite(cipher: str | None) -> bool:
     It is the rule the broker counter applied until Phase 278 (``TLS_RSA_WITH_`` prefix, or a
     token of :func:`is_weak_cipher`, or AES128-SHA / AES256-SHA without DHE or ECDHE), moved here
     unchanged under a neutral name. Over sslyze's IANA names it flags everything the narrower
-    broker finding rule (:func:`is_weak_broker_cipher`) and the email finding flag, plus NULL,
+    broker finding rule (removed in Phase 278) and the email finding flag, plus NULL,
     anonymous, EXPORT, DES, 3DES, RC4, RC2, IDEA and MD5 suites that used to cost points with no
     finding. ECDHE and DHE suites with AES-CBC stay unflagged. It does not flag OpenSSL-style
     names of an RSA key exchange GCM suite (``AES128-GCM-SHA256``) nor ``ADH-...-GCM`` names,
@@ -276,6 +258,19 @@ def is_weak_tls_suite(cipher: str | None) -> bool:
         or (any(s in c for s in ("AES128-SHA", "AES256-SHA"))
             and "ECDHE" not in c and "DHE" not in c)
     )
+
+
+def has_weak_tls_suite(row: object) -> bool:
+    """The one row-level predicate of the weak-suite finding and its counter (Phase 278 D-18, D-35, D-40).
+
+    True when the row's ``tls_suite_check`` verdict is ``weak`` (by itself, also with no
+    ``tls_version``: a server that speaks only TLS 1.0 or 1.1 stores no version), or when the row
+    has a ``tls_version`` and the suite it stored is flagged by :func:`is_weak_tls_suite`. Every
+    scanner stores a suite only together with the version of the handshake it came from.
+    """
+    if getattr(row, "tls_suite_check", None) == "weak":
+        return True
+    return bool(getattr(row, "tls_version", None)) and is_weak_tls_suite(getattr(row, "cipher_suite", None))
 
 
 # The kinds of a flagged suite (Phase 278 D-35), for finding texts that must be true for the

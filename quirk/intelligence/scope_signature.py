@@ -482,23 +482,25 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
     return _has_evidence(value)
 
 
-def broker_weak_cipher_check_allows_closure(endpoints: Any) -> bool:
-    """Phase 277 review D-36: may these rows (one host:port, this scan) close the
-    "Weak cipher suite on broker TLS endpoint" finding?
+def tls_suite_check_allows_closure(
+    endpoints: Any, labels: Any = None
+) -> bool:
+    """Phase 277 review D-36, neutral since Phase 278 D-20: may these rows (one host:port, this
+    scan) close a weak-cipher-suite finding?
 
-    The row stores one suite, so a handshake-level row says nothing about the other
-    suites the port accepts. Closure needs a complete enumeration (sslyze, TLS 1.0,
-    1.1, 1.2 and 1.3 all finished, a suite accepted, none flagged; D-41) of the port
-    in this scan:
-    ``tls_suite_check`` is ``clean`` on a broker TLS row and no broker TLS row
-    there says ``weak``. NULL (not enumerated, partial, a row from before the
-    column) and ``weak`` refuse. A port that now answers only in plaintext has no
-    TLS row, and the finding is gone with the TLS listener (D-30).
+    The row stores one suite, so a handshake-level row says nothing about the other suites the
+    port accepts. Closure needs a complete enumeration (sslyze, TLS 1.0, 1.1, 1.2 and 1.3 all
+    finished, a suite accepted, none flagged; D-41) of the port in this scan: ``tls_suite_check``
+    is ``clean`` on a TLS row of one of ``labels`` and no such row there says ``weak``. NULL (not
+    enumerated, partial, a row from before the column) and ``weak`` refuse. A port that now answers
+    only in plaintext has no TLS row, and the finding is gone with the TLS listener (D-30).
+    ``labels`` defaults to the broker TLS labels; email passes its own (plan 06).
     """
+    wanted = _BROKER_TLS_FAMILY_LABELS if labels is None else labels
     verdicts = [
         getattr(ep, "tls_suite_check", None)
         for ep in endpoints
-        if getattr(ep, "protocol", None) in _BROKER_TLS_FAMILY_LABELS
+        if getattr(ep, "protocol", None) in wanted
     ]
     if "weak" in verdicts:
         return False
