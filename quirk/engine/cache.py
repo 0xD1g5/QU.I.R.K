@@ -195,7 +195,8 @@ def serial_to_liveness(serial: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # whole discovery so a resumed or cached scan names the same hosts in the
 # broker notice. Cache files written before this key existed have none, which
 # reads as an empty list: no crash, no invented names.
-_HOST_NAME_RE = re.compile(r"^[A-Za-z0-9._:%\[\]-]{1,255}$")
+# Review IN-01: \Z, not $ (``$`` also matches before a final newline).
+_HOST_NAME_RE = re.compile(r"^[A-Za-z0-9._:%\[\]-]{1,255}\Z")
 
 
 def hosts_to_serial(hosts: Optional[List[str]]) -> List[str]:
