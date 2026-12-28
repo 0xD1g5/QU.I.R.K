@@ -337,6 +337,7 @@ def _detection_protocols(
             CryptoEndpoint.port == row.port,
         )
         .all()
+        if not _is_document_row(ep.protocol)  # 278 D-27
     }
 
 
@@ -366,6 +367,27 @@ def _live_families_at(session: Any, scan_run_id: str, host: Any, port: Any) -> s
 
 # The one finding title that speaks about a realm's etypes (findings_evaluator).
 _KERBEROS_ETYPE_TITLE = "Kerberos weak etype: "
+
+# Phase 278 D-26/D-27: an OPENAPI row is a statement in a document, not an observation of a
+# port. Nothing stored says which spec was read, so a later scan can never prove the fact is
+# gone: the two OpenAPI findings are never closed automatically (a person closes them). The
+# titles are spelled out here, not imported, because findings_evaluator does not import this
+# module and tests/test_openapi_closure_278.py compares both spellings.
+_OPENAPI_PLAINTEXT_TITLE = "API spec declares a plaintext HTTP server"
+_OPENAPI_UNAUTH_TITLE = "API operations without authentication"
+OPENAPI_NEVER_CLOSES_TITLES = frozenset({_OPENAPI_PLAINTEXT_TITLE, _OPENAPI_UNAUTH_TITLE})
+_OPENAPI_PROTOCOL = "OPENAPI"
+
+
+def _is_document_row(protocol: Any) -> bool:
+    """True for a row that only reports what a spec says (never an observation of the port).
+
+    The one predicate every per-host:port set in this module goes through, so a site cannot be
+    missed (D-27). ``NON_ASSET_PROTOCOLS`` is shared with the evidence counters and stays as it
+    is: adding OPENAPI there would change scores.
+    """
+    return protocol == _OPENAPI_PROTOCOL
+
 
 # 277 review D-36: the broker finding a handshake-level row cannot show fixed. Equal to the
 # title findings_evaluator emits (pinned by tests/test_broker_suite_check_277_review.py).
@@ -577,6 +599,10 @@ def compute_closure(
                 .filter(CryptoEndpoint.scan_run_id == scan_run_id)
                 .all()
             ):
+                # 278 D-27: a spec row is neither a presence, a failure, an unclassified
+                # service nor evidence at its host:port.
+                if _is_document_row(ep.protocol):
+                    continue
                 key = (ep.host, ep.port)
                 current_present[key].add(ep.protocol)
                 if family_for_protocol(ep.protocol) == "broker":
@@ -633,6 +659,8 @@ def compute_closure(
                 .filter(CryptoEndpoint.scan_run_id == prior_scan_run_id)
                 .all()
             ):
+                if _is_document_row(ep.protocol):  # 278 D-27
+                    continue
                 prior_protocols_at[(alias_host(ep.host, aliases), ep.port)].add(ep.protocol)
                 if (
                     ep.protocol
@@ -744,6 +772,21 @@ def compute_closure(
                     )
                 if (row.slug, aliased_fp) in current_fingerprints:
                     counters["unchanged"] += 1
+                    continue
+
+                # Phase 278 D-26: neither OpenAPI title is ever closed automatically.
+                # Stored rows do not say which spec was read, so no later scan can
+                # prove the fact is gone: a clean spec, no spec, a spec that failed to
+                # load and a different spec all look alike. It stays open (carried
+                # forward as not observed) until a person closes it. Placed before
+                # every clause that could fall through to a close.
+                if (row.finding_title or "") in OPENAPI_NEVER_CLOSES_TITLES:
+                    logger.info(
+                        "closure: refused - an OpenAPI finding never closes automatically "
+                        "(%s:%s)", row.host, row.port,
+                    )
+                    counters["refused_probe"] += 1
+                    _carry_forward(row)
                     continue
 
                 # Clause (c): a CryptoEndpoint must exist for the CURRENT scan at

@@ -1211,10 +1211,9 @@ def test_http_no_targets_is_a_recheck_only_with_a_live_row(tmp_path):
     "prior,current,health",
     [
         (["HTTP", "REST_FUZZ"], [("TLS", None, None)], _health(http="healthy", tls="healthy")),
-        (["TLS", "OPENAPI"], [("TLS", None, None)], _health(tls="healthy")),
         ([], [("TLS", None, None), ("REST_FUZZ", None, None)], _health(tls="healthy")),
     ],
-    ids=["prior-http-restfuzz", "prior-tls-openapi", "fallback-tls-restfuzz"],
+    ids=["prior-http-restfuzz", "fallback-tls-restfuzz"],
 )
 def test_unmapped_protocol_refuses(tmp_path, prior, current, health):
     from quirk.intelligence.closure import compute_closure
@@ -1239,6 +1238,24 @@ def test_null_prior_protocol_refuses_not_dropped(tmp_path, prior):
     counters = compute_closure(db_path, CURRENT_SCAN_ID)
     assert counters["refused_probe"] == 1
     _assert_not_closed(db_path, counters)
+
+
+def test_openapi_prior_row_is_ignored_not_unmapped(tmp_path):
+    """Phase 278 D-27 (replaces the ``prior-tls-openapi`` case of test_unmapped_protocol_refuses).
+
+    An OPENAPI row is a statement in a document, not an observation of the port, so it no longer
+    makes the host:port "unmapped": a TLS finding beside it closes on a healthy TLS recheck as it
+    does without the row. (The OpenAPI findings themselves never close: tests/test_openapi_closure_278.py.)
+    """
+    from quirk.intelligence.closure import compute_closure
+
+    db_path = _scenario(
+        tmp_path, prior_protocols=["TLS", "OPENAPI"], current_rows=[("TLS", None, None)],
+        health=_health(tls="healthy"),
+    )
+    counters = compute_closure(db_path, CURRENT_SCAN_ID)
+    assert counters["refused_probe"] == 0
+    assert counters["closed"] == 1
 
 
 def test_advisory_prior_row_is_ignored_not_unmapped(tmp_path):

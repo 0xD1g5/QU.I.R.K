@@ -662,15 +662,20 @@ def test_unmapped_protocol_http_restfuzz_refused(db):
     assert _fp_states(db, S2, HTTP_SLUG, host="h7") == ["not_observed"]  # WR-03 carry
 
 
-def test_unmapped_protocol_tls_openapi_refused_in_deep_mode(db):
-    """D-20: prior {TLS, OPENAPI} at h7:443, tls healthy in deep mode -> refuse."""
+def test_openapi_row_beside_a_tls_finding_does_not_refuse_closure_in_deep_mode(db):
+    """Phase 278 D-27 (was ``test_unmapped_protocol_tls_openapi_refused_in_deep_mode``, which
+    asserted the old D-20 rule that an OPENAPI row made h7:443 unmapped and refused).
+
+    An OPENAPI row is a statement in a document, not an observation of the port: prior
+    {TLS, OPENAPI} at h7:443 with tls healthy in deep mode closes the TLS finding as it does
+    without the OPENAPI row.
+    """
     _run_scan(db, S1, 0, [tls_ep(i, port=443, legacy=True) for i in range(N)] + [openapi_ep(7)],
               tls_mode="deep")
     eps = [tls_ep(i, port=443, legacy=(i != 7)) for i in range(N)]
     counters = _run_scan(db, S2, 1, eps, tls_mode="deep")
-    assert counters["refused_probe"] >= 1
-    assert counters["closed"] == 0
-    assert _fp_states(db, S2, TLS_SLUG, host="h7") == ["not_observed"]  # WR-03 carry
+    assert counters["closed"] >= 1
+    assert _fp_states(db, S1, TLS_SLUG, host="h7") == ["closed"]
 
 
 # ---------------------------------------------------------------------------
