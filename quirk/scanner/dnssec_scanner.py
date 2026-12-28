@@ -231,6 +231,8 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 return []
             # Resolve each NS name via the same custom resolver
             ips = []
+            lost, no_address = [], []
+            diag["ns_lookup_failed"], diag["ns_no_address"] = lost, no_address
             # 276 D-07/D-08: sorted names, so a budget cut drops the same names
             # whatever order the answer came in; each lookup gets the time left
             # divided by the names not yet looked up, so a dead name costs only
@@ -238,7 +240,10 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
             ns_names = sorted(ns_names)
             for index, ns_name in enumerate(ns_names):
                 if deadline - time.monotonic() <= 0:
-                    break  # budget gone: keep the NS IPs already resolved
+                    # budget gone: keep the NS IPs already resolved; the names
+                    # not looked up are lost ones (276 D-37)
+                    lost.extend(ns_names[index:])
+                    break
                 try:
                     a_request = dns.message.make_query(ns_name, dns.rdatatype.A)
                     a_request.flags |= dns.flags.CD
@@ -248,12 +253,23 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                     )
                     if isinstance(a_result, tuple):
                         a_result = a_result[0]
+                    a_rcode = a_result.rcode()
+                    if a_rcode == dns.rcode.NXDOMAIN:
+                        no_address.append(ns_name)       # a stable state
+                        continue
+                    if a_rcode != dns.rcode.NOERROR:
+                        lost.append(ns_name)             # SERVFAIL, REFUSED...
+                        continue
+                    found = 0
                     for rrset in a_result.answer:
                         if rrset.rdtype == dns.rdatatype.A:
                             for a_rdata in rrset:
                                 ips.append(a_rdata.address)
+                                found += 1
+                    if not found:
+                        no_address.append(ns_name)       # no IPv4 address
                 except Exception:
-                    pass
+                    lost.append(ns_name)
             # Fall back to using the resolver host itself as the NS IP when
             # the zone HAS NS records but none of their names resolved — lab
             # bind9 is authoritative for the zone, so direct queries to it
@@ -265,21 +281,30 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
             ns_answer = _system_lookup(domain, "NS", _remaining(deadline))
             diag["kind"] = OUTCOME_ANSWERED
             ips = []
+            lost, no_address = [], []
+            diag["ns_lookup_failed"], diag["ns_no_address"] = lost, no_address
             # 276 D-07/D-08: sorted names and a per-name share of the time left
             # (see the resolver path above).
             ns_names = sorted(str(rdata.target) for rdata in ns_answer)
             for index, ns_name in enumerate(ns_names):
                 if deadline - time.monotonic() <= 0:
+                    lost.extend(ns_names[index:])
                     break  # budget gone: keep the NS IPs already resolved
                 try:
                     a_answer = _system_lookup(
                         ns_name, "A",
                         _remaining(deadline) / (len(ns_names) - index),
                     )
+                    found = 0
                     for a_rdata in a_answer:
                         ips.append(a_rdata.address)
+                        found += 1
+                    if not found:
+                        no_address.append(ns_name)
+                except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+                    no_address.append(ns_name)           # stable states
                 except Exception:
-                    pass
+                    lost.append(ns_name)
             return ips
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer) as exc:
         # The resolver spoke: NXDOMAIN / no NS is a protocol answer (D-03).
@@ -300,6 +325,31 @@ def _bounded(text, limit: int = _REASON_LIMIT) -> str:
     """
     cleaned = re.sub(r"[^\x20-\x7e]", "?", str(text))
     return cleaned if len(cleaned) <= limit else cleaned[: limit - 3] + "..."
+
+
+_NAMES_SHOWN = 8
+
+
+def _name_list(items) -> str:
+    """Comma-joined, sanitised, bounded list of addresses or names."""
+    shown = [_bounded(i, 64) for i in items[:_NAMES_SHOWN]]
+    text = ", ".join(shown)
+    if len(items) > _NAMES_SHOWN:
+        text += f" and {len(items) - _NAMES_SHOWN} more"
+    return text
+
+
+def _unanswered_reason(unanswered: list, unresolved: list) -> str:
+    """Reason text of the DNSKEY not-checked entry (276 D-37): the addresses
+    that gave no usable authoritative answer and the nameserver names whose
+    lookup failed. Both come from DNS and are cleaned and cut here."""
+    parts = []
+    if unanswered:
+        parts.append("no usable authoritative answer from " + _name_list(unanswered))
+    if unresolved:
+        parts.append("the address of nameserver " + _name_list(unresolved)
+                     + " could not be looked up")
+    return _bounded("; ".join(parts))
 
 
 def _query_rrset(domain: str, rdtype, ns_ip: str, timeout: int, ns_port: int = 53,
@@ -610,11 +660,9 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         left = stage_deadline - time.monotonic()
         return left if left > 0 else None
 
-    if outcomes is None:
-        ns_ips = _resolve_ns(domain, resolve_timeout, resolver=resolver)
-    else:
-        diag: dict = {}
-        ns_ips = _resolve_ns(domain, resolve_timeout, resolver=resolver, diag=diag)
+    diag: dict = {}
+    ns_ips = _resolve_ns(domain, resolve_timeout, resolver=resolver, diag=diag)
+    if outcomes is not None:
         kind = diag.get("kind", OUTCOME_ANSWERED if ns_ips else OUTCOME_UNREACHABLE)
         detail = diag.get("detail", "" if kind == OUTCOME_ANSWERED else "ns-resolution-failed")
         if not ns_ips:
@@ -756,6 +804,21 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     if outcomes is not None:
         outcomes.record(domain, OUTCOME_ANSWERED)
 
+    # 276 D-37 (review CR-01): a server that gave no usable authoritative answer
+    # (silent, SERVFAIL, non-authoritative, unusable keys, or never asked for want
+    # of time) and a nameserver name whose lookup failed are recorded, because a
+    # weak key served only by them would otherwise read as fixed. A name that is
+    # NXDOMAIN or has no IPv4 address is a stable state, stored but not an error.
+    heard = set(signed_ips) | set(unsigned_ips)
+    unanswered = [ip for ip in addresses if ip not in heard]
+    unresolved = [_bounded(n, 64) for n in diag.get("ns_lookup_failed", ())]
+    no_address = [_bounded(n, 64) for n in diag.get("ns_no_address", ())]
+    disclosure = {
+        "ns_unanswered": [_bounded(ip, 64) for ip in unanswered[:50]],
+        "ns_unresolved": unresolved[:50],
+        "ns_no_address": no_address[:50],
+    }
+
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 
     # Unsigned zone — every authoritative answer lacks a DNSKEY
@@ -769,8 +832,14 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             "nsec_type": None,
             "chain_valid": None,
             "ns_disagreement": ns_disagreement,
+            "not_checked": [],
+            **disclosure,
         }
-        return [CryptoEndpoint(
+        if unanswered or unresolved:
+            scan_dict["not_checked"].append({
+                "check": "DNSKEY",
+                "reason": _unanswered_reason(unanswered, unresolved)})
+        unsigned_rows = [CryptoEndpoint(
             host=domain,
             port=resolver_port,
             protocol="DNSSEC",
@@ -780,6 +849,10 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             service_detail="unsigned-zone",
             scanned_at=now,
         )]
+        if scan_dict["not_checked"]:
+            unsigned_rows.append(_not_checked_row(
+                domain, resolver_port, scan_dict, scan_dict["not_checked"], now))
+        return unsigned_rows
 
     # Signed zone — keys merged across the signed answers, sorted
     dnskeys = [merged_keys[k] for k in sorted(merged_keys)]
@@ -815,7 +888,12 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         if ds_status == "not_checked":
             not_checked.append({"check": "DS", "reason": ds_reason})
 
-    # Stable order, whichever stage ran first: DS, then NSEC.
+    if unanswered or unresolved:
+        not_checked.append({
+            "check": "DNSKEY",
+            "reason": _unanswered_reason(unanswered, unresolved)})
+
+    # Stable order, whichever stage ran first: DS, then NSEC, then DNSKEY.
     not_checked.sort(key=lambda n: n["check"] != "DS")
 
     # 276 D-32: the chain is judged per nameserver, never on the merged keys: a
@@ -848,6 +926,7 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         "ds_parent_zone": ds_parent_zone,
         "ds_queried": ds_queried,
         "not_checked": not_checked,
+        **disclosure,
     }
 
     endpoints = []
@@ -911,21 +990,27 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     # algorithm it adds nothing to the CBOM, and it renders as INFO "DNSSEC
     # checks not completed" (D-10). The target outcome stays the one ANSWERED.
     if not_checked:
-        endpoints.append(CryptoEndpoint(
-            host=domain,
-            port=resolver_port,
-            protocol="DNSSEC",
-            cert_pubkey_alg=None,
-            cert_pubkey_size=None,
-            service_detail="dnssec-not-checked",
-            dnssec_scan_json=json.dumps(scan_dict),
-            scan_error=_bounded("DNSSEC checks not completed: " + "; ".join(
-                f"{n['check']}: {n['reason']}" for n in not_checked), 500),
-            scan_error_category="exception",
-            scanned_at=now,
-        ))
+        endpoints.append(_not_checked_row(
+            domain, resolver_port, scan_dict, not_checked, now))
 
     return endpoints
+
+
+def _not_checked_row(domain, port, scan_dict, not_checked, now):
+    """The one extra row of a zone whose DNSSEC checks did not all complete."""
+    return CryptoEndpoint(
+        host=domain,
+        port=port,
+        protocol="DNSSEC",
+        cert_pubkey_alg=None,
+        cert_pubkey_size=None,
+        service_detail="dnssec-not-checked",
+        dnssec_scan_json=json.dumps(scan_dict),
+        scan_error=_bounded("DNSSEC checks not completed: " + "; ".join(
+            f"{n['check']}: {n['reason']}" for n in not_checked), 500),
+        scan_error_category="exception",
+        scanned_at=now,
+    )
 
 
 def scan_dnssec_targets(

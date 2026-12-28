@@ -72,7 +72,10 @@ def test_unsigned_verdict_is_order_independent(resolver):
     seen = set()
     for perm in itertools.permutations(IPS[:3]):
         _w, rows = _scan(list(perm), replies, resolver=resolver)
-        assert [r.service_detail for r in rows] == ["unsigned-zone"], perm
+        # 276 D-37 (review CR-01): the silent and the lame server were not heard,
+        # so the zone also gets the one extra not-checked row.
+        assert [r.service_detail for r in rows] == [
+            "unsigned-zone", "dnssec-not-checked"], perm
         seen.add(json.dumps(serialize(rows)))
     assert len(seen) == 1
     assert json.loads(json.loads(next(iter(seen)))[0][5])["ns_queried"] == IPS[0]
@@ -703,7 +706,8 @@ def test_unusable_keys_never_make_a_zone_signed():
         world = DnsWorld({ZONE: order}, {(CHILD, "DNSKEY"): [TRUNCATED],
                                          (CHILD2, "DNSKEY"): "empty"})
         rows = world.scan([ZONE])
-        assert _details(rows) == ["unsigned-zone"], order
+        # 276 D-37: the malformed server was not heard, so the extra row follows.
+        assert _details(rows) == ["unsigned-zone", "dnssec-not-checked"], order
         assert json.loads(rows[0].dnssec_scan_json)["ns_queried"] == CHILD2
 
     # beside a valid signed server: that server's keys only, no disagreement

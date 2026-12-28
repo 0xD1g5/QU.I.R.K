@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
@@ -1303,30 +1304,66 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
 
 def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
     """The INFO finding for a DNSSEC row whose checks gave no result
-    (Phase 276 DNSSEC-10, D-10). Reads ``dnssec_scan_json["not_checked"]``."""
+    (Phase 276 DNSSEC-10, D-10, D-37). Reads ``dnssec_scan_json["not_checked"]``.
+
+    DS and NSEC are checks that gave no result. DNSKEY is different: it ran, but
+    some nameservers were not heard, so keys served only by them were not seen.
+    The detail names them (cleaned and cut here; it came from DNS).
+    """
     data = _json_dict(getattr(e, "dnssec_scan_json", None))
     raw = data.get("not_checked")
     checks: List[str] = []
+    dnskey_detail = ""
+    out_of_time = False
     if isinstance(raw, list):
         for item in raw:
+            if isinstance(item, dict) and re.search(
+                    r"no time left|ran out of time", str(item.get("reason") or "")):
+                out_of_time = True
             name = str(item.get("check") if isinstance(item, dict) else item
                        or "").strip().upper()
-            if name in ("DS", "NSEC") and name not in checks:
+            if name in ("DS", "NSEC", "DNSKEY") and name not in checks:
                 checks.append(name)
+            if name == "DNSKEY" and isinstance(item, dict):
+                dnskey_detail = sanitize_scanner_text(
+                    str(item.get("reason") or ""))[:240]
     meaning = {"DS": "the DS chain of trust and digest check",
                "NSEC": "the NSEC zone-walking exposure check"}
+    lost_checks = [c for c in checks if c in meaning]
     if checks:
-        lost = " and ".join(meaning[c] for c in checks)
-        description = (
-            f"DNSSEC checks were not completed: {lost} gave no result for "
-            "this zone. The absence of a DNSSEC finding for the lost part is "
-            "not a clean result."
-        )
-        recommendation = (
-            f"Re-scan once the parent zone's or the zone's nameservers answer "
-            f"so that the {' and '.join(checks)} "
-            f"{'check' if len(checks) == 1 else 'checks'} can be completed."
-        )
+        sentences = []
+        if lost_checks:
+            lost = " and ".join(meaning[c] for c in lost_checks)
+            sentences.append(
+                f"{lost} gave no result for this zone. The absence of a "
+                "DNSSEC finding for the lost part is not a clean result.")
+        if "DNSKEY" in checks:
+            detail = f" ({dnskey_detail})" if dnskey_detail else ""
+            sentences.append(
+                "Some of this zone's nameservers were not heard in the "
+                f"DNSKEY check{detail}, so a weak key, a broken DS chain or "
+                "DNSSEC signing served only by them was not examined. The "
+                "absence of a DNSSEC finding for them is not a clean result.")
+        description = "DNSSEC checks were not completed: " + " ".join(sentences)
+        parts = []
+        if lost_checks:
+            parts.append(
+                f"Re-scan once the parent zone's or the zone's nameservers "
+                f"answer so that the {' and '.join(lost_checks)} "
+                f"{'check' if len(lost_checks) == 1 else 'checks'} can be "
+                "completed.")
+        if "DNSKEY" in checks:
+            parts.append(
+                "Check that every nameserver of the zone answers authoritative "
+                "DNSKEY queries from the scanner, then re-scan so the DNSKEY "
+                "check hears all of them.")
+        if out_of_time:
+            # 276 review IN-05: the scan's own deadline ended the check, so
+            # waiting for a nameserver will not help.
+            parts.append(
+                "The check ran out of the scan's own time budget: raise "
+                "scan.timeouts.dnssec_seconds.")
+        recommendation = " ".join(parts)
     else:
         description = (
             "DNSSEC checks were not completed: the DNSSEC checks for this "
