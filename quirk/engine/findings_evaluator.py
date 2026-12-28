@@ -1208,8 +1208,8 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
             "absent": "the CA publishes no certificate in the directory",
             "partly-unreadable": ("some of the certificates published for the "
                                   "CA could not be read"),
-        }.get(data.get("cause"), "the CA certificate could not be read")
-        if data.get("cause") == "partly-unreadable":
+        }.get(cause, "the CA certificate could not be read")
+        if cause == "partly-unreadable":
             assessed = (
                 "The certificates that could be read were assessed; the "
                 "signature hash and RSA key size of the others were not.")

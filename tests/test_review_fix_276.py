@@ -691,3 +691,61 @@ def test_wr03_old_rows_without_the_count_keep_their_text():
     assert "Entries the directory returned before it stopped were assessed" in with_code
     without = _lost_text(old({}))
     assert "were not run" in without and "may be incomplete" not in without
+
+
+# -- IN-01, IN-02 --------------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["EVIL.COM\n", "EVIL.COM\n\n", "EVIL\n.COM", "\nEVIL.COM"])
+def test_in01_a_realm_with_a_newline_is_not_valid(name):
+    assert ks.realm_is_valid(name) is False
+    assert ks._normalise_realm(name) is None
+    assert ks.adopt_realm_from_krb_error(68, name, None, "CORP.COM") is None
+
+
+def test_in01_valid_realms_are_still_accepted():
+    for name in ("EVIL.COM", "ad.corp.com", "CORP.COM.", "A_B-1.LOCAL"):
+        assert ks.realm_is_valid(name) is True
+
+
+def test_in02_a_no_preauth_answer_to_the_guess_is_not_recorded_as_etypes(monkeypatch):
+    legs = _Chain(monkeypatch, kdc={FIRST: _UNKNOWN, CHILD: []}, ldap=LDAP_NO_NC)
+    rows, _ = legs.scan()
+    doc = json.loads(rows[0].kerberos_scan_json)
+    assert [(t["realm"], t["source"], t["result"]) for t in doc["realms_tried"]] == [
+        (FIRST, "last-two-labels", "principal_unknown"),
+        (CHILD, "parent-domain-guess", "no_preauth"),
+    ]
+    assert doc["realm"] == FIRST
+
+
+# -- IN-03 ---------------------------------------------------------------------
+
+def test_in03_every_private_function_in_the_dnssec_scanner_is_used():
+    import ast
+    import re
+    from pathlib import Path
+
+    root = Path(_ds.__file__).resolve().parents[2]
+    text = Path(_ds.__file__).read_text(encoding="utf-8")
+    names = [n.name for n in ast.walk(ast.parse(text))
+             if isinstance(n, ast.FunctionDef) and n.name.startswith("_")
+             and not n.name.startswith("__")]
+    users = [p.read_text(encoding="utf-8", errors="ignore")
+             for p in (root / "tests").rglob("*.py") if p.name != Path(__file__).name]
+    corpus = "\n".join([text] + [t for t in users if "dnssec_scanner" in t])
+    unused = [n for n in names if len(re.findall(rf"\b{n}\b", corpus)) < 2]
+    assert unused == []
+
+
+# -- IN-04 ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("cause", [["x"], {"a": 1}, 5, None])
+def test_in04_a_non_string_cause_in_stored_adcs_json_does_not_raise(cause):
+    row = CryptoEndpoint(
+        id=27654, host="dc.x", port=389, protocol="ADCS",
+        service_detail="ca|cn=CA1|not-assessed", scan_error="CA certificate not assessed",
+        scan_error_category="exception",
+        adcs_scan_json=json.dumps({"not_assessed": "ca-certificate", "ca_cn": "CA1",
+                                   "cause": cause}))
+    text = _lost_text(row)
+    assert "CA1" in text and "could not be read" in text

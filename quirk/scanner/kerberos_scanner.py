@@ -304,7 +304,8 @@ def realm_is_valid(name) -> bool:
         return False
     except ValueError:
         pass
-    return all(_REALM_LABEL.match(label) for label in stripped.split("."))
+    # fullmatch, not match: ``$`` also matches before a final newline (276 IN-01)
+    return all(_REALM_LABEL.fullmatch(label) for label in stripped.split("."))
 
 
 def _normalise_realm(name):
@@ -2150,7 +2151,11 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
                 logger.info("Kerberos target %s: realm %s adopted from %s "
                             "(first try %s)", target, cand, source, first_realm)
             return cand, result, ctx["ldap"], None, ctx["steps"]
-        tried.append({"realm": cand, "source": source, "result": result.kind})
+        # 276 IN-02: ``etypes`` with an empty list is an AS-REP with no
+        # pre-authentication, not a realm that gave etypes.
+        outcome = ("no_preauth" if result.kind == "etypes" and not result.etypes
+                   else result.kind)
+        tried.append({"realm": cand, "source": source, "result": outcome})
         if (own_answer is None and source != "parent-domain-guess"
                 and result.kind in ("principal_unknown", "preauth_no_etypes")):
             own_answer = (cand, result)

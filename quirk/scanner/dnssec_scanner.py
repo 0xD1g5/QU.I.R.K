@@ -473,20 +473,6 @@ def _parse_ds_records(ds_rrset) -> list:
     ]
 
 
-def _check_chain(dnskeys: list, ds_records: list) -> bool:
-    """Check whether any DS record matches a DNSKEY by key_tag.
-
-    Returns True if chain is valid (at least one matching key_tag found).
-    Returns False if chain is broken (no DS matches any DNSKEY).
-
-    276 D-32: the caller passes ONE nameserver's own keys, never the merged keys
-    of several servers, because a validating resolver sees one server's keys.
-    """
-    dnskey_tags = {d["tag"] for d in dnskeys}
-    ds_tags = {ds["key_tag"] for ds in ds_records}
-    return bool(dnskey_tags & ds_tags)
-
-
 def _is_answer(response, ns_ip: str, resolver_host) -> bool:
     """True when *response* is an authoritative NOERROR or NXDOMAIN answer.
 
@@ -664,13 +650,6 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     stage_timeout = timeout * _DNSKEY_STAGE_SHARE
     stage_deadline = started + stage_timeout
     resolve_timeout = stage_timeout * _RESOLVE_SHARE_OF_STAGE
-
-    def _left():
-        """Remaining budget, or None when it is spent (treated as a silent server)."""
-        try:
-            return _remaining(deadline)
-        except dns.exception.Timeout:
-            return None
 
     def _stage_left():
         """Remaining DNSKEY-stage budget, or None when it is spent."""
