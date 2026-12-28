@@ -2695,7 +2695,7 @@ def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
             f"answers without DNSSEC keys. A resolver that asks it cannot "
             f"validate this zone."
         )
-        subject = "that nameserver"
+        subject = "it serves"
     else:
         detail = (
             f"The DS records match the keys of the other nameservers but not "
@@ -2703,10 +2703,10 @@ def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
             f"answer without DNSSEC keys. A resolver that asks one of them "
             f"cannot validate this zone."
         )
-        subject = "those nameservers"
+        subject = "they serve"
     recommendation = (
         f"Bring {names} in line with the zone's current signed copy, so that "
-        f"{subject} serve{'s' if len(broken) == 1 else ''} the same DNSKEY "
+        f"{subject} the same DNSKEY "
         f"records as the nameservers the DS records match. Leave the DS "
         f"records unchanged unless a key rollover is in progress."
     )

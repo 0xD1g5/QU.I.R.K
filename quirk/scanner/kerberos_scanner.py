@@ -2204,7 +2204,7 @@ def _mark_unreached_named_realms(rows: list, tried: list) -> None:
     for entry in tried:
         if entry.get("source") not in _HOST_NAMED_SOURCES:
             continue
-        realm = safe_str(entry.get("realm"))[:_MAX_REALM_LEN]
+        realm = re.sub(r"[^\x20-\x7e]", "?", str(entry.get("realm")))[:_MAX_REALM_LEN]
         if entry.get("result") == "unreachable":
             lost.append(f"{realm} (named by {entry['source']}): no reply")
         elif entry.get("result") == "not-tried-deadline":

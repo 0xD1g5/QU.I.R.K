@@ -366,11 +366,19 @@ def _named_realm_rows(monkeypatch, *, via, kdc_child):
     return legs.scan()
 
 
+via_source = {"rootdse": "ldap-rootdse", "kdc-reply": "kdc-reply",
+              "placeholder-reply": "placeholder-reply"}
+
+
 @pytest.mark.parametrize("via", ["rootdse", "kdc-reply", "placeholder-reply"])
 def test_cr02_b_unreached_named_realm_is_a_counted_scan_error(monkeypatch, via):
     rows, outcomes = _named_realm_rows(monkeypatch, via=via, kdc_child=OSError("dropped"))
     [row] = rows
     assert row.scan_error and CHILD in row.scan_error and "not reached" in row.scan_error
+    # a krb-error row keeps its own error first and gains the sentence
+    assert row.scan_error.endswith(
+        f"Kerberos realm search cut short, realm not reached: {CHILD} (named by {via_source[via]}): "
+        "no reply. Etypes were not assessed.")
     assert row.scan_error_category == "exception"
     doc = json.loads(row.kerberos_scan_json)
     assert [t["result"] for t in doc["realms_tried"]][-1] == "unreachable"
@@ -566,7 +574,10 @@ def test_wr02_partial_ds_mismatch_has_its_own_text_and_advice(second):
     assert "does not match any DNSKEY" not in rep["description"]
     assert "10.0.0.2" in rep["description"] and "10.0.0.1" not in rep["description"]
     rec = rep["recommendation"]
-    assert "current signed copy" in rec and "10.0.0.2" in rec
+    assert rec == (
+        "Bring 10.0.0.2 in line with the zone's current signed copy, so that it serves the "
+        "same DNSKEY records as the nameservers the DS records match. Leave the DS records "
+        "unchanged unless a key rollover is in progress.")
     assert "Leave the DS records unchanged unless a key rollover is in progress" in rec
     assert "Verify DS records match" not in rec
 
