@@ -63,6 +63,19 @@ class _Refused(Exception):
     """Internal: carries one of the fixed reason phrases."""
 
 
+def _is_swagger2(value: Any) -> bool:
+    """True for the ``swagger`` value of a Swagger 2 document.
+
+    A string starting with ``2``, or a number equal to 2: unquoted ``swagger: 2.0`` is a
+    float in YAML. A bool is not a version.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        return value.strip().startswith("2")
+    return isinstance(value, (int, float)) and value == 2
+
+
 def _normalise_host(value: Any) -> str:
     """Lower-case bare host from a hostname, host:port, [v6] or bare v6; '' if unknown."""
     if not isinstance(value, str) or not value or len(value) > _MAX_RAW_LENGTH:
@@ -182,8 +195,7 @@ def spec_base_path(spec_dict: Any, target_host: Any) -> Tuple[str, Optional[str]
     try:
         if not isinstance(spec_dict, dict):
             return "", REASON_SPEC_SHAPE
-        swagger = spec_dict.get("swagger")
-        if isinstance(swagger, str) and swagger.strip().startswith("2"):
+        if _is_swagger2(spec_dict.get("swagger")):
             base = spec_dict.get("basePath")
             if base is None:
                 return "", None
@@ -438,8 +450,7 @@ def spec_servers(spec_dict: Any) -> List[SpecServer]:
     if not isinstance(spec_dict, dict):
         return records
     try:
-        swagger = spec_dict.get("swagger")
-        if isinstance(swagger, str) and swagger.strip().startswith("2"):
+        if _is_swagger2(spec_dict.get("swagger")):
             host = spec_dict.get("host")
             schemes = spec_dict.get("schemes")
             if isinstance(host, str) and host and not host.isspace() and isinstance(schemes, list):
