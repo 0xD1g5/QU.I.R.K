@@ -75,7 +75,9 @@ _EMAIL_PROBE_PROTOCOLS = frozenset({"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "
 # Phase 265 D-06: UNREACHABLE (no route, host/network down, DNS failure) counts like a
 # closed port. Rows stored before Phase 265 carry no UNREACHABLE blocker, so they
 # re-derive exactly as before.
-_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE"})
+# Phase 278 D-57: NOT_ASSESSED is a mail port no probe was made on (no scanner worker was free). It is read
+# like an unanswered probe, so it ticks no counter, no coverage and no inventory.
+_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE", "NOT_ASSESSED"})
 
 # Phase 246 code review CR-01: broker TLS protocol literals (upper-cased, as
 # `proto` is below). A row here stamped sslyze_fallback == "api_error" with no

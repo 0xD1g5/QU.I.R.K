@@ -253,7 +253,13 @@ _CONFIRM_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_CONFIRM_WORKERS)
 # before another host finds none. A port that finds no worker records FALLBACK_NO_SSLYZE_SLOT (not
 # "no_connectivity"), and the driver prints one warning naming the count and the ports.
 EMAIL_MAX_SSLYZE_PER_HOST = 3
-EMAIL_MAX_FALLBACK_PER_HOST = 3
+NOT_ASSESSED = "NOT_ASSESSED"  # tls_blocker_reason of a port no probe was made on (no worker free)
+# Every port of a host gets its one fallback handshake as far as the host's own cap goes, so the cap of the
+# fallback is derived from the number of ports and never refuses a port (a refused port would be recorded
+# as never assessed). The process-wide _FALLBACK_SLOTS stays the bound: a fallback ends at its
+# per-connection timeouts, minutes sooner than an sslyze run, so about nine hosts stalling at once for
+# longer than that are needed to take its 64 slots, and the ports left without one are named NOT_ASSESSED.
+EMAIL_MAX_FALLBACK_PER_HOST = len(EMAIL_PORTS)
 EMAIL_MAX_CONFIRM_PER_HOST = 2
 
 
@@ -972,6 +978,15 @@ def _fallback_before_deadline(host, port, protocol_label, timeout, logger, wait:
             wait, _FALLBACK_SLOTS, "quirk-email-fallback",
             _FALLBACK_HOST_CAP, _cap_key(host, port),
         )
+    except _SlotUnavailable:
+        # No worker was free, so this port was never contacted. "TIMEOUT" would state an observation
+        # nobody made; NOT_ASSESSED is read like an unanswered probe (no counter, no coverage, no
+        # inventory), is a failed row for closure (a finding is never closed on it) and raises nothing.
+        ep = CryptoEndpoint(host=host, port=port, protocol=protocol_label)
+        ep.tls_blocker_reason = NOT_ASSESSED
+        if logger:
+            logger.v(f"Email fallback for {host}:{port} had no free worker; the port was not assessed")
+        return ep
     except _WorkerTimeout:
         ep = CryptoEndpoint(host=host, port=port, protocol=protocol_label)
         ep.tls_blocker_reason = "TIMEOUT"
@@ -1020,16 +1035,33 @@ def scan_one_email(
 
 
 def _report_no_slot(results, logger) -> None:
-    """One warning naming the count and the ports that got no sslyze run for lack of a worker (D-57)."""
+    """One warning for the ports that got no sslyze run for lack of a worker (D-57). It names apart the
+    ports that were not probed at all (blocker NOT_ASSESSED: nothing is known about them) and the ports
+    that only missed sslyze (scanned with the built-in check, no cipher-suite verdict)."""
     rows = [e for e in results if getattr(e, "sslyze_fallback", None) == FALLBACK_NO_SSLYZE_SLOT]
     if not rows or not logger:
         return
-    named = sorted({f"{getattr(e, 'host', '?')}:{getattr(e, 'port', '?')}" for e in rows})
-    shown = ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
+
+    def _named(group) -> str:
+        named = sorted({f"{getattr(e, 'host', '?')}:{getattr(e, 'port', '?')}" for e in group})
+        return ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
+
+    unprobed = [e for e in rows if getattr(e, "tls_blocker_reason", None) == NOT_ASSESSED]
+    missed = [e for e in rows if getattr(e, "tls_blocker_reason", None) != NOT_ASSESSED]
+    parts = []
+    if unprobed:
+        parts.append(
+            f"{len(unprobed)} had no probe at all and were not assessed ({_named(unprobed)})"
+        )
+    if missed:
+        parts.append(
+            f"{len(missed)} were scanned with the built-in check and have no cipher-suite verdict "
+            f"({_named(missed)})"
+        )
     logger.warning(
-        f"sslyze could not run on {len(rows)} of {len(results)} email endpoints ({shown}): too many "
-        f"stalling hosts still hold its workers, so these were scanned with the built-in check and "
-        f"have no cipher-suite verdict. Rescan them, or lower the number of hosts that stall."
+        f"sslyze could not run on {len(rows)} of {len(results)} email endpoints because too many "
+        f"stalling hosts still hold its workers: " + "; ".join(parts) + ". Rescan them, or lower the "
+        f"number of hosts that stall."
     )
 
 
