@@ -885,6 +885,18 @@ class _HeldIMAP4(imaplib.IMAP4):
     def _create_socket(self, *args, **kwargs):
         return _hold_socket(super()._create_socket(*args, **kwargs))
 
+    def _connect(self):
+        """imaplib reads the greeting AND then the CAPABILITY response here. Only a failure while
+        ``state`` is still LOGOUT (set by __init__; imaplib moves it to NONAUTH or AUTH straight
+        after an OK or PREAUTH greeting, on 3.11 and 3.14) means no usable greeting arrived. A
+        failure after it came from a server that spoke and keeps its own exception."""
+        try:
+            super()._connect()
+        except _IMAP_GREETING_ERRORS:
+            if self.state == "LOGOUT":
+                raise _GreetingNotAnswered("IMAP greeting refused or connection closed") from None
+            raise
+
 
 class _HeldPOP3(poplib.POP3):
     def _create_socket(self, *args, **kwargs):
@@ -952,11 +964,9 @@ def _fallback_smtp_starttls(host, port, timeout, ctx):
 
 
 def _fallback_imap_starttls(host, port, timeout, ctx):
-    try:
-        imap = _imap_class()(host, port, timeout=timeout)
-    except _IMAP_GREETING_ERRORS:
-        # BYE as the greeting, or a close before it (constructor only: the greeting).
-        raise _GreetingNotAnswered("IMAP greeting refused or connection closed") from None
+    # _HeldIMAP4._connect raises _GreetingNotAnswered for a BYE greeting or a close before it;
+    # a server that greeted and then failed CAPABILITY keeps its imaplib error (scan_error).
+    imap = _imap_class()(host, port, timeout=timeout)
     try:
         # Phase 265 D-01: imaplib reads CAPABILITY at connect.
         if "STARTTLS" not in imap.capabilities:
