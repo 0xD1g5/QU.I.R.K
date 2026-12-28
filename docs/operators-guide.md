@@ -1815,7 +1815,12 @@ The chain is judged for each nameserver on its own, never on the combined keys, 
 validating resolver sees one server's keys. When DS records were read, the zone gets the HIGH
 "DNSSEC: DS MISMATCH" finding if any signed nameserver's own keys match none of the DS key tags,
 or if one nameserver answered unsigned while another is signed. When only some nameservers fail,
-the finding's description names them. A SHA-1 DS digest is reported even when a SHA-256 DS sits
+the finding has its own text, "Some of this zone's nameservers break the DNSSEC chain of trust",
+and names them, and its advice is to bring those nameservers in line with the zone's current
+signed copy and to leave the DS records unchanged unless a key rollover is in progress (the DS is
+right and the named servers are stale, so changing the DS would break the servers that work).
+When every nameserver fails, the text stays "DS record key tag does not match any DNSKEY" and the
+advice is to verify the DS records. A SHA-1 DS digest is reported even when a SHA-256 DS sits
 beside it. The scanner compares key tags only. It does not check the signatures, does not
 recompute the DS digest and does not validate the chain up to the root, so a clean result here
 is not a statement that a validating resolver would accept the zone.
@@ -1828,6 +1833,20 @@ scan error and can lower confidence, and it stops a scan from marking earlier fi
 same zone as resolved. The absence of a DS or NSEC finding on such a zone is not a clean result:
 re-scan once the parent zone's or the zone's nameservers answer.
 
+The DNSKEY check can be incomplete in a different way. It asks every nameserver of the zone, and
+the zone is judged from the ones that answered. If another nameserver answered but one did not
+give a usable authoritative answer (it was silent, answered SERVFAIL or REFUSED, answered without
+the authoritative flag, returned a DNSKEY set with no usable key, or was never asked because the
+time ran out), or the address of a nameserver name could not be looked up (a timeout or an error),
+the zone gets the same "DNSSEC checks not completed" row, on signed and unsigned zones alike. Its
+description says some of the zone's nameservers were not heard and names them (cleaned and cut to
+a fixed length), because a weak key, a broken DS chain or DNSSEC signing served only by them was
+not examined. This stops a scan in which one nameserver stopped answering from marking an earlier
+RSASHA1 or DS MISMATCH finding as resolved. A nameserver name that answers NXDOMAIN or has no
+IPv4 address is a stable state, not an error: it is stored in `dnssec_scan_json`
+(`ns_no_address`) and raises nothing. Servers that did answer and disagree with each other are
+still only recorded, never a finding.
+
 The DNSSEC timeout (`scan.timeouts.dnssec_seconds`, default 10 s) is one deadline for the whole
 zone, and each stage has its own share of it. Finding the nameservers and asking for the DNSKEY
 records end by 60% of the deadline (name lookup may use up to half of that), and the nameservers
@@ -1838,6 +1857,13 @@ with up to two tries (the first signed server, then the next) of equal length. T
 everything that is left; finding the parent's nameservers may use up to half of it, and each
 parent nameserver is asked with the time left divided by the number still to ask, but by no more
 than three, so a TLD's 13 servers still leave each one a usable slice.
+
+Each system-resolver lookup of a nameserver name waits on each configured resolver for an equal
+share of its slice (not the resolver library's fixed 2 seconds), so a dead first resolver in
+`/etc/resolv.conf` no longer uses up the whole slice and leaves the working second one unreached.
+A healthy first resolver answers at once, so nothing is slower, and the slice still bounds the
+lookup. When the recommendation of a "DNSSEC checks not completed" row says the check ran out of
+time, raise `scan.timeouts.dnssec_seconds`.
 
 #### Kerberos scanner
 
@@ -2029,6 +2055,16 @@ without encryption types, that row is reported under that realm instead of the f
 row, because the wrong-realm row would hide the real cause. That is usually a probe principal that
 does not exist: set `kerberos_probe_principal` to an account that does.
 
+If a realm the host itself named was not reached (no reply on either transport, or no time left
+before the target's deadline) and no realm gave encryption types, the reported row is a scan
+error naming that realm. It counts as one scan error, and the report and the dashboard show it
+as an INFO "Informational protocol observation" with that text as its detail. A silent LDAP port,
+a realm that was never named, and a plain "principal unknown" answer stay without an error.
+A Kerberos row that lists no encryption types (principal unknown, KRB-ERROR, unreachable) is never
+proof that a weak encryption type is gone: a later scan that finds only such a row at that host
+and port leaves the earlier Kerberos finding open instead of marking it resolved. Findings of
+other protocols at the same host are judged as before.
+
 Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
 standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the
 change the target was reported as principal unknown under `CORP.COM` in 3 of 3 runs. After it,
@@ -2217,8 +2253,10 @@ result. The cases are:
 - The LDAP bind failed, or no configuration naming context was found: all AD CS checks on the
   target gave no result (`adcs-unreachable`). When no configuration naming context was found, the
   category is `config` instead.
-- The search for CAs or for certificate templates raised an error: that search gave no result
-  and the other one still ran.
+- The search for CAs or for certificate templates raised an error: the other one still ran. If the
+  search had already returned entries, those were assessed and the row says the checks may be
+  incomplete; if it returned none, the row says the checks were not run. Rows stored by earlier
+  scans carry no entry count and keep the old text.
 - A search ended in an LDAP result other than success without raising an error (for example size
   limit exceeded, result 4): the row names the result code. Entries the directory returned before it
   stopped are still assessed, and the row says the checks may be incomplete. The scanner follows no
