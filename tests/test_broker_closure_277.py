@@ -51,6 +51,8 @@ def row(label, port, *, weak, confirmed=None, host=HOST, version=None, error=Non
         host=host, port=port, protocol=label, service_detail=f"{label}:{port}",
         tls_version=version if version is not None else ("TLSv1.2" if weak else "TLSv1.3"),
         cipher_suite=WEAK if weak else STRONG, scan_error=error,
+        # Phase 277 review D-36: the verdict a complete enumeration of this row would record.
+        broker_suite_check="weak" if weak else "clean",
     )
     if confirmed is not None:
         ep._family_confirmed = confirmed
@@ -66,7 +68,7 @@ def three_driver_rows(port, answered, *, weak, host=HOST):
     }
 
 
-def scan(db, sid, order, *, kafka=(), amqp=(), redis=(), timings=True, listed=None):
+def scan(db, sid, order, *, kafka=(), amqp=(), redis=(), timings=True, listed=None, aliases=None):
     """One scan in pipeline order, through the real dedupe and evidence writer."""
     k, r, rd = run_scan._dedupe_broker_api_error_rows(
         list(kafka), list(amqp), list(redis), port_overrides=listed)
@@ -93,7 +95,7 @@ def scan(db, sid, order, *, kafka=(), amqp=(), redis=(), timings=True, listed=No
             created_at=_T0 + timedelta(days=order),
         ))
         s.commit()
-    return compute_closure(db, sid), eps
+    return compute_closure(db, sid, aliases=aliases), eps
 
 
 def by_driver(rows_by_port):

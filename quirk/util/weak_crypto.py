@@ -23,6 +23,7 @@ Public surface:
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
   kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
   is_weak_bearer_alg(alg: str | None) -> bool                  # Phase 257 SCORE-16 D-16
+  is_weak_broker_cipher(cipher: str | None) -> bool            # Phase 277 review D-36
 """
 from __future__ import annotations
 
@@ -233,6 +234,24 @@ def is_weak_cipher_classification(cipher: str | None) -> bool:
         return False
     upper = cipher.upper()
     return any(token in upper for token in _WEAK_CLASSIFICATION_TOKENS)
+
+
+def is_weak_broker_cipher(cipher: str | None) -> bool:
+    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
+    exchange, 3DES, RC4, weak CBC).
+
+    Phase 277 review D-36: lives here so the broker scanner can judge every suite
+    sslyze enumerated with the very predicate the finding evaluator applies to the
+    stored suite (``quirk.engine.findings_evaluator`` re-exports it; the evaluator
+    imports the scanner's helpers, so the scanner cannot import the evaluator).
+    Shared with run_scan's row merge so the kept row carries a suite this
+    predicate would flag.
+    """
+    c = (cipher or "").upper()
+    return (
+        c.startswith("TLS_RSA_WITH_")
+        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
+    ) and "ECDHE" not in c and "DHE" not in c
 
 
 _WEAK_SIGNATURE_HASHES: Final[frozenset[str]] = frozenset(

@@ -56,6 +56,7 @@ from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
 )
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
+    is_weak_broker_cipher,  # noqa: F401 - re-exported; defined in weak_crypto (Phase 277 review D-36)
     is_max_legacy_tls,
     is_quantum_vulnerable_cert_key,
     is_rsa_key_alg,
@@ -2317,17 +2318,6 @@ BROKER_TLS_PROTOCOLS = frozenset({
 BROKER_PROTOCOLS = BROKER_TLS_PROTOCOLS | frozenset({
     "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN",
 })
-
-
-def is_weak_broker_cipher(cipher: Optional[str]) -> bool:
-    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
-    exchange, 3DES, RC4, weak CBC). Shared with run_scan's D-20 row merge so
-    the kept row carries a suite this predicate would flag."""
-    c = (cipher or "").upper()
-    return (
-        c.startswith("TLS_RSA_WITH_")
-        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
-    ) and "ECDHE" not in c and "DHE" not in c
 
 
 def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:

@@ -42,6 +42,7 @@ from quirk.scanner.sslyze_compat import (
 )
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
+    is_weak_broker_cipher,
     is_weak_cipher_classification,
 )
 
@@ -464,6 +465,10 @@ def _tls_greeting(host: str, port: int, timeout: float, judge) -> bool:
 # sslyze cipher helpers
 # ---------------------------------------------------------------------------
 
+# Phase 277 review D-36: values of CryptoEndpoint.broker_suite_check (NULL = unknown).
+BROKER_SUITE_CLEAN = "clean"
+BROKER_SUITE_WEAK = "weak"
+
 _BROKER_PROTO_MAP = [
     ("tls_1_3_cipher_suites", "TLSv1.3", 4),
     ("tls_1_2_cipher_suites", "TLSv1.2", 3),
@@ -582,6 +587,15 @@ def _scan_one_sslyze_broker(
                         weak_present = True
 
         ep._enumerated = {"tls_1_2_cipher_suites", "tls_1_3_cipher_suites"} <= finished  # transient, not a mapped column
+        # Phase 277 review D-36: the verdict of this enumeration, judged on EVERY
+        # accepted suite of both versions with the predicate the finding uses. The
+        # row stores one suite only (the first of the highest version), so a weak
+        # TLS 1.2 suite behind a TLS 1.3 one would otherwise be invisible. One flagged
+        # suite is "weak" even when a command did not finish; "clean" needs both.
+        if any(is_weak_broker_cipher(n) for n in all_accepted_ciphers):
+            ep.broker_suite_check = BROKER_SUITE_WEAK
+        elif ep._enumerated:
+            ep.broker_suite_check = BROKER_SUITE_CLEAN
         ep.tls_version = highest_version
         ep.cipher_suite = (
             accepted_by_version[highest_version][0] if highest_version else None
@@ -1544,6 +1558,41 @@ def scan_one_redis(
     return ep
 
 
+def _redis_suite_check(
+    ep: Optional[CryptoEndpoint], host: str, port: int, timeout: int, logger: Optional[Logger] = None,
+) -> None:
+    """Phase 277 review D-37: record the suite verdict of a Redis TLS port nobody else enumerates.
+
+    Runs the same sslyze enumeration the Kafka and RabbitMQ drivers run, once, and
+    copies only its ``broker_suite_check`` onto ``ep``. Only for a row whose PING
+    was answered (never a guessed host that stayed silent, never before the
+    greeting). The stored version, suite and certificate stay the handshake's, so
+    no score moves; a failed or partial enumeration leaves the verdict NULL, which
+    closure reads as "not shown fixed". Never raises.
+    """
+    if ep is None or ep.protocol != "REDIS-TLS" or not ep.tls_version:
+        return
+    if getattr(ep, "_family_confirmed", None) is not True:
+        return
+    try:
+        enumerated = _scan_one_sslyze_broker(host, port, timeout, logger)
+    except Exception:
+        return
+    verdict = getattr(enumerated, "broker_suite_check", None)
+    ep.broker_suite_check = verdict if verdict in (BROKER_SUITE_CLEAN, BROKER_SUITE_WEAK) else None
+
+
+def _scan_one_redis_target(
+    host: str, port: int, mode: Optional[str], timeout: int, logger, session_start,
+    *, check_suites: bool, **kw,
+) -> Optional[CryptoEndpoint]:
+    """``scan_one_redis`` plus, when ``check_suites``, the D-37 suite verdict."""
+    ep = scan_one_redis(host, port, timeout, logger, session_start, probe_mode=mode, **kw)
+    if check_suites:
+        _redis_suite_check(ep, host, port, timeout, logger)
+    return ep
+
+
 # ---------------------------------------------------------------------------
 # Redis: top-level driver (REDIS-01..03)
 # ---------------------------------------------------------------------------
@@ -1630,8 +1679,11 @@ def scan_redis_targets(
     with ThreadPoolExecutor(max_workers=min(len(tasks), motion_concurrency)) as ex:
         futs = {
             ex.submit(
-                scan_one_redis, h, p, timeout, logger, session_start,
-                allow_cleartext=allow_cleartext, probe_mode=mode,
+                _scan_one_redis_target, h, p, mode, timeout, logger, session_start,
+                allow_cleartext=allow_cleartext,
+                # Phase 277 review D-37: a default TLS port nobody listed is asked by
+                # this driver alone; a listed one is enumerated by the sslyze drivers.
+                check_suites=(mode is None and p != 6379 and p not in override_map.get(h, [])),
                 **_spec_kwargs(h, p, spec, override_map),
             ): (h, p)
             for h, p, mode in tasks

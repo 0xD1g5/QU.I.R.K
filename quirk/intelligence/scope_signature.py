@@ -417,6 +417,8 @@ _FAMILY_SPEC: Dict[str, _FamilySpec] = {
 # Phase 277 D-30: the broker rows whose label alone says a plaintext listener
 # answered, so the row is its own evidence for its host:port.
 _BROKER_PLAINTEXT_LABELS = frozenset({"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"})
+# The rest of the family: TLS listeners, whose suites the row alone cannot vouch for.
+_BROKER_TLS_FAMILY_LABELS = _FAMILY_SPEC["broker"].protocols - _BROKER_PLAINTEXT_LABELS
 
 
 # Phase 180 D-14: reverse index built once at import from _FAMILY_SPEC, never
@@ -478,6 +480,30 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
             getattr(endpoint, "protocol", None) in _BROKER_PLAINTEXT_LABELS
         )
     return _has_evidence(value)
+
+
+def broker_weak_cipher_check_allows_closure(endpoints: Any) -> bool:
+    """Phase 277 review D-36: may these rows (one host:port, this scan) close the
+    "Weak cipher suite on broker TLS endpoint" finding?
+
+    The row stores one suite, so a handshake-level row says nothing about the other
+    suites the port accepts. Closure needs a complete enumeration (sslyze, TLS 1.2
+    and 1.3) of the port in this scan that found no flagged suite:
+    ``broker_suite_check`` is ``clean`` on a broker TLS row and no broker TLS row
+    there says ``weak``. NULL (not enumerated, partial, a row from before the
+    column) and ``weak`` refuse. A port that now answers only in plaintext has no
+    TLS row, and the finding is gone with the TLS listener (D-30).
+    """
+    verdicts = [
+        getattr(ep, "broker_suite_check", None)
+        for ep in endpoints
+        if getattr(ep, "protocol", None) in _BROKER_TLS_FAMILY_LABELS
+    ]
+    if "weak" in verdicts:
+        return False
+    if "clean" in verdicts:
+        return True
+    return not verdicts
 
 
 def _kerberos_lists_etypes(value: Any) -> bool:

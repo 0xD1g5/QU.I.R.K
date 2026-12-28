@@ -128,6 +128,7 @@ from quirk.util.identity_aliases import alias_host, validate_alias_map
 from quirk.util.tls_rows import is_observed_mtls
 from quirk.intelligence.scope_signature import (
     SCOPE_SIGNATURE_VERSION,
+    broker_weak_cipher_check_allows_closure,
     endpoint_has_family_evidence,
     family_for_protocol,
     kerberos_etype_realm,
@@ -366,6 +367,10 @@ def _live_families_at(session: Any, scan_run_id: str, host: Any, port: Any) -> s
 # The one finding title that speaks about a realm's etypes (findings_evaluator).
 _KERBEROS_ETYPE_TITLE = "Kerberos weak etype: "
 
+# 277 review D-36: the broker finding a handshake-level row cannot show fixed. Equal to the
+# title findings_evaluator emits (pinned by tests/test_broker_suite_check_277_review.py).
+_BROKER_WEAK_CIPHER_TITLE = "Weak cipher suite on broker TLS endpoint"
+
 
 def _kerberos_realms_at(
     session: Any, scan_run_id: str, host: Any, port: Any, aliases: Mapping[str, str]
@@ -565,6 +570,8 @@ def compute_closure(
             # 229-12 (FIND-11): families with a live row that ALSO carries that
             # family's evidence field, per host:port.
             current_evidenced_families: Dict[Tuple[Any, Any], set] = defaultdict(set)
+            # 277 review D-36: the broker rows per host:port, for the suite verdict.
+            current_broker_rows: Dict[Tuple[Any, Any], list] = defaultdict(list)
             for ep in (
                 session.query(CryptoEndpoint)
                 .filter(CryptoEndpoint.scan_run_id == scan_run_id)
@@ -572,6 +579,8 @@ def compute_closure(
             ):
                 key = (ep.host, ep.port)
                 current_present[key].add(ep.protocol)
+                if family_for_protocol(ep.protocol) == "broker":
+                    current_broker_rows[key].append(ep)
                 # 229-12 (FIND-11 email): email_scanner records a timed-out/refused
                 # mail port by keeping its protocol label and setting only
                 # tls_blocker_reason (no CLOSED protocol, no scan_error). Surveyed
@@ -860,6 +869,25 @@ def compute_closure(
                         counters["refused_probe"] += 1
                         _carry_forward(row)
                         continue
+
+                # 277 review D-36: the broker row stores one suite, so it cannot show
+                # that the weak one it replaced is gone. This finding closes only on a
+                # complete enumeration of this host:port, in this scan, that found no
+                # flagged suite (host aliases as above: the rows are the current host's).
+                if (
+                    (row.finding_title or "") == _BROKER_WEAK_CIPHER_TITLE
+                    and not broker_weak_cipher_check_allows_closure(
+                        current_broker_rows.get(endpoint_key, ())
+                    )
+                ):
+                    logger.info(
+                        "closure: refused - no complete suite enumeration without a "
+                        "weak suite at %s:%s in this scan",
+                        aliased_host, row.port,
+                    )
+                    counters["refused_probe"] += 1
+                    _carry_forward(row)
+                    continue
 
                 # All five clauses hold — close it. D-30: a fingerprint whose
                 # from_state is RESURFACED_STATE closes to the SAME state

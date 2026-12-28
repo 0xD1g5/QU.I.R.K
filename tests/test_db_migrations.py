@@ -625,6 +625,64 @@ def test_phase246_sslyze_fallback_roundtrip(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Phase 277 review D-36: broker_suite_check column on crypto_endpoints.
+# ---------------------------------------------------------------------------
+
+
+def test_phase277_broker_suite_check_column_registered() -> None:
+    import quirk.db as qdb
+
+    assert qdb._PHASE277_COLUMNS == (("broker_suite_check", "VARCHAR(8)"),)
+    assert ("crypto_endpoints", qdb._PHASE277_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase277_broker_suite_check_migration_idempotent_and_old_rows_read_null(
+    tmp_path: Path,
+) -> None:
+    """A database from before the column keeps its rows; they read NULL (not enumerated)."""
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.models import CryptoEndpoint
+
+    db_path = tmp_path / "p277.db"
+    init_db(str(db_path))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO crypto_endpoints (host, port, protocol) VALUES ('old', 9093, 'KAFKA-TLS')"
+        )
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN broker_suite_check")
+        conn.commit()
+    finally:
+        conn.close()
+
+    engine = get_engine(str(db_path))
+    assert "broker_suite_check" not in {
+        c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")
+    }
+    run_additive_migration(engine, dry_run=False)
+    assert "broker_suite_check" in {
+        c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")
+    }
+    again = run_additive_migration(engine, dry_run=False)
+    assert [
+        r.status for r in again
+        if r.table == "crypto_endpoints" and r.column == "broker_suite_check"
+    ] == ["already-present"]
+
+    Session = sessionmaker(bind=engine)
+    with Session() as s:
+        assert s.query(CryptoEndpoint).filter_by(host="old").one().broker_suite_check is None
+        s.add(CryptoEndpoint(host="new", port=9093, protocol="KAFKA-TLS", broker_suite_check="clean"))
+        s.commit()
+    with Session() as s:
+        assert s.query(CryptoEndpoint).filter_by(host="new").one().broker_suite_check == "clean"
+
+
+# ---------------------------------------------------------------------------
 # Phase 258 CAL-01 D-01 / CAL-05 D-10 / D-04 / A-04: per-scan calibration and
 # closure-state tables, merge-run calibration columns, push schema_version.
 # The quirk.db names are imported inside each test so a missing name is a red
