@@ -390,7 +390,7 @@ def _is_document_row(protocol: Any) -> bool:
 
 
 # 277 review D-36: the broker finding a handshake-level row cannot show fixed. Equal to the
-# title findings_evaluator emits (pinned by tests/test_broker_suite_check_277_review.py).
+# title findings_evaluator emits (pinned by the Phase 277 review suite-check tests).
 _BROKER_WEAK_CIPHER_TITLE = "Weak cipher suite on broker TLS endpoint"
 
 

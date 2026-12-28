@@ -52,7 +52,7 @@ def row(label, port, *, weak, confirmed=None, host=HOST, version=None, error=Non
         tls_version=version if version is not None else ("TLSv1.2" if weak else "TLSv1.3"),
         cipher_suite=WEAK if weak else STRONG, scan_error=error,
         # Phase 277 review D-36: the verdict a complete enumeration of this row would record.
-        broker_suite_check="weak" if weak else "clean",
+        tls_suite_check="weak" if weak else "clean",
     )
     if confirmed is not None:
         ep._family_confirmed = confirmed

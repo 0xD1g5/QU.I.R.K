@@ -63,7 +63,7 @@ def _one_scan(db, sid, order, peer, *, listed):
 
 
 def _check(eps):
-    return {getattr(e, "broker_suite_check", None) for e in eps}
+    return {getattr(e, "tls_suite_check", None) for e in eps}
 
 
 @pytest.fixture(autouse=True)
@@ -233,10 +233,10 @@ def test_redis_row_keeps_the_handshakes_version_suite_and_certificate(default_re
             bs_off = bs.scan_redis_targets([peer.host], 5, port_overrides={})
         finally:
             bs._scan_one_sslyze_broker = orig
-    cols = [c.name for c in CryptoEndpoint.__table__.columns if c.name not in ("id", "broker_suite_check", "scanned_at")]
+    cols = [c.name for c in CryptoEndpoint.__table__.columns if c.name not in ("id", "tls_suite_check", "tls_weak_suites", "scanned_at")]
     a = next(e for e in enumerated if e.port == peer.port)
     b = next(e for e in bs_off if e.port == peer.port)
-    assert a.broker_suite_check == "weak" and b.broker_suite_check is None
+    assert a.tls_suite_check == "weak" and b.tls_suite_check is None
     assert {c: getattr(a, c) for c in cols} == {c: getattr(b, c) for c in cols}
 
 
@@ -244,7 +244,7 @@ def test_redis_row_keeps_the_handshakes_version_suite_and_certificate(default_re
 # rows and the verdict: merge, closure predicate, aliases, old rows
 # --------------------------------------------------------------------------
 def _tls(label="KAFKA-TLS", check=None, **kw):
-    return CryptoEndpoint(host=HOST, port=9093, protocol=label, broker_suite_check=check, **kw)
+    return CryptoEndpoint(host=HOST, port=9093, protocol=label, tls_suite_check=check, **kw)
 
 
 @pytest.mark.parametrize("verdicts,expected", [
@@ -274,11 +274,11 @@ def test_merge_keeps_the_verdict_of_the_whole_group(checks, expected):
     rows = [row(("KAFKA-TLS", "AMQPS", "REDIS-TLS")[i], 9093, weak=False, confirmed=i == 0)
             for i in range(len(checks))]
     for ep, c in zip(rows, checks):
-        ep.broker_suite_check = c
+        ep.tls_suite_check = c
         ep._enumerated = c == "clean"
     k, r, rd = run_scan._dedupe_broker_api_error_rows(rows[:1], rows[1:2], rows[2:])
     kept = k + r + rd
-    assert len(kept) == 1 and kept[0].broker_suite_check == expected
+    assert len(kept) == 1 and kept[0].tls_suite_check == expected
 
 
 def test_merge_a_row_that_stored_a_flagged_suite_is_weak_even_when_another_says_clean():
@@ -286,17 +286,17 @@ def test_merge_a_row_that_stored_a_flagged_suite_is_weak_even_when_another_says_
 
     a = row("KAFKA-TLS", 9093, weak=False, confirmed=True)
     b = row("REDIS-TLS", 9093, weak=True, confirmed=False)
-    a.broker_suite_check = "clean"
+    a.tls_suite_check = "clean"
     a._enumerated = True
     k, r, rd = run_scan._dedupe_broker_api_error_rows([a], [], [b])
-    assert (k + r + rd)[0].broker_suite_check == "weak"
+    assert (k + r + rd)[0].tls_suite_check == "weak"
 
 
 def test_closure_a_row_from_before_the_column_never_closes_the_weak_cipher_finding(db):
     """The suite looks fine, the enumeration is complete, but no verdict was recorded."""
     scan(db, S1, 0, kafka=[row("KAFKA-TLS", 9093, weak=True, confirmed=True)])
     old = row("KAFKA-TLS", 9093, weak=False, confirmed=True)
-    old.broker_suite_check = None
+    old.tls_suite_check = None
     old._enumerated = True
     result, _ = scan(db, S2, 1, kafka=[old])
     assert weak_finding_ports(db, S2, "closed") == set(), result
@@ -306,7 +306,7 @@ def test_closure_a_row_from_before_the_column_never_closes_the_weak_cipher_findi
 def test_closure_a_verdict_of_weak_never_closes_even_when_the_stored_suite_is_strong(db):
     scan(db, S1, 0, kafka=[row("KAFKA-TLS", 9093, weak=True, confirmed=True)])
     ep = row("KAFKA-TLS", 9093, weak=False, confirmed=True)
-    ep.broker_suite_check = "weak"
+    ep.tls_suite_check = "weak"
     result, _ = scan(db, S2, 1, kafka=[ep])
     assert weak_finding_ports(db, S2, "closed") == set(), result
 
@@ -316,7 +316,7 @@ def test_closure_host_aliases_are_read_on_the_current_name(db):
     old_name, new_name = "10.0.0.5", "broker-new.example"
     scan(db, S1, 0, kafka=[row("KAFKA-TLS", 9093, weak=True, confirmed=True, host=old_name)])
     bad = row("KAFKA-TLS", 9093, weak=False, confirmed=True, host=new_name)
-    bad.broker_suite_check = "weak"
+    bad.tls_suite_check = "weak"
     result, _ = scan(db, S2, 1, kafka=[bad], aliases={old_name: new_name})
     assert weak_finding_ports(db, S2, "closed") == set(), result
 
@@ -334,7 +334,7 @@ def test_closure_other_titles_of_the_port_keep_todays_rule(db):
     plain = CryptoEndpoint(host=HOST, port=9092, protocol="KAFKA-PLAIN", service_detail="KAFKA-PLAIN:9092")
     scan(db, S1, 0, kafka=[plain])
     tls = row("KAFKA-TLS", 9092, weak=False, confirmed=True)
-    tls.broker_suite_check = None
+    tls.tls_suite_check = None
     result, _ = scan(db, S2, 1, kafka=[tls])
     from quirk.db import get_session
     from quirk.models import RemediationItemFingerprint as F
@@ -352,7 +352,7 @@ def test_a_row_with_sslyze_fallback_set_closes_no_title():
     ``sslyze_fallback`` also marks an sslyze API error. It stays a refusal.
     """
     ep = row("KAFKA-TLS", 9093, weak=False, confirmed=True)
-    ep.broker_suite_check = "clean"
+    ep.tls_suite_check = "clean"
     assert endpoint_has_family_evidence(ep, "broker")
     ep.sslyze_fallback = "error"
     assert not endpoint_has_family_evidence(ep, "broker")
@@ -383,7 +383,7 @@ def test_findings_and_their_texts_do_not_depend_on_the_verdict(verdict):
     base = [row("KAFKA-TLS", 9093, weak=True, confirmed=True), row("REDIS-TLS", 6380, weak=False, confirmed=True)]
     plain = [e for e in derive_report_findings(base)]
     for e in base:
-        e.broker_suite_check = verdict
+        e.tls_suite_check = verdict
     assert derive_report_findings(base) == plain
 
 
@@ -393,9 +393,10 @@ def test_no_module_that_scores_or_words_a_finding_reads_the_column():
     readers = {
         str(p.relative_to(root)).replace("\\", "/")
         for p in list((root / "quirk").rglob("*.py")) + [root / "run_scan.py"]
-        if re.search(r"\bbroker_suite_check\b", p.read_text(encoding="utf-8", errors="replace"))
+        if re.search(r"\btls_suite_check\b", p.read_text(encoding="utf-8", errors="replace"))
     }
     assert readers == {
         "quirk/db.py", "quirk/models.py", "quirk/scanner/broker_scanner.py",
+        "quirk/scanner/tls_suite_check.py",
         "quirk/intelligence/scope_signature.py", "run_scan.py",
     }

@@ -271,8 +271,13 @@ _PHASE229_COLUMNS: tuple[tuple[str, str], ...] = (("push_payload_id", "VARCHAR(6
 _PHASE230_COLUMNS: tuple[tuple[str, str], ...] = (("cert_eku_oids", "TEXT"),)
 # Phase 246 TLSENG-02 D-19: why an endpoint fell back from sslyze (NULL = sslyze row).
 _PHASE246_COLUMNS: tuple[tuple[str, str], ...] = (("sslyze_fallback", "VARCHAR(32)"),)
-# Phase 277 review D-36: per-row verdict of a complete broker suite enumeration (clean|weak|NULL).
-_PHASE277_COLUMNS: tuple[tuple[str, str], ...] = (("broker_suite_check", "VARCHAR(8)"),)
+# Phase 277 review D-36 / Phase 278 D-20: per-row verdict of a complete TLS suite enumeration
+# (clean|weak|NULL; the column had another, never released name until Phase 278) and the
+# weak suite names behind a weak verdict. A development database keeps the old column unread.
+_PHASE277_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("tls_suite_check", "VARCHAR(8)"),
+    ("tls_weak_suites", "VARCHAR(900)"),
+)
 
 
 def _ensure_columns(

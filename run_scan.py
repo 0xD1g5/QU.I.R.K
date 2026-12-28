@@ -1169,13 +1169,13 @@ def _merge_broker_tls_rows(rows):
     # Phase 277 review D-36: the suite verdict is a function of the set too. Any
     # flagged suite wins (an enumerated one, or the one a row stored), else "clean"
     # when any row of the group was completely enumerated, else unknown.
-    checks = [getattr(e, "broker_suite_check", None) for e in rows]
+    checks = [getattr(e, "tls_suite_check", None) for e in rows]
     if "weak" in checks or any(is_weak_broker_cipher(c) for c in ciphers):
-        kept.broker_suite_check = "weak"
+        kept.tls_suite_check = "weak"
     elif "clean" in checks:
-        kept.broker_suite_check = "clean"
+        kept.tls_suite_check = "clean"
     else:
-        kept.broker_suite_check = None
+        kept.tls_suite_check = None
 
     # 256 review iteration 3 WR-01: keep ONE whole certificate, the weakest
     # by a per-algorithm rule (an undersized key per the shared predicates,

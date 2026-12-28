@@ -40,9 +40,14 @@ from quirk.scanner.sslyze_compat import (
     classify_sslyze_exception,
     classify_sslyze_import_error,
 )
+from quirk.scanner.tls_suite_check import (  # Phase 278 D-20: the verdict helper shared with email
+    TLS_SUITE_CLEAN,
+    TLS_SUITE_WEAK,
+    encode_weak_names,
+    judge_suite_commands,
+)
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
-    is_weak_broker_cipher,
     is_weak_cipher_classification,
 )
 
@@ -465,9 +470,10 @@ def _tls_greeting(host: str, port: int, timeout: float, judge) -> bool:
 # sslyze cipher helpers
 # ---------------------------------------------------------------------------
 
-# Phase 277 review D-36: values of CryptoEndpoint.broker_suite_check (NULL = unknown).
-BROKER_SUITE_CLEAN = "clean"
-BROKER_SUITE_WEAK = "weak"
+# Phase 277 review D-36: values of CryptoEndpoint.tls_suite_check (NULL = unknown). Phase 278 D-20
+# renamed the column and moved the helper to quirk.scanner.tls_suite_check; these names stay for callers.
+BROKER_SUITE_CLEAN = TLS_SUITE_CLEAN
+BROKER_SUITE_WEAK = TLS_SUITE_WEAK
 
 # The commands whose results are stored on the row (D-41: TLS 1.0/1.1 feed the verdict only).
 _BROKER_STORED_ATTRS = frozenset({"tls_1_3_cipher_suites", "tls_1_2_cipher_suites"})
@@ -571,9 +577,8 @@ def _scan_one_sslyze_broker(
         # Phase 277 review D-41: the suite verdict looks at all four versions; the
         # stored row (version, suite, flags, ``_enumerated``) keeps judging TLS 1.2
         # and 1.3 only, so the TLS 1.0/1.1 results move no row, score or finding.
-        verdict_finished = set()
-        verdict_weak = False
-        accepted_versions: set = set()
+        # Phase 278 D-20: the verdict itself and the weak names come from the shared helper.
+        per_command: dict = {}
 
         for attr, version_label, priority in _BROKER_PROTO_MAP:
             attempt = getattr(scan, attr, None)
@@ -585,11 +590,7 @@ def _scan_one_sslyze_broker(
                 names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
             except Exception:
                 continue
-            verdict_finished.add(attr)
-            if names:
-                accepted_versions.add(version_label)
-                if any(is_weak_broker_cipher(n) for n in names):
-                    verdict_weak = True
+            per_command[attr] = names
             if attr not in _BROKER_STORED_ATTRS:
                 continue
             finished.add(attr)
@@ -612,11 +613,15 @@ def _scan_one_sslyze_broker(
         # TLS 1.2 suite behind a TLS 1.3 one would otherwise be invisible.
         # D-41: "clean" needs all four commands finished, at least one accepted suite
         # in total and none flagged; a flagged suite in any version is "weak".
-        ep._accepted_versions = accepted_versions  # transient, not a mapped column
-        if verdict_weak:
-            ep.broker_suite_check = BROKER_SUITE_WEAK
-        elif verdict_finished == {a for a, _, _ in _BROKER_PROTO_MAP} and accepted_versions:
-            ep.broker_suite_check = BROKER_SUITE_CLEAN
+        # Phase 278 D-38: a weak verdict is stored with the names that made it weak.
+        judged = judge_suite_commands(
+            per_command, [a for a, _, _ in _BROKER_PROTO_MAP], {a: v for a, v, _ in _BROKER_PROTO_MAP},
+        )
+        ep._accepted_versions = set(judged.accepted_versions)  # transient, not a mapped column
+        if judged.verdict is not None:
+            ep.tls_suite_check = judged.verdict
+        if judged.verdict == TLS_SUITE_WEAK:
+            ep.tls_weak_suites = encode_weak_names(judged.weak_names)
         ep.tls_version = highest_version
         ep.cipher_suite = (
             accepted_by_version[highest_version][0] if highest_version else None
@@ -1585,11 +1590,13 @@ def _redis_suite_check(
     """Phase 277 review D-37: record the suite verdict of a Redis TLS port nobody else enumerates.
 
     Runs the same sslyze enumeration the Kafka and RabbitMQ drivers run, once, and
-    copies only its ``broker_suite_check`` onto ``ep``. Only for a row whose PING
-    was answered (never a guessed host that stayed silent, never before the
-    greeting). The stored version, suite and certificate stay the handshake's, so
-    no score moves; a failed or partial enumeration leaves the verdict NULL, which
-    closure reads as "not shown fixed". Never raises.
+    copies its ``tls_suite_check`` verdict onto ``ep`` together with the weak suite
+    names that made it ``weak`` (Phase 278 D-38: a weak verdict never travels
+    without its names, and a withdrawn or failed verdict clears both). Only for a
+    row whose PING was answered (never a guessed host that stayed silent, never
+    before the greeting). The stored version, suite and certificate stay the
+    handshake's, so no score moves; a failed or partial enumeration leaves the
+    verdict NULL, which closure reads as "not shown fixed". Never raises.
     """
     if ep is None or ep.protocol != "REDIS-TLS" or not ep.tls_version:
         return
@@ -1598,15 +1605,19 @@ def _redis_suite_check(
     try:
         enumerated = _scan_one_sslyze_broker(host, port, timeout, logger)
     except Exception:
-        return
-    verdict = getattr(enumerated, "broker_suite_check", None)
+        enumerated = None
+    verdict = getattr(enumerated, "tls_suite_check", None)
+    names = getattr(enumerated, "tls_weak_suites", None)
     if verdict == BROKER_SUITE_CLEAN:
         # D-41: the handshake's version must be one the enumeration saw accepted
         # (ssl names TLS 1.0 "TLSv1", sslyze "TLSv1.0").
         seen = {"TLSv1" if v == "TLSv1.0" else v for v in getattr(enumerated, "_accepted_versions", ())}
         if ep.tls_version not in seen:
             verdict = None
-    ep.broker_suite_check = verdict if verdict in (BROKER_SUITE_CLEAN, BROKER_SUITE_WEAK) else None
+    if verdict not in (BROKER_SUITE_CLEAN, BROKER_SUITE_WEAK):
+        verdict = None
+    ep.tls_suite_check = verdict
+    ep.tls_weak_suites = names if verdict == BROKER_SUITE_WEAK else None
 
 
 def _scan_one_redis_target(
