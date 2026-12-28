@@ -1016,13 +1016,23 @@ the server, and accepting a path string from a browser is the path-traversal cla
 
 ### Findings produced
 
-OpenAPI scan results appear in the standard findings table as `CryptoEndpoint(protocol="OPENAPI")` rows:
+OpenAPI scan results are stored as `CryptoEndpoint(protocol="OPENAPI")` rows, and two of them are also **findings** (scoring v4.3, Phase 278), on the report, the dashboard, the /print page, Compare, Trends, notifications, merge and the `findings-*.json` file:
 
-| Finding type | Severity | Description |
-|-------------|----------|-------------|
-| Security scheme declaration | INFO | JWT/OAuth2/API-key security scheme found in spec |
-| Plaintext server | HIGH | `http://` (non-TLS) server URL declared in spec — feeds `agility_openapi_plaintext_ratio` scoring penalty |
-| Unauthenticated endpoint | MEDIUM | Path operation with no security requirement declared |
+| Row (`service_detail`) | Finding title | Severity |
+|------------------------|---------------|----------|
+| `security_scheme:<name>` | none (inventory; INFO) | INFO |
+| `plaintext_server` | API spec declares a plaintext HTTP server | HIGH |
+| `unauthenticated_operations` | API operations without authentication | MEDIUM |
+
+What the rows and findings say, and what they do not:
+
+- **Read from the spec, not tested.** Both findings end "This was read from the spec; it was not tested against the server." The spec states what a client is told to do. QUIRK does not connect to the spec's servers to check them, except through the optional `--fuzz` run against the configured target.
+- **One row per server, one row per API.** A server URL is stored as its host plus the port it declares, or 80 for `http://` and 443 for `https://` when none is declared, so `http://api.example.com:8080/v1` is `api.example.com`, port 8080. User information in the URL (`user:pw@`) is dropped and never stored. IPv6 literals (`http://[2001:db8::1]:8080`) and server variables (their default values) are read. All operations without a security requirement are one row, with the total count and the first 20 `METHOD path` entries, and the number left out. Swagger 2.0 specs are read through `host`, `basePath` and `schemes`: `schemes` containing `http` is a plaintext server, and a spec without `schemes` or `host` raises nothing.
+- **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. A server entry that names no usable host (a relative URL such as `/v1`) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host.
+- **Default ports.** With no declared port the finding is filed at port 80 for a plaintext server and 443 for operations on an `https://` server.
+- **One finding with the fuzzer.** When the same scan also runs `--fuzz` against a spec that declares authentication and a plaintext server, you get the one HIGH finding above, with a sentence that credentials sent to the server would travel unencrypted. The fuzzer's own MEDIUM `http_creds` finding is not shown beside it. A spec that has only loopback plaintext servers raises neither.
+- **Findings never close by themselves.** A later clean scan, a scan without a spec and a scan of a different spec all leave both findings open, because no stored evidence says which spec a scan read. After you fix the spec, scan again with the corrected spec, check the report, and close the ticket by hand.
+- **A removed score term.** Scoring 4.0 to 4.2 also charged a plaintext server through `agility_openapi_plaintext_ratio`. It is gone in 4.3: the HIGH finding's severity ceiling is the one charge. The removed weight, like `agility_fuzz_crypto_posture_ratio`, is still accepted in a config and ignored (see "Scoring weights").
 
 ---
 
@@ -1282,8 +1292,8 @@ after a forged request got a 2xx and before the row is written, and it counts ag
 `--fuzz-budget`. `http_creds` is
 one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
 (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
-a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
-to an `http://` URL.
+a credential was given. Swagger 2.0 `schemes`/`host` are not read for this row (the OpenAPI scanner reads them for its own HIGH finding above). QUIRK never sends a credential
+to an `http://` URL. When the same scan read an OpenAPI plaintext server, only the HIGH "API spec declares a plaintext HTTP server" finding is shown and this one is not.
 
 - **Where they appear.** The findings are in the findings list of the Executive and Technical
   reports, the dashboard, the /print page, Compare, Trends, notifications, merge, and the
@@ -1312,6 +1322,7 @@ to an `http://` URL.
   differ (a hostname on one side, an IP address on the other) both findings stand.
 - **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
   for REST fuzz rows. Check the endpoint again with `--fuzz` and close the ticket by hand.
+- **The command-line report lists them (4.3).** Before 4.3 a `--fuzz` run stored its rows but left them out of the CLI report, its score, the CBOM input and its exports, so the CLI could show a good score while the dashboard showed the same scan as POOR. The CLI now lists the same fuzz findings and scores the same.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
@@ -1320,17 +1331,9 @@ to an `http://` URL.
 
 ### Scoring impact
 
-`alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows count in `fuzz_finding_count`, which drives
-the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
-"Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
-`hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
-do. The count reads each row's stored severity, not the observation marker, so a row stored by an
-earlier release as CRITICAL or HIGH (including an unmarked `alg_confusion`, `cipher_weak`,
-`tls_downgrade_accepted` or `hsts_missing` row that raises no finding) still counts. INFO
-`probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
-unreachable.
+A fuzz row costs points only through the finding it raises. Until scoring 4.2 `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows were also counted by the agility driver "Active REST fuzz crypto-posture findings" (`agility_fuzz_crypto_posture_ratio`, weight 4.0); that driver is removed in scoring v4.3 because it charged the same fact a second time. A stored row that raises no finding (an unmarked row written before Phase 271, whatever its stored severity) moves the score by nothing. `fuzz_finding_count` stays in the evidence as information only. INFO `probe_skipped` rows are never counted.
 
-Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
+Every fuzz finding counts through the severity ceilings: one open CRITICAL limits the score to
 34, one open HIGH to 69, and an open MEDIUM to 95. These are ceilings the computed score is
 compressed onto, not the score itself. See [Report Interpretation, section 3.6](report-interpretation.md)
 for the ceiling rules and the measured movement under scoring v4.2.
@@ -1439,6 +1442,54 @@ intelligence:
   profile: "balanced"   # lenient|balanced|strict
   calibration_overrides: {}
 ```
+
+### Scoring weights (scoring v4.3)
+
+These are the 38 weights of `SCORE_WEIGHTS` in `quirk/intelligence/scoring.py`, with their base values (profile `balanced`, no overrides). A `calibration_overrides` key must be one of these names. Together the weights add up to 285.0. The list below was compared with the code by a command, not by eye.
+
+| Weight | Base value |
+|--------|-----------|
+| `hygiene_plaintext_http_ratio` | 18.0 |
+| `hygiene_http_on_tls_ratio` | 16.0 |
+| `hygiene_scan_error_rate` | 6.0 |
+| `modern_tls_legacy_versions_ratio` | 14.0 |
+| `modern_tls_unknown_ratio` | 6.0 |
+| `modern_tls_scan_error_rate` | 5.0 |
+| `identity_expired_ratio` | 14.0 |
+| `identity_expiring_ratio` | 7.0 |
+| `identity_self_signed_ratio` | 9.0 |
+| `identity_mtls_ratio_bonus` | 6.0 |
+| `identity_kerberos_weak_etype_ratio` | 10.0 |
+| `identity_saml_weak_signing_ratio` | 8.0 |
+| `identity_dnssec_weak_algo_ratio` | 8.0 |
+| `identity_smime_weak_signing_count` | 2.0 |
+| `identity_smime_expired_count` | 2.0 |
+| `identity_smime_weak_key_count` | 2.0 |
+| `identity_adcs_weak_template_count` | 2.0 |
+| `identity_adcs_misconfig_count` | 2.0 |
+| `identity_adcs_weak_signing_count` | 2.0 |
+| `identity_adcs_coverage_gap_count` | 2.0 |
+| `dar_db_plaintext_ratio` | 12.0 |
+| `dar_db_weak_ssl_ratio` | 6.0 |
+| `dar_storage_unencrypted_ratio` | 12.0 |
+| `dar_storage_aws_managed_ratio` | 4.0 |
+| `dar_vault_weak_ratio` | 8.0 |
+| `dar_k8s_unencrypted_ratio` | 10.0 |
+| `dar_k8s_inaccessible_ratio` | 4.0 |
+| `motion_email_plaintext_ratio` | 12.0 |
+| `motion_email_weak_cipher_ratio` | 6.0 |
+| `motion_broker_plaintext_ratio` | 14.0 |
+| `motion_broker_weak_tls_ratio` | 8.0 |
+| `motion_broker_weak_cipher_ratio` | 6.0 |
+| `agility_unknown_ratio` | 6.0 |
+| `agility_rsa_only_penalty` | 8.0 |
+| `agility_unverified_key_type_penalty` | 8.0 |
+| `agility_pqc_hybrid_bonus` | 8.0 |
+| `agility_weak_jwt_alg_ratio` | 6.0 |
+| `agility_codesign_weak_algo_ratio` | 6.0 |
+| Total (38 weights) | 285.0 |
+
+**Two weights were removed in scoring v4.3:** `agility_openapi_plaintext_ratio` (4.0) and `agility_fuzz_crypto_posture_ratio` (4.0). Each charged a fact that the severity ceiling of its finding already charges, so the same weakness cost points twice. A `config.yaml` or `calibration_overrides` that still names either one loads without an error or a warning, and the value has no effect. The earlier removal of `agility_has_ecdsa_bonus` (Phase 234) behaves the same way.
 
 ---
 

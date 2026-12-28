@@ -8,15 +8,33 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say plainly what they could not
 check. The first scan after upgrading can show new scan errors, and lower confidence, on targets where checks were
-silently lost before. Scoring rules are unchanged.
+silently lost before.
 
 The broker scanner now probes broker-only hosts, names the type of a TLS broker from its own greeting, and
 closes a weak-cipher finding only on proof. RSA-PSS certificate keys and API fuzzing under the spec's base path
 are handled as what they are. **A scan now contacts the broker default ports (Kafka 9092 to 9094, RabbitMQ 5672 and
-5671, Redis 6379 and 6380) on more hosts than before.** Scoring rules are unchanged.
+5671, Redis 6379 and 6380) on more hosts than before.**
+
+**Scoring 4.3: scores change on upgrade, in both directions, and are not comparable with 4.2 or earlier.** The
+curve and the ceilings are unchanged. What changed is which stored rows reach a ceiling or a counter. Measured on the
+project's fixture families (171) and on a clean companion estate that scores 75: 4 families rose, 14 fell, 1 is no
+longer computed, 18 moved without a change of the headline number and 134 did not move; against the clean estate
+6 rose, 12 fell and 142 did not move. Each change was traced to a single rule by reverting the rules one at a time. The largest fall
+is 16 points for a family (84 to 68) and 14 for the estate (75 to 61): a broker or mail port that accepts a weak suite
+beside a better one is now a HIGH finding, and a HIGH finding limits the score to 61. The largest rise is 2 points: an
+estate that also holds an OpenAPI or REST fuzz scan error goes from 71 to 73 because the same row was charged twice
+(the scan error itself still costs two points), and an estate with a directory that has no AD CS container goes from
+73 to 75 because that is no longer counted as an error. The dashboard rescored every stored scan with the running
+code, so after the upgrade a delta between two stored scans stays honest; a saved 4.2 report keeps its 4.2 number,
+and only the Executive page shows the scoring version.
 
 ### Changed
 
+- OpenAPI specs: a plaintext `http://` server in the spec is the HIGH finding "API spec declares a plaintext HTTP server" and operations with no security requirement are the MEDIUM finding "API operations without authentication", on the report, the dashboard and /print. They are read from the spec and say so. A server on `localhost`, `*.localhost`, 127.0.0.0/8 or `::1` is an INFO row. The two findings never close by themselves, because no stored evidence says which spec a scan read: close the ticket by hand after you fix the spec. Server URLs are stored as host plus port with no user information, Swagger 2 `host` and `schemes` are read, and all operations without a requirement are one row per API.
+- Scoring: the two agility weights `agility_openapi_plaintext_ratio` and `agility_fuzz_crypto_posture_ratio` are removed, because the severity ceiling of the finding already charges the fact. A config that still sets either one loads without a warning and the value is ignored.
+- Weak suites: a Kafka, RabbitMQ, Redis or mail port whose complete suite check found a weak suite raises "Weak cipher suite on broker TLS endpoint" or "Weak cipher suite on email TLS endpoint" (HIGH) also when the suite the server negotiates first is better, and the text says what is true of the suites (no encryption, no server authentication, export-grade or broken cipher, no forward secrecy). ECDHE and DHE with AES-CBC are not flagged. Mail ports get the same two-step check as brokers: about 170 connections per port when a weak suite is found at once and about 413 otherwise, under a 240-second deadline per port, and a mail server may throttle or log them. The first rescan after the upgrade can show new HIGH findings.
+- Score not computed: when the server cannot build or score the evidence, the dashboard and `/api/scan/latest` say "Not computed" with a fixed reason, never a score of 0 or POOR. Confidence is null in that case, not 0.
+- Identity counters read what their finding reads: an S/MIME certificate counts once and is identified by its SHA-256 fingerprint (a second certificate that shared a serial number appears after a rescan), AD CS facts are read from delimited tokens instead of substrings, DNSSEC NSEC and DS mismatch cost identity points, and a directory that reports no AD CS container costs nothing.
 - Broker scanner: every target host on which the port scan found any open port is now probed on the broker default
   ports, not only hosts with a TLS listener, a recorded plaintext Redis or a `broker_targets` entry. No new port is
   added. RabbitMQ credentials and the management probe still go only to those three kinds of host, also with
@@ -39,6 +57,11 @@ are handled as what they are. **A scan now contacts the broker default ports (Ka
 
 ### Fixed
 
+- A `--fuzz` scan's REST fuzz findings, including a CRITICAL algorithm confusion, are in the command-line report, its score, the CBOM input and its exports. Before, the dashboard showed them and the CLI did not, so a scan could read 84 GOOD on the command line and 34 POOR on the dashboard. A real `--fuzz` run no longer fails with a datetime error while writing its report, and a resumed scan keeps its fuzz rows.
+- A mail server that limits connections (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, a close before the greeting, or an sslyze run that ended no TLS command) is no longer charged as missing STARTTLS or as plaintext, raises no finding and closes none. Its row says `NOT_ANSWERED` or `sslyze_fallback = not_conclusive`. A port no worker was free for says `no_sslyze_slot` or `NOT_ASSESSED`.
+- A mail finding closes on its own port's row, only when a complete check of that port read `clean`. The TLS scanner's "unknown, not TLS" row on a STARTTLS port no longer keeps it open. A reset, a close or a timeout is no longer read as a refused suite.
+- Closing "Weak cipher suite on email TLS endpoint" is no longer possible after TLS 1.3 is switched on while weak TLS 1.2 suites remain.
+- Reports no longer print `user:pw@` stored in older OpenAPI rows (the Technical report, the HTML endpoint inventory, the scan list target and Compare).
 - Broker TLS rows on a port you list in `broker_targets` are named after the broker that answers (Redis PING, Kafka
   ApiVersions, AMQP header), so a TLS Redis reads REDIS-TLS and RabbitMQ AMQPS instead of KAFKA-TLS. A port nobody
   answers keeps a best-guess label, and the finding says the type could not be confirmed. A Redis TLS row on a
@@ -48,7 +71,7 @@ are handled as what they are. **A scan now contacts the broker default ports (Ka
   broker row with a TLS version closed it, also when TLS 1.3 had been added beside the same weak suites. The first
   rescan after upgrading is needed before an old finding can close. Each enumerated TLS broker port costs about 400
   extra connections, and brokers may log many failed handshakes while it runs. A weak suite that is not the stored
-  suite still raises no finding.
+  suite now raises the finding too (scoring 4.3).
 - Two broker rows with no TLS version never stand beside a successful row of the same host and port.
 
 - AD CS: a CA certificate returned as `cACertificate;binary`, or under any other attribute option, is now read, so a

@@ -229,7 +229,9 @@ dashboard refuses the submission outright rather than degrading.
 
 No detail fields. The email scanner probes its own fixed 7-port table (25, 465, 587, 143, 993,
 110, 995) on every host where the port scan found a TLS listener or any other open port. Requires
-`sslyze`.
+`sslyze`. From scoring 4.3 each port also gets the complete suite check, about 170 to 420 connections per
+port, inside a 240-second deadline per port; a mail server may throttle or log them (see the
+[operators guide](operators-guide.md), "Email scanner").
 
 **The mail hosts must appear in `targets`, and the port scan must find at least one open port on
 each** — in the multihost profile that is `10.80.0.120` (Postfix: SMTP/SMTPS/submission) and

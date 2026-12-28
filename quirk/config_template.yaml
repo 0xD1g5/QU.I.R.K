@@ -212,7 +212,7 @@ connectors:
 #                            #   balanced — default (1.0x multipliers)
 #                            #   lenient  — 0.7x agility + identity weights (relaxed posture)
 #   # calibration_overrides: # Fine-tune individual weight keys (advanced)
-#   #   agility_high_impact_ratio: 14.0
+#   #   agility_rsa_only_penalty: 4.0
 
 # -- Security hardening (Phase 57 / HARDEN-SCAN-01..06) --------------------
 # These knobs disable safety checks that protect against SSRF and credential

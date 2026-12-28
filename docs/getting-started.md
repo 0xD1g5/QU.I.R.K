@@ -149,7 +149,7 @@ quirk analyze-token @/tmp/token.txt --json
 
 ## 6. Analyze an OpenAPI Spec
 
-Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations:
+Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations. A plaintext server (other than `localhost`) is the HIGH finding "API spec declares a plaintext HTTP server" and unauthenticated operations are the MEDIUM finding "API operations without authentication". Both are read from the spec and not tested against the server, and neither closes by itself: fix the spec, scan again and close the ticket by hand:
 
 ```bash
 # Local file (default; no network required)

@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,496 lines, in reading order.
+Five guides, 9,614 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -271,7 +271,7 @@ quirk analyze-token @/tmp/token.txt --json
 
 ### 6. Analyze an OpenAPI Spec
 
-Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations:
+Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations. A plaintext server (other than `localhost`) is the HIGH finding "API spec declares a plaintext HTTP server" and unauthenticated operations are the MEDIUM finding "API operations without authentication". Both are read from the spec and not tested against the server, and neither closes by itself: fix the spec, scan again and close the ticket by hand:
 
 ```bash
 # Local file (default; no network required)
@@ -1770,13 +1770,23 @@ the server, and accepting a path string from a browser is the path-traversal cla
 
 #### Findings produced
 
-OpenAPI scan results appear in the standard findings table as `CryptoEndpoint(protocol="OPENAPI")` rows:
+OpenAPI scan results are stored as `CryptoEndpoint(protocol="OPENAPI")` rows, and two of them are also **findings** (scoring v4.3, Phase 278), on the report, the dashboard, the /print page, Compare, Trends, notifications, merge and the `findings-*.json` file:
 
-| Finding type | Severity | Description |
-|-------------|----------|-------------|
-| Security scheme declaration | INFO | JWT/OAuth2/API-key security scheme found in spec |
-| Plaintext server | HIGH | `http://` (non-TLS) server URL declared in spec — feeds `agility_openapi_plaintext_ratio` scoring penalty |
-| Unauthenticated endpoint | MEDIUM | Path operation with no security requirement declared |
+| Row (`service_detail`) | Finding title | Severity |
+|------------------------|---------------|----------|
+| `security_scheme:<name>` | none (inventory; INFO) | INFO |
+| `plaintext_server` | API spec declares a plaintext HTTP server | HIGH |
+| `unauthenticated_operations` | API operations without authentication | MEDIUM |
+
+What the rows and findings say, and what they do not:
+
+- **Read from the spec, not tested.** Both findings end "This was read from the spec; it was not tested against the server." The spec states what a client is told to do. QUIRK does not connect to the spec's servers to check them, except through the optional `--fuzz` run against the configured target.
+- **One row per server, one row per API.** A server URL is stored as its host plus the port it declares, or 80 for `http://` and 443 for `https://` when none is declared, so `http://api.example.com:8080/v1` is `api.example.com`, port 8080. User information in the URL (`user:pw@`) is dropped and never stored. IPv6 literals (`http://[2001:db8::1]:8080`) and server variables (their default values) are read. All operations without a security requirement are one row, with the total count and the first 20 `METHOD path` entries, and the number left out. Swagger 2.0 specs are read through `host`, `basePath` and `schemes`: `schemes` containing `http` is a plaintext server, and a spec without `schemes` or `host` raises nothing.
+- **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. A server entry that names no usable host (a relative URL such as `/v1`) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host.
+- **Default ports.** With no declared port the finding is filed at port 80 for a plaintext server and 443 for operations on an `https://` server.
+- **One finding with the fuzzer.** When the same scan also runs `--fuzz` against a spec that declares authentication and a plaintext server, you get the one HIGH finding above, with a sentence that credentials sent to the server would travel unencrypted. The fuzzer's own MEDIUM `http_creds` finding is not shown beside it. A spec that has only loopback plaintext servers raises neither.
+- **Findings never close by themselves.** A later clean scan, a scan without a spec and a scan of a different spec all leave both findings open, because no stored evidence says which spec a scan read. After you fix the spec, scan again with the corrected spec, check the report, and close the ticket by hand.
+- **A removed score term.** Scoring 4.0 to 4.2 also charged a plaintext server through `agility_openapi_plaintext_ratio`. It is gone in 4.3: the HIGH finding's severity ceiling is the one charge. The removed weight, like `agility_fuzz_crypto_posture_ratio`, is still accepted in a config and ignored (see "Scoring weights").
 
 ---
 
@@ -2036,8 +2046,8 @@ after a forged request got a 2xx and before the row is written, and it counts ag
 `--fuzz-budget`. `http_creds` is
 one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
 (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
-a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
-to an `http://` URL.
+a credential was given. Swagger 2.0 `schemes`/`host` are not read for this row (the OpenAPI scanner reads them for its own HIGH finding above). QUIRK never sends a credential
+to an `http://` URL. When the same scan read an OpenAPI plaintext server, only the HIGH "API spec declares a plaintext HTTP server" finding is shown and this one is not.
 
 - **Where they appear.** The findings are in the findings list of the Executive and Technical
   reports, the dashboard, the /print page, Compare, Trends, notifications, merge, and the
@@ -2066,6 +2076,7 @@ to an `http://` URL.
   differ (a hostname on one side, an IP address on the other) both findings stand.
 - **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
   for REST fuzz rows. Check the endpoint again with `--fuzz` and close the ticket by hand.
+- **The command-line report lists them (4.3).** Before 4.3 a `--fuzz` run stored its rows but left them out of the CLI report, its score, the CBOM input and its exports, so the CLI could show a good score while the dashboard showed the same scan as POOR. The CLI now lists the same fuzz findings and scores the same.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
@@ -2074,17 +2085,9 @@ to an `http://` URL.
 
 #### Scoring impact
 
-`alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows count in `fuzz_finding_count`, which drives
-the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
-"Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
-`hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
-do. The count reads each row's stored severity, not the observation marker, so a row stored by an
-earlier release as CRITICAL or HIGH (including an unmarked `alg_confusion`, `cipher_weak`,
-`tls_downgrade_accepted` or `hsts_missing` row that raises no finding) still counts. INFO
-`probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
-unreachable.
+A fuzz row costs points only through the finding it raises. Until scoring 4.2 `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows were also counted by the agility driver "Active REST fuzz crypto-posture findings" (`agility_fuzz_crypto_posture_ratio`, weight 4.0); that driver is removed in scoring v4.3 because it charged the same fact a second time. A stored row that raises no finding (an unmarked row written before Phase 271, whatever its stored severity) moves the score by nothing. `fuzz_finding_count` stays in the evidence as information only. INFO `probe_skipped` rows are never counted.
 
-Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
+Every fuzz finding counts through the severity ceilings: one open CRITICAL limits the score to
 34, one open HIGH to 69, and an open MEDIUM to 95. These are ceilings the computed score is
 compressed onto, not the score itself. See [Report Interpretation, section 3.6](report-interpretation.md)
 for the ceiling rules and the measured movement under scoring v4.2.
@@ -2193,6 +2196,54 @@ intelligence:
   profile: "balanced"   # lenient|balanced|strict
   calibration_overrides: {}
 ```
+
+#### Scoring weights (scoring v4.3)
+
+These are the 38 weights of `SCORE_WEIGHTS` in `quirk/intelligence/scoring.py`, with their base values (profile `balanced`, no overrides). A `calibration_overrides` key must be one of these names. Together the weights add up to 285.0. The list below was compared with the code by a command, not by eye.
+
+| Weight | Base value |
+|--------|-----------|
+| `hygiene_plaintext_http_ratio` | 18.0 |
+| `hygiene_http_on_tls_ratio` | 16.0 |
+| `hygiene_scan_error_rate` | 6.0 |
+| `modern_tls_legacy_versions_ratio` | 14.0 |
+| `modern_tls_unknown_ratio` | 6.0 |
+| `modern_tls_scan_error_rate` | 5.0 |
+| `identity_expired_ratio` | 14.0 |
+| `identity_expiring_ratio` | 7.0 |
+| `identity_self_signed_ratio` | 9.0 |
+| `identity_mtls_ratio_bonus` | 6.0 |
+| `identity_kerberos_weak_etype_ratio` | 10.0 |
+| `identity_saml_weak_signing_ratio` | 8.0 |
+| `identity_dnssec_weak_algo_ratio` | 8.0 |
+| `identity_smime_weak_signing_count` | 2.0 |
+| `identity_smime_expired_count` | 2.0 |
+| `identity_smime_weak_key_count` | 2.0 |
+| `identity_adcs_weak_template_count` | 2.0 |
+| `identity_adcs_misconfig_count` | 2.0 |
+| `identity_adcs_weak_signing_count` | 2.0 |
+| `identity_adcs_coverage_gap_count` | 2.0 |
+| `dar_db_plaintext_ratio` | 12.0 |
+| `dar_db_weak_ssl_ratio` | 6.0 |
+| `dar_storage_unencrypted_ratio` | 12.0 |
+| `dar_storage_aws_managed_ratio` | 4.0 |
+| `dar_vault_weak_ratio` | 8.0 |
+| `dar_k8s_unencrypted_ratio` | 10.0 |
+| `dar_k8s_inaccessible_ratio` | 4.0 |
+| `motion_email_plaintext_ratio` | 12.0 |
+| `motion_email_weak_cipher_ratio` | 6.0 |
+| `motion_broker_plaintext_ratio` | 14.0 |
+| `motion_broker_weak_tls_ratio` | 8.0 |
+| `motion_broker_weak_cipher_ratio` | 6.0 |
+| `agility_unknown_ratio` | 6.0 |
+| `agility_rsa_only_penalty` | 8.0 |
+| `agility_unverified_key_type_penalty` | 8.0 |
+| `agility_pqc_hybrid_bonus` | 8.0 |
+| `agility_weak_jwt_alg_ratio` | 6.0 |
+| `agility_codesign_weak_algo_ratio` | 6.0 |
+| Total (38 weights) | 285.0 |
+
+**Two weights were removed in scoring v4.3:** `agility_openapi_plaintext_ratio` (4.0) and `agility_fuzz_crypto_posture_ratio` (4.0). Each charged a fact that the severity ceiling of its finding already charges, so the same weakness cost points twice. A `config.yaml` or `calibration_overrides` that still names either one loads without an error or a warning, and the value has no effect. The earlier removal of `agility_has_ecdsa_bonus` (Phase 234) behaves the same way.
 
 ---
 
@@ -4906,14 +4957,15 @@ to know before wiring `--fuzz` into automation:
   run, emitted when the spec's top-level `servers` list has an `http://` URL and the spec declares
   authentication (`components.securitySchemes`, Swagger 2.0 `securityDefinitions`, or a top-level
   `security` list). It does not depend on whether you passed a credential, and no credential is
-  ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not counted:
-  only top-level `servers` are read, the same rule the OpenAPI scanner uses for its
-  `plaintext_server` row. Being MEDIUM, it does not count toward the fuzz posture score input.
+  ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not read for
+  this row; the OpenAPI scanner reads them for its own finding. Since 4.3, when the same scan also read
+  a spec with a plaintext server, you see one HIGH "API spec declares a plaintext HTTP server" finding
+  (with a sentence about the credentials) and not this MEDIUM beside it.
 - **Fuzz results are findings that move the score (Phase 271, scoring v4.2).** The five result
   kinds (`alg_confusion`, `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`, `http_creds`)
   appear as findings in the findings list of the report, the dashboard and the /print page, with the
   titles and severities listed in [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes).
-  They move the readiness score through the existing consequence ceilings: one open CRITICAL
+  Since 4.3 the command-line report lists them too, and its score equals the dashboard's. They move the readiness score through the existing consequence ceilings, and only through them (the agility driver that also charged them in 4.2 is removed): one open CRITICAL
   finding (such as `alg_confusion`) caps the score at the top of the POOR band, and one open HIGH
   finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
   carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
@@ -5979,6 +6031,38 @@ only, when TLS was actually negotiated), "Weak cipher suite on email TLS endpoin
 "Non-PFS cipher suite on email TLS endpoint". Requires no extra — `sslyze` is a core
 dependency.
 
+**Weak suites and what a scan costs a mail server (Phase 278, scoring 4.3).** Mail ports get the same
+complete suite check as brokers, in two steps, so that a mail server that throttles noisy clients is not
+asked more than it needs to be:
+
+| Case | Connections per port | Measured time per port (loopback) |
+|------|---------------------|-----------------------------------|
+| The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | 0.2 to 0.4 s |
+| Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | 0.4 to 0.5 s |
+| A server that resets instead of sending an alert | 413 plus 4 (two confirmations and one control handshake) | about 1 s |
+| STARTTLS not offered | 2 | 0.1 s |
+| TLS 1.0 or 1.1 only | about 417 | 0.4 s |
+
+The second step runs only when the first step finished and found no weak suite, and after the other
+work on that port. A step that stalls or is refused gives an empty verdict and no second step. Each
+port has a deadline of **240 seconds** (`EMAIL_PORT_DEADLINE_SECONDS` in `quirk/scanner/email_scanner.py`)
+for the whole check; the first step is stopped at 220 so that **20 seconds** (`EMAIL_FALLBACK_RESERVE_SECONDS`)
+remain for one plain handshake, which means a slow server never loses its negotiated version, suite or
+certificate fields: it gets an empty verdict only. On a link with 100 ms round trips both steps take
+about 100 seconds per port; at 250 ms they need about 258 seconds, so the second step is cut and the
+verdict stays empty. **A mail server may throttle or log the connections** (Postfix logs "Connection rate
+limit exceeded"; Dovecot logs dropped logins); if you see that, scan fewer hosts at once or allow-list
+the scanner. Per host, at most 3 sslyze workers, 7 built-in-check workers and 2 confirmation workers are
+used at a time, and at most 64, 64 and 32 across the scan, so a few stalling mail servers cannot take all of
+them. A port that finds no worker free for sslyze reads `sslyze_fallback = no_sslyze_slot`; one that finds
+none for the built-in check either reads `tls_blocker_reason = NOT_ASSESSED`, and the scan prints one
+warning naming the count and the ports. A mail server that accepts the connection and then limits it
+(an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting) gives
+`tls_blocker_reason = NOT_ANSWERED`; if sslyze connected but ended no TLS command it reads
+`sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
+Report Interpretation §5.3). An SMTP 4xx after EHLO, or a refusal in the middle of the dialogue, is still a
+scan error and still costs points (ledger row 261228-mail-mid-dialogue-refusals-charge-scan-error).
+
 From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
 STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
 A server that offers STARTTLS and then fails the upgrade is still a scan error. A mail port
@@ -6080,7 +6164,7 @@ the one suite the broker row stores, but it closes only on proof about all suite
 it when the scan finished a complete suite enumeration of that host and port (TLS 1.0, 1.1, 1.2 and
 1.3, all four finished) that accepted at least one suite and found no weak one, or when the port now
 answers in plaintext only (the plaintext finding then applies). The verdict is stored per row as
-`broker_suite_check` (`clean`, `weak`, or empty). It stays open although the server was fixed when:
+`tls_suite_check` (`clean`, `weak`, or empty), with the weak suite names beside it in `tls_weak_suites`. It stays open although the server was fixed when:
 
 - the finding comes from a scan made before this release: the verdict is empty, and one complete
   rescan after the fix is needed;
@@ -6105,12 +6189,25 @@ shared cipher" lines, Kafka logged "Unexpected error ... closing connection" war
 logged "client unexpectedly closed TCP connection" warnings. The lab brokers stayed healthy and
 answered afterwards, also after 400 extra connections on each of their four TLS ports.
 
-**A weak suite beside a better one may raise no finding.** A broker that accepts a weak suite but
-negotiates a better one first, for example a server that offers TLS 1.3 and still accepts weak TLS
-1.2 suites, stores the better suite and may raise no "Weak cipher suite on broker TLS endpoint"
-finding, although the verdict says `weak` and the finding cannot close. Raising it moves scores and
-is planned for the next scoring release (ledger row
-261228-broker-weak-suite-not-stored-raises-no-finding).
+**A weak suite beside a better one raises the finding (Phase 278, scoring 4.3).** A broker that accepts a
+weak suite but negotiates a better one first, for example a server that offers TLS 1.3 and still accepts
+weak TLS 1.2 suites, used to store only the better suite and raise no finding. The finding is now raised
+from the complete check's verdict (`weak`), also when the stored suite is better and also when the row
+stores no TLS version, and the description names the weak suites and what is true of them: no encryption
+(NULL), no server authentication (anonymous), export-grade or broken cipher or hash (export, DES, 3DES,
+RC4, RC2, IDEA, MD5), or RSA or static key exchange with no forward secrecy. ECDHE and DHE suites with
+AES-CBC are not flagged, and an ECDHE suite is never called non-forward-secret. The suites that already
+cost points without a finding behind them (NULL, anonymous, export, DES, 3DES, RC4, RC2, IDEA, MD5) are
+now named by it, so an estate that holds one scores lower: the finding is HIGH and a HIGH finding limits
+the score to 61 on the clean companion estate (75 before; 84 to 68 for a family of one row). It closes
+only on a `clean` verdict of a later complete check of the same host and port; an empty verdict and a
+`weak` verdict both leave it open.
+
+A broker that resets or closes the connection, instead of sending a TLS alert, when QUIRK offers a
+switched-off TLS version is not read as refusing. A reset or close counts as a refusal only after a
+confirming handshake and a control handshake succeed, and a timeout never does. The same rule applies to
+mail ports. The check therefore costs four extra connections per port on such a server, and a server that
+cannot be confirmed keeps an empty verdict, never `clean`.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
@@ -6234,20 +6331,42 @@ The LDAP source needs `ldap3` from `quirk-scanner[adcs]`.
 ##### OpenAPI spec scanner
 
 `--openapi-spec FILE_OR_URL` parses a local spec file, or an HTTP(S) URL that is inside the
-scan targets, and emits `OPENAPI` rows for each security scheme
-(`security_scheme:<name>`), each plaintext `http://` server (`plaintext_server`), and each
-operation with no security requirement (`unauthenticated_endpoint:<METHOD> <path>`). A
-spec containing an external `$ref` is refused, and specs over 10 MB are rejected before
-parsing. Without the `[api]` extra the scanner returns a single `missing_extra` row
+scan targets, and emits `OPENAPI` rows: one per security scheme (`security_scheme:<name>`), one
+per plaintext `http://` server (`plaintext_server`, stored with the host and the port the server
+entry declares, or 80), and one per API for all operations with no security requirement
+(`unauthenticated_operations`, with the count and up to 20 `METHOD path` entries). OpenAPI 3
+`servers` and Swagger 2 `host`, `basePath` and `schemes` are read, and user information in a server
+URL is dropped. A spec containing an external `$ref` is refused, and specs over 10 MB are rejected
+before parsing. Without the `[api]` extra the scanner returns a single `missing_extra` row
 instead of scanning. See §3.2 for the interactive active fuzzer that builds on the same
 spec.
+
+Two of the rows are findings (scoring 4.3): HIGH "API spec declares a plaintext HTTP server" and
+MEDIUM "API operations without authentication". They are read from the spec and say so ("it was
+not tested against the server"): QUIRK does not call the servers the spec names. What to do with one:
+
+1. Open the spec and change the server entry to `https://` (HIGH), or add a security requirement to
+   the operations listed in the finding (MEDIUM), or confirm that they are meant to be public.
+2. Fix the server as well, because the spec is only the statement of what it should be: redirect or
+   close the plaintext HTTP port.
+3. Scan again with the corrected spec and check that the finding is gone from the new report.
+4. Close the ticket by hand. **OpenAPI findings never close by themselves**: no stored evidence says
+   which spec a scan read, so a scan with no spec, a spec that failed to load or another spec cannot
+   prove the fix, and QUIRK refuses to close on any of them.
+
+A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is shown as an INFO
+row and raises no finding (a development entry). Any other host, a private address included,
+raises the HIGH. A server entry with no usable host raises one HIGH under host `unknown` that says
+so. The MEDIUM is still raised for a spec whose only server is loopback. Two scans or two pushed
+payloads that name the same server give one finding in a merged view, and its text says how many
+scans declare it.
 
 ##### REST crypto-posture fuzzer
 
 `--fuzz` (with `--openapi-spec`) sends a bounded number of live requests to the API:
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
 (`cipher_weak`), a missing HSTS header on an HTTPS response (`hsts_missing`), a spec that declares authentication
-and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
+and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested, and replaced by the HIGH OpenAPI finding when the same scan also found a plaintext server in the spec), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
 (`alg_confusion`). It sends its probes under the base path the spec declares (for example `/v1`),
 while the host and port stay the configured target's. It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
@@ -8734,12 +8853,11 @@ that specific host:port and found the finding gone, not merely to have not seen 
 #### Known limitations
 
 These cases can leave a fixed finding reading `not_observed` when it could have closed. Almost none
-of them can mark a finding closed that is not fixed. The one known exception is the email scanner:
-"Weak cipher suite on email TLS endpoint" can read closed when TLS 1.3 is enabled and the weak TLS
-1.2 suites are still accepted, because the email row stores only the first suite of the highest
-protocol version (ledger row 261228-email-weak-cipher-closes-when-tls13-enabled). The broker scanner
-had the same gap and now closes only on a complete suite check, see "When 'Weak cipher suite on broker
-TLS endpoint' closes" in §6.2. The generic TLS scanner is not affected, as its weak-cipher findings
+of them can mark a finding closed that is not fixed. The earlier exception, the email scanner's "Weak cipher suite on email TLS endpoint" reading closed
+when TLS 1.3 was enabled and weak TLS 1.2 suites were still accepted
+(ledger row 261228-email-weak-cipher-closes-when-tls13-enabled), is fixed in scoring 4.3: broker and
+mail findings close only on a `clean` complete suite check of the same port, see "When 'Weak cipher suite
+on broker TLS endpoint' closes" in §6.2. The OpenAPI findings never close by themselves. The generic TLS scanner is not affected, as its weak-cipher findings
 read every accepted suite.
 
 - **Cached fingerprint results.** A scan that reused cached fingerprint results did not recheck
