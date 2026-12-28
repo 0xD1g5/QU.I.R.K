@@ -5859,10 +5859,11 @@ def main():
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
-            _gate = _broker_gate_skip(
-                _recorder, cfg.connectors.enable_broker, cfg_broker_skip)
-            if _gate is not None:
-                return _gate
+            # The flag is read here, not only in the helper: the connector backstop
+            # test derives each phase's enable flag from its own guard.
+            if not cfg.connectors.enable_broker or cfg_broker_skip:
+                return _broker_gate_skip(
+                    _recorder, cfg.connectors.enable_broker, cfg_broker_skip)
             # Phase 190 / TRIAGE-06 / RQ-1: union tls_targets-derived hosts with
             # explicit connectors.broker_targets hosts, so a host declared ONLY in
             # broker_targets (contributing no tls_targets entry) still reaches the
