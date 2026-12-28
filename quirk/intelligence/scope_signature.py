@@ -487,8 +487,9 @@ def broker_weak_cipher_check_allows_closure(endpoints: Any) -> bool:
     "Weak cipher suite on broker TLS endpoint" finding?
 
     The row stores one suite, so a handshake-level row says nothing about the other
-    suites the port accepts. Closure needs a complete enumeration (sslyze, TLS 1.2
-    and 1.3) of the port in this scan that found no flagged suite:
+    suites the port accepts. Closure needs a complete enumeration (sslyze, TLS 1.0,
+    1.1, 1.2 and 1.3 all finished, a suite accepted, none flagged; D-41) of the port
+    in this scan:
     ``broker_suite_check`` is ``clean`` on a broker TLS row and no broker TLS row
     there says ``weak``. NULL (not enumerated, partial, a row from before the
     column) and ``weak`` refuse. A port that now answers only in plaintext has no

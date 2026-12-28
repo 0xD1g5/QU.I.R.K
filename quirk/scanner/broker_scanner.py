@@ -469,6 +469,9 @@ def _tls_greeting(host: str, port: int, timeout: float, judge) -> bool:
 BROKER_SUITE_CLEAN = "clean"
 BROKER_SUITE_WEAK = "weak"
 
+# The commands whose results are stored on the row (D-41: TLS 1.0/1.1 feed the verdict only).
+_BROKER_STORED_ATTRS = frozenset({"tls_1_3_cipher_suites", "tls_1_2_cipher_suites"})
+
 _BROKER_PROTO_MAP = [
     ("tls_1_3_cipher_suites", "TLSv1.3", 4),
     ("tls_1_2_cipher_suites", "TLSv1.2", 3),
@@ -525,6 +528,9 @@ def _scan_one_sslyze_broker(
                 ScanCommand.CERTIFICATE_INFO,
                 ScanCommand.TLS_1_2_CIPHER_SUITES,
                 ScanCommand.TLS_1_3_CIPHER_SUITES,
+                # Phase 277 review D-41: asked for the suite verdict only (see below).
+                ScanCommand.TLS_1_0_CIPHER_SUITES,
+                ScanCommand.TLS_1_1_CIPHER_SUITES,
             },
         )
 
@@ -562,6 +568,12 @@ def _scan_one_sslyze_broker(
         # row where one did not has not looked for that version's suites (run_scan's
         # dedupe marks it). TLS 1.0 and 1.1 are in the map but never requested.
         finished = set()
+        # Phase 277 review D-41: the suite verdict looks at all four versions; the
+        # stored row (version, suite, flags, ``_enumerated``) keeps judging TLS 1.2
+        # and 1.3 only, so the TLS 1.0/1.1 results move no row, score or finding.
+        verdict_finished = set()
+        verdict_weak = False
+        accepted_versions: set = set()
 
         for attr, version_label, priority in _BROKER_PROTO_MAP:
             attempt = getattr(scan, attr, None)
@@ -572,6 +584,13 @@ def _scan_one_sslyze_broker(
                     continue
                 names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
             except Exception:
+                continue
+            verdict_finished.add(attr)
+            if names:
+                accepted_versions.add(version_label)
+                if any(is_weak_broker_cipher(n) for n in names):
+                    verdict_weak = True
+            if attr not in _BROKER_STORED_ATTRS:
                 continue
             finished.add(attr)
             if names:
@@ -590,11 +609,13 @@ def _scan_one_sslyze_broker(
         # Phase 277 review D-36: the verdict of this enumeration, judged on EVERY
         # accepted suite of both versions with the predicate the finding uses. The
         # row stores one suite only (the first of the highest version), so a weak
-        # TLS 1.2 suite behind a TLS 1.3 one would otherwise be invisible. One flagged
-        # suite is "weak" even when a command did not finish; "clean" needs both.
-        if any(is_weak_broker_cipher(n) for n in all_accepted_ciphers):
+        # TLS 1.2 suite behind a TLS 1.3 one would otherwise be invisible.
+        # D-41: "clean" needs all four commands finished, at least one accepted suite
+        # in total and none flagged; a flagged suite in any version is "weak".
+        ep._accepted_versions = accepted_versions  # transient, not a mapped column
+        if verdict_weak:
             ep.broker_suite_check = BROKER_SUITE_WEAK
-        elif ep._enumerated:
+        elif verdict_finished == {a for a, _, _ in _BROKER_PROTO_MAP} and accepted_versions:
             ep.broker_suite_check = BROKER_SUITE_CLEAN
         ep.tls_version = highest_version
         ep.cipher_suite = (
@@ -1579,6 +1600,12 @@ def _redis_suite_check(
     except Exception:
         return
     verdict = getattr(enumerated, "broker_suite_check", None)
+    if verdict == BROKER_SUITE_CLEAN:
+        # D-41: the handshake's version must be one the enumeration saw accepted
+        # (ssl names TLS 1.0 "TLSv1", sslyze "TLSv1.0").
+        seen = {"TLSv1" if v == "TLSv1.0" else v for v in getattr(enumerated, "_accepted_versions", ())}
+        if ep.tls_version not in seen:
+            verdict = None
     ep.broker_suite_check = verdict if verdict in (BROKER_SUITE_CLEAN, BROKER_SUITE_WEAK) else None
 
 

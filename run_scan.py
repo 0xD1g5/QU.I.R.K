@@ -1313,7 +1313,7 @@ def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
             dropped.update(id(e) for e in rows[1:])
 
     # Phase 277 review WR-01 / D-39: a row that completed with neither a version nor
-    # an error (sslyze finished, but the drivers ask only TLS 1.2 and 1.3, so a
+    # an error (sslyze finished, but the stored row judges only TLS 1.2 and 1.3, so a
     # TLS 1.0/1.1-only server leaves it empty) never stands beside a successful TLS
     # row of the same host:port. When no driver got a version, the one row that
     # names the endpoint stays (the same choice as for successful rows).
