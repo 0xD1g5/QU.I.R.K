@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,311 lines, in reading order.
+Five guides, 9,316 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -5813,6 +5813,11 @@ A Kerberos row that lists no encryption types (principal unknown, KRB-ERROR, unr
 proof that a weak encryption type is gone: a later scan that finds only such a row at that host
 and port leaves the earlier Kerberos finding open instead of marking it resolved. Findings of
 other protocols at the same host are judged as before.
+
+A weak encryption type is marked resolved only when the realm it was found in was read again. One
+domain controller can answer for more than one realm, so clean encryption types of another realm
+leave the finding open. If the realm was retired or renamed, the finding therefore stays open;
+the scan log names the realm that was not read again.
 
 Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
 standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the

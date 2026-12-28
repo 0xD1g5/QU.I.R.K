@@ -57,7 +57,8 @@ silently lost before. Scoring rules are unchanged.
 - Kerberos: a scan that could not reach a realm the host itself named, and found no encryption types, no longer marks
   an earlier weak-encryption finding (RC4, DES) as resolved. A Kerberos row with no encryption types never counts as
   proof that a weak type is gone, and when a realm the host named was not reached the row is a scan error that names
-  it. This applies to old stored rows too. When another realm on the same host did give encryption types, one extra
+  it. This applies to old stored rows too. A weak type is marked resolved only when the realm it was found in was read
+  again; clean encryption types of another realm on the same host leave it open, also when the old realm was retired. When another realm on the same host did give encryption types, one extra
   row names the realm that was not reached.
 - AD CS: a search that fails after returning entries now says its checks "may be incomplete" instead of "were not
   run", whether it stopped with an LDAP result or with an error. A search that returned no entry says its checks were

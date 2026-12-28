@@ -2074,6 +2074,11 @@ proof that a weak encryption type is gone: a later scan that finds only such a r
 and port leaves the earlier Kerberos finding open instead of marking it resolved. Findings of
 other protocols at the same host are judged as before.
 
+A weak encryption type is marked resolved only when the realm it was found in was read again. One
+domain controller can answer for more than one realm, so clean encryption types of another realm
+leave the finding open. If the realm was retired or renamed, the finding therefore stays open;
+the scan log names the realm that was not read again.
+
 Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
 standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the
 change the target was reported as principal unknown under `CORP.COM` in 3 of 3 runs. After it,
