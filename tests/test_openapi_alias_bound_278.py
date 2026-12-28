@@ -57,20 +57,101 @@ def test_type_scheme_and_bearer_format_that_are_not_text_are_never_converted_to_
     assert len(rows) == 3 and all(r.cert_pubkey_alg is None for r in rows)
 
 
-def test_expanded_node_count_is_exact_and_stops_at_the_limit():
-    spec = yaml.safe_load(_alias_doc(10))
-    a10 = spec["x-defs"]["a10"]
-    assert osc._expanded_node_count(a10, 10**9) == 2 ** 11 - 1 + 2 ** 10  # 1 + 2 * a9, a0 = 2
-    assert osc._expanded_node_count(spec["x-defs"]["a0"], 10**9) == 2
-    start = time.monotonic()
-    big = yaml.safe_load(_alias_doc(500))
-    assert osc._expanded_node_count(big, 1000) > 1000
-    assert time.monotonic() - start < 2.0
+def _bound(text: str) -> None:
+    osc._assert_node_graph_bounded(yaml.compose(text, Loader=yaml.SafeLoader))
 
 
-def test_a_cyclic_document_is_counted_without_looping():
-    doc = yaml.safe_load("a: &a\n  l: [*a, *a]\n  m: *a\n")
-    assert osc._expanded_node_count(doc, 10**6) < 10**6
+@pytest.fixture
+def constructed(monkeypatch):
+    """Records every call that builds Python objects from a composed document."""
+    calls = []
+    real = yaml.SafeLoader.construct_document
+
+    def spy(self, node):
+        calls.append(1)
+        return real(self, node)
+
+    monkeypatch.setattr(yaml.SafeLoader, "construct_document", spy)
+    return calls
+
+
+def test_limits_are_above_what_a_document_without_aliases_can_reach():
+    # two bytes per node and one byte per character at the least, within the 10 MB input limit
+    assert osc.MAX_SPEC_EXPANDED_NODES >= osc.MAX_SPEC_BYTES // 2 + 1
+    assert osc.MAX_SPEC_EXPANDED_CHARS >= osc.MAX_SPEC_BYTES
+    _bound("a: [1, 2, 3]\nb: {c: d}\n")
+
+
+def test_a_normal_spec_with_anchors_aliases_and_a_merge_key_loads_as_safe_load_reads_it(tmp_path):
+    text = (
+        "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n"
+        "x-base: &base {a: 1, b: [x, y]}\n"
+        "x-one: {<<: *base, c: 3}\n"
+        "x-two: *base\n"
+        "x-set: !!set {p, q}\n"
+        "x-pairs: !!pairs [{k: v}, {k: w}]\n"
+        "paths: {}\n"
+    )
+    path = tmp_path / "ok.yaml"
+    path.write_text(text, encoding="utf-8")
+    assert osc.load_openapi_spec(str(path)) == yaml.safe_load(text)
+
+
+def test_nodes_inside_pairs_omap_and_set_values_are_counted(constructed):
+    for tag, item in (("!!pairs", "[{{k: *a{p}}}, {{k: *a{p}}}]"),
+                      ("!!omap", "[{{k{n}: *a{p}}}, {{j{n}: *a{p}}}]")):
+        lines = ["a0: &a0 [1]"]
+        for n in range(1, 61):
+            lines.append(f"a{n}: &a{n} {tag} " + item.format(n=n, p=n - 1))
+        with pytest.raises(osc.SpecParsingError, match="alias"):
+            osc._parse_spec_dict("\n".join(lines).encode())
+    lines = ["a0: &a0 !!set {p, q}"]
+    for n in range(1, 61):
+        lines.append(f"a{n}: &a{n} [*a{n - 1}, *a{n - 1}]")
+    with pytest.raises(osc.SpecParsingError, match="alias"):
+        osc._parse_spec_dict("\n".join(lines).encode())
+    assert constructed == []
+
+
+def test_characters_of_an_aliased_string_and_key_are_counted(constructed):
+    big = "x" * 1000
+    for first in (f'a0: &a0 [*s]', 'a0: &a0 {*s : 1}'):
+        lines = [f's: &s "{big}"', first]
+        for n in range(1, 21):  # 2**20 uses of a 1000-character text: few nodes, many characters
+            lines.append(f"a{n}: &a{n} [*a{n - 1}, *a{n - 1}]")
+        with pytest.raises(osc.SpecParsingError, match="characters"):
+            osc._parse_spec_dict("\n".join(lines).encode())
+    assert constructed == []
+
+
+def test_merge_keys_are_counted_before_they_are_expanded(constructed):
+    lines = ["m0: &m0 {z: 1}"]
+    for n in range(1, 61):
+        lines.append(f"m{n}: &m{n} {{<<: [*m{n - 1}, *m{n - 1}], k{n}: 1}}")
+    with pytest.raises(osc.SpecParsingError, match="alias"):
+        osc._parse_spec_dict("\n".join(lines).encode())
+    assert constructed == []
+
+
+def test_a_document_that_contains_itself_is_refused(constructed):
+    with pytest.raises(osc.SpecParsingError, match="refers to itself"):
+        osc._parse_spec_dict(b"a: &a\n  l: [*a, *a]\n  m: *a\n")
+    with pytest.raises(osc.SpecParsingError, match="refers to itself"):
+        osc._parse_spec_dict(b"&a [*a]\n")
+    assert constructed == []
+
+
+@pytest.mark.parametrize("depth", [2000, 100_000])
+def test_deeply_nested_input_gives_the_normal_refusal(depth):
+    with pytest.raises(osc.SpecParsingError, match="deeply"):
+        osc._parse_spec_dict(b"{a: " * depth + b"1" + b"}" * depth)
+    with pytest.raises(osc.SpecParsingError, match="deeply"):
+        osc._parse_spec_dict(b"[" * depth + b"]" * depth)
+
+
+def test_five_hundred_levels_of_aliases_are_measured_without_expanding_them():
+    with pytest.raises(osc.SpecParsingError):
+        _bound(_alias_doc(500))
 
 
 def test_a_document_with_expanding_aliases_is_refused_before_validation(tmp_path, monkeypatch):
@@ -109,7 +190,6 @@ def test_a_large_real_spec_without_aliases_still_loads(tmp_path, monkeypatch):
     paths = {f"/r{i}": {"get": {"responses": {"200": {"description": "ok", "x": [1, 2, 3, {"k": "v"}]}}}}
              for i in range(12000)}
     doc = {"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": paths}
-    assert osc._expanded_node_count(doc, 10**9) > 100_000
     path = tmp_path / "big.json"
     path.write_text(json.dumps(doc), encoding="utf-8")
     assert osc.load_openapi_spec(str(path))["paths"]
@@ -121,8 +201,9 @@ def test_shared_aliases_that_stay_small_still_load(tmp_path):
     assert osc.load_openapi_spec(str(path))["x-data"]
 
 
-def test_a_cyclic_spec_still_loads(tmp_path):
+def test_a_cyclic_spec_is_refused(tmp_path):
     path = tmp_path / "cyc.yaml"
     path.write_text("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\nx-a: &a\n  l: [*a]\n",
                     encoding="utf-8")
-    assert "x-a" in osc.load_openapi_spec(str(path))
+    with pytest.raises(osc.SpecParsingError, match="refers to itself"):
+        osc.load_openapi_spec(str(path))

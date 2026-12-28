@@ -76,11 +76,13 @@ _REF_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,15}(?=:)")
 # Hard limit: reject specs over 10 MB before parse (SPEC-03 DoS guard, T-94-07).
 MAX_SPEC_BYTES = 10 * 1024 * 1024  # 10 MB
 
-# Hard limit on the document's size once YAML aliases are expanded, counted without
-# expanding them. A real specification, even a very large one, is far below this
-# (hundreds of thousands of nodes); a document of 10 MB without aliases cannot reach it
-# either. Anything above is refused before any step walks or serialises it.
-MAX_SPEC_EXPANDED_NODES = 5_000_000
+# Hard limits on the document's size once YAML aliases are expanded, measured on the composed
+# node graph BEFORE any Python object is built from it. A document without aliases that passes
+# the 10 MB input limit has at most MAX_SPEC_BYTES / 2 nodes (two bytes per node at the least)
+# and at most MAX_SPEC_BYTES scalar characters, so neither limit can refuse it; a real
+# specification with aliases is far below both.
+MAX_SPEC_EXPANDED_NODES = 10_000_000
+MAX_SPEC_EXPANDED_CHARS = 50_000_000
 
 #: Stands for a ``$ref`` value that is not text. It never starts with ``#``, so it is external.
 _NON_TEXT_REF = "<not text>"
@@ -159,65 +161,62 @@ def _assert_no_external_refs(spec_dict: dict) -> None:
         )
 
 
-def _expanded_node_count(obj: Any, limit: int) -> int:
-    """Nodes of ``obj`` as a tree, with every alias counted as often as it is used.
+def _node_children(node: Any) -> list:
+    if isinstance(node, yaml.SequenceNode):
+        return list(node.value)
+    if isinstance(node, yaml.MappingNode):
+        return [part for pair in node.value for part in pair]
+    return []
 
-    A scalar is one node; a dict or list is one node plus its values. The count is
-    computed once per distinct container (memoised by identity), iteratively and
-    without building the expanded structure, so a document of a few hundred bytes
-    whose aliases stand for billions of nodes costs a few hundred steps. A reference
-    back to a container that is still being counted (a cyclic alias) counts as one
-    node. Stops and returns ``limit + 1`` as soon as the count passes ``limit``.
+
+def _assert_node_graph_bounded(root: Any) -> None:
+    """Refuse a composed YAML document whose expanded size is too large, or that refers to itself.
+
+    ``root`` is a node of ``yaml.compose``: every alias is the same node object as its anchor,
+    so the graph is small even when its expansion is not. Each distinct node is measured once
+    (memoised by identity, iteratively, without building the expansion): the number of nodes
+    and the number of scalar characters (keys and values) it stands for, a merge key's value
+    counting like any other child. Stops as soon as either passes its limit. A node that
+    contains itself is refused: the OpenAPI way to recurse is ``$ref``. The messages hold no
+    text of the document.
     """
-    if not isinstance(obj, (dict, list)):
-        return 1
-
-    def kids(container: Any) -> list:
-        return list(container.values()) if isinstance(container, dict) else container
-
-    counts: dict = {}
-    active = {id(obj)}
-    stack = [[obj, kids(obj), 0, 1]]  # container, children, next index, running total
+    if not isinstance(root, (yaml.SequenceNode, yaml.MappingNode)):
+        return
+    memo: dict = {}
+    active = {id(root)}
+    stack = [[root, _node_children(root), 0, 1, 0]]  # node, children, next index, nodes, chars
     while stack:
         frame = stack[-1]
-        container, children, index, total = frame
+        node, children, index = frame[0], frame[1], frame[2]
         if index < len(children):
             frame[2] = index + 1
             child = children[index]
-            if not isinstance(child, (dict, list)):
+            if isinstance(child, yaml.ScalarNode):
                 frame[3] += 1
-            elif id(child) in counts:
-                frame[3] += counts[id(child)]
+                frame[4] += len(child.value)
+            elif id(child) in memo:
+                frame[3] += memo[id(child)][0]
+                frame[4] += memo[id(child)][1]
             elif id(child) in active:
-                frame[3] += 1
+                raise SpecParsingError("Spec has a YAML alias that refers to itself — refused to read.")
             else:
                 active.add(id(child))
-                stack.append([child, kids(child), 0, 1])
+                stack.append([child, _node_children(child), 0, 1, 0])
                 continue
         else:
             stack.pop()
-            active.discard(id(container))
-            counts[id(container)] = total
+            active.discard(id(node))
+            memo[id(node)] = (frame[3], frame[4])
             if stack:
-                stack[-1][3] += total
-        if stack and stack[-1][3] > limit:
-            return limit + 1
-        if not stack and total > limit:
-            return limit + 1
-    return counts[id(obj)]
-
-
-def _assert_bounded_expansion(spec_dict: Any) -> None:
-    """Raise SpecParsingError when the document, with aliases expanded, is too large.
-
-    Called before any step that walks or validates the whole document: the validator
-    reads every alias use as a separate copy. The message holds no text of the document.
-    """
-    if _expanded_node_count(spec_dict, MAX_SPEC_EXPANDED_NODES) > MAX_SPEC_EXPANDED_NODES:
-        raise SpecParsingError(
-            f"Spec is too large once YAML aliases are expanded "
-            f"(more than {MAX_SPEC_EXPANDED_NODES} nodes) — refused to read."
-        )
+                stack[-1][3] += frame[3]
+                stack[-1][4] += frame[4]
+        top = stack[-1] if stack else frame
+        if top[3] > MAX_SPEC_EXPANDED_NODES or top[4] > MAX_SPEC_EXPANDED_CHARS:
+            raise SpecParsingError(
+                "Spec is too large once YAML aliases are expanded "
+                f"(limit {MAX_SPEC_EXPANDED_NODES} nodes or {MAX_SPEC_EXPANDED_CHARS} characters) "
+                "— refused to read."
+            )
 
 
 def _load_spec_bytes_from_file(path: str) -> bytes:
@@ -358,11 +357,23 @@ def _fetch_spec_bytes_from_url(
 def _parse_spec_dict(raw_bytes: bytes) -> dict:
     """Parse raw YAML/JSON bytes into a spec dict.
 
-    Wraps yaml.safe_load — JSON is valid YAML so both formats work.
-    Raises SpecParsingError on parse failure.
+    JSON is valid YAML so both formats work. The document is composed first (aliases
+    share one node, nothing is expanded), its expanded size is bounded, and only then
+    are Python objects built from it. Raises SpecParsingError on parse failure, an
+    oversized expansion, a self-referring alias or nesting too deep to read.
     """
+    loader = yaml.SafeLoader(raw_bytes)
     try:
-        result = yaml.safe_load(raw_bytes)
+        node = loader.get_single_node()
+        if node is not None:
+            _assert_node_graph_bounded(node)
+            result = loader.construct_document(node)
+        else:
+            result = None
+    except SpecParsingError:
+        raise
+    except RecursionError:
+        raise SpecParsingError("Spec is nested too deeply to read.") from None
     except Exception as exc:
         # The parser echoes the offending lines of the document: say only where (D-53).
         mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
@@ -374,6 +385,8 @@ def _parse_spec_dict(raw_bytes: bytes) -> dict:
         raise SpecParsingError(
             f"Spec YAML/JSON parse error: {type(exc).__name__}{where}"
         ) from None
+    finally:
+        loader.dispose()
     if not isinstance(result, dict):
         raise SpecParsingError(
             f"Spec did not parse as a dict (got {type(result).__name__!r})."
@@ -631,7 +644,6 @@ def load_openapi_spec(
         spec_dict = _parse_spec_dict(raw_bytes)
         # CRITICAL ORDER: assert_no_external_refs BEFORE _oas_validate (T-94-05 SSRF guard)
         _assert_no_external_refs(spec_dict)
-        _assert_bounded_expansion(spec_dict)
     except SpecParsingError as exc:
         if outcomes is not None:
             outcomes.record(_outcome_target, OUTCOME_UNREACHABLE, safe_str(exc))
@@ -698,9 +710,6 @@ def scan_openapi_spec(
             path_or_url, cfg_targets=cfg_targets,
             allow_internal=allow_internal, outcomes=outcomes,
         )
-
-    # A dict handed in by the caller is bounded too, before the validator walks it.
-    _assert_bounded_expansion(spec_dict)
 
     # Lenient structural validation (warns but does not block on ValidationError)
     _validate_spec_lenient(spec_dict)
