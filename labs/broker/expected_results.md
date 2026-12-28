@@ -51,9 +51,9 @@ quirk --targets-file targets.txt --config config.yaml
 | 29092 | 29092 | Kafka plaintext | KAFKA-PLAIN | Intentionally listening |
 | 29093 | 29093 | Kafka TLS | KAFKA-TLS | Weak non-PFS RSA ciphers |
 | 25672 | 5672 | RabbitMQ AMQP | AMQP-PLAIN | Intentionally listening |
-| 25671 | 5671 | RabbitMQ AMQPS | AMQPS | Weak ciphers: DES-CBC3-SHA etc. |
+| 25671 | 5671 | RabbitMQ AMQPS | AMQPS | Weak ciphers: DES-CBC3-SHA etc. (3DES is enumerated on this port) |
 | 26379 | 6379 | Redis plaintext | REDIS-PLAIN | Intentionally listening |
-| 26380 | 6380 | Redis TLS | REDIS-TLS | Weak ciphers: DES-CBC3-SHA etc. |
+| 26380 | 6380 | Redis TLS | REDIS-TLS | RSA key exchange, no PFS (AES128-SHA, AES256-SHA; 3DES is not offered by this image, measured 2026-12-28) |
 
 ## Expected Scan Output
 
@@ -62,9 +62,9 @@ quirk --targets-file targets.txt --config config.yaml
 | 29092 | KAFKA-PLAIN         | -           | -                                      | kafka-plaintext-listener   | HIGH     |
 | 29093 | KAFKA-TLS           | TLSv1.2     | TLS_RSA_WITH_AES_128_CBC_SHA           | weak-cipher                | HIGH     |
 | 25672 | AMQP-PLAIN          | -           | -                                      | amqp-plaintext-listener    | HIGH     |
-| 25671 | AMQPS               | TLSv1.2     | DES-CBC3-SHA / AES128-SHA / AES256-SHA | weak-cipher                | HIGH     |
+| 25671 | AMQPS               | TLSv1.2     | TLS_RSA_WITH_AES_256_CBC_SHA           | weak-cipher                | HIGH     |
 | 26379 | REDIS-PLAIN         | -           | -                                      | redis-plaintext-no-auth    | HIGH     |
-| 26380 | REDIS-TLS           | TLSv1.2     | DES-CBC3-SHA / AES128-SHA / AES256-SHA | weak-cipher                | HIGH     |
+| 26380 | REDIS-TLS           | TLSv1.2     | TLS_RSA_WITH_AES_128_CBC_SHA           | weak-cipher                | HIGH     |
 
 **Success criteria for the lab (per ROADMAP Phase 33 SC4):**
 - Plaintext HIGH on all three brokers (ports 29092, 25672, 26379)
@@ -91,9 +91,22 @@ not detected); `AMQP-PLAIN` needs a Connection.Start frame or an AMQP protocol-h
 AMQP header. A bare TCP accept, a Redis `-ERR`, a RabbitMQ AMQP header reply (to the Kafka probe) or a
 TLS alert is no longer a plaintext listener, so only 29092 gives the Kafka row and only 25672 the
 AMQP row; the count stays 6 HIGH, one per port (re-measured 2026-12-08 after the Kafka config
-mount fix described below). In a `broker_targets` run the 25671 and 26380 weak-cipher rows can
-carry the `KAFKA-TLS` label instead of `AMQPS` / `REDIS-TLS`, because Kafka's TLS probe also runs
-on the other families' override ports (see `docs/chaos-lab.md`, broker profile).
+mount fix described below). **Live measurement 2026-12-28 (Phase 277-07, HEAD dccaf2b1).** With `connectors.broker_targets` set to
+the six ports (plus the `redis-tls` profile's 39379 and 39380 and the same eight ports in
+`scan.ports_tls`), the stored rows are, one broker row per port: 29092 `KAFKA-PLAIN`
+(`service_detail` `KAFKA-PLAIN:29092`), 29093 `KAFKA-TLS` (`KAFKA-TLS:29093`, `TLS_RSA_WITH_AES_128_CBC_SHA`),
+25672 `AMQP-PLAIN` (`AMQP-PLAIN:25672`), 25671 `AMQPS` (`AMQPS:25671`, `TLS_RSA_WITH_AES_256_CBC_SHA`),
+26379 `REDIS-PLAIN` (`REDIS-PLAIN:26379:PONG`), 26380 `REDIS-TLS` (`REDIS-TLS:26380`, `TLS_RSA_WITH_AES_128_CBC_SHA`).
+The `sslyze_fallback` column is empty on all four TLS broker rows. Each TLS port also keeps the
+TLS scanner's own `TLS` row, which reports the strongest suite it saw (`..._AES_256_CBC_SHA` on every
+port), so the suite on the broker row and on the `TLS` row of one port can differ. The weak-cipher
+HIGH on 25671, 26380 and 29093 is raised on the broker row, so each carries the label of the family
+that answered (`AMQPS`, `REDIS-TLS`, `KAFKA-TLS`). Redis keeps its RSA key-exchange suites by IANA name
+(`TLS_RSA_WITH_...`), not by the OpenSSL name (`AES128-SHA`). The lab has no password on either Redis,
+so `-NOAUTH` and `-DENIED` cannot be shown live; the plaintext Redis title here is the `+PONG` one.
+A configured port that answers as plaintext Redis (26379, 39379) also gets an INFO
+`BROKER/target-unreached` advisory row, which this lab has always produced (see the defects in the
+277-07 summary).
 
 **D-11 layering verified:** each broker host can emit BOTH a plaintext-listener HIGH (from
 plaintext-port detection) AND a weak-cipher HIGH (from TLS-port enumeration), because the

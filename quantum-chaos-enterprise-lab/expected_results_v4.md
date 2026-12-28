@@ -1077,13 +1077,13 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 | 29092 | kafka-broker (plaintext) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:29092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
 | 29093 | kafka-broker (TLS) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:29093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | broker_scanner.py `scan_one_kafka` |
 | 25672 | rabbitmq-broker (plaintext) | AMQP-PLAIN | `protocol=AMQP-PLAIN, service_detail=AMQP-PLAIN:25672`; risk: "Plaintext AMQP listener detected" (HIGH, RABBIT-02); only on a Connection.Start or AMQP protocol-header reply | broker_scanner.py `scan_one_rabbitmq` / `_detect_amqp_plaintext` |
-| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py `scan_one_rabbitmq` |
-| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
-| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py `_probe_redis_tls` |
+| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py `scan_one_rabbitmq`; `TLS_RSA_WITH_AES_256_CBC_SHA` |
+| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
+| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py `_probe_redis_tls`; `TLS_RSA_WITH_AES_128_CBC_SHA` |
 
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Finding titles from `quirk/engine/findings_evaluator.py` (copied verbatim). Detail in `labs/broker/expected_results.md`. Expected total: 6 HIGH.
 
-**Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Known label gap (LEDGER `261110-redis-tls-row-never-recorded`): the 25671 and 26380 weak-cipher rows are stored as `KAFKA-TLS`, not `AMQPS` / `REDIS-TLS`.
+**Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Live 2026-12-28 (Phase 277-07, HEAD dccaf2b1): the 25671 and 26380 weak-cipher rows are stored as `AMQPS` and `REDIS-TLS`, 29093 as `KAFKA-TLS`, with `sslyze_fallback` empty on all four TLS broker rows (including 39380); the label comes from the family that answered on the port. The Redis rows keep RSA key-exchange suites by IANA name (`TLS_RSA_WITH_AES_128_CBC_SHA`).
 
 **Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && ./lab.sh up --profile broker` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
 
@@ -1284,8 +1284,8 @@ to satisfy PostgreSQL's SSL key ownership requirement (Pitfall 1 in RESEARCH.md)
 
 ## Profile: redis-tls
 
-*Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — 3DES + RSA key-exchange
-ciphers, TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
+*Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — RSA key-exchange
+ciphers (3DES is configured but not offered by the pinned image), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
 `broker_scanner.py scan_redis_targets()` on host port **39380** (TLS) + **39379** (plaintext).
 Expected total: 2 HIGH findings.*
 
@@ -1295,11 +1295,11 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:6380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | 3DES-SHA + RSA-KX; tls-ciphers DES-CBC3-SHA:AES128-SHA:AES256-SHA |
-| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:6379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
+| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored (live 2026-12-28); conf lists DES-CBC3-SHA:AES128-SHA:AES256-SHA but 3DES is not negotiated by this image |
+| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:39379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
 
 **Weak TLS knobs (`labs/redis-tls/redis.conf` — mirrors `labs/broker/redis/redis.conf`):**
-- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — 3DES + RSA key exchange
+- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — RSA key exchange (3DES is listed but not negotiated by redis:7.4.1-alpine, live 2026-12-28)
 - `tls-protocols "TLSv1.2"` — TLS 1.2 only
 - `tls-auth-clients no` — no client certificate required
 - Both plaintext port 6379 and TLS port 6380 exposed
