@@ -174,6 +174,28 @@ def test_one_scan_that_holds_the_finding_open_and_carried_counts_as_a_detection(
             assert _kerberos_realms_pending(s, old, "s2", new, {HOST: new}) == {"A.LAB"}
 
 
+def test_an_alias_added_after_the_new_name_closed_keeps_the_old_names_realm(tmp_path):
+    """Old name: A weak. New name, no alias yet: B weak, B clean (closes). Alias added: B clean, A clean."""
+    new = "new-" + HOST
+    db = str(tmp_path / "late.db")
+    init_db(db)
+    old_state = []
+    for n, rows in enumerate(_scans("A! B! B B A"), 1):
+        if n >= 2:
+            for r in rows:
+                r.host = new
+        _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
+        if n > 1:
+            compute_closure(db, f"s{n}", aliases={HOST: new} if n >= 4 else {})
+            with get_session(db) as s:
+                states = {r.host: r.state for r in s.query(Fingerprint).filter(
+                    Fingerprint.scan_run_id == f"s{n}")}
+            old_state.append(states[HOST])
+            if n == 3:
+                assert states[new] == "closed"
+    assert old_state == ["not_observed", "not_observed", "not_observed", "closed"]
+
+
 def test_each_weak_type_has_its_own_realm_history(tmp_path):
     """RC4 seen in A, DES seen in B: reading A clean resolves RC4 and leaves DES open."""
     db = str(tmp_path / "types.db")

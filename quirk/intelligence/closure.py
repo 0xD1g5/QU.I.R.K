@@ -396,11 +396,13 @@ def _kerberos_realms_pending(
     """Realms this finding was seen in and that no later scan has read without it.
 
     276 D-47/D-48. One KDC can answer for more than one realm, and the finding (host,
-    port, title) does not say which, so its own history does. Replayed scan by scan
-    since its last closure: a scan that detected it adds the realms read there, a scan
-    that did not (a carried ``not_observed`` row) drops the realms read there. A scan
+    port, title) does not say which, so its own history does. Replayed scan by
+    scan: one that detected it adds the realms read there, one that did not (a carried or
+    closed row) drops the realms read there. A scan
     that stored no realm changes nothing. Rows are matched by the host's current name,
     not by fingerprint: a renamed host's older rows have another fingerprint (D-49).
+    A scan that closed the finding needs no rule of its own: it read every realm still
+    pending under the name it closed, and says nothing about another name's realms.
     The current scan is left to the caller.
     """
     history: Dict[str, set] = {}
@@ -422,12 +424,10 @@ def _kerberos_realms_pending(
             history.setdefault(past.scan_run_id, set()).add(past.state)
     pending: set = set()
     for past_scan, states in history.items():
-        if _CLOSED_STATE in states:
-            pending = set()
         read = _kerberos_realms_at(session, past_scan, host, row.port, aliases)
         if states.intersection(OPEN_LIKE_STATES):
             pending |= read
-        elif _CLOSED_STATE not in states:
+        else:
             pending -= read
     return pending
 
