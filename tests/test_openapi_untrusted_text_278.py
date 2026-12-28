@@ -175,3 +175,40 @@ def test_reader_reads_the_bounded_row_back():
         row.id = index
     (fact,) = read_openapi_rows(rows).operations
     assert fact.total == 5000 and len(fact.operations) == MAX_LISTED_OPERATIONS
+
+
+def _unauth_note(paths, **extra):
+    rows = [r for r in extract_crypto_posture(_spec(paths=paths, **extra))
+            if r.service_detail == "unauthenticated_operations"]
+    if not rows:
+        return None
+    (row,) = rows
+    return json.loads(row.tls_enum_notes[len(NOTES_OPERATIONS_PREFIX):])
+
+
+_SECURED = {"security": [{"key": []}]}
+
+
+@pytest.mark.parametrize("item", [
+    {"get": _SECURED, "GET": {}},
+    {"GET": {}, "get": _SECURED},
+])
+def test_an_authenticated_variant_never_masks_an_unauthenticated_one_in_either_key_order(item):
+    note = _unauth_note({"/a": item}, components={"securitySchemes": {"key": {"type": "apiKey"}}})
+    assert note is not None and note["total"] == 1
+    assert note["operations"] == ["GET /a"]
+
+
+@pytest.mark.parametrize("item", [{"get": {}, "GET": {}}, {"GET": {}, "get": {}}, {"get": {}, "Get": {}, "GET": {}}])
+def test_two_unauthenticated_variants_count_once(item):
+    assert _unauth_note({"/a": item})["total"] == 1
+
+
+@pytest.mark.parametrize("item", [{"get": _SECURED, "GET": _SECURED}, {"GET": _SECURED, "get": _SECURED}])
+def test_two_authenticated_variants_count_zero(item):
+    assert _unauth_note({"/a": item}) is None
+
+
+@pytest.mark.parametrize("item", [{"get": [], "GET": {}}, {"get": None, "GET": {}}, {"get": "x", "Get": {}}])
+def test_a_non_dict_first_variant_does_not_hide_the_dict_one(item):
+    assert _unauth_note({"/a": item})["total"] == 1

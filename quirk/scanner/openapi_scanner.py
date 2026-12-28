@@ -433,10 +433,6 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
                 continue
             if not isinstance(operation, dict):
                 continue
-            # "get" and "GET" in one path item are one operation (D-53): the first counts.
-            if method.lower() in seen_methods:
-                continue
-            seen_methods.add(method.lower())
             # Per-operation security overrides global. Empty list [] means "no auth required".
             op_security = operation.get("security")
             if op_security is None:
@@ -446,6 +442,12 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
                 effective_security = op_security
 
             if not effective_security:  # empty list or no security at all
+                # "get" and "GET" in one path item are one operation (D-53): an
+                # unauthenticated variant counts once, and an authenticated one
+                # never hides it.
+                if method.lower() in seen_methods:
+                    continue
+                seen_methods.add(method.lower())
                 # Count as an integer; keep only the first few, each cut BEFORE it
                 # is formatted, so a huge path cannot multiply memory (D-53).
                 unauthenticated_total += 1
