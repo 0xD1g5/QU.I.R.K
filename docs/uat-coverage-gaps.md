@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1579
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 39, OBSOLETE 2, PASS 1405, SKIP_OTHER 79
-- Open GAP (drainable) cases: 52
+- Total case headings: 1592
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 41, OBSOLETE 2, PASS 1416, SKIP_OTHER 79
+- Open GAP (drainable) cases: 54
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (52 cases, all series)
+## Open GAP Worklist (54 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -70,6 +70,8 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-271-08 | 271 | The measured SCORING_VERSION 4.1 to 4.2 movement on the fixture corpus matches the published table | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families |
 | UAT-272-08 | 272 | The closure movement table from the fixture run matches the recorded measurement | no substitute coverage: the movement table is a one-off fixture script run and parent tree red run recorded in PAIRING-MOVEMENT.md, not a collected pytest node |
 | UAT-273-05 | 273 | CLAUDE.md lists the cli-reference freshness gate among the generator-drift gates | no substitute coverage: CLAUDE.md is gitignored in the public repo and is checked on disk only, so no collected test reads it |
+| UAT-276-12 | 276 | A live scan of the repaired dnssec and adcs lab profiles and of a Samba KDC matches the oracles | no substitute coverage: the run needs Docker and a Samba container and is a recorded live run in the untracked 276-evidence directory, not a collected pytest node; UAT-276-10 covers the lab zone files without Docker |
+| UAT-276-13 | 276 | The readiness score moves only where a newly recorded error row sits behind it | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 276-SCORE-MOVEMENT.md, not a collected pytest node |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
