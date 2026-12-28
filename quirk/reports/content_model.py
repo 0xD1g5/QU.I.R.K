@@ -608,6 +608,14 @@ NOT_COMPUTED_STATEMENT = (
     "Readiness score not computed — no domain had assessable evidence."
 )
 
+# Phase 278 D-16 (SCORE-31): the fixed reason /api/scan/latest returns when
+# evidence building or scoring raised. A different fact from the statement
+# above (zero domains assessed): this one means the server failed. Fixed text
+# so no exception text can reach a browser.
+SCORE_FAILED_STATEMENT = (
+    "Score not computed: scoring failed on the server; see the server log."
+)
+
 
 def dump_score_strings_json() -> str:
     """188 review WR-05 — generator for src/dashboard/src/lib/score-strings.json.
@@ -629,6 +637,7 @@ def dump_score_strings_json() -> str:
 
     payload = {
         "not_computed_statement": NOT_COMPUTED_STATEMENT,
+        "score_failed_statement": SCORE_FAILED_STATEMENT,
         "medium_ceiling_reason_template": MEDIUM_CEILING_REASON_TEMPLATE,
         "generated_by": "quirk.reports.content_model.dump_score_strings_json",
     }
@@ -1127,6 +1136,7 @@ __all__ = [
     "REMEDIATION_CATALOG",
     "FALLBACK_QUANTUM_RISK",
     "NOT_COMPUTED_STATEMENT",
+    "SCORE_FAILED_STATEMENT",
     "LIVENESS_PRIVILEGE_FALLBACK_LINE",
     "effective_score_divisor",
     "effective_domain_counts",

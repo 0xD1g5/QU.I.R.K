@@ -143,10 +143,15 @@ class ScoreData(BaseModel):
     calibration_profile: Optional[str] = None
     calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
+    # Phase 278 D-16 (SCORE-31): set only when evidence building or scoring
+    # raised on the server; the fixed text, never exception text. Distinct from
+    # the zero-domains-assessed state, which keeps its own statement.
+    not_computed_reason: Optional[str] = None
 
 
 class ConfidenceData(BaseModel):
-    confidence_score: int
+    # Phase 278 D-32: None when confidence could not be computed (never 0).
+    confidence_score: Optional[int] = None
     confidence_rating: str  # HIGH / MEDIUM / LOW / VERY_LOW / NO_DATA
     # 184.1-06 / SC-3 / D-12: optional-with-default keeps the model backward
     # compatible for callers that do not supply it; None on the compute-failure
@@ -638,6 +643,9 @@ class RoadmapNode(BaseModel):
 class RoadmapData(BaseModel):
     nodes: List[RoadmapNode]
     edges: List[RoadmapEdge]
+    # Phase 278 D-32: set only when evidence building failed, so a page can tell
+    # "no roadmap was computed" from "nothing to do". None otherwise.
+    not_computed_reason: Optional[str] = None
 
 
 # ---- Closure Burndown (Phase 181 SURF-03) ----

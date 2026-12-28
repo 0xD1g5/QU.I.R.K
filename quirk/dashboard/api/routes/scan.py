@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
 from quirk.dashboard.api.deps import get_db, _default_db_path
+from quirk.reports.content_model import SCORE_FAILED_STATEMENT
 from quirk.reports.coverage import load_scan_coverage
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
@@ -694,6 +695,11 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
     ]
 
 
+class _ScoreNotComputed(Exception):
+    """Internal control flow: the score could not be computed, so no value
+    derived from it (lift, projection) is produced. Never leaves this module."""
+
+
 def _derive_roadmap(
     evidence: dict,
     scoring: dict,
@@ -702,6 +708,7 @@ def _derive_roadmap(
     *,
     profile: Optional[str] = None,
     weights: Optional[dict] = None,
+    compute_lifts: bool = True,
 ) -> RoadmapData:
     """Build migration roadmap graph from build_phased_roadmap().
 
@@ -756,9 +763,13 @@ def _derive_roadmap(
     # roadmap or raise past this function — it is advisory-only.
     lifts_by_slug: dict = {}
     try:
+        if not compute_lifts:  # Phase 278 D-32: the score failed, no lift is shown
+            raise _ScoreNotComputed()
         lifts_by_slug = compute_item_lifts(
             evidence, items_list, profile=profile, weights=weights,
         )
+    except _ScoreNotComputed:
+        lifts_by_slug = {}
     except Exception:
         logger.exception("_derive_roadmap: score lift computation failed (advisory-only, skipping)")
         lifts_by_slug = {}
@@ -842,10 +853,15 @@ def lift_context_for_endpoints(
 
         findings = derive_dashboard_finding_items(endpoints)
 
+        # Phase 278 D-32: an evidence failure is not an empty estate; no lift
+        # is invented for the storyline.
         try:
             evidence = build_evidence_summary(endpoints, [f.model_dump() for f in findings])
         except Exception:
-            evidence = {}
+            logger.exception(
+                "lift_context_for_endpoints: evidence building failed; no lifts"
+            )
+            return {}
 
         # Phase 258 D-02 / Phase 264 D-02: the headline's calibration choice,
         # never the newest file on disk and never the newest MergeRun.
@@ -1496,11 +1512,16 @@ def get_latest_scan(
     identity_findings = _derive_identity_findings(endpoints)
 
     # Build evidence summary for intelligence functions
+    # Phase 278 D-16/D-32: an evidence failure is not an empty estate. It is
+    # logged (never sent) and nothing derived from evidence is computed.
+    evidence_failed = False
     try:
         from quirk.intelligence.evidence import build_evidence_summary
         evidence = build_evidence_summary(endpoints, [f.model_dump() for f in findings])
     except Exception:
+        logger.exception("scan_latest: evidence building failed; score not computed")
         evidence = {}
+        evidence_failed = True
 
     # Phase 258 D-02 / D-03 / A-03: the calibration comes only from the
     # resolver: the scan's own stored row -> its ScanJob.calibration ->
@@ -1529,38 +1550,40 @@ def get_latest_scan(
     cal_note = calibration_note(cal_profile, cal_recorded)
 
     # Compute score and confidence
-    try:
-        from quirk.intelligence.scoring import compute_readiness_score
-        score_raw = compute_readiness_score(
-            evidence, profile=cal_profile, weights=cal_weights,
-        )
-    except Exception:
-        score_raw = {"score": 0, "rating": "POOR", "subscores": {}, "drivers": []}
+    # Phase 278 D-16/D-32: a failure is "not computed" (None), never a 0 or a
+    # POOR. The exception is logged here and never reaches the response.
+    score_failed = evidence_failed
+    score_raw: dict = {}
+    confidence_failed = evidence_failed
+    confidence_raw: dict = {}
+    if not evidence_failed:
+        try:
+            from quirk.intelligence.scoring import compute_readiness_score
+            score_raw = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
+        except Exception:
+            logger.exception("scan_latest: scoring failed; score not computed")
+            score_raw = {}
+            score_failed = True
 
-    try:
-        from quirk.intelligence.confidence import compute_confidence
-        confidence_raw = compute_confidence(evidence)
-    except Exception:
-        # 184.1-06 / D-15: no version string invented on the failure path — an
-        # unmarked response on a compute failure is honest.
-        confidence_raw = {
-            "confidence_score": 0,
-            "confidence_rating": "NO_DATA",
-            "confidence_formula_version": None,
-            "factor_breakdown": {},
-        }
+        try:
+            from quirk.intelligence.confidence import compute_confidence
+            confidence_raw = compute_confidence(evidence)
+        except Exception:
+            logger.exception("scan_latest: confidence failed; confidence not computed")
+            confidence_raw = {}
+            confidence_failed = True
+    not_computed_reason = SCORE_FAILED_STATEMENT if score_failed else None
 
     subscores_raw = score_raw.get("subscores", {})
     score = ScoreData(
         score=score_raw.get("score"),
-        # Phase 194 / D-20: None when genuinely absent (no stored rating key)
-        # is distinguishable from a computed "POOR" — a fabricated fallback
-        # here would make the two indistinguishable to every downstream
-        # consumer. The compute-failure fallback dict at line ~1658 is
-        # intentionally left with its own "POOR" literal: that branch is a
-        # live compute exception, not absent stored data, and D-20 scopes
-        # this sentinel to the missing-key case only.
+        # Phase 194 / D-20: None when genuinely absent is distinguishable from
+        # a computed "POOR". Phase 278 D-16: a live compute exception is the
+        # same absence (None plus `not_computed_reason`), no longer a "POOR".
         rating=score_raw.get("rating"),
+        not_computed_reason=not_computed_reason,
         # SCORE-04 / D-09/D-10 (184.4): pass the cap reason through; None means
         # not capped. Field-by-field construction means an omission here would
         # silently drop it (RESEARCH Pitfall 1) — do not remove.
@@ -1590,8 +1613,15 @@ def get_latest_scan(
     )
 
     confidence = ConfidenceData(
-        confidence_score=confidence_raw.get("confidence_score", 0),
-        confidence_rating=confidence_raw.get("confidence_rating", "NO_DATA"),
+        # Phase 278 D-16/D-32: None (not 0) when confidence could not be
+        # computed; rating NO_DATA is the existing "none" value consumers use.
+        confidence_score=(
+            None if confidence_failed else confidence_raw.get("confidence_score", 0)
+        ),
+        confidence_rating=(
+            "NO_DATA" if confidence_failed
+            else confidence_raw.get("confidence_rating", "NO_DATA")
+        ),
         # 184.1-06 / SC-3 / D-12: pass the formula-version marker through to the
         # HTTP response so a client can tell which formula produced this score.
         confidence_formula_version=confidence_raw.get("confidence_formula_version"),
@@ -1660,10 +1690,20 @@ def get_latest_scan(
     # scan as "not recorded" (258-07 post-plan fix). Legacy rows with a NULL
     # scan_run_id have no closure rows at all, so None is the honest key.
     _closure_scan_run_id: Optional[str] = _coverage_run_id
-    roadmap = _derive_roadmap(
-        evidence, score_raw, db=db, scan_run_id=_closure_scan_run_id,
-        profile=cal_profile, weights=cal_weights,
-    )
+    # Phase 278 D-32: no evidence -> no roadmap at all, marked so a page can tell
+    # "none" from "not computed". No score -> the roadmap stays (the evidence is
+    # good) but carries no lift and no score-derived driver hint.
+    if evidence_failed:
+        roadmap = RoadmapData(
+            nodes=[], edges=[], not_computed_reason=SCORE_FAILED_STATEMENT,
+        )
+    else:
+        roadmap = _derive_roadmap(
+            evidence, {} if score_failed else score_raw, db=db,
+            scan_run_id=_closure_scan_run_id,
+            profile=cal_profile, weights=cal_weights,
+            compute_lifts=not score_failed,
+        )
 
     # Phase 201 LIFT-05: projected_score is an independent aggregate
     # simulation, never a sum of the per-node score_lift values above
@@ -1677,11 +1717,15 @@ def get_latest_scan(
     # None on any failure; never fabricated.
     projected_score = None
     try:
+        if score_failed:
+            raise _ScoreNotComputed()
         from quirk.intelligence.roadmap import build_phased_roadmap
         _projection_items = build_phased_roadmap(evidence, score_raw).get("items", [])
         projected_score = compute_projected_score(
             evidence, _projection_items, profile=cal_profile, weights=cal_weights,
         )
+    except _ScoreNotComputed:
+        projected_score = None
     except Exception:
         logger.exception("scan_latest: score projection failed (advisory-only, skipping)")
         projected_score = None
@@ -1785,6 +1829,18 @@ def _cert_quantum_safety(algorithm: Optional[str]) -> Optional[str]:
         return "Unknown"
 
 
+def _side_not_computed(side: str) -> dict:
+    """Phase 278 D-16: a compare side whose evidence or scoring raised.
+
+    These used to raise straight out of /api/compare (a 500 that hid the whole
+    comparison). The side now reads score None and rating "" (as /api/scans
+    does for a session that fails to score). The caller logs the exception;
+    it is never sent.
+    """
+    logger.exception("compare: scoring failed for side %s; score not computed", side)
+    return {"score": None, "rating": "", "subscores": {}, "drivers": []}
+
+
 @router.get("/compare", response_model=CompareResponse)
 def compare_scans(
     a: str = Query(..., description="scan_id of scan A (newer)"),
@@ -1829,8 +1885,6 @@ def compare_scans(
     # Phase 228 D-23: /compare now includes identity + service findings too.
     fa = derive_dashboard_scoring_findings(eps_a)
     fb = derive_dashboard_scoring_findings(eps_b)
-    evidence_a = build_evidence_summary(eps_a, fa)
-    evidence_b = build_evidence_summary(eps_b, fb)
     # Phase 258 D-02 (CAL-02): each side is scored under ITS OWN scan's
     # calibration from the resolver, so a side's number here equals that
     # scan's headline and history number. Never one side's profile for both.
@@ -1845,8 +1899,16 @@ def compare_scans(
         cal_b = resolve_sensor_session_calibration(db, eps_b)
     else:
         cal_b = resolve_scan_calibration(db, b)
-    sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
-    sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
+    try:
+        evidence_a = build_evidence_summary(eps_a, fa)
+        sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
+    except Exception:
+        sd_a = _side_not_computed("a")
+    try:
+        evidence_b = build_evidence_summary(eps_b, fb)
+        sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
+    except Exception:
+        sd_b = _side_not_computed("b")
     # Phase 188 SCORE-06 / 188-04 Task 1 (RQ-3): sd_a["score"]/subscores may be
     # None (zero domains assessed / a specific category unassessed). Both
     # CompareScanSummary.score and SubscoreDelta's fields are now
