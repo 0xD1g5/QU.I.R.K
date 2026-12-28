@@ -18,6 +18,7 @@ from quirk.util.weak_crypto import (
     has_weak_tls_suite,
     kerberos_weak_etype,
 )
+from quirk.util.openapi_rows import read_openapi_rows
 from quirk.util.tls_rows import is_pqc_probe_row
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -42,7 +43,10 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # rows whose category is not advisory-only, over non-advisory rows.
 # 1.6.0 (Phase 246 code review CR-01, additive): motion_broker_scan_error_count.
 # 1.7.0 (Phase 257 SCORE-19, additive): pqc_probe_inconclusive_count.
-EVIDENCE_SCHEMA_VERSION = "1.7.0"
+# 1.8.0 (Phase 278 plan 08 D-09, removal): agility_openapi_plaintext_ratio and
+# agility_fuzz_crypto_posture_ratio are gone; openapi_plaintext_server_count now counts the
+# distinct non-loopback plaintext servers the shared row reader reads (one per host and port).
+EVIDENCE_SCHEMA_VERSION = "1.8.0"
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -290,13 +294,18 @@ def build_evidence_summary(
 
     # Phase 94 — Bearer token and OpenAPI spec analysis counters (TOKEN-02, SCORE-01)
     bearer_token_weak_alg_count = 0     # BEARER_TOKEN endpoints with quantum-vulnerable declared algorithm
-    openapi_plaintext_server_count = 0  # OpenAPI spec endpoints with http:// server declarations
+    # OpenAPI plaintext servers: one per (host, port) the spec declares over http://, loopback and
+    # scan_error rows left out, so it equals the HIGH "API spec declares a plaintext HTTP server"
+    # findings (Phase 278 D-09). Information only: no weight reads it, the finding's ceiling charges it.
+    openapi_plaintext_server_count = 0
 
     # Phase 95 — Code-signing certificate weak algorithm counter (CSIGN-01, SCORE-01)
     codesign_weak_algo_count = 0        # CODE_SIGNING endpoints with RSA<2048/EC<256/SHA-1 (severity HIGH)
 
     # Phase 96 FUZZ-01/SCORE-01 — REST fuzz finding counter (CRITICAL/HIGH only; INFO excluded)
-    fuzz_finding_count = 0              # REST_FUZZ endpoints with severity CRITICAL or HIGH
+    # REST_FUZZ endpoints with STORED severity CRITICAL or HIGH. Information only since Phase 278 D-09/D-10:
+    # it also counts stored rows that raise no finding (no observed marker), and no weight reads it.
+    fuzz_finding_count = 0
 
     # Motion / data-in-motion counters (Phase 34)
     motion_email_starttls_missing_count = 0  # *-STARTTLS endpoints with no tls_version (handshake never completed)
@@ -655,12 +664,9 @@ def build_evidence_summary(
 
         # ---- Phase 94 — OpenAPI plaintext server counter (SCORE-01) ----
         elif proto == "OPENAPI":
-            # Increment when an OpenAPI scan finding reports a plaintext http:// server.
-            # The openapi_scanner sets service_detail to "http-server" or similar for
-            # plaintext server declarations.
-            _oa_detail = str(getattr(ep, "service_detail", "") or "").lower()
-            if "http-server" in _oa_detail or "plaintext" in _oa_detail:
-                openapi_plaintext_server_count += 1
+            # Phase 278 D-09: counted after the loop from the shared row reader, so the counter
+            # equals the HIGH findings (one per host and port, loopback and scan_error rows left out).
+            pass
 
         # ---- Phase 95 — Code-signing weak algorithm counter (CSIGN-01, SCORE-01) ----
         elif proto == "CODE_SIGNING":
@@ -761,6 +767,13 @@ def build_evidence_summary(
         k: scored_counter.get(k, 0)
         for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
     }
+
+    _openapi_rows = [
+        ep for ep in endpoint_list if str(getattr(ep, "protocol", "") or "").upper() == "OPENAPI"
+    ]
+    openapi_plaintext_server_count = len({
+        (fact.host, fact.port) for fact in read_openapi_rows(_openapi_rows).plaintext if not fact.loopback
+    }) if _openapi_rows else 0
 
     total_endpoints = len(endpoint_list)
     # Phase 246 review WR-01: D-20 sslyze API-error rows are outside both the
@@ -872,11 +885,9 @@ def build_evidence_summary(
         "bearer_token_weak_alg_count": bearer_token_weak_alg_count,
         "openapi_plaintext_server_count": openapi_plaintext_server_count,
         "agility_weak_jwt_alg_ratio": round(bearer_token_weak_alg_count / total_endpoints, 4) if total_endpoints else 0.0,
-        "agility_openapi_plaintext_ratio": round(openapi_plaintext_server_count / total_endpoints, 4) if total_endpoints else 0.0,
         # Phase 95 SCORE-01 — code-signing cert weak algorithm agility signal
         "codesign_weak_algo_count": codesign_weak_algo_count,
         "agility_codesign_weak_algo_ratio": round(codesign_weak_algo_count / total_endpoints, 4) if total_endpoints else 0.0,
-        # Phase 96 FUZZ-01/SCORE-01 — REST fuzz CRITICAL/HIGH finding count + agility ratio
+        # Phase 96 FUZZ-01 — REST fuzz CRITICAL/HIGH stored-row count (information only, Phase 278 D-09)
         "fuzz_finding_count": fuzz_finding_count,
-        "agility_fuzz_crypto_posture_ratio": round(fuzz_finding_count / total_endpoints, 4) if total_endpoints else 0.0,
     }

@@ -599,10 +599,11 @@ def test_closed_form_term_probes(cf):
         "COUNT_TERMS key paths absent from build_evidence_summary([], []) "
         f"output (a mistyped key hides behind a zero count): {unresolved}"
     )
-    assert len(cf.COUNT_TERMS) == 34, (
+    assert len(cf.COUNT_TERMS) == 32, (
         f"COUNT_TERMS has {len(cf.COUNT_TERMS)} rows; the 35 ratio sites "
         "each become one count term (D-01), less mTLS, which is a presence "
-        "credit (D-28)"
+        "credit (D-28), less the OpenAPI plaintext and REST fuzz terms that "
+        "Phase 278 D-09 removed (the severity ceiling charges both)"
     )
     assert [tuple(p) for _d, p, _w, _s in cf.PRESENCE_TERMS] == [
         ("mtls_present_count",)], (

@@ -187,9 +187,15 @@ SCORE_WEIGHTS: Dict[str, float] = {
     # 999.115 C precedent; tests/test_score_weights_invariant.py records it.
     "agility_pqc_hybrid_bonus": 8.0,   # Phase 90 PQC-03 — X25519MLKEM768 ceiling anchor
     "agility_weak_jwt_alg_ratio": 6.0,      # Phase 94 SCORE-01 — alg:none / quantum-vulnerable alg in bearer token
-    "agility_openapi_plaintext_ratio": 4.0, # Phase 94 SCORE-01 — OpenAPI spec declares http:// servers
+    # "agility_openapi_plaintext_ratio" (4.0) was REMOVED by Phase 278 D-09 (SCORE-29): a plaintext
+    # server the spec declares is now a HIGH finding, and the severity ceiling is the one path that
+    # charges it. The term charged the same fact a second time. A config that still sets the key
+    # loads silently and changes nothing (D-31): the scorer reads only the keys it has terms for.
     "agility_codesign_weak_algo_ratio": 6.0,  # Phase 95 SCORE-01 — code-signing cert weak algo (RSA<2048/EC<256/SHA-1)
-    "agility_fuzz_crypto_posture_ratio": 4.0,  # Phase 96 SCORE-01 — active REST fuzz CRITICAL/HIGH crypto-posture findings
+    # "agility_fuzz_crypto_posture_ratio" (4.0) was REMOVED by Phase 278 D-09/D-10 (SCORE-29): a REST
+    # fuzz finding is charged once, by the severity ceiling. The term read the STORED severity of
+    # the row, so a stored row that raises no finding (no observed marker, Phase 271) cost points
+    # with nothing to read, and a row that does raise one cost them twice.
 }
 
 PROFILE_MULTIPLIERS: Dict[str, Dict[str, float]] = {
@@ -809,15 +815,13 @@ def compute_readiness_score(
             ("Post-quantum key exchange or certificate key", w["agility_pqc_hybrid_bonus"])
         )
 
-    # Phase 94 SCORE-01: bearer-token weak alg and OpenAPI plaintext signals
+    # Phase 94 SCORE-01: bearer-token weak algorithm signal. (Phase 278 D-09: the OpenAPI plaintext
+    # term that sat beside it is gone, the HIGH finding's ceiling charges that fact.)
     bearer_weak_jwt_alg = max(0, _as_int(evidence.get("bearer_token_weak_alg_count", 0)))
-    openapi_plaintext = max(0, _as_int(evidence.get("openapi_plaintext_server_count", 0)))
-    agility_impacts.extend([
+    agility_impacts.append(
         ("Bearer token weak algorithm",
-         -_count_curve(bearer_weak_jwt_alg) * w["agility_weak_jwt_alg_ratio"]),
-        ("OpenAPI plaintext servers (http://)",
-         -_count_curve(openapi_plaintext) * w["agility_openapi_plaintext_ratio"]),
-    ])
+         -_count_curve(bearer_weak_jwt_alg) * w["agility_weak_jwt_alg_ratio"])
+    )
 
     # Phase 95 SCORE-01: code-signing cert weak algorithm agility signal
     codesign_weak = max(0, _as_int(evidence.get("codesign_weak_algo_count", 0)))
@@ -826,12 +830,8 @@ def compute_readiness_score(
          -_count_curve(codesign_weak) * w["agility_codesign_weak_algo_ratio"])
     )
 
-    # Phase 96 SCORE-01: active REST fuzz CRITICAL/HIGH crypto-posture findings agility signal
-    fuzz_findings = max(0, _as_int(evidence.get("fuzz_finding_count", 0)))
-    agility_impacts.append(
-        ("Active REST fuzz crypto-posture findings",
-         -_count_curve(fuzz_findings) * w["agility_fuzz_crypto_posture_ratio"])
-    )
+    # Phase 96 SCORE-01's active REST fuzz term is gone (Phase 278 D-09/D-10): the finding's
+    # severity ceiling is the only path, so a stored fuzz row that raises no finding moves nothing.
 
     agility_score, agility_drivers = _apply_weighted_impacts(agility_impacts)
 
