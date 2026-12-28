@@ -807,28 +807,55 @@ def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets, responded_
     return hosts, speculative, not_probed
 
 
-def _broker_not_probed_text(not_probed_hosts) -> str:
-    """Phase 277 D-02: the operator-facing broker notice sentence.
+def _broker_not_probed_text(not_probed_hosts, path: str = "ran") -> str:
+    """Phase 277 D-02 / review D-40: the operator-facing broker notice text.
 
-    Says only what the scanner knows: no open port was found among the ports
-    this scan checked, so the broker scanner did not contact the host.
+    The ONE text behind the printed line, the stored phase detail, the report
+    finding and the dashboard finding. It says only what holds on its ``path``:
+
+    * ``"ran"``: the broker phase ran; no open port was found on the hosts among
+      the ports this scan checked, so none was contacted. Naming a host in
+      ``connectors.broker_targets`` probes it.
+    * ``"early"``: the scan ended before the broker phase because no host had an
+      open port, so ``connectors.broker_targets`` was not probed either, a named
+      host included; naming a host would change nothing.
+    * ``"resumed"``: the open-port list of the interrupted run was not kept, so
+      the true statement is that none is on record, not that none was found.
     """
     hosts = list(not_probed_hosts)
+    head = f"{len(hosts)} target host(s) were not probed for message brokers: {_listed_hosts(hosts)}. "
+    if path == "early":
+        return (
+            head
+            + "The scan ended before the broker check because no host had an open "
+            "port among the ports it checked, so connectors.broker_targets was not "
+            "probed either. Add the broker's port to the scanned ports "
+            "(scan.ports_tls), then re-scan."
+        )
+    if path == "resumed":
+        return (
+            head
+            + "No open port is on record for them in this resumed scan, so the "
+            "broker scanner did not contact them. To probe a broker-only host, name "
+            "it in connectors.broker_targets (host, or host:port for a non-default "
+            "port), or re-run the scan from the start."
+        )
     return (
-        f"{len(hosts)} target host(s) were not probed for message brokers: "
-        f"{_listed_hosts(hosts)}. No open port was found on them among the "
-        "ports this scan checked, so the broker scanner did not contact them. "
+        head
+        + "No open port was found on them among the ports this scan checked, so "
+        "the broker scanner did not contact them. "
         "To probe a broker-only host, name it in connectors.broker_targets "
         "(host, or host:port for a non-default port)."
     )
 
 
-def _build_broker_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoint]:
+def _build_broker_not_probed_advisory(not_probed_hosts, path: str = "ran") -> Optional[CryptoEndpoint]:
     """Phase 277 D-02: one ADVISORY row naming the target hosts the broker stage left out.
 
     Pseudo-host ``broker-scanner``, port 0, like the email notice. Advisory-only
     category: no probe_error, no confidence, no score. Returns None when
     nothing was left out. These hosts are "not probed", never safe or clean.
+    ``path`` selects the wording (see ``_broker_not_probed_text``).
     """
     hosts = list(not_probed_hosts or ())
     if not hosts:
@@ -837,7 +864,7 @@ def _build_broker_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoi
         host="broker-scanner",
         port=0,
         protocol="ADVISORY",
-        scan_error=_broker_not_probed_text(hosts),
+        scan_error=_broker_not_probed_text(hosts, path),
         scan_error_category=BROKER_HOSTS_NOT_PROBED_CATEGORY,
     )
 
@@ -1809,7 +1836,7 @@ def _record_nothing_open_end(cfg, recorder, db_path, scan_run_id, responded_host
     notice = None
     if _broker_gate_skip(recorder, cfg.connectors.enable_broker, missing) is None:
         hosts = list(dict.fromkeys(responded_hosts or ()))
-        notice = _build_broker_not_probed_advisory(hosts)
+        notice = _build_broker_not_probed_advisory(hosts, "early")
         if notice is None:
             recorder.skip(
                 "no-eligible-targets",
@@ -5916,7 +5943,12 @@ def main():
                 broker_hosts, confirmed_open_ports, targets,
                 _discovery_responded_no_open,
             )
-            _not_probed = _build_broker_not_probed_advisory(_not_probed_hosts)
+            # Review D-40: on a resumed scan the open-port list of the interrupted run
+            # is gone, so the notice says "on record", not "found".
+            _not_probed = _build_broker_not_probed_advisory(
+                _not_probed_hosts,
+                "resumed" if _stage_completed(_completed_stages, "inventory") else "ran",
+            )
             if _not_probed is not None:
                 logger.warning(_not_probed.scan_error)
                 _broker_not_probed_rows.append(_not_probed)

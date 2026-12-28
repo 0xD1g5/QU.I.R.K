@@ -429,6 +429,16 @@ def _notice_text(hosts_text, n):
     )
 
 
+def _early_text(hosts_text, n):
+    """Review D-40: the notice of a scan that ended before the broker phase."""
+    return (
+        f"{n} target host(s) were not probed for message brokers: {hosts_text}. "
+        "The scan ended before the broker check because no host had an open port "
+        "among the ports it checked, so connectors.broker_targets was not probed "
+        "either. Add the broker's port to the scanned ports (scan.ports_tls), then re-scan."
+    )
+
+
 # --------------------------------------------------------------------------
 # the host derivation (pure)
 # --------------------------------------------------------------------------
@@ -1019,7 +1029,7 @@ def test_nmap_excluded_hosts_are_never_probed_by_the_sweep_or_named(tmp_path, mo
 def test_nmap_a_full_slash_24_names_ten_hosts_and_counts_the_rest(tmp_path, monkeypatch):
     hosts = [f"192.0.2.{i}" for i in range(1, 255)]
     s = _nmap(tmp_path, monkeypatch, hosts=[], cidrs=["192.0.2.0/24"], up=set(hosts))
-    assert _broker_rows(s)[0]["detail"] == _notice_text(
+    assert _broker_rows(s)[0]["detail"] == _early_text(
         ", ".join(hosts[:10]) + " and 244 more", 254)
 
 
@@ -1030,7 +1040,7 @@ def test_nmap_nothing_open_anywhere_ends_early_and_the_notice_is_the_phase_detai
     s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "c.test"],
               up={"a.test", "b.test"}, broker_targets=["a.test"])
     out = capsys.readouterr().out
-    expected = _notice_text("a.test, b.test", 2)      # also the broker_targets host
+    expected = _early_text("a.test, b.test", 2)      # also the broker_targets host
     assert expected in out.replace("\n", " ") or expected in out
     rows = _broker_rows(s)
     assert len(rows) == 1
@@ -1192,7 +1202,7 @@ def test_nmap_early_end_moves_no_reader_and_serves_the_row(tmp_path, monkeypatch
         assert cov["phases"][0]["phase_name"] == "broker_scanning"
         assert cov["phases"][0]["status"] == "skipped"
         assert cov["phases"][0]["reason"] == "no-eligible-targets"
-        assert cov["phases"][0]["detail"] == _notice_text("a.test, b.test", 2)
+        assert cov["phases"][0]["detail"] == _early_text("a.test, b.test", 2)
     with get_session(db) as session:
         assert session.query(CryptoEndpoint).filter(
             CryptoEndpoint.scan_run_id == run_id).count() == 0
@@ -1204,7 +1214,7 @@ def test_nmap_early_end_row_lands_in_the_db_path_database_and_in_no_other(tmp_pa
     init_db(other)
     s = _nmap(tmp_path, monkeypatch, hosts=["a.test"], up={"a.test"}, db_arg=other)
     mine = [r for r in harness.phase_rows(other) if r["phase_name"] == "broker_scanning"]
-    assert len(mine) == 1 and mine[0]["detail"] == _notice_text("a.test", 1)
+    assert len(mine) == 1 and mine[0]["detail"] == _early_text("a.test", 1)
     assert harness.phase_rows(s.db) == []
 
 
@@ -1218,7 +1228,7 @@ def test_nmap_resume_from_a_completed_batch_names_the_same_hosts_and_leaves_one_
                    argv_extra=("--resume-scan-id", run_id))
     assert second.nmap_calls == {"liveness": [], "sweep": []}      # batch 1 was not swept again
     rows = _broker_rows(second)
-    assert len(rows) == 1 and rows[0]["detail"] == _notice_text("a.test, b.test", 2)
+    assert len(rows) == 1 and rows[0]["detail"] == _early_text("a.test, b.test", 2)
 
 
 def test_nmap_resume_names_the_current_hosts_in_the_one_row_and_a_new_open_port_replaces_it(
@@ -1231,7 +1241,7 @@ def test_nmap_resume_names_the_current_hosts_in_the_one_row_and_a_new_open_port_
     second = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "c.test"],
                    up={"a.test", "b.test", "c.test"}, argv_extra=("--resume-scan-id", run_id))
     rows = _broker_rows(second)
-    assert len(rows) == 1 and rows[0]["detail"] == _notice_text("a.test, b.test, c.test", 3)
+    assert len(rows) == 1 and rows[0]["detail"] == _early_text("a.test, b.test, c.test", 3)
     for cache in _cache_files(tmp_path):
         cache.unlink()
     with _Plain("kafka") as kafka:
