@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1597
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 41, OBSOLETE 2, PASS 1421, SKIP_OTHER 79
-- Open GAP (drainable) cases: 54
+- Total case headings: 1619
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 44, OBSOLETE 2, PASS 1440, SKIP_OTHER 79
+- Open GAP (drainable) cases: 57
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (54 cases, all series)
+## Open GAP Worklist (57 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -72,6 +72,9 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-273-05 | 273 | CLAUDE.md lists the cli-reference freshness gate among the generator-drift gates | no substitute coverage: CLAUDE.md is gitignored in the public repo and is checked on disk only, so no collected test reads it |
 | UAT-276-12 | 276 | A live scan of the repaired dnssec and adcs lab profiles and of a Samba KDC matches the oracles | no substitute coverage: the run needs Docker and a Samba container and is a recorded live run in the untracked 276-evidence directory, not a collected pytest node; UAT-276-10 covers the lab zone files without Docker |
 | UAT-276-13 | 276 | The readiness score moves only where a newly recorded error row sits behind it | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 276-SCORE-MOVEMENT.md, not a collected pytest node |
+| UAT-277-20 | 277 | Weak cipher suite on email TLS endpoint can close when TLS 1.3 is enabled and the weak TLS 1.2 suites stay | no substitute coverage: the email scanner stores only the first suite of the highest protocol version, so a rescan that enables TLS 1.3 beside the same weak TLS 1.2 suites closes the finding, which is the gap the broker scanner had before its complete check, and no test asserts the correct behaviour yet |
+| UAT-277-21 | 277 | A broker that accepts a weak suite beside a better stored suite raises the weak-cipher finding | no substitute coverage: the broker row stores one suite, so a weak suite accepted beside a better first suite raises no finding; raising it moves scores and is planned for the next scoring release |
+| UAT-277-22 | 277 | A live Redis that answers -NOAUTH or -DENIED is titled Plaintext Redis listener | no substitute coverage: neither lab Redis has a password and protected mode is off, so a live -NOAUTH or -DENIED reply was not produced; UAT-277-07 covers the titles with loopback stand-ins and stored rows |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
