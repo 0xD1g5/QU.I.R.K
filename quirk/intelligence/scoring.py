@@ -538,6 +538,7 @@ def _identity_assessed(
     protocol_counts: Mapping[str, Any],
     placeholders: int = 0,
     kerberos_errors: int = 0,
+    adcs_not_assessed: int = 0,
 ) -> bool:
     """identity_trust was assessed iff a certificate was observed or any
     identity protocol produced real evidence.
@@ -566,6 +567,8 @@ def _identity_assessed(
                 0,
                 value - max(0, _as_int(placeholders)) - max(0, _as_int(kerberos_errors)),
             )
+        elif k == "ADCS":
+            value = max(0, value - max(0, _as_int(adcs_not_assessed)))
         total += value
     return total > 0
 
@@ -894,6 +897,7 @@ def compute_readiness_score(
         protocol_counts,
         placeholders=max(0, _as_int(evidence.get("kerberos_placeholder_count", 0))),
         kerberos_errors=max(0, _as_int(evidence.get("kerberos_scan_error_count", 0))),
+        adcs_not_assessed=max(0, _as_int(evidence.get("adcs_not_assessed_count", 0))),
     )
     dar_assessed = _dar_assessed(protocol_counts)
     motion_assessed = _motion_assessed(

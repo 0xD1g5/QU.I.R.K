@@ -379,3 +379,250 @@ def test_the_three_classifiers_ignore_a_row_with_a_scan_error():
     for row in (adcs, smime, dnssec):
         row.scan_error = "TIMEOUT: x"
     assert adcs_row_fact(adcs) is None and smime_row_fact(smime) is None and dnssec_weak_fact(dnssec) is None
+
+
+# ================================================== Task 3: what counts as an assessed identity (D-14, D-15, D-36, D-43)
+# Row sets are the ones the real scanner writes (tests/test_adcs_truth_276.py drives scan_adcs_targets over a
+# stand-in directory): a hand-made single row would not show the four coverage-gap rows beside a missing container.
+
+from unittest.mock import patch  # noqa: E402
+
+from quirk.intelligence.confidence import compute_confidence  # noqa: E402
+from quirk.intelligence.evidence import EVIDENCE_SCHEMA_VERSION  # noqa: E402
+from quirk.scanner import adcs_scanner  # noqa: E402
+from quirk.scanner.adcs_scanner import scan_adcs_targets  # noqa: E402
+from tests.test_adcs_truth_276 import (  # noqa: E402
+    _NO_SUCH,
+    _ScriptedConn,
+    _entry,
+    _fake_ldap3_module,
+    _scan,
+    _strong_der,
+    _target,
+)
+
+ADCS_NOT_COMPLETED = "AD CS checks not completed"
+
+
+def _nocert_estate():
+    """Two TLS rows without a certificate: hygiene, modern TLS and agility are assessed; identity only by an
+    identity protocol (certs_observed stays 0)."""
+    return [CryptoEndpoint(id=None, host="t%d.example" % i, port=443, protocol="TLS", tls_version="TLSv1.3",
+                           tls_supported_versions="TLSv1.3", cipher_suite="TLS_AES_256_GCM_SHA384",
+                           scanned_at=REF) for i in range(2)]
+
+
+def _rehost(rows, host):
+    for r in rows:
+        r.host = host
+    return rows
+
+
+def _rows_no_container(host="adcs-a"):
+    return _rehost(_scan(_ScriptedConn(ca_result=_NO_SUCH, tpl_result=_NO_SUCH)), host)
+
+
+def _rows_one_container_missing(host="adcs-a"):
+    tpl = [{"type": "searchResEntry", "dn": "CN=T",
+            "raw_attributes": {"cn": [b"T"], "msPKI-Certificate-Name-Flag": [b"1"],
+                               "pKIExtendedKeyUsage": [b"1.3.6.1.5.5.7.3.2"]}}]
+    return _rehost(_scan(_ScriptedConn(tpl=tpl, ca_result=_NO_SUCH)), host)
+
+
+def _rows_bind_refused(host="adcs-a"):
+    with patch.object(adcs_scanner, "LDAP3_AVAILABLE", True), \
+         patch.object(adcs_scanner, "ldap3", _fake_ldap3_module(), create=True), \
+         patch.object(adcs_scanner, "_bind_and_query", side_effect=RuntimeError("refused")):
+        rows = scan_adcs_targets([_target()], timeout=5)
+    return _rehost(rows, host)
+
+
+def _rows_read_refused(host="adcs-a"):
+    return _rehost(_scan(_ScriptedConn(ca_exc=RuntimeError("read failed"), tpl_exc=RuntimeError("read failed"))),
+                   host)
+
+
+def _rows_healthy(host="adcs-b"):
+    return _rehost(_scan(_ScriptedConn(ca=[_entry("GoodCA", cACertificate=[_strong_der()])])), host)
+
+
+def _full(rows, derive):
+    result, ev, findings = _measure(rows, derive)
+    return result, ev, findings
+
+
+def _gap_rows(rows):
+    return [r for r in rows if (r.service_detail or "").startswith("coverage-gap|")]
+
+
+def test_scanner_row_sets_have_the_shape_the_tests_rely_on():
+    rows = _rows_no_container()
+    errs = [r for r in rows if r.scan_error]
+    assert len(errs) == 1 and len(_gap_rows(rows)) == 4
+    assert json.loads(errs[0].adcs_scan_json)["cause"] == "container-not-found"
+    healthy = _rows_healthy()
+    assert not [r for r in healthy if r.scan_error] and len(_gap_rows(healthy)) == 4
+    bind = _rows_bind_refused()
+    assert len([r for r in bind if r.scan_error]) == 1 and len(_gap_rows(bind)) == 0
+    assert len([r for r in _rows_read_refused() if r.scan_error]) == 2
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_only_identity_target_is_not_assessed(derive):
+    """Only identity target without an AD CS container: Identity is not assessed (before: 25 of 25 with the gap
+    rows charged), the INFO finding is still raised, the gap rows cost nothing."""
+    result, ev, findings = _full(_nocert_estate() + _rows_no_container(), derive)
+    assert ev["certificate_observations"]["certs_observed"] == 0
+    assert result["subscores"]["identity_trust"] is None
+    assert ev["adcs_coverage_gap_count"] == 0 and ev["adcs_not_assessed_count"] == 5
+    assert [f for f in findings if f["title"] == ADCS_NOT_COMPLETED]
+    base, _e, _f = _full(_nocert_estate(), derive)
+    assert result["score"] == base["score"] and result["computed_score"] == base["computed_score"]
+    assert result["subscores"] == base["subscores"]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_target_is_no_scan_error_but_still_a_probe_error(derive):
+    """D-15: not a scan failure (not in the scan_error count the penalty reads), still a probe error."""
+    result, ev, _f = _full(_nocert_estate() + _rows_no_container(), derive)
+    base, base_ev, _bf = _full(_nocert_estate(), derive)
+    assert ev["scan_error"]["count"] == 0
+    assert ev["probe_error"]["count"] == 1 and base_ev["probe_error"]["count"] == 0
+    assert ev["totals"]["endpoints"] == 7 and ev["protocol_counts"]["ADCS"] == 5
+    assert ev["assessable_endpoint_count"] == base_ev["assessable_endpoint_count"]
+    assert result["subscores"]["hygiene"] == base["subscores"]["hygiene"]
+    assert result["subscores"]["modern_tls"] == base["subscores"]["modern_tls"]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_alone_scores_nothing(derive):
+    """Nothing else observed: no domain was assessed, the score is not 100 and not a penalty."""
+    rows = _rows_no_container()
+    ev = build_evidence_summary(rows, derive(rows), reference_utc=REF)
+    result = compute_readiness_score(ev)
+    assert result["domains_assessed"] == 0 and result["score"] is None
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_missing_one_of_two_stays_assessed_and_charged_as_today(derive):
+    rows = _rows_one_container_missing()
+    assert [json.loads(r.adcs_scan_json)["not_assessed"] for r in rows if r.scan_error] == ["ca-enumeration"]
+    result, ev, findings = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is not None
+    assert ev["adcs_coverage_gap_count"] == 4 and ev["adcs_not_assessed_count"] == 1
+    # charged as today (D-43): only an ABSENT directory root waives the row
+    assert ev["scan_error"]["count"] == 1 and ev["probe_error"]["count"] == 1
+    assert [f for f in findings if f["title"] == ADCS_NOT_COMPLETED]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_bind_refused_keeps_its_penalty_and_is_not_identity_evidence(derive):
+    result, ev, findings = _full(_nocert_estate() + _rows_bind_refused(), derive)
+    assert ev["scan_error"]["count"] == 1 and ev["probe_error"]["count"] == 1
+    assert ev["adcs_not_assessed_count"] == 1
+    assert result["subscores"]["identity_trust"] is None
+    assert [f for f in findings if f["title"] == ADCS_NOT_COMPLETED]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_read_refused_keeps_its_penalty_and_is_not_identity_evidence(derive):
+    """Both reads failed: two scan errors count and the target assessed nothing; its four gap rows are not
+    waived, because only an ABSENT container waives them (D-43)."""
+    result, ev, _f = _full(_nocert_estate() + _rows_read_refused(), derive)
+    assert ev["scan_error"]["count"] == 2
+    assert ev["adcs_not_assessed_count"] == 6 and ev["adcs_coverage_gap_count"] == 4
+    assert result["subscores"]["identity_trust"] is None
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_healthy_target_with_only_gap_rows_stays_assessed(derive):
+    result, ev, findings = _full(_nocert_estate() + _rows_healthy(), derive)
+    assert ev["adcs_not_assessed_count"] == 0 and ev["adcs_coverage_gap_count"] == 4
+    assert result["subscores"]["identity_trust"] is not None
+    assert not [f for f in findings if f["title"] == ADCS_NOT_COMPLETED]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_mixed_estate_absent_target_beside_a_healthy_kerberos_target_costs_nothing(derive):
+    """Another source (Kerberos) makes Identity assessed; the absent target's four gaps and error row cost
+    nothing: score and subscores equal the Kerberos target alone."""
+    kerb = F["kerberos_aes256_only"]
+    alone, ev_alone, _f = _full(_nocert_estate() + kerb(), derive)
+    mixed, ev, _f2 = _full(_nocert_estate() + kerb() + _rows_no_container(), derive)
+    assert alone["subscores"]["identity_trust"] is not None
+    assert mixed["score"] == alone["score"] and mixed["computed_score"] == alone["computed_score"]
+    assert mixed["subscores"] == alone["subscores"]
+    assert ev["adcs_coverage_gap_count"] == ev_alone["adcs_coverage_gap_count"] == 0
+    assert ev["scan_error"]["count"] == ev_alone["scan_error"]["count"] == 0
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_mixed_estate_second_healthy_adcs_target_keeps_its_own_gaps(derive):
+    """A healthy AD CS target beside the absent one: its own four gaps are charged, the absent one's are not,
+    whatever the row order."""
+    kerb = F["kerberos_aes256_only"]
+    without, ev_without, _f = _full(_nocert_estate() + kerb() + _rows_healthy("adcs-b"), derive)
+    mixed, ev, _f2 = _full(_nocert_estate() + kerb() + _rows_healthy("adcs-b") + _rows_no_container("adcs-a"),
+                           derive)
+    assert ev["adcs_coverage_gap_count"] == ev_without["adcs_coverage_gap_count"] == 4
+    assert mixed["score"] == without["score"] and mixed["subscores"] == without["subscores"]
+    reordered = (_nocert_estate() + kerb() + list(reversed(_rows_no_container("adcs-a")))
+                 + _rows_healthy("adcs-b"))
+    again, ev2, _f3 = _full(reordered, derive)
+    assert ev2["adcs_coverage_gap_count"] == 4 and again["subscores"] == mixed["subscores"]
+    assert ev2["adcs_not_assessed_count"] == ev["adcs_not_assessed_count"]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_cause_is_read_from_the_json_never_from_the_text(derive):
+    """An error row whose TEXT says noSuchObject but whose JSON has no cause is an ordinary failure."""
+    rows = _rows_bind_refused()
+    rows[0].scan_error = "the directory reported no such object (noSuchObject)"
+    _r, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert ev["scan_error"]["count"] == 1
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_unreadable_json_on_an_error_row_is_not_assessed_for_that_row_only(derive):
+    """A broken scan JSON cannot say which areas failed: the row itself is not evidence, the target's gap rows
+    stay (nothing says nothing was assessed) and it keeps its scan-error charge."""
+    rows = _rows_healthy("adcs-c")
+    broken = CryptoEndpoint(
+        id=None, host="adcs-c", port=38910, protocol="ADCS", service_detail="adcs-unreachable|base=x",
+        severity="LOW", scan_error="LDAPOperationResult: noSuchObject", scan_error_category="exception",
+        adcs_scan_json="{not json", scanned_at=REF)
+    _r, ev, _f = _full(_nocert_estate() + rows + [broken], derive)
+    assert ev["adcs_not_assessed_count"] == 1 and ev["adcs_coverage_gap_count"] == 4
+    assert ev["scan_error"]["count"] == 1
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_gap_finding_is_info_and_scores_nothing_by_itself(derive):
+    _r, ev, findings = _full(_nocert_estate() + _rows_no_container(), derive)
+    gap = [f for f in findings if f.get("category") == "coverage_gap"]
+    assert gap and all(f["severity"] == "INFO" for f in gap)
+    assert ev["adcs_coverage_gap_count"] == 0
+
+
+def test_identity_assessed_subtracts_the_adcs_rows_that_assessed_nothing():
+    from quirk.intelligence.scoring import _identity_assessed
+    cert_obs = {"certs_observed": 0}
+    assert _identity_assessed(cert_obs, {"ADCS": 5}) is True
+    assert _identity_assessed(cert_obs, {"ADCS": 5}, adcs_not_assessed=5) is False
+    assert _identity_assessed(cert_obs, {"ADCS": 5}, adcs_not_assessed=9) is False  # floored at 0
+    assert _identity_assessed(cert_obs, {"ADCS": 5}, adcs_not_assessed=1) is True
+    assert _identity_assessed(cert_obs, {"ADCS": 1, "KERBEROS": 1}, adcs_not_assessed=1) is True
+
+
+def test_evidence_schema_version_names_the_new_field():
+    assert EVIDENCE_SCHEMA_VERSION == "1.9.0"
+    _r, ev, _f = _measure(_clean(), derive_report_findings)
+    assert ev["adcs_not_assessed_count"] == 0 and ev["evidence_schema_version"] == "1.9.0"
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_target_still_lowers_confidence_through_probe_error(derive):
+    base = compute_confidence(_measure(_nocert_estate(), derive)[1])
+    absent = compute_confidence(_measure(_nocert_estate() + _rows_no_container(), derive)[1])
+    assert absent["confidence_score"] <= base["confidence_score"]
+    assert absent != base

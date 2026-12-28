@@ -236,7 +236,7 @@ def test_versions():
     assert CONFIDENCE_FORMULA_VERSION == "2.4.0"
     # Phase 246 code review CR-01 added motion_broker_scan_error_count (1.6.0);
     # Phase 257 SCORE-19 added pqc_probe_inconclusive_count (1.7.0).
-    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.8.0"
+    assert _evidence(_rows(REFUSED))["evidence_schema_version"] == "1.9.0"
 
 
 def _api_client():

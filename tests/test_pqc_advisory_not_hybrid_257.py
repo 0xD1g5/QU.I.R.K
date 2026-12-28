@@ -95,6 +95,6 @@ def test_genuine_probe_row_still_counts_and_lifts_the_ceiling(surface):
 
 def test_evidence_schema_version_is_1_7_0():
     ev = build_evidence_summary(_companion(), [])
-    assert EVIDENCE_SCHEMA_VERSION == "1.8.0"
-    assert ev["evidence_schema_version"] == "1.8.0"
+    assert EVIDENCE_SCHEMA_VERSION == "1.9.0"
+    assert ev["evidence_schema_version"] == "1.9.0"
     assert ev["pqc_probe_inconclusive_count"] == 0

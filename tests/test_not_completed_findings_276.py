@@ -204,7 +204,9 @@ def test_container_not_found_sanitises_the_base():
 def test_container_not_found_counts_once_as_scan_error_never_assessed():
     rows = FAMILY_ROWS["adcs_container_not_found"]()
     ev = build_evidence_summary(rows, [])
-    assert ev["scan_error"]["count"] == 1
+    # Phase 278 D-15 (was scan_error 1): a target with no AD CS container is not a failed scan; it stays a
+    # probe error and is never assessed. The test name is kept: a UAT citation may name it.
+    assert ev["scan_error"]["count"] == 0
     assert ev["probe_error"]["count"] == 1
     assert ev["assessed_crypto_count"] == 0
     for key in ("adcs_weak_template_count", "adcs_misconfig_count",

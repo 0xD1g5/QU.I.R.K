@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from quirk.engine.findings_evaluator import (
     _saml_cert_serial,
@@ -51,7 +52,66 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # 1.8.0 (Phase 278 plan 08 D-09, removal): agility_openapi_plaintext_ratio and
 # agility_fuzz_crypto_posture_ratio are gone; openapi_plaintext_server_count now counts the
 # distinct non-loopback plaintext servers the shared row reader reads (one per host and port).
-EVIDENCE_SCHEMA_VERSION = "1.8.0"
+# 1.9.0 (Phase 278 plan 08 D-14, D-15, D-43, additive): adcs_not_assessed_count, the AD CS rows that
+# assessed nothing (error rows, and the coverage-gap rows of a target whose directory was not read at all).
+EVIDENCE_SCHEMA_VERSION = "1.9.0"
+
+_ADCS_ENUMERATION_AREAS = frozenset({"ca-enumeration", "template-enumeration"})
+
+
+def _adcs_scan_areas(ep: Any) -> Tuple[Optional[str], Optional[str]]:
+    """(not_assessed area, cause) read from an AD CS row's scan JSON, never from its text. An unreadable or
+    mistyped JSON gives (None, None): the row stays an error row and says nothing about its target."""
+    raw = getattr(ep, "adcs_scan_json", None)
+    if not isinstance(raw, str) or not raw or len(raw) > 65536:
+        return None, None
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, None
+    if not isinstance(data, dict):
+        return None, None
+    area, cause = data.get("not_assessed"), data.get("cause")
+    return (area if isinstance(area, str) else None, cause if isinstance(cause, str) else None)
+
+
+def adcs_target_states(endpoints: Sequence[Any]) -> Tuple[Set[int], int]:
+    """Phase 278 D-14, D-15, D-43: what the AD CS rows of each host:port say about what was assessed.
+
+    Returns (ids of the rows left out of the scan-error count and the assessable endpoints, number of AD CS
+    rows that assessed nothing). A target whose only error says the AD CS containers do not exist ("all" with
+    cause container-not-found) is not a failed scan and not an assessed endpoint: its error row and its
+    coverage-gap rows are waived. A target with one container missing, a refused bind or a refused read is
+    charged as before. A target whose directory was not read at all ("all", or both enumerations lost) has
+    its coverage-gap rows counted as rows that assessed nothing, whatever the order of the rows.
+    """
+    areas: Dict[Tuple[str, int], Set[str]] = {}
+    absent: Set[Tuple[str, int]] = set()
+    rows: List[Tuple[Tuple[str, int], Any, bool]] = []
+    for ep in endpoints:
+        if str(getattr(ep, "protocol", "") or "").upper() != "ADCS":
+            continue
+        target = (str(getattr(ep, "host", "") or ""), int(getattr(ep, "port", 0) or 0))
+        is_error = bool(getattr(ep, "scan_error", None))
+        rows.append((target, ep, is_error))
+        if is_error:
+            area, cause = _adcs_scan_areas(ep)
+            if area:
+                areas.setdefault(target, set()).add(area)
+                if area == "all" and cause == "container-not-found":
+                    absent.add(target)
+    unread = {t for t, a in areas.items() if "all" in a or _ADCS_ENUMERATION_AREAS <= a}
+    waived: Set[int] = set()
+    not_assessed = 0
+    for target, ep, is_error in rows:
+        if is_error:
+            not_assessed += 1
+        elif target in unread:
+            not_assessed += 1
+        if target in absent:
+            waived.add(id(ep))
+    return waived, not_assessed
+
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -339,6 +399,8 @@ def build_evidence_summary(
     # never outscores a TLS 1.0-only one.
     legacy_tls_count = 0
 
+    _adcs_waived_ids, adcs_not_assessed_count = adcs_target_states(endpoint_list)
+
     for ep in endpoint_list:
         host = str(getattr(ep, "host", "") or "")
         port = int(getattr(ep, "port", 0) or 0)
@@ -416,7 +478,10 @@ def build_evidence_summary(
             # the old-OpenSSL PQC advisory) and CLOSED ports say nothing about
             # the estate's cryptography. probe_error (confidence) is unchanged:
             # a skipped or broken probe still lowers confidence.
-            if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
+            # Phase 278 D-15: an AD CS target with no AD CS containers is not a failed scan: its error row is
+            # out of this count (it stays in probe_error and totals.endpoints).
+            if (proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row
+                    and id(ep) not in _adcs_waived_ids):
                 scan_error_count += 1
             if is_advisory_only_error_row(ep):
                 advisory_only_error_rows += 1
@@ -458,6 +523,7 @@ def build_evidence_summary(
             proto not in _NON_ASSET_PROTOCOLS
             and not is_sslyze_api_error_row
             and not is_probe_row
+            and id(ep) not in _adcs_waived_ids
         ):
             assessable_endpoint_count += 1
             if proto != "UNKNOWN" and not scan_error and not is_kerberos_placeholder:
@@ -577,7 +643,9 @@ def build_evidence_summary(
             _adcs_fact = adcs_row_fact(ep)
             if _adcs_fact is not None:
                 if _adcs_fact.kind == "gap":
-                    adcs_coverage_gap_count += 1
+                    # D-43: the four gap rows beside a missing container say nothing about the estate.
+                    if id(ep) not in _adcs_waived_ids:
+                        adcs_coverage_gap_count += 1
                 elif _adcs_fact.key not in _seen_adcs:
                     _seen_adcs.add(_adcs_fact.key)
                     if _adcs_fact.kind == "ca":
@@ -845,6 +913,7 @@ def build_evidence_summary(
         "adcs_misconfig_count":     adcs_misconfig_count,
         "adcs_weak_signing_count":  adcs_weak_signing_count,
         "adcs_coverage_gap_count":  adcs_coverage_gap_count,
+        "adcs_not_assessed_count":  adcs_not_assessed_count,
         "identity_kerberos_weak_etype_ratio": round(identity_weak_etype_count / total_endpoints, 4) if total_endpoints else 0.0,
         "identity_saml_weak_signing_ratio": round(saml_weak_signing_count / total_endpoints, 4) if total_endpoints else 0.0,
         "identity_dnssec_weak_algo_ratio": round(dnssec_weak_algo_count / total_endpoints, 4) if total_endpoints else 0.0,
