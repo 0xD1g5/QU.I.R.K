@@ -265,3 +265,15 @@ def test_a_clean_verdict_or_an_unflagged_stored_suite_raises_nothing_and_counts_
             row = _row(kind, version="TLSv1.3", suite=GOOD, check=check)
             assert _counts(row)[0] == 0
             assert _both(lambda: [_row(kind, check=check)]) == ([], [])
+
+
+def test_rows_of_one_host_port_name_every_weak_suite_each_recorded():
+    """Two rows at one host:port (a re-scan merged into one estate) each record a different weak suite; the text
+    names both, so no suite goes unnamed whichever row the finding is paired with."""
+    null = "TLS_ECDHE_RSA_WITH_NULL_SHA"
+    rows = lambda: [_row("implicit", check="weak", names=RSA_KX), _row("implicit", check="weak", names=null)]
+    for finds in (derive_report_findings(rows()), derive_dashboard_scoring_findings(rows())):
+        highs = _titles(finds, HIGH)
+        assert highs
+        for f in highs:
+            assert RSA_KX in f["description"] and null in f["description"], f["description"]
