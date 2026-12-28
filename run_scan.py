@@ -4816,10 +4816,13 @@ def main():
         container_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "CONTAINER"]
         source_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "SOURCE"]
         openapi_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "OPENAPI"]
+        # Phase 278 D-55: the fuzzer's rows were flushed with this stage; reload them too.
+        fuzz_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "REST_FUZZ"]
         logger.info(
             f"Resuming: skipping api stage "
             f"({len(jwt_endpoints)} jwt, {len(container_endpoints)} container, "
-            f"{len(source_endpoints)} source, {len(openapi_endpoints)} openapi from DB)"
+            f"{len(source_endpoints)} source, {len(openapi_endpoints)} openapi, "
+            f"{len(fuzz_endpoints)} rest-fuzz from DB)"
         )
         _record_resumed_stage_phases(run_stats, (  # Review WR-07
             "jwt_scanning", "container_scanning", "source_scanning",
@@ -6070,6 +6073,7 @@ def main():
                  + pqc_endpoints                                    # Phase 90 PQC-02
                  + jwt_endpoints + container_endpoints + source_endpoints
                  + openapi_endpoints                                # Phase 94 SPEC-01
+                 + fuzz_endpoints                                   # Phase 278 D-55
                  + bearer_token_endpoints                           # Phase 94 TOKEN-02
                  + aws_endpoints + azure_endpoints + gcp_endpoints
                  + db_endpoints
