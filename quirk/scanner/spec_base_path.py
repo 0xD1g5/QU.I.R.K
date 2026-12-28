@@ -226,8 +226,15 @@ FLAG_HOST = "host"
 FLAG_PORT = "port"
 
 _MAX_AUTHORITY_LENGTH = 512
-#: Only scheme and authority are read, so a longer URL is cut before any copy of it is made.
+#: Only scheme and authority are read. At most this many significant characters (not counting
+#: leading whitespace or tab, CR and LF) of a server URL are collected, and the scan of the
+#: original is itself bounded; a host is never taken from text cut inside its authority.
 _MAX_SERVER_URL = 4096
+_MAX_LEADING_SKIP = 65536
+_MAX_URL_SCAN = 262144
+_SCAN_CHUNK = 4096
+_LEADING = re.compile(r"[\x00-\x20]*")
+_DROP = {9: None, 10: None, 13: None}
 _MAX_HOST_LENGTH = 253
 _AUTH_DEFAULT_OK = re.compile(r"[A-Za-z0-9\-._~:\[\]]*\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\Z")
@@ -250,6 +257,29 @@ class SpecServer:
     host: str
     port: int
     flags: Tuple[str, ...] = ()
+
+
+def _significant_prefix(url: str) -> Tuple[str, bool]:
+    """The first ``_MAX_SERVER_URL`` significant characters of ``url`` and whether more was left.
+
+    Leading whitespace and control characters, and tab, CR and LF anywhere, are not
+    significant (the standard parser removes them). The scan of the original is bounded:
+    when the bound is reached before the limit is, the text was cut as well. A leading run
+    longer than ``_MAX_LEADING_SKIP`` gives no text at all.
+    """
+    length = len(url)
+    start = _LEADING.match(url, 0, _MAX_LEADING_SKIP).end()
+    if start >= _MAX_LEADING_SKIP and length > start:
+        return "", True
+    pos, have, parts = start, 0, []
+    while pos < length and have <= _MAX_SERVER_URL and pos - start < _MAX_URL_SCAN:
+        chunk = url[pos:pos + _SCAN_CHUNK]
+        pos += len(chunk)
+        chunk = chunk.translate(_DROP)
+        parts.append(chunk)
+        have += len(chunk)
+    text = "".join(parts)
+    return text[:_MAX_SERVER_URL], have > _MAX_SERVER_URL or pos < length
 
 
 def _cut_authority(rest: str) -> Optional[str]:
@@ -345,12 +375,18 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
     return _resolve_host(raw_host), port, bad
 
 
-def _server_record(url: Any, server: dict) -> Optional[SpecServer]:
+def _server_record(url: Any, server: dict, lead: str = "") -> Optional[SpecServer]:
+    """The scheme, host and port of one server URL (``lead`` is trusted text put in front of it).
+
+    A URL longer than what is read is cut, and a host is never taken from a cut
+    authority: when the end of the authority (``/``, ``?``, ``#`` or a backslash) is not
+    inside the kept text, the server is kept under the placeholder host with the host flag.
+    """
     if not isinstance(url, str):
         return None
-    text = url[:_MAX_SERVER_URL].replace("\t", "").replace("\r", "").replace("\n", "").lstrip(
-        "".join(chr(c) for c in range(0x21))
-    )
+    text, cut = _significant_prefix(url)
+    if lead:
+        text = lead + (text if cut else text.rstrip())
     match = _SCHEME.match(text)
     if not match:
         return None
@@ -362,6 +398,8 @@ def _server_record(url: Any, server: dict) -> Optional[SpecServer]:
     host: Optional[str] = None
     port: Optional[int] = None
     authority = _cut_authority(rest[2:]) if rest.startswith("//") else ""
+    if authority and cut and len(authority) == len(rest) - 2 and "\\" not in authority:
+        authority = ""  # the end of the authority was cut off: no host is read from it
     if authority:
         authority = _end_at_backslash(authority)
         if authority is None:  # D-54: the host is not known; keep the default port
@@ -404,10 +442,10 @@ def spec_servers(spec_dict: Any) -> List[SpecServer]:
         if isinstance(swagger, str) and swagger.strip().startswith("2"):
             host = spec_dict.get("host")
             schemes = spec_dict.get("schemes")
-            if isinstance(host, str) and host.strip() and isinstance(schemes, list):
+            if isinstance(host, str) and host and not host.isspace() and isinstance(schemes, list):
                 for scheme in schemes:
-                    if isinstance(scheme, str) and scheme.strip().lower() in _DEFAULT_PORTS:
-                        rec = _server_record(f"{scheme.strip().lower()}://{host.strip()}", {})
+                    if isinstance(scheme, str) and len(scheme) < 32 and scheme.strip().lower() in _DEFAULT_PORTS:
+                        rec = _server_record(host, {}, lead=f"{scheme.strip().lower()}://")
                         if rec is not None:
                             records.append(rec)
         servers = spec_dict.get("servers")
