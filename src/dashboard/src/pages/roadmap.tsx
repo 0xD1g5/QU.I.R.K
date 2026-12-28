@@ -345,6 +345,18 @@ export function RoadmapPage() {
 
   if (error) return <p className="text-muted-foreground text-sm">{error}</p>
 
+  // Phase 278 D-32: an evidence failure is not "nothing to do".
+  if (!nodes.length && data?.roadmap?.not_computed_reason) {
+    return (
+      <div className="space-y-4 py-8">
+        <h1 style={{ fontSize: 20, fontWeight: 600 }}>Remediation Roadmap</h1>
+        <p className="text-muted-foreground text-sm" role="status">
+          Roadmap not computed. {data.roadmap.not_computed_reason}
+        </p>
+      </div>
+    )
+  }
+
   if (!nodes.length) {
     return (
       <div className="space-y-4 py-8">
@@ -458,6 +470,14 @@ export function RoadmapPage() {
         />
         <p className="text-xs text-muted-foreground mt-1.5 text-center">Click any node to inspect · Scroll to zoom · Drag to pan</p>
       </div>
+
+      {/* Phase 278 D-32: the score failed, so the items stay but no lift or
+          projection can be shown; say why instead of leaving them silently out. */}
+      {data?.score?.not_computed_reason && (
+        <p className="text-xs text-muted-foreground" role="status">
+          Score lifts and projected score not computed. {data.score.not_computed_reason}
+        </p>
+      )}
 
       {/* Phase 201 LIFT-05: Projected Score card — sits directly above the
           Remediation Burndown card per the UI-SPEC's Layout & Placement

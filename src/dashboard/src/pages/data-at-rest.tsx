@@ -312,14 +312,33 @@ export function DataAtRestPage() {
   }
   if (error) return <p className="text-muted-foreground text-sm">{error}</p>
 
-  const darScore = data?.score?.subscores?.data_at_rest ?? 0
+  // Phase 278 D-17: a null subscore (unassessed, or the score was not computed)
+  // is a dash, never a gauge at 0.
+  const darScore = data?.score?.subscores?.data_at_rest ?? null
 
   return (
     <div className="space-y-6">
       <h1 style={{ fontSize: 20, fontWeight: 600 }}>Data at Rest</h1>
 
       <div>
-        <ScoreGauge score={darScore} label="Data at Rest" size={120} maxValue={25} />
+        {darScore === null ? (
+          <div className="flex flex-col items-center gap-2" style={{ width: 120 }}>
+            <div
+              className="flex items-center justify-center text-muted-foreground"
+              style={{ width: 120, height: 120 / 2 + 20 }}
+            >
+              <span style={{ fontSize: 20, fontWeight: 600 }}>—</span>
+            </div>
+            <span className="text-muted-foreground" style={{ fontSize: 12, fontWeight: 600, textAlign: "center" }}>
+              Data at Rest
+            </span>
+            {data?.score?.not_computed_reason && (
+              <span className="text-xs text-muted-foreground text-center">{data.score.not_computed_reason}</span>
+            )}
+          </div>
+        ) : (
+          <ScoreGauge score={darScore} label="Data at Rest" size={120} maxValue={25} />
+        )}
       </div>
 
       <section aria-labelledby="dar-db-heading">

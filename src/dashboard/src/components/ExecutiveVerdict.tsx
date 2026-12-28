@@ -137,7 +137,13 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
         aria-label="Quantum readiness verdict"
       >
         <div style={{ fontSize: 14, color: accent, fontWeight: 600 }}>
-          {data.score.rating === "NOT_ASSESSED"
+          {data.score.not_computed_reason ? (
+            // Phase 278 D-16/D-17: a server failure, in the API's own words.
+            <>
+              <div>Not computed</div>
+              <div style={{ fontWeight: 400, marginTop: 4 }}>{data.score.not_computed_reason}</div>
+            </>
+          ) : data.score.rating === "NOT_ASSESSED"
             ? scoreStrings.not_computed_statement
             : "Verdict not available: no recognised rating was stored with this scan."}
         </div>

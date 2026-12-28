@@ -231,10 +231,23 @@ function PrintCbom({ components }: { components: CbomComponent[] }) {
 export function PrintRoadmap({
   nodes,
   projectedScore,
+  notComputedReason,
+  liftsNotComputedReason,
 }: {
   nodes: RoadmapNode[]
   projectedScore?: number | null
+  // Phase 278 D-32: evidence building failed, so no roadmap exists (not "nothing to do").
+  notComputedReason?: string | null
+  // Phase 278 D-32: scoring failed; the items stay but carry no lift.
+  liftsNotComputedReason?: string | null
 }) {
+  if (notComputedReason) {
+    return (
+      <p className="meta">
+        Migration roadmap not computed. {notComputedReason}
+      </p>
+    )
+  }
   if (!nodes.length) return <p className="meta">No migration roadmap generated.</p>
   const grouped: Record<string, RoadmapNode[]> = {}
   for (const n of nodes) {
@@ -247,6 +260,9 @@ export function PrintRoadmap({
       {/* Phase 201 LIFT-05: projected line + advisory render before the
           grouped list, and only when projectedScore is not null — no
           placeholder paragraph in its absence. */}
+      {liftsNotComputedReason && (
+        <p className="meta">Score lifts not computed. {liftsNotComputedReason}</p>
+      )}
       {projectedScore != null && (
         <p className="meta">
           Projected score if all items resolved: {formatScoreNumber(projectedScore)}
@@ -753,8 +769,18 @@ export function PrintPage() {
               domains from the headline is exactly what produces the nulls. */}
           <div className="score-row">
             <div className="score-item">
-              <div className="score-number">{score.score ?? "—"}</div>
-              <div className="score-label">Overall Readiness ({score.rating})</div>
+              {/* Phase 278 D-16/D-17: a server failure prints "Not computed" and the
+                  API's reason, never a dash that could pass for an unassessed score
+                  and never "(null)". */}
+              <div className="score-number">
+                {score.not_computed_reason ? "Not computed" : (score.score ?? "—")}
+              </div>
+              <div className="score-label">
+                Overall Readiness{score.rating && !score.not_computed_reason ? ` (${score.rating})` : ""}
+              </div>
+              {score.not_computed_reason && (
+                <div className="score-cap-reason">{score.not_computed_reason}</div>
+              )}
               {/* SCORE-04 / D-09/D-10 (184.4): band-cap reason, shown when the
                   band was capped by an open CRITICAL finding (BAND severity floor). */}
               {score.rating_cap_reason && (
@@ -795,7 +821,9 @@ export function PrintPage() {
             </div>
           </div>
           <p className="meta">
-            Confidence: {confidence.confidence_rating} ({confidence.confidence_score}%)
+            {confidence.confidence_score === null
+              ? "Confidence: not computed"
+              : `Confidence: ${confidence.confidence_rating} (${confidence.confidence_score}%)`}
           </p>
           {showScanCoverage && coverage && (
             <div className="print-coverage" data-testid="print-scan-coverage">
@@ -845,7 +873,12 @@ export function PrintPage() {
         {/* Section 6: Migration Roadmap (text list — no Cytoscape graph in print per UI-SPEC) */}
         <div className="print-section">
           <h2>Migration Roadmap</h2>
-          <PrintRoadmap nodes={roadmap.nodes} projectedScore={data.projected_score ?? null} />
+          <PrintRoadmap
+            nodes={roadmap.nodes}
+            projectedScore={data.projected_score ?? null}
+            notComputedReason={roadmap.not_computed_reason ?? null}
+            liftsNotComputedReason={score.not_computed_reason ?? null}
+          />
         </div>
 
         {/* Section 6b (Phase 259 D-08): Hardware PQC Advisory, absent with no hardware findings.

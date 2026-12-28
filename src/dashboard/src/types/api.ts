@@ -39,10 +39,14 @@ export interface ScoreData {
   calibration_profile?: string | null
   calibration_recorded?: boolean | null
   calibration_note?: string | null
+  // Phase 278 D-16 (SCORE-31): set only when the server failed to compute the
+  // score; the API's fixed text, rendered verbatim. Absent/null otherwise.
+  not_computed_reason?: string | null
 }
 
 export interface ConfidenceData {
-  confidence_score: number
+  // Phase 278 D-32: null when confidence could not be computed (never 0).
+  confidence_score: number | null
   confidence_rating: string
   // 184.1-06 / SC-3 / D-12: optional to mirror the Pydantic Optional[str] = None field.
   confidence_formula_version?: string
@@ -156,6 +160,9 @@ export interface RoadmapEdge {
 export interface RoadmapData {
   nodes: RoadmapNode[]
   edges: RoadmapEdge[]
+  // Phase 278 D-32: set only when evidence building failed, so "no roadmap was
+  // computed" reads differently from "nothing to do". Null/absent otherwise.
+  not_computed_reason?: string | null
 }
 
 // ---- Closure Burndown (Phase 181 SURF-03) ----
