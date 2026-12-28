@@ -280,6 +280,47 @@ def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Phase 277 DETECT-15: speculative hosts (D-21, D-22, D-31)
+# ---------------------------------------------------------------------------
+
+def _norm_host(host) -> str:
+    """The form hosts are compared in: trimmed, IPv6 brackets off, lower case."""
+    return str(host or "").strip().strip("[]").strip().lower()
+
+
+def _speculative_set(speculative_hosts) -> frozenset:
+    """Normalised form of the hosts the run added only because a port was open."""
+    return frozenset(_norm_host(h) for h in (speculative_hosts or ()) if _norm_host(h))
+
+
+def _log_speculative_drop(logger, host, port, family) -> None:
+    """D-31: the one verbose line left when a guessed host's TLS port is not ``family``."""
+    if logger is not None:
+        try:
+            logger.v(
+                f"{family} TLS probe of {host}:{port} dropped: the host was only "
+                f"guessed from open ports and the port did not answer a {family} greeting"
+            )
+        except Exception:
+            pass
+
+
+def _spec_kwargs(host, port, spec: frozenset, override_map) -> dict:
+    """``{"speculative": True}`` for a guessed host, else nothing: the per-probe
+    call of every other host stays exactly what it was."""
+    return {"speculative": True} if _is_speculative(host, port, spec, override_map) else {}
+
+
+def _is_speculative(host, port, spec: frozenset, override_map) -> bool:
+    """True when ``host`` was only guessed from open ports and ``port`` is not
+    one the operator listed for it. Guessed hosts get the family's own greeting
+    as the price of a row (D-31) and never a credential (D-22)."""
+    if not spec or _norm_host(host) not in spec:
+        return False
+    return port not in (override_map or {}).get(host, ())
+
+
+# ---------------------------------------------------------------------------
 # Phase 277 DETECT-17: TLS family greeting (D-09, D-11, D-34)
 # ---------------------------------------------------------------------------
 
@@ -840,8 +881,14 @@ def scan_one_kafka(
     session_start: Optional[datetime] = None,
     *,
     probe_mode: Optional[str] = None,
+    speculative: bool = False,
 ) -> Optional[CryptoEndpoint]:
     """Probe a single Kafka host:port. Returns endpoint or None.
+
+    Phase 277 D-31: ``speculative`` marks a host added only because a port was
+    open. A TLS row there is kept only when this family's own greeting was
+    answered, an sslyze error row only when the greeting is answered too;
+    otherwise one verbose log line and no row.
 
     Port 9092 -> plaintext detection (KAFKA-02). Port 9093/9094 -> sslyze (KAFKA-01/KAFKA-03).
     Optionally enriches with kafka-python AdminClient (KAFKA-04).
@@ -876,6 +923,13 @@ def scan_one_kafka(
     ep = _scan_one_sslyze_kafka(host, port, timeout, logger, outcome=outcome)
     if ep is None:
         if outcome.reason == FALLBACK_API_ERROR and _tcp_listening(host, port):
+            if speculative:
+                if not _tls_greeting(host, port, timeout, _kafka_judge):
+                    _log_speculative_drop(logger, host, port, "Kafka")
+                    return None
+                row = _sslyze_api_error_row(host, port, "KAFKA-TLS", outcome.exc_type, session_start)
+                row._family_confirmed = True
+                return row
             return _sslyze_api_error_row(host, port, "KAFKA-TLS", outcome.exc_type, session_start)
         return None
     ep.protocol = "KAFKA-TLS"
@@ -885,6 +939,9 @@ def scan_one_kafka(
     # Phase 277 D-09: ask this port for Kafka's own greeting over TLS. The
     # answer names the row (run_scan's dedupe) and gates the enrichment (D-24).
     ep._family_confirmed = _tls_greeting(host, port, timeout, _kafka_judge)
+    if speculative and not ep._family_confirmed:
+        _log_speculative_drop(logger, host, port, "Kafka")
+        return None
 
     # KAFKA-04 optional enrichment — never fails the scan. Phase 277 D-24: only
     # after the port answered a Kafka greeting; a Redis or AMQP port is not
@@ -910,6 +967,7 @@ def scan_kafka_targets(
     motion_concurrency: int = 50,
     *,
     port_overrides: Optional[Dict[str, List[int]]] = None,
+    speculative_hosts: Optional[List[str]] = None,
 ) -> List[CryptoEndpoint]:
     """Probe Kafka hosts on 9092 (plaintext), 9093 (TLS), and 9094 (TLS, standard/deep only).
 
@@ -927,8 +985,12 @@ def scan_kafka_targets(
     re-probed. A foreign-family port (e.g. RabbitMQ's 25671) harmlessly probes and
     finds nothing — no protocol-family inference is attempted from the port number.
     `port_overrides=None`/`{}` reproduces today's exact task list.
+
+    Phase 277 D-31: `speculative_hosts` names hosts added only because a port was
+    open (DETECT-15); see `scan_one_kafka`. `None` keeps every host as before.
     """
     results: List[CryptoEndpoint] = []
+    spec = _speculative_set(speculative_hosts)
     ports = [9092, 9093]
     if profile in ("standard", "deep"):
         ports.append(9094)
@@ -954,7 +1016,11 @@ def scan_kafka_targets(
         )
     with ThreadPoolExecutor(max_workers=min(len(tasks), motion_concurrency)) as ex:
         futs = {
-            ex.submit(scan_one_kafka, h, p, timeout, logger, session_start, probe_mode=mode): (h, p)
+            ex.submit(
+                scan_one_kafka, h, p, timeout, logger, session_start,
+                probe_mode=mode,
+                **_spec_kwargs(h, p, spec, override_map),
+            ): (h, p)
             for h, p, mode in tasks
         }
         for f in as_completed(futs):
@@ -980,8 +1046,11 @@ def scan_one_rabbitmq(
     logger: Optional[Logger] = None,
     session_start: Optional[datetime] = None,
     probe_mode: Optional[str] = None,
+    speculative: bool = False,
 ) -> Optional[CryptoEndpoint]:
     """Probe a single RabbitMQ-family endpoint.
+
+    Phase 277 D-31: ``speculative`` as in `scan_one_kafka`, with the AMQP greeting.
 
     Port 5672 -> AMQP plaintext detection (RABBIT-02).
     Other ports -> sslyze direct-TLS probe with caller-supplied protocol_label.
@@ -1014,6 +1083,13 @@ def scan_one_rabbitmq(
     ep = _scan_one_sslyze_broker(host, port, timeout, logger, outcome=outcome)
     if ep is None:
         if outcome.reason == FALLBACK_API_ERROR and _tcp_listening(host, port):
+            if speculative:
+                if not _tls_greeting(host, port, timeout, _amqp_judge):
+                    _log_speculative_drop(logger, host, port, "AMQP")
+                    return None
+                row = _sslyze_api_error_row(host, port, protocol_label, outcome.exc_type, session_start)
+                row._family_confirmed = True
+                return row
             return _sslyze_api_error_row(host, port, protocol_label, outcome.exc_type, session_start)
         return None
     ep.protocol = protocol_label
@@ -1023,6 +1099,9 @@ def scan_one_rabbitmq(
         # Phase 277 D-09: self-hosted AMQP only. The Azure Service Bus and AWS
         # SQS labels name a cloud endpoint, not a guess, and are not asked.
         ep._family_confirmed = _tls_greeting(host, port, timeout, _amqp_judge)
+        if speculative and not ep._family_confirmed:
+            _log_speculative_drop(logger, host, port, "AMQP")
+            return None
     return ep
 
 
@@ -1042,6 +1121,7 @@ def scan_rabbitmq_targets(
     broker_credentials: "Optional[Dict]" = None,
     motion_concurrency: int = 50,
     port_overrides: Optional[Dict[str, List[int]]] = None,
+    speculative_hosts: Optional[List[str]] = None,
 ) -> List[CryptoEndpoint]:
     """RABBIT-01..05. Probe self-hosted RabbitMQ + Azure SB + AWS SQS in parallel.
 
@@ -1060,8 +1140,15 @@ def scan_rabbitmq_targets(
     Azure SB / AWS SQS cloud task construction is untouched. Each override port not
     already a self-hosted default (5672/5671) is probed in both plaintext and TLS
     modes. `port_overrides=None`/`{}` reproduces today's exact task list.
+
+    Phase 277 D-22 / D-31: `speculative_hosts` names hosts added only because a
+    port was open (DETECT-15). They are left out of the management loop below, so
+    no credential is looked up for them, no request goes to port 15672 and no
+    cleartext or credential advisory names them, whatever
+    `allow_cleartext_broker_probe` says. Their TLS rows need the AMQP greeting.
     """
     results: List[CryptoEndpoint] = []
+    spec = _speculative_set(speculative_hosts)
     azure_namespaces = azure_namespaces or []
     sqs_regions = sqs_regions or []
 
@@ -1105,6 +1192,7 @@ def scan_rabbitmq_targets(
                 scan_one_rabbitmq, host, port, timeout,
                 protocol_label=label, logger=logger, session_start=session_start,
                 probe_mode=mode,
+                **_spec_kwargs(host, port, spec, override_map),
             ): (host, port)
             for host, port, label, mode in all_tasks
         }
@@ -1120,6 +1208,10 @@ def scan_rabbitmq_targets(
     allow_cleartext = bool(security and getattr(security, "allow_cleartext_broker_probe", False))
     broker_credentials = broker_credentials or {}
     for host in hosts:
+        if _norm_host(host) in spec:
+            # D-22: a host only guessed from open ports is never sent a
+            # credential or a management request, and no advisory names it.
+            continue
         # Phase 193 review CR-03: documented "default" fallback — the
         # dashboard's single-slot credential UI files its entry under the
         # literal host key "default", which applies to any host lacking a
@@ -1393,6 +1485,7 @@ def scan_one_redis(
     *,
     allow_cleartext: bool = False,
     probe_mode: Optional[str] = None,
+    speculative: bool = False,
 ) -> Optional[CryptoEndpoint]:
     """Probe a single Redis host:port. Port 6379 -> plaintext detection; 6380 -> raw ssl probe.
 
@@ -1400,6 +1493,10 @@ def scan_one_redis(
     plaintext-vs-TLS decision from the literal port number, mirroring
     `scan_one_kafka`/`scan_one_rabbitmq`. `probe_mode=None` preserves the legacy
     `port == 6379` dispatch byte-for-byte; `"plaintext"`/`"tls"` selects directly.
+
+    Phase 277 D-21 / D-31: ``speculative`` marks a host added only because a port
+    was open. Its TLS row, an error row included, is kept only when the PING was
+    answered; otherwise one verbose log line and no row (6380 included).
     """
     if probe_mode is None:
         is_plaintext = (port == 6379)
@@ -1419,6 +1516,9 @@ def scan_one_redis(
 
     ep = _probe_redis_tls(host, port, timeout)
     if ep is None:
+        return None
+    if speculative and getattr(ep, "_family_confirmed", None) is not True:
+        _log_speculative_drop(logger, host, port, "Redis")
         return None
     if probe_mode == "tls" and ep.scan_error and not ep.tls_version:
         # Phase 190 CR-01: probe_mode="tls" is only ever set for speculative
@@ -1485,6 +1585,7 @@ def scan_redis_targets(
     motion_concurrency: int = 50,
     port_overrides: Optional[Dict[str, List[int]]] = None,
     skip_pairs: Optional[Set[Tuple[str, int]]] = None,
+    speculative_hosts: Optional[List[str]] = None,
 ) -> List[CryptoEndpoint]:
     """REDIS-01..03. Probe Redis hosts on 6379 (plaintext) and 6380 (TLS) in parallel.
 
@@ -1496,7 +1597,11 @@ def scan_redis_targets(
     Phase 265 D-15a: `skip_pairs` (keyword-only) is a set of (host, port) pairs
     that are not probed in any mode, e.g. ports the fingerprint stage already
     recorded as REDIS-PLAIN. `skip_pairs=None` leaves the task list unchanged.
+
+    Phase 277 D-21 / D-31: `speculative_hosts` names hosts added only because a
+    port was open (DETECT-15); see `scan_one_redis`. `None` keeps every host as before.
     """
+    spec = _speculative_set(speculative_hosts)
     allow_cleartext = bool(security and getattr(security, "allow_cleartext_broker_probe", False))
     results: List[CryptoEndpoint] = []
     ports = list(REDIS_DEFAULT_PORTS)
@@ -1527,6 +1632,7 @@ def scan_redis_targets(
             ex.submit(
                 scan_one_redis, h, p, timeout, logger, session_start,
                 allow_cleartext=allow_cleartext, probe_mode=mode,
+                **_spec_kwargs(h, p, spec, override_map),
             ): (h, p)
             for h, p, mode in tasks
         }
