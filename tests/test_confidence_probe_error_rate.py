@@ -145,6 +145,7 @@ def test_advisory_set_is_one_object():
             "privilege_fallback",
             "invalid_input",  # Phase 247 D-13
             "email_hosts_not_probed",  # Phase 265 D-09
+            "broker_hosts_not_probed",  # Phase 277 D-02
         }
     )
 

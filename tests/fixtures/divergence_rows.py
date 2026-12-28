@@ -797,6 +797,14 @@ def _email_hosts_not_probed():
                 scan_error_category="email_hosts_not_probed")]
 
 
+# Phase 277 D-02: the broker twin of the notice above, same shape, same rule.
+def _broker_hosts_not_probed():
+    return [_ep(_fam_host(802), port=0, protocol="ADVISORY",
+                scan_error=("2 target host(s) were not probed for message "
+                            "brokers: 10.0.0.5, 10.0.0.6."),
+                scan_error_category="broker_hosts_not_probed")]
+
+
 # (k) 256 review WR-02: several rows at one host:port that yield the same
 # finding. The report collapses them (_dedupe_findings); the dashboard must too.
 def _adcs_two_errored_rows():
@@ -1246,6 +1254,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "starttls_not_offered": _starttls_not_offered,
     # (t) Phase 265 D-09: INFO coverage_gap notice on both surfaces.
     "email_hosts_not_probed": _email_hosts_not_probed,
+    # (t2) Phase 277 D-02: the broker twin, INFO coverage_gap on both surfaces.
+    "broker_hosts_not_probed": _broker_hosts_not_probed,
     # (u) Phase 271 D-09(2): REST fuzz families.
     "rest_fuzz_alg_confusion": _rest_fuzz_alg_confusion,
     "rest_fuzz_alg_confusion_unmarked": _rest_fuzz_alg_confusion_unmarked,

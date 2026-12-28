@@ -691,7 +691,9 @@ def _broker_guard(recorder, enable_broker: bool, cfg_broker_skip: bool, broker_h
         )
     if not broker_hosts:
         return recorder.skip(
-            "no-eligible-targets", "no TLS-scanned hosts and connectors.broker_targets is empty",
+            "no-eligible-targets",
+            "no target host with an open port, no TLS-scanned host and "
+            "connectors.broker_targets is empty",
         )
     return None
 

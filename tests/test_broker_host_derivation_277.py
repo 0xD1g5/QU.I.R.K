@@ -392,3 +392,492 @@ def test_speculative_host_with_a_real_plaintext_redis_gets_its_row():
     with _Listener(reply=_redis_plain_reply) as redis:
         res = _run({(ADDED, 6379): redis.port}, [ADDED], [ADDED])
     assert [(e.protocol, e.port) for e in _rows(res, ADDED)] == [("REDIS-PLAIN", 6379)]
+
+
+# ==========================================================================
+# Task 2 (D-01, D-02, D-03, D-22): derive the hosts, name the rest
+# ==========================================================================
+import struct  # noqa: E402
+
+import run_scan  # noqa: E402
+from quirk.compliance import COMPLIANCE_MAP, UNMAPPED_TITLES  # noqa: E402
+from quirk.dashboard.api.finding_derivation import derive_dashboard_finding_items  # noqa: E402
+from quirk.db import get_session  # noqa: E402
+from quirk.scanner.target_outcome import (  # noqa: E402
+    ADVISORY_ONLY_ERROR_CATEGORIES,
+    LIVENESS_PREPASS_CATEGORIES,
+    is_advisory_only_error_row,
+)
+from tests import connector_coverage_harness as harness  # noqa: E402
+
+NOTICE_TITLE = "Broker scanner did not probe some target hosts"
+NOTICE_CATEGORY = "broker_hosts_not_probed"
+NOTICE_RECOMMENDATION = (
+    "Name any host that should be checked for message brokers in "
+    "connectors.broker_targets (host, or host:port for a non-default port), "
+    "then re-scan."
+)
+
+
+def _notice_text(hosts_text, n):
+    return (
+        f"{n} target host(s) were not probed for message brokers: {hosts_text}. "
+        "No open port was found on them among the ports this scan checked, so "
+        "the broker scanner did not contact them. To probe a broker-only host, "
+        "name it in connectors.broker_targets (host, or host:port for a "
+        "non-default port)."
+    )
+
+
+# --------------------------------------------------------------------------
+# the host derivation (pure)
+# --------------------------------------------------------------------------
+def test_derive_keeps_todays_hosts_first_then_adds_open_hosts_in_target_order():
+    base = ["tls-a", "explicit-b"]
+    targets = [("zeta", 9092), ("tls-a", 443), ("alpha", 5672), ("dead", 9092),
+               ("zeta", 5672), ("alpha", 6379)]
+    open_ports = {"tls-a": {443}, "zeta": {9092}, "alpha": {5672}}
+    hosts, spec, not_probed = run_scan._derive_broker_hosts(base, open_ports, targets)
+    assert hosts == ["tls-a", "explicit-b", "zeta", "alpha"]
+    assert spec == ["zeta", "alpha"]
+    assert not_probed == ["dead"]
+    assert hosts[:len(base)] == base
+
+
+def test_derive_never_names_a_broker_targets_host_even_with_nothing_open():
+    hosts, spec, not_probed = run_scan._derive_broker_hosts(
+        ["named.example"], {}, [("named.example", 9092), ("other", 9092)])
+    assert hosts == ["named.example"] and spec == []
+    assert not_probed == ["other"]
+
+
+def test_derive_a_cidr_adds_only_the_members_with_an_open_port():
+    targets = [(f"10.77.0.{i}", p) for i in range(1, 6) for p in (9092, 5672)]
+    hosts, spec, not_probed = run_scan._derive_broker_hosts(
+        [], {"10.77.0.2": {9092}, "10.77.0.4": {5672}}, targets)
+    assert hosts == spec == ["10.77.0.2", "10.77.0.4"]
+    assert not_probed == ["10.77.0.1", "10.77.0.3", "10.77.0.5"]
+
+
+@pytest.mark.parametrize("known, target", [("Host.Example", "host.example"),
+                                           ("[::1]", "::1"), ("::1", "[::1]")])
+def test_derive_does_not_add_a_host_the_list_already_has_in_another_spelling(known, target):
+    hosts, spec, not_probed = run_scan._derive_broker_hosts(
+        [known], {target: {9092}}, [(target, 9092)])
+    assert hosts == [known] and spec == [] and not_probed == []
+
+
+def test_derive_empty_inputs():
+    assert run_scan._derive_broker_hosts([], None, None) == ([], [], [])
+    assert run_scan._derive_broker_hosts(["a"], {}, []) == (["a"], [], [])
+
+
+def test_derive_a_host_with_an_empty_port_set_is_not_open():
+    assert run_scan._derive_broker_hosts([], {"c": set()}, [("c", 9092)]) == ([], [], ["c"])
+
+
+# --------------------------------------------------------------------------
+# the notice (row, text, findings, resume)
+# --------------------------------------------------------------------------
+def test_notice_text_names_ten_then_and_n_more_and_nothing_when_nothing_was_left_out():
+    assert run_scan._build_broker_not_probed_advisory([]) is None
+    names = [f"h{i:02d}" for i in range(13)]
+    row = run_scan._build_broker_not_probed_advisory(names)
+    assert row.host == "broker-scanner" and row.port == 0 and row.protocol == "ADVISORY"
+    assert row.scan_error_category == NOTICE_CATEGORY
+    assert row.scan_error == _notice_text(", ".join(names[:10]) + " and 3 more", 13)
+    one = run_scan._build_broker_not_probed_advisory(["x"])
+    assert one.scan_error == _notice_text("x", 1)
+
+
+def test_email_notice_text_is_unchanged_by_the_shared_listing_helper():
+    names = [f"h{i:02d}" for i in range(12)]
+    assert run_scan._email_not_probed_text(names) == (
+        "12 target host(s) were not probed for mail: "
+        + ", ".join(names[:10]) + " and 2 more. "
+        "None of their scanned ports answered, so the email scanner had no "
+        "evidence they are live. To probe a mail-only host, add its mail ports "
+        "25, 465, 587, 143, 993, 110 and 995 to scan.ports_tls."
+    )
+
+
+def _confidence_headline(evidence):
+    """The confidence the reader sees: score and rating.
+
+    Every ADVISORY row (the liveness pre-pass, the email notice, this one) is
+    counted in ``totals.endpoints`` on purpose (evidence.py), the denominator of
+    the ``unknown_ratio`` factor. With UNKNOWN rows present that factor, and the
+    uncapped sum behind a ceiling, can move in the last digit; the headline is
+    the claim made here, and the SUMMARY lists the limit.
+    """
+    out = compute_confidence(evidence)
+    return out["confidence_score"], out["confidence_rating"]
+
+
+def _notice_row():
+    return run_scan._build_broker_not_probed_advisory(["idle.test"])
+
+
+def _companion():
+    return CryptoEndpoint(
+        id=27761, host="10.277.6.9", port=443, protocol="TLS",
+        tls_version="TLSv1.3", tls_supported_versions="TLSv1.3",
+        cert_subject="CN=ok.example", cert_issuer="CN=Real CA",
+        cert_pubkey_alg="RSA", cert_pubkey_size=2048, chain_verified=True)
+
+
+def test_notice_category_is_advisory_only_and_visible_not_hidden():
+    from quirk.engine.findings_evaluator import COVERAGE_SKIP_ADVISORY_CATEGORIES
+    assert NOTICE_CATEGORY in ADVISORY_ONLY_ERROR_CATEGORIES
+    assert NOTICE_CATEGORY not in COVERAGE_SKIP_ADVISORY_CATEGORIES
+    assert NOTICE_CATEGORY not in LIVENESS_PREPASS_CATEGORIES
+    assert is_advisory_only_error_row(_notice_row()) is True
+    assert NOTICE_TITLE in UNMAPPED_TITLES and NOTICE_TITLE not in COMPLIANCE_MAP
+
+
+def test_notice_is_one_info_coverage_gap_on_the_report_and_on_the_dashboard():
+    rows = [_notice_row(), _companion()]
+    rep = [f for f in derive_report_findings(rows) if f["title"] == NOTICE_TITLE]
+    dash = [f for f in derive_dashboard_finding_items(rows) if f.title == NOTICE_TITLE]
+    assert [(f["severity"], f["category"], f["host"], f["port"]) for f in rep] == [
+        ("INFO", "coverage_gap", "broker-scanner", 0)]
+    assert rep[0]["description"] == _notice_row().scan_error
+    assert rep[0]["recommendation"] == NOTICE_RECOMMENDATION
+    assert [(f.severity, f.category) for f in dash] == [("INFO", "coverage_gap")]
+    assert dash[0].description == rep[0]["description"]
+    assert dash[0].remediation == NOTICE_RECOMMENDATION
+
+
+def test_notice_moves_no_score_confidence_error_count_or_probe_error_rate():
+    with_row = build_evidence_summary([_notice_row(), _companion()], [])
+    without = build_evidence_summary([_companion()], [])
+    assert with_row["probe_error"] == without["probe_error"]
+    assert with_row["probe_error"]["count"] == 0
+    assert with_row["scan_error"] == without["scan_error"]
+    assert compute_confidence(with_row) == compute_confidence(without)
+    assert (compute_readiness_score(with_row)["score"]
+            == compute_readiness_score(without)["score"])
+
+
+@pytest.mark.parametrize("word", ["safe", "clean", "passed"])
+def test_notice_never_calls_a_host_that_was_not_probed_safe(word):
+    f = [x for x in derive_report_findings([_notice_row()]) if x["title"] == NOTICE_TITLE][0]
+    assert word not in (f["title"] + " " + f["recommendation"] + " " + f["description"]).lower()
+
+
+def test_notice_survives_a_resume_once_in_the_rabbit_list_and_never_in_the_email_list():
+    mail = run_scan._build_email_not_probed_advisory(["m.test"])
+    email, kafka, rabbit, redis = run_scan._restore_broker_email_rows(
+        [mail, _notice_row(), _companion()])
+    assert [e.scan_error_category for e in email] == ["email_hosts_not_probed"]
+    assert [e.scan_error_category for e in rabbit] == [NOTICE_CATEGORY]
+    assert kafka == [] and redis == []
+
+
+# --------------------------------------------------------------------------
+# main(): the broker phase over a real scan (real drivers, sockets redirected)
+# --------------------------------------------------------------------------
+class _Plain:
+    """A plaintext Kafka or AMQP stand-in that answers only its own greeting."""
+
+    def __init__(self, kind):
+        self.kind = kind
+        self.accepted = 0
+        self.received = []
+        self._sock = socket.socket()
+        self._sock.bind((LOOP, 0))
+        self._sock.listen(8)
+        self._sock.settimeout(0.2)
+        self.port = self._sock.getsockname()[1]
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._loop, daemon=True)
+        self._t.start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.accepted += 1
+            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+
+    def _one(self, conn):
+        try:
+            conn.settimeout(0.4)
+            try:
+                data = conn.recv(512)
+            except socket.timeout:
+                data = b""
+            self.received.append(data)
+            if (self.kind == "kafka" and len(data) >= 12
+                    and struct.unpack(">h", data[4:6])[0] == 18):
+                conn.sendall(struct.pack(">ii", 4, struct.unpack(">i", data[8:12])[0]))
+            elif self.kind == "amqp" and data.startswith(b"AMQP"):
+                conn.sendall(b"AMQP\x00\x01\x00\x00")
+            elif self.kind == "amqp":
+                # RabbitMQ answers bytes that are not its header with its own
+                # header, which the fingerprint stage reads as "not TLS".
+                conn.sendall(b"AMQP\x00\x00\x09\x01")
+            else:
+                # An answer that is not a TLS record: the port is open and not
+                # TLS, so the fingerprint stage files it as UNKNOWN, not as a
+                # TLS candidate.
+                conn.sendall(b"\x00" * 8)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._sock.close()
+        self._t.join(timeout=3)
+
+
+def _scan_main(tmp_path, monkeypatch, *, fqdns, routes, ports_tls=(443, 9092, 5672),
+               connectors=None, security=None, broker_credentials=None,
+               broker_targets=None):
+    """One in-process run_scan.main() with every socket redirected to loopback.
+
+    TLS scanning of the 443 candidates is stubbed (it would need real sslyze);
+    the broker drivers are the real ones, wrapped only to record what they get.
+    """
+    cfg_path = harness.build_config(tmp_path, {
+        "targets": {"fqdns": list(fqdns), "include_ips": [], "cidrs": []},
+        "scan": {"ports_tls": list(ports_tls),
+                 "timeouts": {"fingerprint_seconds": 1, "broker_seconds": 2}},
+        "connectors": dict({"enable_email": False, "enable_modbus": False},
+                           **({"broker_targets": broker_targets} if broker_targets else {}),
+                           **(connectors or {})),
+        "security": dict(security or {}),
+        **({"broker_credentials": broker_credentials} if broker_credentials else {}),
+    })
+    calls = {}
+
+    def _spy(name):
+        real = getattr(run_scan, name)
+
+        def wrapper(*a, **kw):
+            calls[name] = dict(kw, _args=a)
+            return real(*a, **kw)
+        return wrapper
+
+    for name in ("scan_kafka_targets", "scan_rabbitmq_targets", "scan_redis_targets"):
+        monkeypatch.setattr(run_scan, name, _spy(name))
+    monkeypatch.setattr(run_scan, "scan_tls_targets", lambda *a, **kw: [])
+    stub = _stub_sslyze()
+    monkeypatch.setattr(bs, "_scan_one_sslyze_broker", stub)
+    monkeypatch.setattr(bs, "_scan_one_sslyze_kafka", stub)
+    monkeypatch.chdir(tmp_path)
+    db = str(tmp_path / "quirk.db")
+    monkeypatch.setattr(run_scan.sys, "argv",
+                        ["run_scan.py", "--config", cfg_path, "--db-path", db])
+    net = _Net(routes)
+    with net:
+        try:
+            run_scan.main()
+        except SystemExit:
+            pass
+    rows, report, dash = [], [], []
+    with get_session(db) as session:
+        eps = session.query(CryptoEndpoint).all()
+        rows = [(e.host, e.port, e.protocol, e.scan_error_category, e.scan_error,
+                 e.service_detail) for e in eps]
+        report = derive_report_findings(eps)
+        dash = derive_dashboard_finding_items(eps)
+        evidence = build_evidence_summary(eps, [])
+        without = build_evidence_summary(
+            [e for e in eps if e.scan_error_category != NOTICE_CATEGORY], [])
+    return SimpleNamespace(
+        net=net, rows=rows, report=report, dash=dash, calls=calls, db=db,
+        phases={r["phase_name"]: r for r in harness.phase_rows(db)},
+        evidence=evidence, evidence_without_notice=without)
+
+
+@pytest.fixture(scope="module")
+def broker_only_scan(tmp_path_factory):
+    """tls.test (HTTPS 443), kafka.test (only 9092), amqp.test (only 5672), idle.test (nothing).
+
+    allow_cleartext_broker_probe is ON and a `default` RabbitMQ credential is
+    configured; a management listener stands on 15672 of every host.
+    """
+    tmp = tmp_path_factory.mktemp("broker-only")
+    mp = pytest.MonkeyPatch()
+    mp.setenv("QUIRK_277_06_PW", "s3cr3t-277-06")
+    try:
+        with TlsPeer("silent", fixed_answer=HTTP_400, **TLS13) as https, \
+             _Plain("kafka") as kafka, _Plain("amqp") as amqp, \
+             _Listener() as m_tls, _Listener() as m_kafka, _Listener() as m_amqp, \
+             _Listener() as m_idle:
+            scan = _scan_main(
+                tmp, mp,
+                fqdns=["tls.test", "kafka.test", "amqp.test", "idle.test"],
+                routes={
+                    ("tls.test", 443): https.port,
+                    ("kafka.test", 9092): kafka.port,
+                    ("amqp.test", 5672): amqp.port,
+                    ("tls.test", 15672): m_tls.port,
+                    ("kafka.test", 15672): m_kafka.port,
+                    ("amqp.test", 15672): m_amqp.port,
+                    ("idle.test", 15672): m_idle.port,
+                },
+                security={"allow_cleartext_broker_probe": True,
+                          "allow_internal_targets": True},
+                broker_credentials={"default": {"user": "admin",
+                                                "pass_env": "QUIRK_277_06_PW"}},
+            )
+            scan.mgmt = {
+                "tls.test": list(m_tls.received), "kafka.test": list(m_kafka.received),
+                "amqp.test": list(m_amqp.received), "idle.test": list(m_idle.received),
+            }
+            scan.mgmt_accepted = {
+                "tls.test": m_tls.accepted, "kafka.test": m_kafka.accepted,
+                "amqp.test": m_amqp.accepted, "idle.test": m_idle.accepted,
+            }
+            scan.kafka_plain_greetings = list(kafka.received)
+        return scan
+    finally:
+        mp.undo()
+
+
+def test_main_probes_a_host_with_only_9092_open_and_its_finding_is_on_both_surfaces(broker_only_scan):
+    s = broker_only_scan
+    assert ("kafka.test", 9092, "KAFKA-PLAIN") in {r[:3] for r in s.rows}
+    rep = [f for f in s.report if f.get("host") == "kafka.test" and f.get("port") == 9092
+           and f["title"].startswith("Plaintext")]
+    dash = [f for f in s.dash if f.host == "kafka.test" and f.port == 9092
+            and f.title.startswith("Plaintext")]
+    assert [f["severity"] for f in rep] == ["HIGH"], rep
+    assert [f.severity for f in dash] == ["HIGH"], dash
+    assert rep[0]["title"] == dash[0].title
+
+
+def test_main_probes_a_host_with_only_5672_open_and_its_finding_is_on_both_surfaces(broker_only_scan):
+    s = broker_only_scan
+    assert ("amqp.test", 5672, "AMQP-PLAIN") in {r[:3] for r in s.rows}
+    rep = [f for f in s.report if f.get("host") == "amqp.test" and f.get("port") == 5672
+           and f["title"].startswith("Plaintext")]
+    dash = [f for f in s.dash if f.host == "amqp.test" and f.port == 5672
+            and f.title.startswith("Plaintext")]
+    assert [f["severity"] for f in rep] == ["HIGH"], rep
+    assert [f.severity for f in dash] == ["HIGH"], dash
+    assert rep[0]["title"] == dash[0].title
+
+
+def test_main_hands_the_drivers_the_added_hosts_as_speculative_and_no_other(broker_only_scan):
+    calls = broker_only_scan.calls
+    for name in ("scan_kafka_targets", "scan_rabbitmq_targets", "scan_redis_targets"):
+        assert calls[name]["hosts"] == ["tls.test", "kafka.test", "amqp.test"], name
+        assert calls[name]["speculative_hosts"] == ["kafka.test", "amqp.test"], name
+        assert "idle.test" not in calls[name]["hosts"]
+
+
+def test_main_credential_and_management_request_go_to_the_tls_host_only_with_the_opt_in_on(
+    broker_only_scan,
+):
+    """The whole phase, the real three drivers, allow_cleartext_broker_probe on and a
+    `default` credential set: the management request goes to the TLS host only."""
+    s = broker_only_scan
+    assert s.mgmt_accepted["tls.test"] >= 1                       # control: it did go there
+    assert b"Authorization: Basic" in s.mgmt["tls.test"][0]
+    for added in ("kafka.test", "amqp.test", "idle.test"):
+        assert s.mgmt_accepted[added] == 0, added
+        assert not s.net.tried(added, 15672), added
+    advisories = {(r[0], r[5]) for r in s.rows if r[2] == "ADVISORY" and r[5]}
+    assert ("tls.test", bs.ADVISORY_BROKER_CLEARTEXT) in advisories
+    assert ("tls.test", bs.ADVISORY_BROKER_CREDENTIAL) in advisories
+    assert not [a for a in advisories if a[0] in ("kafka.test", "amqp.test", "idle.test")]
+
+
+def test_main_names_the_host_with_nothing_open_once_and_it_is_not_an_error(broker_only_scan):
+    s = broker_only_scan
+    notice = [r for r in s.rows if r[3] == NOTICE_CATEGORY]
+    assert len(notice) == 1
+    host, port, proto, _cat, text, _detail = notice[0]
+    assert (host, port, proto) == ("broker-scanner", 0, "ADVISORY")
+    assert text == _notice_text("idle.test", 1)
+    for findings in (
+        [(f["title"], f["severity"], f.get("category")) for f in s.report],
+        [(f.title, f.severity, f.category) for f in s.dash],
+    ):
+        assert findings.count((NOTICE_TITLE, "INFO", "coverage_gap")) == 1
+    assert s.evidence["probe_error"] == s.evidence_without_notice["probe_error"]
+    assert s.evidence["scan_error"] == s.evidence_without_notice["scan_error"]
+    assert _confidence_headline(s.evidence) == _confidence_headline(s.evidence_without_notice)
+    assert (compute_readiness_score(s.evidence)["score"]
+            == compute_readiness_score(s.evidence_without_notice)["score"])
+    assert s.phases["broker_scanning"]["status"] == "ran"
+
+
+def test_main_only_default_broker_ports_were_tried_on_the_added_hosts(broker_only_scan):
+    """D-03: no port outside the drivers' defaults is probed (the fingerprint
+    stage's own ports aside), and nothing was tried on a host with nothing open."""
+    tried = set(broker_only_scan.net.attempts)
+    broker_ports = {9092, 9093, 9094, 5672, 5671, 6379, 6380}
+    added = {p for h, p in tried if h in ("kafka.test", "amqp.test")}
+    assert added <= broker_ports | {443}, added
+    assert not {p for h, p in tried if h == "idle.test"} - {443, 9092, 5672}
+
+
+@pytest.mark.parametrize("how", ["disabled", "missing-extra"])
+def test_main_with_the_connector_off_or_the_extra_missing_has_no_notice_and_no_probe(
+    tmp_path, monkeypatch, how,
+):
+    if how == "missing-extra":
+        monkeypatch.setattr(bs, "KAFKA_AVAILABLE", False)
+    with _Plain("kafka") as kafka:
+        s = _scan_main(
+            tmp_path, monkeypatch, fqdns=["kafka.test", "idle.test"],
+            routes={("kafka.test", 9092): kafka.port},
+            connectors={"enable_broker": how != "disabled"})
+    assert not [r for r in s.rows if r[3] == NOTICE_CATEGORY]
+    assert not [f for f in s.report if f["title"] == NOTICE_TITLE]
+    assert not [f for f in s.dash if f.title == NOTICE_TITLE]
+    assert s.calls == {}
+    tried_ports = {p for _h, p in s.net.attempts}
+    assert not tried_ports & {9093, 9094, 5671, 6379, 6380, 15672}
+    phase = s.phases["broker_scanning"]
+    assert phase["status"] == "skipped"
+    assert phase["reason"] == ("disabled-by-config" if how == "disabled" else "missing-extra")
+
+
+def test_main_a_scan_with_no_open_host_skips_the_broker_phase_and_keeps_the_notice(
+    tmp_path, monkeypatch,
+):
+    s = _scan_main(tmp_path, monkeypatch, fqdns=["idle.test", "idle2.test"], routes={})
+    phase = s.phases["broker_scanning"]
+    assert (phase["status"], phase["reason"]) == ("skipped", "no-eligible-targets")
+    assert phase["detail"] == (
+        "no target host with an open port, no TLS-scanned host and "
+        "connectors.broker_targets is empty")
+    assert s.calls == {}
+    notice = [r for r in s.rows if r[3] == NOTICE_CATEGORY]
+    assert len(notice) == 1 and notice[0][4] == _notice_text("idle.test, idle2.test", 2)
+    assert [f.title for f in s.dash].count(NOTICE_TITLE) == 1
+    assert [f["title"] for f in s.report].count(NOTICE_TITLE) == 1
+
+
+def test_main_a_broker_targets_host_with_nothing_open_is_probed_not_named(tmp_path, monkeypatch):
+    s = _scan_main(tmp_path, monkeypatch, fqdns=["idle.test", "named.test"], routes={},
+                   broker_targets=["named.test"])
+    assert not [r for r in s.rows if r[3] == NOTICE_CATEGORY and "named.test" in (r[4] or "")]
+    notice = [r for r in s.rows if r[3] == NOTICE_CATEGORY]
+    assert len(notice) == 1 and notice[0][4] == _notice_text("idle.test", 1)
+    assert s.calls["scan_kafka_targets"]["hosts"] == ["named.test"]
+    assert s.calls["scan_kafka_targets"]["speculative_hosts"] == []
+
+
+def test_divergence_family_emits_the_broker_notice_on_both_surfaces():
+    """The divergence gate excludes coverage_gap from its legs, so the family's
+    both-surfaces expectation is asserted here (as for the email notice)."""
+    from tests.fixtures.divergence_rows import FAMILY_ROWS
+
+    rows = FAMILY_ROWS["broker_hosts_not_probed"]()
+    assert [f["severity"] for f in derive_report_findings(rows) if f["title"] == NOTICE_TITLE] == ["INFO"]
+    assert [f.severity for f in derive_dashboard_finding_items(rows) if f.title == NOTICE_TITLE] == ["INFO"]

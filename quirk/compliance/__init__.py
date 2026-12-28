@@ -591,6 +591,8 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 265 D-09 (DETECT-10): coverage notice for target hosts the email
     # scanner did not probe; scanner state, not a control violation.
     "Email scanner did not probe some target hosts",
+    # Phase 277 D-02 (DETECT-15): the broker stage's twin notice.
+    "Broker scanner did not probe some target hosts",
     # Phase 276 D-04/D-10 (ADCS-12, DNSSEC-10): AD CS and DNSSEC checks that
     # gave no result; scanner coverage state, not a control violation.
     "AD CS checks not completed",

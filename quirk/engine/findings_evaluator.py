@@ -1558,6 +1558,24 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
         )
         adv["category"] = "coverage_gap"
         return [adv]
+    # Phase 277 D-02 (DETECT-15): the broker stage's twin of the notice above.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") == "broker_hosts_not_probed"
+    ):
+        adv = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Broker scanner did not probe some target hosts",
+            description=scan_err,
+            recommendation=(
+                "Name any host that should be checked for message brokers in "
+                "connectors.broker_targets (host, or host:port for a "
+                "non-default port), then re-scan."
+            ),
+        )
+        adv["category"] = "coverage_gap"
+        return [adv]
     err_cat = _error_category(scan_err)
     if is_post_handshake_failure(e):
         # Phase 256 D-17: checked BEFORE the handshake-failed branch. The

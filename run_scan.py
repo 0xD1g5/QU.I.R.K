@@ -96,6 +96,7 @@ from quirk.scanner.broker_scanner import (
     build_unreached_target_advisories,
     build_redis_plain_endpoint,
     redis_probe_pairs,
+    _norm_host as _norm_broker_host,
     KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
@@ -619,7 +620,9 @@ def _restore_broker_email_rows(resumed):
     the live broker stage carries them. The email stage's ADVISORY row of
     category ``email_hosts_not_probed`` (Phase 265 D-09) goes into the email
     list, which is where the live email stage carries it, so a resumed report
-    keeps the "Email scanner did not probe some target hosts" notice.
+    keeps the "Email scanner did not probe some target hosts" notice. The
+    broker stage's own notice (Phase 277 D-02, category ``broker_hosts_not_probed``)
+    goes into the rabbit list, where the live broker stage carries it.
 
     Before Phase 265 the resume branch compared against labels the scanners
     never emit ("SMTP", "EMAIL", "KAFKA", "REDIS", bare "AMQP"): it kept 1 of 6
@@ -645,6 +648,12 @@ def _restore_broker_email_rows(resumed):
             getattr(e, "scan_error_category", None) == EMAIL_HOSTS_NOT_PROBED_CATEGORY
         ):
             email.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "scan_error_category", None) == BROKER_HOSTS_NOT_PROBED_CATEGORY
+        ):
+            # Phase 277 D-02: the broker notice rides in the rabbit list live
+            # (see _run_broker_phase), so a resumed report keeps it, once.
+            rabbit.append(e)
     return email, kafka, rabbit, redis
 
 
@@ -700,13 +709,20 @@ def _derive_email_hosts(tls_targets, confirmed_open_ports, targets):
     return email_hosts, not_probed
 
 
-def _email_not_probed_text(not_probed_hosts) -> str:
-    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
-    hosts = list(not_probed_hosts)
+def _listed_hosts(hosts) -> str:
+    """Names for a notice: at most ``_EMAIL_NOT_PROBED_MAX_LISTED``, then "and N more"."""
+    hosts = list(hosts)
     shown = ", ".join(hosts[:_EMAIL_NOT_PROBED_MAX_LISTED])
     extra = len(hosts) - _EMAIL_NOT_PROBED_MAX_LISTED
     if extra > 0:
         shown = f"{shown} and {extra} more"
+    return shown
+
+
+def _email_not_probed_text(not_probed_hosts) -> str:
+    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
+    hosts = list(not_probed_hosts)
+    shown = _listed_hosts(hosts)
     return (
         f"{len(hosts)} target host(s) were not probed for mail: {shown}. "
         "None of their scanned ports answered, so the email scanner had no "
@@ -733,6 +749,85 @@ def _build_email_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoin
         protocol="ADVISORY",
         scan_error=_email_not_probed_text(hosts),
         scan_error_category=EMAIL_HOSTS_NOT_PROBED_CATEGORY,
+    )
+
+
+# Phase 277 D-02 (DETECT-15): the broker stage's own "not probed" notice. Same
+# shape and the same ten-name limit as the email notice; added to
+# target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES so it is a notice, not an error.
+BROKER_HOSTS_NOT_PROBED_CATEGORY = "broker_hosts_not_probed"
+
+
+def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets):
+    """Phase 277 D-01 (DETECT-15): the broker host list, plus the hosts it adds.
+
+    ``broker_hosts`` is what ``_build_broker_scan_inputs`` returned: the
+    TLS-candidate hosts, the fingerprint-born Redis hosts and every
+    ``connectors.broker_targets`` host. It is kept as it is, first and
+    unchanged. Every other host of ``targets`` (the post-liveness, post-exclude
+    list the fingerprint stage consumed, so the operator's own targets only)
+    that the fingerprint stage found open on any port is appended, in target
+    order, without duplicates.
+
+    Returns ``(hosts, speculative_hosts, not_probed_hosts)``. ``speculative_hosts``
+    is exactly the added hosts: nobody named them as brokers, so the drivers
+    send them no credential and keep only a TLS row whose own family answered
+    (D-22, D-31). ``not_probed_hosts`` is every other target host (first-seen
+    order): no open port was found on it, and a host in ``broker_hosts`` is
+    never in it, ``broker_targets`` hosts included. Hosts are compared lower
+    case with IPv6 brackets off.
+    """
+    hosts = list(broker_hosts or ())
+    known = {_norm_broker_host(h) for h in hosts}
+    open_ports = confirmed_open_ports or {}
+    speculative: List[str] = []
+    not_probed: List[str] = []
+    seen = set()
+    for host in dict.fromkeys(h for h, _ in (targets or ())):
+        key = _norm_broker_host(host)
+        if key in known or key in seen:
+            continue
+        seen.add(key)
+        if open_ports.get(host):
+            hosts.append(host)
+            speculative.append(host)
+        else:
+            not_probed.append(host)
+    return hosts, speculative, not_probed
+
+
+def _broker_not_probed_text(not_probed_hosts) -> str:
+    """Phase 277 D-02: the operator-facing broker notice sentence.
+
+    Says only what the scanner knows: no open port was found among the ports
+    this scan checked, so the broker scanner did not contact the host.
+    """
+    hosts = list(not_probed_hosts)
+    return (
+        f"{len(hosts)} target host(s) were not probed for message brokers: "
+        f"{_listed_hosts(hosts)}. No open port was found on them among the "
+        "ports this scan checked, so the broker scanner did not contact them. "
+        "To probe a broker-only host, name it in connectors.broker_targets "
+        "(host, or host:port for a non-default port)."
+    )
+
+
+def _build_broker_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoint]:
+    """Phase 277 D-02: one ADVISORY row naming the target hosts the broker stage left out.
+
+    Pseudo-host ``broker-scanner``, port 0, like the email notice. Advisory-only
+    category: no probe_error, no confidence, no score. Returns None when
+    nothing was left out. These hosts are "not probed", never safe or clean.
+    """
+    hosts = list(not_probed_hosts or ())
+    if not hosts:
+        return None
+    return CryptoEndpoint(
+        host="broker-scanner",
+        port=0,
+        protocol="ADVISORY",
+        scan_error=_broker_not_probed_text(hosts),
+        scan_error_category=BROKER_HOSTS_NOT_PROBED_CATEGORY,
     )
 
 
@@ -5667,6 +5762,10 @@ def main():
         # broker stage would probe before skip_pairs, filled once its host
         # list is known; read by _attach_broker_scan_json below.
         _redis_task_pairs = set()
+        # Phase 277 D-02: the broker notice. Kept in a holder so it survives the
+        # skip sentinel; it joins the rabbit list only AFTER _attach_broker_scan_json,
+        # so it is never a broker probe row or probe-health evidence.
+        _broker_not_probed_rows: List[CryptoEndpoint] = []
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
@@ -5687,10 +5786,24 @@ def main():
                 _broker_seed_targets(tls_targets, inventory_endpoints),
                 cfg.connectors.broker_targets,
             )
+            # Phase 277 D-01/D-02 (DETECT-15): every target host the fingerprint
+            # stage found open on any port joins the list after today's hosts
+            # (a broker-only host has no TLS port). Those added hosts are
+            # speculative: no credential, a TLS row only on the family's own
+            # greeting. Target hosts left out are named by one notice, kept
+            # when the phase is skipped.
+            broker_hosts, speculative_hosts, _not_probed_hosts = _derive_broker_hosts(
+                broker_hosts, confirmed_open_ports, targets,
+            )
+            _not_probed = _build_broker_not_probed_advisory(_not_probed_hosts)
+            if _not_probed is not None:
+                logger.warning(_not_probed.scan_error)
+                _broker_not_probed_rows.append(_not_probed)
             if not broker_hosts:
                 return _recorder.skip(
                     "no-eligible-targets",
-                    "no TLS-scanned hosts and connectors.broker_targets is empty",
+                    "no target host with an open port, no TLS-scanned host and "
+                    "connectors.broker_targets is empty",
                 )
             _redis_task_pairs.update(redis_probe_pairs(broker_hosts, port_overrides))
             k = scan_kafka_targets(
@@ -5701,6 +5814,7 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                speculative_hosts=speculative_hosts,
             )
             r = scan_rabbitmq_targets(
                 hosts=broker_hosts,
@@ -5713,6 +5827,7 @@ def main():
                 broker_credentials=cfg.broker_credentials,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                speculative_hosts=speculative_hosts,
             )
             rd = scan_redis_targets(
                 hosts=broker_hosts,
@@ -5724,6 +5839,7 @@ def main():
                 # Phase 265 D-15a: pairs the fingerprint stage already
                 # recorded as REDIS-PLAIN are not probed a second time.
                 skip_pairs=_redis_plain_pairs(inventory_endpoints),
+                speculative_hosts=speculative_hosts,
             )
             # Review CR-01: one api-error row per (host, port) across the
             # drivers, on the ran path as well as the skip path.
@@ -5774,6 +5890,9 @@ def main():
             fingerprint_redis=_fp_redis_rows,
             redis_probe_pairs=frozenset(_redis_task_pairs),
         )
+
+        rabbit_endpoints = rabbit_endpoints + _broker_not_probed_rows
+        all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
 
         # Phase 67 RESUME-01: flush broker_email stage endpoints
         _broker_email_eps = email_endpoints + kafka_endpoints + rabbit_endpoints + redis_endpoints
