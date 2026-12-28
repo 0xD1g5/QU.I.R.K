@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -186,4 +187,29 @@ def serial_to_liveness(serial: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "scan_error": item.get("scan_error"),
             "scan_error_category": item.get("scan_error_category"),
         })
+    return out
+
+
+# Phase 277 D-32 (DETECT-15): hosts nmap found alive that have no open port in
+# the scanned list. Stored beside the ports of a discovery batch and of the
+# whole discovery so a resumed or cached scan names the same hosts in the
+# broker notice. Cache files written before this key existed have none, which
+# reads as an empty list: no crash, no invented names.
+_HOST_NAME_RE = re.compile(r"^[A-Za-z0-9._:%\[\]-]{1,255}$")
+
+
+def hosts_to_serial(hosts: Optional[List[str]]) -> List[str]:
+    return [h for h in dict.fromkeys(hosts or []) if isinstance(h, str) and _HOST_NAME_RE.match(h)]
+
+
+def serial_to_hosts(serial: Any) -> List[str]:
+    # Strict reader in the style of serial_to_liveness: anything that is not a
+    # list of plausible host names is skipped item by item, never raised on, so
+    # a corrupted or hand-edited cache file cannot name an arbitrary string.
+    if not isinstance(serial, list):
+        return []
+    out: List[str] = []
+    for item in serial:
+        if isinstance(item, str) and _HOST_NAME_RE.match(item) and item not in out:
+            out.append(item)
     return out

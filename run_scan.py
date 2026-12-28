@@ -122,7 +122,7 @@ from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
 
 from quirk.engine.profiles import apply_profile
-from quirk.engine.cache import scope_hash, load_cache, save_cache, targets_to_serial, serial_to_targets, open_ports_to_serial, serial_to_open_ports, liveness_to_serial, serial_to_liveness
+from quirk.engine.cache import scope_hash, load_cache, save_cache, targets_to_serial, serial_to_targets, open_ports_to_serial, serial_to_open_ports, liveness_to_serial, serial_to_liveness, hosts_to_serial, serial_to_hosts
 from quirk.engine.rate_limiter import TokenBucket
 
 from quirk import __version__
@@ -758,7 +758,7 @@ def _build_email_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoin
 BROKER_HOSTS_NOT_PROBED_CATEGORY = "broker_hosts_not_probed"
 
 
-def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets):
+def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets, responded_no_open=()):
     """Phase 277 D-01 (DETECT-15): the broker host list, plus the hosts it adds.
 
     ``broker_hosts`` is what ``_build_broker_scan_inputs`` returned: the
@@ -776,6 +776,11 @@ def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets):
     order): no open port was found on it, and a host in ``broker_hosts`` is
     never in it, ``broker_targets`` hosts included. Hosts are compared lower
     case with IPv6 brackets off.
+
+    D-32: ``responded_no_open`` are the hosts the nmap liveness check saw
+    answer that have no open port among the scanned ports (they are not in
+    ``targets``, which holds open ports only); they join ``not_probed_hosts``
+    after the target hosts, unless the broker host list already has them.
     """
     hosts = list(broker_hosts or ())
     known = {_norm_broker_host(h) for h in hosts}
@@ -793,6 +798,12 @@ def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets):
             speculative.append(host)
         else:
             not_probed.append(host)
+    for host in responded_no_open or ():
+        key = _norm_broker_host(host)
+        if key in known or key in seen:
+            continue
+        seen.add(key)
+        not_probed.append(host)
     return hosts, speculative, not_probed
 
 
@@ -1730,6 +1741,55 @@ def _flush_scan_phase_records(db_path, recorder, scan_run_id) -> None:
             session.commit()
     except Exception:
         pass
+
+
+def _broker_gate_skip(recorder, enable_broker, missing_extra):
+    """Phase 277 D-35: the broker phase's two gates, shared by the phase itself
+    and by the early end of a scan (no host has an open port), so both give the
+    same reason and the same text. Returns the skip sentinel, or None when
+    the phase may run."""
+    if not enable_broker:
+        return recorder.skip("disabled-by-config", "enable_broker is false")
+    if missing_extra:
+        return recorder.skip("missing-extra", _broker_missing_detail())
+    return None
+
+
+def _record_nothing_open_end(cfg, recorder, db_path, scan_run_id, responded_hosts, logger):
+    """Phase 277 D-32 / D-35 (DETECT-15): a scan that ends early because no host
+    has an open port still tells the operator what the broker phase did.
+
+    The broker phase is not run, so it is recorded as skipped, with the usual
+    reason when it is disabled or its extra is missing. When it is enabled
+    and could have run, the reason is ``no-eligible-targets`` and the detail is
+    the "not probed" notice naming every host that answered the discovery
+    sweep (also one listed in ``connectors.broker_targets``: nothing was
+    probed), printed as well; when no host answered at all the detail says so
+    and names nobody. No CryptoEndpoint is written: merge and QRAMM take the
+    newest rows without a completeness check and the job page counts rows, so
+    an empty scan must not look like a scan. ``_flush_scan_phase_records``
+    upserts on (scan_run_id, phase), so a resumed scan leaves one row.
+    """
+    if recorder is None:
+        return None
+    scratch: List[CryptoEndpoint] = []  # the missing-extra advisory is not stored here
+    missing = _broker_missing_extra(cfg.connectors.enable_broker, scratch)
+    notice = None
+    if _broker_gate_skip(recorder, cfg.connectors.enable_broker, missing) is None:
+        hosts = list(dict.fromkeys(responded_hosts or ()))
+        notice = _build_broker_not_probed_advisory(hosts)
+        if notice is None:
+            recorder.skip(
+                "no-eligible-targets",
+                "no responding host was recorded for this scan, so there was no "
+                "target host to probe for message brokers",
+            )
+        else:
+            logger.warning(notice.scan_error)
+            recorder.skip("no-eligible-targets", notice.scan_error)
+    recorder.record_skipped("broker_scanning")
+    _flush_scan_phase_records(db_path, recorder, scan_run_id)
+    return notice
 
 
 def build_ot_supplemental_endpoints(
@@ -3922,6 +3982,9 @@ def main():
     if args.job_id and args.db_path:
         update_job_stage(args.db_path, args.job_id, "discovery")
     targets: List[Tuple[str, int]] = []
+    # Phase 277 D-32: hosts nmap found alive with no open port in the scanned
+    # list (they are not in `targets`); named by the broker notice.
+    _discovery_responded_no_open: List[str] = []
 
     if getattr(cfg.connectors, "enable_nmap", False):
         nmap_targets = _build_nmap_target_list(cfg)
@@ -3972,6 +4035,8 @@ def main():
             if cached:
                 logger.stamp(f"♻️ Using cached discovery results ({d_key})")
                 targets = serial_to_targets(cached.get("targets", []))
+                _discovery_responded_no_open.extend(
+                    serial_to_hosts(cached.get("responded_no_open")))
             elif not nmap_binary_available:
                 # Phase 121: gate fallback on scope — wide scope (top1000/all) must
                 # hard-fail with advisory; never silently downgrade to 6-port builtin.
@@ -4058,6 +4123,8 @@ def main():
                             # AST lock) — not duplicated here; the skip path only
                             # updates the local counter and prints its own message.
                             all_open_ports.extend(serial_to_open_ports(_cached_batch.get("ports", [])))
+                            _discovery_responded_no_open.extend(
+                                serial_to_hosts(_cached_batch.get("responded_no_open")))
                             # Phase 163 UAT fix / T-163-01: without this the
                             # undetermined-host advisories recorded when this
                             # batch was first swept vanish, and the resumed
@@ -4089,6 +4156,9 @@ def main():
                     # advisories separately so they can be cached alongside the
                     # ports and restored when a resumed run skips the batch.
                     _batch_liveness_serial: List = []
+                    # Phase 277 D-32: hosts the liveness check saw answer. Stays
+                    # empty when the check failed: nobody is known to have responded.
+                    _batch_up_hosts: List[str] = []
 
                     # Phase 146 / D-05/D-06/D-07, RESEARCH.md Pitfall 2, Open
                     # Question 1: the formula's output REPLACES
@@ -4130,6 +4200,7 @@ def main():
                         # instead of vanishing.
                         down_hosts = {s.host for s in statuses if not s.up}
                         sweep_targets = [h for h in batch if h not in down_hosts]
+                        _batch_up_hosts = [s.host for s in statuses if s.up]
                         for h in batch:
                             if h in down_hosts:
                                 _adv = {
@@ -4193,12 +4264,24 @@ def main():
                     # still gets a completion checkpoint plus an empty-ports
                     # cache payload — without this a dead batch would re-run
                     # its liveness pre-pass on every resume.
+                    # Phase 277 D-32: responded but nothing open, only for a batch
+                    # whose sweep read its ports (a failed sweep names nobody).
+                    _batch_responded_no_open: List[str] = []
+                    if _batch_swept_ok and _batch_up_hosts:
+                        _open_hosts = {h for h, _p in nmap_to_targets(batch_open_ports, tcp_only=True)}
+                        _is_excluded = build_exclude_matcher(cfg.targets.exclude_ips or [])
+                        _batch_responded_no_open = [
+                            h for h in dict.fromkeys(_batch_up_hosts)
+                            if h not in _open_hosts and not _is_excluded(h)
+                        ]
+                        _discovery_responded_no_open.extend(_batch_responded_no_open)
                     if args.db_path and _batch_swept_ok:
                         save_cache(
                             cfg.output.directory, _batch_cache_key,
                             {
                                 "ports": open_ports_to_serial(batch_open_ports),
                                 "liveness": liveness_to_serial(_batch_liveness_serial),
+                                "responded_no_open": hosts_to_serial(_batch_responded_no_open),
                             },
                         )
                         write_scan_checkpoint(
@@ -4227,7 +4310,7 @@ def main():
                 targets = nmap_to_targets(open_ports, tcp_only=True)
                 targets = _filter_excludes(targets, cfg.targets.exclude_ips or [])
                 if args.cache:
-                    save_cache(cfg.output.directory, d_key, {"targets": targets_to_serial(targets), "ports": ports_for_nmap, "mode": "nmap"})
+                    save_cache(cfg.output.directory, d_key, {"targets": targets_to_serial(targets), "ports": ports_for_nmap, "mode": "nmap", "responded_no_open": hosts_to_serial(_discovery_responded_no_open)})
 
         # Phase 144 / D-04: discovery-stage ScanCheckpoint, mirroring the
         # existing _tls_pf/_ssh_pf/etc. per-stage precedent exactly. Only
@@ -4250,6 +4333,13 @@ def main():
 
         if not targets:
             logger.info("⚠️ Nmap discovery found no open ports in scope. Nothing to scan.")
+            # Phase 277 D-32/D-35: say what the broker phase did, as the phase
+            # detail of this scan. No endpoint row is written on this path.
+            _record_nothing_open_end(
+                cfg, run_stats.get("phase_records"),
+                args.db_path or cfg.output.db_path, scan_run_id,
+                _discovery_responded_no_open, logger,
+            )
             mark_job_completed(args.db_path, args.job_id, scan_run_id)
             return
 
@@ -5769,13 +5859,10 @@ def main():
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
-            if not cfg.connectors.enable_broker:
-                return _recorder.skip("disabled-by-config", "enable_broker is false")
-            if cfg_broker_skip:
-                return _recorder.skip(
-                    "missing-extra",
-                    _broker_missing_detail(),
-                )
+            _gate = _broker_gate_skip(
+                _recorder, cfg.connectors.enable_broker, cfg_broker_skip)
+            if _gate is not None:
+                return _gate
             # Phase 190 / TRIAGE-06 / RQ-1: union tls_targets-derived hosts with
             # explicit connectors.broker_targets hosts, so a host declared ONLY in
             # broker_targets (contributing no tls_targets entry) still reaches the
@@ -5794,6 +5881,7 @@ def main():
             # when the phase is skipped.
             broker_hosts, speculative_hosts, _not_probed_hosts = _derive_broker_hosts(
                 broker_hosts, confirmed_open_ports, targets,
+                _discovery_responded_no_open,
             )
             _not_probed = _build_broker_not_probed_advisory(_not_probed_hosts)
             if _not_probed is not None:

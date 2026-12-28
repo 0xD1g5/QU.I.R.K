@@ -640,19 +640,60 @@ class _Plain:
         self._t.join(timeout=3)
 
 
+def _install_nmap_stubs(monkeypatch, nmap, calls):
+    """Stand in for both nmap entry points; nmap itself is never started.
+
+    ``nmap`` is ``{"up": [...], "open": [(host, port), ...], "liveness_raises": bool,
+    "sweep_raises": bool}``. Every call is recorded in ``calls``.
+    """
+    from quirk.discovery.nmap_parser import NmapHostStatus, NmapOpenPort
+    import quirk.discovery.nmap_provider as provider
+
+    def boom(*a, **kw):
+        raise AssertionError("a subprocess was started: nmap must never run in this test")
+
+    monkeypatch.setattr(provider, "subprocess", SimpleNamespace(
+        run=boom, Popen=boom, TimeoutExpired=Exception))
+
+    def liveness(*a, **kw):
+        targets = list(kw["targets"])
+        calls["liveness"].append(targets)
+        if nmap.get("liveness_raises"):
+            raise RuntimeError("liveness check unavailable")
+        # "extra_up": addresses nmap reports although they were not asked for
+        # (a name that resolves to an excluded address, say)
+        return [NmapHostStatus(host=h, up=h in nmap["up"], reason="stub")
+                for h in targets + list(nmap.get("extra_up", ()))]
+
+    def sweep(*a, **kw):
+        targets = list(kw["targets"])
+        calls["sweep"].append(targets)
+        if nmap.get("sweep_raises") or set(targets) & set(nmap.get("sweep_raises_for", ())):
+            raise RuntimeError("sweep failed")
+        return [NmapOpenPort(host=h, port=p, protocol="tcp", service=None)
+                for h, p in nmap["open"] if h in targets]
+
+    monkeypatch.setattr(run_scan, "run_nmap_liveness_check", liveness)
+    monkeypatch.setattr(run_scan, "run_nmap_discovery", sweep)
+    monkeypatch.setattr(run_scan, "is_extra_available", lambda key: True)
+
+
 def _scan_main(tmp_path, monkeypatch, *, fqdns, routes, ports_tls=(443, 9092, 5672),
                connectors=None, security=None, broker_credentials=None,
-               broker_targets=None):
+               broker_targets=None, nmap=None, argv_extra=(), db_arg=None,
+               cidrs=(), exclude_ips=()):
     """One in-process run_scan.main() with every socket redirected to loopback.
 
     TLS scanning of the 443 candidates is stubbed (it would need real sslyze);
     the broker drivers are the real ones, wrapped only to record what they get.
     """
     cfg_path = harness.build_config(tmp_path, {
-        "targets": {"fqdns": list(fqdns), "include_ips": [], "cidrs": []},
+        "targets": {"fqdns": list(fqdns), "include_ips": [], "cidrs": list(cidrs),
+                    "exclude_ips": list(exclude_ips)},
         "scan": {"ports_tls": list(ports_tls),
                  "timeouts": {"fingerprint_seconds": 1, "broker_seconds": 2}},
         "connectors": dict({"enable_email": False, "enable_modbus": False},
+                           **({"enable_nmap": True} if nmap is not None else {}),
                            **({"broker_targets": broker_targets} if broker_targets else {}),
                            **(connectors or {})),
         "security": dict(security or {}),
@@ -674,10 +715,14 @@ def _scan_main(tmp_path, monkeypatch, *, fqdns, routes, ports_tls=(443, 9092, 56
     stub = _stub_sslyze()
     monkeypatch.setattr(bs, "_scan_one_sslyze_broker", stub)
     monkeypatch.setattr(bs, "_scan_one_sslyze_kafka", stub)
+    nmap_calls = {"liveness": [], "sweep": []}
+    if nmap is not None:
+        _install_nmap_stubs(monkeypatch, nmap, nmap_calls)
     monkeypatch.chdir(tmp_path)
     db = str(tmp_path / "quirk.db")
-    monkeypatch.setattr(run_scan.sys, "argv",
-                        ["run_scan.py", "--config", cfg_path, "--db-path", db])
+    monkeypatch.setattr(
+        run_scan.sys, "argv",
+        ["run_scan.py", "--config", cfg_path, "--db-path", db_arg or db, *argv_extra])
     net = _Net(routes)
     with net:
         try:
@@ -694,9 +739,12 @@ def _scan_main(tmp_path, monkeypatch, *, fqdns, routes, ports_tls=(443, 9092, 56
         evidence = build_evidence_summary(eps, [])
         without = build_evidence_summary(
             [e for e in eps if e.scan_error_category != NOTICE_CATEGORY], [])
+    phase_db = db_arg or db
     return SimpleNamespace(
         net=net, rows=rows, report=report, dash=dash, calls=calls, db=db,
-        phases={r["phase_name"]: r for r in harness.phase_rows(db)},
+        nmap_calls=nmap_calls, cfg_path=cfg_path, phase_db=phase_db,
+        phases={r["phase_name"]: r for r in harness.phase_rows(phase_db)},
+        phase_rows=harness.phase_rows(phase_db),
         evidence=evidence, evidence_without_notice=without)
 
 
@@ -881,3 +929,361 @@ def test_divergence_family_emits_the_broker_notice_on_both_surfaces():
     rows = FAMILY_ROWS["broker_hosts_not_probed"]()
     assert [f["severity"] for f in derive_report_findings(rows) if f["title"] == NOTICE_TITLE] == ["INFO"]
     assert [f.severity for f in derive_dashboard_finding_items(rows) if f.title == NOTICE_TITLE] == ["INFO"]
+
+
+# ==========================================================================
+# Task 3 (D-32, D-35): hosts nmap found alive with nothing open
+# ==========================================================================
+import json  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+NMAP_PORTS = (9092, 5672)
+
+
+def _nmap(tmp_path, monkeypatch, *, hosts, up, open_ports=(), routes=None,
+          nmap_extra=None, **kw):
+    spec = dict({"up": set(up), "open": list(open_ports)}, **(nmap_extra or {}))
+    return _scan_main(
+        tmp_path, monkeypatch, fqdns=hosts, routes=routes or {}, ports_tls=NMAP_PORTS,
+        nmap=spec, **kw)
+
+
+def _broker_rows(s):
+    return [r for r in s.phase_rows if r["phase_name"] == "broker_scanning"]
+
+
+def _notice_rows(s):
+    return [r for r in s.rows if r[3] == NOTICE_CATEGORY]
+
+
+def _cache_files(tmp_path):
+    return sorted(Path(tmp_path, "out", ".cache").glob("*.json"))
+
+
+def test_nmap_a_host_that_answered_with_nothing_open_is_named_once_a_dead_host_is_not(
+    tmp_path, monkeypatch,
+):
+    with _Plain("kafka") as kafka:
+        s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "c.test"],
+                  up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                  routes={("a.test", 9092): kafka.port})
+    notice = _notice_rows(s)
+    assert len(notice) == 1 and notice[0][4] == _notice_text("b.test", 1)
+    # c.test did not answer the liveness check: it has its own row, not this notice
+    assert [r[0] for r in s.rows if r[3] == "liveness_skip"] == ["c.test"]
+    assert s.calls["scan_kafka_targets"]["hosts"] == ["a.test"]
+    assert s.calls["scan_kafka_targets"]["speculative_hosts"] == ["a.test"]
+    assert ("a.test", 9092, "KAFKA-PLAIN") in {r[:3] for r in s.rows}
+    assert [f.title for f in s.dash].count(NOTICE_TITLE) == 1
+    assert [f["title"] for f in s.report].count(NOTICE_TITLE) == 1
+
+
+def test_nmap_a_broker_targets_host_that_answered_with_nothing_open_is_probed_not_named(
+    tmp_path, monkeypatch,
+):
+    with _Plain("kafka") as kafka:
+        s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                  up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                  routes={("a.test", 9092): kafka.port}, broker_targets=["b.test"])
+    assert _notice_rows(s) == []
+    assert s.calls["scan_kafka_targets"]["hosts"] == ["b.test", "a.test"]   # listed host first
+    assert s.calls["scan_kafka_targets"]["speculative_hosts"] == ["a.test"]
+
+
+@pytest.mark.parametrize("how", ["disabled", "missing-extra"])
+def test_nmap_connector_off_or_extra_missing_names_nobody_when_the_scan_runs_on(
+    tmp_path, monkeypatch, how,
+):
+    if how == "missing-extra":
+        monkeypatch.setattr(bs, "KAFKA_AVAILABLE", False)
+    with _Plain("kafka") as kafka:
+        s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                  up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                  routes={("a.test", 9092): kafka.port},
+                  connectors={"enable_broker": how != "disabled"})
+    assert _notice_rows(s) == []
+    assert [f.title for f in s.dash].count(NOTICE_TITLE) == 0
+    assert s.calls == {}
+
+
+def test_nmap_excluded_hosts_are_never_probed_by_the_sweep_or_named(tmp_path, monkeypatch):
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "x.test"],
+              up={"a.test", "b.test", "x.test"}, exclude_ips=["x.test"],
+              nmap_extra={"extra_up": ["x.test"]})
+    assert all("x.test" not in batch for batch in s.nmap_calls["liveness"])
+    detail = _broker_rows(s)[0]["detail"]
+    assert "x.test" not in detail and "a.test, b.test" in detail
+
+
+def test_nmap_a_full_slash_24_names_ten_hosts_and_counts_the_rest(tmp_path, monkeypatch):
+    hosts = [f"192.0.2.{i}" for i in range(1, 255)]
+    s = _nmap(tmp_path, monkeypatch, hosts=[], cidrs=["192.0.2.0/24"], up=set(hosts))
+    assert _broker_rows(s)[0]["detail"] == _notice_text(
+        ", ".join(hosts[:10]) + " and 244 more", 254)
+
+
+# ---- the early end (D-35) ------------------------------------------------
+def test_nmap_nothing_open_anywhere_ends_early_and_the_notice_is_the_phase_detail(
+    tmp_path, monkeypatch, capsys,
+):
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "c.test"],
+              up={"a.test", "b.test"}, broker_targets=["a.test"])
+    out = capsys.readouterr().out
+    expected = _notice_text("a.test, b.test", 2)      # also the broker_targets host
+    assert expected in out.replace("\n", " ") or expected in out
+    rows = _broker_rows(s)
+    assert len(rows) == 1
+    assert (rows[0]["status"], rows[0]["reason"]) == ("skipped", "no-eligible-targets")
+    assert rows[0]["detail"] == expected
+    # the scan ended before any connector or broker stage, and stored no endpoint
+    assert s.calls == {}
+    assert s.rows == []
+    assert [r["phase_name"] for r in s.phase_rows] == ["broker_scanning"]
+
+
+def test_nmap_early_end_with_no_responding_host_says_so_and_names_nobody(tmp_path, monkeypatch, capsys):
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up=set())
+    rows = _broker_rows(s)
+    assert (rows[0]["status"], rows[0]["reason"]) == ("skipped", "no-eligible-targets")
+    assert "no responding host was recorded" in rows[0]["detail"]
+    assert "a.test" not in rows[0]["detail"] and "b.test" not in rows[0]["detail"]
+    assert "not probed for message brokers" not in capsys.readouterr().out
+    assert s.rows == []
+
+
+@pytest.mark.parametrize("how, reason, detail_has", [
+    ("disabled", "disabled-by-config", "enable_broker is false"),
+    ("missing-extra", "missing-extra", "kafka-python not installed"),
+])
+def test_nmap_early_end_with_the_connector_off_or_the_extra_missing_keeps_the_usual_reason(
+    tmp_path, monkeypatch, capsys, how, reason, detail_has,
+):
+    if how == "missing-extra":
+        monkeypatch.setattr(bs, "KAFKA_AVAILABLE", False)
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"},
+              connectors={"enable_broker": how != "disabled"})
+    rows = _broker_rows(s)
+    assert (rows[0]["status"], rows[0]["reason"]) == ("skipped", reason)
+    assert detail_has in rows[0]["detail"]
+    assert "a.test" not in rows[0]["detail"]
+    assert "not probed for message brokers" not in capsys.readouterr().out
+    assert s.rows == []
+
+
+def test_nmap_failed_liveness_check_names_nobody_and_failed_sweep_names_its_hosts_not(
+    tmp_path, monkeypatch,
+):
+    # the liveness check failed: nobody is known to have responded
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"},
+              nmap_extra={"liveness_raises": True})
+    assert "no responding host was recorded" in _broker_rows(s)[0]["detail"]
+    assert s.nmap_calls["sweep"] == [["a.test", "b.test"]]   # it swept everything, as before
+
+    # one sweep batch failed: its hosts' ports were not read, so they are not named;
+    # its error row stays, and the scan runs on because another batch found a port
+    monkeypatch.setattr(run_scan, "_MAX_HOSTS_PER_CIDR", 2)
+    with _Plain("kafka") as kafka:
+        s2 = _nmap(tmp_path / "second", monkeypatch,
+                   hosts=["a.test", "b.test", "c.test", "d.test"],
+                   up={"a.test", "b.test", "c.test", "d.test"},
+                   open_ports=[("a.test", 9092)], routes={("a.test", 9092): kafka.port},
+                   nmap_extra={"sweep_raises_for": {"c.test"}}) if (tmp_path / "second").mkdir() is None else None
+    notice = _notice_rows(s2)
+    assert len(notice) == 1 and notice[0][4] == _notice_text("b.test", 1)
+    assert [r[0] for r in s2.rows if r[3] == "discovery_exception"] == ["discovery-batch-2"]
+
+
+# ---- the readers (T-277-29) -----------------------------------------------
+def _seed_earlier_complete_scan(db_path):
+    from quirk.db import init_db
+    init_db(db_path)
+    when = datetime(2026, 12, 1, 9, 0, 0)
+    with get_session(db_path) as session:
+        for i, host in enumerate(("10.277.0.1", "10.277.0.2")):
+            session.add(CryptoEndpoint(
+                host=host, port=443, protocol="TLS", tls_version="TLSv1.2",
+                cert_subject=f"CN=h{i}", cert_issuer="CN=Real CA", cert_pubkey_alg="RSA",
+                cert_pubkey_size=2048, chain_verified=True, scanned_at=when,
+                scan_run_id="2026-12-01T09:00:00+00:00"))
+        session.commit()
+
+
+def _reader_snapshot(db_path, monkeypatch, job_id=None):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+    from quirk.merge.scan import _assemble_union
+    from quirk.models import QRAMMAnswer, QRAMMSession
+    from quirk.qramm.evidence_bridge import populate_cvi_suggestions
+    from quirk.qramm.questions import QRAMM_QUESTIONS
+
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    snap = {}
+    db = Session()
+    try:
+        snap["merge"] = sorted((e.host, e.port, e.protocol, e.scan_run_id) for e in _assemble_union(db))
+        qs = QRAMMSession(org_name="277-06", created_at=datetime.now(timezone.utc),
+                          updated_at=datetime.now(timezone.utc), status="draft")
+        db.add(qs)
+        db.flush()
+        for q in (q for q in QRAMM_QUESTIONS if q["dimension"] == "CVI"):
+            db.add(QRAMMAnswer(session_id=qs.id, question_number=q["question_number"],
+                               dimension="CVI", practice_area=q["practice_area"]))
+        db.commit()
+        populate_cvi_suggestions(qs.id, db)
+        snap["qramm"] = sorted(
+            (a.question_number, a.suggested_answer, a.evidence_source)
+            for a in db.query(QRAMMAnswer).filter(QRAMMAnswer.session_id == qs.id).all())
+    finally:
+        db.close()
+
+    app = create_app()
+
+    def _get_db():
+        d = Session()
+        try:
+            yield d
+        finally:
+            d.close()
+
+    app.dependency_overrides[get_db] = _get_db
+    monkeypatch.setattr("quirk.dashboard.api.routes.scan._default_db_path", lambda: str(db_path))
+    client = TestClient(app, headers={"X-Quirk-Request": "1"})
+    latest = client.get("/api/scan/latest").json()
+    snap["latest"] = {"scan_id": latest["meta"]["scan_id"], "score": latest["score"],
+                      "n_findings": len(latest["findings"]),
+                      "n_certs": len(latest["certificates"])}
+    if job_id:
+        snap["result_summary"] = client.get(f"/api/jobs/{job_id}/result-summary").json()
+        snap["coverage"] = client.get(f"/api/jobs/{job_id}/coverage").json()
+    return snap
+
+
+@pytest.mark.parametrize("reader", ["merge", "qramm", "latest", "result_summary", "coverage"])
+def test_nmap_early_end_moves_no_reader_and_serves_the_row(tmp_path, monkeypatch, reader):
+    from quirk.models import ScanJob
+
+    db = str(tmp_path / "quirk.db")
+    _seed_earlier_complete_scan(db)
+    before = _reader_snapshot(db, monkeypatch)
+    assert before["merge"] and before["latest"]["n_certs"] == 2     # the readers see the earlier scan
+    started = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"})
+    finished = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=1)
+    run_id = _broker_rows(s)[0]["scan_run_id"]
+    with get_session(db) as session:
+        session.add(ScanJob(job_id="job-277-06", status="completed", target="a.test",
+                            profile="standard", calibration="balanced",
+                            started_at=started, completed_at=finished, scan_run_id=run_id))
+        session.commit()
+    after = _reader_snapshot(db, monkeypatch, job_id="job-277-06")
+    if reader in ("merge", "qramm", "latest"):
+        assert after[reader] == before[reader]
+    elif reader == "result_summary":
+        assert after["result_summary"] == {"endpoint_count": 0}
+    else:
+        cov = after["coverage"]
+        assert cov["recorded"] is True and (cov["ran"], cov["skipped"]) == (0, 1)
+        assert cov["phases"][0]["phase_name"] == "broker_scanning"
+        assert cov["phases"][0]["status"] == "skipped"
+        assert cov["phases"][0]["reason"] == "no-eligible-targets"
+        assert cov["phases"][0]["detail"] == _notice_text("a.test, b.test", 2)
+    with get_session(db) as session:
+        assert session.query(CryptoEndpoint).filter(
+            CryptoEndpoint.scan_run_id == run_id).count() == 0
+
+
+def test_nmap_early_end_row_lands_in_the_db_path_database_and_in_no_other(tmp_path, monkeypatch):
+    from quirk.db import init_db
+    other = str(tmp_path / "dashboard.db")
+    init_db(other)
+    s = _nmap(tmp_path, monkeypatch, hosts=["a.test"], up={"a.test"}, db_arg=other)
+    mine = [r for r in harness.phase_rows(other) if r["phase_name"] == "broker_scanning"]
+    assert len(mine) == 1 and mine[0]["detail"] == _notice_text("a.test", 1)
+    assert harness.phase_rows(s.db) == []
+
+
+# ---- resume and the caches (D-32) -----------------------------------------
+def test_nmap_resume_from_a_completed_batch_names_the_same_hosts_and_leaves_one_row(
+    tmp_path, monkeypatch,
+):
+    first = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"})
+    run_id = _broker_rows(first)[0]["scan_run_id"]
+    second = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"},
+                   argv_extra=("--resume-scan-id", run_id))
+    assert second.nmap_calls == {"liveness": [], "sweep": []}      # batch 1 was not swept again
+    rows = _broker_rows(second)
+    assert len(rows) == 1 and rows[0]["detail"] == _notice_text("a.test, b.test", 2)
+
+
+def test_nmap_resume_names_the_current_hosts_in_the_one_row_and_a_new_open_port_replaces_it(
+    tmp_path, monkeypatch,
+):
+    first = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"], up={"a.test", "b.test"})
+    run_id = _broker_rows(first)[0]["scan_run_id"]
+    for cache in _cache_files(tmp_path):                            # force a fresh sweep
+        cache.unlink()
+    second = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test", "c.test"],
+                   up={"a.test", "b.test", "c.test"}, argv_extra=("--resume-scan-id", run_id))
+    rows = _broker_rows(second)
+    assert len(rows) == 1 and rows[0]["detail"] == _notice_text("a.test, b.test, c.test", 3)
+    for cache in _cache_files(tmp_path):
+        cache.unlink()
+    with _Plain("kafka") as kafka:
+        third = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                      up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                      routes={("a.test", 9092): kafka.port},
+                      argv_extra=("--resume-scan-id", run_id))
+    rows = _broker_rows(third)
+    assert len(rows) == 1
+    assert (rows[0]["status"], rows[0]["reason"]) == ("ran", None)    # the row says what the phase did
+    assert _notice_rows(third)[0][4] == _notice_text("b.test", 1)
+
+
+def test_nmap_whole_discovery_cache_names_the_same_hosts_and_an_old_cache_names_nobody(
+    tmp_path, monkeypatch,
+):
+    with _Plain("kafka") as kafka:
+        routes = {("a.test", 9092): kafka.port}
+        first = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                      up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                      routes=routes, argv_extra=("--cache",))
+        assert _notice_rows(first)[0][4] == _notice_text("b.test", 1)
+        whole = [p for p in _cache_files(tmp_path) if "targets" in json.loads(p.read_text())]
+        assert len(whole) == 1
+        # served from the discovery cache: no sweep, the same notice
+        second = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                       up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                       routes=routes, argv_extra=("--cache", "--resume"))
+        assert second.nmap_calls == {"liveness": [], "sweep": []}
+        assert _notice_rows(second)[-1][4] == _notice_text("b.test", 1)
+        seen = len(_notice_rows(second))      # the DB is shared by these runs, so count
+        # a cache file written before this key existed: no crash, nobody invented
+        data = json.loads(whole[0].read_text())
+        data.pop("responded_no_open")
+        whole[0].write_text(json.dumps(data))
+        old = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                    up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                    routes=routes, argv_extra=("--cache", "--resume"))
+        assert len(_notice_rows(old)) == seen      # no notice added: nobody invented
+        # a corrupted entry is skipped, a good one kept
+        data["responded_no_open"] = ["b.test", 7, {"x": 1}, "bad name!", "x" * 300, None]
+        whole[0].write_text(json.dumps(data))
+        bad = _nmap(tmp_path, monkeypatch, hosts=["a.test", "b.test"],
+                    up={"a.test", "b.test"}, open_ports=[("a.test", 9092)],
+                    routes=routes, argv_extra=("--cache", "--resume"))
+        assert len(_notice_rows(bad)) == seen + 1
+        assert _notice_rows(bad)[-1][4] == _notice_text("b.test", 1)
+
+
+def test_nmap_cache_readers_are_strict():
+    from quirk.engine.cache import hosts_to_serial, serial_to_hosts
+    assert serial_to_hosts(None) == [] and serial_to_hosts("b.test") == [] and serial_to_hosts({"a": 1}) == []
+    assert serial_to_hosts(["a.test", "a.test", 3, "", "two words", "[::1]", "10.0.0.1"]) == [
+        "a.test", "[::1]", "10.0.0.1"]
+    assert hosts_to_serial(["a.test", "a.test", None, "bad name"]) == ["a.test"]
