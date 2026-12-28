@@ -256,3 +256,326 @@ def test_both_columns_round_trip_through_the_wire_and_the_console_ingest(tmp_pat
     with get_session(db_path) as s:
         row = s.query(CryptoEndpoint).filter_by(host="b.example", port=9093).one()
         assert row.tls_suite_check == "weak" and row.tls_weak_suites == f"{WEAK_A},{WEAK_B}"
+
+
+# ==========================================================================
+# Task 2: one predicate (D-35), the row merge keeps verdict and names (D-38, D-47), kinds
+# ==========================================================================
+import itertools
+
+import run_scan
+from quirk.util import weak_crypto as wc
+
+
+def _all_suite_names():
+    from sslyze.plugins.openssl_cipher_suites import cipher_suites as cs
+
+    names = set()
+    for m in (cs._SSLV2_OPENSSL_TO_RFC_NAMES_MAPPING, cs._TLS_OPENSSL_TO_RFC_NAMES_MAPPING):
+        names |= set(m) | set(m.values())
+    names |= {"DES-CBC3-SHA", "EDH-RSA-DES-CBC3-SHA", "AES128-SHA", "AES256-SHA", "ECDHE-RSA-AES128-SHA",
+              "ECDHE-RSA-AES256-SHA", "DHE-RSA-AES128-SHA", "ECDHE-RSA-AES128-GCM-SHA256", "AES128-GCM-SHA256",
+              "ECDHE-RSA-DES-CBC3-SHA", "RC4-SHA", "ECDHE-RSA-RC4-SHA", "TLS_AES_256_GCM_SHA384",
+              "TLS_CHACHA20_POLY1305_SHA256", "NULL-SHA", "EXP-RC4-MD5", "ADH-AES128-SHA", "AECDH-NULL-SHA"}
+    return sorted(names)
+
+
+def _old_counter(cipher):
+    """The Phase 277 counter rule, copied here as the reference the new predicate must equal."""
+    c = str(cipher or "").upper()
+    return bool(c) and (
+        c.startswith("TLS_RSA_WITH_")
+        or wc.is_weak_cipher(c)
+        or (any(s in c for s in ("AES128-SHA", "AES256-SHA")) and "ECDHE" not in c and "DHE" not in c)
+    )
+
+
+def test_the_shared_predicate_answers_like_the_old_counter_for_every_name():
+    names = _all_suite_names()
+    assert len(names) > 400  # non-vacuity
+    assert [n for n in names if wc.is_weak_tls_suite(n) != _old_counter(n)] == []
+    assert wc.is_weak_tls_suite(None) is False and wc.is_weak_tls_suite("") is False
+
+
+def test_nothing_the_old_broker_or_email_finding_flagged_is_lost():
+    from datetime import datetime
+
+    from quirk.engine.findings_evaluator import _email_pairs
+
+    ref = datetime(2026, 12, 28)
+    lost = []
+    for n in _all_suite_names():
+        old_broker = wc.is_weak_broker_cipher(n)
+        email_rows = [CryptoEndpoint(id=1, host="m", port=25, protocol="SMTP-STARTTLS", tls_version="TLSv1.2",
+                                     cipher_suite=n, scanned_at=ref)]
+        old_email = any(f.get("title") == "Weak cipher suite on email TLS endpoint" for f, _ in _email_pairs(email_rows))
+        if (old_broker or old_email) and not wc.is_weak_tls_suite(n):
+            lost.append(n)
+    assert lost == []
+
+
+@pytest.mark.parametrize("name", [
+    "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", "TLS_DHE_RSA_WITH_AES_128_CBC_SHA", "ECDHE-RSA-AES128-SHA",
+    "DHE-RSA-AES256-SHA", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "TLS_AES_256_GCM_SHA384",
+])
+def test_ecdhe_and_dhe_with_aes_cbc_and_aead_suites_stay_unflagged(name):
+    assert wc.is_weak_tls_suite(name) is False
+
+
+def test_scanner_verdict_uses_the_wide_predicate(monkeypatch):
+    """A NULL or anonymous suite the old finding rule did not flag makes the verdict weak now."""
+    null = "TLS_ECDHE_RSA_WITH_NULL_SHA"
+    anon = "TLS_DH_anon_WITH_AES_256_CBC_SHA256"
+    _fake_scanner(monkeypatch, {**FULL_CLEAN, "1.2": [STRONG12, null, anon]})
+    ep = bs._scan_one_sslyze_broker("127.0.0.1", 9093, 2)
+    assert ep.tls_suite_check == "weak"
+    assert ep.tls_weak_suites == ",".join(sorted([null, anon]))
+    assert (ep.tls_version, ep.cipher_suite) == ("TLSv1.3", STRONG13)  # D-21: stored suite untouched
+    _fake_scanner(monkeypatch, {**FULL_CLEAN, "1.2": [STRONG12, "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"]})
+    assert bs._scan_one_sslyze_broker("127.0.0.1", 9093, 2).tls_suite_check == "clean"
+
+
+# --- kinds (the texts) ----------------------------------------------------
+@pytest.mark.parametrize("name,kinds", [
+    ("TLS_RSA_WITH_AES_128_CBC_SHA", {"no_forward_secrecy"}),
+    ("TLS_RSA_WITH_NULL_SHA", {"no_encryption", "no_forward_secrecy"}),
+    ("TLS_ECDHE_RSA_WITH_NULL_SHA", {"no_encryption"}),
+    ("TLS_ECDH_anon_WITH_NULL_SHA", {"no_encryption", "no_authentication"}),
+    ("TLS_DH_anon_WITH_AES_128_CBC_SHA", {"no_authentication"}),
+    ("ADH-AES128-SHA", {"no_authentication"}),
+    ("AECDH-AES256-SHA", {"no_authentication"}),
+    ("TLS_RSA_EXPORT_WITH_RC4_40_MD5", {"export", "broken_cipher", "no_forward_secrecy"}),
+    ("TLS_RSA_EXPORT_WITH_RC2_CBC_40_MD5", {"export", "broken_cipher", "no_forward_secrecy"}),
+    ("TLS_DHE_RSA_EXPORT_WITH_DES40_CBC_SHA", {"export", "broken_cipher"}),
+    ("TLS_RSA_WITH_DES_CBC_SHA", {"broken_cipher", "no_forward_secrecy"}),
+    ("TLS_RSA_WITH_3DES_EDE_CBC_SHA", {"broken_cipher", "no_forward_secrecy"}),
+    ("TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", {"broken_cipher"}),
+    ("TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA", {"broken_cipher"}),
+    ("TLS_RSA_WITH_RC4_128_SHA", {"broken_cipher", "no_forward_secrecy"}),
+    ("TLS_ECDHE_RSA_WITH_RC4_128_SHA", {"broken_cipher"}),
+    ("TLS_RSA_WITH_IDEA_CBC_SHA", {"broken_cipher", "no_forward_secrecy"}),
+    ("TLS_RSA_WITH_RC4_128_MD5", {"broken_cipher", "no_forward_secrecy"}),
+    ("DES-CBC3-SHA", {"broken_cipher", "no_forward_secrecy"}),
+    ("AES128-SHA", {"no_forward_secrecy"}),
+    ("NULL-SHA", {"no_encryption", "no_forward_secrecy"}),
+    ("EXP-RC4-MD5", {"export", "broken_cipher", "no_forward_secrecy"}),
+    ("EDH-RSA-DES-CBC3-SHA", {"broken_cipher"}),
+    ("ECDHE-RSA-DES-CBC3-SHA", {"broken_cipher"}),
+    ("DH-RSA-AES128-SHA", {"no_forward_secrecy"}),
+    ("ECDH-ECDSA-AES256-SHA", {"no_forward_secrecy"}),
+    ("TLS_ECDH_RSA_WITH_3DES_EDE_CBC_SHA", {"broken_cipher", "no_forward_secrecy"}),
+])
+def test_kinds_of_a_suite(name, kinds):
+    assert wc.is_weak_tls_suite(name)
+    assert wc.weak_tls_suite_kinds(name) == frozenset(kinds)
+
+
+def test_every_flagged_name_has_a_kind_and_no_kind_is_claimed_for_an_unflagged_name():
+    flagged = [n for n in _all_suite_names() if wc.is_weak_tls_suite(n)]
+    assert len(flagged) > 100
+    assert [n for n in flagged if not wc.weak_tls_suite_kinds(n)] == []
+    assert [n for n in _all_suite_names() if not wc.is_weak_tls_suite(n) and wc.weak_tls_suite_kinds(n)] == []
+
+
+def test_forward_secrecy_is_never_denied_to_an_ephemeral_suite_and_rsa_is_never_claimed_for_other_key_exchange():
+    for n in (x for x in _all_suite_names() if wc.is_weak_tls_suite(x)):
+        up = n.upper()
+        kinds = wc.weak_tls_suite_kinds(n)
+        if "ECDHE" in up or "DHE" in up or "EDH" in up or "ANON" in up or up.startswith(("ADH", "AECDH")):
+            assert "no_forward_secrecy" not in kinds, n
+        if up.startswith("TLS_RSA_"):
+            assert "no_forward_secrecy" in kinds, n
+
+
+def test_rsa_key_exchange_is_claimed_only_for_a_static_rsa_suite():
+    for n in _all_suite_names():
+        if not wc.is_weak_tls_suite(n):
+            continue
+        up = n.upper()
+        if wc.is_rsa_key_exchange_suite(n):
+            assert "ECDHE" not in up and "DHE" not in up and "EDH" not in up and "ANON" not in up, n
+            assert not up.startswith(("ADH", "AECDH", "DH-", "ECDH-", "TLS_DH_", "TLS_ECDH_")), n
+        if up.startswith("TLS_RSA_"):
+            assert wc.is_rsa_key_exchange_suite(n), n
+    assert wc.is_rsa_key_exchange_suite("AES128-SHA") and not wc.is_rsa_key_exchange_suite("DH-RSA-AES128-SHA")
+    assert not wc.is_rsa_key_exchange_suite("TLS_ECDHE_RSA_WITH_NULL_SHA")
+    assert not wc.is_rsa_key_exchange_suite("TLS_DH_anon_WITH_AES_128_CBC_SHA")
+
+
+def test_the_kind_function_is_fast_on_hostile_input():
+    t0 = time.monotonic()
+    for s in ("A" * 1_000_000, "_" * 1_000_000, "TLS_RSA_WITH_" * 100_000):
+        wc.weak_tls_suite_kinds(s[:5000])
+        wc.is_weak_tls_suite(s)
+    assert time.monotonic() - t0 < 5.0
+
+
+# --- the row merge --------------------------------------------------------
+HOSTM = "127.0.0.1"
+OK_TLS12 = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+
+
+def _mrow(label, *, version="TLSv1.2", suite=OK_TLS12, check=None, names=None, confirmed=None, **kw):
+    ep = CryptoEndpoint(host=HOSTM, port=9093, protocol=label, tls_version=version, cipher_suite=suite,
+                        tls_suite_check=check, tls_weak_suites=names, **kw)
+    if confirmed is not None:
+        ep._family_confirmed = confirmed
+    return ep
+
+
+def _dedupe(rows3):
+    k, r, rd = run_scan._dedupe_broker_api_error_rows(*[list(x) for x in rows3])
+    return k + r + rd
+
+
+LABELS = ("KAFKA-TLS", "AMQPS", "REDIS-TLS")
+
+
+def _place(rows_by_driver):
+    """rows_by_driver: three lists (kafka, rabbit, redis)."""
+    return [list(x) for x in rows_by_driver]
+
+
+def test_merge_a_stored_weak_suite_without_names_beside_a_clean_row_is_weak_with_that_suite():
+    for a_slot, b_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[a_slot].append(_mrow(LABELS[a_slot], suite=WEAK_A))
+        d[b_slot].append(_mrow(LABELS[b_slot], check="clean"))
+        kept = _dedupe(d)
+        assert len(kept) == 1
+        assert kept[0].tls_suite_check == "weak" and kept[0].tls_weak_suites == WEAK_A
+
+
+def test_merge_two_rows_with_different_names_keep_the_union():
+    for a_slot, b_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[a_slot].append(_mrow(LABELS[a_slot], check="weak", names=WEAK_A))
+        d[b_slot].append(_mrow(LABELS[b_slot], check="weak", names=f"{WEAK_A},{WEAK_B}"))
+        kept = _dedupe(d)
+        assert len(kept) == 1 and kept[0].tls_suite_check == "weak"
+        assert kept[0].tls_weak_suites == SORTED_AB
+
+
+def test_merge_never_lists_an_unflagged_stored_suite():
+    d = [[_mrow("KAFKA-TLS", suite=OK_TLS12, check="clean")], [], [_mrow("REDIS-TLS", check="weak", names=WEAK_B)]]
+    kept = _dedupe(d)
+    assert kept[0].tls_weak_suites == WEAK_B and OK_TLS12 not in kept[0].tls_weak_suites
+
+
+def test_merge_ignores_names_a_row_carries_that_the_predicate_does_not_flag():
+    d = [[_mrow("KAFKA-TLS", check="weak", names=f"{OK_TLS12},<b>,{WEAK_A}")], [], [_mrow("REDIS-TLS")]]
+    kept = _dedupe(d)
+    assert kept[0].tls_weak_suites == WEAK_A
+
+
+def test_merge_a_clean_group_stays_clean_without_names():
+    d = [[_mrow("KAFKA-TLS", check="clean")], [], [_mrow("REDIS-TLS")]]
+    kept = _dedupe(d)
+    assert kept[0].tls_suite_check == "clean" and kept[0].tls_weak_suites is None
+
+
+def test_merge_the_stored_suite_choice_changes_only_for_two_different_weak_suites_that_the_old_rule_ranked_apart():
+    names = [n for n in _all_suite_names() if wc.is_weak_tls_suite(n)] + [OK_TLS12, "TLS_AES_256_GCM_SHA384"]
+
+    def old_pick(a, b):
+        return min((a, b), key=lambda c: (not wc.is_weak_broker_cipher(c), not _old_counter(c), not c, c))
+
+    def new_pick(a, b):
+        return min((a, b), key=lambda c: (not wc.is_weak_tls_suite(c), not c, c))
+
+    changed = []
+    for a, b in itertools.combinations(names, 2):
+        if old_pick(a, b) != new_pick(a, b):
+            changed.append((a, b))
+            f, c = (a, b) if wc.is_weak_broker_cipher(a) else (b, a)
+            assert wc.is_weak_broker_cipher(f) and not wc.is_weak_broker_cipher(c) and wc.is_weak_tls_suite(c)
+            assert c < f
+    assert changed  # the ECDHE NULL beside TLS_RSA_WITH_AES_128_CBC_SHA case exists
+    # and the real merge makes exactly the new choice, whatever the driver order
+    for first, second in itertools.permutations(
+            ["TLS_ECDHE_RSA_WITH_NULL_SHA", "TLS_RSA_WITH_AES_128_CBC_SHA"], 2):
+        for a_slot, b_slot in itertools.permutations(range(3), 2):
+            d = [[], [], []]
+            d[a_slot].append(_mrow(LABELS[a_slot], suite=first))
+            d[b_slot].append(_mrow(LABELS[b_slot], suite=second))
+            kept = _dedupe(d)
+            assert kept[0].cipher_suite == "TLS_ECDHE_RSA_WITH_NULL_SHA"
+            assert kept[0].tls_weak_suites == ",".join(sorted(["TLS_ECDHE_RSA_WITH_NULL_SHA", "TLS_RSA_WITH_AES_128_CBC_SHA"]))
+
+
+# --- rows without a version (D-40, D-47) ------------------------------------
+def _bare(label, *, check="weak", names=WEAK_A, **kw):
+    return _mrow(label, version=None, suite=None, check=check, names=names, **kw)
+
+
+def test_a_version_less_weak_row_beside_a_row_with_a_version_hands_over_verdict_and_names():
+    for bare_slot, ok_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[bare_slot].append(_bare(LABELS[bare_slot]))
+        d[ok_slot].append(_mrow(LABELS[ok_slot]))
+        kept = _dedupe(d)
+        assert len(kept) == 1, (bare_slot, ok_slot)
+        assert kept[0].tls_version == "TLSv1.2" and kept[0].cipher_suite == OK_TLS12  # stored row unchanged
+        assert kept[0].tls_suite_check == "weak" and kept[0].tls_weak_suites == WEAK_A
+
+
+def test_two_version_less_rows_hand_over_verdict_and_union_of_names():
+    for a_slot, b_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[a_slot].append(_bare(LABELS[a_slot], names=WEAK_A))
+        d[b_slot].append(_bare(LABELS[b_slot], names=WEAK_B))
+        kept = _dedupe(d)
+        assert len(kept) == 1 and kept[0].tls_version is None
+        assert kept[0].tls_suite_check == "weak" and kept[0].tls_weak_suites == SORTED_AB
+
+
+def test_a_version_less_weak_row_beside_a_version_less_clean_row():
+    for a_slot, b_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[a_slot].append(_bare(LABELS[a_slot], check="clean", names=None))
+        d[b_slot].append(_bare(LABELS[b_slot]))
+        kept = _dedupe(d)
+        assert len(kept) == 1
+        assert kept[0].tls_suite_check == "weak" and kept[0].tls_weak_suites == WEAK_A
+
+
+def test_the_carry_never_hands_over_clean_D47():
+    for bare_slot, ok_slot in itertools.permutations(range(3), 2):
+        d = [[], [], []]
+        d[bare_slot].append(_bare(LABELS[bare_slot], check="clean", names=None))
+        d[ok_slot].append(_mrow(LABELS[ok_slot], check=None))
+        kept = _dedupe(d)
+        assert len(kept) == 1 and kept[0].tls_suite_check is None and kept[0].tls_weak_suites is None
+
+
+def test_rows_that_all_lack_a_version_do_not_crash_whatever_they_carry():
+    for checks in itertools.product([None, "clean", "weak"], repeat=3):
+        d = [[_bare(LABELS[i], check=c, names=WEAK_A if c == "weak" else None)] for i, c in enumerate(checks)]
+        kept = _dedupe(d)
+        assert len(kept) == 1
+        assert (kept[0].tls_suite_check == "weak") == ("weak" in checks)
+        assert (kept[0].tls_weak_suites == WEAK_A) == ("weak" in checks)
+
+
+# --- the CBOM does not change (D-21) ------------------------------------------
+def test_the_cbom_of_a_row_with_a_better_stored_suite_does_not_depend_on_the_new_columns():
+    from quirk.cbom.builder import build_cbom
+    from tests.test_cbom_motion_golden import _normalize_bom_for_snapshot
+
+    def rows(**extra):
+        return [CryptoEndpoint(id=1, host="b.example", port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.3",
+                               cipher_suite=STRONG13, cert_pubkey_alg="RSA", cert_pubkey_size=2048,
+                               cert_subject="CN=b.example", cert_issuer="CN=CA", **extra)]
+
+    def full(bom):
+        out = []
+        for c in bom.components:
+            props = sorted((p.name, str(p.value)) for p in (getattr(c, "properties", None) or []))
+            out.append((str(c.bom_ref.value), c.name, props))
+        return sorted(out)
+
+    plain = build_cbom(rows())
+    flagged = build_cbom(rows(tls_suite_check="weak", tls_weak_suites=f"{WEAK_A},{WEAK_B}"))
+    assert _normalize_bom_for_snapshot(plain) == _normalize_bom_for_snapshot(flagged)
+    assert full(plain) == full(flagged)
+    assert not any("suite_check" in n or "weak_suites" in n for _, _, ps in full(flagged) for n, _ in ps)

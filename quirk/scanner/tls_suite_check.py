@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 from typing import Collection, Iterable, Mapping, Optional, Sequence
 
-from quirk.util.weak_crypto import is_weak_broker_cipher
+from quirk.util.weak_crypto import is_weak_tls_suite
 
 TLS_SUITE_CLEAN = "clean"
 TLS_SUITE_WEAK = "weak"
@@ -71,7 +71,7 @@ def judge_suite_commands(
         finished.add(attr)
         if names:
             accepted_versions.add(version_of.get(attr, attr))
-            weak.update(n for n in names if is_weak_broker_cipher(n))
+            weak.update(n for n in names if is_weak_tls_suite(n))
     verdict: Optional[str] = None
     if weak:
         verdict = TLS_SUITE_WEAK
@@ -85,14 +85,57 @@ def is_valid_suite_name(name: object) -> bool:
     return isinstance(name, str) and _NAME_RE.fullmatch(name) is not None
 
 
-def encode_weak_names(names: Iterable[str]) -> Optional[str]:
+def encode_weak_names(names: Iterable[str], more: int = 0) -> Optional[str]:
     """The ``tls_weak_suites`` value for ``names``: valid names only, unique, sorted, at most 12,
-    then ``+N more``. None when no valid name is left."""
+    then ``+N more`` (N counts the valid names beyond twelve plus ``more``, a count a caller already
+    holds; it is a lower bound). None when no valid name is left."""
     valid = sorted({n for n in names if is_valid_suite_name(n)})
     if not valid:
         return None
     kept = valid[:MAX_WEAK_NAMES]
-    rest = len(valid) - len(kept)
+    rest = max(0, len(valid) - len(kept)) + max(0, int(more))
     if rest:
         kept.append(f"+{min(rest, 999999)} more")
     return ",".join(kept)
+
+
+def parse_weak_names(raw: object) -> tuple:
+    """Read a stored ``tls_weak_suites`` value back: ``(names, more)``.
+
+    The value may come from a pushed payload, so nothing in it is trusted (D-45): the text is cut
+    at the longest valid length before it is split, a piece that the cut may have shortened is
+    dropped, only entries that are valid suite names the shared predicate flags are kept (at most
+    12, sorted, unique), and ``more`` is the number of a well-formed ``+N more`` entry (0 when
+    there is none). Everything else is left out. Linear in the cut length, nothing is logged.
+    """
+    if not isinstance(raw, str) or not raw:
+        return (), 0
+    cut = len(raw) > MAX_WEAK_FIELD_LEN
+    pieces = raw[:MAX_WEAK_FIELD_LEN].split(",")
+    if cut:
+        pieces = pieces[:-1]
+    names = set()
+    more = 0
+    for piece in pieces:
+        m = _MORE_RE.fullmatch(piece)
+        if m:
+            more = max(more, int(m.group(1)))
+        elif len(names) < MAX_WEAK_NAMES and is_valid_suite_name(piece) and is_weak_tls_suite(piece):
+            names.add(piece)
+    return tuple(sorted(names)), more
+
+
+def union_weak_names(values: Iterable[object], stored_suites: Iterable[object] = ()) -> Optional[str]:
+    """One ``tls_weak_suites`` value from the stored values of several rows plus every stored suite
+    among ``stored_suites`` that the shared predicate flags (D-38): an unflagged suite is never
+    added, an invalid value is ignored."""
+    names = set()
+    more = 0
+    for value in values:
+        got, n = parse_weak_names(value)
+        names.update(got)
+        more = max(more, n)
+    for suite in stored_suites:
+        if is_valid_suite_name(suite) and is_weak_tls_suite(suite):
+            names.add(suite)
+    return encode_weak_names(names, more)

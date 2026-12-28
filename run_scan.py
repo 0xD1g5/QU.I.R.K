@@ -112,11 +112,10 @@ from quirk.assessment.operator_context import attach_context
 from quirk.engine.findings_evaluator import (
     BROKER_TLS_PROTOCOLS,
     derive_report_findings,
-    is_weak_broker_cipher,
 )
-from quirk.intelligence.evidence import is_counted_weak_broker_cipher  # 256 review R2 CR-01
+from quirk.scanner.tls_suite_check import union_weak_names  # Phase 278 D-38
 from quirk.util.weak_crypto import (  # 256 review R2 CR-01 / R3 WR-01
-    is_undersized_ecdsa, is_undersized_rsa, is_weak_signature_hash,
+    is_undersized_ecdsa, is_undersized_rsa, is_weak_signature_hash, is_weak_tls_suite,
 )
 from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
@@ -1128,8 +1127,9 @@ def _merge_broker_tls_rows(rows):
 
     The fields are every one the broker evaluator, the Data-in-Motion page and
     the evidence counters read from a successful broker TLS row:
-    ``tls_version`` (lowest), ``cipher_suite`` (one the evaluator's HIGH
-    predicate flags, else one the evidence counter flags, else any), the
+    ``tls_version`` (lowest), ``cipher_suite`` (a suite the shared weak-suite
+    predicate flags, else any; Phase 278 D-35), the weak ``tls_suite_check``
+    verdict with the union of the weak suite names (D-38), the
     derived ``tls_weak_ciphers_present`` (any) / ``tls_pfs_supported`` (all),
     and the certificate fields (one whole certificate, the weakest observed:
     an undersized key, then self-signed, then weak signature hash; an empty
@@ -1149,10 +1149,10 @@ def _merge_broker_tls_rows(rows):
     )
 
     ciphers = [_s(getattr(e, "cipher_suite", None)) for e in rows]
-    best = min(ciphers, key=lambda c: (
-        not is_weak_broker_cipher(c), not is_counted_weak_broker_cipher(c),
-        not c, c,
-    ))
+    # Phase 278 D-35: one predicate (it used to be two: the narrower finding rule,
+    # then the counter rule). The choice changes only for two different weak suites
+    # the narrow rule ranked apart; a flagged suite still beats an unflagged one.
+    best = min(ciphers, key=lambda c: (not is_weak_tls_suite(c), not c, c))
     kept.cipher_suite = best or None
 
     weak = [getattr(e, "tls_weak_ciphers_present", None) for e in rows]
@@ -1169,13 +1169,17 @@ def _merge_broker_tls_rows(rows):
     # Phase 277 review D-36: the suite verdict is a function of the set too. Any
     # flagged suite wins (an enumerated one, or the one a row stored), else "clean"
     # when any row of the group was completely enumerated, else unknown.
+    # Phase 278 D-38: a weak verdict travels with its names: the union of every row's
+    # names plus each stored suite the predicate flags (never an unflagged one).
     checks = [getattr(e, "tls_suite_check", None) for e in rows]
-    if "weak" in checks or any(is_weak_broker_cipher(c) for c in ciphers):
+    if "weak" in checks or any(is_weak_tls_suite(c) for c in ciphers):
         kept.tls_suite_check = "weak"
-    elif "clean" in checks:
-        kept.tls_suite_check = "clean"
+        kept.tls_weak_suites = union_weak_names(
+            [getattr(e, "tls_weak_suites", None) for e in rows], ciphers,
+        )
     else:
-        kept.tls_suite_check = None
+        kept.tls_suite_check = "clean" if "clean" in checks else None
+        kept.tls_weak_suites = None
 
     # 256 review iteration 3 WR-01: keep ONE whole certificate, the weakest
     # by a per-algorithm rule (an undersized key per the shared predicates,
@@ -1285,6 +1289,25 @@ def _mark_partial_broker_measurement(rows, sslyze_ids, listed):
         rows[0].sslyze_fallback = FALLBACK_ERROR
 
 
+def _carry_weak_verdict(kept, dropped_rows):
+    """Phase 278 D-47: hand a ``weak`` verdict and its names from rows about to be dropped onto ``kept``.
+
+    A server that speaks only TLS 1.0 or 1.1 has verdict ``weak`` and names but no
+    ``tls_version``, so the version-less rows are dropped beside (or in favour of) another row of
+    the same host:port. Only ``weak`` is carried, never ``clean`` (a version-less row says
+    nothing about the suites the kept row's handshake negotiated); the stored version, suite and
+    certificate of ``kept`` do not change. Deliberately NOT ``_merge_broker_tls_rows``, which
+    reads the version of every row.
+    """
+    weak_rows = [e for e in dropped_rows if getattr(e, "tls_suite_check", None) == "weak"]
+    if not weak_rows:
+        return
+    kept.tls_suite_check = "weak"
+    kept.tls_weak_suites = union_weak_names(
+        [getattr(kept, "tls_weak_suites", None)] + [getattr(e, "tls_weak_suites", None) for e in weak_rows]
+    )
+
+
 def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
     """Phase 247 review CR-01: one sslyze api-error row per (host, port).
 
@@ -1327,10 +1350,12 @@ def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
         if _is_ok_tls(ep):
             groups.setdefault((ep.host, ep.port), []).append(ep)
     dropped = set()
-    for rows in groups.values():
+    kept_by_key = {}
+    for key, rows in groups.items():
         # Phase 277 D-09/D-23: the label is decided per (host, port), also for
         # a group of one, and the row that carries it goes first.
         rows = _decide_broker_label(rows)
+        kept_by_key[key] = rows[0]
         _mark_partial_broker_measurement(
             rows, sslyze_ids,
             rows[0].port in (port_overrides or {}).get(rows[0].host, ()),
@@ -1353,10 +1378,15 @@ def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
         ):
             bare.setdefault((ep.host, ep.port), []).append(ep)
     for key, rows in bare.items():
+        # Phase 278 D-47: a dropped version-less row hands its weak verdict and
+        # names to the row that stays.
         if key in groups:
             dropped.update(id(e) for e in rows)
+            _carry_weak_verdict(kept_by_key[key], rows)
             continue
-        dropped.update(id(e) for e in _decide_broker_label(rows)[1:])
+        ordered = _decide_broker_label(rows)
+        dropped.update(id(e) for e in ordered[1:])
+        _carry_weak_verdict(ordered[0], ordered[1:])
 
     def _keep(eps):
         out = []

@@ -737,7 +737,7 @@ def test_every_rsa_key_exchange_suite_openssl_offers_is_stored_as_a_weak_name():
     """OpenSSL says AES256-GCM-SHA384 for TLS_RSA_WITH_AES_256_GCM_SHA384; only the
     second is recognised as a suite without forward secrecy."""
     from quirk.engine.findings_evaluator import is_weak_broker_cipher
-    from quirk.intelligence.evidence import is_counted_weak_broker_cipher
+    from quirk.util.weak_crypto import is_weak_tls_suite
 
     suites = bs._permissive_client_context().get_ciphers()
     rsa = [c["name"] for c in suites if c.get("kea") == "kx-rsa"]
@@ -745,7 +745,7 @@ def test_every_rsa_key_exchange_suite_openssl_offers_is_stored_as_a_weak_name():
     for name in rsa:
         stored = bs._stored_suite_name(name)
         assert stored.startswith("TLS_RSA_WITH_"), (name, stored)
-        assert is_weak_broker_cipher(stored) and is_counted_weak_broker_cipher(stored)
+        assert is_weak_broker_cipher(stored) and is_weak_tls_suite(stored)
     for c in suites:
         if c.get("kea") != "kx-rsa":
             assert bs._stored_suite_name(c["name"]) == c["name"]

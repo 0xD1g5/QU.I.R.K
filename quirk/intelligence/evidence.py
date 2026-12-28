@@ -15,6 +15,7 @@ from quirk.util.weak_crypto import (
     is_weak_bearer_alg,
     is_weak_cipher,
     is_weak_saml_key,
+    is_weak_tls_suite,
     kerberos_weak_etype,
 )
 from quirk.util.tls_rows import is_pqc_probe_row
@@ -188,24 +189,6 @@ def _finding_targets(findings: Iterable[Mapping[str, Any]], wanted_title: str) -
 # readiness score, roadmap high-impact item or what-if lifts. Those read
 # scored_finding_severity_counts instead.
 SCORE_NEUTRAL_FINDING_CATEGORIES = frozenset({"config_advisory"})
-
-
-def is_counted_weak_broker_cipher(cipher: Optional[str]) -> bool:
-    """The motion_broker_weak_cipher_count predicate.
-
-    Mirrors findings_evaluator.evaluate_broker_endpoints' HIGH-only weak-cipher
-    predicate (is_weak_broker_cipher, per A5).
-    Phase 73 / D-10: token portion unified via is_weak_cipher; structural
-    TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses stay here. Shared with
-    run_scan's D-20 broker row merge (256 review iteration 2 CR-01).
-    """
-    c = str(cipher or "").upper()
-    return bool(c) and (
-        c.startswith("TLS_RSA_WITH_")
-        or is_weak_cipher(c)
-        or (any(s in c for s in ("AES128-SHA", "AES256-SHA"))
-            and "ECDHE" not in c and "DHE" not in c)
-    )
 
 
 def build_evidence_summary(
@@ -716,7 +699,7 @@ def build_evidence_summary(
                 _seen_broker_weak_tls.add(_bt)
                 motion_broker_weak_tls_count += 1
             cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-            if is_counted_weak_broker_cipher(cipher):
+            if is_weak_tls_suite(cipher):  # Phase 278 D-35: the one shared predicate
                 # Phase 256 D-20: one weak-cipher broker endpoint per
                 # (host, port), so a stored scan holding duplicate rows from
                 # the shared override port re-derives like a new scan.
