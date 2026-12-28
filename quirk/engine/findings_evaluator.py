@@ -3490,7 +3490,7 @@ def _adcs_coverage_gap_finding(host: str, port: int, escs: List[str]) -> Dict[st
         description=(
             "These AD CS escalation classes cannot be observed over LDAP and "
             f"were not checked: {', '.join(sorted(escs))}. The gap counts in "
-            "the identity score."),
+            "the identity score only where AD CS is installed."),
         recommendation=(
             "Assess the CA and certificate templates for these escalation "
             "classes with a tool that can read the CA's RPC, web enrollment "

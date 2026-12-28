@@ -644,7 +644,8 @@ def build_evidence_summary(
             # up to the S/MIME findings. A certificate in userCertificate and userSMIMECertificate
             # is one fact; EC-256 is not a weak key; a row with a scan_error counts nothing.
             _smime_fact = smime_row_fact(ep)
-            if _smime_fact is not None and _smime_best.get(_smime_fact.key) is ep:
+            if (_smime_fact is not None and _smime_fact.key not in _seen_smime
+                    and _smime_best.get(_smime_fact.key) is ep):
                 _seen_smime.add(_smime_fact.key)
                 if _smime_fact.primary == "weak_hash":
                     smime_weak_signing_count += 1

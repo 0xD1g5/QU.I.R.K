@@ -956,3 +956,23 @@ def test_smime_one_certificate_for_two_users_names_the_same_instance_in_any_row_
         (finding,) = _titles(findings, *SMIME_TITLES)
         instances.add(finding.get("instance"))
     assert len(instances) == 1
+
+
+def test_smime_the_same_row_object_passed_twice_is_one_certificate():
+    row = CryptoEndpoint(
+        host="ldap.example", port=389, protocol="SMIME", cert_pubkey_alg="RSA", cert_pubkey_size=1024,
+        cert_sig_alg="sha256", service_detail="CN=a|attr=userCertificate|serial=1",
+    )
+    assert len(derive_report_findings([row, row])) == 1
+    assert build_evidence_summary([row, row], [])["smime_weak_key_count"] == 1
+
+
+def test_adcs_gap_finding_does_not_claim_a_charge_for_a_directory_without_ad_cs():
+    gap = CryptoEndpoint(
+        host="dc.example", port=389, protocol="ADCS",
+        service_detail="coverage-gap|ESC4|reason=not-ldap-observable",
+    )
+    (finding,) = derive_report_findings([gap])
+    assert finding["description"].endswith(
+        "The gap counts in the identity score only where AD CS is installed."
+    )
