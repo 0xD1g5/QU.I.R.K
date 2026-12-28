@@ -363,20 +363,60 @@ def _live_families_at(session: Any, scan_run_id: str, host: Any, port: Any) -> s
     return fams
 
 
-def _kerberos_realms_at(session: Any, scan_run_id: str, host: Any, port: Any) -> set:
-    """Realms whose etypes the Kerberos rows at host:port list in ``scan_run_id``."""
+# The one finding title that speaks about a realm's etypes (findings_evaluator).
+_KERBEROS_ETYPE_TITLE = "Kerberos weak etype: "
+
+
+def _kerberos_realms_at(session: Any, scan_run_id: str, hosts: Any, port: Any) -> set:
+    """Realms whose etypes the Kerberos rows at these hosts:port list in ``scan_run_id``."""
     realms = {
         kerberos_etype_realm(ep.kerberos_scan_json)
         for ep in session.query(CryptoEndpoint)
         .filter(
             CryptoEndpoint.scan_run_id == scan_run_id,
-            CryptoEndpoint.host == host,
+            CryptoEndpoint.host.in_(hosts),
             CryptoEndpoint.port == port,
             CryptoEndpoint.protocol == "KERBEROS",
         )
         .all()
     }
     return realms - {None}
+
+
+def _kerberos_realms_pending(
+    session: Any, row: RemediationItemFingerprint, current_scan_run_id: str, hosts: Any
+) -> set:
+    """Realms this finding was seen in and that no later scan has read without it.
+
+    276 D-47/D-48. One KDC can answer for more than one realm, and the finding (host,
+    port, title) does not say which, so its own history does. Replayed since its last
+    closure: a scan that detected it adds the realms read there, a scan that did not
+    (a carried ``not_observed`` row) drops the realms read there. A scan that stored no
+    realm changes nothing. The current scan is left to the caller.
+    """
+    pending: set = set()
+    for past in (
+        session.query(RemediationItemFingerprint)
+        .filter(
+            RemediationItemFingerprint.slug == row.slug,
+            RemediationItemFingerprint.finding_fingerprint == row.finding_fingerprint,
+            RemediationItemFingerprint.scan_run_id != current_scan_run_id,
+        )
+        .order_by(
+            RemediationItemFingerprint.observed_at.asc(),
+            RemediationItemFingerprint.id.asc(),
+        )
+        .all()
+    ):
+        if past.state == _CLOSED_STATE:
+            pending = set()
+            continue
+        read = _kerberos_realms_at(session, past.scan_run_id, hosts, row.port)
+        if past.state in OPEN_LIKE_STATES:
+            pending |= read
+        else:
+            pending -= read
+    return pending
 
 
 def _host_port_rechecked(
@@ -789,25 +829,18 @@ def compute_closure(
                     _carry_forward(row)
                     continue
 
-                # 276 D-47: one KDC can answer for more than one realm, and the
-                # finding does not say which. Etypes of another realm prove nothing
-                # about the realm the detecting scan read, so every realm read there
-                # must be read again. A detecting scan that stored no realm has
-                # nothing to compare.
-                if "kerberos" in family_set:
-                    found_in = _kerberos_realms_at(
-                        session,
-                        detected.scan_run_id if detected is not None else row.scan_run_id,
-                        row.host,
-                        row.port,
-                    )
-                    lost = found_in - _kerberos_realms_at(
-                        session, scan_run_id, aliased_host, row.port
-                    )
+                # 276 D-47/D-48: every realm this finding was seen in must have been
+                # read again. Etypes of another realm prove nothing about it.
+                # Other findings at this host:port name no etype and are not concerned.
+                if (row.finding_title or "").startswith(_KERBEROS_ETYPE_TITLE):
+                    hosts = {row.host, aliased_host}
+                    lost = _kerberos_realms_pending(
+                        session, row, scan_run_id, hosts
+                    ) - _kerberos_realms_at(session, scan_run_id, {aliased_host}, row.port)
                     if lost:
                         logger.info(
                             "closure: refused - Kerberos realm(s) %r at %s:%s not read "
-                            "again in this scan",
+                            "again since the finding was seen there",
                             sorted(lost), aliased_host, row.port,
                         )
                         counters["refused_probe"] += 1

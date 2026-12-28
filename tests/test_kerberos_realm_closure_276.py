@@ -1,5 +1,5 @@
 """Phase 276 D-47 (276-VERIFICATION gap): a weak Kerberos encryption type closes only
-when the realm it was found in was read again. Real scanner rows and the real
+when every realm it was found in was read again. Real scanner rows and the real
 ``compute_closure``; stand-ins for the network only.
 """
 from __future__ import annotations
@@ -8,10 +8,13 @@ import json
 
 import pytest
 
+from quirk.db import get_session, init_db
+from quirk.intelligence.closure import compute_closure
 from quirk.intelligence.scope_signature import kerberos_etype_realm
 from quirk.models import CryptoEndpoint
+from quirk.models import RemediationItemFingerprint as Fingerprint
 from tests.test_kerberos_truth_276 import CHILD, FIRST, LDAP_CHILD, _Chain, _krb_error
-from tests.test_review_fix_276 import _UNKNOWN, HOST, _krb_closure
+from tests.test_review_fix_276 import _KRAW, _UNKNOWN, HOST, _krb_closure, _persist
 
 _OTHER = json.loads(json.dumps(LDAP_CHILD).replace("DC=ad,DC=corp,DC=com", "DC=other,DC=lab"))
 _NO_LDAP = {"ldap_status": "error", "error": "timeout"}
@@ -86,21 +89,98 @@ def test_a_current_row_without_a_realm_does_not_stand_in_for_a_known_one(tmp_pat
     assert "closed" not in _krb_closure(tmp_path, _row("CORP.EXAMPLE", [23, 18]), _row(None, [18]))
 
 
-def test_a_carried_finding_is_compared_with_the_scan_that_found_it(tmp_path):
-    """Found in A, another realm twice (refused both times), then A clean: closes."""
-    from quirk.db import init_db
-    from quirk.intelligence.closure import compute_closure
-    from tests.test_review_fix_276 import _KRAW, _persist
-
-    db = str(tmp_path / "carried.db")
+def _closed_per_scan(tmp_path, *scans):
+    """``closed`` + ``reclosed`` after each scan from the second on."""
+    db = str(tmp_path / "history.db")
     init_db(db)
-    results = []
-    for n, rows in enumerate((_row("A.LAB", [23, 18]), _row("B.LAB", [18]),
-                              _row("B.LAB", [18]), _row("A.LAB", [18])), 1):
+    out = []
+    for n, rows in enumerate(scans, 1):
         _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
         if n > 1:
-            results.append(compute_closure(db, f"s{n}"))
-    assert [r["closed"] for r in results] == [0, 0, 1], results
+            c = compute_closure(db, f"s{n}")
+            out.append(c["closed"] + c["reclosed"])
+    return out
+
+
+WEAK, CLEAN = [23, 18], [18]
+
+
+def _scans(text):
+    """"A! B" is: A.LAB with the weak type, then B.LAB without it. "A+B" is one scan of both."""
+    out = []
+    for scan in text.split():
+        rows = []
+        for part in scan.split("+"):
+            rows += _row(f"{part[0]}.LAB", WEAK if part.endswith("!") else CLEAN)
+        out.append(rows)
+    return out
+
+
+@pytest.mark.parametrize("history, closed", [
+    ("A! B B A", [0, 0, 1]),            # carried: compared with the scan that found it
+    ("A! B! B", [0, 0]),                # B clean says nothing about A
+    ("A! B! B A", [0, 0, 1]),           # each realm read clean, in turn
+    ("A! B! A B", [0, 0, 1]),
+    ("A! B! A A", [0, 0, 0]),           # B was never read again
+    ("A! B! A+B", [0, 1]),
+    ("A! B! A! B", [0, 0, 0]),          # A is weak again
+    ("A! B! B A! A", [0, 0, 0, 1]),     # B was read clean before A came back
+    ("A! A B! B", [1, 0, 1]),           # a closure ends A's history
+    ("A! B! B A B! B", [0, 0, 1, 0, 1]),
+], ids=lambda v: v.replace("!", "weak").replace(" ", "-") if isinstance(v, str) else "")
+def test_every_realm_the_finding_was_seen_in_must_be_read_clean(tmp_path, history, closed):
+    assert _closed_per_scan(tmp_path, *_scans(history)) == closed
+
+
+def test_a_renamed_host_keeps_its_realm_history(tmp_path):
+    """Old name: A weak, B weak. New name (alias): B clean stays open, then A clean closes."""
+    db = str(tmp_path / "alias.db")
+    init_db(db)
+    got = []
+    for n, rows in enumerate(_scans("A! B! B A"), 1):
+        if n > 2:
+            for r in rows:
+                r.host = "new-" + HOST
+        _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
+        if n > 1:
+            got.append(compute_closure(db, f"s{n}", aliases={HOST: "new-" + HOST})["closed"])
+    assert got == [0, 0, 1]
+
+
+def _states(db, scan_id):
+    with get_session(db) as s:
+        return {r.finding_title: r.state for r in s.query(Fingerprint).filter(
+            Fingerprint.scan_run_id == scan_id)}
+
+
+def test_the_lost_realm_notice_is_never_a_tracked_finding(monkeypatch, tmp_path):
+    """The INFO row naming a lost realm has nothing for closure to hold open."""
+    first = _rows(monkeypatch, other=OSError("dropped"))
+    assert any(r.scan_error for r in first)
+    db = str(tmp_path / "notice.db")
+    init_db(db)
+    findings = _persist(db, "s1", first, raw=_KRAW, family="kerberos_scanning")
+    assert any(f["title"] == "Informational protocol observation" for f in findings)
+    assert _states(db, "s1") == {}
+
+
+def test_another_kind_of_finding_on_port_88_ignores_the_realm(tmp_path):
+    """A different finding at the same host:port is judged by the older rules only."""
+    db = str(tmp_path / "other.db")
+    init_db(db)
+    for n, rows in enumerate((_row("A.LAB", WEAK), _row("B.LAB", CLEAN)), 1):
+        _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
+    with get_session(db) as s:
+        [weak] = s.query(Fingerprint).filter(Fingerprint.scan_run_id == "s1",
+                                             Fingerprint.host == HOST).all()
+        s.add(Fingerprint(remediation_item_id=weak.remediation_item_id, slug=weak.slug,
+                          scan_run_id="s1", finding_fingerprint="f" * 16, host=HOST, port=88,
+                          finding_title="Some other finding", state="open",
+                          observed_at=weak.observed_at))
+        s.commit()
+    result = compute_closure(db, "s2")
+    assert (result["closed"], result["refused_probe"]) == (1, 1), result
+    assert _states(db, "s2")["Some other finding"] == "closed"
 
 
 @pytest.mark.parametrize("value, realm", [
