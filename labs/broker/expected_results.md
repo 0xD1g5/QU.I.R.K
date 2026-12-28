@@ -108,6 +108,29 @@ A configured port that answers as plaintext Redis (26379, 39379) also gets an IN
 `BROKER/target-unreached` advisory row, which this lab has always produced (see the defects in the
 277-07 summary).
 
+**Live measurement 2026-12-28 (Phase 278-09, HEAD 9e145dbd, `tls_enum_mode: deep`).** Every broker TLS row now
+carries the complete suite check: 29093 (`KAFKA-TLS`) and 26380 (`REDIS-TLS`) store `tls_suite_check=weak` with
+`TLS_RSA_WITH_AES_128_CBC_SHA, TLS_RSA_WITH_AES_256_CBC_SHA`; 25671 (`AMQPS`) stores `weak` with
+`TLS_RSA_WITH_3DES_EDE_CBC_SHA, TLS_RSA_WITH_AES_128_CBC_SHA, TLS_RSA_WITH_AES_256_CBC_SHA`. The three HIGH
+"Weak cipher suite on broker TLS endpoint" findings name those suites, and the report and the dashboard give the
+same text (for example 25671: "Accepts weak TLS suites: broken cipher or hash, RSA key exchange (no forward
+secrecy). Accepted: TLS_RSA_WITH_3DES_EDE_CBC_SHA, TLS_RSA_WITH_AES_128_CBC_SHA, TLS_RSA_WITH_AES_256_CBC_SHA. 3DES
+is broken or too weak to protect traffic. RSA key exchange gives no forward secrecy (a stolen server key exposes
+recorded sessions) and is quantum-vulnerable."). `sslyze_fallback` and `tls_blocker_reason` are empty on all
+broker rows. The broker phase took 230.1 s on this tree and 230.1 s on the base tree (3c97495b), eight ports,
+one host. Redis 26380 changed at run time through `CONFIG SET` (the lab file is unchanged):
+
+| Redis state | `tls-protocols` / `tls-ciphers` | Row | Finding |
+|-------------|---------------------------------|-----|---------|
+| A, committed | `TLSv1.2` / `DES-CBC3-SHA:AES128-SHA:AES256-SHA` | TLSv1.2, `TLS_RSA_WITH_AES_128_CBC_SHA`, `weak` | HIGH raised |
+| B | `TLSv1.2 TLSv1.3` / unchanged | TLSv1.3, `TLS_AES_256_GCM_SHA384`, still `weak` with both RSA suites | HIGH still raised, text adds "A stronger suite is also offered ...", nothing closed |
+| C | `TLSv1.2 TLSv1.3` / `ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384` | TLSv1.3, `clean` | HIGH closed (`two_sided_verified`); 25671 and 29093 stayed open as controls |
+
+openssl confirmed each state (B: TLS 1.3 and RSA key exchange both accepted; C: RSA key exchange refused with a TLS
+alert). Redis, Kafka and RabbitMQ refuse a version or suite they do not offer with a TLS alert, so the refusal is
+conclusive without a confirmation handshake. RabbitMQ 25671 also accepts TLS 1.1 (`AES256-SHA`) in this lab. All
+three brokers stayed healthy through four scans. Not run: a real fix of Kafka or RabbitMQ (only Redis was changed).
+
 **D-11 layering verified:** each broker host can emit BOTH a plaintext-listener HIGH (from
 plaintext-port detection) AND a weak-cipher HIGH (from TLS-port enumeration), because the
 (host, port, title) dedup keys are distinct.

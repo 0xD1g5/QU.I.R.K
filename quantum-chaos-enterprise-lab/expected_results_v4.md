@@ -1013,7 +1013,7 @@ PROFILE_ARGS="--profile vault" ./lab.sh up
 
 ## Profile: email
 
-*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot defaults to TLS 1.3 → no weak-cipher finding without explicit pin (caveat). Expected total: 3 HIGH (weak-cipher: 25/465/587) + 1 MEDIUM (STARTTLS-downgrade: 25).*
+*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25); live-measured 2026-12-28 (Phase 278-09). Before Phase 278: 3 HIGH + 1 MEDIUM.*
 
 ```bash
 PROFILE_ARGS="--profile email" ./lab.sh up
@@ -1027,10 +1027,10 @@ by `lab.sh` on first `up` (D-12); no manual `make certs` step is required.
 | 30025 | postfix-email (smtp) | SMTP-STARTTLS | `protocol=SMTP-STARTTLS, service_detail=SMTP-STARTTLS:25`; risk: "STARTTLS downgrade risk on SMTP" (MEDIUM, EMAIL-08) + "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 25 |
 | 30465 | postfix-email (smtps) | SMTPS | `protocol=SMTPS, service_detail=SMTPS:465`; risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 465 |
 | 30587 | postfix-email (submission) | SMTP-STARTTLS | `protocol=SMTP-STARTTLS, service_detail=SMTP-STARTTLS:587`; risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 587 |
-| 30143 | dovecot-email (imap) | IMAP-STARTTLS | `protocol=IMAP-STARTTLS, service_detail=IMAP-STARTTLS:143`; no weak-cipher finding by default | Container port 143; TLS 1.3 default |
-| 30993 | dovecot-email (imaps) | IMAPS | `protocol=IMAPS, service_detail=IMAPS:993`; no weak-cipher finding by default | Container port 993; TLS 1.3 default |
-| 30110 | dovecot-email (pop3) | POP3-STARTTLS | `protocol=POP3-STARTTLS, service_detail=POP3-STARTTLS:110`; no weak-cipher finding by default | Container port 110; TLS 1.3 default |
-| 30995 | dovecot-email (pop3s) | POP3S | `protocol=POP3S, service_detail=POP3S:995`; no weak-cipher finding by default | Container port 995; TLS 1.3 default |
+| 30143 | dovecot-email (imap) | IMAP-STARTTLS | `protocol=IMAP-STARTTLS, service_detail=IMAP-STARTTLS:143`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 143; TLS 1.3 default |
+| 30993 | dovecot-email (imaps) | IMAPS | `protocol=IMAPS, service_detail=IMAPS:993`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 993; TLS 1.3 default |
+| 30110 | dovecot-email (pop3) | POP3-STARTTLS | `protocol=POP3-STARTTLS, service_detail=POP3-STARTTLS:110`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 110; TLS 1.3 default |
+| 30995 | dovecot-email (pop3s) | POP3S | `protocol=POP3S, service_detail=POP3S:995`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 995; TLS 1.3 default |
 
 **Reference:** Scanner: `quirk/scanner/email_scanner.py`. Risk titles from `risk_engine.evaluate_email_endpoints`. Detail + TLS 1.3 caveat in `labs/email/expected_results.md`.
 
@@ -1040,6 +1040,16 @@ requirement LAB-03 ("smtp-starttls coverage"). The scanner emits
 port when the email profile is running. No standalone `smtp-starttls` service exists —
 this coverage is intentional per decision D-01 (already-covered closure). Requirement
 LAB-03 is closed as covered by the `email` profile.
+
+**Phase 278-09 live measurement (2026-12-28).** The pipeline reaches only the standard mail ports, so the scan used own
+containers of this lab's images on 127.0.0.1:25/465/587/143/993/110/995. Rows: Postfix TLSv1.2
+`TLS_RSA_WITH_ARIA_256_GCM_SHA384` with 12 weak names, verdict `weak`; Dovecot TLSv1.3
+`TLS_CHACHA20_POLY1305_SHA256`, verdict `weak`, names `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`.
+A server fixed to TLS 1.2 ECDHE-AES-GCM plus TLS 1.3 gets verdict `clean` and the finding closes on 465, 993 and 995;
+on 25, 587, 143 and 110 closure refuses when `scan.ports_tls` also lists those ports (an `UNKNOWN` TLS-scanner row beside
+the email row), and closes when it does not. Connections per port: 170 while a weak suite is found in the first step, 413
+(Postfix) and 420 (Dovecot) for a clean server; the email phase took 1.1 to 2.5 s against its 240 s deadline. Details,
+states and what was not run: `labs/email/expected_results.md`, "Live check of the suite check".
 
 **Phase 265 email rules (D-01..D-09; not exercised by this lab):**
 - **Server answers but does not offer STARTTLS** (no `STARTTLS` in the EHLO list, no `STARTTLS`
@@ -1084,6 +1094,13 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Finding titles from `quirk/engine/findings_evaluator.py` (copied verbatim). Detail in `labs/broker/expected_results.md`. Expected total: 6 HIGH.
 
 **Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Live 2026-12-28 (Phase 277-07, HEAD dccaf2b1): the 25671 and 26380 weak-cipher rows are stored as `AMQPS` and `REDIS-TLS`, 29093 as `KAFKA-TLS`, with `sslyze_fallback` empty on all four TLS broker rows (including 39380); the label comes from the family that answered on the port. The Redis rows keep RSA key-exchange suites by IANA name (`TLS_RSA_WITH_AES_128_CBC_SHA`).
+
+**Phase 278-09 live measurement (2026-12-28, `tls_enum_mode: deep`).** The three TLS broker rows carry the complete suite
+check: 29093 and 26380 `tls_suite_check=weak` with `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`; 25671
+`weak` with `TLS_RSA_WITH_3DES_EDE_CBC_SHA` added. The HIGH "Weak cipher suite on broker TLS endpoint" names them. Redis
+26380 with TLS 1.3 added and the weak suites kept (run-time `CONFIG SET`) keeps the HIGH; with ECDHE-GCM suites only it
+is `clean` and the HIGH closes, while 25671 and 29093 stay open. Broker phase 230.1 s (base tree 230.1 s). Details:
+`labs/broker/expected_results.md`.
 
 **Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && ./lab.sh up --profile broker` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
 
@@ -1547,6 +1564,12 @@ PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 - No `Strict-Transport-Security` header on any response (fixture trait; since Phase 271 not reported because the target is plain HTTP)
 
 **lab.sh note:** `_derive_all_profiles()` discovers `fuzz-target` dynamically by parsing `docker-compose.yml` — **no `ALL_PROFILES` edit to `lab.sh` was needed** (LAB-01 rationale: dynamic discovery via `yq` or `grep` fallback, per `_derive_all_profiles` at line 58 of `lab.sh`).
+
+**Phase 278-09 (2026-12-28), not run against this profile.** The lab's `fuzz-target` container was not started. A scratch check
+with a spec declaring `http://api.example.com:8080` and the fuzzer pointed at an own loopback server (a scratch launcher
+replaced the base URL) stored one OPENAPI `plaintext_server` HIGH row at api.example.com:8080 beside the `http_creds`
+REST_FUZZ row, and both derivers listed the HIGH once and no `http_creds` finding. The CLI run then failed in
+`write_reports` (offset-naive and offset-aware datetimes), so no CLI report was produced. The loopback INFO row (D-07) was not run.
 
 **Scanner validation command:** none through the CLI. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is set), so it never fuzzes the plain-HTTP port 20100, and a targets file containing `http://localhost:20100` is rejected as an invalid target. The profile can only be exercised by calling `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)` directly; the expectation below has not been reproduced.
 
