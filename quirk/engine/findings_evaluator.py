@@ -1145,6 +1145,12 @@ def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any
             text += _scan_count_sentence(len(scans), "this server")
         if bad_port:
             text += f" The spec gives a port QUIRK cannot use, so the default port {port} is assumed."
+        left_out = max(f.omitted_servers for f in members)
+        if left_out:
+            text += (
+                f" The spec lists {left_out} more plain-HTTP servers that are not listed here: "
+                "QUIRK reports at most 200 servers per spec."
+            )
         if credentials:
             text += (
                 " The spec also declares authentication, so credentials sent to this server "

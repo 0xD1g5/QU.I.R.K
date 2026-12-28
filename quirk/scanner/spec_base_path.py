@@ -226,6 +226,8 @@ FLAG_HOST = "host"
 FLAG_PORT = "port"
 
 _MAX_AUTHORITY_LENGTH = 512
+#: Only scheme and authority are read, so a longer URL is cut before any copy of it is made.
+_MAX_SERVER_URL = 4096
 _MAX_HOST_LENGTH = 253
 _AUTH_DEFAULT_OK = re.compile(r"[A-Za-z0-9\-._~:\[\]]*\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\Z")
@@ -346,7 +348,7 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
 def _server_record(url: Any, server: dict) -> Optional[SpecServer]:
     if not isinstance(url, str):
         return None
-    text = url.replace("\t", "").replace("\r", "").replace("\n", "").lstrip(
+    text = url[:_MAX_SERVER_URL].replace("\t", "").replace("\r", "").replace("\n", "").lstrip(
         "".join(chr(c) for c in range(0x21))
     )
     match = _SCHEME.match(text)

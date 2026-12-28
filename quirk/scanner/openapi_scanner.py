@@ -51,7 +51,9 @@ from quirk.util.openapi_rows import (
     MAX_BEARER_FORMAT,
     MAX_LISTED_OPERATIONS,
     MAX_OPERATION_TEXT,
+    MAX_PLAINTEXT_SERVERS,
     MAX_SCHEME_NAME,
+    MAX_SECURITY_SCHEMES,
     SERVICE_PLAINTEXT_SERVER,
     SERVICE_SECURITY_SCHEME_PREFIX,
     SERVICE_UNAUTHENTICATED_OPERATIONS,
@@ -445,9 +447,15 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
     if not isinstance(security_schemes, dict):
         security_schemes = {}
 
+    scheme_rows = 0
+    schemes_left_out = 0
     for scheme_name, scheme_def in security_schemes.items():
         if not isinstance(scheme_def, dict):
             continue
+        if scheme_rows >= MAX_SECURITY_SCHEMES:
+            schemes_left_out += 1
+            continue
+        scheme_rows += 1
         raw_type = scheme_def.get("type")
         scheme_type = raw_type.lower() if isinstance(raw_type, str) else ""
         bearer_format = scheme_def.get("bearerFormat")
@@ -469,6 +477,12 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
             scanned_at=_now,
         ))
 
+    if schemes_left_out:
+        logger.warning(
+            "OpenAPI spec declares more than %d security schemes: %d were left out of the inventory",
+            MAX_SECURITY_SCHEMES, schemes_left_out,
+        )
+
     # ---- Plaintext server declarations: one row per distinct (host, port) ----
     plaintext: dict = {}
     for server in servers:
@@ -476,7 +490,17 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
             continue
         flags = plaintext.setdefault((server.host, server.port), set())
         flags.update(server.flags)
-    for (host, port), flags in plaintext.items():
+    listed = list(plaintext.items())
+    left_out = max(0, len(listed) - MAX_PLAINTEXT_SERVERS)
+    if left_out:
+        # A development server on loopback raises no finding: keep those last.
+        listed.sort(key=lambda item: is_spec_loopback(item[0][0]))
+        listed = listed[:MAX_PLAINTEXT_SERVERS]
+        logger.warning(
+            "OpenAPI spec declares more than %d plain-HTTP servers: %d were left out of the rows",
+            MAX_PLAINTEXT_SERVERS, left_out,
+        )
+    for index, ((host, port), flags) in enumerate(listed):
         # Plaintext server - HIGH severity (T-94-07 / SPEC-01); a development
         # server on loopback is INFO (278 D-07).
         endpoints.append(CryptoEndpoint(
@@ -485,7 +509,7 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
             protocol="OPENAPI",
             service_detail=SERVICE_PLAINTEXT_SERVER,
             severity="INFO" if is_spec_loopback(host) else "HIGH",
-            tls_enum_notes=server_note(flags),
+            tls_enum_notes=server_note(flags, left_out if index == 0 else 0),
             scanned_at=_now,
         ))
 

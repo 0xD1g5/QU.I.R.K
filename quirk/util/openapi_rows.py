@@ -41,6 +41,8 @@ __all__ = [
     "FLAG_PORT",
     "MAX_BEARER_FORMAT",
     "MAX_LISTED_OPERATIONS",
+    "MAX_PLAINTEXT_SERVERS",
+    "MAX_SECURITY_SCHEMES",
     "MAX_OPERATION_TEXT",
     "MAX_SCHEME_NAME",
     "NOTES_OPERATIONS_PREFIX",
@@ -80,6 +82,9 @@ MAX_OPERATION_TEXT = 200
 MAX_SCHEME_NAME = 100
 #: ``cert_pubkey_alg`` is String(64).
 MAX_BEARER_FORMAT = 64
+#: Rows written per spec for plaintext servers and for security schemes.
+MAX_PLAINTEXT_SERVERS = 200
+MAX_SECURITY_SCHEMES = 200
 
 
 # ---------------------------------------------------------------------------
@@ -89,11 +94,13 @@ MAX_BEARER_FORMAT = 64
 def clean_text(value: Any, limit: int) -> str:
     """Printable, bounded text: control characters become a space, ``|`` becomes ``/``."""
     try:
-        text = str(value)
+        # Cut first: each character maps to exactly one, so the result is the same
+        # and nothing past the limit is looked at.
+        text = str(value)[:limit]
     except Exception:  # noqa: BLE001
         return ""
     text = "".join(ch if ch.isprintable() else " " for ch in text)
-    return text.replace("|", "/")[:limit]
+    return text.replace("|", "/")
 
 
 # ---------------------------------------------------------------------------
@@ -123,12 +130,21 @@ def operations_note(total: int, operations: Sequence[Any]) -> str:
     return NOTES_OPERATIONS_PREFIX + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def server_note(flags: Iterable[str]) -> Optional[str]:
-    """``tls_enum_notes`` text for a plaintext row whose host or port the spec did not state."""
+def server_note(flags: Iterable[str], omitted: int = 0) -> Optional[str]:
+    """``tls_enum_notes`` text for a plaintext row whose host or port the spec did not state.
+
+    ``omitted`` is the number of further http servers the spec declares that were not
+    written as rows (``MAX_PLAINTEXT_SERVERS``); it is carried on one row.
+    """
     wanted = sorted({f for f in flags if f in (FLAG_HOST, FLAG_PORT)})
-    if not wanted:
+    payload: dict = {}
+    if wanted:
+        payload["flags"] = wanted
+    if omitted > 0:
+        payload["omitted"] = int(omitted)
+    if not payload:
         return None
-    return NOTES_SERVER_PREFIX + json.dumps({"flags": wanted}, separators=(",", ":"))
+    return NOTES_SERVER_PREFIX + json.dumps(payload, separators=(",", ":"))
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +163,8 @@ class PlaintextFact:
     scan_key: Optional[str]
     source: Any = field(default=None, compare=False)
     scan_kind: Optional[str] = None
+    #: further http servers the spec declares that were not written as rows
+    omitted_servers: int = 0
 
 
 @dataclass(frozen=True)
@@ -375,8 +393,10 @@ def read_openapi_rows(endpoints: Iterable[Any]) -> OpenApiFacts:
 
 def _read_plaintext(row: Any, key: Optional[Tuple[str, str]], found: dict) -> None:
     host, port, unresolved, bad_port = _normalised_host(row, 80)
-    flags = (_notes(row, NOTES_SERVER_PREFIX) or {}).get("flags")
+    note = _notes(row, NOTES_SERVER_PREFIX) or {}
+    flags = note.get("flags")
     flags = flags if isinstance(flags, list) else []
+    omitted = _ints(note.get("omitted")) or 0
     unresolved = unresolved or FLAG_HOST in flags
     bad_port = bad_port or FLAG_PORT in flags
     slot = (key, host, port)
@@ -384,6 +404,7 @@ def _read_plaintext(row: Any, key: Optional[Tuple[str, str]], found: dict) -> No
     if previous is not None:
         unresolved = unresolved or previous.host_unresolved
         bad_port = bad_port or previous.port_invalid
+        omitted = max(omitted, previous.omitted_servers)
     found[slot] = PlaintextFact(
         host=host,
         port=port,
@@ -393,6 +414,7 @@ def _read_plaintext(row: Any, key: Optional[Tuple[str, str]], found: dict) -> No
         scan_key=key[1] if key else None,
         scan_kind=key[0] if key else None,
         source=previous.source if previous is not None else row,
+        omitted_servers=omitted,
     )
 
 
@@ -430,7 +452,8 @@ def _read_old_operation(row: Any, key: Optional[Tuple[str, str]], detail: str, f
         }
     entry["total"] += 1
     if len(entry["ops"]) < MAX_LISTED_OPERATIONS:
-        entry["ops"].append(clean_text(detail[len(SERVICE_UNAUTHENTICATED_ENDPOINT_PREFIX):], MAX_OPERATION_TEXT))
+        start = len(SERVICE_UNAUTHENTICATED_ENDPOINT_PREFIX)
+        entry["ops"].append(clean_text(detail[start:start + MAX_OPERATION_TEXT], MAX_OPERATION_TEXT))
 
 
 def _finish_operations(entry: dict) -> OperationsFact:
