@@ -1483,6 +1483,8 @@ built-in check and the value says why:
 | `error` | sslyze returned no usable result for the endpoint. |
 | `no_connectivity` | sslyze could not connect or complete the handshake. Common on non-TLS service ports and, on the sslyze 6.x line, on post-quantum-only endpoints. |
 | `unavailable` | sslyze is not importable in this environment. |
+| `no_sslyze_slot` | No sslyze worker was free for this mail port (other hosts that stall hold them), so sslyze never ran for it. Email only. |
+| `not_conclusive` | sslyze connected, but no TLS 1.2 or 1.3 command ended conclusively and no cipher suite was accepted, as when a mail server limits connections and refuses every probe. The built-in check ran instead, so the row has no cipher-suite verdict. If that check was refused too (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting) the row carries the blocker `NOT_ANSWERED` and counts as an unanswered probe, like a timeout: no score charge, no finding, no closure. Email only. |
 
 A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
 row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `scanner_error`

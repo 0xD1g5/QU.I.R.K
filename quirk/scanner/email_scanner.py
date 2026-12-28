@@ -44,6 +44,7 @@ from quirk.scanner.sslyze_compat import (
     FALLBACK_ERROR,
     FALLBACK_NO_CONNECTIVITY,
     FALLBACK_NO_SSLYZE_SLOT,
+    FALLBACK_NOT_CONCLUSIVE,
     SslyzeOutcome,
     classify_sslyze_exception,
     classify_sslyze_import_error,
@@ -56,6 +57,10 @@ from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protoc
 # Phase 265 D-01: bound at import time. Tests @patch the whole poplib module, and
 # `except poplib.error_proto` would then become `except <MagicMock>` (TypeError).
 _POP3_ERROR_PROTO = poplib.error_proto
+# Phase 278-09b D-61: bound at import, because tests (and nothing else) replace whole library modules.
+_SMTP_CONNECT_ERROR = smtplib.SMTPConnectError
+_SMTP_SERVER_DISCONNECTED = smtplib.SMTPServerDisconnected
+_IMAP_GREETING_ERRORS = (imaplib.IMAP4.abort, imaplib.IMAP4.error)
 
 
 # Phase 265 D-05 (DETECT-09): connect-time failures that mean nothing answered,
@@ -98,6 +103,15 @@ class _StartTlsNotOffered(Exception):
     assessed tls_blocker_reason "STARTTLS_NOT_OFFERED" (no scan_error). The
     decision comes from the capability list, never from exception text, so a
     STARTTLS that is offered and then fails still stays a scan error.
+    """
+
+
+class _GreetingNotAnswered(Exception):
+    """The connection was accepted but the server gave no usable greeting (Phase 278-09b D-61).
+
+    Raised by the STARTTLS fallback helpers around the constructor of the client class only, which is exactly
+    the greeting: an SMTP 4xx or a close before the banner, an IMAP BYE or close, a POP3 -ERR or close. Recorded
+    as ``tls_blocker_reason = NOT_ANSWERED``. Not an OSError subclass, so the D-05 branch never classifies it.
     """
 
 
@@ -257,6 +271,11 @@ EMAIL_MAX_SSLYZE_PER_HOST = 3
 # What is known is only that: sslyze may or may not have run and connected for it (it did, and timed out,
 # when the fallback slots were the ones exhausted), so the row claims nothing about the server.
 NOT_ASSESSED = "NOT_ASSESSED"
+# Phase 278-09b D-61: the server accepted the connection and did not greet (an SMTP 4xx, an IMAP BYE, a POP3 -ERR, or a
+# close before any greeting): a mail server limiting connections. Nothing is known about its TLS, so the row is an
+# unanswered probe, like a timeout: no charge, no finding, never a closure. A refusal in the middle of the dialogue
+# keeps its scan_error (Phase 265 WR-03).
+NOT_ANSWERED = "NOT_ANSWERED"
 # Every port of a host gets its one fallback handshake as far as the host's own cap goes, so the cap of the
 # fallback is derived from the number of ports and never refuses a port (a refused port would be recorded
 # as never assessed). The process-wide _FALLBACK_SLOTS (64) stays the bound. Measured (tests/
@@ -612,6 +631,35 @@ def _scan_one_sslyze_email(
                     if is_weak_cipher_classification(cipher_name):
                         weak_present = True
 
+        # ----------------------------------------------------------------
+        # Phase 278-09b D-61: did this run observe the port at all? sslyze connected, but a server limiting
+        # connections refuses every probe and sslyze still reports the scan COMPLETED with nothing accepted.
+        # When no TLS version command (1.2, 1.3) ended conclusively (a TLS alert or protocol error, or a refusal
+        # confirmed by D-56) and no suite was accepted, the run proved nothing: the row would carry no version,
+        # no verdict, no error and no blocker, and the scorer would read it as "STARTTLS missing". Return to
+        # the built-in check, with a reason of its own. A server that conclusively refuses 1.2 and 1.3 (it speaks
+        # only 1.0/1.1, D-40) finished both commands and is not such a row. The confirmation (D-56) is the
+        # same one the verdict below needs, so a normal server costs no extra connection.
+        # ----------------------------------------------------------------
+        settled_step_one = None
+        try:
+            settled = _settle_in_time(server_result, readings, deadline_at)
+            per_command, partial_weak = per_command_from_readings(readings, settled)
+            settled_step_one = (per_command, partial_weak)
+        except Exception as exc:
+            if logger:
+                logger.v(f"email suite confirmation for {host}:{port} failed ({type(exc).__name__}); verdict left NULL")
+        if (
+            settled_step_one is not None
+            and not accepted_by_version
+            and not (set(_EMAIL_STEP_ONE_ATTRS) & set(settled_step_one[0]))
+        ):
+            if logger:
+                logger.v(f"sslyze concluded nothing for {host}:{port} — using fallback")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NOT_CONCLUSIVE
+            return None
+
         ep.tls_version = highest_version
         ep.cipher_suite = (
             accepted_by_version[highest_version][0] if highest_version else None
@@ -668,9 +716,10 @@ def _scan_one_sslyze_email(
         # ----------------------------------------------------------------
         try:
             # D-56: a reset, close or timeout is not a refusal. The flagged suites in doubt are confirmed
-            # (inside the deadline); a command that stays in doubt is not finished, so never 'clean'.
-            settled = _settle_in_time(server_result, readings, deadline_at)
-            per_command, partial_weak = per_command_from_readings(readings, settled)
+            # (inside the deadline, once, above); a command that stays in doubt is not finished, so never 'clean'.
+            if settled_step_one is None:
+                raise RuntimeError("the confirmation of step one failed")
+            per_command, partial_weak = settled_step_one
             first = judge_suite_commands(per_command, _EMAIL_STEP_ONE_ATTRS, _EMAIL_VERSION_OF, partial_weak)
             if first.verdict == TLS_SUITE_WEAK:
                 judged = first  # weak without step two (D-30), whatever else did not finish
@@ -856,7 +905,16 @@ def _pop3_class():
 
 
 def _fallback_smtp_starttls(host, port, timeout, ctx):
-    smtp = _smtp_class()(host, port, timeout=timeout)
+    try:
+        smtp = _smtp_class()(host, port, timeout=timeout)
+    except _SMTP_CONNECT_ERROR as exc:
+        # A non-220 greeting. A transient 4xx (421 is a busy or limiting server) says nothing about TLS; a
+        # permanent refusal (554 and the like) keeps its scan_error as before.
+        if 400 <= int(getattr(exc, "smtp_code", 0) or 0) < 500:
+            raise _GreetingNotAnswered("SMTP greeting deferred") from None
+        raise
+    except _SMTP_SERVER_DISCONNECTED:
+        raise _GreetingNotAnswered("SMTP connection closed before the greeting") from None
     try:
         code, _msg = smtp.ehlo()
         if code != 250:
@@ -894,7 +952,11 @@ def _fallback_smtp_starttls(host, port, timeout, ctx):
 
 
 def _fallback_imap_starttls(host, port, timeout, ctx):
-    imap = _imap_class()(host, port, timeout=timeout)
+    try:
+        imap = _imap_class()(host, port, timeout=timeout)
+    except _IMAP_GREETING_ERRORS:
+        # BYE as the greeting, or a close before it (constructor only: the greeting).
+        raise _GreetingNotAnswered("IMAP greeting refused or connection closed") from None
     try:
         # Phase 265 D-01: imaplib reads CAPABILITY at connect.
         if "STARTTLS" not in imap.capabilities:
@@ -914,7 +976,11 @@ def _fallback_imap_starttls(host, port, timeout, ctx):
 
 
 def _fallback_pop3_starttls(host, port, timeout, ctx):
-    pop = _pop3_class()(host, port=port, timeout=timeout)
+    try:
+        pop = _pop3_class()(host, port=port, timeout=timeout)
+    except _POP3_ERROR_PROTO:
+        # -ERR as the greeting, or a close before it (constructor only: the greeting).
+        raise _GreetingNotAnswered("POP3 greeting refused or connection closed") from None
     try:
         # Phase 265 D-01: STLS is advertised through CAPA (RFC 2595), so a CAPA
         # -ERR means the server cannot have advertised it either.
@@ -1029,6 +1095,11 @@ def _scan_one_fallback_email(
                 f"version={ep.tls_version} cipher={ep.cipher_suite}"
             )
 
+    except _GreetingNotAnswered:
+        # Phase 278-09b D-61: a server limiting connections. An unanswered probe, not a scan_error.
+        ep.tls_blocker_reason = NOT_ANSWERED
+        if logger:
+            logger.v(f"Email port {port} on {host} gave no usable greeting; not assessed")
     except _StartTlsNotOffered:
         # Phase 265 D-01/D-03: the server answered without offering STARTTLS.
         # An assessed plaintext result, not a probe error: tls_version stays

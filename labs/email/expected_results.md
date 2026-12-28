@@ -168,9 +168,13 @@ refuses. All seven ports close with either port list.
 
 **Rate limits.** With Postfix `smtpd_client_connection_rate_limit = 20` (and
 `smtpd_client_event_limit_exceptions` emptied; the lab's `mynetworks = 0.0.0.0/0` otherwise exempts every
-client) Postfix logged "Connection rate limit exceeded" 149 times each for ports 25 and 587 and 8 times for 465. On 25 and 587 the
-row kept no TLS version and no verdict (empty, not `clean`): no finding was raised and nothing closed. On 465
-the verdict stayed `clean`. Dovecot `process_limit = 1`,
+client) Postfix logged "Connection rate limit exceeded" 149 times each for ports 25 and 587 and 8 times for 465. In 278-09 the
+rows of 25 and 587 had no TLS version, no verdict, no blocker and no error, and the score charged them as "STARTTLS missing"
+with no finding. Since 278-09b (D-61) sslyze's inconclusive run returns to the built-in check, the greeting of which the limiting
+Postfix refuses with a 421: the rows of 25 and 587 read `sslyze_fallback = not_conclusive` and `tls_blocker_reason =
+NOT_ANSWERED` (an unanswered probe, like a timeout). They charge nothing (measured on the same two scans: STARTTLS missing 2 to
+0), raise no finding, and close nothing (the weak finding stays `not_observed`, no closure event). On 465 the verdict stayed
+`clean` (the limit acts after the handshake). Dovecot `process_limit = 1`,
 `client_limit = 1` dropped connections ("client connections are being dropped") without changing the
 verdict.
 
