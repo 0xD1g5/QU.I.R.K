@@ -418,3 +418,125 @@ def test_cr02_b_phase_230_d25_stands_when_no_named_realm_was_lost(monkeypatch, n
     rows, _ = _Chain(monkeypatch, **legs_kw).scan()
     assert [r.scan_error for r in rows] == [None], name
     assert rows[0].service_detail == "kerberos-etypes-unavailable-principal-unknown"
+
+
+# -- WR-01 ---------------------------------------------------------------------
+
+import socket  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import dns.flags  # noqa: E402
+import dns.message  # noqa: E402
+import dns.nameserver  # noqa: E402
+import dns.query  # noqa: E402
+import dns.rdatatype  # noqa: E402
+
+from quirk.scanner import dnssec_scanner as _ds  # noqa: E402
+
+
+class _LoopbackDns:
+    """Two loopback UDP DNS servers: one never answers, one answers NS and A."""
+
+    def __init__(self):
+        self.dead = self._sock()
+        self.good = self._sock()
+        self.stop = False
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    @staticmethod
+    def _sock():
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 0))
+        s.settimeout(0.2)
+        return s
+
+    def _serve(self):
+        while not self.stop:
+            try:
+                data, addr = self.good.recvfrom(4096)
+            except OSError:
+                continue
+            query = dns.message.from_wire(data)
+            q = query.question[0]
+            reply = dns.message.make_response(query)
+            reply.flags |= dns.flags.RA
+            text = dns.rdatatype.to_text(q.rdtype)
+            name = q.name.to_text()
+            if text == "NS" and name in ("example.com.", "com."):
+                reply.answer.append(dns.rrset.from_text(
+                    q.name, 60, "IN", "NS", "ns1." + name, "ns2." + name))
+            if text == "A":
+                reply.answer.append(dns.rrset.from_text(
+                    q.name, 60, "IN", "A", "192.0.2.1" if "example" in name else "192.0.2.9"))
+            self.good.sendto(reply.to_wire(), addr)
+
+    def close(self):
+        self.stop = True
+        self.thread.join(2)
+        self.dead.close()
+        self.good.close()
+
+
+def _authoritative(request, where, port=53, timeout=None, **kw):
+    reply = dns.message.make_response(request)
+    reply.flags |= dns.flags.AA
+    q = request.question[0]
+    if q.rdtype == dns.rdatatype.DNSKEY:
+        reply.answer.append(dns.rrset.from_text(q.name, 60, "IN", "DNSKEY", DNSKEY_A))
+    return reply, False
+
+
+def _scan_through_loopback(servers, timeout):
+    class _Outcomes:
+        def __init__(self):
+            self.items = {}
+
+        def record(self, key, kind, detail="", **kw):
+            self.items[key] = (kind, detail)
+
+    def read_resolv_conf(self, f=None):
+        self.nameservers = [dns.nameserver.Do53Nameserver("127.0.0.1", s.getsockname()[1])
+                            for s in servers]
+        self.timeout = 2.0
+
+    outcomes = _Outcomes()
+    start = time.monotonic()
+    with patch.object(dns.resolver.Resolver, "read_resolv_conf", read_resolv_conf), \
+            patch.object(dns.query, "udp_with_fallback", _authoritative):
+        rows = _ds.scan_dnssec_targets(["example.com"], timeout=timeout, outcomes=outcomes)
+    return rows, outcomes.items, time.monotonic() - start
+
+
+def test_wr01_dead_first_resolver_still_reaches_the_second_at_the_default_timeout():
+    loop = _LoopbackDns()
+    try:
+        rows, outcomes, took = _scan_through_loopback([loop.dead, loop.good], timeout=10)
+    finally:
+        loop.close()
+    assert outcomes["example.com"][0] == "answered", outcomes
+    assert {r.service_detail for r in rows} >= {"dnskey:tag=%d:role=KSK" % _tag(DNSKEY_A)}
+    assert took < 6.0, took
+
+
+def test_wr01_healthy_first_resolver_is_not_slower():
+    loop = _LoopbackDns()
+    try:
+        rows, outcomes, took = _scan_through_loopback([loop.good, loop.dead], timeout=10)
+    finally:
+        loop.close()
+    assert outcomes["example.com"][0] == "answered", outcomes
+    assert rows
+    assert took < 1.0, took
+
+
+def test_wr01_total_bound_still_holds_when_every_resolver_is_dead():
+    loop = _LoopbackDns()
+    try:
+        rows, outcomes, took = _scan_through_loopback([loop.dead, loop.dead], timeout=4)
+    finally:
+        loop.close()
+    assert rows == []
+    assert outcomes["example.com"][0] == "unreachable", outcomes
+    assert took < 4 + 1.0, took

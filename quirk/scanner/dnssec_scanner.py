@@ -141,9 +141,26 @@ def _remaining(deadline: float) -> float:
     return left
 
 
+def _fitted_resolver(lifetime: float):
+    """A system resolver whose per-server wait lets every server be tried.
+
+    276 review WR-01: dnspython waits up to ``timeout`` (2 s) on each configured
+    server and always starts from the first. Inside a lookup slice of one or two
+    seconds a silent first server used the whole slice, so a working second
+    server was never reached. The wait per server is cut to an equal share of
+    the slice, so each lookup can reach every server. A healthy first server
+    answers at once, so nothing gets slower; the slice (``lifetime``) still
+    bounds the whole lookup.
+    """
+    resolver = dns.resolver.Resolver()
+    servers = max(len(resolver.nameservers), 1)
+    resolver.timeout = min(resolver.timeout, max(lifetime, 0.05) / servers)
+    return resolver
+
+
 def _resolve_unchecked(name, rdtype, lifetime: float):
     """System-resolver lookup with the CD (checking disabled) flag set."""
-    resolver = dns.resolver.Resolver()
+    resolver = _fitted_resolver(lifetime)
     resolver.set_flags(dns.flags.RD | dns.flags.CD)
     return resolver.resolve(name, rdtype, lifetime=lifetime)
 
@@ -159,7 +176,7 @@ def _system_lookup(name, rdtype, lifetime: float):
     """
     end = time.monotonic() + lifetime
     try:
-        return dns.resolver.resolve(name, rdtype, lifetime=lifetime)
+        return _fitted_resolver(lifetime).resolve(name, rdtype, lifetime=lifetime)
     except dns.resolver.NoNameservers as exc:
         left = end - time.monotonic()
         if left <= 0:

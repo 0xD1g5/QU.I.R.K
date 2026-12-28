@@ -221,7 +221,7 @@ class DnsWorld:
         from quirk.scanner.dnssec_scanner import scan_dnssec_targets
         with ExitStack() as stack:
             stack.enter_context(patch(
-                "quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=self.resolve))
+                "quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=self.resolve))
             # create: absent on the pre-276 tree the red runs use
             stack.enter_context(patch(
                 "quirk.scanner.dnssec_scanner._resolve_unchecked",

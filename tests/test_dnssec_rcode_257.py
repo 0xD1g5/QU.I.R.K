@@ -93,7 +93,7 @@ def _fake_udp(dnskey_by_zone):
 
 
 def _scan(dnskey_by_zone, zones, outcomes=None, resolver=None):
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=_ns_resolve), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=_ns_resolve), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=_fake_udp(dnskey_by_zone)), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -297,7 +297,7 @@ def _scan_multi(shapes_by_ip, zones=("zone.example",), outcomes=None, resolver=N
             raise dns.exception.Timeout()
         return _answer(request, shape), False
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=ns_resolve), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=ns_resolve), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=fake), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         return scan_dnssec_targets(

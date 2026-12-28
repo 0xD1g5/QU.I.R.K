@@ -149,7 +149,7 @@ def test_authoritative_ns_resolution():
             return a_answer
         raise Exception(f"Unexpected rdtype: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect):
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect):
         result = _resolve_ns("example.com", timeout=5)
         assert isinstance(result, list)
         assert len(result) > 0
@@ -183,7 +183,7 @@ def test_dnskey_query_do_bit():
             return a_answer
         raise Exception(f"Unexpected rdtype: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response) as mock_query, \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=12345), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -218,7 +218,7 @@ def test_rsasha1_produces_critical_finding():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=99001), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -249,7 +249,7 @@ def test_unsigned_zone():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["unsigned.example.com"])
@@ -282,7 +282,7 @@ def test_cryptoendpoint_protocol_dnssec():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=54321), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -311,7 +311,7 @@ def test_dnssec_scan_json_populated():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=54321), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -363,7 +363,7 @@ def test_nsec_detection_exposure():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=udp_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=11111), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -408,7 +408,7 @@ def test_nsec3_no_exposure():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=udp_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=22222), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -542,7 +542,7 @@ def test_dnssec_session_start_stamps_all_endpoints():
             return a_answer
         raise Exception(f"Unexpected resolve: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=99001), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -565,7 +565,7 @@ def _outcome_kinds(sink, target):
 def test_outcome_ns_resolution_timeout_is_unreachable():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["dead.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("timed out")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("timed out")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["dead.example.com"], outcomes=sink)
     assert result == []
@@ -576,7 +576,7 @@ def test_outcome_nxdomain_is_answered():
     import dns.resolver
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_ANSWERED
     sink = TargetOutcomes(["gone.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=dns.resolver.NXDOMAIN()), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=dns.resolver.NXDOMAIN()), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["gone.example.com"], outcomes=sink)
     assert result == []
@@ -595,7 +595,7 @@ def test_outcome_no_dnskey_is_answered_findings_unchanged():
         return ns_answer if rdtype == "NS" else a_answer
 
     sink = TargetOutcomes(["unsigned.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                return_value=_mock_dns_response(answer_rrsets=[])), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -614,7 +614,7 @@ def test_outcome_outer_exception_is_unreachable():
 
 
 def test_outcome_none_sink_unchanged():
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("t")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("t")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         assert scan_dnssec_targets(["dead.example.com"]) == []
 
@@ -622,7 +622,7 @@ def test_outcome_none_sink_unchanged():
 def test_outcome_label_contract_violation_propagates():
     from quirk.scanner.target_outcome import TargetOutcomes, TargetOutcomeContractError
     sink = TargetOutcomes(["not-this-target"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("t")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("t")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         with pytest.raises(TargetOutcomeContractError):
             scan_dnssec_targets(["dead.example.com"], outcomes=sink)
@@ -651,7 +651,7 @@ def _ns_ok_resolve(a_ok=True):
 def test_outcome_silent_authoritative_is_unreachable_no_unsigned_row():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["quiet.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve()), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=TimeoutError("udp/53 egress blocked")), \
@@ -669,7 +669,7 @@ def test_outcome_silent_authoritative_none_sink_no_unsigned_row():
     ``unsigned-zone`` row when no sink was passed), which is the false
     "DNSSEC: NONE" D-35 removes.
     """
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve()), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=TimeoutError("udp/53 egress blocked")), \
@@ -681,7 +681,7 @@ def test_outcome_silent_authoritative_none_sink_no_unsigned_row():
 def test_outcome_ns_names_unresolvable_is_unreachable():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["noglue.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve(a_ok=False)), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         assert scan_dnssec_targets(["noglue.example.com"], outcomes=sink) == []
