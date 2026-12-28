@@ -1817,8 +1817,10 @@ validating resolver sees one server's keys. When DS records were read, the zone 
 or if one nameserver answered unsigned while another is signed. When only some nameservers fail,
 the finding has its own text, "Some of this zone's nameservers break the DNSSEC chain of trust",
 and names them, and its advice is to bring those nameservers in line with the zone's current
-signed copy and to leave the DS records unchanged unless a key rollover is in progress (the DS is
-right and the named servers are stale, so changing the DS would break the servers that work).
+signed copy and to leave the DS records unchanged unless a key rollover is in progress or the zone
+is signed by more than one DNS provider (normally the DS is right and the named servers are stale,
+so changing the DS would break the servers that work; with several signing providers each one's key
+needs its own DS record).
 When every nameserver fails, the text stays "DS record key tag does not match any DNSKEY" and the
 advice is to verify the DS records. A SHA-1 DS digest is reported even when a SHA-256 DS sits
 beside it. The scanner compares key tags only. It does not check the signatures, does not
@@ -1858,12 +1860,17 @@ everything that is left; finding the parent's nameservers may use up to half of 
 parent nameserver is asked with the time left divided by the number still to ask, but by no more
 than three, so a TLD's 13 servers still leave each one a usable slice.
 
-Each system-resolver lookup of a nameserver name waits on each configured resolver for an equal
-share of its slice (not the resolver library's fixed 2 seconds), so a dead first resolver in
-`/etc/resolv.conf` no longer uses up the whole slice and leaves the working second one unreached.
-A healthy first resolver answers at once, so nothing is slower, and the slice still bounds the
-lookup. When the recommendation of a "DNSSEC checks not completed" row says the check ran out of
-time, raise `scan.timeouts.dnssec_seconds`.
+A system-resolver lookup asks the resolvers in `/etc/resolv.conf` one at a time, each with its own
+share of the lookup's time, so a dead first resolver does not use up the time of the working second
+one. The resolver that answered is asked first for the rest of the zone. A resolver that refuses
+the lookup, as a validating one does for a zone with a broken chain, is asked again at once with
+checking disabled, also when another resolver is dead.
+
+The same row also covers a DNSKEY record that cannot be used beside usable ones: the readable keys
+are assessed and the row says that not every key could be read. The recommendation follows the
+cause: the nameservers when one did not answer, the scanner's DNS resolver when a nameserver name
+could not be looked up, the DNSKEY records when one could not be read, and
+`scan.timeouts.dnssec_seconds` when the check ran out of time.
 
 #### Kerberos scanner
 
@@ -2058,7 +2065,9 @@ does not exist: set `kerberos_probe_principal` to an account that does.
 If a realm the host itself named was not reached (no reply on either transport, or no time left
 before the target's deadline) and no realm gave encryption types, the reported row is a scan
 error naming that realm. It counts as one scan error, and the report and the dashboard show it
-as an INFO "Informational protocol observation" with that text as its detail. A silent LDAP port,
+as an INFO "Informational protocol observation" with that text as its detail. When another realm on
+the same host did give encryption types, those rows are reported as usual and one extra row carries
+the scan error, so a weak encryption type of the lost realm is not marked resolved. A silent LDAP port,
 a realm that was never named, and a plain "principal unknown" answer stay without an error.
 A Kerberos row that lists no encryption types (principal unknown, KRB-ERROR, unreachable) is never
 proof that a weak encryption type is gone: a later scan that finds only such a row at that host
@@ -2255,7 +2264,9 @@ result. The cases are:
   category is `config` instead.
 - The search for CAs or for certificate templates raised an error: the other one still ran. If the
   search had already returned entries, those were assessed and the row says the checks may be
-  incomplete; if it returned none, the row says the checks were not run. Rows stored by earlier
+  incomplete; if it returned none, the row says the checks were not run. The same goes for a search
+  that ended with an LDAP result other than success. When the directory schema also lacks an
+  attribute a check reads, a second row names the lost check. Rows stored by earlier
   scans carry no entry count and keep the old text.
 - A search ended in an LDAP result other than success without raising an error (for example size
   limit exceeded, result 4): the row names the result code. Entries the directory returned before it

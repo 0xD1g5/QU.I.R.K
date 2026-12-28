@@ -47,16 +47,21 @@ silently lost before. Scoring rules are unchanged.
 - DNSSEC: when the DS records match some of a zone's nameservers and not others, the "DNSSEC: DS MISMATCH" finding no
   longer says the DS matches no DNSKEY. It says some nameservers break the chain, names them, and advises bringing
   them in line with the zone's current signed copy and leaving the DS records unchanged unless a key rollover is in
-  progress.
-- DNSSEC: a dead first system resolver no longer makes every zone unreachable at the default `dnssec_seconds`: each
-  lookup waits on each configured resolver for an equal share of its time. The "checks not completed"
-  recommendation also names `scan.timeouts.dnssec_seconds` when the check ran out of time.
+  progress or the zone is signed by more than one DNS provider.
+- DNSSEC: a dead system resolver no longer makes every zone unreachable at the default `dnssec_seconds`, and no longer
+  hides a zone whose chain is broken from the validating resolver beside it: the configured resolvers are asked one at
+  a time, each with its own share of the lookup's time.
+- DNSSEC: a DNSKEY record that cannot be read beside readable ones is now reported in "DNSSEC checks not completed"
+  instead of being dropped silently. The recommendation of that finding follows the cause: the nameservers, the
+  scanner's DNS resolver, the DNSKEY records, or `scan.timeouts.dnssec_seconds`.
 - Kerberos: a scan that could not reach a realm the host itself named, and found no encryption types, no longer marks
   an earlier weak-encryption finding (RC4, DES) as resolved. A Kerberos row with no encryption types never counts as
   proof that a weak type is gone, and when a realm the host named was not reached the row is a scan error that names
-  it. This applies to old stored rows too.
+  it. This applies to old stored rows too. When another realm on the same host did give encryption types, one extra
+  row names the realm that was not reached.
 - AD CS: a search that fails after returning entries now says its checks "may be incomplete" instead of "were not
-  run", whether it stopped with an LDAP result or with an error.
+  run", whether it stopped with an LDAP result or with an error. A search that returned no entry says its checks were
+  not run, and a check lost to a missing schema attribute is named even when the search then failed.
 - Kerberos and DNSSEC: a realm ending in a newline is refused, the realms-tried list says "no_preauth" for a parent-domain
   guess that answered without pre-authentication, and a stored AD CS row with a damaged `cause` no longer raises.
 
