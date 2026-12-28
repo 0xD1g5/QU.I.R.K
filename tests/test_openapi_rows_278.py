@@ -574,3 +574,13 @@ def test_security_scheme_rows_follow_the_same_primary_server():
                  components={"securitySchemes": {"k": {"type": "apiKey"}}})
     (row,) = [r for r in extract_crypto_posture(spec) if r.service_detail.startswith("security_scheme:")]
     assert (row.host, row.port) == ("api.example.com", 443)
+
+
+@pytest.mark.parametrize("url,host,loopback", [
+    ("http://[::1]:9000", "::1", True),
+    ("http://[2001:db8::1]:8080/v1", "2001:db8::1", False),
+    ("http://[fe80::1]", "fe80::1", False),
+])
+def test_a_new_row_with_a_bare_ipv6_host_is_read_as_that_host_not_as_unresolved(url, host, loopback):
+    (fact,) = read_openapi_rows(_new_rows(_spec([url]))).plaintext
+    assert (fact.host, fact.host_unresolved, fact.port_invalid, fact.loopback) == (host, False, False, loopback)

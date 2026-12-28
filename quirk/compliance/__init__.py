@@ -578,6 +578,12 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "JWT algorithm confusion: server accepted a forged HS256 token",
     "HSTS header missing on HTTPS API",
     "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
+    # Phase 278 SPEC-04 (D-05): OpenAPI document findings. Statements read from a spec,
+    # not observations of a port; no control mapping verified against a source. Do not
+    # add via _pci()/_soc2()/_iso() without reading the control text and stamping a new
+    # verified date.
+    "API spec declares a plaintext HTTP server",
+    "API operations without authentication",
     # Phase 238 IDENT-05: JWKS key findings; no control mapping verified against a
     # source. Do not add via _pci()/_soc2()/_iso() without reading the control text
     # and stamping a new verified date.

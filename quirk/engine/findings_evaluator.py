@@ -46,6 +46,11 @@ from quirk.util.jwt_alg import (
     is_unsigned_jwt_alg,
     jwk_has_secret_material,
 )
+from quirk.util.openapi_rows import (
+    SERVICE_SECURITY_SCHEME_PREFIX,
+    read_openapi_rows,
+    scan_identity,
+)
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 from quirk.util.sanitize import sanitize_scanner_text
 from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
@@ -1037,6 +1042,196 @@ def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
     )]
 
 
+# ---------------------------------------------------------------------------
+# Phase 278 SPEC-04: findings of the OpenAPI document itself (D-04, D-05, D-44, D-49, D-50)
+# ---------------------------------------------------------------------------
+
+TITLE_OPENAPI_PLAINTEXT = "API spec declares a plaintext HTTP server"
+TITLE_OPENAPI_UNAUTH = "API operations without authentication"
+_OPENAPI_NOT_TESTED = "This was read from the spec; it was not tested against the server."
+_OPENAPI_SOURCE = "openapi"
+
+
+def _host_text(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
+def _lowest_id_source(sources: List[Any]) -> Any:
+    return sorted(sources, key=_row_id_order)[0]
+
+
+def _scan_count_sentence(count: int, what: str) -> str:
+    return f" {count} scans declare {what}." if count > 1 else ""
+
+
+def _openapi_auth_identities(endpoints: List[Any]) -> set:
+    """Scan identities (``scan_identity``, None for no key) whose spec declares authentication.
+
+    A ``security_scheme:`` row of the OPENAPI scanner, or a REST fuzz ``http_creds`` row, says
+    so (D-25).
+    """
+    found: set = set()
+    for e in endpoints:
+        if getattr(e, "scan_error", None) or getattr(e, "scan_error_category", None):
+            continue
+        proto = str(getattr(e, "protocol", "") or "").upper()
+        detail = getattr(e, "service_detail", "") or ""
+        if not isinstance(detail, str):
+            continue
+        if (proto == "OPENAPI" and detail.startswith(SERVICE_SECURITY_SCHEME_PREFIX)) or (
+            proto == "REST_FUZZ" and detail.strip() == "http_creds"
+        ):
+            found.add(scan_identity(e))
+    return found
+
+
+def suppressed_http_creds_rows(endpoints) -> set:
+    """``id(row)`` of the REST fuzz ``http_creds`` rows that must raise no finding (D-25, D-44).
+
+    The OPENAPI finding says the same thing and wins. A row is suppressed only when it has a
+    scan identity (``scan_run_id``, else ``push_payload_id``) and an OPENAPI ``plaintext_server``
+    row of the same identity is in the list; loopback rows count. Without an identity on
+    either side nothing is suppressed. Both derivers call this once per list.
+    """
+    eps = list(endpoints)
+    wanted = {
+        (f.scan_kind, f.scan_key) for f in read_openapi_rows(eps).plaintext if f.scan_key is not None
+    }
+    if not wanted:
+        return set()
+    out: set = set()
+    for e in eps:
+        if str(getattr(e, "protocol", "") or "").upper() != "REST_FUZZ":
+            continue
+        if (getattr(e, "service_detail", "") or "").strip() != "http_creds":
+            continue
+        identity = scan_identity(e)
+        if identity is not None and identity in wanted:
+            out.add(id(e))
+    return out
+
+
+def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any]]:
+    groups: Dict[Tuple[str, int], list] = {}
+    for fact in facts.plaintext:
+        if fact.loopback:  # D-07: a development entry, no finding
+            continue
+        groups.setdefault((fact.host, fact.port), []).append(fact)
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    for (host, port) in sorted(groups):
+        members = groups[(host, port)]
+        scans = {(f.scan_kind, f.scan_key) for f in members}
+        credentials = any(
+            ((f.scan_kind, f.scan_key) if f.scan_key is not None else None) in auth for f in members
+        )
+        unresolved = any(f.host_unresolved for f in members)
+        bad_port = any(f.port_invalid for f in members)
+        if unresolved:
+            text = (
+                "The API specification lists one or more http:// servers that do not name a "
+                "usable host, so QUIRK cannot say which server they point to. A client that "
+                f"follows such an entry sends its requests and the answers without encryption "
+                f"(port {port})."
+            )
+            text += _scan_count_sentence(len(scans), "such a server")
+        else:
+            text = (
+                f"The API specification lists an http:// server at {_host_text(host)}:{port}, "
+                "so a client that follows it sends its requests and the answers without "
+                "encryption, where anyone on the network path can read or change them."
+            )
+            text += _scan_count_sentence(len(scans), "this server")
+        if bad_port:
+            text += f" The spec gives a port QUIRK cannot use, so the default port {port} is assumed."
+        if credentials:
+            text += (
+                " The spec also declares authentication, so credentials sent to this server "
+                "would travel unencrypted."
+            )
+        text += " " + _OPENAPI_NOT_TESTED
+        finding = _build_finding(
+            severity="HIGH",
+            host=host,
+            port=port,
+            title=TITLE_OPENAPI_PLAINTEXT,
+            description=text,
+            recommendation=(
+                "Serve the API over HTTPS only: change the server entry in the spec to "
+                "https://, and redirect or close the plaintext http port."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk=""),
+                      _lowest_id_source([f.source for f in members])))
+    return pairs
+
+
+def _openapi_operation_pairs(facts) -> List[Tuple[Dict[str, Any], Any]]:
+    groups: Dict[Tuple[str, int], list] = {}
+    for fact in facts.operations:
+        groups.setdefault((fact.host, fact.port), []).append(fact)
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    for (host, port) in sorted(groups):
+        members = groups[(host, port)]
+        scans = {(f.scan_kind, f.scan_key) for f in members}
+
+        def _rank(f):
+            sid = _row_id_order(f.source)
+            return (-(f.total if f.total is not None else -1), sid, f.scan_kind or "", f.scan_key or "")
+
+        best = sorted(members, key=_rank)[0]
+        where = (
+            "The spec names no usable server for this API."
+            if any(f.host_unresolved for f in members)
+            else f"The API is at {_host_text(host)}:{port}."
+        )
+        if best.total is None:
+            count = "Some operations (the count was not recorded)"
+        else:
+            count = f"{best.total} operation{'s' if best.total != 1 else ''}"
+        text = f"The API specification declares no security requirement for {count}. {where}"
+        if best.operations:
+            text += " Operations: " + "; ".join(best.operations) + "."
+        if best.omitted:
+            text += f" {best.omitted} more are not listed."
+        text += _scan_count_sentence(
+            len(scans), "this API; the largest count and its operations are shown"
+        )
+        text += " " + _OPENAPI_NOT_TESTED
+        finding = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title=TITLE_OPENAPI_UNAUTH,
+            description=text,
+            recommendation=(
+                "Confirm that each listed operation is meant to be public. For the others, "
+                "declare a security requirement in the spec and enforce it on the server."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk=""),
+                      _lowest_id_source([f.source for f in members])))
+    return pairs
+
+
+def _openapi_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """The two OpenAPI findings of a list of rows, each with its source row (D-05).
+
+    The one builder both derivers reach through the list-level compositions. One HIGH per
+    (host, port) and one MEDIUM per (host, port) of the whole list, so a merged view of
+    several scans reads like one scan (D-44, D-50).
+    """
+    eps = list(endpoints)
+    if not any(str(getattr(e, "protocol", "") or "").upper() == "OPENAPI" for e in eps):
+        return []
+    facts = read_openapi_rows(eps)
+    return _openapi_plaintext_pairs(facts, _openapi_auth_identities(eps)) + _openapi_operation_pairs(facts)
+
+
+
 def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
     """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
 
@@ -1769,6 +1964,9 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
     If you have a richer ruleset, keep it and call _postprocess_findings() at the end.
     """
     findings: List[Dict[str, Any]] = []
+    endpoints = list(endpoints)
+    # Phase 278 D-25: one finding for one plaintext spec server, whoever saw it.
+    suppressed_creds = suppressed_http_creds_rows(endpoints)
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1937,7 +2135,8 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
         # Phase 271 D-06: REST fuzz rows get their findings from the one
         # builder the dashboard also calls, then skip the generic branches.
         if proto == "REST_FUZZ":
-            findings.extend(rest_fuzz_findings(e))
+            if id(e) not in suppressed_creds:
+                findings.extend(rest_fuzz_findings(e))
             continue
 
         if proto == "HTTP":
@@ -3447,6 +3646,7 @@ def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
         + evaluate_broker_endpoints(eps)
         + evaluate_codesign_endpoints([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + evaluate_bearer_token_endpoints([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+        + [d for d, _ in _openapi_pairs(eps)]
     )
 
 
@@ -3477,6 +3677,7 @@ def evaluate_protocol_service_endpoints_with_rows(endpoints) -> List[Tuple[Dict[
         + _broker_pairs(sorted(eps, key=_row_id_order))
         + _codesign_pairs([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + _bearer_token_pairs([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+        + _openapi_pairs(sorted(eps, key=_row_id_order))
     )
 
 

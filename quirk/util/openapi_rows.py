@@ -22,6 +22,7 @@ and report can use it without the ``[api]`` extra.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 from dataclasses import dataclass, field
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
@@ -56,6 +57,7 @@ __all__ = [
     "operations_note",
     "primary_server",
     "read_openapi_rows",
+    "scan_identity",
     "server_note",
 ]
 
@@ -137,6 +139,7 @@ class PlaintextFact:
     port_invalid: bool
     scan_key: Optional[str]
     source: Any = field(default=None, compare=False)
+    scan_kind: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,7 @@ class OperationsFact:
     host_unresolved: bool
     scan_key: Optional[str]
     source: Any = field(default=None, compare=False)
+    scan_kind: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -165,12 +169,21 @@ def _get(row: Any, name: str) -> Any:
     return getattr(row, name, None)
 
 
-def _scan_key(row: Any) -> Optional[str]:
-    for name in ("scan_run_id", "push_payload_id"):
+def scan_identity(row: Any) -> Optional[Tuple[str, str]]:
+    """``("run", scan_run_id)``, else ``("push", push_payload_id)``, else None (D-44).
+
+    The tag keeps a scan run id and a pushed payload id that happen to be equal
+    strings apart; a row with neither identifies no scan.
+    """
+    for kind, name in (("run", "scan_run_id"), ("push", "push_payload_id")):
         value = _get(row, name)
         if value is not None and str(value).strip():
-            return str(value)
+            return (kind, str(value))
     return None
+
+
+def _scan_key(row: Any) -> Optional[Tuple[str, str]]:
+    return scan_identity(row)
 
 
 def _row_port(row: Any, default: int) -> int:
@@ -192,6 +205,16 @@ def _notes(row: Any, prefix: str) -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
+def _bare_ipv6(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or ":" not in value or len(value) > 64:
+        return None
+    try:
+        ip = ipaddress.ip_address(value.strip().split("%", 1)[0])
+    except ValueError:
+        return None
+    return str(ip) if ip.version == 6 else None
+
+
 def _normalised_host(row: Any, default_port: int) -> Tuple[str, int, bool, bool]:
     """(host, port, host_unresolved, port_invalid) from the stored host and port columns.
 
@@ -199,6 +222,9 @@ def _normalised_host(row: Any, default_port: int) -> Tuple[str, int, bool, bool]
     older rows; a port declared in the host text wins over the stored 80 or 443.
     """
     stored = _get(row, "host")
+    bare = _bare_ipv6(stored)
+    if bare is not None:  # a row written now holds an IPv6 literal without brackets
+        return bare, _row_port(row, default_port), False, False
     host, declared, bad_port = parse_authority(stored if isinstance(stored, str) else "")
     unresolved = host is None or host == PLACEHOLDER_HOST
     port = declared if declared is not None else _row_port(row, default_port)
@@ -253,7 +279,7 @@ def read_openapi_rows(endpoints: Iterable[Any]) -> OpenApiFacts:
     )
 
 
-def _read_plaintext(row: Any, key: Optional[str], found: dict) -> None:
+def _read_plaintext(row: Any, key: Optional[Tuple[str, str]], found: dict) -> None:
     host, port, unresolved, bad_port = _normalised_host(row, 80)
     flags = (_notes(row, NOTES_SERVER_PREFIX) or {}).get("flags")
     flags = flags if isinstance(flags, list) else []
@@ -270,12 +296,13 @@ def _read_plaintext(row: Any, key: Optional[str], found: dict) -> None:
         loopback=is_spec_loopback(host),
         host_unresolved=unresolved,
         port_invalid=bad_port,
-        scan_key=key,
+        scan_key=key[1] if key else None,
+        scan_kind=key[0] if key else None,
         source=previous.source if previous is not None else row,
     )
 
 
-def _read_new_operations(row: Any, key: Optional[str], found: dict) -> None:
+def _read_new_operations(row: Any, key: Optional[Tuple[str, str]], found: dict) -> None:
     host, port, unresolved, _bad = _normalised_host(row, 443)
     note = _notes(row, NOTES_OPERATIONS_PREFIX)
     total: Optional[int] = None
@@ -298,7 +325,7 @@ def _read_new_operations(row: Any, key: Optional[str], found: dict) -> None:
     }
 
 
-def _read_old_operation(row: Any, key: Optional[str], detail: str, found: dict) -> None:
+def _read_old_operation(row: Any, key: Optional[Tuple[str, str]], detail: str, found: dict) -> None:
     host, port, unresolved, _bad = _normalised_host(row, 443)
     slot = ("old", key, host, port)
     entry = found.get(slot)
@@ -323,6 +350,7 @@ def _finish_operations(entry: dict) -> OperationsFact:
         operations=tuple(entry["ops"]),
         omitted=omitted,
         host_unresolved=entry["unresolved"],
-        scan_key=entry["key"],
+        scan_key=entry["key"][1] if entry["key"] else None,
         source=entry["source"],
+        scan_kind=entry["key"][0] if entry["key"] else None,
     )

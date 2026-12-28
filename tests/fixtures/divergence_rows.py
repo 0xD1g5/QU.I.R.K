@@ -1107,6 +1107,46 @@ def _dnssec_not_checked():
     return [err] + _dnskey_rows(146, "ECDSAP256SHA256", 13)
 
 
+# (w) Phase 278 SPEC-04: OpenAPI document rows (the spec's own statements).
+_OA_OPS3 = ('openapi_operations:{"total":3,"operations":["GET /pets","POST /pets",'
+            '"DELETE /pets/{id}"],"omitted":0}')
+
+
+def _oa(host, port, detail, severity, notes=None, **kw):
+    return _ep(host, port=port, protocol="OPENAPI", service_detail=detail,
+               severity=severity, tls_enum_notes=notes, **kw)
+
+
+def _openapi_plaintext_server():
+    return [_oa(_fam_host(148), 8080, "plaintext_server", "HIGH")]
+
+
+def _openapi_unauth_operations():
+    return [_oa(_fam_host(149), 443, "unauthenticated_operations", "MEDIUM", _OA_OPS3)]
+
+
+def _openapi_both():
+    host = _fam_host(150)
+    return [_oa(host, 80, "plaintext_server", "HIGH"),
+            _oa(host, 80, "unauthenticated_operations", "MEDIUM", _OA_OPS3)]
+
+
+def _openapi_loopback_server():
+    return [_oa("127.0.0.1", 3000, "plaintext_server", "INFO")]
+
+
+def _openapi_scan_error():
+    return [_oa(_fam_host(152), 80, "plaintext_server", "HIGH",
+                scan_error="TIMEOUT: timed out")]
+
+
+# D-25: the fuzzer's http_creds row and the spec's plaintext row of one scan are one finding.
+def _openapi_with_fuzz_http_creds():
+    run = "2026-12-28T10:00:00"
+    return [_oa(_fam_host(153), 80, "plaintext_server", "HIGH", scan_run_id=run),
+            _fuzz(_fam_host(154), "http_creds", "MEDIUM", scan_run_id=run)]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1276,6 +1316,13 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "adcs_container_not_found": _adcs_container_not_found,
     "adcs_template_container_not_found": _adcs_template_container_not_found,
     "dnssec_not_checked": _dnssec_not_checked,
+    # (w) Phase 278 SPEC-04: the two OpenAPI findings.
+    "openapi_plaintext_server": _openapi_plaintext_server,
+    "openapi_unauth_operations": _openapi_unauth_operations,
+    "openapi_both": _openapi_both,
+    "openapi_loopback_server": _openapi_loopback_server,
+    "openapi_scan_error": _openapi_scan_error,
+    "openapi_with_fuzz_http_creds": _openapi_with_fuzz_http_creds,
 }
 
 

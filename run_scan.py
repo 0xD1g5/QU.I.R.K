@@ -6093,6 +6093,12 @@ def main():
     # ==============================
     # Findings + persistence + reports
     # ==============================
+    # Phase 278 D-36: the stored session key is on every row BEFORE findings are
+    # derived, with or without a database path (_flush_stage_endpoints stamps only
+    # when one is set), so the CLI dedupes an OPENAPI plaintext row against the
+    # fuzzer's http_creds row of the same scan exactly as the dashboard does.
+    _stamp_scan_session(endpoints, scan_run_id)
+
     with _phase_timer(run_stats, "risk_engine"):
         # Phase 228 D-25: one shared composer runs evaluate_endpoints plus the
         # email (Phase 32), broker (Phase 33), code-signing (Phase 99) and SAML

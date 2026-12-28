@@ -43,6 +43,7 @@ from quirk.engine.findings_evaluator import (
     report_dedupe_key,
     report_endpoint_findings,
     rest_fuzz_findings,
+    suppressed_http_creds_rows,
     rewrite_http_findings,
     scan_error_findings,
     severity_outranks,
@@ -177,7 +178,9 @@ def _evaluator_item(
     )
 
 
-def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
+def findings_for_endpoint(
+    ep: CryptoEndpoint, *, suppress_http_creds: bool = False
+) -> list[FindingItem]:
     """Every FindingItem one endpoint row yields.
 
     The single-endpoint slice of `_derive_findings` (Phase 202 / 202-03,
@@ -265,7 +268,8 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
     # findings from the builder the report calls, same order as
     # evaluate_endpoints, and stop here (they run no TLS certificate checks).
     if (ep.protocol or "") == "REST_FUZZ":
-        for _d in rest_fuzz_findings(ep):
+        # Phase 278 D-25: the list-level caller says the OPENAPI finding covers it.
+        for _d in ([] if suppress_http_creds else rest_fuzz_findings(ep)):
             findings.append(_evaluator_item(ep, _d, source="rest_fuzz"))
         return findings
 
@@ -574,6 +578,8 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
 def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpoint]]:
     """``_derive_findings`` with each item's source row (the same order)."""
     pairs: list[tuple[FindingItem, CryptoEndpoint]] = []
+    endpoints = list(endpoints)
+    suppressed_creds = suppressed_http_creds_rows(endpoints)  # Phase 278 D-25
 
     for ep in endpoints:
         # D-03: skip identity protocol endpoints — handled exclusively by
@@ -584,7 +590,10 @@ def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpo
         ):
             continue
 
-        pairs.extend((f, ep) for f in findings_for_endpoint(ep))
+        pairs.extend(
+            (f, ep) for f in findings_for_endpoint(
+                ep, suppress_http_creds=id(ep) in suppressed_creds)
+        )
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
     pairs.sort(key=lambda p: _SEVERITY_ORDER.get(p[0].severity, 99))
