@@ -156,3 +156,19 @@ def test_a_bearer_format_is_cut_to_the_column_length_and_non_text_is_ignored():
     assert alg("J" * 2_000_000) == "J" * 64
     assert alg("JWT") == "JWT"
     assert alg(["JWT"]) is None and alg({"a": 1}) is None and alg(12) is None and alg("") is None
+
+
+def test_the_operations_note_survives_the_sensor_wire_unchanged():
+    from quirk import sensor_wire as w
+    from quirk.models import CryptoEndpoint
+    from quirk.util.openapi_rows import operations_note, read_openapi_rows
+
+    note = operations_note(2, ['GET /a"b', "GET /users/{id:\\d+}"])
+    row = CryptoEndpoint(host="a.example", port=443, protocol="OPENAPI",
+                         service_detail="unauthenticated_operations", severity="MEDIUM", tls_enum_notes=note)
+    wire = w.encode_endpoint(row)
+    assert wire["tls_enum_notes"] == note
+    back = CryptoEndpoint(**w.decode_finding(wire))
+    back.id = 1
+    (fact,) = read_openapi_rows([back]).operations
+    assert fact.total == 2 and fact.operations == ('GET /a"b', "GET /users/{id:\\d+}")

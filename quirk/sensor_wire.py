@@ -40,7 +40,7 @@ PUSHED_COLUMNS = tuple(
 # Passed through byte-for-byte: never path-normalised, parsed or re-dumped (D-12).
 VERBATIM_COLUMNS = frozenset(
     {c.name for c in PUSHED_COLUMNS if c.name.endswith("_json")}
-    | {"cert_subject", "cert_issuer", "service_detail"}
+    | {"cert_subject", "cert_issuer", "service_detail", "tls_enum_notes"}
 )
 
 # Mirror routes/sensor.py _BODY_LIMIT / _MAX_DECOMPRESS_BYTES and
