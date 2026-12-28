@@ -53,6 +53,8 @@ __all__ = [
     "SERVICE_UNAUTHENTICATED_ENDPOINT_PREFIX",
     "SERVICE_UNAUTHENTICATED_OPERATIONS",
     "clean_text",
+    "display_host",
+    "display_hosts",
     "is_spec_loopback",
     "operations_note",
     "primary_server",
@@ -229,6 +231,57 @@ def _normalised_host(row: Any, default_port: int) -> Tuple[str, int, bool, bool]
     unresolved = host is None or host == PLACEHOLDER_HOST
     port = declared if declared is not None else _row_port(row, default_port)
     return (PLACEHOLDER_HOST if unresolved else host), port, unresolved, bad_port
+
+
+def display_host(host: Any, protocol: Any = "OPENAPI") -> Any:
+    """The host of a row as a surface may print it (Phase 278 D-51).
+
+    Rows stored by older versions may hold ``user:pw@host`` in the host column of an
+    OPENAPI row. Only OPENAPI rows are touched: any other protocol, a non-string host and a
+    host with no userinfo or backslash come back unchanged. Otherwise the text is read with
+    the shared authority parser: userinfo is dropped, a port written in the host text is
+    kept, and an ambiguous or unusable authority becomes the placeholder host. Nothing
+    stored is rewritten.
+    """
+    if protocol != "OPENAPI" or not isinstance(host, str) or ("@" not in host and "\\" not in host):
+        return host
+    name, port, _bad = parse_authority(host)
+    if name is None or name == PLACEHOLDER_HOST:
+        return PLACEHOLDER_HOST
+    shown = f"[{name}]" if ":" in name else name
+    return f"{shown}:{port}" if port is not None else shown
+
+
+class _DisplayRow:
+    """A read-only view of an endpoint row whose host is the display host (templates take it as the row)."""
+
+    __slots__ = ("_row", "host")
+
+    def __init__(self, row: Any, host: Any) -> None:
+        self._row = row
+        self.host = host
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._row, name)
+
+
+def display_hosts(endpoints: Iterable[Any]) -> List[Any]:
+    """The same rows, in order, with every OPENAPI row's host made printable (D-51).
+
+    A row that needs no change is passed through as itself; one that does is wrapped in a
+    read-only view, so the stored row and the caller's list are never mutated.
+    """
+    out: List[Any] = []
+    for row in endpoints:
+        host = _get(row, "host")
+        shown = display_host(host, _get(row, "protocol"))
+        if shown == host:
+            out.append(row)
+        elif isinstance(row, dict):
+            out.append({**row, "host": shown})
+        else:
+            out.append(_DisplayRow(row, shown))
+    return out
 
 
 def _ordered(rows: Iterable[Any]) -> List[Any]:

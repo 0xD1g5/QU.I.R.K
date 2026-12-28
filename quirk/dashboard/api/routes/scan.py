@@ -105,6 +105,7 @@ from quirk.intelligence.trends import (
     severity_rank,
 )
 from quirk.engine.findings_evaluator import evaluate_identity_endpoints, evaluate_protocol_service_endpoints
+from quirk.util.openapi_rows import display_host  # Phase 278 D-51
 from quirk.util.safe_exc import safe_str
 from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (D-20)
 
@@ -1149,7 +1150,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             calibration = job.calibration
             job_id = job.job_id
         else:
-            hosts = sorted({ep.host for ep in eps if ep.host})
+            hosts = sorted({display_host(ep.host, ep.protocol) for ep in eps if ep.host})  # 278 D-51
             target = ", ".join(hosts) if hosts else None
             profile = None
             calibration = None
@@ -1913,8 +1914,8 @@ def compare_scans(
 
     # Endpoint diff: host sets, plus the posture rule in endpoint_diff (Phase
     # 275): one row per host is not enough to compare (a host has many rows).
-    hosts_a = {ep.host for ep in eps_a if ep.host}
-    hosts_b = {ep.host for ep in eps_b if ep.host}
+    hosts_a = {display_host(ep.host, ep.protocol) for ep in eps_a if ep.host}  # 278 D-51
+    hosts_b = {display_host(ep.host, ep.protocol) for ep in eps_b if ep.host}
     only_in_a = sorted(hosts_a - hosts_b)
     only_in_b = sorted(hosts_b - hosts_a)
     changed_endpoints = [

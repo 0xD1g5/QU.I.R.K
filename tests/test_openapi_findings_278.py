@@ -93,14 +93,14 @@ def test_new_rows_give_one_high_and_one_medium_with_equal_text_on_both_derivers(
     assert high[:4] == ("api.example.com", 8080, TITLE_OPENAPI_PLAINTEXT, "HIGH")
     assert medium[:4] == ("api.example.com", 8080, TITLE_OPENAPI_UNAUTH, "MEDIUM")
     assert high[4] == (
-        "The API specification lists an http:// server at api.example.com:8080, so a client that "
+        "The API specification lists a plain-HTTP server at api.example.com:8080, so a client that "
         "follows it sends its requests and the answers without encryption, where anyone on the "
         "network path can read or change them. This was read from the spec; it was not tested "
         "against the server."
     )
     assert high[5] == (
-        "Serve the API over HTTPS only: change the server entry in the spec to https://, and "
-        "redirect or close the plaintext http port."
+        "Serve the API over HTTPS only: change the server entry in the spec to the HTTPS scheme, "
+        "and redirect or close the plaintext HTTP port."
     )
     assert medium[4] == (
         "The API specification declares no security requirement for 2 operations. The API is at "
@@ -204,7 +204,7 @@ def test_placeholder_host_text_says_one_or_more_servers_and_never_prints_unknown
     found = _both(_rows(_spec(["http://{host}/v1", "http://{other}/x"], paths={})))
     (high,) = _titled(found, TITLE_OPENAPI_PLAINTEXT)
     assert high[:2] == ("unknown", 80)
-    assert "one or more http:// servers that do not name a usable host" in high[4]
+    assert "one or more plain-HTTP servers that do not name a usable host" in high[4]
     assert "unknown" not in high[4]
     assert "scans declare" not in high[4]
 

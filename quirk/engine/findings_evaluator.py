@@ -1128,7 +1128,7 @@ def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any
         bad_port = any(f.port_invalid for f in members)
         if unresolved:
             text = (
-                "The API specification lists one or more http:// servers that do not name a "
+                "The API specification lists one or more plain-HTTP servers that do not name a "
                 "usable host, so QUIRK cannot say which server they point to. A client that "
                 f"follows such an entry sends its requests and the answers without encryption "
                 f"(port {port})."
@@ -1136,7 +1136,7 @@ def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any
             text += _scan_count_sentence(len(scans), "such a server")
         else:
             text = (
-                f"The API specification lists an http:// server at {_host_text(host)}:{port}, "
+                f"The API specification lists a plain-HTTP server at {_host_text(host)}:{port}, "
                 "so a client that follows it sends its requests and the answers without "
                 "encryption, where anyone on the network path can read or change them."
             )
@@ -1156,8 +1156,8 @@ def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any
             title=TITLE_OPENAPI_PLAINTEXT,
             description=text,
             recommendation=(
-                "Serve the API over HTTPS only: change the server entry in the spec to "
-                "https://, and redirect or close the plaintext http port."
+                "Serve the API over HTTPS only: change the server entry in the spec to the "
+                "HTTPS scheme, and redirect or close the plaintext HTTP port."
             ),
             use_catalog_recommendation=False,
             quantum_vulnerable=False,
