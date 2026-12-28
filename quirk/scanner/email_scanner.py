@@ -16,6 +16,8 @@ import socket
 import smtplib
 import imaplib
 import poplib
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
@@ -29,6 +31,12 @@ from quirk.scanner.tls_scanner import (  # D-10: reuse, do NOT duplicate
     _pubkey_info, _extract_sans, _relabel_rsa_pss,
 )
 from quirk.util.safe_exc import safe_str
+from quirk.scanner.tls_suite_check import (  # Phase 278 D-19: the helper the broker uses
+    TLS_SUITE_WEAK,
+    SuiteVerdict,
+    encode_weak_names,
+    judge_suite_commands,
+)
 from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
     FALLBACK_ERROR,
@@ -40,6 +48,7 @@ from quirk.scanner.sslyze_compat import (
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
     is_weak_cipher_classification,
+    is_weak_tls_suite,
 )
 
 # Phase 265 D-01: bound at import time. Tests @patch the whole poplib module, and
@@ -187,6 +196,181 @@ _EMAIL_PROTO_MAP = [
     ("tls_1_2_cipher_suites", "TLSv1.2", 3),
 ]
 
+# Phase 278 D-19/D-30: the second step looks at TLS 1.0 and 1.1 for the suite verdict only. Their
+# results move no stored field of the row (D-21): version, suite, flags and certificate come from step one.
+_EMAIL_LEGACY_MAP = [
+    ("tls_1_1_cipher_suites", "TLSv1.1", 2),
+    ("tls_1_0_cipher_suites", "TLSv1.0", 1),
+]
+_EMAIL_STEP_ONE_ATTRS = tuple(a for a, _, _ in _EMAIL_PROTO_MAP)
+_EMAIL_ALL_ATTRS = _EMAIL_STEP_ONE_ATTRS + tuple(a for a, _, _ in _EMAIL_LEGACY_MAP)
+_EMAIL_VERSION_OF = {a: v for a, v, _ in _EMAIL_PROTO_MAP + _EMAIL_LEGACY_MAP}
+
+# ---------------------------------------------------------------------------
+# Deadline of one port (Phase 278 D-30, D-36, D-42, D-46)
+#
+# There was no overall email deadline: ``email_seconds`` is a network timeout of ONE connection, and a
+# peer that stalls costs one timeout per handshake sslyze tries. The whole check of a port, from the
+# start of ``scan_one_email`` to the returned row, now takes at most EMAIL_PORT_DEADLINE_SECONDS.
+#
+# Measured on loopback (tests/test_email_suite_check_278.py, 278-evidence/email-connections.txt): step
+# one (certificate, TLS 1.2, TLS 1.3) is about 169 connections and step two (TLS 1.0 and 1.1) about 246,
+# 415 in all, two at a time (per_server_concurrent_connections_limit=2). On a link with a 100 ms round
+# trip a STARTTLS connection costs about five round trips (TCP, EHLO, STARTTLS, a two-round-trip
+# handshake) = 0.5 s, an implicit-TLS one three = 0.3 s. So a normal server needs about
+# 169 * 0.5 / 2 = 42 s for step one and 415 * 0.5 / 2 = 104 s for both steps. 240 s is more than
+# twice that, and bounds a stalling server: a link at 250 ms (415 * 1.25 / 2 = 259 s) still gets step one
+# but not always step two (verdict NULL, never wrong).
+#
+# D-46: the stdlib fallback is ONE handshake plus the STARTTLS dialogue. Its time, EMAIL_FALLBACK_RESERVE_
+# SECONDS, is kept back: step one is stopped at deadline - reserve, so a server that stalls sslyze but
+# answers one handshake still gives version, suite and certificate (verdict NULL). Step two uses the time
+# up to the deadline and nothing is reserved after it: its row already exists.
+# ---------------------------------------------------------------------------
+EMAIL_PORT_DEADLINE_SECONDS = 240.0
+EMAIL_FALLBACK_RESERVE_SECONDS = 20.0
+
+# D-42: bound on what a stalled peer can leave behind. A step that misses the deadline is not killed
+# (sslyze has no cancel): its daemon thread runs on until sslyze gives up by itself, each connection at
+# most ``email_seconds`` long. Slots are taken when a worker starts and returned only when it really
+# ends, so at most this many sslyze scans (each at most two connections open after its connectivity
+# test) and this many fallback handshakes (one connection each) are alive in the whole process, however
+# many ports stall. A task that finds no free slot inside its own deadline records no sslyze result.
+EMAIL_MAX_SSLYZE_WORKERS = 64
+EMAIL_MAX_FALLBACK_WORKERS = 64
+_SSLYZE_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_SSLYZE_WORKERS)
+_FALLBACK_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_FALLBACK_WORKERS)
+
+
+class _WorkerTimeout(Exception):
+    """The worker did not finish (or no slot was free) within the time given."""
+
+
+def _run_in_daemon(fn, wait: float, slots, name: str = "quirk-email-worker"):
+    """Run ``fn()`` on a daemon thread and return its value, waiting at most ``wait`` seconds.
+
+    Re-raises what ``fn`` raised, in the caller's thread, so the caller's own exception handling is
+    unchanged. Raises ``_WorkerTimeout`` when no slot is free or the worker is still running at the
+    end: the caller is released, the worker keeps its slot until it ends on its own. The thread is a
+    daemon, never one of a ``ThreadPoolExecutor`` (those are joined at interpreter exit), so a stalled
+    peer cannot keep the process alive (D-42).
+    """
+    started = time.monotonic()
+    if wait <= 0 or not slots.acquire(timeout=wait):
+        raise _WorkerTimeout()
+    box: dict = {}
+    done = threading.Event()
+
+    def _body() -> None:
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # handed to the caller; never lost in the thread
+            box["error"] = exc
+        finally:
+            slots.release()
+            done.set()
+
+    worker = threading.Thread(target=_body, name=name, daemon=True)
+    try:
+        worker.start()
+    except BaseException:
+        slots.release()
+        raise
+    if not done.wait(max(0.0, wait - (time.monotonic() - started))):
+        raise _WorkerTimeout()
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def _fallback_reserve() -> float:
+    """Seconds kept back for the one fallback handshake (a quarter of the deadline at most)."""
+    return min(EMAIL_FALLBACK_RESERVE_SECONDS, EMAIL_PORT_DEADLINE_SECONDS / 4.0)
+
+
+def _sslyze_request(host: str, port: int, starttls_enum, timeout: int, commands):
+    net_cfg_kwargs = {
+        "tls_server_name_indication": host,
+        "network_timeout": timeout,
+    }
+    if starttls_enum is not None:
+        net_cfg_kwargs["tls_opportunistic_encryption"] = starttls_enum
+    return ServerScanRequest(
+        server_location=ServerNetworkLocation(hostname=host, port=port),
+        network_configuration=ServerNetworkConfiguration(**net_cfg_kwargs),
+        scan_commands=commands,
+    )
+
+
+def _sslyze_results(request, wait: float):
+    """The results of one sslyze request, within ``wait`` seconds (``_WorkerTimeout`` otherwise)."""
+
+    def _run():
+        scanner = SslyzeScanner(per_server_concurrent_connections_limit=2)
+        scanner.queue_scans([request])
+        return list(scanner.get_results())
+
+    return _run_in_daemon(_run, wait, _SSLYZE_SLOTS, "quirk-email-sslyze")
+
+
+def _a_probe_timed_out(attempt) -> bool:
+    """True when sslyze counted a handshake that timed out as a rejected suite.
+
+    sslyze 6 reports a suite whose probe timed out in ``rejected_cipher_suites`` with the message of
+    the timeout, exactly as a suite the server refused, and still marks the command COMPLETED. A
+    command with such a probe has not shown which suites the server accepts, so the verdict must not
+    read it as finished (a 'clean' there could hide a weak suite behind the stall, and closure would
+    believe it). The stored fields are not affected: they keep what the accepted suites show.
+    """
+    try:
+        for rejected in attempt.result.rejected_cipher_suites:
+            if "timed out" in str(getattr(rejected, "error_message", "")).lower():
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _suite_names_by_command(scan, attrs) -> dict:
+    """``{attr: accepted suite names}`` for the commands of ``attrs`` that COMPLETED; the others are
+    left out (a missing or errored command is never read as 'no suite accepted')."""
+    out: dict = {}
+    for attr in attrs:
+        attempt = getattr(scan, attr, None)
+        if attempt is None:
+            continue
+        try:
+            if attempt.status != ScanCommandAttemptStatusEnum.COMPLETED:
+                continue
+            if _a_probe_timed_out(attempt):
+                continue
+            out[attr] = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
+        except Exception:
+            continue
+    return out
+
+
+def _enumerate_legacy_versions(host, port, starttls_enum, timeout, wait, logger=None) -> dict:
+    """Step two (D-30): TLS 1.0 and 1.1 only, as one more sslyze request. ``{attr: names}`` of the
+    commands that completed; ``{}`` when nothing came back in time. Never raises: a failure here can
+    only leave the verdict of the row NULL (D-46)."""
+    try:
+        request = _sslyze_request(
+            host, port, starttls_enum, timeout,
+            {ScanCommand.TLS_1_0_CIPHER_SUITES, ScanCommand.TLS_1_1_CIPHER_SUITES},
+        )
+        results = _sslyze_results(request, wait)
+        if not results or results[0].scan_status != ServerScanStatusEnum.COMPLETED:
+            return {}
+        return _suite_names_by_command(results[0].scan_result, [a for a, _, _ in _EMAIL_LEGACY_MAP])
+    except _WorkerTimeout:
+        if logger:
+            logger.v(f"email TLS 1.0/1.1 step for {host}:{port} did not finish in time; verdict stays NULL")
+    except Exception as exc:
+        if logger:
+            logger.v(f"email TLS 1.0/1.1 step for {host}:{port} failed ({type(exc).__name__}); verdict stays NULL")
+    return {}
+
 
 def _scan_one_sslyze_email(
     host: str,
@@ -196,12 +380,18 @@ def _scan_one_sslyze_email(
     logger: Optional[Logger] = None,
     *,
     outcome: Optional[SslyzeOutcome] = None,
+    deadline_at: Optional[float] = None,
 ) -> Optional[CryptoEndpoint]:
     """Primary TLS probe via sslyze.
 
     Returns a populated CryptoEndpoint on success, None on any failure
     (so the caller falls back to the stdlib path). Per D-03,
     ConnectionRefusedError is silent at DEBUG.
+
+    Phase 278: step one (certificate, TLS 1.2, TLS 1.3) is stopped at ``deadline_at`` minus the
+    fallback reserve (D-46), a stop counts as a failed probe. The verdict ``tls_suite_check`` and the
+    weak names come from the same helper the broker uses; TLS 1.0 and 1.1 are a second step, only
+    when step one finished both commands and found nothing weak (D-30).
     """
     global _sslyze_warned
 
@@ -219,29 +409,31 @@ def _scan_one_sslyze_email(
             outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
+    if deadline_at is None:
+        deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS
+
     try:
-        net_cfg_kwargs = {
-            "tls_server_name_indication": host,
-            "network_timeout": timeout,
-        }
-        if starttls_enum is not None:
-            net_cfg_kwargs["tls_opportunistic_encryption"] = starttls_enum
-
-        net_cfg = ServerNetworkConfiguration(**net_cfg_kwargs)
-
-        scan_request = ServerScanRequest(
-            server_location=ServerNetworkLocation(hostname=host, port=port),
-            network_configuration=net_cfg,
-            scan_commands={
+        scan_request = _sslyze_request(
+            host, port, starttls_enum, timeout,
+            {
                 ScanCommand.CERTIFICATE_INFO,
                 ScanCommand.TLS_1_2_CIPHER_SUITES,
                 ScanCommand.TLS_1_3_CIPHER_SUITES,
             },
         )
 
-        scanner = SslyzeScanner(per_server_concurrent_connections_limit=2)
-        scanner.queue_scans([scan_request])
-        results = list(scanner.get_results())
+        try:
+            results = _sslyze_results(
+                scan_request, deadline_at - _fallback_reserve() - time.monotonic()
+            )
+        except _WorkerTimeout:
+            # D-42/D-46: the step is left running on its daemon thread; the caller gets the time
+            # reserved for one fallback handshake. Recorded as today's failed probe.
+            if logger:
+                logger.v(f"sslyze for {host}:{port} did not finish in time — using fallback")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_CONNECTIVITY
+            return None
         if not results:
             if outcome is not None:
                 outcome.reason = FALLBACK_ERROR
@@ -264,7 +456,7 @@ def _scan_one_sslyze_email(
         )
 
         # ----------------------------------------------------------------
-        # Cipher suites per protocol (TLS 1.2 + 1.3 only for email)
+        # Cipher suites per protocol (TLS 1.2 + 1.3 stored on the row)
         # ----------------------------------------------------------------
         accepted_by_version: dict = {}
         all_accepted_ciphers: List[str] = []
@@ -272,6 +464,8 @@ def _scan_one_sslyze_email(
         weak_present = False
         highest_version: Optional[str] = None
         highest_priority = -999
+        per_command: dict = {}
+        per_command_partial: dict = {}
 
         for attr, version_label, priority in _EMAIL_PROTO_MAP:
             attempt = getattr(scan, attr, None)
@@ -283,6 +477,12 @@ def _scan_one_sslyze_email(
                 names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
             except Exception:
                 continue
+            if not _a_probe_timed_out(attempt):
+                per_command[attr] = names
+            elif names:
+                # a probe timed out: the suites seen are still reported, but the command does not
+                # count as finished for the verdict (and a flagged one among them is still found)
+                per_command_partial[attr] = names
             if names:
                 accepted_by_version[version_label] = names
                 all_accepted_ciphers.extend(names)
@@ -345,10 +545,44 @@ def _scan_one_sslyze_email(
         except Exception:
             pass
 
+        # ----------------------------------------------------------------
+        # Suite verdict (Phase 278 D-19, D-30, D-38, D-46). The row above is complete; nothing below
+        # can change one of its stored fields, so a failure here only leaves the verdict NULL.
+        # ----------------------------------------------------------------
+        try:
+            first = judge_suite_commands(per_command, _EMAIL_STEP_ONE_ATTRS, _EMAIL_VERSION_OF)
+            partial_weak = {
+                n for names in per_command_partial.values() for n in names if is_weak_tls_suite(n)
+            }
+            if first.verdict == TLS_SUITE_WEAK or partial_weak:
+                # weak without step two (D-30), also when a command with a timed-out probe showed one
+                judged = SuiteVerdict(
+                    TLS_SUITE_WEAK, tuple(sorted(set(first.weak_names) | partial_weak)),
+                    first.accepted_versions, first.finished,
+                )
+            elif set(_EMAIL_STEP_ONE_ATTRS) <= first.finished:
+                legacy = _enumerate_legacy_versions(
+                    host, port, starttls_enum, timeout,
+                    deadline_at - time.monotonic(), logger,
+                )
+                judged = judge_suite_commands(
+                    {**per_command, **legacy}, _EMAIL_ALL_ATTRS, _EMAIL_VERSION_OF
+                )
+            else:
+                judged = None  # a stalled, refused or partial first step: NULL, no second step
+            if judged is not None and judged.verdict is not None:
+                ep.tls_suite_check = judged.verdict
+                if judged.verdict == TLS_SUITE_WEAK:
+                    ep.tls_weak_suites = encode_weak_names(judged.weak_names)
+        except Exception as exc:
+            if logger:
+                logger.v(f"email suite verdict for {host}:{port} failed ({type(exc).__name__}); left NULL")
+
         if logger:
             logger.v(
                 f"sslyze EMAIL {host}:{port} version={ep.tls_version} "
-                f"weak={ep.tls_weak_ciphers_present} pfs={ep.tls_pfs_supported}"
+                f"weak={ep.tls_weak_ciphers_present} pfs={ep.tls_pfs_supported} "
+                f"suite_check={ep.tls_suite_check}"
             )
 
         return ep
@@ -627,6 +861,27 @@ def _scan_one_fallback_email(
 # Per-target orchestrator
 # ---------------------------------------------------------------------------
 
+def _fallback_before_deadline(host, port, protocol_label, timeout, logger, wait: float) -> CryptoEndpoint:
+    """The stdlib fallback, left at the deadline (D-42). A fallback that does not finish records a
+    timeout, as a probe that stalls does when it ends by itself; its daemon thread and socket end at
+    the per-connection ``timeout`` of each step and are bounded by ``_FALLBACK_SLOTS``."""
+    try:
+        return _run_in_daemon(
+            lambda: _scan_one_fallback_email(host, port, protocol_label, timeout, logger),
+            wait, _FALLBACK_SLOTS, "quirk-email-fallback",
+        )
+    except _WorkerTimeout:
+        ep = CryptoEndpoint(host=host, port=port, protocol=protocol_label)
+        ep.tls_blocker_reason = "TIMEOUT"
+        if logger:
+            logger.v(f"Email fallback for {host}:{port} did not finish before the port deadline")
+        return ep
+    except Exception as e:
+        ep = CryptoEndpoint(host=host, port=port, protocol=protocol_label)
+        ep.scan_error = safe_str(e)
+        return ep
+
+
 def scan_one_email(
     host: str,
     port: int,
@@ -636,11 +891,21 @@ def scan_one_email(
     logger: Optional[Logger] = None,
     session_start=None,
 ) -> CryptoEndpoint:
-    """Try sslyze → stdlib fallback. Sets protocol, service_detail, scanned_at."""
+    """Try sslyze → stdlib fallback. Sets protocol, service_detail, scanned_at.
+
+    Phase 278 D-42: the whole check of this port, both sslyze steps and the fallback, ends within
+    EMAIL_PORT_DEADLINE_SECONDS, measured from here with a monotonic clock (D-46: the fallback keeps
+    the time reserved for one handshake).
+    """
+    deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS
     outcome = SslyzeOutcome()
-    ep = _scan_one_sslyze_email(host, port, starttls_enum, timeout, logger, outcome=outcome)
+    ep = _scan_one_sslyze_email(
+        host, port, starttls_enum, timeout, logger, outcome=outcome, deadline_at=deadline_at
+    )
     if ep is None:
-        ep = _scan_one_fallback_email(host, port, protocol_label, timeout, logger)
+        ep = _fallback_before_deadline(
+            host, port, protocol_label, timeout, logger, deadline_at - time.monotonic()
+        )
         # TLSENG-02 (D-12): the fallback is recorded, never silent
         ep.sslyze_fallback = outcome.reason or FALLBACK_ERROR
         if ep.sslyze_fallback == FALLBACK_API_ERROR:
