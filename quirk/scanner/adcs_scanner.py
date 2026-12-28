@@ -564,6 +564,7 @@ def scan_adcs_targets(
         ca_base = f"CN=Enrollment Services,CN=Public Key Services,CN=Services,{config_base}"
         ca_failed = False
         ca_cert_gap = attr_types is not None and "cACertificate" not in attr_types
+        ca_read = 0     # 276 D-40: entries read before the search stopped, if it did
         try:
             ca_entries = conn.extend.standard.paged_search(
                 search_base=ca_base,
@@ -578,6 +579,7 @@ def scan_adcs_targets(
                     continue
                 if entry.get("type") and entry.get("type") != "searchResEntry":
                     continue
+                ca_read += 1
                 if ca_cert_gap:
                     continue    # one ca-attributes row below, not one per CA
                 raw = entry.get("raw_attributes") or {}
@@ -646,7 +648,8 @@ def scan_adcs_targets(
             results.append(_na_row(
                 host, port, now,
                 detail=f"adcs-unreachable|base={_bounded(ca_base, _BASE_MAX)}",
-                error=safe_str(exc), data={"not_assessed": "ca-enumeration"},
+                error=safe_str(exc),
+                data={"not_assessed": "ca-enumeration", "entries_read": ca_read},
             ))
         if not ca_failed:
             failure = _result_failure(conn)
@@ -660,7 +663,8 @@ def scan_adcs_targets(
                         detail=f"adcs-unreachable|base={_bounded(ca_base, _BASE_MAX)}",
                         error=_result_error(failure, "CA search"),
                         data={"not_assessed": "ca-enumeration",
-                              "result_code": failure[0]},
+                              "result_code": failure[0],
+                              "entries_read": ca_read},
                     ))
         if ca_cert_gap and not ca_failed:
             results.append(_na_row(
@@ -679,6 +683,7 @@ def scan_adcs_targets(
         tpl_missing = [] if attr_types is None else \
             [a for a in _TPL_READ if a not in attr_types]
         tpl_lost, tpl_partial = _template_losses(tpl_missing)
+        tpl_read = 0    # 276 D-40, as ca_read
         try:
             tpl_entries = conn.extend.standard.paged_search(
                 search_base=tpl_base,
@@ -693,6 +698,7 @@ def scan_adcs_targets(
                     continue
                 if entry.get("type") and entry.get("type") != "searchResEntry":
                     continue
+                tpl_read += 1
                 raw = entry.get("raw_attributes") or {}
                 cn = _entry_name(raw)
                 canonical = {a: _read_attr(raw, a) for a in _TPL_READ}
@@ -726,7 +732,8 @@ def scan_adcs_targets(
                 host, port, now,
                 detail=f"adcs-unreachable|base={_bounded(tpl_base, _BASE_MAX)}",
                 error=safe_str(exc),
-                data={"not_assessed": "template-enumeration"},
+                data={"not_assessed": "template-enumeration",
+                      "entries_read": tpl_read},
             ))
         if not tpl_failed:
             failure = _result_failure(conn)
@@ -740,7 +747,8 @@ def scan_adcs_targets(
                         detail=f"adcs-unreachable|base={_bounded(tpl_base, _BASE_MAX)}",
                         error=_result_error(failure, "template search"),
                         data={"not_assessed": "template-enumeration",
-                              "result_code": failure[0]},
+                              "result_code": failure[0],
+                              "entries_read": tpl_read},
                     ))
         if tpl_missing and not tpl_failed:
             results.append(_na_row(

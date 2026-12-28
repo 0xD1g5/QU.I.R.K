@@ -587,3 +587,107 @@ def test_wr02_an_old_row_without_the_server_lists_keeps_the_base_text():
     rep, _dash = _ds_mismatch([row])
     assert rep["description"].endswith("broken chain of trust")
     assert rep["recommendation"] == "Verify DS records match published DNSKEYs."
+
+
+# -- WR-03 ---------------------------------------------------------------------
+
+from types import SimpleNamespace as _NS  # noqa: E402
+
+import quirk.scanner.adcs_scanner as _adcs  # noqa: E402
+from quirk.engine.findings_evaluator import scan_error_findings  # noqa: E402
+
+_TPL_ENTRY = {"type": "searchResEntry", "raw_attributes": {
+    "cn": [b"T1"], "msPKI-Certificate-Name-Flag": [b"1"],
+    "pKIExtendedKeyUsage": [b"1.3.6.1.5.5.7.3.2"]}}
+_CA_ENTRY = {"type": "searchResEntry", "raw_attributes": {"cn": [b"CA1"]}}
+
+
+def _fail_after(entries):
+    def gen():
+        for entry in entries:
+            yield entry
+        raise OSError("connection reset")
+    return gen()
+
+
+def _adcs_scan(ca, tpl, result=0):
+    searches = iter([ca, tpl])
+    conn = _NS(server=_NS(schema=None),
+               result={"result": result, "description": "x", "message": ""},
+               extend=_NS(standard=_NS(paged_search=lambda **k: next(searches))),
+               unbind=lambda: None)
+    with patch.object(_adcs, "_bind_and_query",
+                      lambda *a, **k: (conn, "CN=Configuration,DC=x")):
+        return _adcs.scan_adcs_targets(["dc.x"])
+
+
+def _lost_rows(rows, area):
+    return [r for r in rows if r.scan_error and
+            json.loads(r.adcs_scan_json or "{}").get("not_assessed") == area]
+
+
+def _lost_text(row):
+    rep = [f for f in scan_error_findings(row) if f["title"] == "AD CS checks not completed"]
+    dash = [f for f in derive_dashboard_finding_items([row])
+            if f.title == "AD CS checks not completed"]
+    assert len(rep) == 1 and len(dash) == 1
+    assert rep[0]["description"] == dash[0].description
+    return rep[0]["description"]
+
+
+@pytest.mark.parametrize("area,build", [
+    ("template-enumeration", lambda: _adcs_scan([], _fail_after([_TPL_ENTRY]))),
+    ("ca-enumeration", lambda: _adcs_scan(_fail_after([_CA_ENTRY]), [])),
+])
+def test_wr03_a_search_that_fails_after_entries_says_may_be_incomplete(area, build):
+    rows = build()
+    [lost] = _lost_rows(rows, area)
+    assert json.loads(lost.adcs_scan_json)["entries_read"] == 1
+    text = _lost_text(lost)
+    assert "may be incomplete" in text
+    assert "Entries the directory returned before it stopped were assessed" in text
+    assert "were not run" not in text
+
+
+@pytest.mark.parametrize("area,build", [
+    ("template-enumeration", lambda: _adcs_scan([], _fail_after([]))),
+    ("ca-enumeration", lambda: _adcs_scan(_fail_after([]), [])),
+])
+def test_wr03_a_search_that_fails_before_any_entry_says_not_run(area, build):
+    [lost] = _lost_rows(build(), area)
+    assert json.loads(lost.adcs_scan_json)["entries_read"] == 0
+    text = _lost_text(lost)
+    assert "were not run" in text and "may be incomplete" not in text
+
+
+def test_wr03_result_code_after_entries_counts_them_and_says_may_be_incomplete():
+    rows = _adcs_scan([_CA_ENTRY], [_TPL_ENTRY], result=11)
+    [lost] = _lost_rows(rows, "template-enumeration")
+    data = json.loads(lost.adcs_scan_json)
+    assert data["entries_read"] == 1 and data["result_code"] == 11
+    assert "may be incomplete" in _lost_text(lost)
+
+
+def test_wr03_result_code_keeps_the_d28_text_whatever_the_count():
+    """D-28 stands for a non-success result code: 'may be incomplete', also with
+    no entries read (a size limit with none returned is still not 'not run')."""
+    rows = _adcs_scan([], [], result=11)
+    [lost] = _lost_rows(rows, "template-enumeration")
+    assert json.loads(lost.adcs_scan_json)["entries_read"] == 0
+    text = _lost_text(lost)
+    assert "LDAP result 11" in text and "may be incomplete" in text
+    assert "were not run" not in text
+
+
+def test_wr03_old_rows_without_the_count_keep_their_text():
+    def old(extra):
+        return CryptoEndpoint(
+            id=27653, host="dc.x", port=389, protocol="ADCS",
+            service_detail="adcs-unreachable|base=CN=Certificate Templates,CN=Public Key Services",
+            scan_error="LDAP failure", scan_error_category="exception",
+            adcs_scan_json=json.dumps({"not_assessed": "template-enumeration", **extra}))
+    with_code = _lost_text(old({"result_code": 11}))
+    assert "may be incomplete" in with_code
+    assert "Entries the directory returned before it stopped were assessed" in with_code
+    without = _lost_text(old({}))
+    assert "were not run" in without and "may be incomplete" not in without

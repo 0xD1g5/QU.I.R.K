@@ -1246,16 +1246,25 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
             "finding for the lost part is not a clean result."
         )
         code = data.get("result_code")
-        if area in _ADCS_SEARCH_PARTS and isinstance(code, int) \
-                and not isinstance(code, bool):
+        if not (isinstance(code, int) and not isinstance(code, bool)):
+            code = None
+        read = data.get("entries_read")
+        if not (isinstance(read, int) and not isinstance(read, bool)):
+            read = None     # a row stored before the count existed
+        if area in _ADCS_SEARCH_PARTS and (code is not None or read):
+            # 276 D-40 (review WR-03): a search that stopped after returning
+            # entries assessed them, whether it stopped by result code or by
+            # exception, so its checks "may be incomplete", never "were not run".
             what, checks = _ADCS_SEARCH_PARTS[area]
+            stopped = (f"ended with LDAP result {code}" if code is not None
+                       else "failed with an error")
             description = (
-                f"AD CS checks were not completed: the search for {what} ended "
-                f"with LDAP result {code} before it finished, so the {checks} "
-                "may be incomplete. Entries the directory returned before it "
-                "stopped were assessed. Other checks on this target still ran. "
-                "The absence of an AD CS finding for the lost part is not a "
-                "clean result."
+                f"AD CS checks were not completed: the search for {what} "
+                f"{stopped} before it finished, so the {checks} "
+                "may be incomplete. Entries the directory returned before "
+                "it stopped were assessed. Other checks on this target "
+                "still ran. The absence of an AD CS finding for the lost "
+                "part is not a clean result."
             )
         if area == "all":
             description = (
