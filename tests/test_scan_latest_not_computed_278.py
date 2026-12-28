@@ -292,5 +292,7 @@ def test_compare_route_with_a_failing_side_still_compares(monkeypatch, tmp_path,
     body = resp.json()
     assert body["scan_a"]["score"] is None and body["scan_b"]["score"] is None
     assert body["scan_a"]["rating"] == ""
+    # "scored as balanced" is false for a side that was not scored
+    assert body["scan_a"]["calibration_note"] is None and body["scan_b"]["calibration_note"] is None
     assert MARKER not in resp.text
     assert "SECRET-MARKER-278" in caplog.text

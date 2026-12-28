@@ -1839,7 +1839,7 @@ def _side_not_computed(side: str) -> dict:
     it is never sent.
     """
     logger.exception("compare: scoring failed for side %s; score not computed", side)
-    return {"score": None, "rating": "", "subscores": {}, "drivers": []}
+    return {"score": None, "rating": "", "subscores": {}, "drivers": [], "failed": True}
 
 
 @router.get("/compare", response_model=CompareResponse)
@@ -2046,7 +2046,10 @@ def compare_scans(
             rating_cap_reason=sd_a.get("rating_cap_reason"),
             calibration_profile=cal_a[0],
             calibration_recorded=cal_a[2],
-            calibration_note=calibration_note(cal_a[0], cal_a[2]),
+            # Phase 278 D-16: "scored as ..." is false for a side that failed to score.
+            calibration_note=(
+                None if sd_a.get("failed") else calibration_note(cal_a[0], cal_a[2])
+            ),
             status=_side_status(a, eps_a),
         ),
         scan_b=CompareScanSummary(
@@ -2062,7 +2065,10 @@ def compare_scans(
             rating_cap_reason=sd_b.get("rating_cap_reason"),
             calibration_profile=cal_b[0],
             calibration_recorded=cal_b[2],
-            calibration_note=calibration_note(cal_b[0], cal_b[2]),
+            # Phase 278 D-16: "scored as ..." is false for a side that failed to score.
+            calibration_note=(
+                None if sd_b.get("failed") else calibration_note(cal_b[0], cal_b[2])
+            ),
             status=_side_status(b, eps_b),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,
