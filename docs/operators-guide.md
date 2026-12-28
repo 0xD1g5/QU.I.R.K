@@ -2466,6 +2466,8 @@ before parsing. Without the `[api]` extra the scanner returns a single `missing_
 instead of scanning. See §3.2 for the interactive active fuzzer that builds on the same
 spec.
 
+Limits on a spec: A spec whose YAML aliases stand for more than 10 million nodes or 50 million characters when expanded, or that refers to itself, is refused before it is read. At most 200 plaintext server rows and 200 security scheme rows are written per spec; the HIGH finding says how many further servers were left out, and a log warning gives the count of schemes left out.
+
 Two of the rows are findings (scoring 4.3): HIGH "API spec declares a plaintext HTTP server" and
 MEDIUM "API operations without authentication". They are read from the spec and say so ("it was
 not tested against the server"): QUIRK does not call the servers the spec names. What to do with one:

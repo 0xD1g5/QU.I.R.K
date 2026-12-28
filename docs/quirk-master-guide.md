@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,614 lines, in reading order.
+Five guides, 9,618 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1765,6 +1765,7 @@ the server, and accepting a path string from a browser is the path-traversal cla
 |-------|----------|
 | **$ref SSRF** | Any `$ref` that does not start with `#` (e.g. `http://169.254.169.254/...`) raises `SpecParsingError` *before* the OAS validator runs. Zero outbound requests on SSRF-shaped input. |
 | **10 MB size cap** | Specs larger than 10 MB are rejected before `yaml.safe_load`. Prevents billion-laughs and oversized-YAML DoS. |
+| **Expanded size cap** | The YAML document is composed first and measured with every alias counted as often as it is used (at most 10 million nodes and 50 million scalar characters), without building the expansion; a larger document, or one that refers to itself, is refused before any object is built, the external `$ref` check or the validator. A document without aliases that passes the 10 MB cap is never refused by it. |
 | **Scope gate** | A spec URL's host must equal a configured `targets.fqdns` entry. Rejected before any network request. After the scope check, the URL also passes the SSRF guard (`validate_external_url`): a spec URL on the cloud-metadata address `169.254.169.254` is refused, and loopback and private addresses are blocked unless `--allow-internal-targets` is set. The fetch follows at most 5 redirects, and each hop must pass the same host-scope gate and URL check. |
 | **Graceful degradation** | When `[api]` is not installed (`OPENAPI_AVAILABLE = False`), the scanner returns a single `missing_extra` advisory endpoint and continues; no exception is raised. |
 
@@ -1782,6 +1783,7 @@ What the rows and findings say, and what they do not:
 
 - **Read from the spec, not tested.** Both findings end "This was read from the spec; it was not tested against the server." The spec states what a client is told to do. QUIRK does not connect to the spec's servers to check them, except through the optional `--fuzz` run against the configured target.
 - **One row per server, one row per API.** A server URL is stored as its host plus the port it declares, or 80 for `http://` and 443 for `https://` when none is declared, so `http://api.example.com:8080/v1` is `api.example.com`, port 8080. User information in the URL (`user:pw@`) is dropped and never stored. IPv6 literals (`http://[2001:db8::1]:8080`) and server variables (their default values) are read. All operations without a security requirement are one row, with the total count and the first 20 `METHOD path` entries, and the number left out. Swagger 2.0 specs are read through `host`, `basePath` and `schemes`: `schemes` containing `http` is a plaintext server, and a spec without `schemes` or `host` raises nothing.
+- **At most 200 servers and 200 schemes per spec.** Plaintext server rows are capped at 200 distinct host and port pairs per spec (loopback ones are dropped first); when more are declared, one finding says how many were left out. Security scheme rows are capped at 200, with a log warning that names the count. A server URL is read only up to its authority: a URL cut inside its authority is kept under host `unknown`, never under a name read from the cut text. A scheme given by a server variable (`{scheme}://host`) is read from the variable's default.
 - **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. A server entry that names no usable host (a relative URL such as `/v1`) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host.
 - **Default ports.** With no declared port the finding is filed at port 80 for a plaintext server and 443 for operations on an `https://` server.
 - **One finding with the fuzzer.** When the same scan also runs `--fuzz` against a spec that declares authentication and a plaintext server, you get the one HIGH finding above, with a sentence that credentials sent to the server would travel unencrypted. The fuzzer's own MEDIUM `http_creds` finding is not shown beside it. A spec that has only loopback plaintext servers raises neither.
@@ -6340,6 +6342,8 @@ URL is dropped. A spec containing an external `$ref` is refused, and specs over 
 before parsing. Without the `[api]` extra the scanner returns a single `missing_extra` row
 instead of scanning. See §3.2 for the interactive active fuzzer that builds on the same
 spec.
+
+Limits on a spec: A spec whose YAML aliases stand for more than 10 million nodes or 50 million characters when expanded, or that refers to itself, is refused before it is read. At most 200 plaintext server rows and 200 security scheme rows are written per spec; the HIGH finding says how many further servers were left out, and a log warning gives the count of schemes left out.
 
 Two of the rows are findings (scoring 4.3): HIGH "API spec declares a plaintext HTTP server" and
 MEDIUM "API operations without authentication". They are read from the spec and say so ("it was
