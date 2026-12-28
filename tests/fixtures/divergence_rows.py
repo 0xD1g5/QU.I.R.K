@@ -156,7 +156,22 @@ def _plaintext_amqp():
 
 
 def _plaintext_redis():
-    return [_ep(_fam_host(22), port=6379, protocol="REDIS-PLAIN")]
+    # Phase 277 DETECT-16: +PONG, the server answered without a password, which
+    # keeps the title "Plaintext Redis listener (no auth)".
+    return [_ep(_fam_host(22), port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:PONG")]
+
+
+def _plaintext_redis_noauth():
+    # Phase 277 DETECT-16: the server answered -NOAUTH (it asks for a password).
+    return [_ep(_fam_host(22) + "0", port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:NOAUTH")]
+
+
+def _plaintext_redis_unknown():
+    # Phase 277 DETECT-16: an unrecognised third part reads as "not recorded".
+    return [_ep(_fam_host(22) + "1", port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:junk")]
 
 
 def _codesign():
@@ -1107,6 +1122,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "broker_tls_weak": _broker_tls_weak,
     "plaintext_amqp": _plaintext_amqp,
     "plaintext_redis": _plaintext_redis,
+    "plaintext_redis_noauth": _plaintext_redis_noauth,
+    "plaintext_redis_unknown": _plaintext_redis_unknown,
     "codesign": _codesign,
     "codesign_weak_alg": _codesign_weak_alg,
     "saml": _saml,

@@ -116,6 +116,12 @@ def _iso(control: str) -> Dict[str, Any]:
 # "Severely outdated Python cryptography package (" wins over any shorter
 # overlap. Order in this dict is informational only.
 TITLE_PREFIX_ALIASES: Dict[str, str] = {
+    # Phase 277 D-06: plaintext Redis that answered -NOAUTH, -DENIED, or whose
+    # reply was not recorded reads "Plaintext Redis listener"; it is the same
+    # item as the "(no auth)" title (compliance, remediation, ticket and
+    # closure identity). The old title also starts with this prefix and maps to
+    # itself, so no stored fingerprint moves.
+    "Plaintext Redis listener": "Plaintext Redis listener (no auth)",
     # line 90 — interpolated label sits mid-string, no parens.
     "End-of-life ": "End-of-life in container image",
     # line 105 — interpolated (name@version) at end-paren.

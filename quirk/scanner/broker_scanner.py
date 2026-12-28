@@ -26,6 +26,7 @@ from cryptography.hazmat.backends import default_backend
 from quirk.models import CryptoEndpoint
 from quirk.logging_util import Logger
 from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans, _relabel_rsa_pss
+from quirk.util.broker_detail import redis_kind_from_reply, redis_plain_detail
 from quirk.util.no_redirect import _NoRedirectHandler
 from quirk.util.safe_exc import safe_str
 from quirk.scanner.target_outcome import OUTCOME_SCANNER_ERROR
@@ -1020,16 +1021,25 @@ def is_redis_ping_reply(data: bytes) -> bool:
     return bool(data) and data.startswith(_REDIS_PING_REPLY_PREFIXES)
 
 
-def _detect_redis_plaintext(host: str, port: int, timeout: int = REDIS_INLINE_TIMEOUT) -> bool:
-    """REDIS-02 / Phase 265 D-13. Send PING; only +PONG / -NOAUTH / -DENIED count."""
+def _detect_redis_plaintext(
+    host: str, port: int, timeout: int = REDIS_INLINE_TIMEOUT,
+) -> Optional[str]:
+    """REDIS-02 / Phase 265 D-13 / Phase 277 D-04. Send PING; return the kind.
+
+    Only +PONG / -NOAUTH / -DENIED count, and the answer is "PONG", "NOAUTH" or
+    "DENIED" (the kind the server proved). Anything else, including -NOPERM and
+    a connection error, is None. Nothing the server sent is kept beyond that.
+    """
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
             sock.sendall(b"PING\r\n")
             sock.settimeout(timeout)
             data = sock.recv(64)
-            return is_redis_ping_reply(data)
+            if not is_redis_ping_reply(data):
+                return None
+            return redis_kind_from_reply(data)
     except (ConnectionRefusedError, OSError, socket.timeout):
-        return False
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -1124,14 +1134,19 @@ def _enrich_redis_config(host: str, port: int, logger=None, *, allow_cleartext: 
 
 def build_redis_plain_endpoint(
     host: str, port: int, session_start: Optional[datetime] = None,
+    *, reply_kind: Optional[str] = None,
 ) -> CryptoEndpoint:
     """Phase 265 D-15a. The one place a REDIS-PLAIN row is built.
 
     Used by ``scan_one_redis`` and by run_scan.py for a fingerprint-born Redis
     row, so both paths write identical protocol / service_detail / scanned_at.
+
+    Phase 277 D-04: ``reply_kind`` ("PONG", "NOAUTH" or "DENIED") is stored as
+    ``REDIS-PLAIN:{port}:{KIND}``. Any other value (including a patched ``True``)
+    writes the kind-less form, which reads as "reply not recorded".
     """
     ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-PLAIN")
-    ep.service_detail = f"REDIS-PLAIN:{port}"
+    ep.service_detail = redis_plain_detail(port, reply_kind)
     ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
     return ep
 
@@ -1167,8 +1182,10 @@ def scan_one_redis(
         raise ValueError(f"scan_one_redis: unrecognized probe_mode={probe_mode!r}")
 
     if is_plaintext:
-        if _detect_redis_plaintext(host, port):
-            return build_redis_plain_endpoint(host, port, session_start)
+        reply_kind = _detect_redis_plaintext(host, port)
+        if reply_kind:
+            return build_redis_plain_endpoint(
+                host, port, session_start, reply_kind=reply_kind)
         return None
 
     ep = _probe_redis_tls(host, port, timeout)

@@ -4215,7 +4215,8 @@ def main():
                 # whether or not enable_broker is on (the core fingerprint
                 # stage observed it). The port is already in
                 # confirmed_open_ports via is_open.
-                ep = build_redis_plain_endpoint(host, port, session_start=ep.scanned_at)
+                ep = build_redis_plain_endpoint(
+                    host, port, session_start=ep.scanned_at, reply_kind=detail)
                 inventory_endpoints.append(ep)
                 logger.v(f"🧰 REDIS-PLAIN {host}:{port} ({detail})")
                 continue

@@ -259,7 +259,8 @@ def test_report_surface_plaintext_redis_high_no_handshake_blocked():
     findings = derive_report_findings(_surface_rows())
     redis = [
         f for f in findings
-        if f.get("title") == "Plaintext Redis listener (no auth)" and f.get("port") == 16379
+        # Phase 277 D-04: this row records no reply kind, so it reads "Plaintext Redis listener".
+        if f.get("title") == "Plaintext Redis listener" and f.get("port") == 16379
     ]
     assert len(redis) == 1 and redis[0]["severity"] == "HIGH"
     assert not [f for f in findings if f.get("title") == "TLS handshake blocked assessment"]
@@ -271,7 +272,7 @@ def test_dashboard_surface_plaintext_redis_high_no_handshake_blocked():
     items = derive_dashboard_finding_items(_surface_rows())
     redis = [
         i for i in items
-        if i.title == "Plaintext Redis listener (no auth)" and i.port == 16379
+        if i.title == "Plaintext Redis listener" and i.port == 16379
     ]
     assert len(redis) == 1 and redis[0].severity == "HIGH"
     assert not [i for i in items if i.title == "TLS handshake blocked assessment"]

@@ -20,6 +20,7 @@ from cyclonedx.model.crypto import CryptoPrimitive
 # would close the evaluator -> builder -> evidence -> evaluator cycle.
 from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
+from quirk.util.broker_detail import redis_reply_kind
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
     FALLBACK_QUANTUM_RISK,
@@ -181,6 +182,61 @@ def _ssh_name_list(names: List[str], limit: int = 3) -> str:
     if omitted > 0:
         shown += f" and {omitted} more"
     return shown
+
+
+# Phase 277 DETECT-16 (D-04): what a plaintext Redis finding may claim is what
+# the server's answer to PING proved, and nothing beyond it. "+PONG" keeps the
+# title "Plaintext Redis listener (no auth)"; every other reading is titled
+# "Plaintext Redis listener". The two titles share one identity
+# (quirk.compliance.TITLE_PREFIX_ALIASES, the dashboard title bridge), so a
+# listener whose answer changes is the same finding. The title literals live at
+# the two emit sites below so the title-extraction gates still see them.
+_REDIS_PLAIN_TEXTS: Dict[Optional[str], Tuple[str, str]] = {
+    "PONG": (
+        "This Redis instance accepts plaintext connections without "
+        "authentication. Cached session data, application secrets, and "
+        "queued jobs are readable and writable by any network reachable "
+        "client.",
+        "Enable TLS on port 6380 and require AUTH; bind plaintext port to "
+        "localhost only or disable.",
+    ),
+    "NOAUTH": (
+        "This Redis instance accepts plaintext connections and answered a "
+        "PING with NOAUTH, so it asks clients for a password. The password, "
+        "and every command and value sent after it, cross the network in "
+        "clear text and can be read by anyone on the network path.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it.",
+    ),
+    "DENIED": (
+        "This Redis instance accepts plaintext connections and answered a "
+        "PING with DENIED: it runs in protected mode and refused this remote "
+        "client. The listener itself is reachable in plaintext, so any "
+        "password or data a permitted client sends crosses the network in "
+        "clear text.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it. Do not switch "
+        "protected mode off to allow remote plaintext access.",
+    ),
+    None: (
+        "This Redis instance accepts plaintext connections. What the server "
+        "answered was not recorded for this row, so whether it asks for a "
+        "password is not known. Anything a client sends crosses the network "
+        "in clear text.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it. Rescan to record "
+        "what the server answers.",
+    ),
+}
+
+
+def redis_plain_finding_text(kind: Optional[str]) -> Tuple[str, str]:
+    """(description, recommendation) for a plaintext Redis row.
+
+    ``kind`` is the value :func:`quirk.util.broker_detail.redis_reply_kind`
+    returned; anything outside the three kinds reads as "not recorded".
+    """
+    return _REDIS_PLAIN_TEXTS.get(kind, _REDIS_PLAIN_TEXTS[None])
 
 
 def _build_finding(
@@ -2316,17 +2372,20 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            _emit(e, _build_finding(
-                severity="HIGH", host=host, port=port,
-                title="Plaintext Redis listener (no auth)",
-                description=(
-                    "This Redis instance accepts plaintext connections without "
-                    "authentication. Cached session data, application secrets, and "
-                    "queued jobs are readable and writable by any network reachable "
-                    "client."
-                ),
-                recommendation="Enable TLS on port 6380 and require AUTH; bind plaintext port to localhost only or disable.",
-            ), protocol)
+            _kind = redis_reply_kind(getattr(e, "service_detail", None))
+            _desc, _rec = redis_plain_finding_text(_kind)
+            if _kind == "PONG":
+                _emit(e, _build_finding(
+                    severity="HIGH", host=host, port=port,
+                    title="Plaintext Redis listener (no auth)",
+                    description=_desc, recommendation=_rec,
+                ), protocol)
+            else:
+                _emit(e, _build_finding(
+                    severity="HIGH", host=host, port=port,
+                    title="Plaintext Redis listener",
+                    description=_desc, recommendation=_rec,
+                ), protocol)
             continue
 
         # Weak-cipher detection on any broker TLS protocol
