@@ -206,10 +206,13 @@ def test_malformed_spec_shapes_never_raise():
                  {"servers": [None]}, {"servers": [5]}, {"servers": [{"url": None}]},
                  {"servers": [{"url": ["a"]}]}, {"servers": [{}]},
                  {"swagger": "2.0", "basePath": 5}, {"swagger": "2.0", "basePath": ["/a"]},
-                 {"swagger": 2, "basePath": "/a"}):
+                 ):
         path, reason = spec_base_path(spec, HOST)
         assert path == ""
         assert reason is None or isinstance(reason, str)
+    # a Swagger 2 version written as a number is a Swagger 2 version (278 review fix)
+    assert spec_base_path({"swagger": 2, "basePath": "/a"}, HOST) == ("/a", None)
+    assert spec_base_path({"swagger": 2.0, "basePath": "/a"}, HOST) == ("/a", None)
     for spec in (None, 5, "x", [], {"servers": "x"}, {"servers": [None]},
                  {"servers": [{"url": None}]}, {"swagger": "2.0", "basePath": 5}):
         assert spec_base_path(spec, HOST)[1], spec
