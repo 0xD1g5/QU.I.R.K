@@ -233,7 +233,7 @@ def _row_with_reason(reason):
 @pytest.mark.parametrize("reason", [
     "ran out of time looking for the nameservers of com",
     "no authoritative DS answer from the parent zone com (1 of 2 nameservers asked): no time left",
-])
+], ids=["ran-out-of-time", "no-time-left"])
 def test_in05_recommendation_offers_the_time_budget_when_the_check_ran_out_of_time(reason):
     report, dash = _findings_for([_row_with_reason(reason)])
     for text in (report[0]["recommendation"], dash[0].remediation):
@@ -413,7 +413,7 @@ def test_cr02_b_realm_not_tried_for_want_of_time_is_named_too(monkeypatch):
                                               placeholder=None)),
     ("parent-domain guess unreachable", dict(kdc={FIRST: _UNKNOWN, CHILD: OSError("x")},
                                              ldap=LDAP_NO_NC)),
-])
+], ids=["principal-unknown-alone", "silent-ldap-no-realm", "guess-unreachable"])
 def test_cr02_b_phase_230_d25_stands_when_no_named_realm_was_lost(monkeypatch, name, legs_kw):
     rows, _ = _Chain(monkeypatch, **legs_kw).scan()
     assert [r.scan_error for r in rows] == [None], name
