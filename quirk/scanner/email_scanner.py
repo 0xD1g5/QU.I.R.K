@@ -61,6 +61,10 @@ _POP3_ERROR_PROTO = poplib.error_proto
 _SMTP_CONNECT_ERROR = smtplib.SMTPConnectError
 _SMTP_SERVER_DISCONNECTED = smtplib.SMTPServerDisconnected
 _IMAP_GREETING_ERRORS = (imaplib.IMAP4.abort, imaplib.IMAP4.error)
+# The peer ended the connection without an answer (a close is SSLEOFError or SSLZeroReturnError inside a handshake).
+_DROPPED_CONNECTION_ERRORS = (
+    ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLEOFError, ssl.SSLZeroReturnError,
+)
 
 
 # Phase 265 D-05 (DETECT-09): connect-time failures that mean nothing answered,
@@ -649,10 +653,9 @@ def _scan_one_sslyze_email(
         except Exception as exc:
             if logger:
                 logger.v(f"email suite confirmation for {host}:{port} failed ({type(exc).__name__}); verdict left NULL")
-        if (
-            settled_step_one is not None
-            and not accepted_by_version
-            and not (set(_EMAIL_STEP_ONE_ATTRS) & set(settled_step_one[0]))
+        if not accepted_by_version and (
+            settled_step_one is None  # the confirmation itself failed: nothing is known either
+            or not (set(_EMAIL_STEP_ONE_ATTRS) & set(settled_step_one[0]))
         ):
             if logger:
                 logger.v(f"sslyze concluded nothing for {host}:{port} — using fallback")
@@ -1152,6 +1155,7 @@ def _scan_one_fallback_email(
                     pass
         else:
             ep.scan_error = safe_str(e)
+            ep._connection_dropped = isinstance(e, _DROPPED_CONNECTION_ERRORS)  # transient, for D-61
             if logger:
                 logger.v(f"Email fallback OSError {host}:{port}: {e}")
     except Exception as e:
@@ -1236,6 +1240,12 @@ def scan_one_email(
         ep.sslyze_fallback = outcome.reason or FALLBACK_ERROR
         if ep.sslyze_fallback == FALLBACK_API_ERROR:
             ep._sslyze_exc_type = outcome.exc_type  # transient, not a mapped column
+        # Phase 278-09b D-61: sslyze connected and concluded nothing, and the built-in check was dropped as well.
+        # Neither saw the service, so the row is an unanswered probe. After any other sslyze failure a drop keeps
+        # its scan_error (Phase 265 D-05), and so does a server that answered with a refusal of its own.
+        if ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE and getattr(ep, "_connection_dropped", False):
+            ep.scan_error = None
+            ep.tls_blocker_reason = NOT_ANSWERED
     ep.protocol = protocol_label
     ep.service_detail = f"{protocol_label}:{port}"
     # STRUCT-01: shared session_start, no bare datetime.now() inside scanner

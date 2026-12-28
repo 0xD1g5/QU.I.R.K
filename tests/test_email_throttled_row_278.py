@@ -14,6 +14,9 @@ charges nothing, raises nothing and closes nothing.
 """
 from __future__ import annotations
 
+import socket
+import struct
+import threading
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -351,3 +354,93 @@ def test_a_transient_ehlo_reply_after_a_good_greeting_keeps_its_scan_error_phase
     finally:
         close()
     assert ep.scan_error and ep.tls_blocker_reason is None
+
+
+# ----------------------------------------------------------------------------- a dropped built-in check
+class _Dropper:
+    """Accepts every connection, optionally sends ``say``, then ends it with a close or a TCP reset."""
+
+    def __init__(self, reset, say=b""):
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        self.reset, self.say = reset, say
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    if self.say:
+                        conn.sendall(self.say)
+                    conn.settimeout(0.3)
+                    try:
+                        conn.recv(4096)
+                    except OSError:
+                        pass
+                    if self.reset:
+                        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                except OSError:
+                    pass
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            socket.create_connection(("127.0.0.1", self.port), 1).close()
+        except OSError:
+            pass
+        self.srv.close()
+
+
+ALL_LABELS = [("SMTP-STARTTLS", 25), ("IMAP-STARTTLS", 143), ("POP3-STARTTLS", 110),
+              ("SMTPS", 465), ("IMAPS", 993), ("POP3S", 995)]
+
+
+@pytest.mark.parametrize("reset", [False, True], ids=["close", "reset"])
+@pytest.mark.parametrize("label,port", ALL_LABELS)
+def test_a_drop_after_an_inconclusive_sslyze_run_is_not_an_observation(monkeypatch, label, port, reset):
+    """D-61 on every mail label: sslyze concluded nothing and the built-in check was dropped too."""
+    _stub(monkeypatch, _failed_step_one(RESET_MESSAGES), _legacy())
+    with _Dropper(reset) as peer:
+        ep = es.scan_one_email("127.0.0.1", peer.port, label, None, 3)
+    assert ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE
+    assert (ep.tls_blocker_reason, ep.scan_error) == ("NOT_ANSWERED", None)
+    base, _, base_findings = _estate()
+    score, ev, findings = _estate([_as_row(ep, port, label)])
+    assert score["score"] == base["score"]
+    assert ev["scan_error"]["count"] == ev["motion_email_plaintext_count"] == 0
+    assert [f["title"] for f in findings] == [f["title"] for f in base_findings]
+
+
+@pytest.mark.parametrize("label", ["SMTPS", "IMAPS", "POP3S"])
+def test_a_drop_keeps_its_scan_error_when_sslyze_failed_for_another_reason(monkeypatch, label):
+    """Phase 265 D-05 stays: only a run that connected and concluded nothing makes the drop a non-answer."""
+    def no_connectivity(*a, outcome=None, **k):
+        outcome.reason = "no_connectivity"
+        return None
+    monkeypatch.setattr(es, "_scan_one_sslyze_email", no_connectivity)
+    with _Dropper(True) as peer:
+        ep = es.scan_one_email("127.0.0.1", peer.port, label, None, 3)
+    assert ep.scan_error and ep.tls_blocker_reason is None
+
+
+def test_a_server_that_speaks_keeps_its_scan_error_after_an_inconclusive_run(monkeypatch):
+    _stub(monkeypatch, _failed_step_one(RESET_MESSAGES), _legacy())
+    with _Dropper(False, say=b"554 5.7.1 no service for you\r\n") as peer:
+        ep = es.scan_one_email("127.0.0.1", peer.port, "SMTP-STARTTLS", SMTP_ENUM, 3)
+    assert ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE
+    assert ep.scan_error and ep.tls_blocker_reason is None
+
+
+def test_a_failed_confirmation_with_nothing_accepted_returns_to_the_builtin_check(monkeypatch):
+    _stub(monkeypatch, _failed_step_one(RESET_MESSAGES), _legacy())
+    monkeypatch.setattr(es, "per_command_from_readings", lambda *a: 1 / 0)
+    with _Dropper(False) as peer:
+        ep = es.scan_one_email("127.0.0.1", peer.port, "SMTPS", None, 3)
+    assert ep.sslyze_fallback == FALLBACK_NOT_CONCLUSIVE and ep.tls_blocker_reason == "NOT_ANSWERED"
