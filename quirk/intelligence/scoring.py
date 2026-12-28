@@ -73,8 +73,41 @@ from quirk.severity_bands import (
 # by D-02; ledger 261224-fuzz-finding-count-counts-unmarked-stored-rows). It is
 # 4.2 and not 5.0 because the curve, the weights and the ceilings are unchanged
 # (265 D-18's rule: a stored row now scores differently).
-SCORING_VERSION = "4.2"
-SCORING_VERSION_NOTE = "scoring v4.2 — not comparable with v4.1 or earlier scores"
+#
+# Phase 278 (D-22) bumped this 4.2 -> 4.3. 4.2 shipped in v5.34. The curve, the
+# remaining weights and the ceilings are unchanged; what changed is which stored
+# rows reach a ceiling or a counter, so one estate scores differently under the
+# same arithmetic (265 D-18's rule: a stored row now scores differently). The
+# measured movement is in
+# .planning/phases/278-openapi-findings-scoring-4-3/278-SCORE-MOVEMENT.md. The rule changes:
+#   - D-04, D-05, D-07: a plaintext server declared in an OpenAPI spec is a HIGH finding, and
+#     an operation without authentication is a MEDIUM one, on both derivers; a loopback server
+#     is an INFO row. They reach the existing ceilings, so a stored spec rescores lower.
+#   - D-09, D-10, D-31: the two agility terms agility_openapi_plaintext_ratio and
+#     agility_fuzz_crypto_posture_ratio are removed (precedent agility_has_ecdsa_bonus, Phase
+#     234); the severity ceiling is the one charge for these facts, so a row that raises no
+#     finding moves nothing. A config that still sets either weight loads without error.
+#   - D-18, D-19, D-35, D-40: a broker or email TLS row whose complete suite check found a weak
+#     accepted suite raises "Weak cipher suite on broker/email TLS endpoint" (HIGH) also when
+#     the stored suite is better, on the one shared predicate, and a verdict `weak` with no
+#     version is a TLS row (the weak-cipher charge), never a plaintext or STARTTLS-missing one.
+#     The suites that cost points without a finding (NULL, anonymous, EXPORT, DES, 3DES, RC4,
+#     RC2, IDEA, MD5) are now named by a finding. D-56 (a reset, close or timeout is no
+#     refusal), D-57 (a port no worker was free for is NOT_ASSESSED) and D-60 change what is
+#     stored and when a finding closes; they move no score by themselves (measured).
+#   - D-12, D-13, D-14, D-15, D-33, D-43, D-58: every identity counter reads its row through the
+#     predicate its finding uses (S/MIME: one certificate once, identified by its SHA-256
+#     fingerprint and else by serial; AD CS: delimited tokens, weak-RSA CA keys counted, a
+#     scan_error row is no identity evidence; DNSSEC: NSEC and DS-MISMATCH counted, KSK and ZSK
+#     of one zone once). A directory that reported no AD CS container is neither a failure nor
+#     a pass: its error row and its four coverage-gap rows cost nothing, and an estate with
+#     nothing else to measure has no computed score.
+#   - D-55: the CLI report, its score and its exports now contain the REST fuzz findings the
+#     dashboard always showed, so a CLI score of a --fuzz scan equals the dashboard's.
+#   - D-61: a mail port that limits connections (it connected, then answered no TLS probe) is
+#     no observation: no STARTTLS-missing or plaintext charge, no finding, no closure.
+SCORING_VERSION = "4.3"
+SCORING_VERSION_NOTE = "scoring v4.3 — not comparable with v4.2 or earlier scores"
 
 # Phase 188 SCORE-06 / plan 188-03: the once-composed not-computed statement
 # lives in quirk.reports.content_model, NOT here — html_renderer.py,
