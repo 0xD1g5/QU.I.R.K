@@ -338,6 +338,11 @@ ALLOWED_SKIPS = [
     ("test_openapi_scanner.py", "test_oversize_rejected", "ci_extras_gap", "api extra absent from .[all]; openapi-spec-validator not installed"),
     ("test_openapi_scanner.py", "test_external_ref_ssrf_guard", "ci_extras_gap", "api extra absent from .[all]; openapi-spec-validator not installed"),
     ("test_openapi_scanner.py", "test_openapi_plaintext_server_evidence_counter", "ci_extras_gap", "api extra absent from .[all]; openapi-spec-validator not installed"),
+    ("test_openapi_rows_278.py", "test_validator_warning_log_holds_no_userinfo", "optional_extra", "Phase 278: openapi-spec-validator is in [api], not [all]; Linux Full Suite installs .[all,api], so this runs there and skips only on an install without the extra"),
+    ("test_openapi_rows_278.py", "test_validator_warning_log_for_a_swagger2_host_holds_no_userinfo", "optional_extra", "Phase 278: openapi-spec-validator is in [api], not [all]; Linux Full Suite installs .[all,api], so this runs there and skips only on an install without the extra"),
+    ("test_openapi_untrusted_text_278.py", "test_one_megabyte_value_that_fails_validation_costs_bounded_time", "optional_extra", "Phase 278: openapi-spec-validator is in [api], not [all]; Linux Full Suite installs .[all,api], so this runs there and skips only on an install without the extra"),
+    ("test_openapi_untrusted_text_278.py", "test_validator_warning_names_only_the_exception_class_and_a_plain_keyword", "optional_extra", "Phase 278: openapi-spec-validator is in [api], not [all]; Linux Full Suite installs .[all,api], so this runs there and skips only on an install without the extra"),
+    ("test_openapi_untrusted_text_278.py", "test_sentinel_in_server_and_values_reaches_no_log_row_or_outcome", "optional_extra", "Phase 278: openapi-spec-validator is in [api], not [all]; Linux Full Suite installs .[all,api], so this runs there and skips only on an install without the extra"),
 
     # ------------------------------------------------------------------
     # Phase 150 D-15 gitignored-planning-dir gap closure (Plan 06, Task 3):
