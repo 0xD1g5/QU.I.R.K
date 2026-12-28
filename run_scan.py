@@ -4654,7 +4654,17 @@ def main():
                 return _recorder.skip(
                     "no-eligible-targets", "OpenAPI spec was not loaded; nothing to fuzz",
                 )
-            _base_url = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
+            _origin = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
+            # 277 FUZZ-12 (D-16/D-17/D-26): scheme, host and port stay the configured
+            # target's; only a checked PATH is taken from the (untrusted) spec.
+            from urllib.parse import urlsplit as _urlsplit
+            from quirk.scanner.spec_base_path import spec_base_path as _spec_base_path
+            _base_path, _base_path_note = _spec_base_path(
+                _openapi_spec_cell[0], _urlsplit(_origin).hostname,
+            )
+            if _base_path_note:
+                logger.warning("REST fuzz: %s", _base_path_note)
+            _base_url = _origin + _base_path
             # 266 D-09: the OpenAPI phase's guarded dict, copied so the fuzzer
             # cannot mutate the phase's own copy.
             _spec_dict = copy.deepcopy(_openapi_spec_cell[0])
@@ -4671,6 +4681,7 @@ def main():
                 prompt_fn=input,
                 is_tty=sys.stdin.isatty(),
                 run_alg_confusion=getattr(args, "fuzz_jwt_alg_confusion", False),
+                base_path_note=_base_path_note,
             )
         fuzz_endpoints = _wrapped_phase(
             run_stats, "fuzz_scanning", "rest_fuzzer",

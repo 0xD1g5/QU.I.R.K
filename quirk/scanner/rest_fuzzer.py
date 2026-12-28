@@ -257,12 +257,20 @@ def _resolve_budget(requested: int | None) -> int:
 # CONFIRM gate (FUZZ-03) — must be the first call before any network I/O
 # ---------------------------------------------------------------------------
 
+def _printable(text: object) -> str:
+    """Text for the consent prompt with line breaks and every other non-printable character removed."""
+    return "".join(ch for ch in str(text) if ch.isprintable() and ch not in "\u2028\u2029")[:600]
+
+
 def confirm_fuzz_gate(
     budget: int,
     target_count: int,
     is_tty: bool | None = None,
     prompt_fn=input,
     stderr_print_fn=None,
+    *,
+    base_url: Optional[str] = None,
+    base_path_note: Optional[str] = None,
 ) -> bool:
     """Return True if the operator has authorized the fuzz run; False to abort.
 
@@ -283,6 +291,11 @@ def confirm_fuzz_gate(
         stderr_print_fn: Callable accepting a string, used for non-TTY error
                          messages. When None, falls back to ``print(..., file=sys.stderr)``.
                          Injected in tests via a list-appending lambda.
+        base_url:        Phase 277 D-18: the full base URL (origin plus the checked
+                         spec base path) the requests will go under. Shown on its own
+                         line before the operator types CONFIRM, control characters removed.
+        base_path_note:  Fixed reason phrase when the spec's base path was refused and
+                         the root is used; shown on its own line, same treatment.
 
     Returns:
         True if fuzzing should proceed; False to abort (no requests sent).
@@ -306,9 +319,15 @@ def confirm_fuzz_gate(
     # Note: NO .strip() — "CONFIRM " (trailing space) and " CONFIRM" (leading space)
     # are intentionally rejected. The operator must type exactly "CONFIRM" with no
     # extra whitespace. This is the strictest interpretation of the FUZZ-03 spec.
+    shown = ""
+    if base_url:
+        shown += f"Base URL: {_printable(base_url)}\n"
+    if base_path_note:
+        shown += f"Base path note: {_printable(base_path_note)}\n"
     answer = prompt_fn(
         f"[QUIRK FUZZ] About to send up to {budget} active requests to "
         f"{target_count} endpoint(s).\n"
+        f"{shown}"
         "Type CONFIRM to proceed (any other input aborts): "
     )
     return answer == "CONFIRM"
@@ -642,14 +661,17 @@ def _fetch_jwks_public_key_pem(
     session: requests.Session,
     allow_internal: bool = False,
 ) -> bytes | None:
-    """Fetch the RS256 public key from /.well-known/jwks.json on the in-scope base_url.
+    """Fetch the RS256 public key from /.well-known/jwks.json on the in-scope origin.
 
     Per Open Question 1 resolution (96-CONTEXT.md): the probe ONLY fetches
     /.well-known/jwks.json from the in-scope base_url. It NEVER follows iss
     claims or token header key-url hints — those are separate SSRF risks (T-96-08).
 
     Args:
-        base_url:       The target base URL (scheme + host + optional port).
+        base_url:       The target ORIGIN (scheme + host + optional port). Phase 277
+                        D-29: callers pass the origin, never the spec base path; any
+                        path given here is ignored, so the lookup is always at the
+                        origin's /.well-known/ and happens once.
         session:        The requests.Session to use.
         allow_internal: Whether to allow internal/loopback targets.
 
@@ -657,7 +679,9 @@ def _fetch_jwks_public_key_pem(
         The first RS256 public key as PEM bytes, or None if not found/not RS256.
     """
     from urllib.parse import urljoin
-    jwks_url = urljoin(base_url.rstrip("/") + "/", ".well-known/jwks.json")
+    _o = urlparse(base_url)
+    _origin = f"{_o.scheme}://{_o.netloc}" if _o.scheme and _o.netloc else base_url
+    jwks_url = urljoin(_origin.rstrip("/") + "/", ".well-known/jwks.json")
 
     # Scope gate — still subject to validate_external_url (T-96-08)
     scope_result = validate_external_url(jwks_url, allow_internal=allow_internal)
@@ -739,6 +763,8 @@ def run_fuzz_scan(
     is_tty: bool | None = None,
     run_alg_confusion: bool = False,
     _session: Optional[requests.Session] = None,
+    *,
+    base_path_note: Optional[str] = None,
 ) -> List[CryptoEndpoint]:
     """Run the active REST crypto-posture fuzz scan against a target.
 
@@ -752,7 +778,12 @@ def run_fuzz_scan(
 
     Args:
         spec_dict:        Parsed OpenAPI spec dict (Phase 94 output).
-        base_url:         Target base URL (e.g. "https://api.example.com").
+        base_url:         Target base URL: the configured origin plus, since Phase 277,
+                          the spec's checked base path (e.g. "https://api.example.com/v1").
+                          Scheme, host and port are the operator's; the path is the part
+                          every request goes under. JWKS is fetched at the origin only.
+        base_path_note:   Fixed reason phrase when the spec's base path was refused and
+                          the root is used; shown in the consent text (D-18).
         cfg:              QUIRK scan configuration (provides cfg.security.*).
         cred_ctx:         Optional credential context. Its header/query credential is
                           attached to every ordinary probe whose URL is https:// on
@@ -776,6 +807,8 @@ def run_fuzz_scan(
         target_count,
         is_tty=is_tty,
         prompt_fn=prompt_fn,
+        base_url=base_url,
+        base_path_note=base_path_note,
     ):
         return []
 
@@ -875,8 +908,10 @@ def _run_fuzz_dispatch(
             except Exception as exc:
                 logger.debug("Alg-confusion bearer decode failed: %s", _scrub(exc, cred_ctx))
                 alg_confusion_bearer = None
+            # Phase 277 D-29: the origin, never base_url (which carries the spec path).
             alg_confusion_pub_pem = _fetch_jwks_public_key_pem(
-                base_url, session, allow_internal=allow_internal
+                f"{parsed_base.scheme}://{parsed_base.netloc}", session,
+                allow_internal=allow_internal,
             )
             if alg_confusion_pub_pem is None:
                 # No public key available — emit INFO probe_skipped and skip alg-confusion
