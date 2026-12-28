@@ -446,7 +446,28 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
     spec = _FAMILY_SPEC.get(family) if family else None
     if spec is None:
         return False
-    return _has_evidence(getattr(endpoint, spec.evidence_field, None))
+    value = getattr(endpoint, spec.evidence_field, None)
+    if family == "kerberos":
+        # 276 D-38(a) (review CR-02): a Kerberos row proves a weak etype is gone
+        # only when it lists etypes. A principal-unknown, KRB-ERROR or
+        # unreachable row carries a kerberos_scan_json with an empty list, which
+        # is not an observation of the KDC's etypes. Per row only; the estate-wide
+        # health (``assess_probe_health``) is unchanged.
+        return _kerberos_lists_etypes(value)
+    return _has_evidence(value)
+
+
+def _kerberos_lists_etypes(value: Any) -> bool:
+    """True iff stored ``kerberos_scan_json`` carries a non-empty ``etypes`` list."""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return False
+    if not isinstance(value, dict):
+        return False
+    etypes = value.get("etypes")
+    return isinstance(etypes, list) and len(etypes) > 0
 
 
 def probe_family_rechecked(probe_health: Dict[str, Any], family: Optional[str]) -> bool:

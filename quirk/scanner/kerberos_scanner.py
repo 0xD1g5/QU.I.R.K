@@ -2179,6 +2179,43 @@ def _name_realms_tried(rows: list, tried: list, steps: list) -> None:
         row.kerberos_scan_json = json.dumps(doc)
 
 
+# 276 D-38(b): the realms the host itself named. A realm taken from the host
+# name's parent domain is a guess and never counts as lost.
+_HOST_NAMED_SOURCES = ("kdc-reply", "placeholder-reply", "ldap-rootdse")
+
+
+def _mark_unreached_named_realms(rows: list, tried: list) -> None:
+    """Make a cut-short realm search visible on the reported row (276 D-38b).
+
+    When no realm gave etypes and a realm the host itself named was not reached
+    (no reply, or no time left before the target deadline), the row reports a
+    scan error naming it, category ``exception``: closure refuses and the row is
+    counted. The outcome and ``service_detail`` stay as they are. Phase 230 D-25
+    stands for a completed answer: principal unknown alone is no scan error, and
+    neither is a silent LDAP port. A row that already has an error keeps it and
+    gains the sentence.
+    """
+    lost = []
+    for entry in tried:
+        if entry.get("source") not in _HOST_NAMED_SOURCES:
+            continue
+        realm = safe_str(entry.get("realm"))[:_MAX_REALM_LEN]
+        if entry.get("result") == "unreachable":
+            lost.append(f"{realm} (named by {entry['source']}): no reply")
+        elif entry.get("result") == "not-tried-deadline":
+            lost.append(f"{realm} (named by {entry['source']}): no time left "
+                        "before the target deadline")
+    if not lost:
+        return
+    text = ("Kerberos realm search cut short, realm not reached: "
+            + "; ".join(lost) + ". Etypes were not assessed.")
+    for row in rows:
+        if not row.kerberos_scan_json:
+            continue
+        row.scan_error = (f"{row.scan_error}; {text}" if row.scan_error else text)[:1000]
+        row.scan_error_category = "exception"
+
+
 def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session_start=None,
                           principal: str = DEFAULT_PROBE_PRINCIPAL, *, outcomes=None) -> list:
     """Scan Kerberos KDCs for supported encryption types via unauthenticated AS-REQ probe.
@@ -2280,6 +2317,7 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
                                 principal, now, _rec, ldap_result=ldap_result)
         if tried is not None:
             _name_realms_tried(rows, tried, steps)
+            _mark_unreached_named_realms(rows, tried)
         results.extend(rows)
 
     return results

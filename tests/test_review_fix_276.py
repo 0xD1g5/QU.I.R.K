@@ -39,7 +39,8 @@ def _tag(key: str) -> int:
     return dns.dnssec.key_id(dns.rrset.from_text("z.", 1, "IN", "DNSKEY", key)[0])
 
 
-def _zone_world(second, *, extra=None, ips=("10.0.0.1", "10.0.0.2"), clock=None, **kw):
+def _zone_world(second, *, extra=None, ips=("10.0.0.1", "10.0.0.2"), clock=None,
+                zone=ZONE, parent="example.com", **kw):
     replies = {
         ("10.0.0.1", "DNSKEY"): "signed",
         ("10.0.0.2", "DNSKEY"): second,
@@ -48,12 +49,12 @@ def _zone_world(second, *, extra=None, ips=("10.0.0.1", "10.0.0.2"), clock=None,
     for ip in ips:
         replies[(ip, "A")] = NSEC3
     replies.update(extra or {})
-    return DnsWorld({ZONE: list(ips), "example.com": ["10.0.9.1"]}, replies,
+    return DnsWorld({zone: list(ips), parent: ["10.0.9.1"]}, replies,
                     clock=clock or FakeClock(), **kw)
 
 
 def _scan(second, **kw):
-    return _zone_world(second, **kw).scan([ZONE], 10)
+    return _zone_world(second, **kw).scan([kw.get("zone", ZONE)], 10)
 
 
 def _not_checked_rows(rows):
@@ -243,3 +244,177 @@ def test_in05_a_check_that_was_not_short_of_time_does_not_suggest_it():
     report, dash = _findings_for([_row_with_reason("10.0.9.1 answered SERVFAIL")])
     assert "dnssec_seconds" not in report[0]["recommendation"]
     assert "dnssec_seconds" not in dash[0].remediation
+
+
+# -- CR-02 ---------------------------------------------------------------------
+
+import time as _real_time  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+import quirk.scanner.kerberos_scanner as ks  # noqa: E402
+from quirk.intelligence.scope_signature import endpoint_has_family_evidence  # noqa: E402
+from quirk.models import CryptoEndpoint  # noqa: E402
+from quirk.scanner.target_outcome import OUTCOME_ANSWERED  # noqa: E402
+from tests.test_kerberos_truth_276 import (  # noqa: E402
+    CHILD, FIRST, HOST, LDAP_CHILD, LDAP_NO_NC, PH, _Chain, _FakeErr, _krb_error,
+)
+
+_KRAW = copy.deepcopy(_MINIMAL_RAW)
+_KRAW["connectors"] = {"enable_kerberos": True, "kerberos_targets": [HOST]}
+_UNKNOWN = ks.KerberosPrincipalUnknown("Administrator", 6, _FakeErr(6, FIRST, None))
+
+
+def _krb_rows(monkeypatch, *, real_realm):
+    """One scan of HOST: the first realm answers principal unknown, the host's
+    rootDSE names CHILD, and CHILD answers per *real_realm* (a list of etypes or
+    an exception: the KDC dropping the request)."""
+    legs = _Chain(monkeypatch, kdc={FIRST: _UNKNOWN, CHILD: real_realm}, ldap=LDAP_CHILD)
+    return legs.scan()[0]
+
+
+def _krb_closure(tmp_path, first, second):
+    return _closure(tmp_path, first, second, raw=_KRAW, family="kerberos_scanning")
+
+
+def test_cr02_cut_short_realm_search_does_not_close_a_weak_etype_finding(tmp_path, monkeypatch):
+    first = _krb_rows(monkeypatch, real_realm=[23, 18])
+    assert any(r.service_detail.startswith("etype:23") for r in first)
+    second = _krb_rows(monkeypatch, real_realm=OSError("dropped"))
+    assert [r.service_detail for r in second] == ["kerberos-etypes-unavailable-principal-unknown"]
+    result = _krb_closure(tmp_path, first, second)
+    assert "closed" not in result, result
+    assert result.get("refused_probe", 0) >= 1, result
+
+
+def test_cr02_old_principal_unknown_row_without_realms_tried_is_refused_too(tmp_path, monkeypatch):
+    first = _krb_rows(monkeypatch, real_realm=[23, 18])
+    old = ks._principal_unknown_row(HOST, CHILD, 1, None, "Administrator",
+                                    datetime(2026, 12, 1), ldap_result=dict(LDAP_CHILD))
+    assert "realms_tried" not in json.loads(old.kerberos_scan_json)
+    result = _krb_closure(tmp_path, first, [old])
+    assert "closed" not in result, result
+
+
+def test_cr02_a_row_with_etypes_still_closes_a_fixed_rc4_finding(tmp_path, monkeypatch):
+    first = _krb_rows(monkeypatch, real_realm=[23, 18])
+    second = _krb_rows(monkeypatch, real_realm=[18])
+    result = _krb_closure(tmp_path, first, second)
+    assert result.get("closed") == 1, result
+
+
+def test_cr02_other_families_at_the_host_are_unaffected(tmp_path, monkeypatch):
+    """A DNSSEC finding at the same host closes when fixed, while the Kerberos
+    finding beside it, whose recheck proved nothing, does not."""
+    raw = copy.deepcopy(_MINIMAL_RAW)
+    raw["connectors"] = {"enable_kerberos": True, "kerberos_targets": [HOST],
+                         "enable_dnssec": True, "dnssec_targets": [HOST]}
+    k1 = _krb_rows(monkeypatch, real_realm=[23, 18])
+    k2 = _krb_rows(monkeypatch, real_realm=OSError("dropped"))
+    d1 = _scan([RSA], zone=HOST, parent="ad.corp.com")
+    d2 = _scan("signed", zone=HOST, parent="ad.corp.com")
+    db = str(tmp_path / "q.db")
+    init_db(db)
+    for sid, rows in (("s1", k1 + d1), ("s2", k2 + d2)):
+        with get_session(db) as s:
+            for r in rows:
+                r.scan_run_id = sid
+                s.add(r)
+            s.commit()
+            for r in rows:
+                s.refresh(r)
+            s.expunge_all()
+        closure_tests.persist_remediation_snapshot(db, sid, rows, derive_report_findings(rows))
+        assert persist_scope_signature(
+            db, sid, config_from_dict(raw), rows,
+            {"timings_sec": {"dnssec_scanning": 1.0, "kerberos_scanning": 1.0,
+                             "tls_scanning": 1.0, "fingerprinting": 1.0}})
+    compute_closure(db, "s2")
+    with get_session(db) as s:
+        closed = {r.finding_title for r in s.query(Fingerprint).filter(
+            Fingerprint.scan_run_id == "s2", Fingerprint.state == "closed")}
+    assert "DNSSEC: RSASHA1" in closed
+    assert not any(t.startswith("Kerberos") for t in closed), closed
+
+
+def test_cr02_per_row_evidence_for_the_kerberos_family_needs_etypes():
+    def row(doc):
+        return CryptoEndpoint(host=HOST, port=88, protocol="KERBEROS",
+                              kerberos_scan_json=json.dumps(doc) if doc is not None else None)
+    assert endpoint_has_family_evidence(row({"etypes": [18]}), "kerberos")
+    assert not endpoint_has_family_evidence(row({"etypes": []}), "kerberos")
+    assert not endpoint_has_family_evidence(row({"realm": "X", "etype_details": []}), "kerberos")
+    assert not endpoint_has_family_evidence(row(None), "kerberos")
+    assert not endpoint_has_family_evidence(row({"etypes": "x"}), "kerberos")
+    # other families keep the old rule: any content in the evidence field
+    tls = CryptoEndpoint(host=HOST, port=443, protocol="TLS", tls_capabilities_json='{"a": 1}')
+    assert endpoint_has_family_evidence(tls, "tls")
+    dns_row = CryptoEndpoint(host=HOST, port=53, protocol="DNSSEC", dnssec_scan_json='{"signed": false}')
+    assert endpoint_has_family_evidence(dns_row, "dnssec")
+
+
+# (b) the scanner row: a realm the host named and the scan could not reach
+
+def _named_realm_rows(monkeypatch, *, via, kdc_child):
+    if via == "rootdse":
+        legs = _Chain(monkeypatch, kdc={FIRST: _UNKNOWN, CHILD: kdc_child}, ldap=LDAP_CHILD)
+    elif via == "kdc-reply":
+        legs = _Chain(monkeypatch, kdc={FIRST: _krb_error(68, FIRST, CHILD), CHILD: kdc_child},
+                      ldap=LDAP_NO_NC)
+    else:  # placeholder-reply
+        legs = _Chain(monkeypatch, kdc={FIRST: _UNKNOWN, CHILD: kdc_child},
+                      placeholder=(68, PH, CHILD), ldap=LDAP_NO_NC)
+    return legs.scan()
+
+
+@pytest.mark.parametrize("via", ["rootdse", "kdc-reply", "placeholder-reply"])
+def test_cr02_b_unreached_named_realm_is_a_counted_scan_error(monkeypatch, via):
+    rows, outcomes = _named_realm_rows(monkeypatch, via=via, kdc_child=OSError("dropped"))
+    [row] = rows
+    assert row.scan_error and CHILD in row.scan_error and "not reached" in row.scan_error
+    assert row.scan_error_category == "exception"
+    doc = json.loads(row.kerberos_scan_json)
+    assert [t["result"] for t in doc["realms_tried"]][-1] == "unreachable"
+    assert outcomes.items[HOST][0][0] == OUTCOME_ANSWERED
+    assert not any(r.service_detail.startswith("etype:") for r in rows)
+
+
+def test_cr02_b_realm_not_tried_for_want_of_time_is_named_too(monkeypatch):
+    class _Clock:
+        offset = 0.0
+
+        def __getattr__(self, name):
+            return getattr(_real_time, name)
+
+        def monotonic(self):
+            return _real_time.monotonic() + self.offset
+
+    clock = _Clock()
+    monkeypatch.setattr(ks, "time", clock)
+    legs = _Chain(monkeypatch, kdc={FIRST: _krb_error(68, FIRST, CHILD)}, ldap=LDAP_NO_NC)
+    real_tcp = legs._tcp
+
+    def slow(host, realm, *a, **kw):
+        clock.offset += 1000.0     # the first probe used the whole target budget
+        return real_tcp(host, realm, *a, **kw)
+
+    monkeypatch.setattr(ks, "_probe_kdc", slow)
+    rows, _ = legs.scan()
+    [row] = rows
+    doc = json.loads(row.kerberos_scan_json)
+    assert any(t["result"] == "not-tried-deadline" and t["realm"] == CHILD
+               for t in doc["realms_tried"])
+    assert row.scan_error and CHILD in row.scan_error
+    assert "time" in row.scan_error
+
+
+@pytest.mark.parametrize("name,legs_kw", [
+    ("principal unknown alone", dict(kdc={FIRST: _UNKNOWN}, ldap=LDAP_NO_NC)),
+    ("silent LDAP port, no realm named", dict(kdc={FIRST: _UNKNOWN}, ldap=LDAP_NO_NC,
+                                              placeholder=None)),
+    ("parent-domain guess unreachable", dict(kdc={FIRST: _UNKNOWN, CHILD: OSError("x")},
+                                             ldap=LDAP_NO_NC)),
+])
+def test_cr02_b_phase_230_d25_stands_when_no_named_realm_was_lost(monkeypatch, name, legs_kw):
+    rows, _ = _Chain(monkeypatch, **legs_kw).scan()
+    assert [r.scan_error for r in rows] == [None], name
+    assert rows[0].service_detail == "kerberos-etypes-unavailable-principal-unknown"
