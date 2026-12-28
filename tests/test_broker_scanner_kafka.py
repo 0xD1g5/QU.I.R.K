@@ -433,9 +433,12 @@ def test_scan_kafka_targets_port_overrides_no_duplicate_on_default_port():
     with patch("quirk.scanner.broker_scanner.scan_one_kafka", side_effect=fake_scan_one_kafka):
         scan_kafka_targets(["h"], timeout=5, profile="quick", port_overrides={"h": [9092]})
 
+    # Phase 277 D-23: one plaintext probe on the legacy None mode, now plus one
+    # TLS probe for the port the operator listed.
     port_9092_hits = [p for p in probed if p[1] == 9092]
-    assert len(port_9092_hits) == 1, f"Expected exactly one probe of duplicated default port, got {port_9092_hits}"
-    assert port_9092_hits[0][2] is None, "Duplicated default port must stay on the legacy None probe_mode"
+    assert sorted(m or "" for _h, _p, m in port_9092_hits) == ["", "tls"], port_9092_hits
+    assert [m for _h, _p, m in port_9092_hits].count(None) == 1, (
+        "Duplicated default port must stay on the legacy None probe_mode")
 
 
 def test_scan_kafka_targets_foreign_family_port_no_crash():

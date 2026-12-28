@@ -23,6 +23,7 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # than reimplementing it here. Two implementations of 'did the chain verify?'
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
+from quirk.util.broker_detail import UNCONFIRMED_SENTENCE, broker_type_unconfirmed  # Phase 277 DETECT-17
 # Phase 265 D-16/D-17: the Motion tab's email rows use the evaluator's own
 # predicates and text source, so the two surfaces cannot disagree.
 from quirk.engine.findings_evaluator import (
@@ -246,6 +247,12 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable" if cipher_suite and "RSA" in cipher_suite else "quantum-unknown"
             description = f"{proto} is using TLS. Verify cipher suite and certificate strength."
             remediation = "Enforce TLS 1.2+, disable weak ciphers, and plan PQC migration."
+
+        if proto in BROKER_TLS and broker_type_unconfirmed(getattr(ep, "service_detail", None)):
+            # Phase 277 D-10/D-23: the description carries the one sentence. The
+            # Motion page shows no description, so a visible marker there is a
+            # frontend change that belongs to Phase 279 (ledger).
+            description = f"{description} {UNCONFIRMED_SENTENCE}"
 
         results.append(MotionFinding(
             host=getattr(ep, "host", "") or "",

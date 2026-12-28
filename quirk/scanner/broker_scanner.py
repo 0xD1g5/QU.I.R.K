@@ -16,6 +16,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Set, Tuple
@@ -201,10 +202,36 @@ def _read_exact(sock: socket.socket, n: int, deadline: float) -> bytes:
             break
         sock.settimeout(left)
         chunk = sock.recv(n - len(buf))
-        if not chunk:
+        if not chunk or not isinstance(chunk, (bytes, bytearray)):
             break
         buf += chunk
     return buf
+
+
+def _kafka_judge(sock: socket.socket, deadline: float) -> bool:
+    """Phase 277 D-09: send ApiVersions v0 on an open socket and judge the reply.
+
+    True only when exactly 8 reply bytes arrive by ``deadline`` whose int32 size
+    is >= 4 and below ``_KAFKA_MAX_REPLY`` and whose next int32 equals the
+    correlation id. The same exchange serves the plaintext detector and the TLS
+    greeting; it sends one request, no credential and no client identity beyond
+    the fixed client id. Raises OSError / struct.error; callers decide.
+    """
+    header = struct.pack(
+        ">hhih",
+        _KAFKA_API_VERSIONS_KEY,
+        0,
+        _KAFKA_PROBE_CORRELATION_ID,
+        len(_KAFKA_PROBE_CLIENT_ID),
+    ) + _KAFKA_PROBE_CLIENT_ID
+    frame = struct.pack(">i", len(header)) + header
+    sock.settimeout(max(deadline - time.monotonic(), 0.001))
+    sock.sendall(frame)
+    buf = _read_exact(sock, 8, deadline)
+    if len(buf) < 8:
+        return False
+    size, corr = struct.unpack(">ii", buf)
+    return 4 <= size < _KAFKA_MAX_REPLY and corr == _KAFKA_PROBE_CORRELATION_ID
 
 
 def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
@@ -227,29 +254,15 @@ def _detect_kafka_plaintext(host: str, port: int, timeout: int = 2) -> bool:
       the broker's UNSUPPORTED_VERSION error reply still echoing the
       correlation id (257-RESEARCH A1, unverified).
     """
-    header = struct.pack(
-        ">hhih",
-        _KAFKA_API_VERSIONS_KEY,
-        0,
-        _KAFKA_PROBE_CORRELATION_ID,
-        len(_KAFKA_PROBE_CLIENT_ID),
-    ) + _KAFKA_PROBE_CLIENT_ID
-    frame = struct.pack(">i", len(header)) + header
     # 257 review WR-02: one overall deadline for connect + send + reads.
     deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(max(deadline - time.monotonic(), 0.001))
-            sock.sendall(frame)
-            buf = _read_exact(sock, 8, deadline)
-        if len(buf) < 8:
-            return False
-        size, corr = struct.unpack(">ii", buf)
+            return _kafka_judge(sock, deadline)
     except (OSError, struct.error):
         # OSError covers socket.timeout, ConnectionResetError and
         # ConnectionRefusedError; struct.error a malformed buffer.
         return False
-    return 4 <= size < _KAFKA_MAX_REPLY and corr == _KAFKA_PROBE_CORRELATION_ID
 
 
 def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:
@@ -263,6 +276,109 @@ def _tcp_listening(host: str, port: int, timeout: int = 2) -> bool:
             return True
     except (ConnectionRefusedError, OSError, socket.timeout):
         return False
+
+
+# ---------------------------------------------------------------------------
+# Phase 277 DETECT-17: TLS family greeting (D-09, D-11, D-34)
+# ---------------------------------------------------------------------------
+
+def _left(deadline: float) -> float:
+    """Seconds to ``deadline`` for a socket timeout; TimeoutError once it has passed."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("broker probe deadline reached")
+    return left
+
+
+def _is_timeout_error(exc: BaseException) -> bool:
+    """True for a timeout however this Python version words it.
+
+    A handshake timeout is a TimeoutError / socket.timeout on current Pythons
+    and an ``ssl.SSLError`` whose text says "timed out" on some others. Neither
+    is ever retried (D-34).
+    """
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return True
+    text = str(exc).lower()
+    return "timed out" in text or "timeout" in text
+
+
+def _default_client_context() -> "ssl.SSLContext":
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _permissive_client_context() -> "ssl.SSLContext":
+    """Phase 277 D-34: a client context for servers that offer only old suites.
+
+    The default client context cannot reach a server that offers only RSA key
+    exchange. This one allows every suite OpenSSL still has, from TLS 1.0, and
+    verifies nothing. It exists to read the greeting and the negotiated suite
+    after the default context failed with a non-timeout SSLError, never first.
+    """
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ctx.set_ciphers("ALL:@SECLEVEL=0")
+    except ssl.SSLError:
+        pass
+    try:
+        with warnings.catch_warnings():
+            # Allowing TLS 1.0 is the point of this context; the deprecation
+            # notice for it is not news to the caller.
+            warnings.simplefilter("ignore", DeprecationWarning)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1
+    except (ValueError, ssl.SSLError):
+        pass
+    return ctx
+
+
+def _may_retry_permissive(exc: BaseException, deadline: float) -> bool:
+    """D-34: only a non-timeout SSLError, and only while the shared deadline has time."""
+    return (
+        isinstance(exc, ssl.SSLError)
+        and not _is_timeout_error(exc)
+        and deadline - time.monotonic() > 0.05
+    )
+
+
+def _tls_greeting(host: str, port: int, timeout: float, judge) -> bool:
+    """Phase 277 D-09/D-11/D-34: did this TLS port answer ``judge``'s family greeting?
+
+    One TLS connection, bounded by ONE deadline taken from ``timeout`` that
+    covers connect, handshake and the reply. After a handshake that failed with
+    a non-timeout ``ssl.SSLError`` exactly one more connection is made with the
+    permissive context, inside what is left of the same deadline. The judge
+    sends only its family's greeting (Kafka ApiVersions, the AMQP header or a
+    Redis PING): no credential, no SASL, no AUTH. Never raises, never loops;
+    False for no answer, an error or the deadline.
+    """
+    deadline = time.monotonic() + timeout
+    server_hostname = host if not _is_ip_redis(host) else None
+    retried = False
+    for ctx_factory in (_default_client_context, _permissive_client_context):
+        try:
+            with socket.create_connection((host, port), timeout=_left(deadline)) as sock:
+                sock.settimeout(_left(deadline))
+                ctx = ctx_factory()
+                try:
+                    ssock = ctx.wrap_socket(sock, server_hostname=server_hostname)
+                except Exception as exc:
+                    if retried or not _may_retry_permissive(exc, deadline):
+                        return False
+                    retried = True
+                    continue
+                with ssock:
+                    try:
+                        return bool(judge(ssock, deadline))
+                    except Exception:
+                        return False
+        except Exception:
+            return False
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +627,35 @@ _AMQP_CONNECTION_START = (10, 10)     # class Connection, method Start
 _AMQP_MAX_FRAME = 1 << 20             # 1 MiB plausibility cap on the frame size
 
 
+def _amqp_judge(sock: socket.socket, deadline: float) -> bool:
+    """Phase 277 D-09: send the AMQP 0-9-1 header on an open socket and judge the reply.
+
+    Accepts exactly the two replies ``_detect_amqp_plaintext`` documents. One
+    header is sent, nothing else. Raises OSError / struct.error; callers decide.
+    """
+    sock.settimeout(max(deadline - time.monotonic(), 0.001))
+    sock.sendall(AMQP_HEADER)
+    head = _read_exact(sock, 8, deadline)
+    if len(head) < 8:
+        return False
+    if head[:4] == b"AMQP":
+        # 257 review WR-01: a broker answers with a protocol header only
+        # to name a version it DOES support, so a reply byte-identical to
+        # the 0-9-1 header we sent is a reflection (echo service, mirroring
+        # middlebox), not a version offer.
+        return head != AMQP_HEADER
+    frame = head + _read_exact(sock, 3, deadline)
+    if len(frame) < 11:
+        return False
+    ftype, channel, size, class_id, method_id = struct.unpack(">BHIHH", frame)
+    return (
+        ftype == _AMQP_FRAME_METHOD
+        and channel == 0
+        and 4 <= size < _AMQP_MAX_FRAME
+        and (class_id, method_id) == _AMQP_CONNECTION_START
+    )
+
+
 def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     """RABBIT-02 / SCORE-27 (Phase 257 A-03): True only when the port speaks AMQP.
 
@@ -534,29 +679,9 @@ def _detect_amqp_plaintext(host: str, port: int, timeout: int = 2) -> bool:
     deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(max(deadline - time.monotonic(), 0.001))
-            sock.sendall(AMQP_HEADER)
-            head = _read_exact(sock, 8, deadline)
-            if len(head) < 8:
-                return False
-            if head[:4] == b"AMQP":
-                # 257 review WR-01: a broker answers with a protocol header only
-                # to name a version it DOES support, so a reply byte-identical to
-                # the 0-9-1 header we sent is a reflection (echo service, mirroring
-                # middlebox), not a version offer.
-                return head != AMQP_HEADER
-            frame = head + _read_exact(sock, 3, deadline)
-        if len(frame) < 11:
-            return False
-        ftype, channel, size, class_id, method_id = struct.unpack(">BHIHH", frame)
+            return _amqp_judge(sock, deadline)
     except (OSError, struct.error):
         return False
-    return (
-        ftype == _AMQP_FRAME_METHOD
-        and channel == 0
-        and 4 <= size < _AMQP_MAX_FRAME
-        and (class_id, method_id) == _AMQP_CONNECTION_START
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -713,11 +838,18 @@ def scan_one_kafka(
     ep.service_detail = f"KAFKA-TLS:{port}"
     ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 
-    # KAFKA-04 optional enrichment — never fails the scan
-    enrichment = _enrich_kafka_admin(host, port, logger)
-    if enrichment:
-        # Stash enrichment dict on a discoverable attribute for Plan 06 aggregation
-        setattr(ep, "_kafka_admin_enrichment", enrichment)
+    # Phase 277 D-09: ask this port for Kafka's own greeting over TLS. The
+    # answer names the row (run_scan's dedupe) and gates the enrichment (D-24).
+    ep._family_confirmed = _tls_greeting(host, port, timeout, _kafka_judge)
+
+    # KAFKA-04 optional enrichment — never fails the scan. Phase 277 D-24: only
+    # after the port answered a Kafka greeting; a Redis or AMQP port is not
+    # handed a SASL-capable admin client.
+    if ep._family_confirmed:
+        enrichment = _enrich_kafka_admin(host, port, logger)
+        if enrichment:
+            # Stash enrichment dict on a discoverable attribute for Plan 06 aggregation
+            setattr(ep, "_kafka_admin_enrichment", enrichment)
     return ep
 
 
@@ -761,6 +893,11 @@ def scan_kafka_targets(
     for h in hosts:
         for p in override_map.get(h, []):
             if p in ports:
+                if p == 9092:
+                    # Phase 277 D-23: 9092 is probed in plaintext as a default, so
+                    # an explicit 9092 that speaks TLS was never asked. The
+                    # operator listed it, so ask once in TLS as well.
+                    tasks.append((h, p, "tls"))
                 continue
             tasks.append((h, p, "plaintext"))
             tasks.append((h, p, "tls"))
@@ -838,6 +975,10 @@ def scan_one_rabbitmq(
     ep.protocol = protocol_label
     ep.service_detail = f"{protocol_label}:{port}"
     ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
+    if protocol_label == "AMQPS":
+        # Phase 277 D-09: self-hosted AMQP only. The Azure Service Bus and AWS
+        # SQS labels name a cloud endpoint, not a guess, and are not asked.
+        ep._family_confirmed = _tls_greeting(host, port, timeout, _amqp_judge)
     return ep
 
 
@@ -890,6 +1031,9 @@ def scan_rabbitmq_targets(
     for h in hosts:
         for p in override_map.get(h, []):
             if p in default_self_ports:
+                if p == 5672:
+                    # Phase 277 D-23: see scan_kafka_targets for 9092.
+                    self_tasks.append((h, p, "AMQPS", "tls"))
                 continue
             self_tasks.append((h, p, "AMQPS", "plaintext"))
             self_tasks.append((h, p, "AMQPS", "tls"))
@@ -1021,6 +1165,22 @@ def is_redis_ping_reply(data: bytes) -> bool:
     return bool(data) and data.startswith(_REDIS_PING_REPLY_PREFIXES)
 
 
+def _redis_judge(sock: socket.socket, deadline: float) -> Optional[str]:
+    """Phase 277 D-09: send an inline PING on an open socket and judge the reply.
+
+    Returns "PONG", "NOAUTH" or "DENIED" when the server answered one of the
+    three replies of ``_REDIS_PING_REPLY_PREFIXES``, else None. One PING is
+    sent, no AUTH and no other command. At most 7 reply bytes are read (the
+    length of ``+PONG\\r\\n``) by ``deadline``. Raises OSError; callers decide.
+    """
+    sock.settimeout(max(deadline - time.monotonic(), 0.001))
+    sock.sendall(b"PING\r\n")
+    data = _read_exact(sock, 7, deadline)
+    if not is_redis_ping_reply(data):
+        return None
+    return redis_kind_from_reply(data)
+
+
 def _detect_redis_plaintext(
     host: str, port: int, timeout: int = REDIS_INLINE_TIMEOUT,
 ) -> Optional[str]:
@@ -1030,14 +1190,10 @@ def _detect_redis_plaintext(
     "DENIED" (the kind the server proved). Anything else, including -NOPERM and
     a connection error, is None. Nothing the server sent is kept beyond that.
     """
+    deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.sendall(b"PING\r\n")
-            sock.settimeout(timeout)
-            data = sock.recv(64)
-            if not is_redis_ping_reply(data):
-                return None
-            return redis_kind_from_reply(data)
+            return _redis_judge(sock, deadline)
     except (ConnectionRefusedError, OSError, socket.timeout):
         return None
 
@@ -1060,36 +1216,65 @@ def _is_ip_redis(host: str) -> bool:
 # Redis: raw ssl.SSLContext TLS probe (REDIS-01)
 # ---------------------------------------------------------------------------
 
-def _probe_redis_tls(host: str, port: int, timeout: int = 5) -> Optional[CryptoEndpoint]:
-    """REDIS-01. Raw ssl.SSLContext probe — sslyze CANNOT speak Redis (no app-layer banner)."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+def _redis_tls_attempt(
+    host: str, port: int, ctx: "ssl.SSLContext", deadline: float,
+) -> CryptoEndpoint:
+    """One TLS connection to a Redis port: the row, and what the PING answered."""
     server_hostname = host if not _is_ip_redis(host) else None
-    try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            with ctx.wrap_socket(sock, server_hostname=server_hostname) as ssock:
-                ver = ssock.version()
-                cip = ssock.cipher()                  # tuple (name, protocol, bits)
-                der = ssock.getpeercert(binary_form=True)
-                ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-TLS")
-                ep.tls_version = ver
-                ep.cipher_suite = cip[0] if cip else None
-                if der:
-                    cert = x509.load_der_x509_certificate(der, default_backend())
-                    alg, size = _pubkey_info(cert.public_key())
-                    alg = _relabel_rsa_pss(cert, alg)  # Phase 277 D-12
-                    ep.cert_pubkey_alg = alg
-                    ep.cert_pubkey_size = size
-                    ep.cert_subject = cert.subject.rfc4514_string()
-                    ep.cert_issuer = cert.issuer.rfc4514_string()
-                return ep
-    except ConnectionRefusedError:
-        return None
-    except Exception as e:
-        ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-TLS")
-        ep.scan_error = safe_str(e)
-        return ep
+    with socket.create_connection((host, port), timeout=_left(deadline)) as sock:
+        sock.settimeout(_left(deadline))
+        with ctx.wrap_socket(sock, server_hostname=server_hostname) as ssock:
+            ver = ssock.version()
+            cip = ssock.cipher()                  # tuple (name, protocol, bits)
+            der = ssock.getpeercert(binary_form=True)
+            ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-TLS")
+            ep.tls_version = ver
+            ep.cipher_suite = cip[0] if cip else None
+            if der:
+                cert = x509.load_der_x509_certificate(der, default_backend())
+                alg, size = _pubkey_info(cert.public_key())
+                alg = _relabel_rsa_pss(cert, alg)  # Phase 277 D-12
+                ep.cert_pubkey_alg = alg
+                ep.cert_pubkey_size = size
+                ep.cert_subject = cert.subject.rfc4514_string()
+                ep.cert_issuer = cert.issuer.rfc4514_string()
+            # Phase 277 D-09/D-11: the same connection carries one PING. A judge
+            # error (a client-certificate alert, a stalled peer) is "no answer",
+            # never an exception, and never costs more than the deadline.
+            try:
+                ep._family_confirmed = _redis_judge(ssock, deadline) is not None
+            except Exception:
+                ep._family_confirmed = False
+            return ep
+
+
+def _probe_redis_tls(host: str, port: int, timeout: int = 5) -> Optional[CryptoEndpoint]:
+    """REDIS-01. Raw ssl.SSLContext probe — sslyze CANNOT speak Redis (no app-layer banner).
+
+    Phase 277 D-34: when the default client context fails with an SSLError that
+    is not a timeout (a server that offers only RSA key exchange, as the lab's
+    redis-tls does), ONE more connection is made with the permissive context
+    inside the same deadline, sending only the PING. If both fail the row keeps
+    the FIRST attempt's error text.
+    """
+    deadline = time.monotonic() + timeout
+    first_error: Optional[BaseException] = None
+    for ctx_factory in (_default_client_context, _permissive_client_context):
+        try:
+            return _redis_tls_attempt(host, port, ctx_factory(), deadline)
+        except ConnectionRefusedError:
+            if first_error is None:
+                return None
+            break
+        except Exception as e:
+            if first_error is None:
+                first_error = e
+                if _may_retry_permissive(e, deadline):
+                    continue
+            break
+    ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-TLS")
+    ep.scan_error = safe_str(first_error)
+    return ep
 
 
 # ---------------------------------------------------------------------------
@@ -1206,10 +1391,12 @@ def scan_one_redis(
     ep.service_detail = f"REDIS-TLS:{port}"
     ep.scanned_at = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 
-    # REDIS-03 optional enrichment
-    enrichment = _enrich_redis_config(host, port, logger, allow_cleartext=allow_cleartext)
-    if enrichment:
-        setattr(ep, "_redis_config_enrichment", enrichment)
+    # REDIS-03 optional enrichment. Phase 277 D-24: only after the port answered
+    # a Redis PING; a Kafka or AMQP port is not handed a Redis client.
+    if getattr(ep, "_family_confirmed", None) is True:
+        enrichment = _enrich_redis_config(host, port, logger, allow_cleartext=allow_cleartext)
+        if enrichment:
+            setattr(ep, "_redis_config_enrichment", enrichment)
     return ep
 
 
@@ -1274,6 +1461,9 @@ def scan_redis_targets(
     for h in hosts:
         for p in override_map.get(h, []):
             if p in ports:
+                if p == 6379:
+                    # Phase 277 D-23: see scan_kafka_targets for 9092.
+                    tasks.append((h, p, "tls"))
                 continue
             tasks.append((h, p, "plaintext"))
             tasks.append((h, p, "tls"))

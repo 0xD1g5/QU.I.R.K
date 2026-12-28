@@ -61,3 +61,57 @@ def redis_reply_kind(service_detail: object) -> Optional[str]:
     if len(parts) == 3 and parts[0] == REDIS_PLAIN_LABEL and parts[2] in REDIS_REPLY_KINDS:
         return parts[2]
     return None
+
+
+# ---------------------------------------------------------------------------
+# Phase 277 DETECT-17: "the broker type was not confirmed"
+# ---------------------------------------------------------------------------
+
+#: The labels of the three broker families' own TLS rows, by family.
+BROKER_TLS_LABEL_BY_FAMILY = {
+    "kafka": "KAFKA-TLS",
+    "amqp": "AMQPS",
+    "redis": "REDIS-TLS",
+}
+
+#: The ports each family owns by default (the driver's own defaults). A TLS
+#: row on one of them keeps the owner's label when no family answered.
+DEFAULT_PORT_FAMILY = {
+    9092: "kafka", 9093: "kafka", 9094: "kafka",
+    5671: "amqp", 5672: "amqp",
+    6379: "redis", 6380: "redis",
+}
+
+UNCONFIRMED_MARKER = "UNCONFIRMED"
+
+#: The one sentence the findings add for a marked row (report, dashboard, API).
+UNCONFIRMED_SENTENCE = (
+    "The type of broker on this port could not be confirmed: it answered none "
+    "of the Kafka, AMQP or Redis greetings, so the protocol label is a best guess."
+)
+
+_TLS_LABELS = frozenset(BROKER_TLS_LABEL_BY_FAMILY.values())
+
+
+def broker_tls_detail(label: str, port: int, unconfirmed: bool = False) -> str:
+    """The ``service_detail`` of a broker TLS row, ``LABEL:port[:UNCONFIRMED]``."""
+    base = f"{label}:{port}"
+    return f"{base}:{UNCONFIRMED_MARKER}" if unconfirmed else base
+
+
+def broker_type_unconfirmed(service_detail: object) -> bool:
+    """True only for the exact written form ``LABEL:port:UNCONFIRMED``.
+
+    ``LABEL`` must be one of the three broker TLS labels and ``port`` digits.
+    Anything else (an old row, a sensor-pushed value, a non-text value) reads
+    as "no marker", never as an error.
+    """
+    if not isinstance(service_detail, str):
+        return False
+    parts = service_detail.split(":")
+    return (
+        len(parts) == 3
+        and parts[0] in _TLS_LABELS
+        and parts[1].isdigit()
+        and parts[2] == UNCONFIRMED_MARKER
+    )

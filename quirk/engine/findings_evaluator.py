@@ -20,7 +20,9 @@ from cyclonedx.model.crypto import CryptoPrimitive
 # would close the evaluator -> builder -> evidence -> evaluator cycle.
 from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
-from quirk.util.broker_detail import redis_reply_kind
+from quirk.util.broker_detail import (
+    UNCONFIRMED_SENTENCE, broker_type_unconfirmed, redis_reply_kind,
+)
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
     FALLBACK_QUANTUM_RISK,
@@ -2392,14 +2394,19 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         broker_tls = protocol in BROKER_TLS_PROTOCOLS
         if broker_tls and tls_version:
             if is_weak_broker_cipher(cipher):
+                _desc = (
+                    "This broker TLS endpoint negotiates a non-PFS RSA key-exchange "
+                    "or legacy 3DES/RC4/weak-CBC cipher suite. Sessions lack forward "
+                    "secrecy and the underlying RSA key exchange is quantum-vulnerable."
+                )
+                if broker_type_unconfirmed(getattr(e, "service_detail", None)):
+                    # Phase 277 D-10/D-23: one sentence, same on every surface.
+                    # Title, severity and identity are unchanged.
+                    _desc = f"{_desc} {UNCONFIRMED_SENTENCE}"
                 _emit(e, _build_finding(
                     severity="HIGH", host=host, port=port,
                     title="Weak cipher suite on broker TLS endpoint",
-                    description=(
-                        "This broker TLS endpoint negotiates a non-PFS RSA key-exchange "
-                        "or legacy 3DES/RC4/weak-CBC cipher suite. Sessions lack forward "
-                        "secrecy and the underlying RSA key exchange is quantum-vulnerable."
-                    ),
+                    description=_desc,
                     recommendation=(
                         "Broker is negotiating non-PFS RSA / 3DES / RC4 / weak-CBC suites. "
                         "Disable TLS_RSA_WITH_* and legacy ciphers; require TLS 1.2+ AEAD or "

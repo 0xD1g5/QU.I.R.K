@@ -26,6 +26,9 @@ if sys.platform == "win32":
 from quirk.config import load_config, _parse_host_port
 from quirk.config_redaction import credential_is_set  # Phase 192 / OBS-01 / D-05
 from quirk.util.safe_exc import safe_str
+from quirk.util.broker_detail import (  # Phase 277 DETECT-17
+    BROKER_TLS_LABEL_BY_FAMILY, DEFAULT_PORT_FAMILY, broker_tls_detail,
+)
 from quirk.util.scanner_binaries import SCANNER_BINARIES  # Phase 235.1 D-05
 from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
@@ -580,20 +583,28 @@ def _broker_evidence_row(broker_eps):
 
     Review iteration 2 WR-03: only rows whose protocol is in the broker
     family's probe-health set (_FAMILY_SPEC["broker"].protocols) qualify.
-    Cleartext/credential ADVISORY rows, AMQPS, Azure Service Bus and AWS SQS
-    rows carry no scan_error but are never inspected by the health check, so
+    Cleartext/credential ADVISORY rows, Azure Service Bus and AWS SQS rows
+    carry no scan_error but are never inspected by the health check, so
     evidence placed on one of them made a healthy broker read unhealthy.
+    (Phase 277 D-30: AMQPS rows are inspected now, but still come last.)
     """
     from quirk.intelligence.scope_signature import _FAMILY_SPEC
 
     health_protocols = _FAMILY_SPEC["broker"].protocols
+    clean = [
+        e for e in broker_eps
+        if not getattr(e, "scan_error", None)
+        and getattr(e, "protocol", None) in health_protocols
+    ]
+    # Phase 277 D-30: AMQPS joined the family set so its rows classify (a row
+    # whose protocol no family names makes its whole host:port refuse to close).
+    # The evidence still goes to any other clean row first, so a scan with an
+    # AMQPS row beside a healthy Kafka/Redis row places it exactly as before; an
+    # AMQPS row carries it only when no other broker row is clean, so a scan
+    # whose only broker is a RabbitMQ TLS port still reads healthy.
     return next(
-        (
-            e for e in broker_eps
-            if not getattr(e, "scan_error", None)
-            and getattr(e, "protocol", None) in health_protocols
-        ),
-        None,
+        (e for e in clean if getattr(e, "protocol", None) != "AMQPS"),
+        clean[0] if clean else None,
     )
 
 
@@ -1058,6 +1069,57 @@ def _merge_broker_tls_rows(rows):
                 setattr(kept, field, value)
 
 
+_BROKER_LABEL_FAMILY = {v: f for f, v in BROKER_TLS_LABEL_BY_FAMILY.items()}
+
+
+def _decide_broker_label(rows):
+    """Phase 277 DETECT-17 (D-09, D-10, D-23): name one (host, port) after its own greeting.
+
+    ``rows`` are the successful broker TLS rows of one endpoint in driver order
+    (Kafka, RabbitMQ, Redis). Returns them with the row that carries the label
+    first; that row may be relabelled or marked in place. In this order:
+
+    1. a row whose own family answered its greeting (``_family_confirmed`` True)
+       names the endpoint; when two answer, the one owning the port by default,
+       else the first in driver order;
+    2. else the family that owns the port by default, when its row is there;
+    3. else, when the port has a default owner whose row is missing, a row is
+       relabelled with the owner's label;
+    4. else (an unlisted-default port nobody answered) today's first row stays
+       and its ``service_detail`` gets the ``:UNCONFIRMED`` marker.
+
+    A group with no row that was asked (``_family_confirmed`` None everywhere:
+    cloud labels, stubbed rows, rows from before this change) is returned as it
+    came, so those rows read exactly as they did.
+    """
+    if not any(getattr(e, "_family_confirmed", None) is not None for e in rows):
+        return rows
+    port = int(getattr(rows[0], "port", 0) or 0)
+    owner = DEFAULT_PORT_FAMILY.get(port)
+
+    def _fam(e):
+        return _BROKER_LABEL_FAMILY.get(getattr(e, "protocol", None))
+
+    def _first(group):
+        return [group[0]] + [e for e in rows if e is not group[0]]
+
+    answered = [e for e in rows if getattr(e, "_family_confirmed", None) is True and _fam(e)]
+    if answered:
+        win = next((e for e in answered if _fam(e) == owner), answered[0])
+        return [win] + [e for e in rows if e is not win]
+    owned = [e for e in rows if owner and _fam(e) == owner]
+    if owned:
+        return _first(owned)
+    win = rows[0]
+    if owner:
+        label = BROKER_TLS_LABEL_BY_FAMILY[owner]
+        win.protocol = label
+        win.service_detail = broker_tls_detail(label, port)
+    elif _fam(win):
+        win.service_detail = broker_tls_detail(win.protocol, port, unconfirmed=True)
+    return [win] + [e for e in rows if e is not win]
+
+
 def _dedupe_broker_api_error_rows(k, r, rd):
     """Phase 247 review CR-01: one sslyze api-error row per (host, port).
 
@@ -1096,6 +1158,9 @@ def _dedupe_broker_api_error_rows(k, r, rd):
             groups.setdefault((ep.host, ep.port), []).append(ep)
     dropped = set()
     for rows in groups.values():
+        # Phase 277 D-09/D-23: the label is decided per (host, port), also for
+        # a group of one, and the row that carries it goes first.
+        rows = _decide_broker_label(rows)
         if len(rows) > 1:
             _merge_broker_tls_rows(rows)
             dropped.update(id(e) for e in rows[1:])

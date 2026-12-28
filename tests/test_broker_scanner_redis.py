@@ -382,9 +382,12 @@ def test_scan_redis_targets_port_overrides_no_duplicate_on_default_port():
     with patch("quirk.scanner.broker_scanner.scan_one_redis", side_effect=fake_scan_one):
         scan_redis_targets(hosts=["h"], port_overrides={"h": [6379]})
 
+    # Phase 277 D-23: still one plaintext probe (the legacy None mode, not a
+    # second one), now plus one TLS probe, because the operator listed the port
+    # and nothing else asks TLS there.
     port_6379_hits = [p for p in probed if p[1] == 6379]
-    assert len(port_6379_hits) == 1, f"Expected exactly one probe of duplicated default port, got {port_6379_hits}"
-    assert port_6379_hits[0][2] is None
+    assert sorted(m or "" for _h, _p, m in port_6379_hits) == ["", "tls"], port_6379_hits
+    assert [m for _h, _p, m in port_6379_hits].count(None) == 1
 
 
 def test_scan_redis_targets_foreign_family_port_no_crash():

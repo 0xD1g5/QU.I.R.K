@@ -403,11 +403,20 @@ _FAMILY_SPEC: Dict[str, _FamilySpec] = {
         enable_attr="enable_broker",
         evidence_field="broker_scan_json",
         timing_key="broker_scanning",
+        # Phase 277 D-30: AMQPS joins the set. Before, a RabbitMQ TLS row had no
+        # family, so closure refused every finding at its host:port; the label
+        # was never wrong enough to matter while a listed RabbitMQ TLS port was
+        # stored as KAFKA-TLS. ``_broker_evidence_row`` still places
+        # ``broker_scan_json`` on any other clean broker row first.
         protocols=frozenset(
-            {"KAFKA-TLS", "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-TLS", "REDIS-PLAIN"}
+            {"KAFKA-TLS", "KAFKA-PLAIN", "AMQP-PLAIN", "AMQPS", "REDIS-TLS", "REDIS-PLAIN"}
         ),
     ),
 }
+
+# Phase 277 D-30: the broker rows whose label alone says a plaintext listener
+# answered, so the row is its own evidence for its host:port.
+_BROKER_PLAINTEXT_LABELS = frozenset({"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"})
 
 
 # Phase 180 D-14: reverse index built once at import from _FAMILY_SPEC, never
@@ -454,6 +463,18 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
         # is not an observation of the KDC's etypes. Per row only; the estate-wide
         # health (``assess_probe_health``) is unchanged.
         return _kerberos_lists_etypes(value)
+    if family == "broker":
+        # 277 D-30: ``broker_scan_json`` sits on ONE row per scan, so asking it of
+        # the row at a finding's host:port stranded every other broker port. The
+        # row itself is the evidence: no scan_error, and either a TLS version
+        # (the handshake completed) or a plaintext broker label (the family's
+        # own greeting was answered). Per row only; estate-wide health
+        # (``assess_probe_health``) keeps its rule.
+        if getattr(endpoint, "scan_error", None):
+            return False
+        return bool(getattr(endpoint, "tls_version", None)) or (
+            getattr(endpoint, "protocol", None) in _BROKER_PLAINTEXT_LABELS
+        )
     return _has_evidence(value)
 
 
