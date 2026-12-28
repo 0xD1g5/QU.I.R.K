@@ -35,8 +35,8 @@ def _etypes(rows):
 
 
 def _row(realm, etypes, **kw):
-    name = {23: "rc4-hmac", 18: "aes256-cts-hmac-sha1-96"}
-    sev = {23: "HIGH", 18: "SAFE"}
+    name = {3: "des-cbc-md5", 23: "rc4-hmac", 18: "aes256-cts-hmac-sha1-96"}
+    sev = {3: "CRITICAL", 23: "HIGH", 18: "SAFE"}
     rows = [CryptoEndpoint(host=HOST, port=88, protocol="KERBEROS", cert_pubkey_alg=name[e],
                            service_detail=f"etype:{e}:{name[e]}:{sev[e]}", **kw) for e in etypes]
     doc = {"etypes": etypes}
@@ -132,19 +132,58 @@ def test_every_realm_the_finding_was_seen_in_must_be_read_clean(tmp_path, histor
     assert _closed_per_scan(tmp_path, *_scans(history)) == closed
 
 
-def test_a_renamed_host_keeps_its_realm_history(tmp_path):
-    """Old name: A weak, B weak. New name (alias): B clean stays open, then A clean closes."""
+@pytest.mark.parametrize("history, renamed_from, closed", [
+    ("A! B! B A", 3, [0, 0, 1]),        # both found under the old name
+    ("A! B! B", 2, [0, 0]),             # found again under the new name: A is still unread
+    ("A! B! B A", 2, [0, 0, 1]),
+    ("A! A B! B", 3, [1, 0, 1]),        # a closure under the old name ends its history
+    ("A! A B! B", 2, [1, 0, 1]),        # so does one under the new name
+], ids=["both-old", "found-again-new", "found-again-new-then-read", "closed-under-old-name",
+        "closed-under-new-name"])
+def test_a_renamed_host_keeps_its_realm_history(tmp_path, history, renamed_from, closed):
     db = str(tmp_path / "alias.db")
     init_db(db)
     got = []
-    for n, rows in enumerate(_scans("A! B! B A"), 1):
-        if n > 2:
+    for n, rows in enumerate(_scans(history), 1):
+        if n >= renamed_from:
             for r in rows:
                 r.host = "new-" + HOST
         _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
         if n > 1:
-            got.append(compute_closure(db, f"s{n}", aliases={HOST: "new-" + HOST})["closed"])
-    assert got == [0, 0, 1]
+            aliases = {HOST: "new-" + HOST} if n >= renamed_from else {}
+            c = compute_closure(db, f"s{n}", aliases=aliases)
+            got.append(c["closed"] + c["reclosed"])
+    assert got == closed
+
+
+def test_one_scan_that_holds_the_finding_open_and_carried_counts_as_a_detection(tmp_path):
+    """Both names scanned once: the open row wins over the carried one, in either order."""
+    from quirk.intelligence.closure import _kerberos_realms_pending
+    new = "new-" + HOST
+    for k, order in enumerate((("open", "not_observed"), ("not_observed", "open"))):
+        db = str(tmp_path / f"both{k}.db")
+        init_db(db)
+        _persist(db, "s1", _row("A.LAB", WEAK), raw=_KRAW, family="kerberos_scanning")
+        with get_session(db) as s:
+            [old] = s.query(Fingerprint).filter(Fingerprint.scan_run_id == "s1").all()
+            old.state = order[0]
+            s.add(Fingerprint(slug=old.slug, scan_run_id="s1", finding_fingerprint="e" * 64,
+                              host=new, port=88, finding_title=old.finding_title,
+                              state=order[1], observed_at=old.observed_at))
+            s.commit()
+            assert _kerberos_realms_pending(s, old, "s2", new, {HOST: new}) == {"A.LAB"}
+
+
+def test_each_weak_type_has_its_own_realm_history(tmp_path):
+    """RC4 seen in A, DES seen in B: reading A clean resolves RC4 and leaves DES open."""
+    db = str(tmp_path / "types.db")
+    init_db(db)
+    for n, rows in enumerate((_row("A.LAB", WEAK), _row("B.LAB", [3, 18]), _row("A.LAB", CLEAN)), 1):
+        _persist(db, f"s{n}", rows, raw=_KRAW, family="kerberos_scanning")
+        if n > 1:
+            compute_closure(db, f"s{n}")
+    assert _states(db, "s3") == {"Kerberos weak etype: rc4-hmac": "closed",
+                                 "Kerberos weak etype: des-cbc-md5": "not_observed"}
 
 
 def _states(db, scan_id):

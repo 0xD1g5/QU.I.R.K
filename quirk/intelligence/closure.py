@@ -367,39 +367,49 @@ def _live_families_at(session: Any, scan_run_id: str, host: Any, port: Any) -> s
 _KERBEROS_ETYPE_TITLE = "Kerberos weak etype: "
 
 
-def _kerberos_realms_at(session: Any, scan_run_id: str, hosts: Any, port: Any) -> set:
-    """Realms whose etypes the Kerberos rows at these hosts:port list in ``scan_run_id``."""
+def _kerberos_realms_at(
+    session: Any, scan_run_id: str, host: Any, port: Any, aliases: Mapping[str, str]
+) -> set:
+    """Realms whose etypes the Kerberos rows of ``host`` (its current name) at ``port``
+    list in ``scan_run_id``, under whichever name that scan stored it."""
     realms = {
         kerberos_etype_realm(ep.kerberos_scan_json)
         for ep in session.query(CryptoEndpoint)
         .filter(
             CryptoEndpoint.scan_run_id == scan_run_id,
-            CryptoEndpoint.host.in_(hosts),
             CryptoEndpoint.port == port,
             CryptoEndpoint.protocol == "KERBEROS",
         )
         .all()
+        if alias_host(ep.host, aliases) == host
     }
     return realms - {None}
 
 
 def _kerberos_realms_pending(
-    session: Any, row: RemediationItemFingerprint, current_scan_run_id: str, hosts: Any
+    session: Any,
+    row: RemediationItemFingerprint,
+    current_scan_run_id: str,
+    host: Any,
+    aliases: Mapping[str, str],
 ) -> set:
     """Realms this finding was seen in and that no later scan has read without it.
 
     276 D-47/D-48. One KDC can answer for more than one realm, and the finding (host,
-    port, title) does not say which, so its own history does. Replayed since its last
-    closure: a scan that detected it adds the realms read there, a scan that did not
-    (a carried ``not_observed`` row) drops the realms read there. A scan that stored no
-    realm changes nothing. The current scan is left to the caller.
+    port, title) does not say which, so its own history does. Replayed scan by scan
+    since its last closure: a scan that detected it adds the realms read there, a scan
+    that did not (a carried ``not_observed`` row) drops the realms read there. A scan
+    that stored no realm changes nothing. Rows are matched by the host's current name,
+    not by fingerprint: a renamed host's older rows have another fingerprint (D-49).
+    The current scan is left to the caller.
     """
-    pending: set = set()
+    history: Dict[str, set] = {}
     for past in (
         session.query(RemediationItemFingerprint)
         .filter(
             RemediationItemFingerprint.slug == row.slug,
-            RemediationItemFingerprint.finding_fingerprint == row.finding_fingerprint,
+            RemediationItemFingerprint.finding_title == row.finding_title,
+            RemediationItemFingerprint.port == row.port,
             RemediationItemFingerprint.scan_run_id != current_scan_run_id,
         )
         .order_by(
@@ -408,13 +418,16 @@ def _kerberos_realms_pending(
         )
         .all()
     ):
-        if past.state == _CLOSED_STATE:
+        if alias_host(past.host, aliases) == host:
+            history.setdefault(past.scan_run_id, set()).add(past.state)
+    pending: set = set()
+    for past_scan, states in history.items():
+        if _CLOSED_STATE in states:
             pending = set()
-            continue
-        read = _kerberos_realms_at(session, past.scan_run_id, hosts, row.port)
-        if past.state in OPEN_LIKE_STATES:
+        read = _kerberos_realms_at(session, past_scan, host, row.port, aliases)
+        if states.intersection(OPEN_LIKE_STATES):
             pending |= read
-        else:
+        elif _CLOSED_STATE not in states:
             pending -= read
     return pending
 
@@ -833,10 +846,11 @@ def compute_closure(
                 # read again. Etypes of another realm prove nothing about it.
                 # Other findings at this host:port name no etype and are not concerned.
                 if (row.finding_title or "").startswith(_KERBEROS_ETYPE_TITLE):
-                    hosts = {row.host, aliased_host}
                     lost = _kerberos_realms_pending(
-                        session, row, scan_run_id, hosts
-                    ) - _kerberos_realms_at(session, scan_run_id, {aliased_host}, row.port)
+                        session, row, scan_run_id, aliased_host, aliases
+                    ) - _kerberos_realms_at(
+                        session, scan_run_id, aliased_host, row.port, aliases
+                    )
                     if lost:
                         logger.info(
                             "closure: refused - Kerberos realm(s) %r at %s:%s not read "

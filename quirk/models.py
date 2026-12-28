@@ -743,7 +743,7 @@ class RemediationItemFingerprint(Base):
     finding_fingerprint = Column(String(64), nullable=False, index=True)  # Phase 178 SHA256 hex — NOT NULL, see class docstring
     host                = Column(String(255), nullable=True)
     port                = Column(Integer, nullable=True)
-    finding_title       = Column(Text, nullable=True)                     # display only
+    finding_title       = Column(Text, nullable=True)                     # always written; closure reads it (276 D-49)
     state               = Column(String(16), nullable=False)              # open | closed | not_observed — NOT NULL, see class docstring
     observed_at         = Column(DateTime, nullable=True)
 
