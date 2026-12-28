@@ -59,56 +59,80 @@ EVIDENCE_SCHEMA_VERSION = "1.9.0"
 _ADCS_ENUMERATION_AREAS = frozenset({"ca-enumeration", "template-enumeration"})
 
 
-def _adcs_scan_areas(ep: Any) -> Tuple[Optional[str], Optional[str]]:
-    """(not_assessed area, cause) read from an AD CS row's scan JSON, never from its text. An unreadable or
-    mistyped JSON gives (None, None): the row stays an error row and says nothing about its target."""
+def _adcs_scan_info(ep: Any) -> Tuple[Optional[str], Optional[str], int]:
+    """(not_assessed area, cause, entries_read) read from an AD CS row's scan JSON, never from its text.
+
+    The JSON may be a pushed payload: anything but a string of at most 64 KiB holding an object gives
+    (None, None, 0), and ``entries_read`` is an int that is not a bool and not negative, else 0."""
     raw = getattr(ep, "adcs_scan_json", None)
     if not isinstance(raw, str) or not raw or len(raw) > 65536:
-        return None, None
+        return None, None, 0
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
-        return None, None
+        return None, None, 0
     if not isinstance(data, dict):
-        return None, None
-    area, cause = data.get("not_assessed"), data.get("cause")
-    return (area if isinstance(area, str) else None, cause if isinstance(cause, str) else None)
+        return None, None, 0
+    area, cause, read = data.get("not_assessed"), data.get("cause"), data.get("entries_read")
+    if not isinstance(read, int) or isinstance(read, bool) or read < 0:
+        read = 0
+    return (area if isinstance(area, str) else None, cause if isinstance(cause, str) else None, read)
 
 
 def adcs_target_states(endpoints: Sequence[Any]) -> Tuple[Set[int], int]:
     """Phase 278 D-14, D-15, D-43: what the AD CS rows of each host:port say about what was assessed.
 
     Returns (ids of the rows left out of the scan-error count and the assessable endpoints, number of AD CS
-    rows that assessed nothing). A target whose only error says the AD CS containers do not exist ("all" with
-    cause container-not-found) is not a failed scan and not an assessed endpoint: its error row and its
-    coverage-gap rows are waived. A target with one container missing, a refused bind or a refused read is
-    charged as before. A target whose directory was not read at all ("all", or both enumerations lost) has
-    its coverage-gap rows counted as rows that assessed nothing, whatever the order of the rows.
+    rows that assessed nothing). Only an error row or a coverage-gap row (by ``adcs_row_fact``, never by
+    text) can be one of either; a row that states a fact is always evidence.
+
+    * ABSENT target: its only errors are "all" with cause container-not-found, it has no fact row. Those
+      error rows and its gap rows are waived (not a failed scan, not an assessed endpoint). A target that
+      also has a fact row or any other error is not absent; the charging side is chosen, so its rows stay.
+    * UNREAD target: "all" was lost, or both enumerations were, it has no fact row, and no enumeration error
+      reports ``entries_read`` above 0 (a search that read some entries and broke off assessed something).
+      Its gap rows count as rows that assessed nothing, beside every error row.
+    Neither depends on row order or on duplicate rows.
     """
     areas: Dict[Tuple[str, int], Set[str]] = {}
-    absent: Set[Tuple[str, int]] = set()
-    rows: List[Tuple[Tuple[str, int], Any, bool]] = []
+    absent_errors: Dict[Tuple[str, int], int] = {}
+    other_errors: Set[Tuple[str, int]] = set()
+    evidence_targets: Set[Tuple[str, int]] = set()
+    partial: Set[Tuple[str, int]] = set()
+    rows: List[Tuple[Tuple[str, int], Any, str]] = []  # kind: error | gap | other
     for ep in endpoints:
         if str(getattr(ep, "protocol", "") or "").upper() != "ADCS":
             continue
         target = (str(getattr(ep, "host", "") or ""), int(getattr(ep, "port", 0) or 0))
-        is_error = bool(getattr(ep, "scan_error", None))
-        rows.append((target, ep, is_error))
-        if is_error:
-            area, cause = _adcs_scan_areas(ep)
+        if getattr(ep, "scan_error", None):
+            area, cause, read = _adcs_scan_info(ep)
+            rows.append((target, ep, "error"))
             if area:
                 areas.setdefault(target, set()).add(area)
-                if area == "all" and cause == "container-not-found":
-                    absent.add(target)
-    unread = {t for t, a in areas.items() if "all" in a or _ADCS_ENUMERATION_AREAS <= a}
+            if area == "all" and cause == "container-not-found":
+                absent_errors[target] = absent_errors.get(target, 0) + 1
+            else:
+                other_errors.add(target)
+            if area in _ADCS_ENUMERATION_AREAS and read > 0:
+                partial.add(target)
+            continue
+        fact = adcs_row_fact(ep)
+        if fact is not None and fact.kind == "gap":
+            rows.append((target, ep, "gap"))
+        else:
+            rows.append((target, ep, "other"))
+            evidence_targets.add(target)
+    unread = {
+        t for t, a in areas.items()
+        if ("all" in a or _ADCS_ENUMERATION_AREAS <= a) and t not in evidence_targets and t not in partial
+    }
+    absent = {t for t in absent_errors if t not in other_errors and t not in evidence_targets}
     waived: Set[int] = set()
     not_assessed = 0
-    for target, ep, is_error in rows:
-        if is_error:
+    for target, ep, kind in rows:
+        if kind == "error" or (kind == "gap" and target in unread):
             not_assessed += 1
-        elif target in unread:
-            not_assessed += 1
-        if target in absent:
+        if target in absent and kind in ("error", "gap"):
             waived.add(id(ep))
     return waived, not_assessed
 

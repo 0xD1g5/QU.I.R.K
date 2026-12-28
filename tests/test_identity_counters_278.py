@@ -626,3 +626,120 @@ def test_container_absent_target_still_lowers_confidence_through_probe_error(der
     absent = compute_confidence(_measure(_nocert_estate() + _rows_no_container(), derive)[1])
     assert absent["confidence_score"] <= base["confidence_score"]
     assert absent != base
+
+
+# ---------------------------------------------------------------- Task 3 correction: facts are always evidence
+# The scanner writes findings as it reads, so an enumeration error row can stand for a search that broke off
+# part-way (it carries entries_read). Only error rows and coverage-gap rows can assess nothing.
+
+from tests.test_adcs_truth_276 import _weak_der  # noqa: E402
+
+_TPL_ESC1 = [{"type": "searchResEntry", "dn": "CN=T", "raw_attributes": {
+    "cn": [b"T"], "msPKI-Certificate-Name-Flag": [b"1"], "pKIExtendedKeyUsage": [b"1.3.6.1.5.5.7.3.2"]}}]
+
+
+def _rows_facts_then_both_fail(host="adcs-a"):
+    """A weak CA and an ESC1 template were read, then both searches broke off (entries_read 1 each)."""
+    return _rehost(_scan(_ScriptedConn(
+        ca=[_entry("WeakCA", cACertificate=[_weak_der()])], tpl=_TPL_ESC1,
+        ca_exc=RuntimeError("x"), tpl_exc=RuntimeError("y"))), host)
+
+
+def _rows_strong_ca_then_both_fail(host="adcs-a"):
+    return _rehost(_scan(_ScriptedConn(
+        ca=[_entry("GoodCA", cACertificate=[_strong_der()])],
+        ca_exc=RuntimeError("x"), tpl_exc=RuntimeError("y"))), host)
+
+
+def _set_entries_read(rows, value):
+    for r in rows:
+        if r.scan_error:
+            data = json.loads(r.adcs_scan_json)
+            data["entries_read"] = value
+            r.adcs_scan_json = json.dumps(data)
+    return rows
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_facts_found_then_both_searches_fail_keeps_identity_assessed_and_charged(derive):
+    rows = _rows_facts_then_both_fail()
+    assert [json.loads(r.adcs_scan_json).get("entries_read") for r in rows if r.scan_error] == [1, 1]
+    result, ev, findings = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is not None
+    assert ev["adcs_weak_signing_count"] == 1 and ev["adcs_weak_template_count"] == 1
+    assert ev["scan_error"]["count"] == 2 and ev["adcs_coverage_gap_count"] == 4
+    assert _titles(findings, ADCS_CA_HASH, ADCS_CA_RSA) and _titles(findings, *ADCS_TEMPLATE_WEAK)
+    no_errors = [r for r in rows if not r.scan_error]
+    without, _e, _f = _full(_nocert_estate() + no_errors, derive)
+    assert result["score"] <= without["score"], (result["score"], without["score"])
+    assert result["subscores"]["identity_trust"] <= without["subscores"]["identity_trust"]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_partial_read_without_a_bad_entry_is_still_assessed(derive):
+    rows = _rows_strong_ca_then_both_fail()
+    result, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is not None
+    assert ev["adcs_not_assessed_count"] == 2 and ev["scan_error"]["count"] == 2
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_both_fail_with_entries_read_zero_and_only_gaps_is_not_assessed(derive):
+    rows = _set_entries_read(_rows_read_refused(), 0)
+    result, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is None
+    assert ev["adcs_not_assessed_count"] == 6 and ev["scan_error"]["count"] == 2
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+@pytest.mark.parametrize("hostile", [True, False, -3, "9", 1.5, [1], {"a": 1}, None, "not a number"])
+def test_container_hostile_entries_read_counts_as_zero(derive, hostile):
+    rows = _set_entries_read(_rows_read_refused(), hostile)
+    result, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is None
+    assert ev["adcs_not_assessed_count"] == 6
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_entries_read_above_zero_alone_makes_the_target_assessed(derive):
+    rows = _set_entries_read(_rows_read_refused(), 3)
+    result, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is not None
+    assert ev["adcs_not_assessed_count"] == 2
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_plus_an_unrelated_fact_row_is_not_absent(derive):
+    """The same host:port also reported a weak CA (several scans merged): the charging side is chosen, so the
+    gap rows and the error row are charged as before and the fact row is evidence."""
+    fact_rows = [r for r in _rows_facts_then_both_fail() if not r.scan_error and not (r.service_detail or "").startswith("coverage-gap")]
+    rows = _rows_no_container() + fact_rows
+    result, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert result["subscores"]["identity_trust"] is not None
+    assert ev["adcs_coverage_gap_count"] == 4 and ev["scan_error"]["count"] == 1
+    assert ev["adcs_weak_signing_count"] == 1
+    assert ev["adcs_not_assessed_count"] == 1  # the error row only: the gap rows are beside a fact
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_absent_plus_another_error_on_the_target_is_not_absent(derive):
+    rows = _rows_no_container() + [r for r in _rows_bind_refused() if r.scan_error]
+    _r, ev, _f = _full(_nocert_estate() + rows, derive)
+    assert ev["scan_error"]["count"] == 2 and ev["adcs_coverage_gap_count"] == 4
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_container_state_does_not_depend_on_row_order_or_duplicates(derive):
+    base = _rows_no_container()
+    variants = [base, list(reversed(base)), base + [base[0]], [base[0]] + base]
+    seen = set()
+    for rows in variants:
+        _r, ev, _f = _full(_nocert_estate() + rows, derive)
+        seen.add((ev["scan_error"]["count"], ev["adcs_coverage_gap_count"], ev["assessable_endpoint_count"]))
+    assert seen == {(0, 0, 2)}
+    mixed = _rows_facts_then_both_fail()
+    sigs = set()
+    for rows in (mixed, list(reversed(mixed))):
+        r, ev, _f = _full(_nocert_estate() + rows, derive)
+        sigs.add((r["score"], ev["adcs_not_assessed_count"], ev["scan_error"]["count"]))
+    assert len(sigs) == 1
