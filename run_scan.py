@@ -1187,6 +1187,8 @@ def _merge_broker_tls_rows(rows):
 
 
 _BROKER_LABEL_FAMILY = {v: f for f, v in BROKER_TLS_LABEL_BY_FAMILY.items()}
+# The TLS labels the three drivers write for a port they probed (cloud labels excluded).
+_BROKER_DRIVER_TLS_LABELS = frozenset(BROKER_TLS_LABEL_BY_FAMILY.values())
 
 
 def _decide_broker_label(rows):
@@ -1309,6 +1311,25 @@ def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
         if len(rows) > 1:
             _merge_broker_tls_rows(rows)
             dropped.update(id(e) for e in rows[1:])
+
+    # Phase 277 review WR-01 / D-39: a row that completed with neither a version nor
+    # an error (sslyze finished, but the drivers ask only TLS 1.2 and 1.3, so a
+    # TLS 1.0/1.1-only server leaves it empty) never stands beside a successful TLS
+    # row of the same host:port. When no driver got a version, the one row that
+    # names the endpoint stays (the same choice as for successful rows).
+    bare: dict = {}
+    for ep in list(k) + list(r) + list(rd):
+        if (
+            getattr(ep, "protocol", None) in _BROKER_DRIVER_TLS_LABELS
+            and not getattr(ep, "tls_version", None)
+            and not getattr(ep, "scan_error", None)
+        ):
+            bare.setdefault((ep.host, ep.port), []).append(ep)
+    for key, rows in bare.items():
+        if key in groups:
+            dropped.update(id(e) for e in rows)
+            continue
+        dropped.update(id(e) for e in _decide_broker_label(rows)[1:])
 
     def _keep(eps):
         out = []
