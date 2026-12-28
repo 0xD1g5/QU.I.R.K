@@ -1580,8 +1580,8 @@ def get_latest_scan(
     score = ScoreData(
         score=score_raw.get("score"),
         # Phase 194 / D-20: None when genuinely absent is distinguishable from
-        # a computed "POOR". Phase 278 D-16: a live compute exception is the
-        # same absence (None plus `not_computed_reason`), no longer a "POOR".
+        # a computed rating. Phase 278 D-16: a live compute exception is the
+        # same absence (None plus `not_computed_reason`), not a fabricated band.
         rating=score_raw.get("rating"),
         not_computed_reason=not_computed_reason,
         # SCORE-04 / D-09/D-10 (184.4): pass the cap reason through; None means
@@ -1609,7 +1609,8 @@ def get_latest_scan(
         scoring_version_note=score_raw.get("scoring_version_note"),
         calibration_profile=cal_profile,
         calibration_recorded=cal_recorded,
-        calibration_note=cal_note,
+        # Phase 278 D-16: "scored as <profile>" is false for a score not computed.
+        calibration_note=None if score_failed else cal_note,
     )
 
     confidence = ConfidenceData(

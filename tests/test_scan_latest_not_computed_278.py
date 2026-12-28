@@ -151,6 +151,8 @@ def test_evidence_failure(env, monkeypatch, caplog):
     assert body["score"]["not_computed_reason"] == REASON
     assert all(v is None for v in body["score"]["subscores"].values())
     assert body["score"]["drivers"] == []
+    # "scored as balanced" would be false for a score that was not computed.
+    assert body["score"]["calibration_note"] is None
     assert body["confidence"]["confidence_score"] is None
     assert body["confidence"]["confidence_rating"] == "NO_DATA"
     assert body["roadmap"]["nodes"] == []
