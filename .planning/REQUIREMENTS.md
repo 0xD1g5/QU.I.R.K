@@ -63,17 +63,17 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### Broker, certificate key and API targets (DETECT, FUZZ)
 
-- [ ] **DETECT-15**: A host with an open broker port but no TLS port and no explicit broker target is probed, or
+- [x] **DETECT-15**: A host with an open broker port but no TLS port and no explicit broker target is probed, or
   the scan states that it was not (`261222-broker-scanner-skips-broker-only-hosts`).
-- [ ] **DETECT-16**: The plaintext Redis finding says "no auth" only when Redis answered without a password; the
+- [x] **DETECT-16**: The plaintext Redis finding says "no auth" only when Redis answered without a password; the
   retitled finding keeps its remediation and compliance mappings (`261222-redis-no-auth-title-on-noauth-reply`).
-- [ ] **DETECT-17**: Redis over TLS on an override port is recorded as `REDIS-TLS`, not as Kafka or AMQPS
+- [x] **DETECT-17**: Redis over TLS on an override port is recorded as `REDIS-TLS`, not as Kafka or AMQPS
   *(reproduce first)* (`261110-redis-tls-row-never-recorded`).
-- [ ] **DETECT-18**: An RSA-PSS leaf key is identified as RSA-PSS and still raises every finding an RSA key of the
+- [x] **DETECT-18**: An RSA-PSS leaf key is identified as RSA-PSS and still raises every finding an RSA key of the
   same size raises, including "quantum-vulnerable RSA key" (`261117-rsa-pss-keys-reported-as-rsa`,
   `261117-rsa-pss-large-key-no-quantum-vulnerable-finding`). Both halves land together: the evaluator matches
   `"RSA"` exactly, so relabelling alone would remove a finding.
-- [ ] **FUZZ-12**: The REST fuzzer keeps the spec server's base path, so an API at `/v1` is tested under `/v1`
+- [x] **FUZZ-12**: The REST fuzzer keeps the spec server's base path, so an API at `/v1` is tested under `/v1`
   (`261222-fuzzer-base-url-drops-server-path`).
 
 ### OpenAPI findings and scoring 4.3 (SPEC, SCORE)
@@ -154,11 +154,11 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 | KERB-06 | Phase 276 | Complete |
 | KERB-07 | Phase 276 | Complete |
 | LAB-08 | Phase 276 | Complete |
-| DETECT-15 | Phase 277 | Pending |
-| DETECT-16 | Phase 277 | Pending |
-| DETECT-17 | Phase 277 | Pending |
-| DETECT-18 | Phase 277 | Pending |
-| FUZZ-12 | Phase 277 | Pending |
+| DETECT-15 | Phase 277 | Complete |
+| DETECT-16 | Phase 277 | Complete |
+| DETECT-17 | Phase 277 | Complete |
+| DETECT-18 | Phase 277 | Complete |
+| FUZZ-12 | Phase 277 | Complete |
 | SPEC-04 | Phase 278 | Pending |
 | SPEC-05 | Phase 278 | Pending |
 | SCORE-29 | Phase 278 | Pending |
