@@ -184,7 +184,19 @@ Plans:
   3. A single OpenAPI or REST fuzz fact moves the score through one path only; a stored fuzz row with no finding moves it by nothing; identity counters equal the findings they back.
   4. When scoring raises, `/api/scan/latest`, Executive and /print show "not computed" with a reason.
   5. `SCORING_VERSION` is 4.3, the movement table covers rises and falls on the fixture corpus, and `docs/report-interpretation.md` and `docs/configuration.md` match what renders.
-**Plans**: TBD
+**Plans**: 11 plans (278-01-PLAN.md to 278-11-PLAN.md), one after the other
+
+- [ ] 278-01-PLAN.md (wave 1) — Before state: base extract, family census, score baselines, reproductions
+- [ ] 278-02-PLAN.md (wave 2) — OpenAPI rows: declared host and port, Swagger 2, one reader for old and new rows
+- [ ] 278-03-PLAN.md (wave 3) — OpenAPI findings on both derivers, one plaintext finding per scan
+- [ ] 278-04-PLAN.md (wave 4) — OpenAPI closure rules and every surface
+- [ ] 278-05-PLAN.md (wave 5) — Broker weak suites: verdict with names, one shared rule, finding, counter and closure
+- [ ] 278-06-PLAN.md (wave 6) — Email weak suites: two-step check with a deadline, finding and closure per port
+- [ ] 278-07-PLAN.md (wave 7) — Failed scoring reads "Not computed" in the API, dashboard and /print
+- [ ] 278-08-PLAN.md (wave 8) — One charge per fact, and identity counters that match their findings
+- [ ] 278-09-PLAN.md (wave 9) — Live email and broker lab proof
+- [ ] 278-10-PLAN.md (wave 10) — SCORING_VERSION 4.3, goldens once, score movement table
+- [ ] 278-11-PLAN.md (wave 11) — Docs, UAT Series 278, ledger, vault, full suite
 
 ### Phase 279: Identity Cards, Findings Filters & QRAMM Print
 **Goal**: The dashboard and /print never reassure an operator about something that has a finding, failed, or was not assessed.
@@ -214,7 +226,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
 | 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
-| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/TBD | Planning | - |
+| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/11 | In progress | - |
 | 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Not started | - |
 | 280. Release 5.35.0 | 0/TBD | Not started | - |
 

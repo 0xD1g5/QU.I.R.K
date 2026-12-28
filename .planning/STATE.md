@@ -8,7 +8,7 @@ last_activity: "2026-12-28 -- Phase 277 Broker, Certificate Key & API Target Tru
 progress:
   total_phases: 5
   completed_phases: 2
-  total_plans: 19
+  total_plans: 30
   completed_plans: 19
   percent: 40
 ---
@@ -1677,8 +1677,8 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 278 of 276–280 (OpenAPI Findings & SCORING_VERSION 4.3), planning
-Plan: not planned yet
+Phase: 278 of 276–280 (OpenAPI Findings & SCORING_VERSION 4.3), executing
+Plan: 0 of 11 complete
 Status: Phase 277 CLOSED 2026-12-28: verified 5/5 with branch CI green at `edc2491c` (Python CI run 52282258057, Dashboard Quality run 52282262053). Phase 276 CLOSED 2026-12-28: verified 10/10 with branch CI green at `148c91e1` (Python CI run 52222934182, Dashboard Quality run 52222937403). The ledger rows of both stay OPEN until the milestone PR reaches `main` (ledger rule 3).
 Last activity: 2026-12-28. *Earlier:* 2026-12-27 — Milestone v5.35 Detection Truth started on branch `v535-open` (from `origin/main` `245a732e`). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
