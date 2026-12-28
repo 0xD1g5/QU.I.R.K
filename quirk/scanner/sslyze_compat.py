@@ -21,7 +21,8 @@ Public surface:
   classify_sslyze_exception(exc) -> "api_error" | "error"
   classify_sslyze_import_error(exc) -> (reason, exc_type)
   SslyzeOutcome  (reason, exc_type)
-  FALLBACK_API_ERROR / FALLBACK_ERROR / FALLBACK_NO_CONNECTIVITY / FALLBACK_UNAVAILABLE
+  FALLBACK_API_ERROR / FALLBACK_ERROR / FALLBACK_NO_CONNECTIVITY / FALLBACK_UNAVAILABLE /
+  FALLBACK_NO_SSLYZE_SLOT
 """
 from __future__ import annotations
 
@@ -32,6 +33,9 @@ FALLBACK_API_ERROR: Final[str] = "api_error"
 FALLBACK_ERROR: Final[str] = "error"
 FALLBACK_NO_CONNECTIVITY: Final[str] = "no_connectivity"
 FALLBACK_UNAVAILABLE: Final[str] = "unavailable"
+# Phase 278 D-57: no sslyze worker was free for this port (the host already holds its share, or the
+# process limit is reached), so sslyze never ran. Not the server's doing, unlike no_connectivity.
+FALLBACK_NO_SSLYZE_SLOT: Final[str] = "no_sslyze_slot"
 
 # Programming/API-shape errors: the installed sslyze does not match what the
 # scanner expects, as opposed to a network or server problem.

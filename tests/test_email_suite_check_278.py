@@ -419,9 +419,14 @@ def test_deadline_seven_ports_of_one_host_all_stalled_through_scan_email_targets
     assert elapsed < short_deadline + MARGIN, elapsed
     for ep in rows:
         assert ep.tls_version and ep.cipher_suite and ep.cert_subject, ep.port  # D-46 on every port
-        assert ep.tls_suite_check is None and ep.sslyze_fallback == "no_connectivity"
-    # what was left behind: at most one sslyze worker per port (the slots bound it, next test)
-    assert alive_after <= 7
+        assert ep.tls_suite_check is None
+    # D-57: one host keeps at most EMAIL_MAX_SSLYZE_PER_HOST sslyze workers; the stalled server is named for
+    # the ports that ran sslyze, and the others say no worker was free (never "the server stalled")
+    reasons = sorted(ep.sslyze_fallback for ep in rows)
+    assert reasons.count("no_connectivity") == es.EMAIL_MAX_SSLYZE_PER_HOST, reasons
+    assert reasons.count("no_sslyze_slot") == 7 - es.EMAIL_MAX_SSLYZE_PER_HOST, reasons
+    # what was left behind: at most the host's share of sslyze workers (the slots bound it, next test)
+    assert alive_after <= es.EMAIL_MAX_SSLYZE_PER_HOST
     assert _workers_alive("quirk-email-fallback") == 0  # a fallback handshake ends at once
 
 
@@ -469,7 +474,9 @@ def test_left_workers_are_bounded_by_slots_however_many_ports_stall(monkeypatch,
     assert running["started"] == 2, running  # the four others found no free slot inside their deadline
     assert elapsed < short_deadline + MARGIN, elapsed
     assert all(ep.tls_version and ep.cipher_suite for ep in rows)
-    assert all(ep.sslyze_fallback == "no_connectivity" for ep in rows)
+    # the two that ran name the stalled server; the four that found no free worker say so (D-57)
+    reasons = sorted(ep.sslyze_fallback for ep in rows)
+    assert reasons == ["no_connectivity"] * 2 + ["no_sslyze_slot"] * 4, reasons
 
 
 def test_a_slot_is_returned_only_when_the_worker_really_ends():
