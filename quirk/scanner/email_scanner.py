@@ -33,9 +33,11 @@ from quirk.scanner.tls_scanner import (  # D-10: reuse, do NOT duplicate
 from quirk.util.safe_exc import safe_str
 from quirk.scanner.tls_suite_check import (  # Phase 278 D-19: the helper the broker uses
     TLS_SUITE_WEAK,
-    SuiteVerdict,
     encode_weak_names,
     judge_suite_commands,
+    per_command_from_readings,
+    read_suite_command,
+    settle_doubts,
 )
 from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
@@ -48,7 +50,6 @@ from quirk.scanner.sslyze_compat import (
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
     is_weak_cipher_classification,
-    is_weak_tls_suite,
 )
 
 # Phase 265 D-01: bound at import time. Tests @patch the whole poplib module, and
@@ -240,6 +241,10 @@ EMAIL_MAX_SSLYZE_WORKERS = 64
 EMAIL_MAX_FALLBACK_WORKERS = 64
 _SSLYZE_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_SSLYZE_WORKERS)
 _FALLBACK_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_FALLBACK_WORKERS)
+# D-56: the confirmation handshakes of a port (at most four, each bounded by ``email_seconds``) run on
+# their own daemon worker with their own slots, so a peer that stalls them leaves a bounded number behind.
+EMAIL_MAX_CONFIRM_WORKERS = 32
+_CONFIRM_SLOTS = threading.BoundedSemaphore(EMAIL_MAX_CONFIRM_WORKERS)
 
 
 class _WorkerTimeout(Exception):
@@ -313,47 +318,10 @@ def _sslyze_results(request, wait: float):
     return _run_in_daemon(_run, wait, _SSLYZE_SLOTS, "quirk-email-sslyze")
 
 
-def _a_probe_timed_out(attempt) -> bool:
-    """True when sslyze counted a handshake that timed out as a rejected suite.
-
-    sslyze 6 reports a suite whose probe timed out in ``rejected_cipher_suites`` with the message of
-    the timeout, exactly as a suite the server refused, and still marks the command COMPLETED. A
-    command with such a probe has not shown which suites the server accepts, so the verdict must not
-    read it as finished (a 'clean' there could hide a weak suite behind the stall, and closure would
-    believe it). The stored fields are not affected: they keep what the accepted suites show.
-    """
-    try:
-        for rejected in attempt.result.rejected_cipher_suites:
-            if "timed out" in str(getattr(rejected, "error_message", "")).lower():
-                return True
-    except Exception:
-        return False
-    return False
-
-
-def _suite_names_by_command(scan, attrs) -> dict:
-    """``{attr: accepted suite names}`` for the commands of ``attrs`` that COMPLETED; the others are
-    left out (a missing or errored command is never read as 'no suite accepted')."""
-    out: dict = {}
-    for attr in attrs:
-        attempt = getattr(scan, attr, None)
-        if attempt is None:
-            continue
-        try:
-            if attempt.status != ScanCommandAttemptStatusEnum.COMPLETED:
-                continue
-            if _a_probe_timed_out(attempt):
-                continue
-            out[attr] = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
-        except Exception:
-            continue
-    return out
-
-
-def _enumerate_legacy_versions(host, port, starttls_enum, timeout, wait, logger=None) -> dict:
-    """Step two (D-30): TLS 1.0 and 1.1 only, as one more sslyze request. ``{attr: names}`` of the
-    commands that completed; ``{}`` when nothing came back in time. Never raises: a failure here can
-    only leave the verdict of the row NULL (D-46)."""
+def _enumerate_legacy_versions(host, port, starttls_enum, timeout, wait, logger=None):
+    """Step two (D-30): TLS 1.0 and 1.1 only, as one more sslyze request. ``({attr: reading}, result)``
+    of the commands that completed; ``({}, None)`` when nothing came back in time. Never raises: a
+    failure here can only leave the verdict of the row NULL (D-46)."""
     try:
         request = _sslyze_request(
             host, port, starttls_enum, timeout,
@@ -361,15 +329,36 @@ def _enumerate_legacy_versions(host, port, starttls_enum, timeout, wait, logger=
         )
         results = _sslyze_results(request, wait)
         if not results or results[0].scan_status != ServerScanStatusEnum.COMPLETED:
-            return {}
-        return _suite_names_by_command(results[0].scan_result, [a for a, _, _ in _EMAIL_LEGACY_MAP])
+            return {}, None
+        scan = results[0].scan_result
+        readings = {}
+        for attr, _, _ in _EMAIL_LEGACY_MAP:
+            reading = read_suite_command(getattr(scan, attr, None), ScanCommandAttemptStatusEnum.COMPLETED)
+            if reading is not None:
+                readings[attr] = reading
+        return readings, results[0]
     except _WorkerTimeout:
         if logger:
             logger.v(f"email TLS 1.0/1.1 step for {host}:{port} did not finish in time; verdict stays NULL")
     except Exception as exc:
         if logger:
             logger.v(f"email TLS 1.0/1.1 step for {host}:{port} failed ({type(exc).__name__}); verdict stays NULL")
-    return {}
+    return {}, None
+
+
+def _settle_in_time(server_result, readings, deadline_at, control_from=None) -> dict:
+    """D-56 confirmation of the flagged suites in doubt, inside the port's deadline. ``{}`` when nothing
+    is in doubt; ``None`` per command when the confirmation did not finish in time or failed."""
+    pending = [a for a, r in readings.items() if r is not None and r.doubtful]
+    if not pending:
+        return {}
+    try:
+        return _run_in_daemon(
+            lambda: settle_doubts(server_result, readings, deadline_at=deadline_at, control_from=control_from),
+            deadline_at - time.monotonic(), _CONFIRM_SLOTS, "quirk-email-confirm",
+        )
+    except Exception:  # _WorkerTimeout, or anything else: the verdict can only stay NULL (or weak)
+        return {a: None for a in pending}
 
 
 def _scan_one_sslyze_email(
@@ -464,25 +453,17 @@ def _scan_one_sslyze_email(
         weak_present = False
         highest_version: Optional[str] = None
         highest_priority = -999
-        per_command: dict = {}
-        per_command_partial: dict = {}
+        readings: dict = {}
 
         for attr, version_label, priority in _EMAIL_PROTO_MAP:
             attempt = getattr(scan, attr, None)
             if attempt is None:
                 continue
-            try:
-                if attempt.status != ScanCommandAttemptStatusEnum.COMPLETED:
-                    continue
-                names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
-            except Exception:
+            reading = read_suite_command(attempt, ScanCommandAttemptStatusEnum.COMPLETED)
+            if reading is None:
                 continue
-            if not _a_probe_timed_out(attempt):
-                per_command[attr] = names
-            elif names:
-                # a probe timed out: the suites seen are still reported, but the command does not
-                # count as finished for the verdict (and a flagged one among them is still found)
-                per_command_partial[attr] = names
+            readings[attr] = reading  # D-56: what each refusal proves is judged below, not here
+            names = list(reading.names)
             if names:
                 accepted_by_version[version_label] = names
                 all_accepted_ciphers.extend(names)
@@ -550,23 +531,23 @@ def _scan_one_sslyze_email(
         # can change one of its stored fields, so a failure here only leaves the verdict NULL.
         # ----------------------------------------------------------------
         try:
-            first = judge_suite_commands(per_command, _EMAIL_STEP_ONE_ATTRS, _EMAIL_VERSION_OF)
-            partial_weak = {
-                n for names in per_command_partial.values() for n in names if is_weak_tls_suite(n)
-            }
-            if first.verdict == TLS_SUITE_WEAK or partial_weak:
-                # weak without step two (D-30), also when a command with a timed-out probe showed one
-                judged = SuiteVerdict(
-                    TLS_SUITE_WEAK, tuple(sorted(set(first.weak_names) | partial_weak)),
-                    first.accepted_versions, first.finished,
-                )
+            # D-56: a reset, close or timeout is not a refusal. The flagged suites in doubt are confirmed
+            # (inside the deadline); a command that stays in doubt is not finished, so never 'clean'.
+            settled = _settle_in_time(server_result, readings, deadline_at)
+            per_command, partial_weak = per_command_from_readings(readings, settled)
+            first = judge_suite_commands(per_command, _EMAIL_STEP_ONE_ATTRS, _EMAIL_VERSION_OF, partial_weak)
+            if first.verdict == TLS_SUITE_WEAK:
+                judged = first  # weak without step two (D-30), whatever else did not finish
             elif set(_EMAIL_STEP_ONE_ATTRS) <= first.finished:
-                legacy = _enumerate_legacy_versions(
+                legacy, legacy_result = _enumerate_legacy_versions(
                     host, port, starttls_enum, timeout,
                     deadline_at - time.monotonic(), logger,
                 )
+                legacy_settled = _settle_in_time(legacy_result, legacy, deadline_at, control_from=readings)
+                legacy_per, legacy_partial = per_command_from_readings(legacy, legacy_settled)
                 judged = judge_suite_commands(
-                    {**per_command, **legacy}, _EMAIL_ALL_ATTRS, _EMAIL_VERSION_OF
+                    {**per_command, **legacy_per}, _EMAIL_ALL_ATTRS, _EMAIL_VERSION_OF,
+                    partial_weak | legacy_partial,
                 )
             else:
                 judged = None  # a stalled, refused or partial first step: NULL, no second step

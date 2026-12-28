@@ -12,6 +12,9 @@ server received and not by a mock call count:
   ``stalled`` (the peer held it without answering) and ``accepted_at`` (monotonic seconds).
 - ``accepted``, ``peak_live`` (most connections open at one moment) and ``hellos(version)``.
 
+``react`` is a callable ``react(hello, index) -> None | 'reset' | 'close' | 'alert'``, asked for every
+ClientHello (``hello`` has ``max``, ``ciphers`` and ``ids``, the suite ids offered).
+
 ``stall`` is a callable ``stall(phase, hello, index) -> bool`` (``hello`` is None before the ClientHello,
 then a dict ``{"max": "1.2", "ciphers": 2}``: sslyze's per-suite probes offer one suite and the
 signalling value, so ``ciphers <= 2``; its certificate handshakes offer many) asked at three places:
@@ -53,6 +56,18 @@ def parse_client_hello(data: bytes) -> tuple:
     except (IndexError, struct.error):
         pass
     return top, count
+
+
+def parse_cipher_ids(data: bytes) -> tuple:
+    """The cipher suite ids (16 bit) of a peeked ClientHello, ``()`` if the bytes are not one."""
+    try:
+        pos = 11 + 32
+        pos += 1 + data[pos]
+        (n,) = struct.unpack(">H", data[pos:pos + 2])
+        raw = data[pos + 2:pos + 2 + n]
+        return tuple(struct.unpack(">H", raw[i:i + 2])[0] for i in range(0, len(raw) - 1, 2))
+    except (IndexError, struct.error):
+        return ()
 
 
 def parse_client_hello_max(data: bytes) -> str | None:
@@ -103,6 +118,7 @@ class EmailPeer:
         ciphers: str | None = None,
         offer_starttls: bool = True,
         stall=None,
+        react=None,
         stall_cap: float = 120.0,
         certfile: str | None = None,
         keyfile: str | None = None,
@@ -113,6 +129,7 @@ class EmailPeer:
         self.mode = mode
         self.offer_starttls = offer_starttls
         self.stall = stall
+        self.react = react
         self.stall_cap = stall_cap
         self._tmp = None
         if certfile is None or keyfile is None:
@@ -245,6 +262,20 @@ class EmailPeer:
                 return True
         return True
 
+    def _react(self, conn, action: str) -> None:
+        """What a server that does not like a ClientHello does: ``reset`` (TCP RST), ``close`` (a plain FIN
+        with no alert) or ``alert`` (a fatal handshake_failure alert, as a proper TLS server sends)."""
+        if action == "alert":
+            conn.sendall(b"\x15\x03\x03\x00\x02\x02\x28")
+        elif action == "reset":
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        try:
+            if action == "close":
+                conn.recv(16384)  # consume the hello, so the close is a FIN and not a reset
+            conn.close()
+        except OSError:
+            pass
+
     def _readline(self, conn) -> bytes:
         buf = b""
         end = time.monotonic() + 5.0
@@ -369,7 +400,15 @@ class EmailPeer:
             time.sleep(0.005)
         rec["hello_max"], rec["n_ciphers"] = parse_client_hello(data)
         hello = None if rec["hello_max"] is None else {"max": rec["hello_max"], "ciphers": rec["n_ciphers"]}
+        if hello is not None:
+            hello["ids"] = parse_cipher_ids(data)
+            rec["ids"] = hello["ids"]
         if self._maybe_stall(conn, rec, "hello", hello):
+            return
+        action = self.react(hello, rec["index"]) if (self.react and hello is not None) else None
+        if action:
+            rec["reaction"] = action
+            self._react(conn, action)
             return
         conn.settimeout(5.0)
         try:

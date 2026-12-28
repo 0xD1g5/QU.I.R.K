@@ -20,9 +20,11 @@ what it reads back.
 """
 from __future__ import annotations
 
+import logging
 import re
+import time
 from dataclasses import dataclass
-from typing import Collection, Iterable, Mapping, Optional, Sequence
+from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from quirk.util.weak_crypto import (
     WEAK_KIND_BROKEN_CIPHER,
@@ -65,17 +67,20 @@ def judge_suite_commands(
     per_command: Mapping[str, Optional[Sequence[str]]],
     required: Collection[str],
     version_of: Mapping[str, str],
+    partial_weak: Collection[str] = (),
 ) -> SuiteVerdict:
     """Judge the per-command results of one sslyze enumeration.
 
     ``per_command`` maps a command attribute to the suite names it accepted, or None when the
     command did not complete (or was not answered). ``required`` are the commands that must all
     finish for ``clean`` (277 D-41); ``version_of`` names the version each command covers.
-    A flagged suite in any finished command is ``weak``, whatever else failed.
+    A flagged suite in any finished command is ``weak``, whatever else failed. ``partial_weak`` are
+    flagged names seen in commands that did not finish (D-56): they make the verdict ``weak`` too,
+    but never ``clean`` possible.
     """
     finished = set()
     accepted_versions = set()
-    weak = set()
+    weak = {n for n in partial_weak if is_weak_tls_suite(n)}
     for attr, names in per_command.items():
         if names is None:
             continue
@@ -89,6 +94,277 @@ def judge_suite_commands(
     elif set(required) <= finished and accepted_versions:
         verdict = TLS_SUITE_CLEAN
     return SuiteVerdict(verdict, tuple(sorted(weak)), frozenset(accepted_versions), frozenset(finished))
+
+
+# ---------------------------------------------------------------------------
+# Phase 278 D-56: what a rejected suite proves
+# ---------------------------------------------------------------------------
+# sslyze 6 records a suite as rejected also when the probe timed out, or the connection was reset,
+# closed or interrupted, and still marks the command COMPLETED. These are the messages it uses
+# (sslyze/connection_helpers/tls_connection.py); everything else, a timeout above all, proves nothing.
+CONCLUSIVE = "conclusive"
+CONFIRM = "confirm"
+INCONCLUSIVE = "inconclusive"
+_CONFIRM_MESSAGES = frozenset({
+    "server rejected the connection",  # a ConnectionError: reset or closed
+    "server interrupted the tls handshake",
+    "server closed the connection during the tls handshake",
+})
+_CONCLUSIVE_PREFIXES = ("tls alert", "tls error")
+_CONCLUSIVE_MESSAGES = frozenset({"server returned wrong certificate type"})
+_logger = logging.getLogger(__name__)
+
+
+def classify_rejection(message: object) -> str:
+    """``CONCLUSIVE`` for a TLS alert or protocol error (the server answered no), ``CONFIRM`` for a
+    reset, close or interrupted handshake (conclusive only once confirmed), ``INCONCLUSIVE`` for a
+    timeout, an unknown message or no message."""
+    text = str(message or "").strip().lower()
+    if text in _CONFIRM_MESSAGES:
+        return CONFIRM
+    if text.startswith(_CONCLUSIVE_PREFIXES) or text in _CONCLUSIVE_MESSAGES:
+        return CONCLUSIVE
+    return INCONCLUSIVE
+
+
+@dataclass(frozen=True)
+class SuiteReading:
+    """One finished sslyze suite command, read for D-56.
+
+    ``names`` are the accepted suites (stored fields use only these); ``accepted`` their
+    ``(rfc name, openssl name)`` pairs (a control handshake needs one); ``doubtful`` the
+    ``(rfc name, openssl name)`` of the FLAGGED suites that were refused by a reset or close
+    (they need the confirmation); ``inconclusive`` is True when any suite was refused by a timeout,
+    an unknown message, or with no suite object to judge, or the rejected list could not be read.
+    """
+
+    names: tuple
+    accepted: tuple
+    doubtful: tuple
+    inconclusive: bool
+
+
+def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteReading]:
+    """Read one command attempt. None when it did not COMPLETE or its accepted suites cannot be read.
+
+    Never raises. An unreadable ``rejected_cipher_suites`` gives ``inconclusive=True``: a command
+    whose refusals cannot be examined has not shown that nothing weak is accepted.
+    """
+    try:
+        if completed is None:
+            from sslyze import ScanCommandAttemptStatusEnum  # noqa: PLC0415
+
+            completed = ScanCommandAttemptStatusEnum.COMPLETED
+        if attempt is None or attempt.status != completed:
+            return None
+        result = attempt.result
+        names, accepted = [], []
+        for s in result.accepted_cipher_suites:
+            names.append(s.cipher_suite.name)
+            accepted.append((s.cipher_suite.name, str(getattr(s.cipher_suite, "openssl_name", "") or "")))
+    except Exception:
+        return None
+    doubtful: List[tuple] = []
+    inconclusive = False
+    try:
+        rejected = list(result.rejected_cipher_suites)
+    except Exception:
+        return SuiteReading(tuple(names), tuple(accepted), (), True)
+    for r in rejected:
+        try:
+            kind = classify_rejection(getattr(r, "error_message", None))
+            suite = getattr(r, "cipher_suite", None)
+            name = getattr(suite, "name", None)
+            openssl = getattr(suite, "openssl_name", None)
+            if kind == CONCLUSIVE:
+                continue
+            if kind == CONFIRM and isinstance(name, str) and isinstance(openssl, str) and openssl:
+                if is_weak_tls_suite(name):
+                    doubtful.append((name, openssl))
+                continue  # an unflagged suite in doubt cannot hide a weak one
+            inconclusive = True
+        except Exception:
+            inconclusive = True
+    return SuiteReading(tuple(names), tuple(accepted), tuple(doubtful), inconclusive)
+
+
+def _tls_version_name(attr: str) -> Optional[str]:
+    m = re.fullmatch(r"tls_(\d)_(\d)_cipher_suites", str(attr))
+    return f"TLS_{m.group(1)}_{m.group(2)}" if m else None
+
+
+def _handshake(info: Any, attr: str, openssl_names: Sequence[str], deadline_at: float) -> Tuple[str, Optional[str]]:
+    """One handshake of the version ``attr`` names, offering ``openssl_names`` (one per OpenSSL build).
+
+    Returns ``("accepted", negotiated openssl name or None)``, ``("refused", None)`` (the server answered
+    with an alert, an error or a reset) or ``("unknown", None)`` (a timeout, a connection that could not be
+    opened, anything else, no time left). Uses sslyze's own connection (the private-ish
+    ``get_preconfigured_tls_connection``); any failure to use it is the caller's ``unknown``.
+    """
+    from nassl.ssl_client import ClientCertificateRequested, SslClient  # noqa: PLC0415
+    from sslyze.errors import ServerRejectedTlsHandshake, ServerTlsConfigurationNotSupported  # noqa: PLC0415
+    from sslyze.plugins.openssl_cipher_suites._tls12_workaround import (  # noqa: PLC0415
+        WorkaroundForTls12ForCipherSuites,
+    )
+    from sslyze.server_connectivity import TlsVersionEnum  # noqa: PLC0415
+
+    version_name = _tls_version_name(attr)
+    version = getattr(TlsVersionEnum, version_name or "", None)
+    if version is None:
+        return "unknown", None
+    groups: Dict[bool, List[str]] = {}
+    for name in openssl_names:
+        if version == TlsVersionEnum.TLS_1_3:
+            legacy = False
+        elif version == TlsVersionEnum.TLS_1_2:
+            legacy = bool(WorkaroundForTls12ForCipherSuites.requires_legacy_openssl(name))
+        else:
+            legacy = True
+        groups.setdefault(legacy, []).append(name)
+    outcomes: List[Tuple[str, Optional[str]]] = []
+    for legacy, names in groups.items():
+        if time.monotonic() >= deadline_at:
+            outcomes.append(("unknown", None))
+            continue
+        connection = info.get_preconfigured_tls_connection(
+            override_tls_version=version, should_use_legacy_openssl=legacy
+        )
+        client = connection.ssl_client
+        joined = ":".join(names)
+        if isinstance(client, SslClient) and version == TlsVersionEnum.TLS_1_3:
+            client.set_ciphersuites(joined)
+        else:
+            client.set_cipher_list(joined)
+        negotiated: Optional[str] = None
+        try:
+            connection.connect()
+            try:
+                negotiated = client.get_current_cipher_name()
+            except Exception:
+                negotiated = None
+            outcomes.append(("accepted", negotiated))
+        except (ServerTlsConfigurationNotSupported, ClientCertificateRequested):
+            # the server accepted the suite; sslyze refused its DH parameters or no certificate was given
+            try:
+                negotiated = client.get_current_cipher_name()
+            except Exception:
+                negotiated = None
+            outcomes.append(("accepted", negotiated))
+        except ServerRejectedTlsHandshake as exc:
+            kind = classify_rejection(getattr(exc, "error_message", None))
+            outcomes.append(("refused", None) if kind != INCONCLUSIVE else ("unknown", None))
+        except Exception:
+            outcomes.append(("unknown", None))
+        finally:
+            try:
+                connection.close()
+            except Exception:
+                pass
+    for status, negotiated in outcomes:
+        if status == "accepted":
+            return "accepted", negotiated
+    if outcomes and all(status == "refused" for status, _ in outcomes):
+        return "refused", None
+    return "unknown", None
+
+
+def _server_connectivity_info(server_result: Any) -> Any:
+    from sslyze.server_connectivity import ServerConnectivityInfo  # noqa: PLC0415
+
+    return ServerConnectivityInfo(
+        server_location=server_result.server_location,
+        network_configuration=server_result.network_configuration,
+        tls_probing_result=server_result.connectivity_result,
+    )
+
+
+def _pick_control(readings: Mapping[str, Optional[SuiteReading]]) -> Optional[Tuple[str, str]]:
+    """A ``(command attr, openssl name)`` of a suite known to be accepted, TLS 1.2 before 1.3."""
+    for attr in sorted(readings, key=lambda a: (a != "tls_1_2_cipher_suites", a)):
+        rd = readings[attr]
+        if rd is None or _tls_version_name(attr) in (None, "TLS_1_0", "TLS_1_1"):
+            continue
+        for _, openssl in rd.accepted:
+            if openssl:
+                return attr, openssl
+    return None
+
+
+def settle_doubts(
+    server_result: Any,
+    readings: Mapping[str, Optional[SuiteReading]],
+    *,
+    deadline_at: float,
+    control_from: Optional[Mapping[str, Optional[SuiteReading]]] = None,
+) -> Dict[str, Optional[tuple]]:
+    """The confirmation of D-56 for every command whose reading has flagged suites in doubt.
+
+    Per such version: one handshake offering all of them. Accepted: ``(negotiated rfc name,)``, a weak
+    suite found. Refused again: one control handshake with a suite known to be accepted; if the control
+    is accepted the refusal was real and the result is ``()``. Anything else, or any failure of the
+    sslyze API, is ``None``: the command stays unfinished and the verdict can only be NULL (or weak).
+    Never raises. ``control_from`` are the readings to pick the control from (default ``readings``);
+    the second step of email asks with the first step's.
+    """
+    out: Dict[str, Optional[tuple]] = {}
+    pending = {a: r for a, r in readings.items() if r is not None and r.doubtful}
+    if not pending:
+        return out
+    if any(is_weak_tls_suite(n) for r in readings.values() if r is not None for n in r.names):
+        return out  # a weak suite is already found and is kept whatever else failed: no extra connection
+    try:
+        info = _server_connectivity_info(server_result)
+        control = _pick_control(control_from if control_from is not None else readings)
+    except Exception as exc:
+        _logger.debug("suite confirmation unavailable (%s): verdict stays NULL", type(exc).__name__)
+        return {a: None for a in pending}
+    for attr, rd in pending.items():
+        try:
+            names_by_openssl = {o: r for r, o in rd.doubtful}
+            status, negotiated = _handshake(info, attr, list(names_by_openssl), deadline_at)
+            if status == "accepted":
+                rfc = names_by_openssl.get(negotiated or "") or rd.doubtful[0][0]
+                out[attr] = (rfc,)
+            elif status == "refused" and control is not None:
+                c_attr, c_name = control
+                c_status, _ = _handshake(info, c_attr, [c_name], deadline_at)
+                out[attr] = () if c_status == "accepted" else None
+            else:
+                out[attr] = None
+        except Exception as exc:
+            _logger.debug("suite confirmation failed (%s): verdict stays NULL", type(exc).__name__)
+            out[attr] = None
+    return out
+
+
+def per_command_from_readings(
+    readings: Mapping[str, Optional[SuiteReading]],
+    settled: Mapping[str, Optional[tuple]],
+) -> Tuple[Dict[str, List[str]], Set[str]]:
+    """``(per_command, partial_weak)`` for :func:`judge_suite_commands`.
+
+    A command is finished (in ``per_command``, its accepted names plus any weak suite the confirmation
+    found) when it has no inconclusive refusal and every flagged suite in doubt was settled. Otherwise
+    it is not finished, and the flagged names it still showed are returned in ``partial_weak``. A
+    command that did not complete (None) is absent.
+    """
+    per_command: Dict[str, List[str]] = {}
+    partial: Set[str] = set()
+    for attr, rd in readings.items():
+        if rd is None:
+            continue
+        names = list(rd.names)
+        found = settled.get(attr) if rd.doubtful else ()
+        if found:
+            names.extend(n for n in found if n not in names)
+        unsettled = rd.inconclusive or (bool(rd.doubtful) and attr not in settled) or (
+            bool(rd.doubtful) and settled.get(attr) is None
+        )
+        if unsettled:
+            partial.update(n for n in names if is_weak_tls_suite(n))
+        else:
+            per_command[attr] = names
+    return per_command, partial
 
 
 def is_valid_suite_name(name: object) -> bool:

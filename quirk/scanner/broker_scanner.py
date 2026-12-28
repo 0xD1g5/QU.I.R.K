@@ -45,6 +45,9 @@ from quirk.scanner.tls_suite_check import (  # Phase 278 D-20: the verdict helpe
     TLS_SUITE_WEAK,
     encode_weak_names,
     judge_suite_commands,
+    per_command_from_readings,
+    read_suite_command,
+    settle_doubts,
 )
 from quirk.util.weak_crypto import (  # Phase 77 D-05 — closes scanners-protocol/IN-05
     is_pfs_cipher,
@@ -490,6 +493,11 @@ _BROKER_PROTO_MAP = [
 # sslyze probe for Kafka TLS ports (9093, 9094)
 # ---------------------------------------------------------------------------
 
+# Phase 278 D-56: the confirmation of the flagged suites a broker reset or closed on (at most two
+# handshakes per TLS version, each bounded by the scan's network timeout) must finish within this.
+BROKER_CONFIRM_SECONDS = 120.0
+
+
 def _scan_one_sslyze_broker(
     host: str,
     port: int,
@@ -578,19 +586,17 @@ def _scan_one_sslyze_broker(
         # stored row (version, suite, flags, ``_enumerated``) keeps judging TLS 1.2
         # and 1.3 only, so the TLS 1.0/1.1 results move no row, score or finding.
         # Phase 278 D-20: the verdict itself and the weak names come from the shared helper.
-        per_command: dict = {}
+        readings: dict = {}
 
         for attr, version_label, priority in _BROKER_PROTO_MAP:
             attempt = getattr(scan, attr, None)
             if attempt is None:
                 continue
-            try:
-                if attempt.status != ScanCommandAttemptStatusEnum.COMPLETED:
-                    continue
-                names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
-            except Exception:
+            reading = read_suite_command(attempt, ScanCommandAttemptStatusEnum.COMPLETED)
+            if reading is None:
                 continue
-            per_command[attr] = names
+            names = list(reading.names)
+            readings[attr] = reading  # Phase 278 D-56: what each refusal proves is judged below
             if attr not in _BROKER_STORED_ATTRS:
                 continue
             finished.add(attr)
@@ -614,8 +620,18 @@ def _scan_one_sslyze_broker(
         # D-41: "clean" needs all four commands finished, at least one accepted suite
         # in total and none flagged; a flagged suite in any version is "weak".
         # Phase 278 D-38: a weak verdict is stored with the names that made it weak.
+        # Phase 278 D-56: a reset, close or timeout is not a refusal. The flagged suites in doubt are
+        # confirmed (bounded by BROKER_CONFIRM_SECONDS); a command left in doubt is not finished.
+        try:
+            settled = settle_doubts(
+                server_result, readings, deadline_at=time.monotonic() + BROKER_CONFIRM_SECONDS,
+            )
+        except Exception:
+            settled = {a: None for a, r in readings.items() if r is not None and r.doubtful}
+        per_command, partial_weak = per_command_from_readings(readings, settled)
         judged = judge_suite_commands(
             per_command, [a for a, _, _ in _BROKER_PROTO_MAP], {a: v for a, v, _ in _BROKER_PROTO_MAP},
+            partial_weak,
         )
         ep._accepted_versions = set(judged.accepted_versions)  # transient, not a mapped column
         if judged.verdict is not None:
