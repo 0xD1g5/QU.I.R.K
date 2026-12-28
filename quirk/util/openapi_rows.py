@@ -23,7 +23,6 @@ and report can use it without the ``[api]`` extra.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
@@ -57,7 +56,6 @@ __all__ = [
     "operations_note",
     "primary_server",
     "read_openapi_rows",
-    "redact_userinfo",
     "server_note",
 ]
 
@@ -74,9 +72,6 @@ MAX_LISTED_OPERATIONS = 20
 MAX_OPERATION_TEXT = 200
 MAX_SCHEME_NAME = 100
 
-# A run of user-info-looking text before an "@": removed from log text (278-02).
-_USERINFO = re.compile(r"[^\s\"'/<>@]+@")
-
 
 # ---------------------------------------------------------------------------
 # text safety
@@ -90,14 +85,6 @@ def clean_text(value: Any, limit: int) -> str:
         return ""
     text = "".join(ch if ch.isprintable() else " " for ch in text)
     return text.replace("|", "/")[:limit]
-
-
-def redact_userinfo(text: Any) -> str:
-    """Remove anything that looks like ``user:pw@`` from a message (logs, errors)."""
-    try:
-        return _USERINFO.sub("***@", str(text))
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -116,9 +103,12 @@ def primary_server(servers: Sequence[SpecServer]) -> Optional[SpecServer]:
     return servers[0] if servers else None
 
 
-def operations_note(operations: Sequence[Any]) -> str:
-    """``tls_enum_notes`` text for the one unauthenticated-operations row."""
-    total = len(operations)
+def operations_note(total: int, operations: Sequence[Any]) -> str:
+    """``tls_enum_notes`` text for the one unauthenticated-operations row.
+
+    ``total`` is the count of all operations; ``operations`` is the bounded list the
+    writer kept (D-53), cut again here to the row's limits.
+    """
     listed = [clean_text(op, MAX_OPERATION_TEXT) for op in operations[:MAX_LISTED_OPERATIONS]]
     payload = {"total": total, "operations": listed, "omitted": total - len(listed)}
     return NOTES_OPERATIONS_PREFIX + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

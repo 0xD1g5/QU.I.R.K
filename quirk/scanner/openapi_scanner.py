@@ -25,6 +25,7 @@ Graceful degradation (Pitfall 4):
 from __future__ import annotations
 
 import logging
+import re
 import os
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -47,6 +48,8 @@ from quirk.scanner.target_outcome import (
     outcome_for_url_guard,
 )
 from quirk.util.openapi_rows import (
+    MAX_LISTED_OPERATIONS,
+    MAX_OPERATION_TEXT,
     MAX_SCHEME_NAME,
     SERVICE_PLAINTEXT_SERVER,
     SERVICE_SECURITY_SCHEME_PREFIX,
@@ -55,7 +58,6 @@ from quirk.util.openapi_rows import (
     is_spec_loopback,
     operations_note,
     primary_server,
-    redact_userinfo,
     server_note,
 )
 from quirk.util.outbound_fetch import OutboundFetchRejected, fetch_validated
@@ -63,6 +65,10 @@ from quirk.util.safe_exc import safe_str
 from quirk.util.url_allowlist import _redact_url_preview, validate_external_url
 
 logger = logging.getLogger(__name__)
+
+# A validator keyword ("type", "required", ...) that is safe to log (D-53).
+_PLAIN_KEYWORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,30}")
+_REF_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,15}(?=:)")
 
 # Hard limit: reject specs over 10 MB before parse (SPEC-03 DoS guard, T-94-07).
 MAX_SPEC_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -126,11 +132,13 @@ def _assert_no_external_refs(spec_dict: dict) -> None:
     refs = _collect_refs(spec_dict)
     external = [r for r in refs if not str(r).startswith("#")]
     if external:
-        first_safe = _redact_url_preview(str(external[0]))
+        # No text of the document goes into the message (D-53): only the kind.
+        scheme = _REF_SCHEME.match(str(external[0]))
+        kind = f"{scheme.group(0).lower()}: URL" if scheme else "relative path"
         raise SpecParsingError(
             f"Spec contains {len(external)} external $ref(s) — blocked to prevent SSRF. "
             f"Only intra-document refs (#/...) are permitted. "
-            f"First rejected: {first_safe!r}"
+            f"First rejected is a {kind}."
         )
 
 
@@ -278,9 +286,16 @@ def _parse_spec_dict(raw_bytes: bytes) -> dict:
     try:
         result = yaml.safe_load(raw_bytes)
     except Exception as exc:
+        # The parser echoes the offending lines of the document: say only where (D-53).
+        mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
+        line, column = getattr(mark, "line", None), getattr(mark, "column", None)
+        where = (
+            f" at line {line + 1}, column {column + 1}"
+            if isinstance(line, int) and isinstance(column, int) else ""
+        )
         raise SpecParsingError(
-            f"Spec YAML/JSON parse error: {safe_str(exc)}"
-        ) from exc
+            f"Spec YAML/JSON parse error: {type(exc).__name__}{where}"
+        ) from None
     if not isinstance(result, dict):
         raise SpecParsingError(
             f"Spec did not parse as a dict (got {type(result).__name__!r})."
@@ -304,10 +319,13 @@ def _validate_spec_lenient(spec_dict: dict) -> None:
     except Exception as exc:
         # Lenient: log warning but continue with raw spec dict
         # The validator echoes parts of the document (a server URL or host with
-        # user:pw@ in it): never log that (278-02).
+        # user:pw@ in it): log no text taken from it, only the exception class and
+        # a short plain validator keyword (278-03 D-53).
+        keyword = getattr(exc, "validator", None)
+        keyword = keyword if isinstance(keyword, str) and _PLAIN_KEYWORD.fullmatch(keyword) else ""
         logger.warning(
-            "OpenAPI spec structural validation warning (continuing): %s",
-            redact_userinfo(safe_str(exc))[:500],
+            "OpenAPI spec structural validation warning (continuing): %s %s",
+            type(exc).__name__, keyword,
         )
 
 
@@ -401,6 +419,7 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
         paths = {}
     http_methods = {"get", "post", "put", "delete", "patch", "options", "head", "trace"}
     unauthenticated: List[str] = []
+    unauthenticated_total = 0
 
     for path_str, path_item in paths.items():
         if not isinstance(path_item, dict):
@@ -408,11 +427,16 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
         # Handle $ref-resolved path items (if any remain after guard)
         if "$ref" in path_item:
             continue
+        seen_methods: set = set()
         for method, operation in path_item.items():
             if not isinstance(method, str) or method.lower() not in http_methods:
                 continue
             if not isinstance(operation, dict):
                 continue
+            # "get" and "GET" in one path item are one operation (D-53): the first counts.
+            if method.lower() in seen_methods:
+                continue
+            seen_methods.add(method.lower())
             # Per-operation security overrides global. Empty list [] means "no auth required".
             op_security = operation.get("security")
             if op_security is None:
@@ -422,16 +446,20 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
                 effective_security = op_security
 
             if not effective_security:  # empty list or no security at all
-                unauthenticated.append(f"{method.upper()} {path_str}")
+                # Count as an integer; keep only the first few, each cut BEFORE it
+                # is formatted, so a huge path cannot multiply memory (D-53).
+                unauthenticated_total += 1
+                if len(unauthenticated) < MAX_LISTED_OPERATIONS:
+                    unauthenticated.append(f"{method.upper()} {str(path_str)[:MAX_OPERATION_TEXT]}")
 
-    if unauthenticated:
+    if unauthenticated_total:
         endpoints.append(CryptoEndpoint(
             host=primary_host,
             port=primary_port,
             protocol="OPENAPI",
             service_detail=SERVICE_UNAUTHENTICATED_OPERATIONS,
             severity="MEDIUM",
-            tls_enum_notes=operations_note(unauthenticated),
+            tls_enum_notes=operations_note(unauthenticated_total, unauthenticated),
             scanned_at=_now,
         ))
 
