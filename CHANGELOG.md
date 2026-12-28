@@ -10,7 +10,46 @@ The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say
 check. The first scan after upgrading can show new scan errors, and lower confidence, on targets where checks were
 silently lost before. Scoring rules are unchanged.
 
+The broker scanner now probes broker-only hosts, names the type of a TLS broker from its own greeting, and
+closes a weak-cipher finding only on proof. RSA-PSS certificate keys and API fuzzing under the spec's base path
+are handled as what they are. **A scan now contacts the broker default ports (Kafka 9092 to 9094, RabbitMQ 5672 and
+5671, Redis 6379 and 6380) on more hosts than before.** Scoring rules are unchanged.
+
+### Changed
+
+- Broker scanner: every target host on which the port scan found any open port is now probed on the broker default
+  ports, not only hosts with a TLS listener, a recorded plaintext Redis or a `broker_targets` entry. No new port is
+  added. RabbitMQ credentials and the management probe still go only to those three kinds of host, also with
+  `allow_cleartext_broker_probe` on, and a host probed only because some port was open gets a TLS row only when the
+  broker answered its own greeting. A broker that demands a client certificate on such a host leaves no row: name it
+  in `connectors.broker_targets`. Hosts left out are named in one INFO finding, "Broker scanner did not probe some
+  target hosts" (also when no host has an open port, where the scan ends early, prints the notice and shows it as the
+  broker scanner's coverage detail on the job page; and with nmap discovery for hosts that answered with nothing
+  open). The notice says what is true on its path: the phase ran, the scan ended early, or the scan was resumed.
+- Redis: a plaintext Redis that answers `-NOAUTH` or `-DENIED` is titled "Plaintext Redis listener" and described by what
+  it answered; `+PONG` keeps "Plaintext Redis listener (no auth)". Severity, remediation and closure identity are the
+  same, so a change of title is never shown as a change, in closure, tickets, Trends or Compare.
+- RSA-PSS certificate keys are stored and shown as `RSA-PSS` with their size, and raise every finding an RSA key of
+  that size raises. A CBOM made after a rescan names the key component `RSA-PSS-2048` where it said `RSA-2048`; a
+  filter or diff on the old name sees a new one. Old scans keep `RSA` until rescanned.
+- REST fuzzing sends its probes under the base path of the OpenAPI spec (for example `/v1`); the scheme, host and port
+  still come only from the configured target. The consent prompt now shows a `Base URL:` line, and a
+  `Base path note:` line when the spec's path was refused. An API under a prefix that used to answer 404 can now show an
+  `hsts_missing` finding.
+
 ### Fixed
+
+- Broker TLS rows on a port you list in `broker_targets` are named after the broker that answers (Redis PING, Kafka
+  ApiVersions, AMQP header), so a TLS Redis reads REDIS-TLS and RabbitMQ AMQPS instead of KAFKA-TLS. A port nobody
+  answers keeps a best-guess label, and the finding says the type could not be confirmed. A Redis TLS row on a
+  listed port is now recorded at all.
+- "Weak cipher suite on broker TLS endpoint" closes only after a complete rescan of that port (TLS 1.0 to 1.3, every
+  command finished, at least one suite accepted, none weak) or when the port now answers in plaintext only. Before, any
+  broker row with a TLS version closed it, also when TLS 1.3 had been added beside the same weak suites. The first
+  rescan after upgrading is needed before an old finding can close. Each enumerated TLS broker port costs about 400
+  extra connections, and brokers may log many failed handshakes while it runs. A weak suite that is not the stored
+  suite still raises no finding.
+- Two broker rows with no TLS version never stand beside a successful row of the same host and port.
 
 - AD CS: a CA certificate returned as `cACertificate;binary`, or under any other attribute option, is now read, so a
   CA with a weak signature hash or a small RSA key is reported instead of being skipped.

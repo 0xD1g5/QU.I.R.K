@@ -74,7 +74,7 @@ everything else ships **off with a stated reason**:
   empty target list — they do nothing until you populate `jwt_targets`, `container_targets`,
   `source_targets`, `dnssec_targets`, or `saml_targets` respectively.
 - **Email and broker connectors (`enable_email`, `enable_broker`) are on, and unlike the five
-  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
+  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port or any other open port (Phase 277), so a scan contacts the broker default ports on more hosts than before, and names the target hosts it did not probe in an INFO notice. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
   dedicated target list; broker now does — **`connectors.broker_targets`** (Phase 190, TRIAGE-06)
   lets you name explicit `host`/`host:port` entries that are probed *in addition to* each broker
   family's hardcoded default ports (`broker_azure_namespaces`/`broker_sqs_regions` similarly
@@ -2201,6 +2201,93 @@ scanner's default and `broker_targets` ports. Such a port reads HIGH
 the broker scanner is off, and there is one row per host and port. A fingerprint cache entry
 written before the upgrade keeps its old classification until the cache is refreshed.
 
+**Redis titles (Phase 277).** The title follows what the server answered to the PING. A `+PONG`
+keeps "Plaintext Redis listener (no auth)". A `-NOAUTH` or `-DENIED` reply, and an old stored row
+that did not record the reply, read "Plaintext Redis listener", and the text says what is known: a
+password is asked for but it and the data cross the network in clear text (`-NOAUTH`); protected mode
+refused this remote client but the listener is reachable in plaintext (`-DENIED`); the reply was not
+recorded, rescan to record it. Severity stays HIGH. Both titles are the same item for closure,
+tickets, Trends and Compare, so a listener that gains a password, or an old finding rescanned under
+the new title, is never shown as closed and reopened. `-NOPERM` is still not read as Redis.
+
+**Which hosts it probes (Phase 277).** The broker scanner probes every host where the port scan
+found a TLS listener or any other open port, the host of a recorded plaintext Redis, and every host
+named in `connectors.broker_targets`. This contacts the broker default ports (Kafka 9092, 9093,
+9094; RabbitMQ 5672, 5671; Redis 6379, 6380) on more hosts than before; it adds no new port. A
+refused port costs nothing, a silent one a few seconds.
+RabbitMQ credentials, default or configured, and the management probe go to three kinds of host
+only: one with a TLS listener, one where the scan recorded a plaintext Redis, and one named in
+`broker_targets`. A host probed only because some port was open never gets them, also with
+`allow_cleartext_broker_probe` on. Such a host gets a broker TLS row only when the broker answered
+its own greeting, so a broker that demands a client certificate there leaves no row: name it in
+`broker_targets` to keep it. Hosts left out are named in the INFO notice "Broker scanner did not probe
+some target hosts" (up to ten names, then a count). Three texts exist, one per path, and each says
+only what is true on its path:
+
+- the phase ran, and these hosts had no open port among the ports the scan checked: "No open port was
+  found on them among the ports this scan checked, so the broker scanner did not contact them. To
+  probe a broker-only host, name it in connectors.broker_targets (host, or host:port for a
+  non-default port)."
+- the scan ended early because no host had an open port (with nmap discovery the notice also names
+  hosts that answered but had nothing open): "The scan ended before the broker check because no host
+  had an open port among the ports it checked, so connectors.broker_targets was not probed either.
+  Add the broker's port to the scanned ports (scan.ports_tls), then re-scan." The scan prints this,
+  writes no results and no report, and the job page shows it as the broker scanner's coverage
+  detail. Adding the port to `scan.ports_tls` helps in the default and `custom` nmap port scopes
+  only: with `top1000` nmap ignores `scan.ports_tls`, and with `all` it already checks every port.
+- a resumed scan: "No open port is on record for them in this resumed scan, so the broker scanner
+  did not contact them. To probe a broker-only host, name it in connectors.broker_targets (host, or
+  host:port for a non-default port), or re-run the scan from the start."
+
+These hosts were not checked; the notice does not mean they are clean.
+
+**How a listed TLS port gets its label (Phase 277).** On a port you list in `broker_targets` the
+scanner finishes the TLS handshake and then sends each family's own harmless greeting (Redis PING,
+Kafka ApiVersions request, AMQP header; no credential). The family that answers names the row: a
+TLS Redis on 26380 reads REDIS-TLS, not KAFKA-TLS as before. If none answers, for example because a
+client certificate is required, the port's default family names it, else the first family, and the
+row says "type could not be confirmed". That marker appears in the "Weak cipher suite on broker TLS
+endpoint" description as one sentence ("The type of broker on this port could not be confirmed: it
+answered none of the Kafka, AMQP or Redis greetings, so the protocol label is a best guess."). The
+Motion page does not show the marker yet.
+
+**When "Weak cipher suite on broker TLS endpoint" closes (Phase 277).** The finding is raised from
+the one suite the broker row stores, but it closes only on proof about all suites. A rescan closes
+it when the scan finished a complete suite enumeration of that host and port (TLS 1.0, 1.1, 1.2 and
+1.3, all four finished) that accepted at least one suite and found no weak one, or when the port now
+answers in plaintext only (the plaintext finding then applies). The verdict is stored per row as
+`broker_suite_check` (`clean`, `weak`, or empty). It stays open although the server was fixed when:
+
+- the finding comes from a scan made before this release: the verdict is empty, and one complete
+  rescan after the fix is needed;
+- the check was partial or failed: sslyze failed or a cipher command did not finish;
+- a weak suite is still accepted in any protocol version, for example when TLS 1.3 was enabled and
+  the weak TLS 1.2 suites were left in place;
+- the port is a default Redis port (6379 or 6380) that you did not list and that did not answer the
+  greeting: the enumeration only runs after the PING was answered;
+- the same port is also seen by the TLS scanner: that scanner's findings close only in a deep TLS
+  scan (`scan.tls_enum_mode: deep`), and a port that both scanners report closes only when both
+  rechecked it. In fast mode the broker finding at such a port reads `not_observed`, measured live
+  on the chaos lab.
+
+**Cost of the check.** For every TLS broker port the enumeration makes about 400 connections
+(measured 413 on a default Redis port, of which about 405 are failed handshakes), because sslyze tries
+every cipher suite of four protocol versions one by one. On loopback this took 0.01 to 0.25 s per
+port; over a network allow a few seconds per port. A broker phase over eight listed ports on one lab
+host took 222 s on the previous release and 230 s on this one (the same 230 s with and without the
+complete-check rule), almost all of it in default ports that refuse or stay silent. **Brokers may
+log many failed handshakes** while the check runs: the lab's Redis servers logged hundreds of "no
+shared cipher" lines, Kafka logged "Unexpected error ... closing connection" warnings and RabbitMQ
+logged "client unexpectedly closed TCP connection" warnings. The lab brokers stayed healthy and
+answered afterwards, also after 400 extra connections on each of their four TLS ports.
+
+**A weak suite beside a better one may raise no finding.** A broker that accepts a weak suite but
+negotiates a better one first, for example a server that offers TLS 1.3 and still accepts weak TLS
+1.2 suites, stores the better suite and may raise no "Weak cipher suite on broker TLS endpoint"
+finding, although the verdict says `weak` and the finding cannot close. Raising it moves scores and
+is planned for the next scoring release (ledger row
+261228-broker-weak-suite-not-stored-raises-no-finding).
+
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
 (`host` / `host:port` / `[ipv6]:port`). Declared ports are probed *in addition to* the
@@ -2337,7 +2424,8 @@ spec.
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
 (`cipher_weak`), a missing HSTS header on an HTTPS response (`hsts_missing`), a spec that declares authentication
 and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
-(`alg_confusion`). It refuses to run unless an operator types `CONFIRM` at a terminal,
+(`alg_confusion`). It sends its probes under the base path the spec declares (for example `/v1`),
+while the host and port stay the configured target's. It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
 interactive-only, is in §3.2. Needs `quirk-scanner[api]`.
 
@@ -4821,8 +4909,14 @@ that specific host:port and found the finding gone, not merely to have not seen 
 
 ### Known limitations
 
-These cases can leave a fixed finding reading `not_observed` when it could have closed. None of
-them can mark a finding closed that is not fixed.
+These cases can leave a fixed finding reading `not_observed` when it could have closed. Almost none
+of them can mark a finding closed that is not fixed. The one known exception is the email scanner:
+"Weak cipher suite on email TLS endpoint" can read closed when TLS 1.3 is enabled and the weak TLS
+1.2 suites are still accepted, because the email row stores only the first suite of the highest
+protocol version (ledger row 261228-email-weak-cipher-closes-when-tls13-enabled). The broker scanner
+had the same gap and now closes only on a complete suite check, see "When 'Weak cipher suite on broker
+TLS endpoint' closes" in §6.2. The generic TLS scanner is not affected, as its weak-cipher findings
+read every accepted suite.
 
 - **Cached fingerprint results.** A scan that reused cached fingerprint results did not recheck
   the port, so a plaintext HTTP finding whose port moved to TLS in that scan stays `not_observed`.

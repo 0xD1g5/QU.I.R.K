@@ -608,7 +608,7 @@ The table lists the 25 `enable_*` flags plus `broker_targets`.
 | `enable_dnssec` | `true` | `requires-targets` | target-guarded, no extras install needed at all |
 | `enable_saml` | `true` | `requires-targets` | target-guarded, inert until `saml_targets` set |
 | `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port (a mail-only host needs one of its mail ports in `scan.ports_tls`, otherwise it is named in the INFO "Email scanner did not probe some target hosts"); already on via the `standard` profile, written explicitly so the value is authoritative |
-| `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener, plus any `broker_targets` hosts; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
+| `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener or any other open port, plus any `broker_targets` hosts, and names the target hosts it did not probe in an INFO notice; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
 | `broker_targets` | `[]` | `requires-targets` | (Phase 190, TRIAGE-06) an explicit list of `host` / `host:port` / `[ipv6]:port` entries probed **in addition to** each broker family's hardcoded default ports — see "`connectors.broker_targets` — explicit broker ports" below |
 | `enable_kerberos` | `false` | `requires-extra-install` | `quirk-scanner[identity]` (impacket) is not in `[all]`: impacket pulls in pyOpenSSL, which can leave an incrementally-installed environment with an inconsistent `cryptography` version (re-resolve and run `pip check`) |
 | `enable_smime` | `false` | `requires-extra-install` | target-guarded like the identity connectors, but shipped off because `quirk-scanner[adcs]` (ldap3) is not installed by default |
@@ -644,7 +644,8 @@ inventory.
 ### `connectors.broker_targets` — explicit broker ports (Phase 190, TRIAGE-06)
 
 `enable_broker`'s three drivers (Kafka, RabbitMQ, Redis) each carry a fixed table of default
-ports they probe on every host where the port scan found a TLS listener. Before Phase 190
+ports they probe on every host where the port scan found a TLS listener or any other open port
+(see "Which hosts the broker scanner probes" below). Before Phase 190
 there was no way to tell the
 scanner "also check this non-default port" short of editing source — an operator running a
 broker on a non-standard port (as this project's own chaos lab does, mapping Kafka/RabbitMQ/
@@ -674,6 +675,12 @@ connectors:
 - **A host listed only in `broker_targets` is scanned even if the general TLS sweep
   (`targets:`/`scan.ports_tls`) never saw it.** The broker phase's host list is the union of
   hosts derived from the TLS-target sweep and the hosts named in `broker_targets`.
+- **A broker that demands a client certificate on a host nobody named leaves no row.** A host that
+  is probed only because the port scan found some open port on it gets a broker TLS row only when
+  the broker answers its own greeting over TLS. A broker that requires a client certificate answers
+  nothing, so on such a host it leaves no row. Name the host in `broker_targets` (bare host for the
+  default ports, `host:port` otherwise) and the row is kept, with a "type could not be confirmed"
+  marker when no greeting is answered.
 - **A malformed port fails the config load with `QRK-CONFIG-002`**, not a silent skip — see
   [`docs/error-codes.md`](error-codes.md). This mirrors the CONFIG-001 fail-fast precedent for
   the general `scan.ports_tls` list (TRIAGE-04, Phase 189).
@@ -688,6 +695,53 @@ connectors:
   (that is the `protocol` field value) naming the unreached target
   — distinct from the deliberate silence for default-port probes that find nothing. See
   [`docs/report-interpretation.md`](report-interpretation.md) for how this reads in a report.
+
+### Which hosts the broker scanner probes (Phase 277, DETECT-15)
+
+Before this release the broker scanner probed a host only when the port scan had found a TLS
+listener on it, a plaintext Redis on it, or you named it in `broker_targets`. A broker-only host,
+for example a Kafka or RabbitMQ server whose ports are not in `scan.ports_tls`, was skipped without a
+word. Now the scanner also probes every target host on which the port scan found any open port.
+**This means a scan contacts the broker default ports (Kafka 9092, 9093, 9094; RabbitMQ 5672, 5671;
+Redis 6379, 6380) on more hosts than before.** No new port is added and the ports the port scan
+checks do not change. A refused port costs nothing; a port that stays silent holds the probe for a
+few seconds (2 to 3 s for the plaintext greeting probes).
+
+Who receives what:
+
+- **Credentials and the RabbitMQ management probe go to three kinds of host only:** a host with a TLS
+  listener, a host where the scan recorded a plaintext Redis, and a host named in `broker_targets`.
+  A host probed only because some port was open never receives a default or configured broker
+  credential and no management request, also when `allow_cleartext_broker_probe` is on.
+- **On such a host a TLS row is kept only when the broker answered its own greeting.** A TLS service
+  that is not a broker, or a broker that stays silent, leaves no row. A default port that did not
+  answer leaves no error row either.
+
+Hosts that are still not probed are named in one INFO finding, "Broker scanner did not probe some
+target hosts" (up to ten names, then a count). The hosts were not checked; the notice does not mean
+they are clean. The wording follows the path the scan took:
+
+- **The broker phase ran** (some hosts had an open port, these had none among the scanned ports):
+  "N target host(s) were not probed for message brokers: a, b. No open port was found on them among
+  the ports this scan checked, so the broker scanner did not contact them. To probe a broker-only
+  host, name it in connectors.broker_targets (host, or host:port for a non-default port)."
+- **The scan ended early** because no host had an open port among the ports it checked: "N target
+  host(s) were not probed for message brokers: a, b. The scan ended before the broker check because
+  no host had an open port among the ports it checked, so connectors.broker_targets was not probed
+  either. Add the broker's port to the scanned ports (scan.ports_tls), then re-scan." The scan
+  prints this line, writes no report, and stores it as the detail of the broker phase's coverage
+  entry (skipped, `no-eligible-targets`), which the job page shows as the broker scanner's coverage
+  detail. With nmap discovery the notice also names hosts that answered the liveness check but had
+  nothing open.
+- **A resumed scan** (`--resume`): "N target host(s) were not probed for message brokers: a, b. No
+  open port is on record for them in this resumed scan, so the broker scanner did not contact them.
+  To probe a broker-only host, name it in connectors.broker_targets (host, or host:port for a
+  non-default port), or re-run the scan from the start." The interrupted run's open-port list is not
+  kept, so "none on record" is the true statement, not "none found".
+
+The early-end advice to add the port to `scan.ports_tls` only changes what nmap checks in the
+default and `custom` port scopes. With `nmap_port_scope: top1000` nmap checks the 1000 most common
+ports whatever `scan.ports_tls` holds, and with `all` it checks every port.
 
 ### Default TLS port list (D-04, widened v5.19 / Phase 184.2)
 
@@ -1135,8 +1189,13 @@ the user to type the **literal word `CONFIRM`** before any request is dispatched
 
 ```
 [QUIRK FUZZ] About to send up to 50 active requests to 3 endpoint(s).
-Type CONFIRM to proceed (any other input aborts):
+Base URL: https://app.example.com/v1
+Type CONFIRM to proceed (any other input aborts): 
 ```
+
+The `Base URL` line is the address every probe is sent under, so the path you are asked to
+confirm is the path that is used. When the spec's base path could not be used, the line shows the
+bare origin and a `Base path note:` line gives the reason (see "Base path of the API" below).
 
 Any input other than exactly `CONFIRM` (including a bare Enter, or `CONFIRM` with leading or
 trailing whitespace) aborts cleanly with **zero requests sent**.
@@ -1163,7 +1222,7 @@ would complete and exit `0` with fuzzing quietly skipped); it no longer can be. 
 | 2 | Hard budget ceiling | `--fuzz-budget` default 50, hard max **500** — values above 500 are rejected before any request |
 | 3 | Rate cap 5 req/s | Probe requests are rate-limited to 5 per second using the nmap TokenBucket pattern |
 | 4 | CONFIRM prompt | TTY: user must type the literal word `CONFIRM`; any other input aborts with zero requests sent |
-| 5 | Per-request scope enforcement | Every probe URL is validated via `validate_external_url` before dispatch: a probe URL on the cloud-metadata address `169.254.169.254` is rejected, and loopback or private addresses are rejected unless `--allow-internal-targets` is set. The base URL is built from the first `targets.fqdns` entry (`https://localhost` when there is none) |
+| 5 | Per-request scope enforcement | Every probe URL is validated via `validate_external_url` before dispatch: a probe URL on the cloud-metadata address `169.254.169.254` is rejected, and loopback or private addresses are rejected unless `--allow-internal-targets` is set. The scheme, host and port of the base URL come from the first `targets.fqdns` entry (`https://localhost` when there is none); only a checked path is taken from the spec (see "Base path of the API" below) |
 | 6 | 5xx cascade stop | After 3 consecutive failures (HTTP 5xx responses or request errors), the fuzzer stops sending probes and logs a warning |
 
 **As of 5.18.0 (Phase 172, SAFE-02):** the budget ceiling in guardrail #2 is enforced at
@@ -1173,8 +1232,33 @@ boundary is inclusive: `500` is accepted, `501` is rejected. A request that exce
 ceiling prints coded error `QRK-FUZZ-002` and exits `2`. The default of `50` is unchanged.
 Since Phase 266 the floor is checked the same way: `0` or a negative value prints `QRK-FUZZ-003`
 and exits `2`, because a budget that sends no requests would read as a clean API.
+
 See [docs/error-codes.md](error-codes.md) for the `FUZZ` error domain's full cause/fix
 text.
+
+### Base path of the API (FUZZ-12)
+
+An API often lives under a prefix such as `/v1`. The fuzzer now reads that prefix from the OpenAPI
+spec and sends every probe under it: the first server whose host is the scan target, otherwise the
+first server (OpenAPI 3), or `basePath` (Swagger 2). Before this release probes went to the root,
+so an API under a prefix answered 404 and the HSTS check was skipped. The prefix is only a path.
+The scheme, host and port always come from the configured target, whatever the spec says, and the
+scope and consent checks are unchanged.
+
+- The path is decoded once, dot segments are resolved, and what is shown on the consent line is what
+  is sent. Query, fragment and credentials in the server URL are dropped.
+- When the path cannot be used, probes go to the root and the consent prompt says why on a
+  `Base path note:` line: it holds a character that is not allowed (anything outside letters, digits
+  and `-._~!$&'()*+,;=:@` after decoding, so spaces, non-ASCII letters, backslashes and a leftover
+  `%` count), it is longer than 512 characters, a server variable has no usable default, the server
+  URL could not be read, or its scheme is not http or https.
+- Server variables use their default values (letters, digits and `-._~/`, up to 128 characters).
+- Limits: one base path per run (path-level and operation-level `servers` are not read); the spec's
+  host and port are ignored, so an API on a different port than the configured target is tested on
+  the target's port; only the target's host name is compared when choosing the server, not its port.
+- JWKS lookup for `--fuzz-jwt-alg-confusion` stays at the origin's `/.well-known/` path.
+- Because probes now reach an API that used to answer 404, a scan can show a new
+  `hsts_missing` finding on an API under a prefix.
 
 ### Findings produced
 

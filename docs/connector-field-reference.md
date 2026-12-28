@@ -214,7 +214,11 @@ At least one of the two must be set or the Azure phase is skipped.
 
 A bare host is valid — the scanner's per-family default ports still apply, and an explicit port is
 **added** to that list rather than replacing it.
-Broker hosts also come from the TLS-scanned target list, so this field only adds hosts and ports.
+Broker hosts also come from the TLS-scanned target list and, since Phase 277, from every target host
+on which the port scan found any open port, so this field only adds hosts and ports. A host named
+here is the only kind (besides a TLS listener or a recorded plaintext Redis) that receives broker
+credentials, and the only kind whose TLS row is kept when the broker answers nothing (a broker that
+demands a client certificate, for example). Target hosts with no open port are named in one INFO notice.
 `localhost:29099` is in the single-host scan config but published by no compose service; it exists
 to exercise the advisory raised for an explicitly named target that does not respond.
 

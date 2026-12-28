@@ -762,8 +762,11 @@ See: `labs/broker/expected_results.md`
 >   connection (Kafka) or any reply, even a TLS alert (AMQP), and produced those false rows.
 > - Redis's raw-TLS probe returns nothing (not an error row) when a speculative override-port
 >   probe fails, so foreign-family ports do not produce `REDIS-TLS` error rows.
-> - Kafka's `sslyze`-based TLS probe also runs on the other families' TLS ports (25671, 26380),
->   so it can report their weak ciphers under a `KAFKA-TLS` label.
+> - Kafka's `sslyze`-based TLS probe also runs on the other families' TLS ports (25671, 26380).
+>   Since Phase 277 the row is named after the family that answers its own greeting over TLS
+>   (Redis PING, Kafka ApiVersions, AMQP header), so 25671 reads `AMQPS` and 26380 reads
+>   `REDIS-TLS`; before, both read `KAFKA-TLS`. A port that answers none of the greetings keeps a
+>   best-guess label and the finding text says the type could not be confirmed.
 > - This lab's Kafka SSL listener (29093) is configured with `ssl.client.auth=none`, so the lab
 >   itself does not require a client certificate.
 >
@@ -774,9 +777,19 @@ See: `labs/broker/expected_results.md`
 > config (Compose mounted it at `/etc/kafka/server.properties`; `apache/kafka` reads a mounted
 > config only from `/mnt/shared/config/`), so nothing listened on 29092/29093 and the old
 > connect-only probe's 29092 row came from Docker's port proxy. With the mount fixed, a
-> `broker_targets` scan of this lab gives the six HIGH findings in the table, one per port. The
-> 25671 and 26380 weak-cipher rows carry the `KAFKA-TLS` label described above rather than
-> `AMQPS` / `REDIS-TLS`.
+> `broker_targets` scan of this lab gives the six HIGH findings in the table, one per port.
+>
+> **Measured 2026-12-28 (Phase 277, plan 07 and the review check).** With `scan.ports_tls` and
+> `broker_targets` both set to the eight ports of this profile and `redis-tls` (29092, 29093,
+> 25672, 25671, 26379, 26380, 39379, 39380) the stored labels are KAFKA-PLAIN, KAFKA-TLS,
+> AMQP-PLAIN, AMQPS, REDIS-PLAIN, REDIS-TLS, REDIS-PLAIN and REDIS-TLS, no TLS broker row has an
+> `sslyze_fallback` value, and each weak-cipher row carries `broker_suite_check = weak`. A real fix
+> closes one port: after `docker exec chaoslab-redis-tls-1 redis-cli CONFIG SET tls-ciphers
+> "ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256"` (run time only, no lab file edited),
+> a rescan with `scan.tls_enum_mode: deep` closes the finding on 39380 and leaves the three others
+> open. In the default fast mode the finding on 39380 stays `not_observed`, because the TLS scanner
+> also reports that port and its findings close only in deep mode. Enabling TLS 1.3 while the weak
+> TLS 1.2 suites stay (`CONFIG SET tls-protocols "TLSv1.2 TLSv1.3"`) does not close it.
 
 ---
 
@@ -1250,13 +1263,14 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
 ### 3.28 redis-tls Profile (first released in 5.0.0 — Phase 89 LAB-02)
 
 The `redis-tls` profile ships a standalone Redis 7.4.1 instance with a TLS listener forced to
-weak 3DES/RSA ciphers (`DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2 only) alongside a plaintext
+weak RSA key-exchange ciphers (`tls-ciphers` lists `DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2
+only; the pinned image negotiates only `AES128-SHA` and `AES256-SHA`, not 3DES) alongside a plaintext
 listener — a dedicated broker-scanner target separate from the `broker` profile's combined
 Kafka/RabbitMQ/Redis stack.
 
 | Port  | Service    | Image             | Expected Finding                                     | Severity |
 |-------|------------|-------------------|--------------------------------------------------------|----------|
-| 39380 | redis-tls  | redis:7.4.1-alpine | Weak cipher suite on broker TLS endpoint (3DES+RSA-KX) | HIGH     |
+| 39380 | redis-tls  | redis:7.4.1-alpine | Weak cipher suite on broker TLS endpoint (RSA key exchange) | HIGH     |
 | 39379 | redis-tls  | redis:7.4.1-alpine | Plaintext Redis listener (no auth)                     | HIGH     |
 
 **Start:**
