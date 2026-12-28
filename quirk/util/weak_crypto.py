@@ -19,6 +19,7 @@ Public surface:
   has_legacy_tls_versions_signal(tls_version, tls_supported_versions) -> bool  # Phase 211-03
   is_max_legacy_tls(tls_version, tls_supported_versions) -> bool  # Phase 236 D-01
   is_weak_signature_hash(name: str | None) -> bool             # Phase 238 D-17
+  is_rsa_key_alg(alg: str | None) -> bool                      # Phase 277 D-13
   is_undersized_rsa(alg: str | None, size) -> bool             # Phase 238 D-20
   kerberos_weak_etype(service_detail: str | None) -> tuple | None  # Phase 256 A-01/A-04
   is_weak_bearer_alg(alg: str | None) -> bool                  # Phase 257 SCORE-16 D-16
@@ -258,6 +259,21 @@ def is_weak_signature_hash(name: str | None) -> bool:
 _RSA_FAMILY: Final[frozenset[str]] = frozenset({"RSA", "RSA-PSS"})
 
 
+def is_rsa_key_alg(alg: str | None) -> bool:
+    """Return True iff *alg* names an RSA certificate key: ``RSA`` or ``RSA-PSS``
+    (Phase 277 D-13).
+
+    The one predicate for every rule that asks "is this an RSA key" of a
+    certificate key name. The TLS, email and broker scanners store ``RSA-PSS``
+    when the certificate's key is id-RSASSA-PSS, and every such rule must treat
+    it as RSA, or relabelling the key silently drops findings. Case-insensitive
+    and whitespace-tolerant, like :func:`is_undersized_rsa`; ``None`` and the
+    empty string are False. Not a prefix match: ``RSASHA256`` (a DNSSEC
+    algorithm) and ``RS256`` (a JWT algorithm) are not certificate keys.
+    """
+    return (alg or "").strip().upper() in _RSA_FAMILY
+
+
 def is_undersized_rsa(alg: str | None, size) -> bool:
     """Return True iff *alg* is RSA / RSA-PSS with a key below 2048 bits
     (Phase 238 D-20).
@@ -267,7 +283,7 @@ def is_undersized_rsa(alg: str | None, size) -> bool:
     ``bool`` is rejected) with ``0 < size < 2048``: a size of 0 is an
     undetermined value, not a 0-bit key, and never counts as undersized.
     """
-    if (alg or "").strip().upper() not in _RSA_FAMILY:
+    if not is_rsa_key_alg(alg):
         return False
     if not isinstance(size, int) or isinstance(size, bool):
         return False
@@ -309,7 +325,7 @@ def is_weak_saml_key(alg: str | None, size) -> bool:
     must be an ``int`` (a ``bool`` is rejected) greater than 0.
     """
     family = (alg or "").strip().upper()
-    if family in _RSA_FAMILY:
+    if is_rsa_key_alg(family):
         return is_undersized_rsa(family, size)
     if family not in _EC_FAMILY:
         return False
@@ -324,8 +340,11 @@ def is_quantum_vulnerable_cert_key(alg: str | None, size) -> bool:
 
     One predicate for the report and the dashboard. The decision is the
     classifier's: ``classify_algorithm(alg)`` must resolve to NIST quantum
-    level 0 (RSA, ECDSA, EC, Ed25519, Ed448, DSA). RSA-PSS, DH, unknown names
+    level 0 (RSA, RSA-PSS, ECDSA, EC, Ed25519, Ed448, DSA). DH, unknown names
     (classifier ``None``) and the PQC families (levels 1/3/5) never qualify.
+    RSA-PSS qualifies since Phase 277 D-13: the scanners now name an
+    id-RSASSA-PSS key ``RSA-PSS``, and it must raise the same finding as an RSA
+    key of that size (the classifier has an ``rsa-pss`` row).
     A row that already carries the undersized-RSA or undersized-ECDSA HIGH
     (:func:`is_undersized_ecdsa`) is excluded so one key yields one finding;
     a key of unknown size (0) is not undersized and keeps the MEDIUM.

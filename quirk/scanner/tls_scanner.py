@@ -256,6 +256,77 @@ def _oid_dotted(cert, attr: str) -> Optional[str]:
     return dotted if isinstance(dotted, str) else None
 
 
+# id-RSASSA-PSS (RFC 4055): the SubjectPublicKeyInfo algorithm of a key that may
+# only be used with RSASSA-PSS. ``cryptography`` hands back an ``RSAPublicKey``
+# for it, so the key object cannot tell it from rsaEncryption (1.2.840.113549.1.1.1).
+_OID_RSASSA_PSS = "1.2.840.113549.1.1.10"
+
+
+def _spki_algorithm_oid(spki) -> Optional[str]:
+    """Phase 277 D-12: the dotted algorithm OID inside a SubjectPublicKeyInfo DER.
+
+    SubjectPublicKeyInfo ::= SEQUENCE { AlgorithmIdentifier SEQUENCE { OID, ... },
+    BIT STRING }. Returns None for anything that is not that shape. Never raises.
+    """
+    if not isinstance(spki, (bytes, bytearray)):
+        return None
+    try:
+        tag, start, _end = _tlv(spki, 0)
+        if tag != 0x30:
+            return None
+        tag, start, _end = _tlv(spki, start)  # AlgorithmIdentifier
+        if tag != 0x30:
+            return None
+        tag, start, end = _tlv(spki, start)  # its OID
+        if tag != 0x06 or end <= start:
+            return None
+        arcs: List[int] = []
+        value = 0
+        for byte in spki[start:end]:
+            value = (value << 7) | (byte & 0x7F)
+            if not byte & 0x80:
+                arcs.append(value)
+                value = 0
+        if not arcs or spki[end - 1] & 0x80:
+            return None
+        first = min(arcs[0] // 40, 2)
+        return ".".join(str(n) for n in (first, arcs[0] - 40 * first, *arcs[1:]))
+    except (ValueError, IndexError):
+        return None
+
+
+def _key_algorithm_oid(cert) -> Optional[str]:
+    """Phase 277 D-12: the dotted OID of the certificate's public-key algorithm.
+
+    ``Certificate.public_key_algorithm_oid`` answers on every ``cryptography``
+    this project allows (44 to 50); a build without it is read from the
+    certificate's own TBS bytes instead of silently keeping the RSA label. A
+    MagicMock leaf answers None on both routes (only a real ``str`` or real
+    bytes count).
+    """
+    dotted = _oid_dotted(cert, "public_key_algorithm_oid")
+    if dotted:
+        return dotted
+    try:
+        return _spki_algorithm_oid(_spki_der_from_tbs(cert.tbs_certificate_bytes))
+    except Exception:
+        return None
+
+
+def _relabel_rsa_pss(cert, alg):
+    """Phase 277 D-12/D-33: ``RSA-PSS`` for an id-RSASSA-PSS key, else ``alg``.
+
+    Applied by the TLS, email and broker scanners right after their own key call.
+    It changes exactly one thing: an ``RSA`` answer for a certificate whose key
+    OID is id-RSASSA-PSS becomes ``RSA-PSS``. Every other name (ECDSA, Ed25519,
+    Unknown, an unreadable key) comes back untouched, and a PSS *signature* on a
+    plain RSA key stays ``RSA`` because the key OID is rsaEncryption. Never raises.
+    """
+    if alg == "RSA" and _key_algorithm_oid(cert) == _OID_RSASSA_PSS:
+        return "RSA-PSS"
+    return alg
+
+
 def _leaf_key_info(cert) -> Tuple[str, Optional[int]]:
     """Phase 255 D-13: (algorithm, size) of a leaf's public key.
 
@@ -266,6 +337,7 @@ def _leaf_key_info(cert) -> Tuple[str, Optional[int]]:
     """
     try:
         alg, size = _pubkey_info(cert.public_key())
+        alg = _relabel_rsa_pss(cert, alg)  # Phase 277 D-12
     except Exception:
         alg, size = "Unknown", None
     if alg != "Unknown":

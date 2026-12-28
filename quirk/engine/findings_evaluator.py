@@ -55,6 +55,7 @@ from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
     is_max_legacy_tls,
     is_quantum_vulnerable_cert_key,
+    is_rsa_key_alg,
     is_undersized_ecdsa,
     is_undersized_rsa,
     is_weak_cipher,
@@ -1019,17 +1020,27 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
     host = getattr(e, "host", "")
     port = int(getattr(e, "port", 0) or 0)
     family = raw_alg.upper()
-    if family == "RSA":
+    if is_rsa_key_alg(family):
+        # Phase 277 D-13/D-15: an RSA-PSS key keeps the RSA title word for word,
+        # so its COMPLIANCE_MAP rows, closure and ticket identity are the RSA
+        # finding's. Only the description says which RSA key it is.
+        lead = (
+            "This certificate uses an RSA-PSS key (an RSA key restricted to "
+            "RSASSA-PSS signatures). RSA is an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer via Shor's algorithm. "
+            if family == "RSA-PSS" else
+            "This certificate uses RSA, an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer via Shor's algorithm. "
+        )
         return [_build_finding(
             severity="MEDIUM",
             host=host,
             port=port,
             title="TLS certificate uses quantum-vulnerable RSA key",
             description=(
-                "This certificate uses RSA, an algorithm vulnerable to attack "
-                "by a sufficiently large quantum computer via Shor's algorithm. "
-                "Captured ciphertext today can be decrypted retroactively once "
-                "such a computer exists ('harvest now, decrypt later')."
+                lead
+                + "Captured ciphertext today can be decrypted retroactively "
+                "once such a computer exists ('harvest now, decrypt later')."
             ),
             recommendation=(
                 "Plan migration to ML-KEM (FIPS 203) for key exchange and "

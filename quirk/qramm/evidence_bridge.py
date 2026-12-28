@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from quirk.assessment.migration_advisor import CANONICAL_ALG_SYNONYMS, _matches
 from quirk.cbom.classifier import classify_algorithm
 from quirk.models import CryptoEndpoint, QRAMMAnswer
+from quirk.util.weak_crypto import is_rsa_key_alg
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,10 @@ def populate_cvi_suggestions(
             if nist_level is None:
                 # Pitfall 1: unknown algorithms must NOT inflate the vulnerable count
                 continue
-            algorithm_set.add(name.lower())
+            # Phase 277 D-13: an RSA-PSS key counts under the RSA name, so
+            # relabelling a certificate key cannot add a "distinct algorithm"
+            # to practice 1.3 for the same RSA estate.
+            algorithm_set.add("rsa" if is_rsa_key_alg(name) else name.lower())
             if nist_level == 0:
                 ep_has_vulnerable = True
         if ep_has_vulnerable:

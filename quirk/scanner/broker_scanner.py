@@ -25,7 +25,7 @@ from cryptography.hazmat.backends import default_backend
 
 from quirk.models import CryptoEndpoint
 from quirk.logging_util import Logger
-from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans
+from quirk.scanner.tls_scanner import _pubkey_info, _extract_sans, _relabel_rsa_pss
 from quirk.util.no_redirect import _NoRedirectHandler
 from quirk.util.safe_exc import safe_str
 from quirk.scanner.target_outcome import OUTCOME_SCANNER_ERROR
@@ -416,6 +416,7 @@ def _scan_one_sslyze_broker(
                 try:
                     pubkey = leaf.public_key()
                     alg, size = _pubkey_info(pubkey)
+                    alg = _relabel_rsa_pss(leaf, alg)  # Phase 277 D-12
                     ep.cert_pubkey_alg = alg
                     ep.cert_pubkey_size = size
                 except Exception:
@@ -1067,6 +1068,7 @@ def _probe_redis_tls(host: str, port: int, timeout: int = 5) -> Optional[CryptoE
                 if der:
                     cert = x509.load_der_x509_certificate(der, default_backend())
                     alg, size = _pubkey_info(cert.public_key())
+                    alg = _relabel_rsa_pss(cert, alg)  # Phase 277 D-12
                     ep.cert_pubkey_alg = alg
                     ep.cert_pubkey_size = size
                     ep.cert_subject = cert.subject.rfc4514_string()

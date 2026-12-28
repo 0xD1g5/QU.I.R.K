@@ -1267,6 +1267,56 @@ FIPS_APPROVED: dict[str, dict] = {
             "2023-12-31 (SP 800-131A Rev. 2 Table 5)"
         ),
     },
+    # The five rsa-pss rows (Phase 277 D-27) were written from FIPS 186-5 sections
+    # 5.1 and 5.4 and SP 800-131A Rev. 2 Table 2, read on 2026-12-28 (reading
+    # log: 277-evidence/fips-rsa-pss.md). The rest of this catalog was NOT re-read
+    # that day, so ``last_verified`` above is unchanged.
+    "rsa-pss": {
+        "status": "approved",
+        "min_key_size": 2048,
+        "basis": (
+            "RSASSA-PSS is an approved RSA signature scheme (FIPS 186-5 section 5.4); "
+            "modulus >= 2048 for signature generation and verification (FIPS 186-5 "
+            "section 5.1; SP 800-131A Rev. 2 Table 2)"
+        ),
+    },
+    "rsa-pss-1024": {
+        "status": "non-approved",
+        "min_key_size": 2048,
+        "basis": (
+            "RSASSA-PSS (FIPS 186-5 section 5.4) with a modulus below 2048: FIPS 186-5 "
+            "section 5.1 requires >= 2048; SP 800-131A Rev. 2 Table 2 lists 1024 <= "
+            "len(n) < 2048 as legacy use for verification only and disallows "
+            "generation"
+        ),
+    },
+    "rsa-pss-2048": {
+        "status": "approved",
+        "min_key_size": 2048,
+        "basis": (
+            "RSASSA-PSS is an approved RSA signature scheme (FIPS 186-5 section 5.4); "
+            "modulus >= 2048 for signature generation and verification (FIPS 186-5 "
+            "section 5.1; SP 800-131A Rev. 2 Table 2)"
+        ),
+    },
+    "rsa-pss-3072": {
+        "status": "approved",
+        "min_key_size": 2048,
+        "basis": (
+            "RSASSA-PSS is an approved RSA signature scheme (FIPS 186-5 section 5.4); "
+            "modulus >= 2048 for signature generation and verification (FIPS 186-5 "
+            "section 5.1; SP 800-131A Rev. 2 Table 2)"
+        ),
+    },
+    "rsa-pss-4096": {
+        "status": "approved",
+        "min_key_size": 2048,
+        "basis": (
+            "RSASSA-PSS is an approved RSA signature scheme (FIPS 186-5 section 5.4); "
+            "modulus >= 2048 for signature generation and verification (FIPS 186-5 "
+            "section 5.1; SP 800-131A Rev. 2 Table 2)"
+        ),
+    },
     "rsa-sha2-256": {
         "status": "approved",
         "min_key_size": 2048,

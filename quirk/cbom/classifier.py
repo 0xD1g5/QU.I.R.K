@@ -203,6 +203,16 @@ _ALGORITHM_TABLE: dict[str, tuple[CryptoPrimitive, int | None, int | None]] = {
     "rsa-2048": (CryptoPrimitive.PKE, 0, 112),    # RSA with 2048-bit modulus — quantum-vulnerable
     "rsa-3072": (CryptoPrimitive.PKE, 0, 128),    # RSA with 3072-bit modulus — quantum-vulnerable
     "rsa-4096": (CryptoPrimitive.PKE, 0, 152),    # RSA with 4096-bit modulus — quantum-vulnerable
+    # RSA-PSS certificate key (id-RSASSA-PSS, Phase 277 D-27). The scanners name a
+    # leaf RSA-PSS when its SubjectPublicKeyInfo algorithm is id-RSASSA-PSS. Such a
+    # key can only sign (FIPS 186-5 section 5.1: a signature key pair is not used
+    # for key establishment), so the primitive is SIGNATURE, like ps256; the
+    # quantum and classical levels equal the RSA rows of the same modulus size.
+    "rsa-pss": (CryptoPrimitive.SIGNATURE, 0, 112),
+    "rsa-pss-1024": (CryptoPrimitive.SIGNATURE, 0, 80),
+    "rsa-pss-2048": (CryptoPrimitive.SIGNATURE, 0, 112),
+    "rsa-pss-3072": (CryptoPrimitive.SIGNATURE, 0, 128),
+    "rsa-pss-4096": (CryptoPrimitive.SIGNATURE, 0, 152),
     # RSA key transport (cipher-suite key-exchange). Emitted by builder _KEX_MAP
     # as "RSA-kex" (Phase 73 D-08/WR-12) to disambiguate from cert-signature RSA.
     # Public-key key transport — Shor-breakable; RSA-2048 baseline security.
@@ -370,7 +380,7 @@ _FALLBACK = (CryptoPrimitive.UNKNOWN, None, None)
 # (fullmatch): names come from scanned hosts, and int() raises on Python 3.11+
 # for more than 4300 digits (code review CR-01).
 # ---------------------------------------------------------------------------
-_SIZED_FAMILY_RE = re.compile(r"(rsa|ecdsa|ec|ed25519|ed448|dsa)-([0-9]{1,6})")
+_SIZED_FAMILY_RE = re.compile(r"(rsa-pss|rsa|ecdsa|ec|ed25519|ed448|dsa)-([0-9]{1,6})")
 
 # RSA and DSA: floor to the largest listed modulus at or below N (A-15);
 # below 1024 the classical level is unknown (A-16).
@@ -395,7 +405,7 @@ def _classify_sized(key: str) -> tuple[CryptoPrimitive, int | None, int | None] 
     family, size_text = match.group(1), match.group(2)
     size = int(size_text)
     primitive, _level, family_classical = _ALGORITHM_TABLE[family]
-    if family in ("rsa", "dsa"):
+    if family in ("rsa", "rsa-pss", "dsa"):
         # Code review IN-01: SP 800-57 Part 1 Table 2 rates finite-field DSA
         # like RSA (L=1024 -> 80, 2048 -> 112, 3072 -> 128).
         classical: int | None = None
@@ -420,7 +430,7 @@ def resolve_algorithm_key(name: str) -> str | None:
     Steps: (1) strip the ``@vendor`` suffix, (2) lowercase, (3) direct
     ``_ALGORITHM_TABLE`` hit, (4) letter/digit hyphen insertion then table hit
     (``"aes128ctr"`` -> ``"aes128-ctr"``), (5) a sized classical key name
-    ``<family>-<size>`` (family one of rsa, ecdsa, ec, ed25519, ed448, dsa)
+    ``<family>-<size>`` (family one of rsa, rsa-pss, ecdsa, ec, ed25519, ed448, dsa)
     returns the lowercased step-2 key. Anything else, including an empty name,
     returns ``None``.
     """
@@ -486,7 +496,7 @@ def classify_algorithm(
     4. If not found, attempt a secondary lookup after removing hyphens between
        a letter and a digit (e.g. ``"aes128ctr"`` -> ``"aes128-ctr"``)
     5. If still not found, resolve a sized classical key name
-       ``<family>-<size>`` (family one of rsa, ecdsa, ec, ed25519, ed448,
+       ``<family>-<size>`` (family one of rsa, rsa-pss, ecdsa, ec, ed25519, ed448,
        dsa) to the family primitive at NIST level 0 with an SP 800-57
        classical level (``"ECDSA-256"`` -> ``(SIGNATURE, 0, 128)``). Explicit
        table rows such as ``rsa-2048`` always win (steps 3-4 run first).

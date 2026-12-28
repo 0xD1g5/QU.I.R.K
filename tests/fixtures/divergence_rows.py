@@ -309,6 +309,12 @@ def _rsa_pss_1024():
     return [_tls(_fam_host(47), cert_pubkey_alg="RSA-PSS", cert_pubkey_size=1024)]
 
 
+def _rsa_pss_2048():
+    # Phase 277 D-13/D-14: an id-RSASSA-PSS key at 2048 bits raises the same
+    # quantum-vulnerable RSA MEDIUM as an RSA key of that size, on both surfaces.
+    return [_tls(_fam_host(147), cert_pubkey_alg="RSA-PSS", cert_pubkey_size=2048)]
+
+
 # Phase 238 IDENT-05 (D-05): one family per JWKS key rule. Each is a single
 # JWT row shaped like jwt_scanner's: the JWK the target publishes in
 # jwt_scan_json, its alg (or kty) in cert_pubkey_alg and its size in bits.
@@ -1126,6 +1132,7 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "cert_sha1_self_signed": _cert_sha1_self_signed,
     "rsa_size_0": _rsa_size_0,
     "rsa_pss_1024": _rsa_pss_1024,
+    "rsa_pss_2048": _rsa_pss_2048,
     "jwks_alg_none": _jwks_alg_none,
     "jwks_secret_material": _jwks_secret_material,
     "jwks_hmac_no_material": _jwks_hmac_no_material,
