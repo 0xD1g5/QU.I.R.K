@@ -1068,6 +1068,8 @@ def _smtp_ep(i, *, healthy=True, reason=None):
         ep.tls_version = "TLSv1.3"
         ep.cipher_suite = "TLS_AES_256_GCM_SHA384"
         ep.tls_pfs_supported = True
+        # Phase 278 D-19/D-39: a real scan of a fixed port writes the verdict; a row without one cannot close.
+        ep.tls_suite_check = "clean"
     return ep
 
 

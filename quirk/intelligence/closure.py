@@ -127,6 +127,7 @@ from quirk.ticketing.base import TicketingChannel
 from quirk.util.identity_aliases import alias_host, validate_alias_map
 from quirk.util.tls_rows import is_observed_mtls
 from quirk.intelligence.scope_signature import (
+    EMAIL_TLS_FAMILY_LABELS,
     SCOPE_SIGNATURE_VERSION,
     tls_suite_check_allows_closure,
     endpoint_has_family_evidence,
@@ -392,6 +393,14 @@ def _is_document_row(protocol: Any) -> bool:
 # 277 review D-36: the broker finding a handshake-level row cannot show fixed. Equal to the
 # title findings_evaluator emits (pinned by the Phase 277 review suite-check tests).
 _BROKER_WEAK_CIPHER_TITLE = "Weak cipher suite on broker TLS endpoint"
+# 278 D-19/D-39: both email suite titles close only on a clean verdict for that port. The MEDIUM needs
+# the rule too: a suite it used to name (NULL, anonymous) raises the HIGH now, so the MEDIUM is no longer
+# detected though nothing was fixed. ``clean`` says no weak suite is accepted, not that every suite is
+# forward secret: the MEDIUM then closes with the rest of the port's suite check (D-39 adds no further rule).
+_EMAIL_SUITE_TITLES = frozenset({
+    "Weak cipher suite on email TLS endpoint",
+    "Non-PFS cipher suite on email TLS endpoint",
+})
 
 
 def _kerberos_realms_at(
@@ -594,6 +603,8 @@ def compute_closure(
             current_evidenced_families: Dict[Tuple[Any, Any], set] = defaultdict(set)
             # 277 review D-36: the broker rows per host:port, for the suite verdict.
             current_broker_rows: Dict[Tuple[Any, Any], list] = defaultdict(list)
+            # 278 D-19: the email TLS rows per host:port, for the same verdict.
+            current_email_rows: Dict[Tuple[Any, Any], list] = defaultdict(list)
             for ep in (
                 session.query(CryptoEndpoint)
                 .filter(CryptoEndpoint.scan_run_id == scan_run_id)
@@ -607,6 +618,8 @@ def compute_closure(
                 current_present[key].add(ep.protocol)
                 if family_for_protocol(ep.protocol) == "broker":
                     current_broker_rows[key].append(ep)
+                elif family_for_protocol(ep.protocol) == "email":
+                    current_email_rows[key].append(ep)
                 # 229-12 (FIND-11 email): email_scanner records a timed-out/refused
                 # mail port by keeping its protocol label and setting only
                 # tls_blocker_reason (no CLOSED protocol, no scan_error). Surveyed
@@ -926,6 +939,24 @@ def compute_closure(
                     logger.info(
                         "closure: refused - no complete suite enumeration without a "
                         "weak suite at %s:%s in this scan",
+                        aliased_host, row.port,
+                    )
+                    counters["refused_probe"] += 1
+                    _carry_forward(row)
+                    continue
+
+                # 278 D-19/D-39: the email suite findings close only on a clean verdict of this
+                # host:port in this scan. NULL (old row, deadline, fallback) and weak refuse; a port that
+                # now answers without STARTTLS has a row with no verdict and refuses too.
+                if (
+                    (row.finding_title or "") in _EMAIL_SUITE_TITLES
+                    and not tls_suite_check_allows_closure(
+                        current_email_rows.get(endpoint_key, ()), EMAIL_TLS_FAMILY_LABELS
+                    )
+                ):
+                    logger.info(
+                        "closure: refused - no complete suite check without a weak suite at "
+                        "%s:%s in this scan",
                         aliased_host, row.port,
                     )
                     counters["refused_probe"] += 1

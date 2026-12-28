@@ -421,6 +421,10 @@ _BROKER_PLAINTEXT_LABELS = frozenset({"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"
 _BROKER_TLS_FAMILY_LABELS = _FAMILY_SPEC["broker"].protocols - _BROKER_PLAINTEXT_LABELS
 
 
+# Phase 278 D-19: the email rows that carry a TLS handshake (every label of the family), for the suite verdict.
+EMAIL_TLS_FAMILY_LABELS = _FAMILY_SPEC["email"].protocols
+
+
 # Phase 180 D-14: reverse index built once at import from _FAMILY_SPEC, never
 # a second hand-written protocol->family table (that duplication class has
 # already been corrected three times this milestone — three normalizer
@@ -479,6 +483,20 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
         return bool(getattr(endpoint, "tls_version", None)) or (
             getattr(endpoint, "protocol", None) in _BROKER_PLAINTEXT_LABELS
         )
+    if family == "email":
+        # 278 D-36: ``email_scan_json`` sits on ONE row per host, the lowest port (25, written even when
+        # it did not answer), so a finding on 465, 587, 143, 993, 110 or 995 could never close. The row is
+        # its own evidence: the carrier row as before, or any row that completed a handshake in this scan
+        # (no scan_error, no tls_blocker_reason, no sslyze_fallback, a tls_version). A fallback row did
+        # not enumerate the port's suites, so it cannot answer for one that did.
+        if _has_evidence(value):
+            return True
+        return bool(
+            getattr(endpoint, "tls_version", None)
+            and not getattr(endpoint, "scan_error", None)
+            and not getattr(endpoint, "tls_blocker_reason", None)
+            and not getattr(endpoint, "sslyze_fallback", None)
+        )
     return _has_evidence(value)
 
 
@@ -494,7 +512,7 @@ def tls_suite_check_allows_closure(
     is ``clean`` on a TLS row of one of ``labels`` and no such row there says ``weak``. NULL (not
     enumerated, partial, a row from before the column) and ``weak`` refuse. A port that now answers
     only in plaintext has no TLS row, and the finding is gone with the TLS listener (D-30).
-    ``labels`` defaults to the broker TLS labels; email passes its own (plan 06).
+    ``labels`` defaults to the broker TLS labels; email passes ``EMAIL_TLS_FAMILY_LABELS``.
     """
     wanted = _BROKER_TLS_FAMILY_LABELS if labels is None else labels
     verdicts = [
