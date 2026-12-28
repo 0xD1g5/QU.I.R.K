@@ -39,11 +39,24 @@ except ImportError:
     OPENAPI_AVAILABLE = False
 
 from quirk.models import CryptoEndpoint
+from quirk.scanner.spec_base_path import PLACEHOLDER_HOST, spec_servers
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
     outcome_for_url_guard,
+)
+from quirk.util.openapi_rows import (
+    MAX_SCHEME_NAME,
+    SERVICE_PLAINTEXT_SERVER,
+    SERVICE_SECURITY_SCHEME_PREFIX,
+    SERVICE_UNAUTHENTICATED_OPERATIONS,
+    clean_text,
+    is_spec_loopback,
+    operations_note,
+    primary_server,
+    redact_userinfo,
+    server_note,
 )
 from quirk.util.outbound_fetch import OutboundFetchRejected, fetch_validated
 from quirk.util.safe_exc import safe_str
@@ -290,7 +303,12 @@ def _validate_spec_lenient(spec_dict: dict) -> None:
         _oas_validate(spec_dict)
     except Exception as exc:
         # Lenient: log warning but continue with raw spec dict
-        logger.warning("OpenAPI spec structural validation warning (continuing): %s", safe_str(exc))
+        # The validator echoes parts of the document (a server URL or host with
+        # user:pw@ in it): never log that (278-02).
+        logger.warning(
+            "OpenAPI spec structural validation warning (continuing): %s",
+            redact_userinfo(safe_str(exc))[:500],
+        )
 
 
 def _scanned_at() -> datetime:
@@ -302,35 +320,36 @@ def _scanned_at() -> datetime:
 # ---------------------------------------------------------------------------
 
 def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
-    """Extract crypto-relevant findings from a parsed OpenAPI spec dict.
+    """Extract crypto-relevant findings from a parsed OpenAPI or Swagger 2 spec dict.
 
-    Returns CryptoEndpoint rows (protocol="OPENAPI"):
-      - Security scheme declarations → service_detail "security_scheme:<name>"
-        - bearerFormat JWT → cert_pubkey_alg set to the bearerFormat value
-      - Plaintext http:// servers → service_detail "plaintext_server", severity HIGH
-      - Unauthenticated paths → service_detail "unauthenticated_endpoint"
+    Returns CryptoEndpoint rows (protocol="OPENAPI"), in the format that
+    ``quirk.util.openapi_rows`` documents and reads:
+      - Security scheme declarations -> service_detail "security_scheme:<name>"
+        - bearerFormat JWT -> cert_pubkey_alg set to the bearerFormat value
+      - Plaintext http:// servers -> service_detail "plaintext_server", one row per
+        distinct (host, port), HIGH (INFO on loopback)
+      - Unauthenticated operations -> ONE row "unauthenticated_operations", MEDIUM,
+        with the total and a bounded list of operations in tls_enum_notes
+
+    Host and port come from ``spec_servers`` (278-02 D-01); userinfo is never stored.
     """
     endpoints: List[CryptoEndpoint] = []
     _now = _scanned_at()
 
-    # Extract the spec host for use as the CryptoEndpoint host field.
-    # Use the first server URL, or "unknown" if not present.
-    servers = spec_dict.get("servers", [])
-    primary_host = "unknown"
-    for srv in servers:
-        url = str(srv.get("url", ""))
-        if url:
-            from urllib.parse import urlparse
-            parsed = urlparse(url)
-            primary_host = parsed.netloc or url[:64]
-            break
+    servers = spec_servers(spec_dict)
+    primary = primary_server(servers)
+    primary_host = primary.host if primary is not None else PLACEHOLDER_HOST
+    primary_port = primary.port if primary is not None else 443
 
     # ---- Security scheme declarations ----
-    components = spec_dict.get("components", {}) or {}
-    security_schemes = components.get("securitySchemes", {}) or {}
+    components = spec_dict.get("components")
+    components = components if isinstance(components, dict) else {}
+    security_schemes = components.get("securitySchemes") or {}
     # Swagger 2.0 uses top-level securityDefinitions
     if not security_schemes:
-        security_schemes = spec_dict.get("securityDefinitions", {}) or {}
+        security_schemes = spec_dict.get("securityDefinitions") or {}
+    if not isinstance(security_schemes, dict):
+        security_schemes = {}
 
     for scheme_name, scheme_def in security_schemes.items():
         if not isinstance(scheme_def, dict):
@@ -345,38 +364,43 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
 
         endpoints.append(CryptoEndpoint(
             host=primary_host,
-            port=443,
+            port=primary_port,
             protocol="OPENAPI",
             cert_pubkey_alg=cert_pubkey_alg,
-            service_detail=f"security_scheme:{scheme_name}",
+            service_detail=SERVICE_SECURITY_SCHEME_PREFIX + clean_text(scheme_name, MAX_SCHEME_NAME),
             severity="INFO",
             scanned_at=_now,
         ))
 
-    # ---- Server URL declarations ----
-    for srv in servers:
-        url = str(srv.get("url", ""))
-        if not url:
+    # ---- Plaintext server declarations: one row per distinct (host, port) ----
+    plaintext: dict = {}
+    for server in servers:
+        if server.scheme != "http":
             continue
-        from urllib.parse import urlparse
-        parsed = urlparse(url)
-        if parsed.scheme == "http":
-            # Plaintext server — HIGH severity (T-94-07 / SPEC-01)
-            endpoints.append(CryptoEndpoint(
-                host=parsed.netloc or url[:64],
-                port=80,
-                protocol="OPENAPI",
-                service_detail="plaintext_server",
-                severity="HIGH",
-                scanned_at=_now,
-            ))
+        flags = plaintext.setdefault((server.host, server.port), set())
+        flags.update(server.flags)
+    for (host, port), flags in plaintext.items():
+        # Plaintext server - HIGH severity (T-94-07 / SPEC-01); a development
+        # server on loopback is INFO (278 D-07).
+        endpoints.append(CryptoEndpoint(
+            host=host,
+            port=port,
+            protocol="OPENAPI",
+            service_detail=SERVICE_PLAINTEXT_SERVER,
+            severity="INFO" if is_spec_loopback(host) else "HIGH",
+            tls_enum_notes=server_note(flags),
+            scanned_at=_now,
+        ))
 
-    # ---- Unauthenticated path operations ----
+    # ---- Unauthenticated path operations (one row per API) ----
     # A path operation is unauthenticated if it has no security requirement
     # and the global security is also absent or empty.
     global_security = spec_dict.get("security", [])
     paths = spec_dict.get("paths", {}) or {}
+    if not isinstance(paths, dict):
+        paths = {}
     http_methods = {"get", "post", "put", "delete", "patch", "options", "head", "trace"}
+    unauthenticated: List[str] = []
 
     for path_str, path_item in paths.items():
         if not isinstance(path_item, dict):
@@ -385,27 +409,31 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
         if "$ref" in path_item:
             continue
         for method, operation in path_item.items():
-            if method.lower() not in http_methods:
+            if not isinstance(method, str) or method.lower() not in http_methods:
                 continue
             if not isinstance(operation, dict):
                 continue
             # Per-operation security overrides global. Empty list [] means "no auth required".
             op_security = operation.get("security")
             if op_security is None:
-                # Falls back to global; if global is empty/absent → unauthenticated
+                # Falls back to global; if global is empty/absent -> unauthenticated
                 effective_security = global_security
             else:
                 effective_security = op_security
 
             if not effective_security:  # empty list or no security at all
-                endpoints.append(CryptoEndpoint(
-                    host=primary_host,
-                    port=443,
-                    protocol="OPENAPI",
-                    service_detail=f"unauthenticated_endpoint:{method.upper()} {path_str}",
-                    severity="MEDIUM",
-                    scanned_at=_now,
-                ))
+                unauthenticated.append(f"{method.upper()} {path_str}")
+
+    if unauthenticated:
+        endpoints.append(CryptoEndpoint(
+            host=primary_host,
+            port=primary_port,
+            protocol="OPENAPI",
+            service_detail=SERVICE_UNAUTHENTICATED_OPERATIONS,
+            severity="MEDIUM",
+            tls_enum_notes=operations_note(unauthenticated),
+            scanned_at=_now,
+        ))
 
     return endpoints
 

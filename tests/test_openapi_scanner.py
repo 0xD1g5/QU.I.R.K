@@ -88,7 +88,7 @@ def test_local_file_parse(tmp_path):
     Expects:
     - Security scheme rows (protocol="OPENAPI")
     - A plaintext http:// server row (service_detail contains "plaintext_server")
-    - An unauthenticated endpoint row (service_detail contains "unauthenticated")
+    - One unauthenticated_operations row (278-02: total and the operations in tls_enum_notes)
     """
     from quirk.scanner.openapi_scanner import scan_openapi_spec, SpecParsingError, OPENAPI_AVAILABLE
 
@@ -113,11 +113,14 @@ def test_local_file_parse(tmp_path):
         f"Expected at least one plaintext_server endpoint; service_details={service_details}"
     )
 
-    # Unauthenticated path check
-    unauth_eps = [ep for ep in endpoints if "unauthenticated" in (ep.service_detail or "").lower()]
-    assert len(unauth_eps) >= 1, (
-        f"Expected at least one unauthenticated_endpoint; service_details={service_details}"
+    # Unauthenticated path check: since 278-02 ONE row per API holds the operations
+    # (service_detail "unauthenticated_operations", total and list in tls_enum_notes).
+    unauth_eps = [ep for ep in endpoints if (ep.service_detail or "") == "unauthenticated_operations"]
+    assert len(unauth_eps) == 1, (
+        f"Expected exactly one unauthenticated_operations row; service_details={service_details}"
     )
+    assert '"total":1' in (unauth_eps[0].tls_enum_notes or ""), unauth_eps[0].tls_enum_notes
+    assert "GET /public" in (unauth_eps[0].tls_enum_notes or "")
 
 
 def test_local_file_security_scheme_rows(tmp_path):

@@ -231,6 +231,7 @@ _AUTH_DEFAULT_OK = re.compile(r"[A-Za-z0-9\-._~:\[\]]*\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\Z")
 _SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_NOT_AUTHORITY = re.compile(r"[/?#\\\s{}]")
 
 
 @dataclass(frozen=True)
@@ -302,6 +303,8 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
     if not isinstance(text, str) or len(text) > _MAX_AUTHORITY_LENGTH:
         return None, None, False
     hostport = text.rpartition("@")[2].strip()
+    if _NOT_AUTHORITY.search(hostport):  # raw URL text, not an authority
+        return None, None, False
     try:
         parts = urlsplit("//" + hostport)
         raw_host = parts.hostname
