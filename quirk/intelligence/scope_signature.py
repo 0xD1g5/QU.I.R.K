@@ -459,15 +459,32 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
 
 def _kerberos_lists_etypes(value: Any) -> bool:
     """True iff stored ``kerberos_scan_json`` carries a non-empty ``etypes`` list."""
+    return _kerberos_etype_doc(value) is not None
+
+
+def kerberos_etype_realm(value: Any) -> Optional[str]:
+    """The realm (upper-cased) whose etypes a stored ``kerberos_scan_json`` lists.
+
+    None when it lists no etypes or names no realm. 276 D-47: closure compares it
+    with the realm the finding came from, because a finding's identity is host,
+    port and title and one KDC can answer for more than one realm.
+    """
+    doc = _kerberos_etype_doc(value)
+    realm = doc.get("realm") if doc else None
+    return (realm.strip().upper() or None) if isinstance(realm, str) else None
+
+
+def _kerberos_etype_doc(value: Any) -> Optional[Dict[str, Any]]:
+    """The parsed ``kerberos_scan_json`` when it lists etypes, else None."""
     if isinstance(value, (str, bytes)):
         try:
             value = json.loads(value)
         except (TypeError, ValueError):
-            return False
+            return None
     if not isinstance(value, dict):
-        return False
+        return None
     etypes = value.get("etypes")
-    return isinstance(etypes, list) and len(etypes) > 0
+    return value if isinstance(etypes, list) and etypes else None
 
 
 def probe_family_rechecked(probe_health: Dict[str, Any], family: Optional[str]) -> bool:

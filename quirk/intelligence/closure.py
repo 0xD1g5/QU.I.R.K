@@ -130,6 +130,7 @@ from quirk.intelligence.scope_signature import (
     SCOPE_SIGNATURE_VERSION,
     endpoint_has_family_evidence,
     family_for_protocol,
+    kerberos_etype_realm,
     probe_family_rechecked,
 )
 from quirk.models import (
@@ -360,6 +361,22 @@ def _live_families_at(session: Any, scan_run_id: str, host: Any, port: Any) -> s
             if fam is not None:
                 fams.add(fam)
     return fams
+
+
+def _kerberos_realms_at(session: Any, scan_run_id: str, host: Any, port: Any) -> set:
+    """Realms whose etypes the Kerberos rows at host:port list in ``scan_run_id``."""
+    realms = {
+        kerberos_etype_realm(ep.kerberos_scan_json)
+        for ep in session.query(CryptoEndpoint)
+        .filter(
+            CryptoEndpoint.scan_run_id == scan_run_id,
+            CryptoEndpoint.host == host,
+            CryptoEndpoint.port == port,
+            CryptoEndpoint.protocol == "KERBEROS",
+        )
+        .all()
+    }
+    return realms - {None}
 
 
 def _host_port_rechecked(
@@ -771,6 +788,31 @@ def compute_closure(
                     counters["refused_probe"] += 1
                     _carry_forward(row)
                     continue
+
+                # 276 D-47: one KDC can answer for more than one realm, and the
+                # finding does not say which. Etypes of another realm prove nothing
+                # about the realm the detecting scan read, so every realm read there
+                # must be read again. A detecting scan that stored no realm has
+                # nothing to compare.
+                if "kerberos" in family_set:
+                    found_in = _kerberos_realms_at(
+                        session,
+                        detected.scan_run_id if detected is not None else row.scan_run_id,
+                        row.host,
+                        row.port,
+                    )
+                    lost = found_in - _kerberos_realms_at(
+                        session, scan_run_id, aliased_host, row.port
+                    )
+                    if lost:
+                        logger.info(
+                            "closure: refused - Kerberos realm(s) %r at %s:%s not read "
+                            "again in this scan",
+                            sorted(lost), aliased_host, row.port,
+                        )
+                        counters["refused_probe"] += 1
+                        _carry_forward(row)
+                        continue
 
                 # All five clauses hold — close it. D-30: a fingerprint whose
                 # from_state is RESURFACED_STATE closes to the SAME state
