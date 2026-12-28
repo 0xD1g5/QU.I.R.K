@@ -120,7 +120,7 @@ movement once. 279 depends on 278 so cards and filters cover the final finding s
 changes no score code. Run order 276 → 280 on the stacked branch `v535-open`, stopping before 280 (publish). If the
 release slips past about 2027-01-22, the `hw_cve` re-verification lands first as a standalone `chore:` commit.
 
-- [ ] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
+- [x] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
 - [ ] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
 - [ ] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
 - [ ] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
@@ -141,17 +141,17 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 **Plans**: 11 plans in 6 waves
 
 Plans:
-- [ ] 276-01-PLAN.md (wave 1) — Before state: source extracts, score and test baselines
-- [ ] 276-02-PLAN.md (wave 2) — Honest wording for lost AD CS and DNSSEC checks
-- [ ] 276-03-PLAN.md (wave 2) — Nameserver-order-independent DNSSEC verdict
-- [ ] 276-04-PLAN.md (wave 2) — Kerberos probe split, target deadline, silent IP target
-- [ ] 276-05-PLAN.md (wave 2) — Signed lab zones with a parent zone
-- [ ] 276-06-PLAN.md (wave 3) — AD CS attribute options, schema gaps, not-assessed rows
-- [ ] 276-07-PLAN.md (wave 3) — DS from the parent zone, not-checked DS and NSEC
-- [ ] 276-08-PLAN.md (wave 3) — Kerberos realm candidates for host names
-- [ ] 276-09-PLAN.md (wave 4) — Live lab scans and oracles
-- [ ] 276-10-PLAN.md (wave 5) — Operator guides and changelog
-- [ ] 276-11-PLAN.md (wave 6) — UAT series, score movement, ledger, vault, full suite
+- [x] 276-01-PLAN.md (wave 1) — Before state: source extracts, score and test baselines
+- [x] 276-02-PLAN.md (wave 2) — Honest wording for lost AD CS and DNSSEC checks
+- [x] 276-03-PLAN.md (wave 2) — Nameserver-order-independent DNSSEC verdict
+- [x] 276-04-PLAN.md (wave 2) — Kerberos probe split, target deadline, silent IP target
+- [x] 276-05-PLAN.md (wave 2) — Signed lab zones with a parent zone
+- [x] 276-06-PLAN.md (wave 3) — AD CS attribute options, schema gaps, not-assessed rows
+- [x] 276-07-PLAN.md (wave 3) — DS from the parent zone, not-checked DS and NSEC
+- [x] 276-08-PLAN.md (wave 3) — Kerberos realm candidates for host names
+- [x] 276-09-PLAN.md (wave 4) — Live lab scans and oracles
+- [x] 276-10-PLAN.md (wave 5) — Operator guides and changelog
+- [x] 276-11-PLAN.md (wave 6) — UAT series, score movement, ledger, vault, full suite
 
 ### Phase 277: Broker, Certificate Key & API Target Truth
 **Goal**: Brokers, certificate keys and API targets are identified as what they are, and none is skipped or mislabelled without the scan saying so.
@@ -163,7 +163,16 @@ Plans:
   3. Redis over TLS on an override port is stored and reported as `REDIS-TLS`; the mislabel is reproduced before it is fixed.
   4. An RSA-PSS certificate shows as RSA-PSS and raises the same findings as an RSA certificate of that size, with no scoring change, proven by a before/after test.
   5. With a spec server of `http://api.example.com/v1`, the fuzzer's requests go to paths under `/v1`, still inside the consent and scope gates.
-**Plans**: TBD
+**Plans**: 8 plans (277-01-PLAN.md to 277-08-PLAN.md)
+
+- [ ] 277-01-PLAN.md (wave 1) — Before state, TLS broker stand-ins, RSA-PSS certificates, mislabel reproduced
+- [ ] 277-02-PLAN.md (wave 2) — RSA-PSS keys named truthfully with the same findings as RSA
+- [ ] 277-03-PLAN.md (wave 2) — REST fuzzer uses the spec's base path on the configured host
+- [ ] 277-04-PLAN.md (wave 3) — Plaintext Redis findings say what the server answered
+- [ ] 277-05-PLAN.md (wave 4) — TLS broker labels from the broker's own greeting, and per-port closure
+- [ ] 277-06-PLAN.md (wave 5) — Broker host list from reachable targets, skipped hosts named, no credentials to them
+- [ ] 277-07-PLAN.md (wave 6) — Live lab proof and score movement
+- [ ] 277-08-PLAN.md (wave 7) — Docs, UAT Series 277, ledger, vault, full suite
 
 ### Phase 278: OpenAPI Findings & SCORING_VERSION 4.3
 **Goal**: Every weakness that costs a client points is a finding they can read, each fact is charged once, and a score that could not be computed never shows as zero.
@@ -203,8 +212,8 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 276. Identity Scanner Truth | 0/11 | In progress | - |
-| 277. Broker, Certificate Key & API Target Truth | 0/TBD | Not started | - |
+| 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
+| 277. Broker, Certificate Key & API Target Truth | 0/8 | In progress | - |
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/TBD | Not started | - |
 | 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Not started | - |
 | 280. Release 5.35.0 | 0/TBD | Not started | - |

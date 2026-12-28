@@ -37,28 +37,28 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### Identity scanners (ADCS, DNSSEC, KERB, LAB)
 
-- [ ] **ADCS-10**: A CA certificate returned under an attribute option (`cACertificate;binary`) is assessed like
+- [x] **ADCS-10**: A CA certificate returned under an attribute option (`cACertificate;binary`) is assessed like
   `cACertificate`, and a CA entry with no readable certificate yields a "not assessed" row instead of nothing
   (`261208-adcs-ca-certificate-binary-option-silently-dropped`).
-- [ ] **ADCS-11**: A directory schema that lacks an optional template attribute such as `msPKI-Minimal-Key-Size`
+- [x] **ADCS-11**: A directory schema that lacks an optional template attribute such as `msPKI-Minimal-Key-Size`
   does not stop the remaining template checks (`261110-adcs-minimal-key-size-attr-aborts-template-enumeration`).
-- [ ] **ADCS-12**: A failed AD CS enumeration reads as lost checks on the report and the dashboard, never as a
+- [x] **ADCS-12**: A failed AD CS enumeration reads as lost checks on the report and the dashboard, never as a
   harmless informational note, and carries no quantum-risk sentence
   (`261208-adcs-enumeration-failure-reads-as-harmless-info`).
-- [ ] **DNSSEC-08**: DS records are read from the parent zone, so a broken chain or a SHA-1 DS digest is reported
+- [x] **DNSSEC-08**: DS records are read from the parent zone, so a broken chain or a SHA-1 DS digest is reported
   (`261208-dnssec-ds-queried-at-child-nameserver`).
-- [ ] **DNSSEC-09**: The DNSSEC verdict does not depend on nameserver order when authoritative servers disagree,
+- [x] **DNSSEC-09**: The DNSSEC verdict does not depend on nameserver order when authoritative servers disagree,
   and a nameserver address shared by two names is queried and counted once
   (`261208-dnssec-verdict-depends-on-ns-order-when-servers-disagree`,
   `261208-dnssec-duplicate-ns-addresses-queried-twice`).
-- [ ] **DNSSEC-10**: A failed or timed-out DS or NSEC query is recorded as not checked, never as an absent record,
+- [x] **DNSSEC-10**: A failed or timed-out DS or NSEC query is recorded as not checked, never as an absent record,
   and is never used as evidence that a finding is fixed (`261016-closure-evidence-shape-residue` item (a),
   remaining part: the DNSKEY half already records a failure).
-- [ ] **KERB-06**: For an FQDN target such as `dc.ad.corp.com`, a wrong-realm reply leads the scanner to the KDC's
+- [x] **KERB-06**: For an FQDN target such as `dc.ad.corp.com`, a wrong-realm reply leads the scanner to the KDC's
   real realm instead of ending at the last-two-labels guess (`261222-kerberos-fqdn-realm-last-two-labels`).
-- [ ] **KERB-07**: A Kerberos target addressed by IP whose KDC does not answer reads as unreachable, not as
+- [x] **KERB-07**: A Kerberos target addressed by IP whose KDC does not answer reads as unreachable, not as
   invalid input (`261222-kerberos-ip-target-no-reply-reads-as-invalid-input`).
-- [ ] **LAB-08**: The lab's weak, safe and broken DNSSEC zones load and are signed, and a live scan of the DNSSEC
+- [x] **LAB-08**: The lab's weak, safe and broken DNSSEC zones load and are signed, and a live scan of the DNSSEC
   and AD CS profiles yields the findings their oracles document (`261110-dnssec-lab-zone-files-never-load`).
 
 ### Broker, certificate key and API targets (DETECT, FUZZ)
@@ -145,15 +145,15 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| ADCS-10 | Phase 276 | Pending |
-| ADCS-11 | Phase 276 | Pending |
-| ADCS-12 | Phase 276 | Pending |
-| DNSSEC-08 | Phase 276 | Pending |
-| DNSSEC-09 | Phase 276 | Pending |
-| DNSSEC-10 | Phase 276 | Pending |
-| KERB-06 | Phase 276 | Pending |
-| KERB-07 | Phase 276 | Pending |
-| LAB-08 | Phase 276 | Pending |
+| ADCS-10 | Phase 276 | Complete |
+| ADCS-11 | Phase 276 | Complete |
+| ADCS-12 | Phase 276 | Complete |
+| DNSSEC-08 | Phase 276 | Complete |
+| DNSSEC-09 | Phase 276 | Complete |
+| DNSSEC-10 | Phase 276 | Complete |
+| KERB-06 | Phase 276 | Complete |
+| KERB-07 | Phase 276 | Complete |
+| LAB-08 | Phase 276 | Complete |
 | DETECT-15 | Phase 277 | Pending |
 | DETECT-16 | Phase 277 | Pending |
 | DETECT-17 | Phase 277 | Pending |
