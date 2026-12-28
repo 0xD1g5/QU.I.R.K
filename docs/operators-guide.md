@@ -2076,8 +2076,10 @@ other protocols at the same host are judged as before.
 
 A weak encryption type is marked resolved only when the realm it was found in was read again. One
 domain controller can answer for more than one realm, so clean encryption types of another realm
-leave the finding open. If the realm was retired or renamed, the finding therefore stays open;
-the scan log names the realm that was not read again.
+leave the finding open. When a finding was seen in several realms over time, each of them must be read
+again without the weak type, in one scan or in turn. If a realm was retired or renamed, or the scanner
+now stops at another realm first, the finding therefore stays open; the scan log names the realm that
+was not read again.
 
 Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
 standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the
