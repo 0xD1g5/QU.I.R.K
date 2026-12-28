@@ -114,7 +114,7 @@ class DnsWorld:
         return any(name.is_subdomain(z) for z in self.bogus)
 
     # -- direct path: dns.resolver.resolve --------------------------------
-    def resolve_unchecked(self, qname, rdtype, lifetime):
+    def resolve_unchecked(self, _resolver, qname, rdtype, lifetime):
         return self.resolve(qname, rdtype, lifetime, checking_disabled=True)
 
     def resolve(self, qname, rdtype, lifetime=None, checking_disabled=False, **kw):
@@ -220,6 +220,11 @@ class DnsWorld:
     def scan(self, targets, timeout=5, *, resolver=None, outcomes=None, logger=None):
         from quirk.scanner.dnssec_scanner import scan_dnssec_targets
         with ExitStack() as stack:
+            # One system resolver, whatever this machine is configured with: a
+            # failed lookup is asked at every one, which moves call counts.
+            stack.enter_context(patch.object(
+                dns.resolver.Resolver, "read_resolv_conf",
+                lambda self, f=None: setattr(self, "nameservers", ["127.0.0.1"])))
             stack.enter_context(patch(
                 "quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=self.resolve))
             # create: absent on the pre-276 tree the red runs use

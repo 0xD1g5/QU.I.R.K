@@ -2118,11 +2118,11 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
                           ldap_result: Optional[dict]) -> tuple:
     """Run the D-12 candidate chain for a host name whose first realm looks wrong.
 
-    Returns ``(realm, result, ldap_result, tried, steps)``.  ``realm`` and
-    ``result`` are the winning candidate's, and ``tried`` is None; or, when no
-    candidate answered, the FIRST probe's own (D-13: its honest row stays) with
-    ``tried`` the list of ``{"realm", "source", "result"}`` for every realm
-    asked, the first included.  D-35: when a realm the host named (not the
+    Returns ``(realm, result, ldap_result, tried, steps, adopted)``.  ``tried``
+    is the list of ``{"realm", "source", "result"}`` for every realm asked, the
+    first included.  When a candidate answered, ``adopted`` is True and
+    ``realm`` and ``result`` are its own; else they are the FIRST probe's (D-13:
+    its honest row stays).  D-35: when a realm the host named (not the
     parent-domain guess) answered principal unknown, or pre-auth required with
     no etypes, that answer replaces the first probe's row.  Every probe goes to ``target``; no reply selects
     a host.  A candidate that no longer fits the target deadline is not probed
@@ -2150,7 +2150,9 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
             if logger:
                 logger.info("Kerberos target %s: realm %s adopted from %s "
                             "(first try %s)", target, cand, source, first_realm)
-            return cand, result, ctx["ldap"], None, ctx["steps"]
+            tried.append({"realm": cand, "source": source,
+                          "result": "etypes" if result.etypes else "no_preauth"})
+            return cand, result, ctx["ldap"], tried, ctx["steps"], True
         # 276 IN-02: ``etypes`` with an empty list is an AS-REP with no
         # pre-authentication, not a realm that gave etypes.
         outcome = ("no_preauth" if result.kind == "etypes" and not result.etypes
@@ -2168,7 +2170,7 @@ def _try_realm_candidates(target: str, first_realm: str, first: _KdcResult, time
     # D-35: a realm the host itself named, answered there without etypes, tells
     # the real cause (the probe account); the wrong-realm row would hide it.
     realm, result = own_answer or (first_realm, first)
-    return realm, result, ctx["ldap"], tried, ctx["steps"]
+    return realm, result, ctx["ldap"], tried, ctx["steps"], False
 
 
 def _name_realms_tried(rows: list, tried: list, steps: list) -> None:
@@ -2189,17 +2191,9 @@ def _name_realms_tried(rows: list, tried: list, steps: list) -> None:
 _HOST_NAMED_SOURCES = ("kdc-reply", "placeholder-reply", "ldap-rootdse")
 
 
-def _mark_unreached_named_realms(rows: list, tried: list) -> None:
-    """Make a cut-short realm search visible on the reported row (276 D-38b).
-
-    When no realm gave etypes and a realm the host itself named was not reached
-    (no reply, or no time left before the target deadline), the row reports a
-    scan error naming it, category ``exception``: closure refuses and the row is
-    counted. The outcome and ``service_detail`` stay as they are. Phase 230 D-25
-    stands for a completed answer: principal unknown alone is no scan error, and
-    neither is a silent LDAP port. A row that already has an error keeps it and
-    gains the sentence.
-    """
+def _unreached_named_realms(tried: list) -> Optional[str]:
+    """The scan-error text for realms the host itself named that were not
+    reached (no reply, or no time left before the target deadline), else None."""
     lost = []
     for entry in tried:
         if entry.get("source") not in _HOST_NAMED_SOURCES:
@@ -2211,9 +2205,51 @@ def _mark_unreached_named_realms(rows: list, tried: list) -> None:
             lost.append(f"{realm} (named by {entry['source']}): no time left "
                         "before the target deadline")
     if not lost:
+        return None
+    return ("Kerberos realm search cut short, realm not reached: "
+            + "; ".join(lost) + ".")
+
+
+def _lost_realm_row(host: str, now, tried: list, text: str) -> CryptoEndpoint:
+    """The extra row beside another realm's etypes (276 D-43).
+
+    The etype rows belong to the realm that answered and stay as they are. This
+    row has the ``kerberos-unreachable`` shape and a scan error, so a weak etype
+    of the lost realm is not read as fixed.
+    """
+    row = CryptoEndpoint(
+        host=host,
+        port=88,
+        protocol="KERBEROS",
+        cert_pubkey_alg="kerberos-unreachable",
+        service_detail="kerberos-unreachable",
+        scanned_at=now,
+        scan_error=(f"{text} The etypes of another realm on this host were "
+                    "assessed; those of the realm named here were not.")[:1000],
+        scan_error_category="exception",
+    )
+    row.kerberos_scan_json = json.dumps({
+        "realm": None, "etypes": [], "etype_details": [], "ldap": {},
+        "ldap_status": "skipped", "realms_tried": tried,
+    })
+    return row
+
+
+def _mark_unreached_named_realms(rows: list, tried: list) -> None:
+    """Make a cut-short realm search visible on the reported row (276 D-38b).
+
+    When no realm gave etypes and a realm the host itself named was not reached
+    (no reply, or no time left before the target deadline), the row reports a
+    scan error naming it, category ``exception``: closure refuses and the row is
+    counted. The outcome and ``service_detail`` stay as they are. Phase 230 D-25
+    stands for a completed answer: principal unknown alone is no scan error, and
+    neither is a silent LDAP port. A row that already has an error keeps it and
+    gains the sentence.
+    """
+    lost = _unreached_named_realms(tried)
+    if lost is None:
         return
-    text = ("Kerberos realm search cut short, realm not reached: "
-            + "; ".join(lost) + ". Etypes were not assessed.")
+    text = lost + " Etypes were not assessed."
     for row in rows:
         if not row.kerberos_scan_json:
             continue
@@ -2309,10 +2345,11 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
         probe = _run_kdc_probe(target, realm, timeout, logger, principal,
                                target_deadline)
         tried = steps = None
+        adopted = False
         if host_named and _wrong_realm_signal(probe, realm):
             # 276-08 D-12/D-13/D-25: the SAME host, further realms, one
             # outcome, one LDAP leg, inside the one target deadline.
-            realm, probe, ldap_result, tried, steps = _try_realm_candidates(
+            realm, probe, ldap_result, tried, steps, adopted = _try_realm_candidates(
                 target, realm, probe, timeout, logger, principal,
                 target_deadline, ldap_result)
         if probe.kind != "not_built" and ldap_result is None:
@@ -2320,7 +2357,11 @@ def scan_kerberos_targets(targets: list, timeout: int = 10, logger=None, session
                                              target_deadline)
         rows = _rows_for_result(target, realm, probe, timeout, logger,
                                 principal, now, _rec, ldap_result=ldap_result)
-        if tried is not None:
+        if adopted:
+            lost = _unreached_named_realms(tried)
+            if lost:
+                rows.append(_lost_realm_row(target, now, tried, lost))
+        elif tried is not None:
             _name_realms_tried(rows, tried, steps)
             _mark_unreached_named_realms(rows, tried)
         results.extend(rows)

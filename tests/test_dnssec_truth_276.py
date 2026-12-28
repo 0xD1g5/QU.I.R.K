@@ -659,7 +659,7 @@ def test_chain_is_judged_per_nameserver(b_reply):
         # is false, so the partial case has its own base text.
         assert rep[0]["description"] == (
             "Some of this zone's nameservers break the DNSSEC chain of trust. "
-            f"The DS records match the keys of the other nameservers but not those of {CHILD2}: "
+            f"The DS records match the keys of the other nameservers that answered but not those of {CHILD2}: "
             "it serves keys that no DS record matches, or answers without DNSSEC keys. "
             "A resolver that asks it cannot validate this zone.")
         assert rep[0]["severity"] == "HIGH"
@@ -742,7 +742,7 @@ def test_several_servers_failing_the_chain_are_all_named():
     rep, dash = _chain_findings(rows)
     assert rep[0]["description"] == dash[0].description
     assert rep[0]["description"].endswith(
-        f"The DS records match the keys of the other nameservers but not those of {CHILD2}, {ip3}: "
+        f"The DS records match the keys of the other nameservers that answered but not those of {CHILD2}, {ip3}: "
         "they serve keys that no DS record matches, or answer without DNSSEC keys. "
         "A resolver that asks one of them cannot validate this zone.")
 

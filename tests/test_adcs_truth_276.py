@@ -681,10 +681,17 @@ def test_finding_wording_matches_what_was_actually_lost() -> None:
         "of the others were not", "")
 
     limited = one(_scan(_ScriptedConn(
+        tpl=[_entry("T1")],
         tpl_result={"result": 4, "description": "sizeLimitExceeded"})))
     assert "LDAP result 4" in limited["description"]
     assert "may be incomplete" in limited["description"]
     assert "were not run" not in limited["description"]
+    # 276 D-44: with nothing returned, "may be incomplete" would be false.
+    refused = one(_scan(_ScriptedConn(
+        tpl_result={"result": 50, "description": "insufficientAccessRights"})))
+    assert "LDAP result 50" in refused["description"]
+    assert "were not run" in refused["description"]
+    assert "were assessed" not in refused["description"]
 
     gap = one(_scan(_real_conn(drop_attrs=["msPKI-RA-Signature"])))
     assert "directory bind" not in gap["recommendation"]

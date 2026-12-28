@@ -376,9 +376,13 @@ def test_cr02_b_unreached_named_realm_is_a_counted_scan_error(monkeypatch, via):
     [row] = rows
     assert row.scan_error and CHILD in row.scan_error and "not reached" in row.scan_error
     # a krb-error row keeps its own error first and gains the sentence
-    assert row.scan_error.endswith(
-        f"Kerberos realm search cut short, realm not reached: {CHILD} (named by {via_source[via]}): "
-        "no reply. Etypes were not assessed.")
+    text = (f"Kerberos realm search cut short, realm not reached: {CHILD} "
+            f"(named by {via_source[via]}): no reply. Etypes were not assessed.")
+    if via == "kdc-reply":
+        own, _, rest = row.scan_error.partition("; ")
+        assert own.strip() and "realm search" not in own and rest == text
+    else:
+        assert row.scan_error == text
     assert row.scan_error_category == "exception"
     doc = json.loads(row.kerberos_scan_json)
     assert [t["result"] for t in doc["realms_tried"]][-1] == "unreachable"
@@ -577,7 +581,8 @@ def test_wr02_partial_ds_mismatch_has_its_own_text_and_advice(second):
     assert rec == (
         "Bring 10.0.0.2 in line with the zone's current signed copy, so that it serves the "
         "same DNSKEY records as the nameservers the DS records match. Leave the DS records "
-        "unchanged unless a key rollover is in progress.")
+        "unchanged unless a key rollover is in progress or the zone is signed by more than "
+        "one DNS provider, where each provider's key needs its own DS record.")
     assert "Leave the DS records unchanged unless a key rollover is in progress" in rec
     assert "Verify DS records match" not in rec
 
@@ -679,15 +684,14 @@ def test_wr03_result_code_after_entries_counts_them_and_says_may_be_incomplete()
     assert "may be incomplete" in _lost_text(lost)
 
 
-def test_wr03_result_code_keeps_the_d28_text_whatever_the_count():
-    """D-28 stands for a non-success result code: 'may be incomplete', also with
-    no entries read (a size limit with none returned is still not 'not run')."""
-    rows = _adcs_scan([], [], result=11)
+def test_wr03_result_code_with_no_entry_says_the_checks_were_not_run():
+    """276 D-44: the stored count proves nothing was assessed."""
+    rows = _adcs_scan([], [], result=50)
     [lost] = _lost_rows(rows, "template-enumeration")
     assert json.loads(lost.adcs_scan_json)["entries_read"] == 0
     text = _lost_text(lost)
-    assert "LDAP result 11" in text and "may be incomplete" in text
-    assert "were not run" not in text
+    assert "LDAP result 50" in text and "were not run" in text
+    assert "may be incomplete" not in text and "were assessed" not in text
 
 
 def test_wr03_old_rows_without_the_count_keep_their_text():

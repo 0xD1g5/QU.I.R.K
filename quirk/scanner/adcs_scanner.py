@@ -564,7 +564,8 @@ def scan_adcs_targets(
         ca_base = f"CN=Enrollment Services,CN=Public Key Services,CN=Services,{config_base}"
         ca_failed = False
         ca_cert_gap = attr_types is not None and "cACertificate" not in attr_types
-        ca_read = 0     # 276 D-40: entries read before the search stopped, if it did
+        ca_read = 0     # 276 D-40: entries assessed before the search stopped, if it did
+        ca_seen = False     # any entry returned, assessed or not (276 D-44)
         try:
             ca_entries = conn.extend.standard.paged_search(
                 search_base=ca_base,
@@ -579,9 +580,10 @@ def scan_adcs_targets(
                     continue
                 if entry.get("type") and entry.get("type") != "searchResEntry":
                     continue
-                ca_read += 1
+                ca_seen = True
                 if ca_cert_gap:
                     continue    # one ca-attributes row below, not one per CA
+                ca_read += 1
                 raw = entry.get("raw_attributes") or {}
                 cn = _entry_name(raw)
                 ca_certs = _read_attr(raw, "cACertificate")
@@ -666,7 +668,7 @@ def scan_adcs_targets(
                               "result_code": failure[0],
                               "entries_read": ca_read},
                     ))
-        if ca_cert_gap and not ca_failed:
+        if ca_cert_gap and (ca_seen or not ca_failed):
             results.append(_na_row(
                 host, port, now, detail="adcs-schema-gap|ca",
                 error=("the directory schema has no cACertificate attribute, "
@@ -750,7 +752,7 @@ def scan_adcs_targets(
                               "result_code": failure[0],
                               "entries_read": tpl_read},
                     ))
-        if tpl_missing and not tpl_failed:
+        if tpl_missing and (tpl_read or not tpl_failed):
             results.append(_na_row(
                 host, port, now, detail="adcs-schema-gap|template",
                 error=("the directory schema lacks template attributes a check "

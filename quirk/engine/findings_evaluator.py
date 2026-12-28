@@ -1258,11 +1258,17 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
             what, checks = _ADCS_SEARCH_PARTS[area]
             stopped = (f"ended with LDAP result {code}" if code is not None
                        else "failed with an error")
+            if read == 0:
+                # 276 D-44: the count proves that nothing was assessed.
+                outcome = (f"{stopped} before any entry was assessed, so the "
+                           f"{checks} were not run.")
+            else:
+                outcome = (f"{stopped} before it finished, so the {checks} "
+                           "may be incomplete. Entries the directory returned "
+                           "before it stopped were assessed.")
             description = (
                 f"AD CS checks were not completed: the search for {what} "
-                f"{stopped} before it finished, so the {checks} "
-                "may be incomplete. Entries the directory returned before "
-                "it stopped were assessed. Other checks on this target "
+                f"{outcome} Other checks on this target "
                 "still ran. The absence of an AD CS finding for the lost "
                 "part is not a clean result."
             )
@@ -1311,6 +1317,23 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
     return f
 
 
+def _dnskey_gap_causes(data: Dict[str, Any]) -> Tuple[bool, bool, bool]:
+    """Why the DNSKEY check is incomplete (276 D-45): a nameserver was asked and
+    gave no usable answer, a nameserver name could not be looked up, a DNSKEY
+    record could not be read. What was never asked for want of time is none of
+    these. With no lists to read, a nameserver is assumed."""
+    def names(key):
+        value = data.get(key)
+        return {str(v) for v in value} if isinstance(value, list) else set()
+    late = names("ns_not_asked")
+    silent = bool(names("ns_unanswered") - late)
+    unresolved = bool(names("ns_unresolved") - late)
+    bad_keys = bool(names("ns_bad_keys"))
+    if not (silent or unresolved or bad_keys or late):
+        silent = True
+    return silent, unresolved, bad_keys
+
+
 def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
     """The INFO finding for a DNSSEC row whose checks gave no result
     (Phase 276 DNSSEC-10, D-10, D-37). Reads ``dnssec_scan_json["not_checked"]``.
@@ -1346,7 +1369,15 @@ def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any
             sentences.append(
                 f"{lost} gave no result for this zone. The absence of a "
                 "DNSSEC finding for the lost part is not a clean result.")
-        if "DNSKEY" in checks:
+        silent, unresolved, bad_keys = _dnskey_gap_causes(data)
+        if "DNSKEY" in checks and bad_keys and not (
+                data.get("ns_unanswered") or data.get("ns_unresolved")):
+            sentences.append(
+                "Not every DNSKEY record of this zone could be read "
+                f"({dnskey_detail}), so a weak key among the unreadable ones "
+                "was not examined. The absence of a DNSSEC finding for them is not a "
+                "clean result.")
+        elif "DNSKEY" in checks:
             detail = f" ({dnskey_detail})" if dnskey_detail else ""
             sentences.append(
                 "Some of this zone's nameservers were not heard in the "
@@ -1362,10 +1393,20 @@ def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any
                 f"{'check' if len(lost_checks) == 1 else 'checks'} can be "
                 "completed.")
         if "DNSKEY" in checks:
-            parts.append(
-                "Check that every nameserver of the zone answers authoritative "
-                "DNSKEY queries from the scanner, then re-scan so the DNSKEY "
-                "check hears all of them.")
+            # 276 D-45: the advice follows the cause.
+            if silent:
+                parts.append(
+                    "Check that every nameserver of the zone answers "
+                    "authoritative DNSKEY queries from the scanner, then "
+                    "re-scan so the DNSKEY check hears all of them.")
+            if unresolved:
+                parts.append(
+                    "Check that the scanner's DNS resolver can look up the "
+                    "address of every nameserver of the zone, then re-scan.")
+            if bad_keys:
+                parts.append(
+                    "Correct the DNSKEY records that cannot be read, then "
+                    "re-scan.")
         if out_of_time:
             # 276 review IN-05: the scan's own deadline ended the check, so
             # waiting for a nameserver will not help.
@@ -2690,16 +2731,16 @@ def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
     names = _join_names(shown) + (f" and {len(broken) - 8} more" if len(broken) > 8 else "")
     if len(broken) == 1:
         detail = (
-            f"The DS records match the keys of the other nameservers but not "
-            f"those of {names}: it serves keys that no DS record matches, or "
+            f"The DS records match the keys of the other nameservers that "
+            f"answered but not those of {names}: it serves keys that no DS record matches, or "
             f"answers without DNSSEC keys. A resolver that asks it cannot "
             f"validate this zone."
         )
         subject = "it serves"
     else:
         detail = (
-            f"The DS records match the keys of the other nameservers but not "
-            f"those of {names}: they serve keys that no DS record matches, or "
+            f"The DS records match the keys of the other nameservers that "
+            f"answered but not those of {names}: they serve keys that no DS record matches, or "
             f"answer without DNSSEC keys. A resolver that asks one of them "
             f"cannot validate this zone."
         )
@@ -2708,7 +2749,9 @@ def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
         f"Bring {names} in line with the zone's current signed copy, so that "
         f"{subject} the same DNSKEY "
         f"records as the nameservers the DS records match. Leave the DS "
-        f"records unchanged unless a key rollover is in progress."
+        f"records unchanged unless a key rollover is in progress or the zone "
+        f"is signed by more than one DNS provider, where each provider's key "
+        f"needs its own DS record."
     )
     return f"{_DS_MISMATCH_PARTIAL_BASE} {detail}", recommendation
 

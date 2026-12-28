@@ -141,48 +141,98 @@ def _remaining(deadline: float) -> float:
     return left
 
 
-def _fitted_resolver(lifetime: float):
-    """A system resolver whose per-server wait lets every server be tried.
+class _SystemLookups:
+    """System-resolver lookups that reach every configured server (276 D-42).
 
-    276 review WR-01: dnspython waits up to ``timeout`` (2 s) on each configured
-    server and always starts from the first. Inside a lookup slice of one or two
-    seconds a silent first server used the whole slice, so a working second
-    server was never reached. The wait per server is cut to an equal share of
-    the slice, so each lookup can reach every server. A healthy first server
-    answers at once, so nothing gets slower; the slice (``lifetime``) still
-    bounds the whole lookup.
+    dnspython runs one deadline over its whole server list. With a wait per
+    server that is long, a silent first server uses up a small slice; with one
+    that is short, a working but slow server is lost; and a silent server beside
+    a validating one turns the refusal into a timeout. So each server is asked
+    by itself with its own share of the lookup's time. The server that answered
+    goes first from then on, with most of the time, so a dead one is paid for
+    once per zone. The caller's *lifetime* still bounds the whole lookup.
     """
-    resolver = dns.resolver.Resolver()
-    servers = max(len(resolver.nameservers), 1)
-    resolver.timeout = min(resolver.timeout, max(lifetime, 0.05) / servers)
-    return resolver
+
+    _KNOWN_GOOD_SHARE = 0.75
+
+    def __init__(self):
+        self._resolver = dns.resolver.Resolver()
+        self._servers = list(self._resolver.nameservers)
+        self._known_good = False
+
+    def lookup(self, name, rdtype, lifetime: float):
+        end = time.monotonic() + lifetime
+        servers = list(self._servers)
+        failures = []
+        for index, server in enumerate(servers):
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            asked_after = len(servers) - index
+            if index == 0 and self._known_good and asked_after > 1:
+                share = left * self._KNOWN_GOOD_SHARE
+            else:
+                share = left / asked_after
+            self._resolver.nameservers = [server]
+            try:
+                answer = _ask_server(self._resolver, name, rdtype, share)
+            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+                self._prefer(server)     # a server that spoke
+                raise
+            except Exception as exc:
+                failures.append(exc)
+                continue
+            self._prefer(server)
+            return answer
+        if not failures:
+            raise dns.exception.Timeout()
+        raise _joined_failure(failures, lifetime)
+
+    def _prefer(self, server):
+        self._servers.remove(server)
+        self._servers.insert(0, server)
+        self._known_good = True
 
 
-def _resolve_unchecked(name, rdtype, lifetime: float):
-    """System-resolver lookup with the CD (checking disabled) flag set."""
-    resolver = _fitted_resolver(lifetime)
+def _joined_failure(failures: list, lifetime: float) -> Exception:
+    """One exception for a lookup no server answered, naming every server."""
+    if len(failures) == 1:
+        return failures[0]
+    errors = []
+    for exc in failures:
+        errors.extend((getattr(exc, "kwargs", None) or {}).get("errors") or [])
+    if not errors:
+        return failures[0]
+    return dns.resolver.LifetimeTimeout(timeout=lifetime, errors=errors)
+
+
+def _resolve_unchecked(resolver, name, rdtype, lifetime: float):
+    """Lookup with the CD (checking disabled) flag set."""
     resolver.set_flags(dns.flags.RD | dns.flags.CD)
-    return resolver.resolve(name, rdtype, lifetime=lifetime)
+    try:
+        return resolver.resolve(name, rdtype, lifetime=lifetime)
+    finally:
+        resolver.flags = None
 
 
-def _system_lookup(name, rdtype, lifetime: float):
-    """System-resolver lookup that still works for a zone with a broken chain.
+def _ask_server(resolver, name, rdtype, lifetime: float):
+    """Lookup at one server that still works for a zone with a broken chain.
 
-    276 D-34: a validating resolver answers SERVFAIL for exactly the zones this
-    scanner exists to report. When every server refused (``NoNameservers``) the
-    lookup is asked once more with checking disabled, inside the same
-    *lifetime*. If that fails too, the first error stands. The answer is used
-    only to find nameserver addresses, never as evidence about the zone.
+    276 D-34, D-42: a validating resolver answers SERVFAIL for exactly the zones
+    this scanner exists to report. When the server refused (``NoNameservers``)
+    it is asked once more with checking disabled, inside the same *lifetime*. If
+    that fails too, the first error stands. The answer is used only to find
+    nameserver addresses, never as evidence about the zone.
     """
     end = time.monotonic() + lifetime
     try:
-        return _fitted_resolver(lifetime).resolve(name, rdtype, lifetime=lifetime)
+        return resolver.resolve(name, rdtype, lifetime=lifetime)
     except dns.resolver.NoNameservers as exc:
         left = end - time.monotonic()
         if left <= 0:
             raise
         try:
-            return _resolve_unchecked(name, rdtype, left)
+            return _resolve_unchecked(resolver, name, rdtype, left)
         except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
             raise
         except Exception:
@@ -212,7 +262,7 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
         if resolver_host:
             # Query the custom resolver directly for NS records
             request = dns.message.make_query(domain, dns.rdatatype.NS)
-            request.flags |= dns.flags.CD  # 276 D-34, see _system_lookup
+            request.flags |= dns.flags.CD  # 276 D-34, see _ask_server
             result = dns.query.udp_with_fallback(
                 request, resolver_host, port=resolver_port,
                 timeout=_remaining(deadline),
@@ -260,6 +310,7 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                     # budget gone: keep the NS IPs already resolved; the names
                     # not looked up are lost ones (276 D-37)
                     lost.extend(ns_names[index:])
+                    diag["ns_no_time"] = ns_names[index:]
                     break
                 try:
                     a_request = dns.message.make_query(ns_name, dns.rdatatype.A)
@@ -295,7 +346,8 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
                 ips = [resolver_host]
             return ips
         else:
-            ns_answer = _system_lookup(domain, "NS", _remaining(deadline))
+            system = _SystemLookups()
+            ns_answer = system.lookup(domain, "NS", _remaining(deadline))
             diag["kind"] = OUTCOME_ANSWERED
             ips = []
             lost, no_address = [], []
@@ -306,9 +358,10 @@ def _resolve_ns(domain: str, timeout: int, resolver: str = None, diag: dict = No
             for index, ns_name in enumerate(ns_names):
                 if deadline - time.monotonic() <= 0:
                     lost.extend(ns_names[index:])
+                    diag["ns_no_time"] = ns_names[index:]
                     break  # budget gone: keep the NS IPs already resolved
                 try:
-                    a_answer = _system_lookup(
+                    a_answer = system.lookup(
                         ns_name, "A",
                         _remaining(deadline) / (len(ns_names) - index),
                     )
@@ -356,16 +409,25 @@ def _name_list(items) -> str:
     return text
 
 
-def _unanswered_reason(unanswered: list, unresolved: list) -> str:
-    """Reason text of the DNSKEY not-checked entry (276 D-37): the addresses
-    that gave no usable authoritative answer and the nameserver names whose
-    lookup failed. Both come from DNS and are cleaned and cut here."""
+def _unanswered_reason(unanswered: list, unresolved: list, not_asked=(),
+                       bad_keys=()) -> str:
+    """Reason text of the DNSKEY not-checked entry (276 D-37, D-45): the
+    addresses that gave no usable authoritative answer, the nameserver names
+    whose lookup failed, which of both were never asked for want of time, and
+    the servers with a DNSKEY record that could not be used. All of it comes
+    from DNS and is cleaned and cut here."""
+    unanswered = [i for i in unanswered if i not in not_asked]
+    unresolved = [n for n in unresolved if n not in not_asked]
     parts = []
+    if not_asked:
+        parts.append("no time left to ask " + _name_list(list(not_asked)))
     if unanswered:
         parts.append("no usable authoritative answer from " + _name_list(unanswered))
     if unresolved:
         parts.append("the address of nameserver " + _name_list(unresolved)
                      + " could not be looked up")
+    if bad_keys:
+        parts.append("an unusable DNSKEY record from " + _name_list(list(bad_keys)))
     return _bounded("; ".join(parts))
 
 
@@ -701,12 +763,15 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     unsigned_ips = []        # authoritative answers without one
     key_sets = {}            # address -> frozenset of (flags, alg, tag)
     merged_keys = {}         # (flags, alg, tag) -> key dict
+    bad_key_ips = []         # answered, with an unusable key beside usable ones
+    never_asked = []         # no stage time left when their turn came
     key_tags = {}            # address -> set of that server's own key tags (D-32)
     failure_kind = OUTCOME_UNREACHABLE
     failure_detail = ""
-    for candidate_ip in addresses:
+    for position, candidate_ip in enumerate(addresses):
         _t = _stage_left()
         if not _t:
+            never_asked = addresses[position:]
             break  # a server reached with no stage time left is not answering
         response = _query_rrset(
             domain, dns.rdatatype.DNSKEY, candidate_ip, min(slice_seconds, _t),
@@ -760,6 +825,8 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
                     candidate_ip, domain,
                 )
             continue
+        if len(keys) < len(dnskey_rrset):
+            bad_key_ips.append(candidate_ip)
         signed_ips.append(candidate_ip)
         key_tags[candidate_ip] = {k["tag"] for k in keys}
         key_sets[candidate_ip] = frozenset((k["flags"], k["alg"], k["tag"]) for k in keys)
@@ -809,11 +876,19 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
     unanswered = [ip for ip in addresses if ip not in heard]
     unresolved = [_bounded(n, 64) for n in diag.get("ns_lookup_failed", ())]
     no_address = [_bounded(n, 64) for n in diag.get("ns_no_address", ())]
+    not_asked = ([_bounded(ip, 64) for ip in never_asked]
+                 + [_bounded(n, 64) for n in diag.get("ns_no_time", ())])
     disclosure = {
         "ns_unanswered": [_bounded(ip, 64) for ip in unanswered[:50]],
         "ns_unresolved": unresolved[:50],
         "ns_no_address": no_address[:50],
+        "ns_not_asked": not_asked[:50],
+        "ns_bad_keys": [_bounded(ip, 64) for ip in bad_key_ips[:50]],
     }
+    dnskey_gap = None
+    if unanswered or unresolved or bad_key_ips:
+        dnskey_gap = {"check": "DNSKEY", "reason": _unanswered_reason(
+            unanswered, unresolved, not_asked, bad_key_ips)}
 
     now = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
 
@@ -831,10 +906,8 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
             "not_checked": [],
             **disclosure,
         }
-        if unanswered or unresolved:
-            scan_dict["not_checked"].append({
-                "check": "DNSKEY",
-                "reason": _unanswered_reason(unanswered, unresolved)})
+        if dnskey_gap:
+            scan_dict["not_checked"].append(dnskey_gap)
         unsigned_rows = [CryptoEndpoint(
             host=domain,
             port=resolver_port,
@@ -884,10 +957,8 @@ def _scan_domain(domain: str, timeout: int, logger, session_start=None, resolver
         if ds_status == "not_checked":
             not_checked.append({"check": "DS", "reason": ds_reason})
 
-    if unanswered or unresolved:
-        not_checked.append({
-            "check": "DNSKEY",
-            "reason": _unanswered_reason(unanswered, unresolved)})
+    if dnskey_gap:
+        not_checked.append(dnskey_gap)
 
     # Stable order, whichever stage ran first: DS, then NSEC, then DNSKEY.
     not_checked.sort(key=lambda n: n["check"] != "DS")
