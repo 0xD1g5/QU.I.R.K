@@ -587,14 +587,17 @@ def _dnssec_scan_error():
 
 # (d) S/MIME, smime_scanner.py:349-361 (one row per certificate attribute,
 # severity from _classify_severity :111-131) and :300-308 (error row).
-def _smime_row(host, attr, serial, alg, bits, sig, sev, reasons, expired=False):
-    detail = "CN=alice,OU=Users,DC=corp,DC=example|attr=%s|serial=%s" % (attr, serial)
+def _smime_row(host, attr, serial, alg, bits, sig, sev, reasons, expired=False,
+               fingerprint=None, dn="CN=alice,OU=Users,DC=corp,DC=example"):
+    detail = "%s|attr=%s|serial=%s" % (dn, attr, serial)
     if expired:
         detail += "|expired=true"
-    sj = json.dumps({"key_alg": alg, "key_bits": bits, "sig_hash": sig,
-                     "serial": serial, "expired": expired, "reasons": reasons,
-                     "attr": attr,
-                     "user_dn": "CN=alice,OU=Users,DC=corp,DC=example"})
+    body = {"key_alg": alg, "key_bits": bits, "sig_hash": sig,
+            "serial": serial, "expired": expired, "reasons": reasons,
+            "attr": attr, "user_dn": dn}
+    if fingerprint is not None:  # Phase 278 D-58: the scanner now writes it; the older families lack it
+        body["fingerprint_sha256"] = fingerprint
+    sj = json.dumps(body)
     return _ep(host, port=389, protocol="SMIME", cert_pubkey_alg=alg,
                cert_pubkey_size=bits, cert_sig_alg=sig, service_detail=detail,
                severity=sev, smime_scan_json=sj)
@@ -1211,6 +1214,28 @@ def _smime_same_cert_two_attributes():
             for attr in ("userCertificate", "userSMIMECertificate")]
 
 
+def _smime_two_issuers_same_serial():
+    """Two users' certificates from two issuers (self-signed, serial 1 each): TWO findings (D-58)."""
+    host = _fam_host(178)
+    return [_smime_row(host, "userCertificate", "1", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"],
+                       fingerprint=fp, dn="uid=%s,ou=people,dc=corp" % who)
+            for who, fp in (("alice", "a" * 64), ("bob", "b" * 64))]
+
+
+def _smime_same_certificate_two_users():
+    """One certificate published for two users: ONE finding (D-58), whatever the DN."""
+    host = _fam_host(179)
+    return [_smime_row(host, "userCertificate", "1", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"],
+                       fingerprint="c" * 64, dn="uid=%s,ou=people,dc=corp" % who)
+            for who in ("alice", "bob")]
+
+
+def _smime_hostile_dn_tokens():
+    """A row written before D-58 whose DN carries separator tokens: the serial and expiry are the scanner's."""
+    return [_smime_row(_fam_host(180), "userCertificate", "5a0a", "RSA", 1024, "sha256", "HIGH",
+                       ["weak-rsa-key"], dn="uid=x|serial=beef|attr=y|expired=true,ou=people")]
+
+
 def _smime_ec256_healthy():
     """An EC-256 certificate: not a weak key, no finding."""
     return [_smime_row(_fam_host(175), "userCertificate", "5a07", "EC", 256, "sha256", "INFO", [])]
@@ -1423,6 +1448,9 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     # (z) Phase 278 plan 08: identity counters equal their findings.
     "smime_same_cert_two_attributes": _smime_same_cert_two_attributes,
     "smime_ec256_healthy": _smime_ec256_healthy,
+    "smime_two_issuers_same_serial": _smime_two_issuers_same_serial,
+    "smime_same_certificate_two_users": _smime_same_certificate_two_users,
+    "smime_hostile_dn_tokens": _smime_hostile_dn_tokens,
     "adcs_ca_name_looks_weak": _adcs_ca_name_looks_weak,
     "adcs_template_name_looks_esc2": _adcs_template_name_looks_esc2,
 }

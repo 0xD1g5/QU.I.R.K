@@ -743,3 +743,216 @@ def test_container_state_does_not_depend_on_row_order_or_duplicates(derive):
         r, ev, _f = _full(_nocert_estate() + rows, derive)
         sigs.add((r["score"], ev["adcs_not_assessed_count"], ev["scan_error"]["count"]))
     assert len(sigs) == 1
+
+
+# ============================================ Task 4 (D-58): an S/MIME certificate is identified by fingerprint
+# A serial is unique only per issuer, and one LDAP server is one host:port, so two users' certificates from two
+# issuers can share a serial. The DN, serial and expiry in the detail are chosen by the directory.
+
+import datetime as _dt  # noqa: E402
+import hashlib  # noqa: E402
+
+from cryptography import x509  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+from cryptography.x509.oid import NameOID  # noqa: E402
+
+from quirk.engine.findings_evaluator import smime_row_fact  # noqa: E402
+from quirk.scanner import smime_scanner  # noqa: E402
+from quirk.scanner.smime_scanner import scan_smime_targets  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+SMIME_TITLES = (SMIME_HASH, SMIME_RSA, SMIME_EXPIRED)
+
+
+def _der(cn, serial=1, bits=1024, expired=False, sig=hashes.SHA256()):
+    """A self-signed certificate, generated in memory (no key ever touches the repo tree)."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    now = _dt.datetime.now(_dt.timezone.utc)
+    start = now - _dt.timedelta(days=800 if expired else 10)
+    end = now - _dt.timedelta(days=5) if expired else now + _dt.timedelta(days=3000)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(serial).not_valid_before(start).not_valid_after(end).sign(key, sig))
+    return cert.public_bytes(serialization.Encoding.DER)
+
+
+def _ldap_entry(dn, **attrs):
+    return {"type": "searchResEntry", "dn": dn, "raw_attributes": {k: [v] for k, v in attrs.items()}}
+
+
+def _scan_smime(entries):
+    with patch.object(smime_scanner, "LDAP3_AVAILABLE", True), \
+         patch.object(smime_scanner, "_bind_and_search", return_value=iter(entries)):
+        return scan_smime_targets([SimpleNamespace(host="smime-d58", port=38900, realm="QUIRK.LAB")], timeout=5)
+
+
+def _smime_equal(ev, findings):
+    assert _smime_counters(ev) == (
+        len(_titles(findings, SMIME_HASH)), len(_titles(findings, SMIME_RSA)), len(_titles(findings, SMIME_EXPIRED)))
+    return sum(_smime_counters(ev))
+
+
+def test_scanner_writes_the_fingerprint_and_replaces_the_separator_in_the_dn():
+    der = _der("alice")
+    (row,) = _scan_smime([_ldap_entry("uid=a|serial=beef|attr=y|expired=true,ou=p", userCertificate=der)])
+    body = json.loads(row.smime_scan_json)
+    assert body["fingerprint_sha256"] == hashlib.sha256(der).hexdigest()
+    assert re.fullmatch(r"[0-9a-f]{64}", body["fingerprint_sha256"])
+    assert row.service_detail == "uid=a/serial=beef/attr=y/expired=true,ou=p|attr=userCertificate|serial=1"
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_smime_two_issuers_with_the_same_serial_are_two_findings_and_count_two(derive):
+    """Through the real scanner: two self-signed RSA-1024 certificates, serial 1 each, two users, one server."""
+    rows = _scan_smime([_ldap_entry("uid=alice,ou=p", userCertificate=_der("issuer-a")),
+                        _ldap_entry("uid=bob,ou=p", userCertificate=_der("issuer-b"))])
+    assert len(rows) == 2 and {json.loads(r.smime_scan_json)["serial"] for r in rows} == {"1"}
+    assert len({json.loads(r.smime_scan_json)["fingerprint_sha256"] for r in rows}) == 2
+    _r, ev, findings = _measure(_clean() + rows, derive)
+    assert len(_titles(findings, *SMIME_TITLES)) == 2 and _smime_equal(ev, findings) == 2
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_smime_the_same_certificate_twice_is_one_finding_and_counts_one(derive):
+    der = _der("shared")
+    rows = _scan_smime([_ldap_entry("uid=alice,ou=p", userCertificate=der, userSMIMECertificate=der),
+                        _ldap_entry("uid=bob,ou=p", userCertificate=der)])
+    assert len(rows) == 3
+    _r, ev, findings = _measure(_clean() + rows, derive)
+    assert len(_titles(findings, *SMIME_TITLES)) == 1 and _smime_equal(ev, findings) == 1
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_smime_a_hostile_dn_decides_neither_serial_nor_expiry_through_the_scanner(derive):
+    rows = _scan_smime([_ldap_entry("uid=x|serial=beef|attr=y|expired=true,ou=p", userCertificate=_der("x", serial=7))])
+    fact = smime_row_fact(rows[0])
+    assert fact.serial == "7" and fact.expired is False and fact.primary == "weak_rsa"
+    _r, ev, findings = _measure(_clean() + rows, derive)
+    assert _smime_counters(ev) == (0, 1, 0) and _smime_equal(ev, findings) == 1
+
+
+def test_smime_an_expired_certificate_is_still_read_as_expired():
+    rows = _scan_smime([_ldap_entry("uid=old,ou=p", userCertificate=_der("old", bits=2048, expired=True))])
+    fact = smime_row_fact(rows[0])
+    assert fact.expired and fact.primary == "expired" and fact.key[2].startswith("sha256:")
+
+
+def _old_row(detail, **kw):
+    row = D._smime_row(D._fam_host(181), "userCertificate", "x", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"])
+    row.service_detail = detail
+    row.smime_scan_json = kw.get("json", None)
+    return row
+
+
+@pytest.mark.parametrize("detail,serial,expired", [
+    ("uid=x|serial=beef|attr=a|expired=true,ou=p|attr=userCertificate|serial=5a", "5a", False),
+    ("uid=x|attr=a|serial=beef,ou=p|attr=userCertificate|serial=5a|expired=true", "5a", True),
+    ("CN=alice|attr=userCertificate|serial=5A|expired=true", "5a", True),
+    ("CN=alice|attr=userCertificate|serial=5a|notexpired=true", "5a", False),
+    ("CN=alice|attr=userCertificate|serial=5a|expired=truely", "5a", False),
+    ("CN=expired=true|attr=userCertificate|serial=5a", "5a", False),
+    # no "|attr=" (hand-built or pushed): whole detail, first serial token, exact expired token (pinned)
+    ("CN=alice|serial=aa|serial=bb|expired=true", "aa", True),
+    ("CN=alice|serial=aa|x-expired=true", "aa", False),
+    ("CN=alice", "", False),
+])
+def test_smime_serial_and_expiry_come_from_the_tokens_after_the_last_attr(detail, serial, expired):
+    row = _old_row(detail)
+    row.cert_pubkey_size = 1024
+    fact = smime_row_fact(row)
+    assert fact.serial == serial and fact.expired is expired
+
+
+def test_smime_old_rows_without_a_fingerprint_group_by_serial_as_before():
+    a, b, c = (D._smime_row(D._fam_host(182), attr, ser, "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"])
+               for attr, ser in (("userCertificate", "7"), ("userSMIMECertificate", "7"), ("userCertificate", "8")))
+    assert smime_row_fact(a).key == smime_row_fact(b).key != smime_row_fact(c).key
+    assert smime_row_fact(a).key[2] == "serial:7"
+
+
+_HOSTILE_JSON = [
+    None, "", " ", "{", "[]", "[1]", "null", "7", '"x"', "true", "{}", '{"fingerprint_sha256": null}',
+    '{"fingerprint_sha256": 5}', '{"fingerprint_sha256": ["a"]}', '{"fingerprint_sha256": {"a": 1}}',
+    '{"fingerprint_sha256": "%s"}' % ("A" * 64), '{"fingerprint_sha256": "%s"}' % ("a" * 63),
+    '{"fingerprint_sha256": "%s"}' % ("a" * 65), '{"fingerprint_sha256": "%s"}' % ("g" * 64),
+    '{"fingerprint_sha256": "%s\\n"}' % ("a" * 64), '{"fingerprint_sha256": " %s"}' % ("a" * 64),
+    "[" * 100000, '{"a":' * 50000, '{"fingerprint_sha256": "%s", "pad": "%s"}' % ("a" * 64, "x" * 70000),
+    b"bytes", 12, ["list"],
+]
+
+
+@pytest.mark.parametrize("hostile", _HOSTILE_JSON)
+def test_smime_hostile_json_is_ignored_and_the_serial_key_is_used(hostile):
+    row = D._smime_row(D._fam_host(183), "userCertificate", "5b", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"])
+    row.smime_scan_json = hostile
+    fact = smime_row_fact(row)
+    assert fact is not None and fact.key[2] == "serial:5b"
+
+
+def test_smime_the_two_key_forms_cannot_collide():
+    fp = "d" * 64
+    by_fp = D._smime_row(D._fam_host(184), "userCertificate", "1", "RSA", 1024, "sha256", "HIGH", [], fingerprint=fp)
+    by_serial = D._smime_row(D._fam_host(184), "userCertificate", "sha256:" + fp, "RSA", 1024, "sha256", "HIGH", [])
+    assert smime_row_fact(by_fp).key != smime_row_fact(by_serial).key
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+@pytest.mark.parametrize("family", ["smime_two_issuers_same_serial", "smime_same_certificate_two_users",
+                                    "smime_hostile_dn_tokens"])
+def test_smime_d58_families_counters_equal_findings(family, derive):
+    _r, ev, findings = _measure(_clean() + F[family](), derive)
+    n = _smime_equal(ev, findings)
+    assert n == {"smime_two_issuers_same_serial": 2, "smime_same_certificate_two_users": 1,
+                 "smime_hostile_dn_tokens": 1}[family]
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 0, 2), (1, 2, 0)])
+def test_smime_rows_of_one_serial_key_that_disagree_report_the_most_severe_reason_in_any_order(derive, order):
+    """Serial fallback only: weak hash, weak key and expired under one (host, port, serial)."""
+    host = D._fam_host(185)
+    rows = [D._smime_row(host, "userCertificate", "9", "RSA", 2048, "sha256", "MEDIUM", ["expired"], expired=True),
+            D._smime_row(host, "userCertificate", "9", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"]),
+            D._smime_row(host, "userCertificate", "9", "RSA", 2048, "sha1", "HIGH", ["weak-signing-alg"])]
+    rows = [rows[i] for i in order]
+    _r, ev, findings = _measure(_clean() + rows, derive)
+    (finding,) = _titles(findings, *SMIME_TITLES)
+    assert finding["title"] == SMIME_HASH and _smime_counters(ev) == (1, 0, 0)
+    mid = [r for r in rows if r.cert_pubkey_size == 1024 or r.service_detail.endswith("expired=true")]
+    _r, ev, findings = _measure(_clean() + mid, derive)
+    (finding,) = _titles(findings, *SMIME_TITLES)
+    assert finding["title"] == SMIME_RSA and _smime_counters(ev) == (0, 1, 0)
+
+
+def test_smime_classifier_and_representative_helpers_are_the_ones_the_counter_uses():
+    src = pathlib.Path(D.__file__).resolve().parents[2].joinpath("quirk/intelligence/evidence.py").read_text()
+    assert "smime_row_fact(" in src and "smime_representatives(" in src
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_smime_instance_is_the_dn_before_the_last_attr_and_unchanged_for_an_ordinary_dn(derive):
+    """Instance is stored finding identity: an ordinary DN reads exactly as before; a DN holding "|attr=" is
+    read up to the scanner's own (last) "|attr=", not cut at its first."""
+    ordinary = D._smime_row(D._fam_host(186), "userCertificate", "5c", "RSA", 1024, "sha256", "HIGH", [],
+                            dn="CN=alice,OU=Users,DC=corp,DC=example")
+    hostile = D._smime_row(D._fam_host(187), "userCertificate", "5d", "RSA", 1024, "sha256", "HIGH", [],
+                           dn="uid=x|attr=y,ou=p")
+    old_style = D._smime_row(D._fam_host(188), "userCertificate", "5e", "RSA", 1024, "sha256", "HIGH", [])
+    old_style.service_detail = "CN=bare|serial=5e"  # no "|attr=": cut at the first "|serial=" as before
+    _r, _e, findings = _measure(_clean() + [ordinary, hostile, old_style], derive)
+    instances = {f["host"]: f.get("instance") for f in _titles(findings, *SMIME_TITLES)}
+    assert instances[ordinary.host] == "CN=alice,OU=Users,DC=corp,DC=example"
+    assert "ou=p" in (instances[hostile.host] or "") and "uid=x" in (instances[hostile.host] or "")
+    assert instances[old_style.host] == "CN=bare"
+
+
+@pytest.mark.parametrize("derive", DERIVERS)
+def test_smime_one_certificate_for_two_users_names_the_same_instance_in_any_row_order(derive):
+    rows = F["smime_same_certificate_two_users"]()
+    instances = set()
+    for order in (rows, list(reversed(rows))):
+        _r, _e, findings = _measure(_clean() + list(order), derive)
+        (finding,) = _titles(findings, *SMIME_TITLES)
+        instances.add(finding.get("instance"))
+    assert len(instances) == 1

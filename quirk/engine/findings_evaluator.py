@@ -10,7 +10,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from cyclonedx.model.crypto import CryptoPrimitive
 
@@ -3092,13 +3092,14 @@ def _identity_extra(f: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
 
 
 class SmimeFact(NamedTuple):
-    """What one S/MIME row says about its certificate (Phase 278 D-12, D-33).
+    """What one S/MIME row says about its certificate (Phase 278 D-12, D-33, D-58).
 
     The one classifier of the S/MIME finding and of the three evidence counters, so a counter
     cannot count a certificate the finding does not report, or twice. ``key`` is the dedupe
-    identity (host, port, serial), the serial-less case as the finding has always had it.
-    ``primary`` is the one reason the finding is raised for, in the scanner's order: weak
-    hash, undersized RSA, expired. ``expired`` and the other two flags are kept for the text.
+    identity: ``(host, port, "sha256:<fingerprint>")`` when the row's ``smime_scan_json`` holds a
+    valid fingerprint, else ``(host, port, "serial:<serial>")`` (a row written before D-58, or a
+    pushed row without one). The two forms cannot collide. ``primary`` is the one reason the
+    finding is raised for, in the scanner's order: weak hash, undersized RSA, expired.
     """
 
     host: str
@@ -3111,13 +3112,62 @@ class SmimeFact(NamedTuple):
     primary: str
 
 
+_SMIME_FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}")
+_SMIME_JSON_MAX = 65536
+_SMIME_PRIMARY_RANK = {"weak_hash": 0, "weak_rsa": 1, "expired": 2}
+
+
+def _smime_fingerprint(e: Any) -> Optional[str]:
+    """The certificate's SHA-256 fingerprint from ``smime_scan_json``, or None.
+
+    The JSON can come from a pushed payload, so anything but a string of at most 64 KiB holding an
+    object whose ``fingerprint_sha256`` is exactly 64 lowercase hex characters is ignored, with no
+    exception and no log of its content.
+    """
+    raw = getattr(e, "smime_scan_json", None)
+    if not isinstance(raw, str) or not raw or len(raw) > _SMIME_JSON_MAX:
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    fp = data.get("fingerprint_sha256")
+    if isinstance(fp, str) and _SMIME_FINGERPRINT_RE.fullmatch(fp):
+        return fp
+    return None
+
+
+def _smime_detail_tokens(sd: str) -> Tuple[Optional[str], bool]:
+    """(serial, expired) of an S/MIME detail ``DN|attr=NAME|serial=X[|expired=true]``.
+
+    Read from the tokens after the LAST ``|attr=``, expiry as an exact ``expired=true`` token, so a
+    DN holding ``|serial=x`` or ``expired=true`` decides neither. A row without ``|attr=`` (hand-built
+    or pushed; the scanner always writes it) is read over the whole detail, first ``serial=`` token,
+    as it always was: nothing there says where a DN ends. ``_saml_cert_serial`` is left alone, SAML
+    and others use it.
+    """
+    _head, sep, tail = (sd or "").rpartition("|attr=")
+    tokens = tail.split("|")[1:] if sep else (sd or "").split("|")
+    serial: Optional[str] = None
+    expired = False
+    for token in tokens:
+        low = token.strip().lower()
+        if serial is None and low.startswith("serial=") and low[7:].strip():
+            serial = low[7:].strip()
+        if low == "expired=true":
+            expired = True
+    return serial, expired
+
+
 def smime_row_fact(e: Any) -> Optional[SmimeFact]:
     """The S/MIME fact of one row, or None for a row that is no finding.
 
     A row with a ``scan_error`` counts nothing (D-33). A weak hash is
     ``is_weak_cipher`` on the signature or the key algorithm; an undersized key is RSA below
-    2048 bits (``is_undersized_rsa``), so an EC-256 key is never weak; expiry is the
-    ``expired=true`` sentinel the scanner writes in the detail.
+    2048 bits (``is_undersized_rsa``), so an EC-256 key is never weak; expiry is the exact
+    ``expired=true`` token the scanner writes after its last ``|attr=``.
     """
     if getattr(e, "scan_error", None):
         return None
@@ -3129,22 +3179,59 @@ def smime_row_fact(e: Any) -> Optional[SmimeFact]:
     sig = str(getattr(e, "cert_sig_alg", "") or "")
     weak_hash = is_weak_cipher(sig) or is_weak_cipher(alg)
     weak_rsa = is_undersized_rsa(alg, size)
-    expired = "expired=true" in sd.lower()
+    detail_serial, expired = _smime_detail_tokens(sd)
     if not (weak_hash or weak_rsa or expired):
         return None
-    serial = (_saml_cert_serial(sd) or str(getattr(e, "cert_serial", "") or "")).lower()
+    serial = (detail_serial or str(getattr(e, "cert_serial", "") or "")).lower()
+    fingerprint = _smime_fingerprint(e)
+    key = (host, port, "sha256:" + fingerprint) if fingerprint else (host, port, "serial:" + serial)
     primary = "weak_hash" if weak_hash else ("weak_rsa" if weak_rsa else "expired")
-    return SmimeFact(host, port, serial, (host, port, serial), weak_hash, weak_rsa, expired, primary)
+    return SmimeFact(host, port, serial, key, weak_hash, weak_rsa, expired, primary)
 
 
-def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
-    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+def smime_representatives(rows: Iterable[Any]) -> Dict[Tuple[str, int, str], Any]:
+    """One row per S/MIME certificate key, chosen without regard to row order (Phase 278 D-58).
+
+    The row holding the most severe reason wins; among equals the lowest detail text (then key
+    algorithm, size and signature) wins, so the DN that becomes the finding's instance, which is
+    stored finding identity, never depends on the order the rows arrive in. Rows of one key normally
+    agree (same fingerprint, one certificate); on the serial fallback two certificates can share a
+    key and disagree, and the finding and the counter then both report the most severe reason.
+    """
+    best: Dict[Tuple[str, int, str], Tuple[Tuple[Any, ...], Any]] = {}
+    for row in rows:
+        if str(getattr(row, "protocol", "") or "").upper() != "SMIME":
+            continue
+        fact = smime_row_fact(row)
+        if fact is None:
+            continue
+        order = (
+            _SMIME_PRIMARY_RANK[fact.primary],
+            str(getattr(row, "service_detail", "") or ""),
+            str(getattr(row, "cert_pubkey_alg", "") or ""),
+            str(getattr(row, "cert_pubkey_size", "") or ""),
+            str(getattr(row, "cert_sig_alg", "") or ""),
+        )
+        held = best.get(fact.key)
+        if held is None or order < held[0]:
+            best[fact.key] = (order, row)
+    return {key: row for key, (_order, row) in best.items()}
+
+
+def _evaluate_smime_row(
+    e: Any, seen: set, representatives: Optional[Dict[Tuple[str, int, str], Any]] = None
+) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / OQ11: one finding per certificate (D-58: per fingerprint, else per serial).
 
     Classified by ``smime_row_fact``, the same function evidence.py counts with (Phase 278
-    D-12). Primary reason order matches the scanner: weak hash, undersized RSA, expired.
+    D-12). Primary reason order matches the scanner: weak hash, undersized RSA, expired. With
+    ``representatives`` (``smime_representatives`` over the same rows) only the representative row
+    of a key raises its finding, so rows that disagree on one key give the most severe reason.
     """
     fact = smime_row_fact(e)
     if fact is None:
+        return []
+    if representatives is not None and representatives.get(fact.key) is not e:
         return []
     host, port = fact.host, fact.port
     sd = getattr(e, "service_detail", "") or ""
@@ -3155,7 +3242,10 @@ def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
     if fact.key in seen:
         return []
     seen.add(fact.key)
-    dn = sanitize_scanner_text(sd.split("|attr=")[0].split("|serial=")[0]) if sd else ""
+    # The DN is what precedes the LAST "|attr=" (the scanner's own); a row without one is cut at its
+    # first "|serial=" as before. A DN with no "|" reads as it always did (instance is stored identity).
+    dn_part = sd.rpartition("|attr=")[0] if "|attr=" in sd else sd.split("|serial=")[0]
+    dn = sanitize_scanner_text(dn_part) if sd else ""
     who = f" for {dn}" if dn else ""
     tail = (" The certificate has also expired." if expired and (weak_hash or weak_rsa)
             else "")
@@ -3452,7 +3542,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
     krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
     dnssec_seen: set = set()  # (host, port, condition) — one DNSSEC finding per zone and title (256 OQ3)
-    smime_seen: set = set()  # (host, port, serial) — one S/MIME finding per certificate
+    smime_seen: set = set()  # (host, port, fingerprint-or-serial) — one S/MIME finding per certificate
+    smime_best = smime_representatives(endpoints)  # D-58: most severe reason per key, any row order
     adcs_seen: set = set()  # (host, port, cn, kind) — one AD CS finding per CA/template
     adcs_gaps: Dict[Tuple[str, int], List[str]] = {}  # (host, port) -> ESC classes
 
@@ -3542,7 +3633,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
             continue
         if protocol == "SMIME":
-            findings.extend(_evaluate_smime_row(e, smime_seen))
+            findings.extend(_evaluate_smime_row(e, smime_seen, smime_best))
             continue
         if protocol == "ADCS":
             findings.extend(_evaluate_adcs_row(e, adcs_seen, adcs_gaps))

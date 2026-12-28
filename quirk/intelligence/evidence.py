@@ -9,6 +9,7 @@ from quirk.engine.findings_evaluator import (
     _saml_cert_serial,
     adcs_row_fact,
     dnssec_weak_fact,
+    smime_representatives,
     smime_row_fact,
 )
 from quirk.scanner.target_outcome import (
@@ -424,6 +425,7 @@ def build_evidence_summary(
     legacy_tls_count = 0
 
     _adcs_waived_ids, adcs_not_assessed_count = adcs_target_states(endpoint_list)
+    _smime_best = smime_representatives(endpoint_list)  # D-58: one row per certificate, most severe reason
 
     for ep in endpoint_list:
         host = str(getattr(ep, "host", "") or "")
@@ -642,7 +644,7 @@ def build_evidence_summary(
             # up to the S/MIME findings. A certificate in userCertificate and userSMIMECertificate
             # is one fact; EC-256 is not a weak key; a row with a scan_error counts nothing.
             _smime_fact = smime_row_fact(ep)
-            if _smime_fact is not None and _smime_fact.key not in _seen_smime:
+            if _smime_fact is not None and _smime_best.get(_smime_fact.key) is ep:
                 _seen_smime.add(_smime_fact.key)
                 if _smime_fact.primary == "weak_hash":
                     smime_weak_signing_count += 1
