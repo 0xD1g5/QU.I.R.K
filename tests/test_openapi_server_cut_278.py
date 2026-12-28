@@ -102,3 +102,18 @@ def test_a_long_swagger_2_host_is_not_read_as_a_host():
 def test_a_scheme_entry_of_any_length_is_read_without_copying_it(scheme_text):
     spec = {"swagger": "2.0", "schemes": [scheme_text, "x" * 2_000_000], "host": "a.example", "paths": {}}
     assert [s.scheme for s in spec_servers(spec)] == ["http"]
+
+
+def test_a_backslash_in_a_cut_authority_does_not_end_it():
+    padded = "zuser\\" + "\t" * 1_000_000 + ":zpw9@real.example/v1"
+    _unnamed(_one("http://" + padded))
+    _rows, text = _rows_text(_oas3("http://" + padded))
+    assert "zuser" not in text and "zpw9" not in text and "real.example" not in text
+    spec = {"swagger": "2.0", "schemes": ["http"], "host": padded, "paths": {}}
+    _unnamed(spec_servers(spec)[0])
+    _rows, text = _rows_text(spec)
+    assert "zuser" not in text and "zpw9" not in text and "real.example" not in text
+
+
+def test_a_backslash_that_ends_an_authority_inside_the_kept_text_still_ends_it():
+    assert _one("http://real.example\\other.example/v1").host == "real.example"

@@ -122,7 +122,10 @@ def _expand(url: str, server: dict, allowed: "re.Pattern[str]" = _DEFAULT_OK) ->
         default = entry.get("default")
         if isinstance(default, bool) or not isinstance(default, (str, int, float)):
             raise _Refused(REASON_VARIABLE)
-        text = str(default)
+        try:
+            text = str(default)
+        except ValueError:  # an integer too large to write out
+            raise _Refused(REASON_VARIABLE) from None
         if len(text) > _MAX_DEFAULT_LENGTH or not allowed.match(text):
             raise _Refused(REASON_VARIABLE)
         return text
@@ -252,6 +255,8 @@ _AUTH_DEFAULT_OK = re.compile(r"[A-Za-z0-9\-._~:\[\]]*\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\Z")
 _SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_LEADING_VARIABLE = re.compile(r"\{([^{}]*)\}:")
+_SCHEME_DEFAULT_OK = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,15}\Z")
 _NOT_AUTHORITY = re.compile(r"[/?#\\\s{}]")
 
 
@@ -387,18 +392,35 @@ def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
     return _resolve_host(raw_host), port, bad
 
 
+def _scheme_default(name: str, server: dict) -> Optional[str]:
+    """The default of the server variable ``name`` when it is usable as a scheme, else None."""
+    variables = server.get("variables")
+    entry = variables.get(name) if isinstance(variables, dict) else None
+    default = entry.get("default") if isinstance(entry, dict) else None
+    if isinstance(default, str) and _SCHEME_DEFAULT_OK.match(default):
+        return default
+    return None
+
+
 def _server_record(url: Any, server: dict, lead: str = "") -> Optional[SpecServer]:
     """The scheme, host and port of one server URL (``lead`` is trusted text put in front of it).
 
     A URL longer than what is read is cut, and a host is never taken from a cut
-    authority: when the end of the authority (``/``, ``?``, ``#`` or a backslash) is not
-    inside the kept text, the server is kept under the placeholder host with the host flag.
+    authority: when none of ``/``, ``?`` or ``#`` ends the authority inside the kept text
+    (a backslash does not count: what follows it may be a login), the server is kept under
+    the placeholder host with the host flag.
     """
     if not isinstance(url, str):
         return None
     text, cut = _significant_prefix(url)
     if lead:
         text = lead + (text if cut else text.rstrip())
+    variable = _LEADING_VARIABLE.match(text)
+    if variable:  # ``{scheme}://host``: the scheme is the variable's default
+        default = _scheme_default(variable.group(1), server)
+        if default is None:
+            return None
+        text = default + text[variable.end() - 1:]
     match = _SCHEME.match(text)
     if not match:
         return None
@@ -410,7 +432,7 @@ def _server_record(url: Any, server: dict, lead: str = "") -> Optional[SpecServe
     host: Optional[str] = None
     port: Optional[int] = None
     authority = _cut_authority(rest[2:]) if rest.startswith("//") else ""
-    if authority and cut and len(authority) == len(rest) - 2 and "\\" not in authority:
+    if authority and cut and len(authority) == len(rest) - 2:
         authority = ""  # the end of the authority was cut off: no host is read from it
     if authority:
         authority = _end_at_backslash(authority)
