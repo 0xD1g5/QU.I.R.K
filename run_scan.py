@@ -30,7 +30,7 @@ from quirk.util.broker_detail import (  # Phase 277 DETECT-17
     BROKER_TLS_LABEL_BY_FAMILY, DEFAULT_PORT_FAMILY, broker_tls_detail,
 )
 from quirk.util.scanner_binaries import SCANNER_BINARIES  # Phase 235.1 D-05
-from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
+from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
@@ -1120,7 +1120,26 @@ def _decide_broker_label(rows):
     return [win] + [e for e in rows if e is not win]
 
 
-def _dedupe_broker_api_error_rows(k, r, rd):
+def _mark_partial_broker_measurement(rows, sslyze_ids, listed):
+    """Phase 277: mark a broker TLS endpoint whose cipher suites were not enumerated.
+
+    sslyze (the Kafka and RabbitMQ drivers) lists every suite a port accepts; the
+    Redis driver sees the one it negotiated. All three ask a ``listed`` port, so a
+    listed port with only a Redis row had its enumeration fail without a row, and a
+    row whose cipher commands did not all finish is no better. ``sslyze_fallback``
+    on the kept row says so, as on TLS and email rows: closure does not accept it as
+    a re-check (a strong suite here says nothing about the weak one enumerated
+    before) and Compare does not compare its suite with an enumerated one. A port
+    only the Redis driver asks (6379, 6380 by default) is measured the same way in
+    every scan and is not marked.
+    """
+    flags = [getattr(e, "_enumerated", None) for e in rows]
+    handshake_only = listed and not any(id(e) in sslyze_ids for e in rows)
+    if True not in flags and (False in flags or handshake_only):
+        rows[0].sslyze_fallback = FALLBACK_ERROR
+
+
+def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
     """Phase 247 review CR-01: one sslyze api-error row per (host, port).
 
     The three broker drivers share one ``port_overrides`` map, so an explicit
@@ -1142,9 +1161,14 @@ def _dedupe_broker_api_error_rows(k, r, rd):
     distinct ports are untouched. An api-error row and a successful row at
     one (host, port) are NOT collapsed: both are kept, as before this change
     (256 review iteration 3 IN-03).
+
+    ``port_overrides`` is the drivers' shared ``host -> [ports]`` map; pass it on
+    the first call, while every driver's rows are still there
+    (``_mark_partial_broker_measurement``).
     """
     seen = set()
     groups = {}
+    sslyze_ids = {id(e) for e in list(k) + list(r)}
 
     def _is_ok_tls(ep):
         return (
@@ -1161,6 +1185,10 @@ def _dedupe_broker_api_error_rows(k, r, rd):
         # Phase 277 D-09/D-23: the label is decided per (host, port), also for
         # a group of one, and the row that carries it goes first.
         rows = _decide_broker_label(rows)
+        _mark_partial_broker_measurement(
+            rows, sslyze_ids,
+            rows[0].port in (port_overrides or {}).get(rows[0].host, ()),
+        )
         if len(rows) > 1:
             _merge_broker_tls_rows(rows)
             dropped.update(id(e) for e in rows[1:])
@@ -5699,7 +5727,8 @@ def main():
             )
             # Review CR-01: one api-error row per (host, port) across the
             # drivers, on the ran path as well as the skip path.
-            k, r, rd = _dedupe_broker_api_error_rows(k, r, rd)
+            k, r, rd = _dedupe_broker_api_error_rows(
+                k, r, rd, port_overrides=port_overrides)
             # T-190-03: an explicitly named (host, port) target that produced no
             # endpoint anywhere gets an operator-visible advisory; speculative
             # default-port probes finding nothing stay silent (D-03) — these are

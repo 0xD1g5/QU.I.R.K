@@ -10,6 +10,7 @@ D-07: kafka-python and redis-py are import-guarded optional sub-extras.
 import base64
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -314,7 +315,8 @@ def _permissive_client_context() -> "ssl.SSLContext":
     """Phase 277 D-34: a client context for servers that offer only old suites.
 
     The default client context cannot reach a server that offers only RSA key
-    exchange. This one allows every suite OpenSSL still has, from TLS 1.0, and
+    exchange. This one allows every suite OpenSSL still has that a
+    certificate authenticates (no anonymous, PSK or SRP), from TLS 1.0, and
     verifies nothing. It exists to read the greeting and the negotiated suite
     after the default context failed with a non-timeout SSLError, never first.
     """
@@ -322,7 +324,7 @@ def _permissive_client_context() -> "ssl.SSLContext":
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     try:
-        ctx.set_ciphers("ALL:@SECLEVEL=0")
+        ctx.set_ciphers("ALL:!aNULL:!PSK:!SRP:@SECLEVEL=0")
     except ssl.SSLError:
         pass
     try:
@@ -334,6 +336,42 @@ def _permissive_client_context() -> "ssl.SSLContext":
     except (ValueError, ssl.SSLError):
         pass
     return ctx
+
+
+# An OpenSSL TLS 1.2-or-lower suite name with no key-exchange prefix is RSA key
+# exchange: AES256-GCM-SHA384 is TLS_RSA_WITH_AES_256_GCM_SHA384.
+_OPENSSL_RSA_KX = re.compile(
+    r"(?P<alg>AES|ARIA|CAMELLIA)(?P<bits>128|256)-(?P<mode>GCM-|CCM8|CCM)?(?P<mac>SHA\d*)?\Z"
+)
+_OPENSSL_RSA_KX_OLD = {
+    "DES-CBC3-SHA": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+    "RC4-SHA": "TLS_RSA_WITH_RC4_128_SHA",
+    "RC4-MD5": "TLS_RSA_WITH_RC4_128_MD5",
+    "SEED-SHA": "TLS_RSA_WITH_SEED_CBC_SHA",
+    "IDEA-CBC-SHA": "TLS_RSA_WITH_IDEA_CBC_SHA",
+    "NULL-MD5": "TLS_RSA_WITH_NULL_MD5",
+    "NULL-SHA": "TLS_RSA_WITH_NULL_SHA",
+    "NULL-SHA256": "TLS_RSA_WITH_NULL_SHA256",
+}
+
+
+def _stored_suite_name(name: Optional[str]) -> Optional[str]:
+    """The suite name a Redis row stores: IANA for RSA key exchange, else unchanged.
+
+    The weak-cipher rule knows RSA key exchange by ``TLS_RSA_WITH_``, the form
+    sslyze stores. OpenSSL's name does not say it, so AES256-GCM-SHA384 would read
+    as a suite with forward secrecy.
+    """
+    if not name:
+        return name
+    if name in _OPENSSL_RSA_KX_OLD:
+        return _OPENSSL_RSA_KX_OLD[name]
+    m = _OPENSSL_RSA_KX.match(name)
+    if not m:
+        return name
+    mode = {"GCM-": "GCM", "CCM": "CCM", "CCM8": "CCM_8", None: "CBC"}[m["mode"]]
+    mac = f"_{m['mac']}" if m["mac"] else ""
+    return f"TLS_RSA_WITH_{m['alg']}_{m['bits']}_{mode}{mac}"
 
 
 def _may_retry_permissive(exc: BaseException, deadline: float) -> bool:
@@ -474,6 +512,10 @@ def _scan_one_sslyze_broker(
         weak_present = False
         highest_version: Optional[str] = None
         highest_priority = -999
+        # Phase 277: did both requested cipher commands (TLS 1.2 and 1.3) finish? A
+        # row where one did not has not looked for that version's suites (run_scan's
+        # dedupe marks it). TLS 1.0 and 1.1 are in the map but never requested.
+        finished = set()
 
         for attr, version_label, priority in _BROKER_PROTO_MAP:
             attempt = getattr(scan, attr, None)
@@ -485,6 +527,7 @@ def _scan_one_sslyze_broker(
                 names = [s.cipher_suite.name for s in attempt.result.accepted_cipher_suites]
             except Exception:
                 continue
+            finished.add(attr)
             if names:
                 accepted_by_version[version_label] = names
                 all_accepted_ciphers.extend(names)
@@ -497,6 +540,7 @@ def _scan_one_sslyze_broker(
                     if is_weak_cipher_classification(cipher_name):
                         weak_present = True
 
+        ep._enumerated = {"tls_1_2_cipher_suites", "tls_1_3_cipher_suites"} <= finished  # transient, not a mapped column
         ep.tls_version = highest_version
         ep.cipher_suite = (
             accepted_by_version[highest_version][0] if highest_version else None
@@ -1229,7 +1273,7 @@ def _redis_tls_attempt(
             der = ssock.getpeercert(binary_form=True)
             ep = CryptoEndpoint(host=host, port=port, protocol="REDIS-TLS")
             ep.tls_version = ver
-            ep.cipher_suite = cip[0] if cip else None
+            ep.cipher_suite = _stored_suite_name(cip[0]) if cip else None
             if der:
                 cert = x509.load_der_x509_certificate(der, default_backend())
                 alg, size = _pubkey_info(cert.public_key())

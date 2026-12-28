@@ -728,3 +728,37 @@ def test_label_weak_suite_redis_with_real_sslyze_and_all_three_real_drivers():
     kept = [e for rows in (k2, r2, rd2) for e in rows if e.port == peer.port]
     assert len(kept) == 1 and kept[0].protocol == "REDIS-TLS", [e.protocol for e in kept]
     assert kept[0].tls_version == "TLSv1.2"
+
+
+# --------------------------------------------------------------------------
+# the permissive retry stores a name the weak-cipher rule can read
+# --------------------------------------------------------------------------
+def test_every_rsa_key_exchange_suite_openssl_offers_is_stored_as_a_weak_name():
+    """OpenSSL says AES256-GCM-SHA384 for TLS_RSA_WITH_AES_256_GCM_SHA384; only the
+    second is recognised as a suite without forward secrecy."""
+    from quirk.engine.findings_evaluator import is_weak_broker_cipher
+    from quirk.intelligence.evidence import is_counted_weak_broker_cipher
+
+    suites = bs._permissive_client_context().get_ciphers()
+    rsa = [c["name"] for c in suites if c.get("kea") == "kx-rsa"]
+    assert len(rsa) >= 6
+    for name in rsa:
+        stored = bs._stored_suite_name(name)
+        assert stored.startswith("TLS_RSA_WITH_"), (name, stored)
+        assert is_weak_broker_cipher(stored) and is_counted_weak_broker_cipher(stored)
+    for c in suites:
+        if c.get("kea") != "kx-rsa":
+            assert bs._stored_suite_name(c["name"]) == c["name"]
+    assert not [c["name"] for c in suites if c.get("auth") in ("auth-null", "auth-psk", "auth-srp")]
+
+
+def test_a_redis_that_offers_only_rsa_gcm_gets_the_weak_cipher_finding(tmp_path):
+    from quirk.engine.findings_evaluator import derive_report_findings
+
+    with TlsPeer("redis", max_version=ssl.TLSVersion.TLSv1_2,
+                 ciphers="AES256-GCM-SHA384") as peer:
+        ep = bs._probe_redis_tls("127.0.0.1", peer.port, timeout=5)
+    assert ep.cipher_suite == "TLS_RSA_WITH_AES_256_GCM_SHA384"
+    ep.service_detail = f"REDIS-TLS:{peer.port}"
+    assert "Weak cipher suite on broker TLS endpoint" in {
+        f["title"] for f in derive_report_findings([ep])}

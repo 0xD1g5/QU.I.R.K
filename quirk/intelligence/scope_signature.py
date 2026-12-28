@@ -469,8 +469,10 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
         # row itself is the evidence: no scan_error, and either a TLS version
         # (the handshake completed) or a plaintext broker label (the family's
         # own greeting was answered). Per row only; estate-wide health
-        # (``assess_probe_health``) keeps its rule.
-        if getattr(endpoint, "scan_error", None):
+        # (``assess_probe_health``) keeps its rule. A row marked
+        # ``sslyze_fallback`` did not enumerate the port's cipher suites, so it
+        # cannot answer for one that did.
+        if getattr(endpoint, "scan_error", None) or getattr(endpoint, "sslyze_fallback", None):
             return False
         return bool(getattr(endpoint, "tls_version", None)) or (
             getattr(endpoint, "protocol", None) in _BROKER_PLAINTEXT_LABELS

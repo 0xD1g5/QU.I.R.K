@@ -66,9 +66,10 @@ def three_driver_rows(port, answered, *, weak, host=HOST):
     }
 
 
-def scan(db, sid, order, *, kafka=(), amqp=(), redis=(), timings=True):
+def scan(db, sid, order, *, kafka=(), amqp=(), redis=(), timings=True, listed=None):
     """One scan in pipeline order, through the real dedupe and evidence writer."""
-    k, r, rd = run_scan._dedupe_broker_api_error_rows(list(kafka), list(amqp), list(redis))
+    k, r, rd = run_scan._dedupe_broker_api_error_rows(
+        list(kafka), list(amqp), list(redis), port_overrides=listed)
     run_scan._attach_broker_scan_json(k, r, rd, datetime(2026, 12, 28))
     eps = k + r + rd
     with get_session(db) as s:
@@ -295,3 +296,61 @@ def test_closure_scope_signature_digest_does_not_depend_on_the_broker_family_set
         cfg, [row("AMQPS", 5671, weak=False)], {"timings_sec": {"broker_scanning": 1.0}})
     assert health["broker"]["endpoints_seen"] == 1
     assert compute_signature_digest(build_scope_signature(cfg, [])) == base
+
+
+# --------------------------------------------------------------------------
+# a weaker measurement never closes what the cipher enumeration found
+# --------------------------------------------------------------------------
+LISTED = {HOST: [25000]}
+
+
+def _enumerated(ep, complete=True):
+    ep._enumerated = complete
+    return ep
+
+
+def test_closure_refused_when_only_the_redis_handshake_answered_a_listed_port(db):
+    """sslyze enumerated a weak suite; the rescan's sslyze timed out without a row.
+
+    The Redis probe sees the one suite it negotiated, so its strong suite says
+    nothing about the weak one. The next complete scan closes.
+    """
+    scan(db, S1, 0, listed=LISTED,
+         kafka=[_enumerated(row("KAFKA-TLS", 25000, weak=True, confirmed=True))])
+    assert weak_finding_ports(db, S1, "open") == {25000}
+    result, eps = scan(db, S2, 1, listed=LISTED,
+                       redis=[row("REDIS-TLS", 25000, weak=False, confirmed=False)])
+    assert weak_finding_ports(db, S2, "closed") == set(), result
+    assert [e.sslyze_fallback for e in eps] == ["error"]
+    result, _ = scan(db, S3, 2, listed=LISTED,
+                     kafka=[_enumerated(row("KAFKA-TLS", 25000, weak=False, confirmed=True))],
+                     redis=[row("REDIS-TLS", 25000, weak=False, confirmed=False)])
+    assert weak_finding_ports(db, S3, "closed") == {25000}, result
+
+
+def test_closure_refused_when_a_cipher_command_did_not_complete(db):
+    """TLS 1.3 was enumerated, the TLS 1.2 command failed: the weak TLS 1.2 suite was not looked for."""
+    scan(db, S1, 0, kafka=[_enumerated(row("KAFKA-TLS", 9093, weak=True, confirmed=True))])
+    result, eps = scan(db, S2, 1, kafka=[
+        _enumerated(row("KAFKA-TLS", 9093, weak=False, confirmed=True), complete=False)])
+    assert weak_finding_ports(db, S2, "closed") == set(), result
+    assert eps[0].sslyze_fallback == "error"
+
+
+def test_closure_one_complete_enumeration_is_enough(db):
+    """Two drivers enumerate a listed port; one of them completing is a full measurement."""
+    scan(db, S1, 0, listed=LISTED,
+         kafka=[_enumerated(row("KAFKA-TLS", 25000, weak=True, confirmed=True))])
+    result, eps = scan(
+        db, S2, 1, listed=LISTED,
+        kafka=[_enumerated(row("KAFKA-TLS", 25000, weak=False, confirmed=True), complete=False)],
+        amqp=[_enumerated(row("AMQPS", 25000, weak=False, confirmed=False))])
+    assert not eps[0].sslyze_fallback
+    assert weak_finding_ports(db, S2, "closed") == {25000}, result
+
+
+def test_closure_a_default_redis_port_is_measured_the_same_way_each_time(db):
+    """6380 is not listed, so no sslyze driver asks it: handshake against handshake closes."""
+    scan(db, S1, 0, redis=[row("REDIS-TLS", 6380, weak=True, confirmed=True)])
+    result, _ = scan(db, S2, 1, redis=[row("REDIS-TLS", 6380, weak=False, confirmed=True)])
+    assert weak_finding_ports(db, S2, "closed") == {6380}, result
