@@ -654,10 +654,11 @@ def test_chain_is_judged_per_nameserver(b_reply):
         assert rep[0]["description"] == dash[0].description
         assert CHILD2 in rep[0]["description"]
         assert CHILD not in rep[0]["description"]
-        # the read finished text, not a phrase: base text, a full stop, then the
-        # sentence naming the server (a missing separator was caught by reading)
+        # the read finished text, not a phrase. 276 D-39 (review WR-02): when
+        # only some servers fail, the base sentence "does not match any DNSKEY"
+        # is false, so the partial case has its own base text.
         assert rep[0]["description"] == (
-            "DS record key tag does not match any DNSKEY — broken chain of trust. "
+            "Some of this zone's nameservers break the DNSSEC chain of trust. "
             f"The DS records match the keys of the other nameservers but not those of {CHILD2}: "
             "it serves keys that no DS record matches, or answers without DNSSEC keys. "
             "A resolver that asks it cannot validate this zone.")

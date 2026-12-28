@@ -2654,36 +2654,54 @@ _DNSSEC_REMEDIATION = {
 }
 
 
-def _ds_mismatch_servers_sentence(e: Any) -> str:
-    """The sentence naming the nameservers that break the chain (Phase 276 D-32).
+_DS_MISMATCH_PARTIAL_BASE = (
+    "Some of this zone's nameservers break the DNSSEC chain of trust."
+)
 
-    Added only when ``dnssec_scan_json["chain_broken_at"]`` is a non-empty list
-    shorter than the servers that answered (``ns_answered``): then the DS records
-    match some of this zone's nameservers and not others. When every server
-    fails, or the row predates the keys, the base text stands unchanged. The
-    addresses are scanner-recorded strings, sanitised and bounded here.
+
+def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
+    """Description and recommendation when the DS records match some of the zone's
+    nameservers and not others (Phase 276 D-32, D-39), else None.
+
+    Used only when ``dnssec_scan_json["chain_broken_at"]`` is a non-empty list
+    shorter than the servers that answered (``ns_answered``). When every server
+    fails, or the row predates the keys, the caller keeps the base text and
+    recommendation. The base sentence is replaced, not extended: "does not match
+    any DNSKEY" is false here, and the usual advice (change the DS) would break
+    the nameservers that work. The addresses are scanner-recorded strings,
+    sanitised and bounded here.
     """
     data = _json_dict(getattr(e, "dnssec_scan_json", None))
     broken = data.get("chain_broken_at")
     answered = data.get("ns_answered")
     if not (isinstance(broken, list) and broken and isinstance(answered, list)
             and len(broken) < len(answered)):
-        return ""
+        return None
     shown = [sanitize_scanner_text(str(a))[:64] for a in broken[:8]]
     names = _join_names(shown) + (f" and {len(broken) - 8} more" if len(broken) > 8 else "")
     if len(broken) == 1:
-        return (
-            f". The DS records match the keys of the other nameservers but not "
+        detail = (
+            f"The DS records match the keys of the other nameservers but not "
             f"those of {names}: it serves keys that no DS record matches, or "
             f"answers without DNSSEC keys. A resolver that asks it cannot "
             f"validate this zone."
         )
-    return (
-        f". The DS records match the keys of the other nameservers but not "
-        f"those of {names}: they serve keys that no DS record matches, or "
-        f"answer without DNSSEC keys. A resolver that asks one of them cannot "
-        f"validate this zone."
+        subject = "that nameserver"
+    else:
+        detail = (
+            f"The DS records match the keys of the other nameservers but not "
+            f"those of {names}: they serve keys that no DS record matches, or "
+            f"answer without DNSSEC keys. A resolver that asks one of them "
+            f"cannot validate this zone."
+        )
+        subject = "those nameservers"
+    recommendation = (
+        f"Bring {names} in line with the zone's current signed copy, so that "
+        f"{subject} serve{'s' if len(broken) == 1 else ''} the same DNSKEY "
+        f"records as the nameservers the DS records match. Leave the DS "
+        f"records unchanged unless a key rollover is in progress."
     )
+    return f"{_DS_MISMATCH_PARTIAL_BASE} {detail}", recommendation
 
 
 def _sd_token(service_detail: str, prefix: str) -> Optional[str]:
@@ -3036,8 +3054,9 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             if dalg not in _DNSSEC_WEAK_MAP:
                 continue
             dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
-            if dalg == "DS-MISMATCH":
-                ddesc += _ds_mismatch_servers_sentence(e)
+            partial = _ds_mismatch_partial(e) if dalg == "DS-MISMATCH" else None
+            if partial is not None:
+                ddesc = partial[0]
             dhost = getattr(e, "host", "") or ""
             dport = int(getattr(e, "port", 0) or 0)
             dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"
@@ -3047,6 +3066,8 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             drem = _DNSSEC_REMEDIATION.get(
                 dalg, _DNSSEC_REMEDIATION["CRITICAL"] if dsev == "CRITICAL"
                 else _DNSSEC_REMEDIATION["NSEC"])
+            if partial is not None:
+                drem = partial[1]
             findings.append(dict(
                 _build_finding(
                     severity=dsev,

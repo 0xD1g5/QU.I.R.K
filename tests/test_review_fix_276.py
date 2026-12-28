@@ -540,3 +540,50 @@ def test_wr01_total_bound_still_holds_when_every_resolver_is_dead():
     assert rows == []
     assert outcomes["example.com"][0] == "unreachable", outcomes
     assert took < 4 + 1.0, took
+
+
+# -- WR-02 ---------------------------------------------------------------------
+
+def _partial_ds_rows(second):
+    return _scan(second)
+
+
+def _ds_mismatch(rows):
+    rep = [f for f in derive_report_findings(rows) if f["title"] == "DNSSEC: DS MISMATCH"]
+    dash = [f for f in derive_dashboard_finding_items(rows) if f.title == "DNSSEC: DS MISMATCH"]
+    assert len(rep) == 1 and len(dash) == 1
+    return rep[0], dash[0]
+
+
+@pytest.mark.parametrize("second", [[RSA], "empty"], ids=["other-key", "unsigned"])
+def test_wr02_partial_ds_mismatch_has_its_own_text_and_advice(second):
+    rep, dash = _ds_mismatch(_partial_ds_rows(second))
+    assert rep["severity"] == dash.severity == "HIGH"
+    assert rep["description"] == dash.description
+    assert rep["recommendation"] == dash.remediation
+    assert rep["description"].startswith(
+        "Some of this zone's nameservers break the DNSSEC chain of trust. ")
+    assert "does not match any DNSKEY" not in rep["description"]
+    assert "10.0.0.2" in rep["description"] and "10.0.0.1" not in rep["description"]
+    rec = rep["recommendation"]
+    assert "current signed copy" in rec and "10.0.0.2" in rec
+    assert "Leave the DS records unchanged unless a key rollover is in progress" in rec
+    assert "Verify DS records match" not in rec
+
+
+def test_wr02_every_server_failing_keeps_the_base_text_and_advice():
+    world = _zone_world([RSA], extra={("10.0.0.1", "DNSKEY"): [RSA]})
+    rep, dash = _ds_mismatch(world.scan([ZONE], 10))
+    assert rep["description"] == (
+        "DS record key tag does not match any DNSKEY — broken chain of trust")
+    assert rep["recommendation"] == "Verify DS records match published DNSKEYs."
+    assert dash.remediation == rep["recommendation"]
+
+
+def test_wr02_an_old_row_without_the_server_lists_keeps_the_base_text():
+    row = CryptoEndpoint(id=27652, host=ZONE, port=53, protocol="DNSSEC",
+                         cert_pubkey_alg="DS-MISMATCH", service_detail="ds-chain-broken",
+                         dnssec_scan_json=json.dumps({"chain_valid": False}))
+    rep, _dash = _ds_mismatch([row])
+    assert rep["description"].endswith("broken chain of trust")
+    assert rep["recommendation"] == "Verify DS records match published DNSKEYs."
