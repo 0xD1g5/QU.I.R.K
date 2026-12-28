@@ -158,11 +158,13 @@ Dovecot (413 plus the confirmation and control handshakes). Seconds per port 0.2
 phase of a scan took 1.1 s (A, B) and 2.5 s (C) against the 240 s port deadline; the base tree took 0.9 s.
 Both servers stayed healthy and answered a greeting on all seven ports after about 3600 connections on Postfix.
 
-**Closure caveat.** When the operator lists a STARTTLS port (25, 587, 143, 110) in `scan.ports_tls` as
-well, the TLS scanner stores an `UNKNOWN` (`OPEN_NOT_TLS`) row on that port and closure refuses the
-email finding there, so a real fix is not recorded as closed on those four ports (465, 993, 995 close).
-With the default port list, which names only 465, 993 and 995, all seven ports close. Not a lab setting;
-a ledger candidate.
+**Closure with the STARTTLS ports also in `scan.ports_tls`.** When the operator lists a STARTTLS port (25, 587,
+143, 110) in `scan.ports_tls` as well (nmap discovery does), the TLS scanner stores an `UNKNOWN` (`OPEN_NOT_TLS`) row
+on that port. Measured in 278-09, closure refused the email finding on those four ports and the finding vanished
+without a closure event (465, 993, 995 closed). Fixed in 278-09b (D-60): for an email finding, that exact row, current
+or prior, is ignored when the email row at the port is a conclusive STARTTLS recheck (a completed handshake, and for
+the suite titles the `clean` verdict); every other `UNKNOWN`, `CLOSED`, `scan_error` or NULL-protocol row still
+refuses. All seven ports close with either port list.
 
 **Rate limits.** With Postfix `smtpd_client_connection_rate_limit = 20` (and
 `smtpd_client_event_limit_exceptions` emptied; the lab's `mynetworks = 0.0.0.0/0` otherwise exempts every

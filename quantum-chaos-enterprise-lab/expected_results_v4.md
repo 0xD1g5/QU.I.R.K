@@ -1046,8 +1046,8 @@ containers of this lab's images on 127.0.0.1:25/465/587/143/993/110/995. Rows: P
 `TLS_RSA_WITH_ARIA_256_GCM_SHA384` with 12 weak names, verdict `weak`; Dovecot TLSv1.3
 `TLS_CHACHA20_POLY1305_SHA256`, verdict `weak`, names `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`.
 A server fixed to TLS 1.2 ECDHE-AES-GCM plus TLS 1.3 gets verdict `clean` and the finding closes on 465, 993 and 995;
-on 25, 587, 143 and 110 closure refuses when `scan.ports_tls` also lists those ports (an `UNKNOWN` TLS-scanner row beside
-the email row), and closes when it does not. Connections per port: 170 while a weak suite is found in the first step, 413
+on 25, 587, 143 and 110 closure refused in 278-09 when `scan.ports_tls` also listed those ports (an `UNKNOWN` TLS-scanner
+row beside the email row) and closed when it did not; since 278-09b (D-60) it closes with either list. Connections per port: 170 while a weak suite is found in the first step, 413
 (Postfix) and 420 (Dovecot) for a clean server; the email phase took 1.1 to 2.5 s against its 240 s deadline. Details,
 states and what was not run: `labs/email/expected_results.md`, "Live check of the suite check".
 

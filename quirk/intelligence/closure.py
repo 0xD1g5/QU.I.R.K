@@ -319,7 +319,11 @@ def _detection_row(
 
 
 def _detection_protocols(
-    session: Any, detected: Optional[RemediationItemFingerprint], row: RemediationItemFingerprint
+    session: Any,
+    detected: Optional[RemediationItemFingerprint],
+    row: RemediationItemFingerprint,
+    *,
+    skip_expected_not_tls: bool = False,
 ) -> set:
     """Protocols at ``row``'s host:port in the scan of ``detected``.
 
@@ -339,6 +343,7 @@ def _detection_protocols(
         )
         .all()
         if not _is_document_row(ep.protocol)  # 278 D-27
+        and not (skip_expected_not_tls and _is_expected_not_tls_row(ep))  # 278-09b D-60
     }
 
 
@@ -401,6 +406,59 @@ _EMAIL_SUITE_TITLES = frozenset({
     "Weak cipher suite on email TLS endpoint",
     "Non-PFS cipher suite on email TLS endpoint",
 })
+# 278-09b D-60: the two email titles about STARTTLS itself (evaluator: "does not offer", downgrade risk).
+_EMAIL_STARTTLS_TITLES = frozenset({
+    "Mail service does not offer STARTTLS",
+    "STARTTLS downgrade risk on SMTP",
+})
+_EMAIL_FINDING_TITLES = _EMAIL_SUITE_TITLES | _EMAIL_STARTTLS_TITLES
+# The labels of a port that speaks plaintext first (the family's implicit-TLS labels are not in it).
+_EMAIL_STARTTLS_LABELS = frozenset(
+    p for p in EMAIL_TLS_FAMILY_LABELS if p.endswith("-STARTTLS")
+)
+
+
+def _is_expected_not_tls_row(ep: Any) -> bool:
+    """278-09b D-60: the TLS scanner's answer for a plaintext-first port, exactly.
+
+    ``fingerprint.py`` stores protocol UNKNOWN with service_detail OPEN_NOT_TLS only when the first
+    handshake got a non-TLS answer (a greeting, an error line, an EOF); a timeout is TLS/TIMEOUT and a
+    refused or unreachable port is CLOSED. Anything else about the row (a scan_error, a blocker, another
+    detail, a NULL protocol) is a doubt and keeps its old meaning.
+    """
+    return (
+        ep.protocol == "UNKNOWN"
+        and ep.service_detail == "OPEN_NOT_TLS"
+        and ep.scan_error is None
+        and not ep.tls_blocker_reason
+    )
+
+
+def _email_row_is_conclusive_recheck(title: str, rows: Any) -> bool:
+    """278-09b D-60: may the TLS scanner's OPEN_NOT_TLS row beside these email rows be ignored for ``title``?
+
+    Only when every email row at the host:port is a STARTTLS label that completed a handshake in this
+    scan (a version, no scan_error, no blocker, no sslyze fallback). A NOT_ASSESSED row, a row without a
+    version, a fallback row, a refused port and an implicit-TLS label all keep the row's old meaning. The
+    suite titles additionally still need the ``clean`` verdict (checked after clause (d), unchanged), and
+    the STARTTLS titles need the handshake itself, not only the host's evidence carrier row.
+    """
+    if title not in _EMAIL_FINDING_TITLES:
+        return False
+    rows = list(rows)
+    if not rows:
+        return False
+    for ep in rows:
+        if ep.protocol not in _EMAIL_STARTTLS_LABELS:
+            return False
+        if (
+            not ep.tls_version
+            or ep.scan_error
+            or ep.tls_blocker_reason
+            or ep.sslyze_fallback
+        ):
+            return False
+    return True
 
 
 def _kerberos_realms_at(
@@ -589,6 +647,11 @@ def compute_closure(
             current_live: Dict[Tuple[Any, Any], set] = defaultdict(set)
             current_asset: Dict[Tuple[Any, Any], set] = defaultdict(set)
             current_unclassified: set = set()
+            # 278-09b D-60: the same three structures WITHOUT the TLS scanner's UNKNOWN / OPEN_NOT_TLS
+            # rows, read only by an email finding whose host:port has a conclusive email recheck.
+            current_unclassified_other: set = set()
+            current_asset_other: Dict[Tuple[Any, Any], set] = defaultdict(set)
+            prior_protocols_other: Dict[Tuple[Any, Any], set] = defaultdict(set)
             # 229-VERIFICATION gap 1: `current_failed` = host:ports with a CLOSED row
             # or any asset row carrying scan_error (a probe there failed). ADVISORY
             # rows are deliberately NOT included: they are heterogeneous annotations
@@ -643,11 +706,14 @@ def compute_closure(
                     and not _observed_mtls
                 ):
                     current_failed.add(key)
+                _expected_not_tls = _is_expected_not_tls_row(ep)
                 if (
                     ep.protocol not in NON_ASSET_PROTOCOLS
                     and family_for_protocol(ep.protocol) is None
                 ):
                     current_unclassified.add(key)
+                    if not _expected_not_tls:
+                        current_unclassified_other.add(key)
                 if (
                     ep.protocol
                     and ep.protocol not in NON_ASSET_PROTOCOLS
@@ -657,6 +723,8 @@ def compute_closure(
                     )
                 ):
                     current_asset[key].add(ep.protocol)
+                    if not _expected_not_tls:
+                        current_asset_other[key].add(ep.protocol)
                     if family_for_protocol(ep.protocol) is not None:
                         current_live[key].add(ep.protocol)
                         _fam = family_for_protocol(ep.protocol)
@@ -675,6 +743,8 @@ def compute_closure(
                 if _is_document_row(ep.protocol):  # 278 D-27
                     continue
                 prior_protocols_at[(alias_host(ep.host, aliases), ep.port)].add(ep.protocol)
+                if not _is_expected_not_tls_row(ep):  # 278-09b D-60
+                    prior_protocols_other[(alias_host(ep.host, aliases), ep.port)].add(ep.protocol)
                 if (
                     ep.protocol
                     and ep.protocol not in NON_ASSET_PROTOCOLS
@@ -817,11 +887,20 @@ def compute_closure(
                 # where ANY asset row is unclassified, even beside a classified
                 # one (229-REVIEW iteration-2 CR-01).
                 live_protocols = current_live.get(endpoint_key, set())
+                # 278-09b D-60: for an EMAIL finding whose host:port has a conclusive STARTTLS email
+                # row in this scan, the TLS scanner's UNKNOWN / OPEN_NOT_TLS row (current or prior) is
+                # the expected answer of a plaintext-first port, not a doubt about the service.
+                _ignore_not_tls = _email_row_is_conclusive_recheck(
+                    row.finding_title or "", current_email_rows.get(endpoint_key, ())
+                )
+                _unclassified_here = (
+                    current_unclassified_other if _ignore_not_tls else current_unclassified
+                )
                 # 229-VERIFICATION gap 1: nor is one carrying a CLOSED or scan_error
                 # row (a probe there failed), even beside a live co-resident row.
                 if (
                     not live_protocols
-                    or endpoint_key in current_unclassified
+                    or endpoint_key in _unclassified_here
                     or endpoint_key in current_failed
                 ):
                     counters["refused_probe"] += 1
@@ -835,7 +914,9 @@ def compute_closure(
                 # shown rechecked, so it refuses (never dropped from the set). A
                 # NULL/empty prior protocol is unmapped too: it refuses rather than
                 # falling through to the current protocols (229-REVIEW WR-05).
-                prior_raw = prior_protocols_at.get(endpoint_key, set())
+                prior_raw = (
+                    prior_protocols_other if _ignore_not_tls else prior_protocols_at
+                ).get(endpoint_key, set())
                 detected = (
                     _detection_row(session, row, scan_run_id)
                     if row.state == _NOT_OBSERVED_STATE
@@ -847,7 +928,9 @@ def compute_closure(
                     # the finding's own probe failed (that is why it was refused
                     # there). ALWAYS union the scan that DETECTED it, so a dropped
                     # family cannot be forgotten (229-VERIFICATION gap 1, D-20).
-                    prior_raw = set(prior_raw) | _detection_protocols(session, detected, row)
+                    prior_raw = set(prior_raw) | _detection_protocols(
+                        session, detected, row, skip_expected_not_tls=_ignore_not_tls
+                    )
                 if any(not p for p in prior_raw):
                     counters["refused_probe"] += 1
                     _carry_forward(row)
@@ -878,9 +961,9 @@ def compute_closure(
                     counters["refused_probe"] += 1
                     _carry_forward(row)
                     continue
-                check_protocols = prior_set or current_asset.get(
-                    endpoint_key, live_protocols
-                )
+                check_protocols = prior_set or (
+                    current_asset_other if _ignore_not_tls else current_asset
+                ).get(endpoint_key, live_protocols)
                 families = [family_for_protocol(p) for p in check_protocols]
                 family_set = set(families)
                 # Reclassification baseline = families LIVE at host:port in the
