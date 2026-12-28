@@ -48,6 +48,7 @@ from quirk.scanner.target_outcome import (
     outcome_for_url_guard,
 )
 from quirk.util.openapi_rows import (
+    MAX_BEARER_FORMAT,
     MAX_LISTED_OPERATIONS,
     MAX_OPERATION_TEXT,
     MAX_SCHEME_NAME,
@@ -373,12 +374,13 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
         if not isinstance(scheme_def, dict):
             continue
         scheme_type = str(scheme_def.get("type", "")).lower()
-        bearer_format = scheme_def.get("bearerFormat") or ""
-        # For bearer JWT schemes, use bearerFormat as the declared algorithm hint
+        bearer_format = scheme_def.get("bearerFormat")
+        # For bearer JWT schemes, use bearerFormat as the declared algorithm hint,
+        # printable and cut to the column's length like every other spec text.
         cert_pubkey_alg: Optional[str] = None
         if scheme_type == "http" and str(scheme_def.get("scheme", "")).lower() == "bearer":
-            if bearer_format:
-                cert_pubkey_alg = str(bearer_format)
+            if isinstance(bearer_format, str):
+                cert_pubkey_alg = clean_text(bearer_format, MAX_BEARER_FORMAT) or None
 
         endpoints.append(CryptoEndpoint(
             host=primary_host,

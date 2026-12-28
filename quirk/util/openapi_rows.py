@@ -39,6 +39,7 @@ from quirk.scanner.spec_base_path import (
 __all__ = [
     "FLAG_HOST",
     "FLAG_PORT",
+    "MAX_BEARER_FORMAT",
     "MAX_LISTED_OPERATIONS",
     "MAX_OPERATION_TEXT",
     "MAX_SCHEME_NAME",
@@ -77,6 +78,8 @@ NOTES_OPERATIONS_PREFIX = "openapi_operations:"
 MAX_LISTED_OPERATIONS = 20
 MAX_OPERATION_TEXT = 200
 MAX_SCHEME_NAME = 100
+#: ``cert_pubkey_alg`` is String(64).
+MAX_BEARER_FORMAT = 64
 
 
 # ---------------------------------------------------------------------------

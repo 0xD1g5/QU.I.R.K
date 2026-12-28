@@ -80,3 +80,79 @@ def test_compare_lists_one_unchanged_spec_under_one_host_name(tmp_path):
     finally:
         engine.dispose()
     assert body["endpoints_only_in_a"] == [] and body["endpoints_only_in_b"] == [], body
+
+
+# ---------------------------------------------------------------------------
+# Spec text that reaches a column is bounded and storable
+# ---------------------------------------------------------------------------
+
+import json
+
+import yaml
+
+from quirk.scanner import openapi_scanner as osc
+
+
+def _persist(rows, tmp_path):
+    from quirk.db import get_session, init_db
+
+    db_path = str(tmp_path / "rows.db")
+    init_db(db_path)
+    with get_session(db_path) as db:
+        for row in rows:
+            db.add(row)
+
+
+SURR = "\ud83d\ude00"
+
+
+def test_a_bearer_format_with_an_escaped_emoji_is_stored(tmp_path):
+    spec = yaml.safe_load(json.dumps({
+        "openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+        "components": {"securitySchemes": {"b": {"type": "http", "scheme": "bearer",
+                                                   "bearerFormat": "JWT " + SURR}}},
+    }))
+    assert "\ud83d" in spec["components"]["securitySchemes"]["b"]["bearerFormat"]
+    rows = osc.extract_crypto_posture(spec)
+    _persist(rows, tmp_path)  # a lone surrogate cannot be written to the database
+    assert rows[0].cert_pubkey_alg.startswith("JWT")
+
+
+def test_spec_text_with_lone_surrogates_in_every_field_is_stored(tmp_path):
+    spec = yaml.safe_load(json.dumps({
+        "openapi": "3.0.3", "info": {"title": "t" + SURR, "version": "1"},
+        "servers": [{"url": "http://h" + SURR + ".example/v1"},
+                    {"url": "http://{v}.example", "variables": {"v": {"default": "a" + SURR}}},
+                    {"url": "http://ok.example:8080/" + SURR}],
+        "paths": {"/p" + SURR: {"get": {}}},
+        "components": {"securitySchemes": {"s" + SURR: {"type": "http", "scheme": "bearer",
+                                                          "bearerFormat": SURR * 3}}},
+    }))
+    rows = osc.extract_crypto_posture(spec)
+    assert rows
+    _persist(rows, tmp_path)
+    for row in rows:
+        for col in row.__table__.columns:
+            value = getattr(row, col.name)
+            if isinstance(value, str):
+                value.encode("utf-8")
+
+
+def test_a_swagger2_spec_with_surrogates_is_stored(tmp_path):
+    spec = yaml.safe_load(json.dumps({
+        "swagger": "2.0", "host": "h" + SURR + ".example", "schemes": ["http"],
+        "paths": {"/p": {"get": {}}},
+    }))
+    rows = osc.extract_crypto_posture(spec)
+    _persist(rows, tmp_path)
+
+
+def test_a_bearer_format_is_cut_to_the_column_length_and_non_text_is_ignored():
+    def alg(value):
+        spec = {"openapi": "3.0.3", "paths": {}, "components": {"securitySchemes": {
+            "b": {"type": "http", "scheme": "bearer", "bearerFormat": value}}}}
+        return osc.extract_crypto_posture(spec)[0].cert_pubkey_alg
+
+    assert alg("J" * 2_000_000) == "J" * 64
+    assert alg("JWT") == "JWT"
+    assert alg(["JWT"]) is None and alg({"a": 1}) is None and alg(12) is None and alg("") is None
