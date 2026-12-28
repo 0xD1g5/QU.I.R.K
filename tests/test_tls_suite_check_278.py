@@ -268,10 +268,10 @@ from quirk.util import weak_crypto as wc
 
 
 def _all_suite_names():
-    from sslyze.plugins.openssl_cipher_suites import cipher_suites as cs
+    from tests.sslyze_names import openssl_to_rfc_tables
 
     names = set()
-    for m in (cs._SSLV2_OPENSSL_TO_RFC_NAMES_MAPPING, cs._TLS_OPENSSL_TO_RFC_NAMES_MAPPING):
+    for m in openssl_to_rfc_tables():
         names |= set(m) | set(m.values())
     names |= {"DES-CBC3-SHA", "EDH-RSA-DES-CBC3-SHA", "AES128-SHA", "AES256-SHA", "ECDHE-RSA-AES128-SHA",
               "ECDHE-RSA-AES256-SHA", "DHE-RSA-AES128-SHA", "ECDHE-RSA-AES128-GCM-SHA256", "AES128-GCM-SHA256",

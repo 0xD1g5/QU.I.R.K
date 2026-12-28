@@ -40,7 +40,9 @@ def _unflagged_known_ids() -> frozenset:
     """Ids of the suites the local OpenSSL knows that the shared predicate does NOT flag. A suite the local
     table lacks (export, old 3DES variants) is assumed flagged: the peer only needs to tell a probe of a
     flagged suite from a probe of a sound one, and a hello of unknown suites is always the former here."""
-    from sslyze.plugins.openssl_cipher_suites.cipher_suites import _TLS_OPENSSL_TO_RFC_NAMES_MAPPING as to_rfc
+    from tests.sslyze_names import tls_openssl_to_rfc
+
+    to_rfc = tls_openssl_to_rfc()
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.set_ciphers(ALL_SUITES)
