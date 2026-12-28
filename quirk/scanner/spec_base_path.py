@@ -19,13 +19,22 @@ spec this module takes a path and nothing else:
 Anything refused gives the root path plus a fixed reason phrase. Reasons never
 repeat spec text, so they are safe to print in the consent prompt.
 
-Standard library only; no network, no logging.
+Phase 278 SPEC-05 (D-01, D-28, D-41): ``spec_servers`` is the one place that reads
+a server's scheme, host and port for the OpenAPI scanner rows. It looks at scheme
+and authority only, never at the path, never keeps userinfo, and never stores raw
+spec text as a host. The fuzzer still takes only the path from the spec.
+
+Standard library (plus ``quirk.util.hosts``) only; no network, no logging.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
-from typing import Any, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
+
+from quirk.util.hosts import is_loopback_host
 
 #: Longest path (after decoding and resolving) that is used.
 MAX_BASE_PATH_LENGTH: int = 512
@@ -82,8 +91,12 @@ def _check_raw(text: str) -> None:
             raise _Refused(REASON_BAD_CHARACTER)
 
 
-def _expand(url: str, server: dict) -> str:
-    """Replace ``{name}`` with the variable's default; refuse a missing or unsafe one."""
+def _expand(url: str, server: dict, allowed: "re.Pattern[str]" = _DEFAULT_OK) -> str:
+    """Replace ``{name}`` with the variable's default; refuse a missing or unsafe one.
+
+    ``allowed`` is the pattern a default must match: the base path keeps the strict
+    default, an authority allows ``:`` and brackets (278-02 D-41).
+    """
     variables = server.get("variables")
 
     def sub(match: "re.Match[str]") -> str:
@@ -97,7 +110,7 @@ def _expand(url: str, server: dict) -> str:
         if isinstance(default, bool) or not isinstance(default, (str, int, float)):
             raise _Refused(REASON_VARIABLE)
         text = str(default)
-        if len(text) > _MAX_DEFAULT_LENGTH or not _DEFAULT_OK.match(text):
+        if len(text) > _MAX_DEFAULT_LENGTH or not allowed.match(text):
             raise _Refused(REASON_VARIABLE)
         return text
 
@@ -199,3 +212,197 @@ def spec_base_path(spec_dict: Any, target_host: Any) -> Tuple[str, Optional[str]
         return "", str(exc)
     except Exception:  # noqa: BLE001 - untrusted input must never abort the scan
         return "", REASON_UNPARSABLE
+
+
+
+# ---------------------------------------------------------------------------
+# Phase 278 SPEC-05: scheme, host and port of every declared server
+# ---------------------------------------------------------------------------
+
+#: Host stored when an http server's host cannot be resolved (D-41); also what the
+#: scanner has always written when a spec names no server.
+PLACEHOLDER_HOST = "unknown"
+FLAG_HOST = "host"
+FLAG_PORT = "port"
+
+_MAX_AUTHORITY_LENGTH = 512
+_MAX_HOST_LENGTH = 253
+_AUTH_DEFAULT_OK = re.compile(r"[A-Za-z0-9\-._~:\[\]]*\Z")
+_HOST_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\Z")
+_SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+@dataclass(frozen=True)
+class SpecServer:
+    """One declared http or https server.
+
+    ``host`` has no port, userinfo or brackets, is lower case and bounded, or is
+    ``PLACEHOLDER_HOST``. ``flags`` holds ``"host"`` when the spec did not state a
+    usable host and ``"port"`` when its declared port was not a valid port (then
+    the scheme's default is in ``port``).
+    """
+
+    scheme: str
+    host: str
+    port: int
+    flags: Tuple[str, ...] = ()
+
+
+def _cut_authority(rest: str) -> Optional[str]:
+    """Text after ``//`` up to the first ``/``, ``?`` or ``#`` outside braces; None if too long."""
+    depth = 0
+    for index, ch in enumerate(rest):
+        if index > _MAX_AUTHORITY_LENGTH:
+            return None
+        if ch == "{":
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+        elif depth == 0 and ch in "/?#":
+            return rest[:index]
+    return rest
+
+
+def _resolve_host(raw: Optional[str]) -> Optional[str]:
+    """A bare lower-case host name or IP literal, or None when it is no host."""
+    if not raw:
+        return None
+    host = raw.strip().lower()
+    if ":" in host:
+        try:
+            ip = ipaddress.ip_address(host.split("%", 1)[0])
+        except ValueError:
+            return None
+        return str(ip) if ip.version == 6 else None
+    host = host.rstrip(".")
+    if not host:
+        return None
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            return None
+    if len(host) > _MAX_HOST_LENGTH:
+        return None
+    for label in host.split("."):
+        if len(label) > 63 or not _HOST_LABEL.match(label):
+            return None
+    return host
+
+
+def parse_authority(text: Any) -> Tuple[Optional[str], Optional[int], bool]:
+    """Host, declared port and a bad-port flag from ``[userinfo@]host[:port]``.
+
+    Userinfo is discarded. ``host`` is None when none can be resolved; ``port`` is
+    None when no valid port is declared; the flag is True when a port was written
+    but is not a valid port. Never raises. Also the reader's way into the host
+    column of rows stored by older versions (278-02 D-03).
+    """
+    if not isinstance(text, str) or len(text) > _MAX_AUTHORITY_LENGTH:
+        return None, None, False
+    hostport = text.rpartition("@")[2].strip()
+    try:
+        parts = urlsplit("//" + hostport)
+        raw_host = parts.hostname
+    except ValueError:
+        return None, None, False
+    port: Optional[int] = None
+    bad = False
+    try:
+        port = parts.port
+    except ValueError:
+        bad = True
+    if port == 0:
+        port, bad = None, True
+    return _resolve_host(raw_host), port, bad
+
+
+def _server_record(url: Any, server: dict) -> Optional[SpecServer]:
+    if not isinstance(url, str):
+        return None
+    text = url.replace("\t", "").replace("\r", "").replace("\n", "").lstrip(
+        "".join(chr(c) for c in range(0x21))
+    )
+    match = _SCHEME.match(text)
+    if not match:
+        return None
+    scheme = match.group(1).lower()
+    if scheme not in _DEFAULT_PORTS:
+        return None
+    rest = text[match.end():]
+    flags = set()
+    host: Optional[str] = None
+    port: Optional[int] = None
+    authority = _cut_authority(rest[2:]) if rest.startswith("//") else ""
+    if authority:
+        try:
+            hostport = _expand(authority.rpartition("@")[2], server, _AUTH_DEFAULT_OK)
+        except _Refused:
+            hostport = ""
+        if hostport:
+            host, port, bad_port = parse_authority(hostport)
+            if bad_port:
+                flags.add(FLAG_PORT)
+    if host is None:
+        host = PLACEHOLDER_HOST
+        flags.add(FLAG_HOST)
+    return SpecServer(
+        scheme=scheme,
+        host=host,
+        port=port if port is not None else _DEFAULT_PORTS[scheme],
+        flags=tuple(sorted(flags)),
+    )
+
+
+def spec_servers(spec_dict: Any) -> List[SpecServer]:
+    """Every declared http or https server of the document, in document order.
+
+    OpenAPI 3: one record per ``servers`` entry. Swagger 2: one record per entry of
+    ``schemes`` built from the top-level ``host`` (absent or empty ``schemes`` or
+    ``host`` give no record, never a guess); a ``servers`` list on such a document
+    is still read, because the scanner raised rows for it before. Entries that are
+    relative, have another scheme or are not objects give no record. Only scheme
+    and authority are read (D-41): a bad path never removes a server. Never raises.
+    """
+    records: List[SpecServer] = []
+    if not isinstance(spec_dict, dict):
+        return records
+    try:
+        swagger = spec_dict.get("swagger")
+        if isinstance(swagger, str) and swagger.strip().startswith("2"):
+            host = spec_dict.get("host")
+            schemes = spec_dict.get("schemes")
+            if isinstance(host, str) and host.strip() and isinstance(schemes, list):
+                for scheme in schemes:
+                    if isinstance(scheme, str) and scheme.strip().lower() in _DEFAULT_PORTS:
+                        rec = _server_record(f"{scheme.strip().lower()}://{host.strip()}", {})
+                        if rec is not None:
+                            records.append(rec)
+        servers = spec_dict.get("servers")
+        if isinstance(servers, list):
+            for server in servers:
+                if not isinstance(server, dict):
+                    continue
+                try:
+                    rec = _server_record(server.get("url"), server)
+                except Exception:  # noqa: BLE001 - untrusted input must never abort the scan
+                    rec = None
+                if rec is not None:
+                    records.append(rec)
+    except Exception:  # noqa: BLE001
+        return records
+    return records
+
+
+def is_spec_loopback(host: Any) -> bool:
+    """True for a host only the local machine can reach (D-07, D-34).
+
+    ``quirk.util.hosts.is_loopback_host`` plus ``*.localhost``, trailing dot ignored.
+    """
+    if not isinstance(host, str):
+        return False
+    text = host.strip().lower().rstrip(".")
+    if text.endswith(".localhost") and len(text) > len(".localhost"):
+        return True
+    return is_loopback_host(text)
