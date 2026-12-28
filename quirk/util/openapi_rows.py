@@ -59,8 +59,10 @@ __all__ = [
     "operations_note",
     "primary_server",
     "read_openapi_rows",
+    "host_without_port",
     "scan_identity",
     "server_note",
+    "source_label",
 ]
 
 SERVICE_PLAINTEXT_SERVER = "plaintext_server"
@@ -250,6 +252,42 @@ def display_host(host: Any, protocol: Any = "OPENAPI") -> Any:
         return PLACEHOLDER_HOST
     shown = f"[{name}]" if ":" in name else name
     return f"{shown}:{port}" if port is not None else shown
+
+
+def _is_clean_openapi_row(row: Any) -> bool:
+    return (
+        _get(row, "protocol") == "OPENAPI"
+        and isinstance(_get(row, "host"), str)
+        and not _get(row, "scan_error")
+        and not _get(row, "scan_error_category")
+    )
+
+
+def host_without_port(row: Any) -> Any:
+    """The host of a row as a surface may print it, without a port (D-03, D-51).
+
+    An OPENAPI row that is not an error row is read with the shared authority parser, so
+    a row stored by an older version (``host:port``, ``user:pw@host``) and a current row
+    give the same name. Every other row keeps what ``display_host`` gives.
+    """
+    if not _is_clean_openapi_row(row):
+        return display_host(_get(row, "host"), _get(row, "protocol"))
+    return _normalised_host(row, 443)[0]
+
+
+def source_label(row: Any) -> str:
+    """``host:port`` of one row for a list of sources (CBOM ``source_systems``).
+
+    An OPENAPI row that is not an error row is read with the shared authority parser:
+    no userinfo, the port written in an old host text wins over the stored port (so it
+    is never written twice) and an IPv6 literal is bracketed. Every other row is
+    ``host:port`` as stored.
+    """
+    host, port = _get(row, "host"), _get(row, "port")
+    if not _is_clean_openapi_row(row):
+        return f"{display_host(host, _get(row, 'protocol'))}:{port}"
+    name, shown_port, _unresolved, _bad = _normalised_host(row, 443)
+    return f"[{name}]:{shown_port}" if ":" in name else f"{name}:{shown_port}"
 
 
 class _DisplayRow:

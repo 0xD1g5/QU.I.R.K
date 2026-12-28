@@ -73,6 +73,8 @@ def _old_twin(run, ts, userinfo=""):
     for op in ("GET /a", "POST /b", f"DELETE {MARKUP_PATH}"):
         rows.append(CryptoEndpoint(host=host, port=443, protocol="OPENAPI",
                                    service_detail=f"unauthenticated_endpoint:{op}", severity="MEDIUM"))
+    rows.append(CryptoEndpoint(host=host, port=443, protocol="OPENAPI", cert_pubkey_alg="JWT",
+                               service_detail="security_scheme:bearer", severity="INFO"))
     for r in rows:
         r.scan_run_id, r.scanned_at = run, ts
     return rows
@@ -454,7 +456,7 @@ def _no_sentinel(label, text):
 def test_sentinel_in_a_stored_row_reaches_no_report_format(tmp_path, monkeypatch):
     rows = (_new_rows() + [_fuzz_creds()]
             + [r for r in _old_twin(CURR_RUN, CURR_TS, userinfo=SENTINEL)])
-    for r in rows[-4:]:
+    for r in rows[-5:]:
         r.host = r.host.replace(HOST, "old.example.com")
     out = _render(tmp_path, monkeypatch, rows)
     names = sorted(p for p in glob.glob(str(out / "*")) if not p.endswith(".db"))
@@ -505,7 +507,7 @@ def test_sentinel_in_a_stored_row_reaches_no_api_response_or_export(tmp_path, mo
         compare = client.get("/api/compare", params={"a": CURR_TS.isoformat(), "b": PREV_TS.isoformat()}).json()
         shown = set(compare["endpoints_only_in_a"]) | set(compare["endpoints_only_in_b"])
         assert shown, compare
-        assert "old.example.com:8080" in shown, shown  # the host stays, without its userinfo
+        assert "old.example.com" in shown, shown  # the host stays, without its userinfo or port
     finally:
         engine.dispose()
     assert seen["/api/scan/latest"] == 200 and seen["/api/scans"] == 200

@@ -106,7 +106,7 @@ from quirk.intelligence.trends import (
     severity_rank,
 )
 from quirk.engine.findings_evaluator import evaluate_identity_endpoints, evaluate_protocol_service_endpoints
-from quirk.util.openapi_rows import display_host  # Phase 278 D-51
+from quirk.util.openapi_rows import display_host, host_without_port, source_label  # Phase 278 D-51
 from quirk.util.safe_exc import safe_str
 from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (D-20)
 
@@ -612,7 +612,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                     "sources": set(),
                     "segments": set(),
                 }
-            algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+            algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
             algo_map[alg]["segments"].add(ep_segment)
 
         if (
@@ -629,7 +629,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                     "sources": set(),
                     "segments": set(),
                 }
-            algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+            algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
             algo_map[alg]["segments"].add(ep_segment)
 
         # Parse SSH audit JSON for algorithm inventory
@@ -653,7 +653,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                             "sources": set(),
                             "segments": set(),
                         }
-                    algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+                    algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
                     algo_map[alg]["segments"].add(ep_segment)
 
         # Parse JWT/cloud/container scan JSON for algorithms
@@ -673,7 +673,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                             "sources": set(),
                             "segments": set(),
                         }
-                    algo_map[alg_field]["sources"].add(f"{ep.host}:{ep.port}")
+                    algo_map[alg_field]["sources"].add(source_label(ep))  # 278 D-51
                     algo_map[alg_field]["segments"].add(ep_segment)
             except (json.JSONDecodeError, AttributeError):
                 pass
@@ -1977,8 +1977,8 @@ def compare_scans(
 
     # Endpoint diff: host sets, plus the posture rule in endpoint_diff (Phase
     # 275): one row per host is not enough to compare (a host has many rows).
-    hosts_a = {display_host(ep.host, ep.protocol) for ep in eps_a if ep.host}  # 278 D-51
-    hosts_b = {display_host(ep.host, ep.protocol) for ep in eps_b if ep.host}
+    hosts_a = {host_without_port(ep) for ep in eps_a if ep.host}  # 278 D-03, D-51
+    hosts_b = {host_without_port(ep) for ep in eps_b if ep.host}
     only_in_a = sorted(hosts_a - hosts_b)
     only_in_b = sorted(hosts_b - hosts_a)
     changed_endpoints = [
