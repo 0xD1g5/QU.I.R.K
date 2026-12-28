@@ -179,8 +179,8 @@ def test_parent_ds_records_match_the_design(name):
 
 def test_no_private_key_is_tracked_under_the_lab():
     out = subprocess.run(
-        ["git", "ls-files", "-z", "quantum-chaos-enterprise-lab"],
-        cwd=REPO, capture_output=True, check=True,
+        ["git", "-C", str(REPO), "ls-files", "-z", "quantum-chaos-enterprise-lab"],
+        capture_output=True, check=True, close_fds=False,
     ).stdout.decode().split("\0")
     files = [f for f in out if f]
     assert len(files) > 20
