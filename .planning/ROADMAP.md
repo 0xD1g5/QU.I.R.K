@@ -123,7 +123,7 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 - [x] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
 - [x] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
 - [x] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
-- [ ] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
+- [x] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
 - [ ] **Phase 280: Release 5.35.0** - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
 
 ## Phase Details
@@ -210,17 +210,17 @@ Plans:
 **Plans**: 11 plans (279-01-PLAN.md to 279-11-PLAN.md), one after the other
 
 Plans:
-- [ ] 279-01-PLAN.md (wave 1) — Before state: scores, keys, sources, verdict counts, reproductions, test baseline
-- [ ] 279-02-PLAN.md (wave 2) — Risk class and true source on every API finding, no key or file moved
-- [ ] 279-03-PLAN.md (wave 3) — identity_checks on the API and identity cards that never read Clean
-- [ ] 279-04-PLAN.md (wave 4) — One protocol option list with a parity test, grouped filter and Other
-- [ ] 279-05-PLAN.md (wave 5) — Coloured risk badge, source labels, Executive sentence counted by class
-- [ ] 279-06-PLAN.md (wave 6) — Data in Motion tab agrees with Findings on weak and unconfirmed TLS
-- [ ] 279-07-PLAN.md (wave 7) — QRAMM assessment state per practice area, one contract for both halves
-- [ ] 279-08-PLAN.md (wave 8) — One sentence that explains a zero QRAMM dimension score on three surfaces
-- [ ] 279-09-PLAN.md (wave 9) — Label contrast in both themes, on /print and in the report; a11y fixture
-- [ ] 279-10-PLAN.md (wave 10) — No-movement proof and visual check of the real pages
-- [ ] 279-11-PLAN.md (wave 11) — Docs, UAT Series 279, ledger, vault, sharded full suite
+- [x] 279-01-PLAN.md (wave 1) — Before state: scores, keys, sources, verdict counts, reproductions, test baseline
+- [x] 279-02-PLAN.md (wave 2) — Risk class and true source on every API finding, no key or file moved
+- [x] 279-03-PLAN.md (wave 3) — identity_checks on the API and identity cards that never read Clean
+- [x] 279-04-PLAN.md (wave 4) — One protocol option list with a parity test, grouped filter and Other
+- [x] 279-05-PLAN.md (wave 5) — Coloured risk badge, source labels, Executive sentence counted by class
+- [x] 279-06-PLAN.md (wave 6) — Data in Motion tab agrees with Findings on weak and unconfirmed TLS
+- [x] 279-07-PLAN.md (wave 7) — QRAMM assessment state per practice area, one contract for both halves
+- [x] 279-08-PLAN.md (wave 8) — One sentence that explains a zero QRAMM dimension score on three surfaces
+- [x] 279-09-PLAN.md (wave 9) — Label contrast in both themes, on /print and in the report; a11y fixture
+- [x] 279-10-PLAN.md (wave 10) — No-movement proof and visual check of the real pages
+- [x] 279-11-PLAN.md (wave 11) — Docs, UAT Series 279, ledger, vault, sharded full suite
 
 **UI hint**: yes
 
@@ -241,7 +241,7 @@ Plans:
 | 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
 | 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
-| 279. Identity Cards, Findings Filters & QRAMM Print | 0/11 | In progress | - |
+| 279. Identity Cards, Findings Filters & QRAMM Print | 11/11 | Complete | 2026-12-29 |
 | 280. Release 5.35.0 | 0/TBD | Not started | - |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)

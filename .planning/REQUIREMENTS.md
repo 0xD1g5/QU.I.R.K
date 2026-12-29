@@ -97,16 +97,16 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### Identity cards, Findings filters and QRAMM (DASH, QRAMM)
 
-- [ ] **DASH-17**: An identity protocol card never reads "Clean" when it holds a MEDIUM finding or when its checks
+- [x] **DASH-17**: An identity protocol card never reads "Clean" when it holds a MEDIUM finding or when its checks
   failed (`261207-identity-card-clean-label-over-medium-findings`, `261117-identity-card-medium-reads-clean`,
   `261208-adcs-identity-card-clean-when-enumeration-failed`).
-- [ ] **DASH-18**: The Findings protocol filter offers every protocol that can carry a finding, including JWT,
+- [x] **DASH-18**: The Findings protocol filter offers every protocol that can carry a finding, including JWT,
   container, email, code signing, REST fuzz and OpenAPI, pinned by a parity test
   (`261116-findings-page-protocol-filter-lacks-jwt`, `261207-findings-protocol-filter-has-no-container-option`,
   `261224-email-codesign-protocols-have-no-findings-filter-option`).
-- [ ] **DASH-19**: Findings built by the shared evaluator show their risk badge and their true source
+- [x] **DASH-19**: Findings built by the shared evaluator show their risk badge and their true source
   (`261207-evaluator-identity-findings-lose-vulnerable-badge`, `261207-adapted-dashboard-findings-all-source-tls`).
-- [ ] **QRAMM-23**: The Compliance Map and the /print framework tables label assessment state per practice area,
+- [x] **QRAMM-23**: The Compliance Map and the /print framework tables label assessment state per practice area,
   so an area with no answers reads "Not assessed" even when its dimension has answers
   (`261226-qramm-print-unanswered-practice-self-assessed`).
 
@@ -165,10 +165,10 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 | SCORE-30 | Phase 278 | Complete |
 | SCORE-31 | Phase 278 | Complete |
 | SCORE-32 | Phase 278 | Complete |
-| DASH-17 | Phase 279 | Pending |
-| DASH-18 | Phase 279 | Pending |
-| DASH-19 | Phase 279 | Pending |
-| QRAMM-23 | Phase 279 | Pending |
+| DASH-17 | Phase 279 | Complete |
+| DASH-18 | Phase 279 | Complete |
+| DASH-19 | Phase 279 | Complete |
+| QRAMM-23 | Phase 279 | Complete |
 | REL-31 | Phase 280 | Pending |
 | REL-32 | Phase 280 | Pending |
 | REL-33 | Phase 280 | Pending |
