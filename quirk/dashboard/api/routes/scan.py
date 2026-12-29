@@ -36,6 +36,7 @@ from quirk.engine.findings_evaluator import (
     starttls_not_offered_text,
 )
 from quirk.intelligence.evidence import is_unanswered_email_probe
+from quirk.util.weak_crypto import has_weak_tls_suite  # Phase 278 A-IN-01
 from quirk.dashboard.api.endpoint_diff import changed_endpoint_reasons
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
@@ -231,6 +232,19 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable"
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
+        elif proto in EMAIL_PROTOCOLS and not tls_version and has_weak_tls_suite(ep):
+            # Phase 278 A-IN-01: the complete suite check found a weak suite on a server that negotiated no
+            # version (it speaks only TLS 1.0/1.1). The evaluator raises its HIGH weak-suite finding for the
+            # same row through the same predicate, so this tab must not say "TLS not confirmed".
+            severity = "HIGH"
+            title = f"{proto} weak cipher suite"
+            quantum_risk = "quantum-vulnerable"
+            weak = getattr(ep, "tls_weak_suites", None)
+            description = (
+                f"The {proto} endpoint on port {port} accepts a weak cipher suite"
+                + (f" ({weak})" if weak else "") + " on a legacy TLS version."
+            )
+            remediation = "Disable the weak suite and TLS 1.0/1.1, require TLS 1.2+ (prefer TLS 1.3), and plan PQC migration."
         elif proto in EMAIL_PROTOCOLS and not tls_version:
             # Phase 265 D-16: no TLS was negotiated; never call this row "is
             # using TLS". Review WR-04: nor claim the host answered. A stored
