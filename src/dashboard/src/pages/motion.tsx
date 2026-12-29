@@ -96,7 +96,7 @@ function EmailTable({ findings }: { findings: MotionFinding[] }) {
                 <TableCell className="text-sm font-mono">
                   {f.plaintext_exposed ? "" : (f.tls_version ?? "")}
                 </TableCell>
-                <TableCell className="text-sm font-mono">
+                <TableCell className="text-sm font-mono break-all">
                   {f.plaintext_exposed ? "" : (f.cipher_suite ?? "")}
                 </TableCell>
                 <TableCell className="text-sm">
