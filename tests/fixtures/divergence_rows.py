@@ -1138,6 +1138,14 @@ def _openapi_loopback_server():
     return [_oa("127.0.0.1", 3000, "plaintext_server", "INFO")]
 
 
+def _openapi_old_rows():
+    """Rows of an older version: ``host:port`` in the host column (Phase 278 D-03)."""
+    host = "%s:8080" % _fam_host(151)
+    return [_oa(host, 80, "plaintext_server", "HIGH"),
+            _oa(host, 443, "unauthenticated_endpoint:GET /pets", "MEDIUM"),
+            _oa(host, 443, "unauthenticated_endpoint:POST /pets", "MEDIUM")]
+
+
 def _openapi_scan_error():
     return [_oa(_fam_host(152), 80, "plaintext_server", "HIGH",
                 scan_error="TIMEOUT: timed out")]
@@ -1432,6 +1440,7 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "openapi_unauth_operations": _openapi_unauth_operations,
     "openapi_both": _openapi_both,
     "openapi_loopback_server": _openapi_loopback_server,
+    "openapi_old_rows": _openapi_old_rows,
     "openapi_scan_error": _openapi_scan_error,
     "openapi_with_fuzz_http_creds": _openapi_with_fuzz_http_creds,
     # (x) Phase 278 plan 05 D-18/D-35/D-40: weak broker suites, stored or only named.

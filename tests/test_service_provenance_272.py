@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -59,14 +60,30 @@ def test_all_families_together_equal_and_nonempty():
     assert evaluate_protocol_service_endpoints(eps) == [d for d, _ in pairs]
 
 
+def _stated_address(row):
+    """The (host, port) a finding of this row must show.
+
+    Every protocol but OPENAPI: the stored columns, untouched. An OPENAPI row of an
+    older version holds ``host:port`` in its host column (Phase 278 D-03), so there
+    the port in the text wins over the port column. Parsed with the standard library,
+    not with the product's reader, so a fault in the reader still fails the test.
+    """
+    if row.protocol != "OPENAPI":
+        return row.host, int(row.port or 0)
+    stated = urlsplit("//" + row.host)
+    return stated.hostname, int(stated.port or row.port or 0)
+
+
 def test_pair_row_is_source():
     eps = _all_family_rows()
     pairs = evaluate_protocol_service_endpoints_with_rows(eps)
     assert pairs
     for d, row in pairs:
         assert any(r is row for r in eps)
-        assert row.host == d["host"]
-        assert int(row.port or 0) == d["port"]
+        assert _stated_address(row) == (d["host"], d["port"])
+        assert row.protocol != "OPENAPI" or d["protocol"] == "OPENAPI"
+    old = [d for d, row in pairs if row.protocol == "OPENAPI" and row.host != d["host"]]
+    assert len(old) == 2, "the old host:port rows must raise both OpenAPI findings"
 
 
 def _broker_row(host, port, segment, rid):
