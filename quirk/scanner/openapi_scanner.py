@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
+import zlib
 import os
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -246,26 +248,69 @@ class _SpecTooLarge(Exception):
     """Internal: the response body passed the size limit while it was being read."""
 
 
-def _get_bounded(url: str, headers: dict) -> Any:
-    """One GET without redirects whose body is read only up to ``MAX_SPEC_BYTES``.
+def _read_bounded(url: str, headers: dict, deadline: float) -> Any:
+    """The transfer behind :func:`_get_bounded`. Counts what arrives and what it decodes to."""
+    import httpx
 
-    The body is counted as it arrives (after content decoding), so neither its size nor the
-    time it takes is up to the server. Only a 200-range body is read; the others are not used.
+    with httpx.stream("GET", url, timeout=15, follow_redirects=False, headers=headers) as resp:
+        body = bytearray()
+        if resp.is_success:
+            encoding = resp.headers.get("content-encoding", "").strip().lower()
+            if encoding not in ("", "identity", "gzip"):
+                raise httpx.DecodingError("unsupported content encoding")
+            gz = zlib.decompressobj(31) if encoding == "gzip" else None
+            received = 0
+            for data in resp.iter_raw():
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("the spec was not received in time")
+                received += len(data)
+                if received > MAX_SPEC_BYTES:
+                    raise _SpecTooLarge()
+                if gz is not None:
+                    try:  # one byte past the limit is enough to know
+                        data = gz.decompress(data, MAX_SPEC_BYTES + 1 - len(body))
+                    except zlib.error:
+                        raise httpx.DecodingError("invalid gzip body") from None
+                body += data
+                if len(body) > MAX_SPEC_BYTES:
+                    raise _SpecTooLarge()
+                if gz is not None and gz.unused_data:
+                    raise httpx.DecodingError("data after the end of the gzip body")
+            if gz is not None and not gz.eof:
+                raise httpx.DecodingError("incomplete gzip body")
+        kept = [(k, v) for k, v in resp.headers.items() if k.lower() == "location"]
+        return httpx.Response(resp.status_code, headers=kept, content=bytes(body), request=resp.request)
+
+
+def _get_bounded(url: str, headers: dict) -> Any:
+    """One GET without redirects, bounded in size and in total time.
+
+    The body is read only up to ``MAX_SPEC_BYTES``, both as received and as decoded; plain and
+    one gzip layer are supported. The transfer runs on a daemon thread that is waited for
+    ``SPEC_FETCH_SECONDS``, so a peer that sends slowly in any phase cannot hold the scan.
+    Only a 2xx body is read.
     """
     import httpx
 
+    sent = dict(headers)
+    sent["Accept-Encoding"] = "gzip, identity"
+    outcome: dict = {}
     deadline = time.monotonic() + SPEC_FETCH_SECONDS
-    body = bytearray()
-    with httpx.stream("GET", url, timeout=15, follow_redirects=False, headers=headers) as resp:
-        if resp.is_success:
-            for chunk in resp.iter_bytes():
-                body += chunk
-                if len(body) > MAX_SPEC_BYTES:
-                    raise _SpecTooLarge()
-                if time.monotonic() > deadline:
-                    raise httpx.ReadTimeout("the spec was not received in time")
-        kept = [(k, v) for k, v in resp.headers.items() if k.lower() == "location"]
-        return httpx.Response(resp.status_code, headers=kept, content=bytes(body), request=resp.request)
+
+    def _run() -> None:
+        try:
+            outcome["response"] = _read_bounded(url, sent, deadline)
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_run, name="quirk-spec-fetch", daemon=True)
+    worker.start()
+    worker.join(max(0.0, SPEC_FETCH_SECONDS))
+    if "error" in outcome:
+        raise outcome["error"]
+    if "response" not in outcome:
+        raise httpx.ReadTimeout("the spec was not received in time")
+    return outcome["response"]
 
 
 def _fetch_spec_bytes_from_url(

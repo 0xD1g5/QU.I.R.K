@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import gzip
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -72,7 +74,7 @@ def test_a_compressed_spec_within_the_limit_is_decoded_once(serve):
 
 
 def test_a_download_that_never_ends_is_given_up(serve, monkeypatch):
-    monkeypatch.setattr(osc, "SPEC_FETCH_SECONDS", -1.0)
+    monkeypatch.setattr(osc, "SPEC_FETCH_SECONDS", 0.0)
     url, _ = serve(lambda: [b"openapi: 3.0.0\n"])
     with pytest.raises(osc.SpecParsingError, match="ReadTimeout"):
         _fetch(url)
@@ -82,3 +84,78 @@ def test_a_download_that_never_ends_is_given_up(serve, monkeypatch):
 def test_text_the_reader_refuses_is_a_parse_error(raw):
     with pytest.raises(osc.SpecParsingError, match="parse error"):
         osc._parse_spec_dict(raw)
+
+
+def test_a_compressed_body_is_never_expanded_past_the_limit(serve, monkeypatch):
+    monkeypatch.setattr(osc, "MAX_SPEC_BYTES", 100_000)
+    produced = []
+    real = osc.zlib.decompressobj
+
+    class Spy:
+        def __init__(self, *a):
+            self._d = real(*a)
+
+        def decompress(self, data, max_length=0):
+            assert max_length > 0  # 0 means unlimited
+            out = self._d.decompress(data, max_length)
+            produced.append(len(out))
+            return out
+
+        def __getattr__(self, name):
+            return getattr(self._d, name)
+
+    monkeypatch.setattr(osc.zlib, "decompressobj", Spy)
+    url, _ = serve(lambda: [gzip.compress(b"a" * 2_000_000)], encoding="gzip")
+    with pytest.raises(osc.SpecParsingError, match="10 MB"):
+        _fetch(url)
+    assert sum(produced) <= 100_001
+
+
+@pytest.mark.parametrize("encoding", ["br", "deflate", "gzip, gzip", "zstd"])
+def test_only_plain_or_one_gzip_layer_is_read(serve, encoding):
+    url, _ = serve(lambda: [b"openapi: 3.0.0\n"], encoding=encoding)
+    with pytest.raises(osc.SpecParsingError, match="DecodingError"):
+        _fetch(url)
+
+
+@pytest.mark.parametrize("body", [
+    gzip.compress(b"openapi: 3.0.0\n")[:-9],
+    gzip.compress(b"openapi: ") + gzip.compress(b"3.0.0\n"),
+    b"not gzip",
+])
+def test_a_broken_gzip_body_is_refused_not_cut(serve, body):
+    url, _ = serve(lambda: [body], encoding="gzip")
+    with pytest.raises(osc.SpecParsingError, match="DecodingError"):
+        _fetch(url)
+
+
+@pytest.mark.parametrize("phase", ["headers", "body without output"])
+def test_the_time_limit_holds_in_every_phase(monkeypatch, phase):
+    monkeypatch.setattr(osc, "SPEC_FETCH_SECONDS", 1.0)
+    stop = threading.Event()
+    sock = socket.create_server(("127.0.0.1", 0))
+
+    def drip():
+        conn, _ = sock.accept()
+        with conn:
+            conn.sendall(b"HTTP/1.1 200 OK\r\n")
+            if phase == "headers":
+                unit = b"X-A: b\r\n"
+            else:
+                conn.sendall(b"Content-Encoding: gzip\r\n\r\n\x1f\x8b\x08\x08\x00\x00\x00\x00\x00\x03")
+                unit = b"n"  # an endless file name in the gzip header: no output
+            try:
+                while not stop.wait(0.05):
+                    conn.sendall(unit)
+            except OSError:
+                pass
+
+    threading.Thread(target=drip, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(osc.SpecParsingError, match="ReadTimeout"):
+            _fetch(f"http://127.0.0.1:{sock.getsockname()[1]}/s.yaml")
+        assert time.monotonic() - started < 8
+    finally:
+        stop.set()
+        sock.close()
