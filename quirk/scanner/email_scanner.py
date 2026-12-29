@@ -55,6 +55,7 @@ from quirk.scanner.sslyze_compat import (
     FALLBACK_NO_CONNECTIVITY,
     FALLBACK_NO_SSLYZE_SLOT,
     FALLBACK_NOT_CONCLUSIVE,
+    FALLBACK_TIMED_OUT,
     SslyzeOutcome,
     classify_sslyze_exception,
     classify_sslyze_import_error,
@@ -541,11 +542,12 @@ def _scan_one_sslyze_email(
             return None
         except _WorkerTimeout:
             # D-42/D-46: the step is left running on its daemon thread; the caller gets the time
-            # reserved for one fallback handshake. Recorded as today's failed probe.
+            # reserved for one fallback handshake. D-64: its own reason (sslyze_timeout), not no_connectivity,
+            # which would read as a closed port; the fallback row carries what the built-in check found.
             if logger:
                 logger.v(f"sslyze for {host}:{port} did not finish in time — using fallback")
             if outcome is not None:
-                outcome.reason = FALLBACK_NO_CONNECTIVITY
+                outcome.reason = FALLBACK_TIMED_OUT
             return None
         if not results:
             if outcome is not None:

@@ -4,7 +4,7 @@ Seven ports per host, one sslyze worker per port, and an abandoned worker lives 
 (minutes). With 64 workers in the process about nine stalling hosts were enough to deny every other host an
 sslyze run. Now a host keeps at most ``EMAIL_MAX_SSLYZE_PER_HOST`` workers (live or abandoned); a port that gets no
 sslyze run for lack of a worker records its own reason (``no_sslyze_slot``), distinct from a stalled server
-(``no_connectivity``), and one warning names the count and the ports. Threads and sockets stay bounded.
+(``sslyze_timeout``), and one warning names the count and the ports. Threads and sockets stay bounded.
 
 The peers are all on 127.0.0.1, so the "host" a port belongs to is chosen through ``es._cap_key`` (the test maps a
 peer's port to a host label), exactly the hook production uses with the host name.
@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 import quirk.scanner.email_scanner as es
-from quirk.scanner.sslyze_compat import FALLBACK_NO_CONNECTIVITY
+from quirk.scanner.sslyze_compat import FALLBACK_TIMED_OUT
 from tests.email_tls_helpers import EmailPeer
 
 pytestmark = pytest.mark.skipif(not es.SSLYZE_AVAILABLE, reason="sslyze not installed")
@@ -87,7 +87,7 @@ def test_a_host_holds_at_most_its_cap_however_many_of_its_ports_stall(monkeypatc
     assert len(started) <= 3, len(started)  # only three of the seven ports ever started an sslyze run
     reasons = sorted(r.sslyze_fallback for r in rows)
     assert reasons.count(NO_SLOT) >= 4, reasons  # the others say so, instead of "the server stalled"
-    assert reasons.count(NO_SLOT) + reasons.count(FALLBACK_NO_CONNECTIVITY) == 7, reasons
+    assert reasons.count(NO_SLOT) + reasons.count(FALLBACK_TIMED_OUT) == 7, reasons
 
 
 def test_when_the_global_limit_is_reached_the_ports_without_a_worker_say_so_and_one_warning_names_them(monkeypatch, short_deadline):
@@ -121,7 +121,7 @@ def test_when_the_global_limit_is_reached_the_ports_without_a_worker_say_so_and_
 def test_scan_email_targets_warns_once_and_only_for_the_slot_reason(monkeypatch):
     def fake(host, port, label, enum, timeout, logger, session_start):
         ep = es.CryptoEndpoint(host=host, port=port, protocol=label)
-        ep.sslyze_fallback = NO_SLOT if port in (25, 465, 587) else FALLBACK_NO_CONNECTIVITY
+        ep.sslyze_fallback = NO_SLOT if port in (25, 465, 587) else FALLBACK_TIMED_OUT
         return ep
 
     monkeypatch.setattr(es, "scan_one_email", fake)

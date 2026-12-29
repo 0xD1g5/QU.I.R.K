@@ -298,7 +298,7 @@ def test_stalled_sslyze_that_answers_one_handshake_keeps_suite_and_certificate_w
     assert ep.cert_subject and ep.cert_issuer and ep.cert_pubkey_alg and ep.cert_sig_alg
     assert not ep.scan_error and not ep.tls_blocker_reason
     # ... recorded as a fallback row, with no verdict and no names
-    assert ep.sslyze_fallback == "no_connectivity"
+    assert ep.sslyze_fallback == "sslyze_timeout"
     assert ep.tls_suite_check is None and ep.tls_weak_suites is None
     assert seen["stalled"] > 0 and peer.hellos("1.0") == 0, seen
 
@@ -380,7 +380,7 @@ def test_deadline_bounds_the_whole_check_of_a_port_whatever_stalls(mode, stall, 
     # nothing answered, so there is nothing to keep: a timeout row, no verdict
     assert ep.tls_suite_check is None and ep.tls_weak_suites is None
     assert ep.tls_blocker_reason == "TIMEOUT" or ep.scan_error, (ep.tls_blocker_reason, ep.scan_error)
-    assert ep.sslyze_fallback == "no_connectivity"
+    assert ep.sslyze_fallback == "sslyze_timeout"
 
 
 def test_deadline_is_measured_from_the_start_of_the_port_and_covers_the_fallback_too(short_deadline):
@@ -436,7 +436,7 @@ def test_deadline_seven_ports_of_one_host_all_stalled_through_scan_email_targets
     # D-57: one host keeps at most EMAIL_MAX_SSLYZE_PER_HOST sslyze workers; the stalled server is named for
     # the ports that ran sslyze, and the others say no worker was free (never "the server stalled")
     reasons = sorted(ep.sslyze_fallback for ep in rows)
-    assert reasons.count("no_connectivity") == es.EMAIL_MAX_SSLYZE_PER_HOST, reasons
+    assert reasons.count("sslyze_timeout") == es.EMAIL_MAX_SSLYZE_PER_HOST, reasons
     assert reasons.count("no_sslyze_slot") == 7 - es.EMAIL_MAX_SSLYZE_PER_HOST, reasons
     # what was left behind: at most the host's share of sslyze workers (the slots bound it, next test)
     assert alive_after <= es.EMAIL_MAX_SSLYZE_PER_HOST
@@ -489,7 +489,7 @@ def test_left_workers_are_bounded_by_slots_however_many_ports_stall(monkeypatch,
     assert all(ep.tls_version and ep.cipher_suite for ep in rows)
     # the two that ran name the stalled server; the four that found no free worker say so (D-57)
     reasons = sorted(ep.sslyze_fallback for ep in rows)
-    assert reasons == ["no_connectivity"] * 2 + ["no_sslyze_slot"] * 4, reasons
+    assert reasons == ["no_sslyze_slot"] * 4 + ["sslyze_timeout"] * 2, reasons
 
 
 def test_a_slot_is_returned_only_when_the_worker_really_ends():

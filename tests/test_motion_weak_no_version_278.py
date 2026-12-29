@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from quirk.dashboard.api.routes.scan import _derive_motion_findings
 
 
@@ -34,3 +36,23 @@ def test_a_weak_verdict_without_a_version_is_a_weak_suite_row_not_tls_not_confir
 def test_a_row_with_no_version_and_no_verdict_is_still_tls_not_confirmed():
     out = _derive_motion_findings([_ep(scan_error="x")])
     assert out[0].title == "POP3S TLS not confirmed" and out[0].severity == "INFO"
+
+
+# ---- D-45: a pushed row is untrusted, so the stored names are never printed as they came
+HOSTILE = "<script>alert(1)</script>,TLS_RSA_WITH_3DES_EDE_CBC_SHA,'; DROP TABLE x;--,+7 more,\x1b[31mred"
+
+
+def test_the_names_in_the_text_are_the_validated_ones_never_the_raw_column():
+    out = _derive_motion_findings([_ep(tls_suite_check="weak", tls_weak_suites=HOSTILE)])
+    text = out[0].description
+    assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in text and "+7 more" in text
+    for bad in ("<script>", "DROP TABLE", "\x1b", "alert(1)", "red"):
+        assert bad not in text, (bad, text)
+
+
+@pytest.mark.parametrize("raw", ["<script>alert(1)</script>", "x" * 5000, "", None, 42])
+def test_no_valid_name_means_no_parenthesis(raw):
+    out = _derive_motion_findings([_ep(tls_suite_check="weak", tls_weak_suites=raw)])
+    text = out[0].description
+    assert "(" not in text and ")" not in text
+    assert "<script>" not in text and "xxxx" not in text

@@ -38,6 +38,8 @@ from quirk.scanner.sslyze_compat import (
     FALLBACK_ERROR,
     FALLBACK_NO_CONNECTIVITY,
     FALLBACK_NO_SSLYZE_SLOT,
+    FALLBACK_TIMED_OUT,
+    NOT_ASSESSED_FALLBACKS,
     SslyzeOutcome,
     classify_sslyze_exception,
     classify_sslyze_import_error,
@@ -175,7 +177,7 @@ def build_unreached_target_advisories(
     api_errored = {
         (ep.host, ep.port)
         for ep in results
-        if getattr(ep, "sslyze_fallback", None) == FALLBACK_API_ERROR
+        if getattr(ep, "sslyze_fallback", None) in NOT_ASSESSED_FALLBACKS
     }
     now_ts = (session_start or datetime.now(timezone.utc)).replace(tzinfo=None)
     advisories: List[CryptoEndpoint] = []
@@ -594,7 +596,7 @@ def _scan_one_sslyze_broker(
             if logger:
                 logger.v(f"sslyze for broker {host}:{port} did not finish in {BROKER_SSLYZE_DEADLINE_SECONDS:.0f} s")
             if outcome is not None:
-                outcome.reason = FALLBACK_NO_CONNECTIVITY
+                outcome.reason = FALLBACK_TIMED_OUT
             return None
         if not results:
             if outcome is not None:
@@ -779,6 +781,65 @@ def _sslyze_api_error_row(
     )
     ep._sslyze_exc_type = exc_type  # transient, not a mapped column
     return ep
+
+
+_NOT_ASSESSED_TEXT = {
+    FALLBACK_NO_SSLYZE_SLOT: "no scanner worker was free for this port, so its cipher suites were not enumerated",
+    FALLBACK_TIMED_OUT: "the sslyze run did not finish in time, so its cipher suites were not enumerated",
+}
+
+
+def _sslyze_not_assessed_row(
+    host: str,
+    port: int,
+    protocol: str,
+    reason: str,
+    session_start: Optional[datetime],
+) -> CryptoEndpoint:
+    """Phase 278 D-64: a listening broker port whose sslyze run was not made (no worker free) or did not finish.
+
+    In the style of ``_sslyze_api_error_row``: ``sslyze_fallback`` carries the reason, ``scan_error`` says
+    truthfully what happened, and there is no version and no verdict. It says nothing about the server, so it is
+    scored as the api-error row is (``quirk.intelligence.evidence``), is never plaintext, and its ``scan_error``
+    keeps closure from closing any finding at this host:port."""
+    ep = CryptoEndpoint(
+        host=host, port=port, protocol=protocol,
+        service_detail=f"{protocol}:{port}",
+        scan_error=f"TLS not assessed: {_NOT_ASSESSED_TEXT[reason]}",
+        scan_error_category=OUTCOME_SCANNER_ERROR,
+        sslyze_fallback=reason,
+        scanned_at=(session_start or datetime.now(timezone.utc)).replace(tzinfo=None),
+    )
+    return ep
+
+
+def _not_assessed_or_none(outcome, host, port, protocol, session_start, family_check=None):
+    """The row for an outcome that left no sslyze result and no api error, or None (closed port, speculative
+    port without its family's greeting, or any other reason)."""
+    if outcome.reason not in (FALLBACK_NO_SSLYZE_SLOT, FALLBACK_TIMED_OUT) or not _tcp_listening(host, port):
+        return None
+    row = _sslyze_not_assessed_row(host, port, protocol, outcome.reason, session_start)
+    if family_check is not None:
+        row._family_confirmed = True
+    return row
+
+
+def _warn_not_assessed(logger, results, family: str) -> None:
+    """One warning per driver call naming the broker ports whose TLS was not assessed (Phase 278 D-64)."""
+    if not logger:
+        return
+    rows = [e for e in results
+            if getattr(e, "sslyze_fallback", None) in (FALLBACK_NO_SSLYZE_SLOT, FALLBACK_TIMED_OUT)
+            and getattr(e, "scan_error", None) and not getattr(e, "tls_version", None)]
+    if not rows:
+        return
+    named = sorted({f"{getattr(e, 'host', '?')}:{getattr(e, 'port', '?')}" for e in rows})
+    shown = ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
+    logger.warning(
+        f"{len(rows)} of {len(results)} {family} endpoints were not assessed, because no scanner worker was "
+        f"free or the sslyze run did not finish in time, so their cipher suites were not enumerated ({shown}). "
+        f"They are listed as errors and score nothing; rescan them."
+    )
 
 
 def _warn_api_errors(logger, results, family: str) -> None:
@@ -1032,6 +1093,13 @@ def scan_one_kafka(
                 row._family_confirmed = True
                 return row
             return _sslyze_api_error_row(host, port, "KAFKA-TLS", outcome.exc_type, session_start)
+        # Phase 278 D-64: no worker free, or the run did not finish: a not-assessed row, never a silence
+        if outcome.reason in (FALLBACK_NO_SSLYZE_SLOT, FALLBACK_TIMED_OUT) and _tcp_listening(host, port):
+            if speculative and not _tls_greeting(host, port, timeout, _kafka_judge):
+                _log_speculative_drop(logger, host, port, "Kafka")
+                return None
+            return _not_assessed_or_none(outcome, host, port, "KAFKA-TLS", session_start,
+                                         family_check=True if speculative else None)
         return None
     ep.protocol = "KAFKA-TLS"
     ep.service_detail = f"KAFKA-TLS:{port}"
@@ -1129,6 +1197,7 @@ def scan_kafka_targets(
             if ep is not None:
                 results.append(ep)
     _warn_api_errors(logger, results, "Kafka")
+    _warn_not_assessed(logger, results, "Kafka")
     if logger:
         logger.stamp(f"Kafka scans complete: {len(results)} endpoints")
     return results
@@ -1192,6 +1261,13 @@ def scan_one_rabbitmq(
                 row._family_confirmed = True
                 return row
             return _sslyze_api_error_row(host, port, protocol_label, outcome.exc_type, session_start)
+        # Phase 278 D-64: no worker free, or the run did not finish: a not-assessed row, never a silence
+        if outcome.reason in (FALLBACK_NO_SSLYZE_SLOT, FALLBACK_TIMED_OUT) and _tcp_listening(host, port):
+            if speculative and not _tls_greeting(host, port, timeout, _amqp_judge):
+                _log_speculative_drop(logger, host, port, "AMQP")
+                return None
+            return _not_assessed_or_none(outcome, host, port, protocol_label, session_start,
+                                         family_check=True if speculative else None)
         return None
     ep.protocol = protocol_label
     ep.service_detail = f"{protocol_label}:{port}"
@@ -1303,6 +1379,7 @@ def scan_rabbitmq_targets(
                 results.append(ep)
 
     _warn_api_errors(logger, results, "RabbitMQ/AMQP")
+    _warn_not_assessed(logger, results, "RabbitMQ/AMQP")
 
     # RABBIT-03 / Phase 57 CR-05, CR-06: management API enrichment per self-hosted host
     # (best-effort, attaches to first AMQPS endpoint for that host)
@@ -1663,10 +1740,15 @@ def _redis_suite_check(
         return
     if getattr(ep, "_family_confirmed", None) is not True:
         return
+    outcome = SslyzeOutcome()
     try:
-        enumerated = _scan_one_sslyze_broker(host, port, timeout, logger)
+        enumerated = _scan_one_sslyze_broker(host, port, timeout, logger, outcome=outcome)
     except Exception:
         enumerated = None
+    if enumerated is None and outcome.reason in (FALLBACK_NO_SSLYZE_SLOT, FALLBACK_TIMED_OUT):
+        # Phase 278 D-64: the suites were not enumerated, and the row says so. The handshake's version, suite and
+        # certificate stand and no scan_error is added, so the row scores as it did before.
+        ep.sslyze_fallback = outcome.reason
     verdict = getattr(enumerated, "tls_suite_check", None)
     names = getattr(enumerated, "tls_weak_suites", None)
     if verdict == BROKER_SUITE_CLEAN:

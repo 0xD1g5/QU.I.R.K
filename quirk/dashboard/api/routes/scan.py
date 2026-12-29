@@ -37,6 +37,7 @@ from quirk.engine.findings_evaluator import (
 )
 from quirk.intelligence.evidence import is_unanswered_email_probe
 from quirk.util.weak_crypto import has_weak_tls_suite  # Phase 278 A-IN-01
+from quirk.scanner.tls_suite_check import parse_weak_names  # Phase 278 D-45
 from quirk.dashboard.api.endpoint_diff import changed_endpoint_reasons
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
@@ -190,7 +191,7 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
         # about. Keyed on the marker, not scan_error: other broker error rows
         # (e.g. a REDIS-TLS timeout) keep their pre-Phase-246 finding.
         if (proto in BROKER_TLS
-                and getattr(ep, "sslyze_fallback", None) == "api_error"
+                and getattr(ep, "sslyze_fallback", None) in ("api_error", "no_sslyze_slot", "sslyze_timeout")
                 and not tls_version):
             continue
         # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
@@ -239,10 +240,12 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             severity = "HIGH"
             title = f"{proto} weak cipher suite"
             quantum_risk = "quantum-vulnerable"
-            weak = getattr(ep, "tls_weak_suites", None)
+            # D-45: a pushed row is untrusted, so the names come back through the validating reader, never raw.
+            names, more = parse_weak_names(getattr(ep, "tls_weak_suites", None))
+            shown = ", ".join(names) + (f", +{more} more" if more and names else "")
             description = (
                 f"The {proto} endpoint on port {port} accepts a weak cipher suite"
-                + (f" ({weak})" if weak else "") + " on a legacy TLS version."
+                + (f" ({shown})" if shown else "") + " on a legacy TLS version."
             )
             remediation = "Disable the weak suite and TLS 1.0/1.1, require TLS 1.2+ (prefer TLS 1.3), and plan PQC migration."
         elif proto in EMAIL_PROTOCOLS and not tls_version:

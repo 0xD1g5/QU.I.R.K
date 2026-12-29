@@ -181,6 +181,9 @@ _NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE
 # port. The marker, not scan_error, is the key (review iteration 2 CR-01): a
 # REDIS-TLS row with a scan_error (Redis does not use sslyze) is pre-existing
 # behaviour and must keep scoring exactly as it did before Phase 246.
+# Phase 278 D-64: a broker row with no sslyze result because no worker was free or the run did not finish
+# assessed no TLS either, and is read exactly like the api-error row (``quirk.scanner.sslyze_compat``).
+_NOT_ASSESSED_FALLBACKS = frozenset({"api_error", "no_sslyze_slot", "sslyze_timeout"})
 _BROKER_TLS_PROTOCOLS = frozenset({"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
                                    "HTTPS/AWS-SQS", "REDIS-TLS"})
 
@@ -485,7 +488,7 @@ def build_evidence_summary(
         # pre-Phase-246 effect on the score. `==` on a str is MagicMock-safe.
         is_sslyze_api_error_row = (
             proto in _BROKER_TLS_PROTOCOLS
-            and getattr(ep, "sslyze_fallback", None) == "api_error"
+            and getattr(ep, "sslyze_fallback", None) in _NOT_ASSESSED_FALLBACKS
             and not (getattr(ep, "tls_version", "") or "")
         )
         # Phase 246 review WR-01 (D-10): the same row must not move the score
