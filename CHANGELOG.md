@@ -6,6 +6,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.35.0] - 2026-12-29
+
 The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say plainly what they could not
 check. The first scan after upgrading can show new scan errors, and lower confidence, on targets where checks were
 silently lost before.
@@ -24,7 +26,7 @@ is 16 points for a family (84 to 68) and 14 for the estate (75 to 61): a broker 
 beside a better one is now a HIGH finding, and a HIGH finding limits the score to 61. The largest rise is 2 points: an
 estate that also holds an OpenAPI or REST fuzz scan error goes from 71 to 73 because the same row was charged twice
 (the scan error itself still costs two points), and an estate with a directory that has no AD CS container goes from
-73 to 75 because that is no longer counted as an error. The dashboard rescored every stored scan with the running
+73 to 75 because that is no longer counted as an error. The dashboard rescores every stored scan with the running
 code, so after the upgrade a delta between two stored scans stays honest; a saved 4.2 report keeps its 4.2 number,
 and only the Executive page shows the scoring version.
 
@@ -59,6 +61,7 @@ and only the Executive page shows the scoring version.
 - Executive page: the exposure sentence counts findings by `quantum_risk_class`. **The counts change and no score moved:** on the 171 fixture families harvest-now findings go from 61 to 67 and at-risk findings from 5 to 18, with 191 findings before and after. DSA, and the certificate-key findings for Ed25519, Ed448 and bare EC keys, are now harvest-now, weak hashes, broken ciphers and Kerberos weak encryption types are at risk, and NULL or anonymous suites and code-signing expiry are no longer counted as at risk. Executive counts, badges and Data in Motion severities can change after the upgrade with no change in the estate. Scores, subscores, finding keys, ticket fingerprints, closure keys and the findings JSON file are identical. A response with no class field on any finding (an older server) reads only "{n} findings across the inventory."
 - Data in Motion tab: a broker or mail row with a weak-suite verdict is HIGH as in Findings (it read LOW "is using TLS" or OK), non-PFS mail is MEDIUM (it read LOW), and a broker or mail row with no TLS version reads INFO "TLS not confirmed". Tables have a Finding column, broker rows a severity badge and each broker family a "Worst" pill instead of OK and AT RISK. The tab still lists rows Findings does not have: clean TLS endpoints, and a broker on TLS 1.0 or 1.1 as HIGH. Cipher suite names wrap only after an underscore. The Compliance Map assessment chips, including "Stale — recalculate", stay on one line, and /print leaves space under the unanswered-areas sentence.
 - QRAMM: a practice area with no answered question reads Not assessed on the Compliance Map and `/print` although other areas of its dimension have answers, and is left out of the framework counts. An unanswered area still counts as 0 in its dimension's score, and a sentence on the Scorecard, the Compliance Map and `/print` says which areas. No QRAMM score, overall or maturity changed. No report file shows QRAMM.
+- Firmware CVE catalog: the six entries were checked again against their sources on 2026-12-29. Nothing changed.
 
 ### Fixed
 
@@ -76,7 +79,8 @@ and only the Executive page shows the scoring version.
   command finished, at least one suite accepted, none weak) or when the port now answers in plaintext only. Before, any
   broker row with a TLS version closed it, also when TLS 1.3 had been added beside the same weak suites. The first
   rescan after upgrading is needed before an old finding can close. Each enumerated TLS broker port costs about 400
-  extra connections, and brokers may log many failed handshakes while it runs. A weak suite that is not the stored
+  extra connections on sslyze 6.3.1 and far fewer on sslyze 7.1.0, and brokers may log many failed handshakes while it
+  runs. A weak suite that is not the stored
   suite now raises the finding too (scoring 4.3).
 - Two broker rows with no TLS version never stand beside a successful row of the same host and port.
 
