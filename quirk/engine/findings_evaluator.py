@@ -694,6 +694,25 @@ def is_starttls_downgrade_row(e: Any) -> bool:
     )
 
 
+def is_non_pfs_email_row(e: Any) -> bool:
+    """True when a mail row raises EMAIL-09 MEDIUM "Non-PFS cipher suite on email
+    TLS endpoint": no forward secrecy on a negotiated TLS version below 1.3, with
+    a stored suite that is not itself flagged weak (the HIGH weak-suite finding
+    covers that one).
+
+    Phase 279 D-23: read by ``_email_pairs`` and by the Motion tab
+    (``routes/scan.py::_derive_motion_findings``), so the tab says MEDIUM where
+    Findings does. Extracted from ``_email_pairs`` unchanged.
+    """
+    tls_version = getattr(e, "tls_version", "") or ""
+    return bool(
+        getattr(e, "tls_pfs_supported", None) is False
+        and tls_version
+        and tls_version != "TLSv1.3"
+        and not is_weak_tls_suite(getattr(e, "cipher_suite", None))
+    )
+
+
 def is_starttls_not_offered_row(e: Any) -> bool:
     """True when a mail server answered on a STARTTLS port without offering
     STARTTLS (the 265-01 ``STARTTLS_NOT_OFFERED`` row): a ``*-STARTTLS`` row
@@ -2434,8 +2453,6 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
-        tls_version = getattr(e, "tls_version", "") or ""
-        pfs = getattr(e, "tls_pfs_supported", None)
 
         # Phase 265 D-02: a mail server that answered on a STARTTLS port
         # without offering STARTTLS. Same rating as plaintext HTTP and
@@ -2493,12 +2510,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             _finding["quantum_risk"] = text.quantum_risk
             _finding["quantum_risk_class"] = text.quantum_risk_class
             _add(e, _finding)
-        if (
-            pfs is False
-            and tls_version
-            and tls_version != "TLSv1.3"
-            and not is_weak_tls_suite(getattr(e, "cipher_suite", None))
-        ):
+        if is_non_pfs_email_row(e):
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
             _add(e, _build_finding(
                 severity="MEDIUM",

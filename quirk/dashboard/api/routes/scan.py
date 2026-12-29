@@ -31,13 +31,14 @@ from quirk.engine.findings_evaluator import (
     BROKER_PROTOCOLS,
     BROKER_TLS_PROTOCOLS,
     EMAIL_PROTOCOLS,
+    is_non_pfs_email_row,
     is_starttls_downgrade_row,
     is_starttls_not_offered_row,
     starttls_not_offered_text,
 )
 from quirk.intelligence.evidence import is_unanswered_email_probe
 from quirk.util.weak_crypto import has_weak_tls_suite  # Phase 278 A-IN-01
-from quirk.scanner.tls_suite_check import parse_weak_names  # Phase 278 D-45
+from quirk.scanner.tls_suite_check import weak_suite_text  # Phase 278 D-18/D-45; Phase 279 D-13: the evaluator's text
 from quirk.dashboard.api.endpoint_diff import changed_endpoint_reasons
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
@@ -164,12 +165,26 @@ from quirk.dashboard.api.finding_derivation import (  # noqa: F401
 )
 
 
+# Phase 279 D-13: the weak-suite quantum_risk text of a Motion row, by the class weak_suite_text gives.
+_WEAK_RISK_BY_CLASS = {"Vulnerable": "quantum-vulnerable", "At Risk": "at risk"}
+
+
 def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     """Synthesize motion findings from email + broker CryptoEndpoints.
 
     Mirrors _derive_identity_findings (lines 184-330). Carries protocol labels
     verbatim — does NOT normalize "AMQPS/Azure-ServiceBus" (Phase 35 D-03).
     Per RESEARCH.md Pitfall 5, uses getattr() for cipher_suite/cert_not_after.
+
+    Phase 279 D-13/D-23/D-26/D-29/D-33: a row is judged by the evaluator's own
+    predicates and texts where Findings raises something for it: the weak-suite
+    verdict (``has_weak_tls_suite`` and ``weak_suite_text``), port-25 stripping,
+    non-PFS mail (``is_non_pfs_email_row``) and "STARTTLS not offered". Order for
+    one row: weak suite (tested before the rows left out, D-33); the rows left
+    out; plaintext; no TLS version ("TLS not confirmed"); stripping, legacy
+    broker TLS, non-PFS mail; LOW. The tab still lists every TLS endpoint it saw,
+    which Findings does not (a LOW row has no finding), and keeps the legacy-TLS
+    broker HIGH that has no finding (D-24, ledger).
     """
     # Phase 265 RESEARCH OQ3: the protocol sets come from findings_evaluator
     # (labels verbatim, e.g. "AMQPS/Azure-ServiceBus").
@@ -178,6 +193,18 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     MOTION_PROTOS = EMAIL_PROTOCOLS | BROKER_PROTOCOLS
     LEGACY_TLS = {"TLSv1", "TLSv1.0", "TLSv1.1"}
 
+    def _hp(ep) -> tuple:
+        return (getattr(ep, "host", ""), int(getattr(ep, "port", 0) or 0))
+
+    # Phase 279 D-13: the TLS rows of one host:port, per kind, as the evaluator groups them, so one text
+    # (and one set of names) covers every row of the endpoint whatever their order.
+    tls_rows: dict = {}
+    for ep in endpoints:
+        p = getattr(ep, "protocol", None) or ""
+        kind = "broker" if p in BROKER_TLS else "email" if p in EMAIL_PROTOCOLS else None
+        if kind:
+            tls_rows.setdefault((kind,) + _hp(ep), []).append(ep)
+
     results: list[MotionFinding] = []
     for ep in endpoints:
         proto = getattr(ep, "protocol", None) or ""
@@ -185,33 +212,50 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             continue
         port = getattr(ep, "port", 0) or 0
         tls_version = getattr(ep, "tls_version", None) or None
-        # Phase 246 code review CR-01: a broker TLS row stamped
-        # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
-        # API-error row) assessed no TLS, so it must not read as "<proto> is
-        # using TLS". The row and its marker are still persisted and warned
-        # about. Keyed on the marker, not scan_error: other broker error rows
-        # (e.g. a REDIS-TLS timeout) keep their pre-Phase-246 finding.
-        if (proto in BROKER_TLS
-                and getattr(ep, "sslyze_fallback", None) in ("api_error", "no_sslyze_slot", "sslyze_timeout")
-                and not tls_version):
-            continue
-        # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
-        # no answer, so it says nothing about TLS or stripping. It stays a
-        # probe record only and gets no Motion row.
-        if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
-            continue
-        cipher_suite = getattr(ep, "cipher_suite", None) or None
-        cert_dt = getattr(ep, "cert_not_after", None)
-        cert_iso = stamp_utc_iso(cert_dt)
-
         # Phase 265 D-16: the same predicates as the evaluator's EMAIL-08 and
         # "Mail service does not offer STARTTLS" findings (parity test D-17).
         starttls_warning = is_starttls_downgrade_row(ep)
         not_offered = is_starttls_not_offered_row(ep)
+        # Phase 279 D-13/D-33: the weak verdict first. The evaluator raises its HIGH for a row with a stored
+        # weak verdict whatever the fallback marker or the answer of the probe says, and a not-offered mail
+        # row keeps its own HIGH.
+        weak = ((proto in BROKER_TLS or (proto in EMAIL_PROTOCOLS and not not_offered))
+                and has_weak_tls_suite(ep))
+        if not weak:
+            # Phase 246 code review CR-01: a broker TLS row stamped
+            # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
+            # API-error row) assessed no TLS, so it must not read as "<proto> is
+            # using TLS". The row and its marker are still persisted and warned
+            # about. Keyed on the marker, not scan_error: other broker error rows
+            # (e.g. a REDIS-TLS timeout) keep their pre-Phase-246 finding.
+            if (proto in BROKER_TLS
+                    and getattr(ep, "sslyze_fallback", None) in ("api_error", "no_sslyze_slot", "sslyze_timeout")
+                    and not tls_version):
+                continue
+            # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
+            # no answer, so it says nothing about TLS or stripping. It stays a
+            # probe record only and gets no Motion row.
+            if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
+                continue
+        cipher_suite = getattr(ep, "cipher_suite", None) or None
+        cert_dt = getattr(ep, "cert_not_after", None)
+        cert_iso = stamp_utc_iso(cert_dt)
+
         plaintext = proto in BROKER_PLAIN or not_offered
 
         # Severity rules (per RESEARCH.md §"Pattern 2"):
-        if proto in BROKER_PLAIN:
+        if weak:
+            text = weak_suite_text(tls_rows.get(("broker" if proto in BROKER_TLS else "email",) + _hp(ep), [ep]))
+            severity = "HIGH"
+            title = f"{proto} weak cipher suite"
+            if text.quantum_risk_class in _WEAK_RISK_BY_CLASS:
+                quantum_risk = _WEAK_RISK_BY_CLASS[text.quantum_risk_class]
+            else:
+                quantum_risk = "n/a (weak suite)" if text.names_recorded else "unknown (suite names not recorded)"
+            # D-45 of 278: weak_suite_text validates the stored names; the raw column never reaches the text.
+            description = text.description
+            remediation = text.recommendation
+        elif proto in BROKER_PLAIN:
             severity = "HIGH"
             title = f"{proto} plaintext listener exposed"
             quantum_risk = "n/a (plaintext)"
@@ -222,6 +266,19 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             title = "Mail service does not offer STARTTLS"
             quantum_risk = "n/a (plaintext)"
             description, remediation = starttls_not_offered_text(ep)
+        elif not tls_version:
+            # Phase 265 D-16: no TLS was negotiated; never call this row "is
+            # using TLS". Review WR-04: nor claim the host answered. A stored
+            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
+            # re-interpreted) lands here with a scan_error and no blocker.
+            # Phase 279 D-26/D-29: broker TLS rows too, with or without a scan error.
+            severity = "INFO"
+            title = f"{proto} TLS not confirmed"
+            quantum_risk = "unknown (TLS not confirmed)"
+            description = f"No TLS session was recorded on the {proto} probe of port {port}."
+            if getattr(ep, "scan_error", None):
+                description += " The scan recorded an error for this endpoint; see the scan log."
+            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
         elif starttls_warning:
             severity = "MEDIUM"
             title = "SMTP STARTTLS susceptible to stripping (port 25)"
@@ -234,33 +291,16 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable"
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
-        elif proto in EMAIL_PROTOCOLS and not tls_version and has_weak_tls_suite(ep):
-            # Phase 278 A-IN-01: the complete suite check found a weak suite on a server that negotiated no
-            # version (it speaks only TLS 1.0/1.1). The evaluator raises its HIGH weak-suite finding for the
-            # same row through the same predicate, so this tab must not say "TLS not confirmed".
-            severity = "HIGH"
-            title = f"{proto} weak cipher suite"
+        elif proto in EMAIL_PROTOCOLS and is_non_pfs_email_row(ep):
+            # Phase 279 D-23: the evaluator's MEDIUM "Non-PFS cipher suite on email TLS endpoint".
+            severity = "MEDIUM"
+            title = f"{proto} non-PFS cipher suite"
             quantum_risk = "quantum-vulnerable"
-            # D-45: a pushed row is untrusted, so the names come back through the validating reader, never raw.
-            names, more = parse_weak_names(getattr(ep, "tls_weak_suites", None))
-            shown = ", ".join(names) + (f", +{more} more" if more and names else "")
             description = (
-                f"The {proto} endpoint on port {port} accepts a weak cipher suite"
-                + (f" ({shown})" if shown else "") + " on a legacy TLS version."
+                f"The {proto} endpoint on port {port} negotiated {tls_version} without forward secrecy, "
+                "leaving the key exchange vulnerable to Shor's algorithm on a sufficiently large quantum computer."
             )
-            remediation = "Disable the weak suite and TLS 1.0/1.1, require TLS 1.2+ (prefer TLS 1.3), and plan PQC migration."
-        elif proto in EMAIL_PROTOCOLS and not tls_version:
-            # Phase 265 D-16: no TLS was negotiated; never call this row "is
-            # using TLS". Review WR-04: nor claim the host answered. A stored
-            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
-            # re-interpreted) lands here with a scan_error and no blocker.
-            severity = "INFO"
-            title = f"{proto} TLS not confirmed"
-            quantum_risk = "unknown (TLS not confirmed)"
-            description = f"TLS was not negotiated on the {proto} probe of port {port}."
-            if getattr(ep, "scan_error", None):
-                description += " The scan recorded an error for this endpoint; see the scan log."
-            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
+            remediation = "Prefer TLS 1.3 AEAD suites (AES-GCM, ChaCha20-Poly1305) and plan migration to ML-KEM (FIPS 203) for key encapsulation."
         else:
             severity = "LOW"
             title = f"{proto} TLS endpoint"
@@ -269,9 +309,8 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             remediation = "Enforce TLS 1.2+, disable weak ciphers, and plan PQC migration."
 
         if proto in BROKER_TLS and broker_type_unconfirmed(getattr(ep, "service_detail", None)):
-            # Phase 277 D-10/D-23: the description carries the one sentence. The
-            # Motion page shows no description, so a visible marker there is a
-            # frontend change that belongs to Phase 279 (ledger).
+            # Phase 277 D-10/D-23: the description carries the one sentence; the
+            # Motion page has no description column, the Finding column shows the title.
             description = f"{description} {UNCONFIRMED_SENTENCE}"
 
         results.append(MotionFinding(

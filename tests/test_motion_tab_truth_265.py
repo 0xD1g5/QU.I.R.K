@@ -142,7 +142,7 @@ def test_answered_failed_email_row_is_info_tls_not_confirmed():
     assert f.plaintext_exposed is False
     assert f.starttls_warning is False
     assert f.description == (
-        "TLS was not negotiated on the IMAPS probe of port 993. The scan "
+        "No TLS session was recorded on the IMAPS probe of port 993. The scan "
         "recorded an error for this endpoint; see the scan log."
     )
     assert f.remediation == (
@@ -158,7 +158,7 @@ def test_tls_not_confirmed_without_scan_error_omits_scan_log_sentence():
     assert out[0].severity == "INFO"
     assert out[0].title == "POP3S TLS not confirmed"
     assert out[0].description == (
-        "TLS was not negotiated on the POP3S probe of port 995."
+        "No TLS session was recorded on the POP3S probe of port 995."
     )
 
 
@@ -184,7 +184,7 @@ def test_stored_pre265_error_row_never_claims_an_answer(scan_error):
     assert f.title == "SMTP-STARTTLS TLS not confirmed"
     assert "answer" not in f.description.lower(), f.description
     assert f.description.startswith(
-        "TLS was not negotiated on the SMTP-STARTTLS probe of port 25."
+        "No TLS session was recorded on the SMTP-STARTTLS probe of port 25."
     )
     assert "scan recorded an error" in f.description
 
@@ -237,15 +237,15 @@ def test_broker_azure_tls_label_verbatim():
     assert f.title == "AMQPS/Azure-ServiceBus TLS endpoint"
 
 
-def test_broker_tls_row_without_tls_version_still_reads_as_before():
-    # A broker TLS error row (not the sslyze api_error marker) keeps its
-    # pre-265 LOW row: the "TLS not confirmed" rule is email-only.
+def test_broker_tls_row_without_tls_version_is_tls_not_confirmed():
+    # Phase 279 D-26/D-29 (was LOW "REDIS-TLS TLS endpoint", the pre-265 row): a broker TLS error row (not
+    # the sslyze api_error marker) with no TLS version reads like a mail row, INFO "TLS not confirmed".
     out = _derive_motion_findings([_ep(host="r.test", port=6380,
                                        protocol="REDIS-TLS",
                                        scan_error="timeout")])
     assert len(out) == 1
-    assert out[0].severity == "LOW"
-    assert out[0].title == "REDIS-TLS TLS endpoint"
+    assert out[0].severity == "INFO"
+    assert out[0].title == "REDIS-TLS TLS not confirmed"
 
 
 # ---- D-17 parity: Motion tab vs evaluate_email_endpoints ----------------

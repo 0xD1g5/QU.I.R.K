@@ -45,7 +45,8 @@ HOSTILE = "<script>alert(1)</script>,TLS_RSA_WITH_3DES_EDE_CBC_SHA,'; DROP TABLE
 def test_the_names_in_the_text_are_the_validated_ones_never_the_raw_column():
     out = _derive_motion_findings([_ep(tls_suite_check="weak", tls_weak_suites=HOSTILE)])
     text = out[0].description
-    assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in text and "+7 more" in text
+    # Phase 279 D-13: the text is the evaluator's shared one, which writes the count as "(and 7 more)".
+    assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in text and "(and 7 more)" in text
     for bad in ("<script>", "DROP TABLE", "\x1b", "alert(1)", "red"):
         assert bad not in text, (bad, text)
 
