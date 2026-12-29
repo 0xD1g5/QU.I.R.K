@@ -399,7 +399,9 @@ const OVERALL_MATURITY_WORDS = [...new Set([...MATURITY_WORDS, "Advanced", "Inde
 
 // ---------------------------------------------------------------------------
 describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every surface)", () => {
-  it("every QRAMM surface agrees with the contract's state per practice area and per dimension", async () => {
+  // The title is cited by docs/UAT-SERIES.md (UAT-23-xx) and stays; since Phase 279 plan 07 (D-10) the test
+  // checks the state per practice area AND per dimension.
+  it("every QRAMM surface agrees with the contract's dimension states", async () => {
     await expectRowSurfaces(contract, SCORE, false, contract.expected_overall_state)
     // The four areas with no answer read Not assessed although CVI and DPE have answers (D-10).
     expect(AREAS.filter((a) => EXPECTED_AREA_STATUS[a] === "pending")).toEqual([
