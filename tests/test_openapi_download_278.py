@@ -120,7 +120,7 @@ def test_only_plain_or_one_gzip_layer_is_read(serve, encoding):
     gzip.compress(b"openapi: 3.0.0\n")[:-9],
     gzip.compress(b"openapi: ") + gzip.compress(b"3.0.0\n"),
     b"not gzip",
-])
+], ids=["incomplete", "two members", "not gzip"])  # gzip bytes hold the time: never a test name
 def test_a_broken_gzip_body_is_refused_not_cut(serve, body):
     url, _ = serve(lambda: [body], encoding="gzip")
     with pytest.raises(osc.SpecParsingError, match="DecodingError"):
