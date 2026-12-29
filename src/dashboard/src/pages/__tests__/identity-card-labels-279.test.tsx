@@ -343,3 +343,35 @@ describe("IdentityPage empty state names the Incomplete cards (U-03)", () => {
     expect(screen.queryByText(/Some checks were not completed/)).not.toBeInTheDocument()
   })
 })
+
+// Review WR-03: each card finds its phase by the name run_scan.py writes. The names are written out here
+// (they are the PhaseRecorder names at run_scan.py: "<protocol>_scanning"), so a renamed entry of
+// PROTOCOL_PHASES in identity.tsx leaves that card at Not Scanned and this test red.
+describe("IdentityPage cards: every protocol finds its phase record by the name run_scan writes", () => {
+  const NAMES: [string, string, string][] = [
+    ["Kerberos", "kerberos_scanning", "KERBEROS"],
+    ["SAML/OIDC", "saml_scanning", "SAML"],
+    ["JWT/JWKS", "jwt_scanning", "JWT"],
+    ["DNSSEC", "dnssec_scanning", "DNSSEC"],
+    ["S/MIME", "smime_scanning", "SMIME"],
+    ["AD CS", "adcs_scanning", "ADCS"],
+  ]
+  it.each(NAMES)("%s reads its phase %s", async (title, phaseName) => {
+    scanDataReturn = {
+      data: {
+        identity_findings: [],
+        coverage: {
+          recorded: true, ran: 0, skipped: 1,
+          phases: [{ phase_name: phaseName, label: title, duration_sec: null, status: "skipped", reason: "missing-extra", detail: "x" }],
+        },
+      },
+      loading: false,
+      error: null,
+    }
+    const { IdentityPage } = await import("@/pages/identity")
+    render(<IdentityPage />)
+    const card = screen.getByText(title).closest('[class*="rounded-xl"]') as HTMLElement
+    expect(readCard(card).label).toBe("Skipped")
+    expect(readCard(card).lines[1]).toBe("an optional QUIRK component is not installed")
+  })
+})

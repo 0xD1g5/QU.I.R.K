@@ -93,6 +93,9 @@ EXPORT = "TLS_DH_anon_EXPORT_WITH_RC4_40_MD5"
     ((NULL_ONLY,), None),
     ((ANON_ONLY,), None),
     ((NULL_ONLY, ANON_ONLY), None),
+    # Review WR-03: a static (EC)DH key exchange is quantum-vulnerable beside a broken cipher (At Risk alone).
+    (("TLS_DH_RSA_WITH_3DES_EDE_CBC_SHA",), VULNERABLE),
+    (("TLS_ECDH_RSA_WITH_RC4_128_SHA",), VULNERABLE),
 ])
 def test_weak_suite_class_follows_the_facts_of_the_sentence(names, cls):
     text = weak_suite_text(_suite_rows(*names))

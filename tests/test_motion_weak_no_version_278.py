@@ -57,3 +57,22 @@ def test_no_valid_name_means_no_parenthesis(raw):
     text = out[0].description
     assert "(" not in text and ")" not in text
     assert "<script>" not in text and "xxxx" not in text
+
+
+# ---- Phase 279 review WR-03: two rows of one host:port read the same text, in either order
+@pytest.mark.parametrize("named_first", [True, False])
+def test_two_rows_of_one_endpoint_read_the_names_of_both_in_either_order(named_first):
+    """The text is built from every TLS row of the host:port, as the evaluator does, not from the row alone.
+
+    Both rows carry the weak verdict; only one stored a suite name. A text built from the unnamed row alone
+    says "unknown (suite names not recorded)" for it, while Findings says quantum-vulnerable for both.
+    """
+    named = _ep(tls_suite_check="weak", tls_weak_suites="TLS_RSA_WITH_3DES_EDE_CBC_SHA", tls_version="TLSv1.2")
+    unnamed = _ep(tls_suite_check="weak", tls_weak_suites=None, tls_version="TLSv1.2", cipher_suite="TLS_AES_256_GCM_SHA384")
+    out = _derive_motion_findings([named, unnamed] if named_first else [unnamed, named])
+    assert len(out) == 2
+    for f in out:
+        assert f.quantum_risk == "quantum-vulnerable", (f.quantum_risk, f.description)
+        assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in f.description
+    assert out[0].description == out[1].description
+    assert out[0].quantum_risk == out[1].quantum_risk
