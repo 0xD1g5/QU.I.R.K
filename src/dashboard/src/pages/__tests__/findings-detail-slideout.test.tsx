@@ -54,6 +54,7 @@ const FIXTURE: { findings: FindingItem[] } = {
       description: "Alpha description naming the first fixture finding only.",
       remediation: "Alpha remediation step.",
       quantum_risk: "Safe",
+      quantum_risk_class: "Safe",
     },
     {
       id: 2,
@@ -65,7 +66,8 @@ const FIXTURE: { findings: FindingItem[] } = {
       protocol: "TLS",
       description: "Bravo description naming the second fixture finding only.",
       remediation: "Bravo remediation step.",
-      quantum_risk: "Vulnerable",
+      quantum_risk: "RSA key exchange: a quantum computer could recover past traffic.",
+      quantum_risk_class: "Vulnerable",
     },
   ],
 }
@@ -108,7 +110,11 @@ describe("FindingsPage — detail slide-out (UAT-7-09)", () => {
     expect(shown).toContain(`${BRAVO.host}:${BRAVO.port}`) // port, rendered host:port
     expect(shown).toContain(BRAVO.protocol!)               // protocol
     expect(shown).toContain(BRAVO.severity)                // severity
+    // Phase 279 D-08: the badge shows the class word, the sentence follows as text; the old
+    // "Algorithm classified as:" line is gone.
+    expect(shown).toContain(BRAVO.quantum_risk_class!)
     expect(shown).toContain(BRAVO.quantum_risk!)           // quantum risk assessment
+    expect(shown).not.toContain("Algorithm classified as")
     expect(shown).toContain(BRAVO.remediation!)
 
     // ...and none of the FIRST finding's values, which is what makes the
@@ -121,5 +127,6 @@ describe("FindingsPage — detail slide-out (UAT-7-09)", () => {
     expect(shown).not.toContain(ALPHA.description!)
     expect(shown).not.toContain(ALPHA.remediation!)
     expect(shown).not.toContain(ALPHA.quantum_risk!)
+    expect(shown).not.toContain(ALPHA.quantum_risk_class!)
   })
 })

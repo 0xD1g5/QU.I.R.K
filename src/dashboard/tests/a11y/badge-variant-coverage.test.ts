@@ -141,7 +141,7 @@ const OUT_OF_SCOPE_MAPS: Record<string, string> = {
   "compare.tsx:SEVERITY_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
   "data-at-rest.tsx:SEVERITY_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
   "findings.tsx:SEVERITY_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
-  "findings.tsx:colors": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
+  "findings.tsx:RISK_CLASS_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
   "identity.tsx:SEVERITY_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
   "identity.tsx:STATUS_BADGE_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",
   "motion.tsx:SEVERITY_STYLES": "out of HARNESS-02 scope (D-05..D-09 name only /certificates + /hardware)",

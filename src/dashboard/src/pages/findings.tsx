@@ -24,7 +24,7 @@ import { Link } from "react-router-dom"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
 import { StorylineSections } from "@/components/FindingStorylineSections"
 import { useFindingStoryline } from "@/hooks/useFindingStoryline"
-import { ALL_OPTION, PROTOCOL_GROUPS, matchesProtocolFilter } from "@/lib/finding-protocols"
+import { ALL_OPTION, PROTOCOL_GROUPS, SOURCE_LABELS, matchesProtocolFilter } from "@/lib/finding-protocols"
 
 const SEVERITY_STYLES: Record<string, string> = {
   CRITICAL: "bg-[hsl(var(--status-critical))] text-white",
@@ -32,6 +32,35 @@ const SEVERITY_STYLES: Record<string, string> = {
   MEDIUM: "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
   LOW: "bg-[hsl(var(--chart-tls))] text-[hsl(var(--chart-tls-foreground))]",
   INFO: "bg-[hsl(var(--status-neutral))] text-white",
+}
+
+// Phase 279 plan 05 (D-08, D-14): the badge comes from the class the server sends, never from the
+// sentence. The class word is read against this fixed list, so a pushed or future value cannot pick
+// a style. The word is on the badge, so colour is never the only signal.
+const RISK_CLASS_STYLES: Record<string, string> = {
+  "Vulnerable": "bg-[hsl(var(--status-critical))] text-white",
+  "At Risk": "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
+  "Safe": "bg-[hsl(var(--status-safe-deep))] text-white",
+}
+
+/** Sort rank: Vulnerable, At Risk, Safe, then no class. */
+const RISK_CLASS_RANK: Record<string, number> = { "Vulnerable": 0, "At Risk": 1, "Safe": 2 }
+
+/** The class word when it is one of the three known words, else "" (no class). */
+function knownRiskClass(f: FindingItem): string {
+  const c = f.quantum_risk_class
+  return typeof c === "string" && Object.prototype.hasOwnProperty.call(RISK_CLASS_STYLES, c) ? c : ""
+}
+
+/** Source label for the table; an unknown code shows as sent, a blank one as "Not recorded" (D-32). */
+function sourceLabel(f: FindingItem): string {
+  const code = typeof f.source === "string" ? f.source.trim() : ""
+  if (code === "") return "Not recorded"
+  return Object.prototype.hasOwnProperty.call(SOURCE_LABELS, code) ? SOURCE_LABELS[code] : code
+}
+
+function RiskClassBadge({ riskClass }: { riskClass: string }) {
+  return <Badge className={`${RISK_CLASS_STYLES[riskClass]} text-xs`}>{riskClass}</Badge>
 }
 
 /** One sentence for a screen reader: how many findings the filters leave (U-04). Empty while nothing filters. */
@@ -144,20 +173,27 @@ export function FindingsPage() {
     { accessorKey: "title", header: "Title" },
     { accessorKey: "protocol", header: "Protocol" },
     {
-      accessorKey: "quantum_risk",
+      // Search and sort see the class word ("" for none), never the sentence.
+      id: "quantum_risk",
       header: "Quantum Risk",
+      accessorFn: (f) => knownRiskClass(f),
+      sortingFn: (a, b) =>
+        (RISK_CLASS_RANK[knownRiskClass(a.original)] ?? 3) - (RISK_CLASS_RANK[knownRiskClass(b.original)] ?? 3),
       cell: ({ row }) => {
-        const qr = row.original.quantum_risk
-        if (!qr) return <span className="text-muted-foreground">—</span>
-        const colors: Record<string, string> = {
-          "Vulnerable": "bg-[hsl(var(--status-critical))] text-white",
-          "At Risk": "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
-          "Safe": "bg-[hsl(var(--status-safe-deep))] text-white",
+        const cls = knownRiskClass(row.original)
+        if (!cls) {
+          return (
+            <>
+              <span aria-hidden="true" className="text-muted-foreground">—</span>
+              <span className="sr-only">No class</span>
+            </>
+          )
         }
-        return <Badge className={`${colors[qr] ?? ""} text-xs`}>{qr}</Badge>
+        return <RiskClassBadge riskClass={cls} />
       },
     },
-    { accessorKey: "source", header: "Source" },
+    // Search and sort use the label, not the code.
+    { id: "source", header: "Source", accessorFn: (f) => sourceLabel(f) },
     {
       id: "storyline",
       header: "Storyline",
@@ -368,10 +404,14 @@ export function FindingsPage() {
                     <p className="text-foreground">{selectedFinding.remediation}</p>
                   </div>
                 )}
-                {selectedFinding.quantum_risk && (
+                {(knownRiskClass(selectedFinding) !== "" || (selectedFinding.quantum_risk ?? "").trim() !== "") && (
                   <div>
                     <p className="text-xs font-semibold text-muted-foreground uppercase mb-1">Quantum Context</p>
-                    <p className="text-foreground">Algorithm classified as: <strong>{selectedFinding.quantum_risk}</strong></p>
+                    {knownRiskClass(selectedFinding) !== "" && <RiskClassBadge riskClass={knownRiskClass(selectedFinding)} />}
+                    {(selectedFinding.quantum_risk ?? "").trim() !== "" &&
+                      (selectedFinding.quantum_risk ?? "").trim().toLowerCase() !== knownRiskClass(selectedFinding).toLowerCase() && (
+                        <p className="text-foreground mt-1">{selectedFinding.quantum_risk}</p>
+                      )}
                   </div>
                 )}
                 <StorylineSections
