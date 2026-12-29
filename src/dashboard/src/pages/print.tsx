@@ -97,6 +97,7 @@ const PRINT_CSS = [
   ".qs-Vulnerable{background:var(--print-critical);color:var(--print-fg-inverse)}",
   ".qs-Unknown{background:var(--print-neutral);color:var(--print-fg-inverse)}",
   ".meta{color:var(--print-muted);font-size:12px;margin-top:4px}",
+  ".qramm-zero-note{margin-bottom:16px}",
   ".score-row{display:flex;gap:32px;flex-wrap:wrap;margin:16px 0}",
   ".score-item{text-align:center;min-width:80px}",
   ".score-number{font-size:28px;font-weight:600}",
@@ -577,7 +578,7 @@ function PrintQRAMM({
         </tbody>
       </table>
       {unansweredSentence != null && (
-        <p className="meta" data-testid="qramm-unanswered-areas">{unansweredSentence}</p>
+        <p className="meta qramm-zero-note" data-testid="qramm-unanswered-areas">{unansweredSentence}</p>
       )}
       {scoreStale && (
         <p className="meta" data-testid="qramm-print-score-stale">

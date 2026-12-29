@@ -237,6 +237,7 @@ describe("FindingsPage protocol filter reaches every finding (279 D-07, D-20)", 
 
 describe("FindingsPage empty result (279 D-06, D-25)", () => {
   const NO_MATCH = "No findings match the filters. A protocol with no findings may not have been scanned."
+  const NO_MATCH_SHORT = "No findings match the filters."
 
   it("an option without rows gives one explanatory row that opens nothing", async () => {
     scanDataReturn = { data: { findings: [makeFinding({ protocol: "TLS" })] }, loading: false, error: null }
@@ -256,6 +257,35 @@ describe("FindingsPage empty result (279 D-06, D-25)", () => {
     expect(rows[0].className).toContain("hover:bg-transparent")
     await user.click(rows[0])
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  // D-37: the second sentence is about a protocol, so it appears only when a protocol is selected.
+  it("says only the first sentence when the search box alone left no row", async () => {
+    scanDataReturn = { data: { findings: [makeFinding({ protocol: "TLS", title: "alpha" })] }, loading: false, error: null }
+    const user = userEvent.setup()
+    await renderFindingsPage()
+    await user.type(screen.getByRole("textbox", { name: "Search findings" }), "zzz-no-such-title")
+    const cells = screen.getAllByRole("row").slice(1)[0].querySelectorAll("td")
+    expect(cells[0].textContent).toBe(NO_MATCH_SHORT)
+  })
+
+  it("says only the first sentence when the severity filter alone left no row", async () => {
+    scanDataReturn = { data: { findings: [makeFinding({ protocol: "TLS", severity: "HIGH" })] }, loading: false, error: null }
+    const user = userEvent.setup()
+    await renderFindingsPage()
+    await user.click(screen.getByRole("combobox", { name: "Filter by severity" }))
+    await user.click(await screen.findByRole("option", { name: "INFO" }))
+    const cells = screen.getAllByRole("row").slice(1)[0].querySelectorAll("td")
+    expect(cells[0].textContent).toBe(NO_MATCH_SHORT)
+  })
+
+  it("adds the protocol sentence when a protocol is selected, also beside a search text", async () => {
+    scanDataReturn = { data: { findings: [makeFinding({ protocol: "TLS", title: "alpha" })] }, loading: false, error: null }
+    const user = userEvent.setup()
+    await renderFindingsPage()
+    await chooseProtocol(user, "Kerberos")
+    await user.type(screen.getByRole("textbox", { name: "Search findings" }), "alpha")
+    expect(screen.getAllByRole("row").slice(1)[0].querySelectorAll("td")[0].textContent).toBe(NO_MATCH)
   })
 
   it("keeps the unchanged empty card when the scan has no findings at all", async () => {

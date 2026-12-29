@@ -335,6 +335,15 @@ describe("PrintQRAMM — Phase 279 unanswered-areas sentence", () => {
     expect(el!.previousElementSibling).toBe(tableAfter(section, "Dimension Scorecard"))
   })
 
+  // Review fix G (UI defect 5): the sentence sat 4 px above the next heading.
+  it("leaves space before the next heading", async () => {
+    const section = await renderQramm()
+    const el = section.querySelector('[data-testid="qramm-unanswered-areas"]')!
+    expect(el.classList.contains("qramm-zero-note")).toBe(true)
+    const css = Array.from(document.querySelectorAll("style")).map((st) => st.textContent ?? "").join("")
+    expect(css).toContain(".qramm-zero-note{margin-bottom:16px}")
+  })
+
   it("is hidden when no row is pending in an assessed dimension", async () => {
     const rows = ROWS.map((r) =>
       r.coverage_status === "pending" && r.dimension !== "ITR" ? { ...r, coverage_status: "self-assessed" as const } : r,

@@ -9,6 +9,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
+import { suiteNameBreaks } from "@/components/SuiteName"
 import { formatDateOnly } from "@/lib/datetime"
 
 const SEVERITY_STYLES: Record<string, string> = {
@@ -89,15 +90,15 @@ function EmailTable({ findings }: { findings: MotionFinding[] }) {
                         {f.severity}
                       </Badge>
                     )}
-                    <span>{f.protocol}</span>
+                    <span className="xl:whitespace-nowrap">{f.protocol}</span>
                   </div>
                 </TableCell>
                 <TableCell className="text-sm min-w-48">{f.title}</TableCell>
                 <TableCell className="text-sm font-mono">
                   {f.plaintext_exposed ? "" : (f.tls_version ?? "")}
                 </TableCell>
-                <TableCell className="text-sm font-mono break-all">
-                  {f.plaintext_exposed ? "" : (f.cipher_suite ?? "")}
+                <TableCell className="text-sm font-mono min-w-40">
+                  {f.plaintext_exposed ? "" : suiteNameBreaks(f.cipher_suite ?? "")}
                 </TableCell>
                 <TableCell className="text-sm">
                   {/* cert_not_after is date-only, not an instant (schemas.py Optional[str];
@@ -184,15 +185,15 @@ function BrokerGroupedSections({ findings }: { findings: MotionFinding[] }) {
                                 {r.severity}
                               </Badge>
                             )}
-                            <span>{proto}</span>
+                            <span className="xl:whitespace-nowrap">{proto}</span>
                           </div>
                         </TableCell>
                         <TableCell className="text-sm min-w-48">{r.title}</TableCell>
                         <TableCell className="text-sm font-mono">
                           {r.plaintext_exposed ? "" : (r.tls_version ?? "")}
                         </TableCell>
-                        <TableCell className="text-sm font-mono">
-                          {r.plaintext_exposed ? "" : (r.cipher_suite ?? "")}
+                        <TableCell className="text-sm font-mono min-w-40">
+                          {r.plaintext_exposed ? "" : suiteNameBreaks(r.cipher_suite ?? "")}
                         </TableCell>
                         <TableCell className="text-sm">
                           <div className="flex items-center gap-2">

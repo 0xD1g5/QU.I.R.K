@@ -295,8 +295,8 @@ export function ComplianceMapTab() {
                           <TableCell className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
                             {row.dimension}
                           </TableCell>
-                          <TableCell>
-                            <Badge variant={ASSESSMENT_BADGE_VARIANT[state]}>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge variant={ASSESSMENT_BADGE_VARIANT[state]} className="whitespace-nowrap">
                               {ASSESSMENT_LABEL[state]}
                             </Badge>
                           </TableCell>
@@ -341,6 +341,7 @@ export function ComplianceMapTab() {
                   <Badge
                     variant={ASSESSMENT_BADGE_VARIANT[state]}
                     title={ASSESSMENT_LABEL[state]}
+                    className="whitespace-nowrap shrink-0"
                   >
                     {ASSESSMENT_LABEL[state]}
                   </Badge>

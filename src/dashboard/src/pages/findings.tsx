@@ -323,7 +323,9 @@ export function FindingsPage() {
             {table.getRowModel().rows.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={columns.length} className="py-6 text-center text-sm text-muted-foreground">
-                  No findings match the filters. A protocol with no findings may not have been scanned.
+                  {/* D-37: the second sentence is about a protocol, so only a selected protocol gets it. */}
+                  No findings match the filters.
+                  {protocolFilter !== ALL_OPTION.value && " A protocol with no findings may not have been scanned."}
                 </TableCell>
               </TableRow>
             )}

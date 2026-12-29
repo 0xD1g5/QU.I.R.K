@@ -216,3 +216,26 @@ describe("ComplianceMapTab — Phase 279 unanswered-areas sentence", () => {
     expect(screen.queryByTestId("qramm-unanswered-areas")).toBeNull()
   })
 })
+
+// Review fix G (UI defect 6): the Assessment chips wrapped to two lines ("Not / assessed") when eight score columns
+// competed for the width. jsdom has no layout, so the class is the handle; the widths were measured in a browser.
+describe("ComplianceMapTab: Assessment chips stay on one line", () => {
+  it("every state chip in the table, including Stale, cannot wrap", async () => {
+    serveRows(CONTRACT_ROWS.map((r) => (r.practice_area === "2.1" ? { ...r, coverage_status: "stale" as const } : r)))
+    await renderTab()
+    const stale = within(practiceCells("2.1")[2]).getByText("Stale — recalculate")
+    expect(stale.className).toContain("whitespace-nowrap")
+    for (const pa of ["1.1", "2.2", "3.2"]) {
+      const chip = practiceCells(pa)[2].firstElementChild as HTMLElement
+      expect(chip.className, pa).toContain("whitespace-nowrap")
+    }
+    // the cell itself reserves the width of the longest label
+    expect(practiceCells("2.1")[2].className).toContain("whitespace-nowrap")
+    // the Coverage Tiers legend chips too ("Self-assessed" wrapped to two lines there at 1024 px)
+    const legend = screen.getByText("Coverage Tiers").closest('[class*="rounded-xl"]') as HTMLElement
+    for (const label of ["Scanner-measured", "Self-assessed", "Not assessed"]) {
+      const chip = within(legend).getByText(label, { selector: "div" })
+      expect(chip.className, label).toContain("whitespace-nowrap")
+    }
+  })
+})
