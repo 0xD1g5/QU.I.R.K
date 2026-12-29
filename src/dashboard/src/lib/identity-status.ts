@@ -9,7 +9,7 @@
 // The old all-clear label is gone (D-01): a card that holds findings is never clean, and a card
 // without findings says Ran, Skipped, Failed, Incomplete or Not Scanned.
 
-import { humanSkipReason, isPhaseError } from "@/lib/coverage-reason"
+import { humanSkipReason, isPhaseError, otherTargetsNoResult } from "@/lib/coverage-reason"
 
 export type IdentityCardLabel =
   | "Critical"
@@ -56,7 +56,11 @@ function phaseGroup(phase: IdentityPhaseRecord | null | undefined): PhaseGroup {
   if (isPhaseError(phase)) return "crashed"
   if (phase.reason === "disabled-by-config") return "off"
   if (!phase.reason) return "empty"
-  if (NOT_RUN_REASONS.includes(phase.reason)) return "not-run"
+  if (NOT_RUN_REASONS.includes(phase.reason)) {
+    // D-35: a phase refused as a whole stays not-run; one whose detail says other targets were
+    // tried and gave no result did run in part, so it is Incomplete.
+    return otherTargetsNoResult(phase.detail) > 0 ? "tried" : "not-run"
+  }
   // failed (no target answered), auth-failed, unexpected-response, scanner-error, and any reason
   // not in the table: the phase tried and has no result [U-02].
   return "tried"
@@ -101,7 +105,11 @@ export function identityCardStatus(
   // Note precedence (S1 table, rows 1 to 5). Rows 1 to 3 show under every label.
   let note: string | null
   if (group === "crashed") note = "the scanner stopped with an error" // 1
-  else if (group === "tried") note = reason === "failed" ? "no target answered" : humanSkipReason(reason) // 2
+  else if (group === "tried") {
+    note = reason === "failed" ? "no target answered" : humanSkipReason(reason) // 2
+    const others = reason && NOT_RUN_REASONS.includes(reason) ? otherTargetsNoResult(phase?.detail) : 0
+    if (others > 0) note += `; ${others} other ${others === 1 ? "target" : "targets"} gave no result` // D-35
+  }
   else if (group === "empty") note = "reason not recorded" // 2
   else if (hasIncomplete) note = notCompletedNote(incompleteCount) // 3
   else if (label === "Skipped") note = humanSkipReason(reason) // 4

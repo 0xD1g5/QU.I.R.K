@@ -213,6 +213,32 @@ describe("IdentityPage cards: phase reason groups (no findings, nothing recorded
     expectCard(card, label, pair, note, 0)
   })
 
+  // D-35 / review WR-01: a "not run" reason whose detail says other targets gave no result.
+  const MIXED = (n: number) =>
+    `1 of ${n + 1} targets were refused by the internal-target guard (${n} more did not answer for other reasons): a (refused), b (unreachable)`
+  it.each([
+    ["one other target", MIXED(1), "internal targets refused by server policy; 1 other target gave no result"],
+    ["three other targets", MIXED(3), "internal targets refused by server policy; 3 other targets gave no result"],
+  ])("a policy reason with %s that gave no result reads Incomplete, not Skipped", async (_id, detail, note) => {
+    const card = await renderCard(dataFor([], "ok", 0, { status: "skipped", reason: "internal-target-refused", detail }))
+    expectCard(card, "Incomplete", "warning", note, 0)
+  })
+
+  it("missing credentials with another target that gave no result also reads Incomplete", async () => {
+    const detail = "1 of 2 targets had no usable credentials (1 more did not answer for other reasons): a (missing_credentials), b (unreachable)"
+    const card = await renderCard(dataFor([], "ok", 0, { status: "skipped", reason: "missing-credentials", detail }))
+    expectCard(card, "Incomplete", "warning", "missing credentials; 1 other target gave no result", 0)
+  })
+
+  it.each([
+    ["refused as a whole", "internal-target-refused", "2 of 2 targets were refused by the internal-target guard: a (refused), b (refused)", "internal targets refused by server policy"],
+    ["only invalid-config entries", "invalid-config", "2 of 2 targets were refused as invalid configuration (never probed): a (invalid_config), b (invalid_config)", "an entry was refused as invalid configuration (never probed)"],
+    ["refused beside an invalid-config entry", "internal-target-refused", "1 of 1 targets were refused by the internal-target guard (plus 1 entry refused as invalid configuration): a (refused), b (invalid_config)", "internal targets refused by server policy"],
+  ])("%s stays Skipped", async (_id, reason, detail, note) => {
+    const card = await renderCard(dataFor([], "ok", 0, { status: "skipped", reason, detail }))
+    expectCard(card, "Skipped", "neutral", note, 0)
+  })
+
   it("no coverage at all reads Not Scanned", async () => {
     const card = await renderCard({ identity_findings: [] })
     expectCard(card, "Not Scanned", "neutral", null, 0)

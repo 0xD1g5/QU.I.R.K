@@ -349,3 +349,67 @@ def test_dashboard_failed_detail_regex_matches_the_real_unreachable_detail():
     crash = rec.rows()[-1]
     assert crash["reason"] == "failed"
     assert not pattern.search(crash["detail"])
+
+
+# ---------------------------------------------------------------------------
+# Phase 279 review WR-01 (D-35): the dashboard reads "other targets gave no result"
+# from the detail run_scan writes
+# ---------------------------------------------------------------------------
+
+def _dashboard_other_targets_regex():
+    import pathlib
+    import re as _re
+
+    src = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "src" / "dashboard" / "src" / "lib" / "coverage-reason.ts"
+    ).read_text(encoding="utf-8")
+    m = _re.search(r"export const OTHER_TARGETS_NO_RESULT_DETAIL = /(.+)/\n", src)
+    assert m, "OTHER_TARGETS_NO_RESULT_DETAIL regex not found in coverage-reason.ts"
+    return _re.compile(m.group(1))
+
+
+def _skip_detail(label, kinds):
+    import run_scan
+    from quirk.scanner.target_outcome import TargetOutcomes
+
+    outcomes = TargetOutcomes([f"t{i}.example:443" for i in range(len(kinds))])
+    for target, kind in zip(outcomes.expected, kinds):
+        outcomes.record(target, kind, "x")
+    rec = run_scan._PhaseRecorder()
+    run_scan._classify_connector_outcomes(label, outcomes, [], [], rec)
+    return rec._pending_reason, rec._pending_detail
+
+
+def test_dashboard_other_targets_regex_matches_only_real_mixed_details():
+    """D-35 contract: a "not run" reason with a detail that says other targets
+    gave no result is a phase that tried. The regex must match what run_scan
+    writes for that mix, and must not match a phase refused as a whole, one
+    with only invalid-config entries, or a refused target beside a config
+    entry (never probed, so it is not a target that gave no result)."""
+    from quirk.scanner.target_outcome import (
+        OUTCOME_INVALID_CONFIG,
+        OUTCOME_REFUSED,
+        OUTCOME_UNREACHABLE,
+    )
+
+    pattern = _dashboard_other_targets_regex()
+
+    reason, detail = _skip_detail("saml_scanner", [OUTCOME_REFUSED, OUTCOME_UNREACHABLE])
+    assert reason == "internal-target-refused"
+    m = pattern.search(detail)
+    assert m and m.group(1) == "1", detail
+
+    reason, detail = _skip_detail(
+        "saml_scanner", [OUTCOME_REFUSED, OUTCOME_UNREACHABLE, OUTCOME_UNREACHABLE]
+    )
+    m = pattern.search(detail)
+    assert m and m.group(1) == "2", detail
+
+    for kinds in (
+        [OUTCOME_REFUSED, OUTCOME_REFUSED],
+        [OUTCOME_INVALID_CONFIG, OUTCOME_INVALID_CONFIG],
+        [OUTCOME_REFUSED, OUTCOME_INVALID_CONFIG],
+    ):
+        _reason, detail = _skip_detail("saml_scanner", kinds)
+        assert not pattern.search(detail), (kinds, detail)
