@@ -93,6 +93,9 @@ def test_a_host_holds_at_most_its_cap_however_many_of_its_ports_stall(monkeypatc
 def test_when_the_global_limit_is_reached_the_ports_without_a_worker_say_so_and_one_warning_names_them(monkeypatch, short_deadline):
     monkeypatch.setattr(es, "_SSLYZE_SLOTS", threading.BoundedSemaphore(4))
     monkeypatch.setattr(es, "_SSLYZE_HOST_CAP", es._PerHostCap(2), raising=False)
+    # D-64: a port waits for a worker up to twice its deadline (16 s here). The stalled workers of this test
+    # end by themselves within that, so the wait bound is cut to 2 s to keep them holding every slot.
+    monkeypatch.setattr(es, "EMAIL_SLOT_WAIT_FACTOR", 0.25)
     groups = {f"stall-{h}": [EmailPeer("implicit", stall=_stall_hello, stall_cap=60.0) for _ in range(2)]
               for h in range(2)}
     late = {"late": [EmailPeer("implicit") for _ in range(2)]}

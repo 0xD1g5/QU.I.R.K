@@ -39,6 +39,16 @@ from quirk.scanner.tls_suite_check import (  # Phase 278 D-19: the helper the br
     read_suite_command,
     settle_doubts,
 )
+from quirk.scanner.sslyze_worker import (  # Phase 278 D-64: shared with the broker scanner
+    PerHostCap,
+    ProcessSlotsBusy,
+    SlotsAbandoned,
+    SlotUnavailable,
+    SlotWaitExpired,
+    Ticket,
+    WorkerTimeout,
+    run_in_daemon,
+)
 from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
     FALLBACK_ERROR,
@@ -296,75 +306,15 @@ EMAIL_MAX_FALLBACK_PER_HOST = len(EMAIL_PORTS)
 EMAIL_MAX_CONFIRM_PER_HOST = 2
 
 
-class _WorkerTimeout(Exception):
-    """The worker did not finish (or no slot was free) within the time given."""
-
-
-class _SlotUnavailable(_WorkerTimeout):
-    """No worker could be started: the host holds its share, or the process limit is reached."""
-
-
-class _Ticket:
-    __slots__ = ("abandoned", "ended")
-
-    def __init__(self) -> None:
-        self.abandoned = False
-        self.ended = False
-
-
-class _PerHostCap:
-    """At most ``cap`` workers per host key, live or abandoned (D-57).
-
-    A caller that finds the host at its cap waits for a sibling to end, until its own time is up; it is
-    refused at once when every one of the host's workers has been abandoned (they end only when sslyze
-    gives up, minutes later, so waiting is pointless). Entries of hosts without workers are dropped.
-    """
-
-    def __init__(self, cap: int) -> None:
-        self._cap = max(1, int(cap))
-        self._cond = threading.Condition()
-        self._live: dict = {}
-        self._abandoned: dict = {}
-
-    def acquire(self, key, wait: float) -> _Ticket:
-        end = time.monotonic() + max(0.0, wait)
-        with self._cond:
-            while True:
-                if self._abandoned.get(key, 0) >= self._cap:
-                    raise _SlotUnavailable(f"host {key} holds {self._cap} abandoned workers")
-                if self._live.get(key, 0) < self._cap:
-                    self._live[key] = self._live.get(key, 0) + 1
-                    return _Ticket()
-                remaining = end - time.monotonic()
-                if remaining <= 0:
-                    raise _SlotUnavailable(f"host {key} holds {self._cap} workers")
-                self._cond.wait(remaining)
-
-    def abandon(self, key, ticket: _Ticket) -> None:
-        """The caller leaves; the worker keeps running and keeps counting against the host."""
-        with self._cond:
-            if not ticket.ended and not ticket.abandoned:
-                ticket.abandoned = True
-                self._abandoned[key] = self._abandoned.get(key, 0) + 1
-
-    def end(self, key, ticket: _Ticket) -> None:
-        """The worker ended (or was never started)."""
-        with self._cond:
-            if ticket.ended:
-                return
-            ticket.ended = True
-            self._live[key] = self._live.get(key, 0) - 1
-            if self._live[key] <= 0:
-                self._live.pop(key, None)
-            if ticket.abandoned:
-                self._abandoned[key] = self._abandoned.get(key, 0) - 1
-                if self._abandoned[key] <= 0:
-                    self._abandoned.pop(key, None)
-            self._cond.notify_all()
-
-    def idle(self) -> bool:
-        with self._cond:
-            return not self._live and not self._abandoned
+# Phase 278 D-64: the bounded daemon worker is shared with the broker scanner (quirk/scanner/sslyze_worker.py).
+# The old private names stay, so tests and callers that use them are unaffected.
+_WorkerTimeout = WorkerTimeout
+_SlotUnavailable = SlotUnavailable
+_SlotWaitExpired = SlotWaitExpired
+_SlotsAbandoned = SlotsAbandoned
+_Ticket = Ticket
+_PerHostCap = PerHostCap
+_run_in_daemon = run_in_daemon
 
 
 _SSLYZE_HOST_CAP = _PerHostCap(EMAIL_MAX_SSLYZE_PER_HOST)
@@ -377,58 +327,49 @@ def _cap_key(host, port):
     return str(host).lower()
 
 
-def _run_in_daemon(fn, wait: float, slots, name: str = "quirk-email-worker", cap=None, key=None):
-    """Run ``fn()`` on a daemon thread and return its value, waiting at most ``wait`` seconds.
-
-    Re-raises what ``fn`` raised, in the caller's thread, so the caller's own exception handling is
-    unchanged. Raises ``_SlotUnavailable`` when the host (``cap`` and ``key``, D-57) or the process
-    (``slots``) has no free worker in time, and ``_WorkerTimeout`` when the worker is still running at
-    the end: the caller is released, the worker keeps its slots until it ends on its own and counts as
-    abandoned against its host. The thread is a daemon, never one of a ``ThreadPoolExecutor`` (those
-    are joined at interpreter exit), so a stalled peer cannot keep the process alive (D-42).
-    """
-    started = time.monotonic()
-    if wait <= 0:
-        raise _WorkerTimeout()
-    ticket = cap.acquire(key, wait) if cap is not None else None
-    if not slots.acquire(timeout=max(0.0, wait - (time.monotonic() - started))):
-        if cap is not None:
-            cap.end(key, ticket)
-        raise _SlotUnavailable("no free worker in the process")
-    box: dict = {}
-    done = threading.Event()
-
-    def _body() -> None:
-        try:
-            box["value"] = fn()
-        except BaseException as exc:  # handed to the caller; never lost in the thread
-            box["error"] = exc
-        finally:
-            slots.release()
-            if cap is not None:
-                cap.end(key, ticket)
-            done.set()
-
-    worker = threading.Thread(target=_body, name=name, daemon=True)
-    try:
-        worker.start()
-    except BaseException:
-        slots.release()
-        if cap is not None:
-            cap.end(key, ticket)
-        raise
-    if not done.wait(max(0.0, wait - (time.monotonic() - started))):
-        if cap is not None:
-            cap.abandon(key, ticket)
-        raise _WorkerTimeout()
-    if "error" in box:
-        raise box["error"]
-    return box.get("value")
-
-
 def _fallback_reserve() -> float:
     """Seconds kept back for the one fallback handshake (a quarter of the deadline at most)."""
     return min(EMAIL_FALLBACK_RESERVE_SECONDS, EMAIL_PORT_DEADLINE_SECONDS / 4.0)
+
+
+# Phase 278 D-64 (review A-WR-01): the deadline of a port starts when its per-host sslyze worker is granted, not
+# when its task starts. A host has seven ports and three workers, so four ports wait for one, and a wait is
+# no sign of a slow server: counted from the start, a healthy host far away lost the weak suites of the ports that
+# waited. The wait for a worker has its own bound, twice the deadline, and its own warning (``_report_no_slot``).
+EMAIL_SLOT_WAIT_FACTOR = 2.0
+
+# Why a port got no sslyze worker (``_PortBudget.slot_cause``), told apart for the warning.
+SLOT_CAUSE_WAITED = "waited"  # the host's other ports kept its workers busy for the whole bound
+SLOT_CAUSE_STALLED = "stalled"  # every worker of the host was abandoned: its ports stalled
+SLOT_CAUSE_PROCESS = "process"  # the process-wide limit of workers was reached
+
+
+class _PortBudget:
+    """The time of one mail port (D-64): ``deadline_at`` is None until the port's first sslyze worker is
+    granted, then ``EMAIL_PORT_DEADLINE_SECONDS`` after the grant. ``slot_cause`` says why no worker came."""
+
+    __slots__ = ("deadline_at", "slot_cause", "slot_wait")
+
+    def __init__(self) -> None:
+        self.deadline_at = None
+        self.slot_cause = None
+        self.slot_wait = EMAIL_SLOT_WAIT_FACTOR * EMAIL_PORT_DEADLINE_SECONDS  # read when the port starts
+
+    def granted(self) -> float:
+        """Called once the worker is granted: starts the deadline and returns how long step one may run
+        (up to the deadline, minus the time kept back for the built-in check, D-46)."""
+        if self.deadline_at is None:
+            self.deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS
+        return self.deadline_at - _fallback_reserve() - time.monotonic()
+
+    def fallback_wait(self) -> float:
+        """The time the built-in check may take: what is left of the deadline, or, when no worker was ever
+        granted (the clock never started), the time kept back for it."""
+        if self.deadline_at is None:
+            if self.slot_cause is not None:
+                return _fallback_reserve()  # a long wait for a worker is over: the deadline never started
+            self.deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS  # sslyze never asked for a worker
+        return self.deadline_at - time.monotonic()
 
 
 def _sslyze_request(host: str, port: int, starttls_enum, timeout: int, commands):
@@ -445,8 +386,12 @@ def _sslyze_request(host: str, port: int, starttls_enum, timeout: int, commands)
     )
 
 
-def _sslyze_results(request, wait: float):
-    """The results of one sslyze request, within ``wait`` seconds (``_WorkerTimeout`` otherwise)."""
+def _sslyze_results(request, wait):
+    """The results of one sslyze request (``_WorkerTimeout`` when they do not come in time).
+
+    ``wait`` is a number of seconds for the wait for a worker and the run together, or a ``_PortBudget`` (D-64):
+    the wait for a worker is then bounded by ``budget.slot_wait``, the budget's deadline starts when the worker
+    is granted and the run is bounded by it. A refusal records its cause in the budget."""
 
     def _run():
         scanner = SslyzeScanner(per_server_concurrent_connections_limit=2)
@@ -454,10 +399,23 @@ def _sslyze_results(request, wait: float):
         return list(scanner.get_results())
 
     location = request.server_location
-    return _run_in_daemon(
-        _run, wait, _SSLYZE_SLOTS, "quirk-email-sslyze",
-        _SSLYZE_HOST_CAP, _cap_key(location.hostname, location.port),
-    )
+    key = _cap_key(location.hostname, location.port)
+    if not isinstance(wait, _PortBudget):
+        return _run_in_daemon(_run, wait, _SSLYZE_SLOTS, "quirk-email-sslyze", _SSLYZE_HOST_CAP, key)
+    try:
+        return _run_in_daemon(
+            _run, 0.0, _SSLYZE_SLOTS, "quirk-email-sslyze", _SSLYZE_HOST_CAP, key,
+            acquire_wait=wait.slot_wait, after_grant=wait.granted,
+        )
+    except _SlotsAbandoned:
+        wait.slot_cause = SLOT_CAUSE_STALLED
+        raise
+    except ProcessSlotsBusy:
+        wait.slot_cause = SLOT_CAUSE_PROCESS
+        raise
+    except _SlotWaitExpired:
+        wait.slot_cause = SLOT_CAUSE_WAITED
+        raise
 
 
 def _enumerate_legacy_versions(host, port, starttls_enum, timeout, wait, logger=None):
@@ -521,6 +479,7 @@ def _scan_one_sslyze_email(
     *,
     outcome: Optional[SslyzeOutcome] = None,
     deadline_at: Optional[float] = None,
+    budget: Optional["_PortBudget"] = None,
 ) -> Optional[CryptoEndpoint]:
     """Primary TLS probe via sslyze.
 
@@ -549,8 +508,10 @@ def _scan_one_sslyze_email(
             outcome.exc_type = _SSLYZE_IMPORT_EXC_TYPE
         return None
 
-    if deadline_at is None:
-        deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS
+    # D-64: with no fixed ``deadline_at`` the clock of the port starts when its sslyze worker is granted
+    # (``budget``); a caller that passes ``deadline_at`` keeps the old fixed deadline.
+    if deadline_at is None and budget is None:
+        budget = _PortBudget()
 
     try:
         scan_request = _sslyze_request(
@@ -563,9 +524,13 @@ def _scan_one_sslyze_email(
         )
 
         try:
-            results = _sslyze_results(
-                scan_request, deadline_at - _fallback_reserve() - time.monotonic()
-            )
+            if budget is not None:
+                results = _sslyze_results(scan_request, budget)
+                if budget.deadline_at is None:  # a replaced _sslyze_results never asked for a worker
+                    budget.granted()
+                deadline_at = budget.deadline_at
+            else:
+                results = _sslyze_results(scan_request, deadline_at - _fallback_reserve() - time.monotonic())
         except _SlotUnavailable:
             # D-57: sslyze never ran for this port (its host holds its share of workers, or the
             # process limit is reached): its own reason, so it is not read as a stalled server.
@@ -1230,18 +1195,20 @@ def scan_one_email(
     """Try sslyze → stdlib fallback. Sets protocol, service_detail, scanned_at.
 
     Phase 278 D-42: the whole check of this port, both sslyze steps and the fallback, ends within
-    EMAIL_PORT_DEADLINE_SECONDS, measured from here with a monotonic clock (D-46: the fallback keeps
-    the time reserved for one handshake).
+    EMAIL_PORT_DEADLINE_SECONDS, measured with a monotonic clock (D-46: the fallback keeps the time
+    reserved for one handshake). D-64: the clock starts when the port's sslyze worker is granted, after a
+    wait of at most twice the deadline for one; so a port's worst case is that wait plus its deadline.
     """
-    deadline_at = time.monotonic() + EMAIL_PORT_DEADLINE_SECONDS
+    budget = _PortBudget()
     outcome = SslyzeOutcome()
     ep = _scan_one_sslyze_email(
-        host, port, starttls_enum, timeout, logger, outcome=outcome, deadline_at=deadline_at
+        host, port, starttls_enum, timeout, logger, outcome=outcome, budget=budget
     )
     if ep is None:
         ep = _fallback_before_deadline(
-            host, port, protocol_label, timeout, logger, deadline_at - time.monotonic()
+            host, port, protocol_label, timeout, logger, budget.fallback_wait()
         )
+        ep._slot_cause = budget.slot_cause  # transient, not a mapped column: the warning of _report_no_slot
         # TLSENG-02 (D-12): the fallback is recorded, never silent
         ep.sslyze_fallback = outcome.reason or FALLBACK_ERROR
         if ep.sslyze_fallback == FALLBACK_API_ERROR:
@@ -1260,18 +1227,23 @@ def scan_one_email(
 
 
 def _report_no_slot(results, logger) -> None:
-    """One warning for the ports that could not be assessed or got no sslyze run for lack of a worker (D-57).
+    """One warning for the ports that could not be assessed or got no sslyze run for lack of a worker (D-57, D-64).
 
-    The two groups are selected independently. ``unassessed``: every NOT_ASSESSED row (no worker was free
+    The groups are selected independently. ``unassessed``: every NOT_ASSESSED row (no worker was free
     for the built-in check; sslyze may have run and timed out, so nothing is known about the server).
-    ``missed``: no worker was free for sslyze but the built-in check ran (no cipher-suite verdict)."""
+    ``waited``: the port waited for one of its own host's workers for the whole bound (twice the deadline) and
+    got none: nothing stalled, the host's other ports kept the workers busy (D-64). ``missed``: no worker was
+    free for sslyze for another reason (the host's workers were abandoned by stalled ports, or the process
+    limit was reached) and the built-in check ran. Neither has a cipher-suite verdict."""
     unassessed = [e for e in results if getattr(e, "tls_blocker_reason", None) == NOT_ASSESSED]
-    missed = [
+    no_run = [
         e for e in results
         if getattr(e, "sslyze_fallback", None) == FALLBACK_NO_SSLYZE_SLOT
         and getattr(e, "tls_blocker_reason", None) != NOT_ASSESSED
     ]
-    if not (unassessed or missed) or not logger:
+    waited = [e for e in no_run if getattr(e, "_slot_cause", None) == SLOT_CAUSE_WAITED]
+    missed = [e for e in no_run if getattr(e, "_slot_cause", None) != SLOT_CAUSE_WAITED]
+    if not (unassessed or missed or waited) or not logger:
         return
 
     def _named(group) -> str:
@@ -1289,10 +1261,22 @@ def _report_no_slot(results, logger) -> None:
             f"{len(missed)} were scanned with the built-in check only and have no cipher-suite verdict "
             f"({_named(missed)})"
         )
-    logger.warning(
-        f"too many stalling hosts still hold scanner workers, so of {len(results)} email endpoints "
-        + "; ".join(parts) + ". Rescan them, or lower the number of hosts that stall."
-    )
+    if waited:
+        bound = EMAIL_SLOT_WAIT_FACTOR * EMAIL_PORT_DEADLINE_SECONDS
+        parts.append(
+            f"{len(waited)} waited {bound:.0f} seconds for one of their host's {EMAIL_MAX_SSLYZE_PER_HOST} scanner "
+            f"workers and got none (the host's other ports kept them busy), so they were scanned with the "
+            f"built-in check only and have no cipher-suite verdict ({_named(waited)})"
+        )
+    if unassessed or missed:
+        lead = f"too many stalling hosts still hold scanner workers, so of {len(results)} email endpoints "
+        tail = ". Rescan them, or lower the number of hosts that stall."
+        if waited:
+            tail = ". Rescan them, or lower the number of hosts that stall and the number of ports of one host."
+    else:
+        lead = f"of {len(results)} email endpoints "
+        tail = ". Rescan them: a host that answers slowly keeps its few workers busy for a long time."
+    logger.warning(lead + "; ".join(parts) + tail)
 
 
 # ---------------------------------------------------------------------------

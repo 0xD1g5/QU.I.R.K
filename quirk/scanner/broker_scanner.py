@@ -14,6 +14,7 @@ import re
 import socket
 import ssl
 import struct
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -36,9 +37,16 @@ from quirk.scanner.sslyze_compat import (
     FALLBACK_API_ERROR,
     FALLBACK_ERROR,
     FALLBACK_NO_CONNECTIVITY,
+    FALLBACK_NO_SSLYZE_SLOT,
     SslyzeOutcome,
     classify_sslyze_exception,
     classify_sslyze_import_error,
+)
+from quirk.scanner.sslyze_worker import (  # Phase 278 D-64: the bounded daemon worker email uses
+    PerHostCap,
+    SlotUnavailable,
+    WorkerTimeout,
+    run_in_daemon,
 )
 from quirk.scanner.tls_suite_check import (  # Phase 278 D-20: the verdict helper shared with email
     TLS_SUITE_CLEAN,
@@ -497,6 +505,22 @@ _BROKER_PROTO_MAP = [
 # handshakes per TLS version, each bounded by the scan's network timeout) must finish within this.
 BROKER_CONFIRM_SECONDS = 120.0
 
+# Phase 278 D-64 (review A-WR-02): the whole sslyze run of one broker endpoint (certificate, all four TLS
+# versions) used to run on the caller's thread with no bound, so one odd reply could block a scan for ever:
+# on sslyze 6 a connectivity tester thread that dies on an unexpected TLS record leaves ``get_results()``
+# waiting for it without end. It now runs on the bounded daemon worker email uses. Measured: a normal
+# endpoint is about 415 connections on sslyze 6 (about 35 on sslyze 7), two at a time, three round trips
+# each, so 600 s allows a link of nearly a second round trip. A run that is not done by then is left
+# running on its daemon thread (sslyze has no cancel), the endpoint records no TLS probe, and the worker
+# keeps its slots until it really ends: a worker that ends for any reason, an exception included, returns its
+# slots in one ``finally``. A run that never ends (the sslyze 6 case) keeps one of its host's workers and one
+# process slot for the life of the process: the caps below bound what that can cost.
+BROKER_SSLYZE_DEADLINE_SECONDS = 600.0
+BROKER_MAX_SSLYZE_WORKERS = 32
+BROKER_MAX_SSLYZE_PER_HOST = 3
+_BROKER_SSLYZE_SLOTS = threading.BoundedSemaphore(BROKER_MAX_SSLYZE_WORKERS)
+_BROKER_HOST_CAP = PerHostCap(BROKER_MAX_SSLYZE_PER_HOST)
+
 
 def _scan_one_sslyze_broker(
     host: str,
@@ -548,9 +572,30 @@ def _scan_one_sslyze_broker(
             },
         )
 
-        scanner = SslyzeScanner(per_server_concurrent_connections_limit=2)
-        scanner.queue_scans([scan_request])
-        results = list(scanner.get_results())
+        def _run():
+            scanner = SslyzeScanner(per_server_concurrent_connections_limit=2)
+            scanner.queue_scans([scan_request])
+            return list(scanner.get_results())
+
+        try:
+            results = run_in_daemon(
+                _run, BROKER_SSLYZE_DEADLINE_SECONDS, _BROKER_SSLYZE_SLOTS, "quirk-broker-sslyze",
+                _BROKER_HOST_CAP, str(host).lower(),
+                acquire_wait=2.0 * BROKER_SSLYZE_DEADLINE_SECONDS,
+                after_grant=lambda: BROKER_SSLYZE_DEADLINE_SECONDS,
+            )
+        except SlotUnavailable:
+            if logger:
+                logger.v(f"no sslyze worker free for broker {host}:{port}; no TLS probe")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_SSLYZE_SLOT
+            return None
+        except WorkerTimeout:
+            if logger:
+                logger.v(f"sslyze for broker {host}:{port} did not finish in {BROKER_SSLYZE_DEADLINE_SECONDS:.0f} s")
+            if outcome is not None:
+                outcome.reason = FALLBACK_NO_CONNECTIVITY
+            return None
         if not results:
             if outcome is not None:
                 outcome.reason = FALLBACK_ERROR
