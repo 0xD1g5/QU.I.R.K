@@ -730,4 +730,5 @@ ALLOWED_SKIPS = [
         "scripts/sync_vault_guides.py --check locally.",
     ),
     ("test_jwks_findings.py", "test_scan_latest_identity_findings_carry_jwt", "optional_extra", "fastapi TestClient + dashboard app are [dashboard]; Phase 238-04 identity_findings API leg"),
+    ("test_finding_risk_class_279.py", "test_scan_latest_findings_carry_the_class", "optional_extra", "fastapi TestClient + dashboard app are [dashboard]; Phase 279-02 quantum_risk_class on the /api/scan/latest findings and identity_findings leg"),
 ]
