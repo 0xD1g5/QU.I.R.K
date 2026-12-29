@@ -301,6 +301,16 @@ describe("ExecutiveVerdict sentence by class (DASH-19)", () => {
       { id: 2, finding_key: "2".repeat(64), host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk" },
     ]
     render(<ExecutiveVerdict data={makeData({ findings })} />)
+    // Review IN-01: with no class field at all nothing was classed by anyone, so the sentence says only the total
+    // and does not claim that no finding is a harvest-now risk.
+    expect(sentence()).toBe("2 findings across the inventory.")
+    expect(sentence()).not.toContain("harvest-now")
+  })
+
+  it("one finding with the class key (even null) makes the 'No finding is classed' claim true again", () => {
+    const base = { finding_key: "1".repeat(64), host: "a", port: 443, severity: "HIGH", title: "x", quantum_risk: "x" }
+    const findings = [{ id: 1, ...base, quantum_risk_class: null }, { id: 2, ...base, finding_key: "2".repeat(64) }]
+    render(<ExecutiveVerdict data={makeData({ findings })} />)
     expect(sentence()).toBe("2 findings across the inventory. No finding is classed as a harvest-now risk.")
   })
 

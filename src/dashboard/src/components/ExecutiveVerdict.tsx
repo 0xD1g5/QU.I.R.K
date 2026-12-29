@@ -98,7 +98,18 @@ function HarvestNow() {
 }
 
 /** S4 of the 279 UI-SPEC: says only what the classes say (h = Vulnerable, a = At Risk, t = all). */
-function ExposureSentence({ harvestNow: h, atRisk: a, total: t }: { harvestNow: number; atRisk: number; total: number }) {
+function ExposureSentence({
+  harvestNow: h,
+  atRisk: a,
+  total: t,
+  classed,
+}: {
+  harvestNow: number
+  atRisk: number
+  total: number
+  /** False when no finding carries the class field at all (an older payload): nothing was classed by anyone. */
+  classed: boolean
+}) {
   const noun = t === 1 ? "finding" : "findings"
   if (h > 0) {
     return (
@@ -122,6 +133,14 @@ function ExposureSentence({ harvestNow: h, atRisk: a, total: t }: { harvestNow: 
       </>
     )
   }
+  if (!classed) {
+    // Review IN-01: an older payload has no class field, so only the total is known.
+    return (
+      <>
+        <Num n={t} /> {noun} across the inventory.
+      </>
+    )
+  }
   return (
     <>
       <Num n={t} /> {noun} across the inventory. No finding is classed as a <HarvestNow /> risk.
@@ -139,9 +158,12 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
     const findings = data.findings ?? []
     // Phase 279 D-08/D-18: counts come from the class the server sets beside the sentence.
     // A finding whose sentence says it is not a quantum risk has no class and is in the total only.
-    // A payload from an older server has no class field: h = 0 and a = 0, never the sentence.
+    // A payload from an older server has no class field: h = 0 and a = 0, never the sentence, and the
+    // page then says only the total (review IN-01).
     const harvestNow = findings.filter((f) => f.quantum_risk_class === "Vulnerable").length
     const atRisk = findings.filter((f) => f.quantum_risk_class === "At Risk").length
+    // Review IN-01: a payload where no finding has the key at all is an older server's.
+    const classed = findings.length === 0 || findings.some((f) => "quantum_risk_class" in f)
 
     // Top score penalties (most negative impact first) — these are the
     // points you'd recover by fixing each item. Real numbers from the payload.
@@ -156,10 +178,10 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
       .filter((n) => (n.phase ?? "").toUpperCase() === "NOW")
       .slice(0, 3)
 
-    return { score, tone, capReason, harvestNow, atRisk, total: findings.length, drivers, nowActions }
+    return { score, tone, capReason, harvestNow, atRisk, classed, total: findings.length, drivers, nowActions }
   }, [data])
 
-  const { score, tone, capReason, harvestNow, atRisk, total, drivers, nowActions } = verdict
+  const { score, tone, capReason, harvestNow, atRisk, classed, total, drivers, nowActions } = verdict
   const accent = TONE_HSL[tone]
   const label = TONE_LABEL[tone]
 
@@ -253,7 +275,7 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
         <div className="flex-1">
           <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.25 }}>{lead}</div>
           <p className="text-muted-foreground" style={{ fontSize: 14, marginTop: 8, lineHeight: 1.5 }}>
-            <ExposureSentence harvestNow={harvestNow} atRisk={atRisk} total={total} />
+            <ExposureSentence harvestNow={harvestNow} atRisk={atRisk} total={total} classed={classed} />
           </p>
         </div>
       </div>

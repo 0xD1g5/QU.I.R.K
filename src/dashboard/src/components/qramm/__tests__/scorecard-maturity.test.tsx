@@ -36,7 +36,7 @@ function renderWith(
   const answers = buildAnswers(qnToDim, answeredPerDim)
   return render(
     <QRAMMContext.Provider value={buildCtx(withAnsweredCounts(scoreResult, qnToDim, answers), answers)}>
-      <ScorecardTab qnToDim={qnToDim} />
+      <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} />
     </QRAMMContext.Provider>,
   )
 }
@@ -309,7 +309,7 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
     const answers = buildAnswers(qnToDim, { CVI: 1, SGRM: 1 })
     return render(
       <QRAMMContext.Provider value={buildCtx(null, answers)}>
-        <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
+        <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} questionsError={questionsError} />
       </QRAMMContext.Provider>,
     )
   }
@@ -328,7 +328,7 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
     const answers = buildAnswers(qnToDim, { SGRM: 1, DPE: 1 })
     render(
       <QRAMMContext.Provider value={buildCtx(null, answers)}>
-        <ScorecardTab qnToDim={qnToDim} questionsError={false} />
+        <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} questionsError={false} />
       </QRAMMContext.Provider>,
     )
     const byDim: Record<string, SVGTextElement> = {}

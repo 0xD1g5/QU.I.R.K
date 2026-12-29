@@ -337,7 +337,7 @@ function renderScorecard(
 ) {
   render(
     <QRAMMContext.Provider value={buildCtx(score, answers)}>
-      <ScorecardTab qnToDim={contractCatalog()} />
+      <ScorecardTab qnToDim={contractCatalog()} qnToArea={new Map()} />
     </QRAMMContext.Provider>,
   )
 }

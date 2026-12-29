@@ -55,7 +55,7 @@ describe("QRAMM tabs send the CSRF header on every API call", () => {
   it("ScorecardTab Calculate Score POST carries X-Quirk-Request: 1", async () => {
     render(
       <QRAMMContext.Provider value={ctxValue()}>
-        <ScorecardTab qnToDim={new Map<number, string>()} />
+        <ScorecardTab qnToDim={new Map<number, string>()} qnToArea={new Map()} />
       </QRAMMContext.Provider>,
     )
     fireEvent.click(screen.getByRole("button", { name: "Calculate Score" }))

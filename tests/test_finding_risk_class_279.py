@@ -254,6 +254,23 @@ def test_every_dashboard_finding_carries_a_class_that_agrees_with_text():
     assert n > 100
 
 
+def test_the_one_known_difference_between_the_evaluator_and_the_dashboard_class():
+    """Review IN-02: the LOW self-signed SHA-1 finding is the only bridged title where the two classes differ.
+
+    ``_classify_finding`` ignores severities below MEDIUM, so the evaluator's "TLS certificate uses a weak
+    signature hash" at LOW has no class, while the dashboard constructor sends At Risk. No consumer reads the
+    evaluator's value today. A later consumer must not trust it for this title; if the two ever agree this test
+    goes red and the exception can be removed.
+    """
+    rows = FAMILY_ROWS["cert_sha1_self_signed"]()
+    report = [f for f in derive_report_findings(rows) if f["title"] == "TLS certificate uses a weak signature hash"]
+    dashboard = [i for i in derive_dashboard_finding_items(rows) if i.title == "TLS certificate uses a weak signature hash"]
+    assert report and dashboard
+    assert {f["severity"] for f in report} == {"LOW"}
+    assert [f["quantum_risk_class"] for f in report] == [None] * len(report)
+    assert [i.quantum_risk_class for i in dashboard] == [AT_RISK] * len(dashboard)
+
+
 def test_every_adapter_copy_carries_the_class():
     """A copy that forgets the field reads None: each path must show a non-None class somewhere."""
     by_protocol = {}
