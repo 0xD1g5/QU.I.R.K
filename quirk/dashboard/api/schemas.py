@@ -315,6 +315,16 @@ class IdentityFinding(BaseModel):
     category: Optional[str] = None
 
 
+class IdentityCheckState(BaseModel):
+    """Phase 279 D-17: how many checks of one identity protocol did not finish.
+
+    A count and a fixed protocol name only (T-279-06): row text can come from a pushed
+    payload and can hold credentials, so none of it is ever put here.
+    """
+    protocol: str            # KERBEROS / SAML / JWT / DNSSEC / SMIME / ADCS
+    incomplete_count: int    # >= 1; a protocol with none is left out
+
+
 # ---- Motion Findings (Phase 36 DASH-05) ----
 
 class MotionFinding(BaseModel):
@@ -759,6 +769,9 @@ class ScanLatestResponse(BaseModel):
     cbom_components: List[CbomComponent]
     roadmap: RoadmapData
     identity_findings: List[IdentityFinding] = []
+    # Phase 279 D-17: per identity protocol, how many checks did not finish (counts only,
+    # protocols with none left out, card order). Additive: an older payload without it reads [].
+    identity_checks: List[IdentityCheckState] = []
     motion_findings: List[MotionFinding] = []   # NEW — Phase 36 DASH-05
     dar_findings: List[DarFinding] = []          # Phase 39 GAP-04
     hardware_findings: List[HardwareFinding] = []  # Phase 128 HWCOMPAT-07

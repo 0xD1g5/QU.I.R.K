@@ -511,6 +511,12 @@ export interface ScanCoverageResponse {
   phases: ScanCoveragePhase[]
 }
 
+/** Phase 279 D-17: a protocol card's count of checks that did not finish. */
+export interface IdentityCheckState {
+  protocol: string
+  incomplete_count: number
+}
+
 export interface ScanLatestResponse {
   meta: ScanMeta
   score: ScoreData
@@ -520,6 +526,9 @@ export interface ScanLatestResponse {
   cbom_components: CbomComponent[]
   roadmap: RoadmapData
   identity_findings: IdentityFinding[]
+  // Phase 279 D-17: per identity protocol, how many checks did not finish (counts only, protocols
+  // with none left out). Optional: an older payload omits it and the page reads it as [].
+  identity_checks?: IdentityCheckState[]
   motion_findings: MotionFinding[]
   dar_findings: DarFinding[]
   hardware_findings: HardwareFinding[]  // Phase 128 HWCOMPAT-07

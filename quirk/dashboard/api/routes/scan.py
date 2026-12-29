@@ -156,6 +156,7 @@ from quirk.dashboard.api.finding_derivation import (  # noqa: F401
     _QS_DISPLAY,
     _derive_findings,
     _derive_identity_findings,
+    derive_identity_check_states,
     derive_dashboard_finding_items,
     derive_dashboard_scoring_findings,
     finding_by_id_and_title,
@@ -1527,6 +1528,9 @@ def get_latest_scan(
 
     # Identity findings stay separate for the identity tab (IDENT-02 + IDENT-04)
     identity_findings = _derive_identity_findings(endpoints)
+    # Phase 279 D-17: how many checks of each identity protocol did not finish, from the same
+    # (segment-filtered) endpoint list. Coverage below stays scan-wide.
+    identity_checks = derive_identity_check_states(endpoints)
 
     # Build evidence summary for intelligence functions
     # Phase 278 D-16/D-32: an evidence failure is not an empty estate. It is
@@ -1808,6 +1812,7 @@ def get_latest_scan(
         cbom_components=cbom_components,
         roadmap=roadmap,
         identity_findings=identity_findings,
+        identity_checks=identity_checks,                       # Phase 279 D-17
         motion_findings=_derive_motion_findings(endpoints),   # NEW — Phase 36 DASH-05
         dar_findings=_derive_dar_findings(endpoints),          # Phase 39 GAP-04
         hardware_findings=_derive_hardware_findings(  # Phase 128 HWCOMPAT-07
