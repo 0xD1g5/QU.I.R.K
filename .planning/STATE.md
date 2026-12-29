@@ -4,11 +4,11 @@ milestone: v5.35
 milestone_name: Detection Truth
 status: executing
 last_updated: "2026-12-29T03:20:00.000Z"
-last_activity: "2026-12-28 -- Phase 278 OpenAPI Findings & SCORING_VERSION 4.3 closed (11 plans plus review fixes, verified 5/5, branch CI green at 27b327da); Phase 279 researched, being planned on branch v535-open"
+last_activity: "2026-12-28 -- Phase 278 OpenAPI Findings & SCORING_VERSION 4.3 closed (11 plans plus review fixes, verified 5/5, branch CI green at 27b327da); Phase 279 planned (11 plans), executing on branch v535-open"
 progress:
   total_phases: 5
   completed_phases: 3
-  total_plans: 30
+  total_plans: 41
   completed_plans: 30
   percent: 60
 ---
@@ -1677,8 +1677,8 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 279 of 276–280 (Identity Cards, Findings Filters & QRAMM Print), planning
-Plan: not started
+Phase: 279 of 276–280 (Identity Cards, Findings Filters & QRAMM Print), executing
+Plan: 0 of 11 complete
 Status: Phase 278 CLOSED 2026-12-28: verified 5/5 with branch CI green at `27b327da` (Python CI run 52431750466, Dashboard Quality run 52431753570). Phase 277 CLOSED 2026-12-28: verified 5/5 with branch CI green at `edc2491c` (Python CI run 52282258057, Dashboard Quality run 52282262053). Phase 276 CLOSED 2026-12-28: verified 10/10 with branch CI green at `148c91e1` (Python CI run 52222934182, Dashboard Quality run 52222937403). The ledger rows of all three stay OPEN until the milestone PR reaches `main` (ledger rule 3).
 Last activity: 2026-12-28. *Earlier:* 2026-12-27 — Milestone v5.35 Detection Truth started on branch `v535-open` (from `origin/main` `245a732e`). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 

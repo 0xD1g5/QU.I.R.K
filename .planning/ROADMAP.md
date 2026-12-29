@@ -207,7 +207,21 @@ Plans:
   2. Every protocol that can carry a finding has a Findings filter option, and a parity test fails when a new one is added without it.
   3. Identity and other evaluator-built findings show a coloured risk badge and their true source.
   4. With some questions answered in a dimension, its unanswered practice areas read "Not assessed" on the Compliance Map and in the /print tables, and are left out of rollups.
-**Plans**: TBD
+**Plans**: 11 plans (279-01-PLAN.md to 279-11-PLAN.md), one after the other
+
+Plans:
+- [ ] 279-01-PLAN.md (wave 1) — Before state: scores, keys, sources, verdict counts, reproductions, test baseline
+- [ ] 279-02-PLAN.md (wave 2) — Risk class and true source on every API finding, no key or file moved
+- [ ] 279-03-PLAN.md (wave 3) — identity_checks on the API and identity cards that never read Clean
+- [ ] 279-04-PLAN.md (wave 4) — One protocol option list with a parity test, grouped filter and Other
+- [ ] 279-05-PLAN.md (wave 5) — Coloured risk badge, source labels, Executive sentence counted by class
+- [ ] 279-06-PLAN.md (wave 6) — Data in Motion tab agrees with Findings on weak and unconfirmed TLS
+- [ ] 279-07-PLAN.md (wave 7) — QRAMM assessment state per practice area, one contract for both halves
+- [ ] 279-08-PLAN.md (wave 8) — One sentence that explains a zero QRAMM dimension score on three surfaces
+- [ ] 279-09-PLAN.md (wave 9) — Label contrast in both themes, on /print and in the report; a11y fixture
+- [ ] 279-10-PLAN.md (wave 10) — No-movement proof and visual check of the real pages
+- [ ] 279-11-PLAN.md (wave 11) — Docs, UAT Series 279, ledger, vault, sharded full suite
+
 **UI hint**: yes
 
 ### Phase 280: Release 5.35.0
@@ -227,7 +241,7 @@ Plans:
 | 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
 | 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
-| 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Planning | - |
+| 279. Identity Cards, Findings Filters & QRAMM Print | 0/11 | In progress | - |
 | 280. Release 5.35.0 | 0/TBD | Not started | - |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
