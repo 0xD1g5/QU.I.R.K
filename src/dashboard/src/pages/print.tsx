@@ -578,7 +578,7 @@ function PrintQRAMM({
       )}
 
       <h3>Compliance Framework Coverage</h3>
-      <p className="meta">Counts are practice areas per framework, grouped by how each was assessed.</p>
+      <p className="meta">Counts are practice areas per framework, grouped by how each was assessed. Areas not assessed are only in the &quot;Not assessed&quot; count.</p>
       <table>
         <thead>
           <tr>

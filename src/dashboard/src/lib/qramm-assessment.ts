@@ -133,7 +133,7 @@ export const ASSESSMENT_PRINT_CLASS: Record<AssessmentState, "tier-scanner" | "t
 }
 
 export const QRAMM_COVERAGE_SENTENCE =
-  'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".'
+  'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".'
 
 export function notAssessedCountLabel(n: number): string {
   return n === 1 ? "1 dimension not assessed" : `${n} dimensions not assessed`

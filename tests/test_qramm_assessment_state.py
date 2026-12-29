@@ -248,3 +248,83 @@ def test_assessment_state_docstrings_state_value_comparison() -> None:
     assert "counts, not values" not in src
     assert "COUNTS, not values" not in src
     assert "D-26" in src
+
+
+# ---------- Phase 279 plan 07 (D-10, D-11): state per practice area ----------
+
+
+def _area_qns(area: str) -> list:
+    """Question numbers of one practice area, from the catalog (no range maths)."""
+    return sorted(
+        q["question_number"] for q in QRAMM_QUESTIONS
+        if q["practice_area"] == area
+    )
+
+
+def test_practice_areas_come_from_the_catalog() -> None:
+    from quirk.qramm.assessment_state import practice_areas
+
+    assert practice_areas() == (
+        "1.1", "1.2", "1.3", "2.1", "2.2", "2.3",
+        "3.1", "3.2", "3.3", "4.1", "4.2", "4.3",
+    )
+    assert set(practice_areas()) == {q["practice_area"] for q in QRAMM_QUESTIONS}
+
+
+def test_answered_by_area_counts_via_catalog() -> None:
+    from quirk.qramm.assessment_state import answered_by_area
+
+    empty = answered_by_area([])
+    assert set(empty) == set(
+        ("1.1", "1.2", "1.3", "2.1", "2.2", "2.3",
+         "3.1", "3.2", "3.3", "4.1", "4.2", "4.3")
+    )
+    assert set(empty.values()) == {0}
+    got = answered_by_area(
+        [_area_qns("2.1")[0], _area_qns("2.1")[1], _area_qns("2.1")[0], _area_qns("4.3")[0], 0, 9999]
+    )
+    assert got["2.1"] == 2
+    assert got["4.3"] == 1
+    assert sum(got.values()) == 3
+
+
+def test_answered_by_area_from_maps_reads_the_live_answer_values() -> None:
+    from quirk.qramm.assessment_state import answered_by_area_from_maps
+
+    maps = {
+        "CVI": {str(_area_qns("1.2")[0]): 3},
+        "SGRM": {str(q): 2 for q in _area_qns("2.2")},
+        "DPE": {},
+        "ITR": {},
+    }
+    got = answered_by_area_from_maps(maps)
+    assert got["1.2"] == 1
+    assert got["2.2"] == 10
+    assert got["1.1"] == got["2.1"] == 0
+    assert answered_by_area_from_maps(None) == answered_by_area_from_maps({})
+
+
+def test_row_coverage_status_unanswered_area_is_pending_whatever_the_dimension() -> None:
+    from quirk.qramm.assessment_state import row_coverage_status
+
+    # Dimension has answers: an area with none is pending, one with some keeps the state.
+    assert row_coverage_status("SGRM", 30, area_answered=0) == "pending"
+    assert row_coverage_status("SGRM", 30, area_answered=3) == "self-assessed"
+    assert row_coverage_status("CVI", 3, area_answered=0) == "pending"
+    assert row_coverage_status("CVI", 3, area_answered=3) == "covered"
+    # area_answered None is the dimension rule, unchanged.
+    assert row_coverage_status("SGRM", 30) == "self-assessed"
+
+
+def test_row_coverage_status_pending_is_decided_before_stale() -> None:
+    from quirk.qramm.assessment_state import row_coverage_status
+
+    # Stale by count (score saved at 0 answers, 10 live), no legacy counts, a changed value:
+    # every stale path still gives pending for an area with no answer ...
+    assert row_coverage_status("ITR", 10, 0, area_answered=0) == "pending"
+    assert row_coverage_status("ITR", 10, scored_answered=None, score_has_counts=False, area_answered=0) == "pending"
+    assert row_coverage_status(
+        "ITR", 10, 10, scored_answers={"91": 1}, live_answers={"91": 2}, area_answered=0
+    ) == "pending"
+    # ... and an area with an answer in the same dimension is stale.
+    assert row_coverage_status("ITR", 10, 0, area_answered=10) == "stale"

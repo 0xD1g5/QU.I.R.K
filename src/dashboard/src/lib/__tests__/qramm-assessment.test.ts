@@ -135,7 +135,7 @@ describe("vocabulary maps", () => {
 
   it("exports the coverage sentence verbatim", () => {
     expect(QRAMM_COVERAGE_SENTENCE).toBe(
-      'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".',
+      'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".',
     )
   })
 })

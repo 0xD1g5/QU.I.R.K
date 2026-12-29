@@ -73,8 +73,8 @@ const TIER_LEGEND: Array<{ state: AssessmentState; description: string }> = [
   {
     state: "not-assessed",
     description:
-      "No question in this dimension has been answered yet, so its practice " +
-      "areas have no score.",
+      "No question in this practice area has been answered yet, so no score " +
+      "is shown for it.",
   },
 ]
 

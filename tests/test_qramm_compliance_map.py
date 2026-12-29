@@ -369,3 +369,100 @@ def test_endpoint_session_not_found_raises_404(monkeypatch) -> None:
     with pytest.raises(HTTPException) as exc:
         routes.get_compliance_map(session_id=999, db=None)  # type: ignore[arg-type]
     assert exc.value.status_code == 404
+
+
+# ---------------- Phase 279 plan 07 (D-10, D-11): state per practice area ----------------
+
+def _area_qns_279(area: str) -> list:
+    return sorted(
+        q["question_number"] for q in QRAMM_QUESTIONS if q["practice_area"] == area
+    )
+
+
+def _live_279(*areas: str) -> dict:
+    """Live answer values ({dimension: {str(qn): value}}) for ALL questions of ``areas``."""
+    live: dict = {"CVI": {}, "SGRM": {}, "DPE": {}, "ITR": {}}
+    for area in areas:
+        for qn in _area_qns_279(area):
+            live[PRACTICE_AREA_TO_DIMENSION[area]][str(qn)] = 3
+    return live
+
+
+def _answered_279(live: dict) -> dict:
+    return {d: len(m) for d, m in live.items()}
+
+
+def _rows_279(live: dict, *, scored: bool = True):
+    from quirk.dashboard.api.routes import qramm as routes
+
+    answered = _answered_279(live)
+    score_data = None
+    if scored:
+        score_data = json.loads(_build_score_json(cvi=2.0, sgrm=2.0, dpe=2.0, itr=2.0))
+        score_data["answered_by_dimension"] = dict(answered)
+        score_data["answers_by_dimension"] = {d: dict(m) for d, m in live.items()}
+    return routes.build_compliance_rows(score_data, answered, live)
+
+
+def _by_area(rows) -> dict:
+    out: dict = {}
+    for r in rows:
+        out.setdefault(r.practice_area, []).append(r)
+    return out
+
+
+def test_unanswered_area_is_pending_with_null_score_in_an_assessed_dimension() -> None:
+    # Only area 2.1 answered: 2.1 self-assessed with its score, 2.2 and 2.3 pending with null.
+    areas = _by_area(_rows_279(_live_279("2.1")))
+    assert len(areas) == 12
+    assert {r.coverage_status for r in areas["2.1"]} == {"self-assessed"}
+    assert all(r.relevance_score is not None for r in areas["2.1"])
+    for area in ("2.2", "2.3"):
+        assert {r.coverage_status for r in areas[area]} == {"pending"}, area
+        assert all(r.relevance_score is None for r in areas[area]), area
+
+
+def test_only_the_unanswered_first_area_is_pending() -> None:
+    areas = _by_area(_rows_279(_live_279("2.2", "2.3", "1.2")))
+    assert {r.coverage_status for r in areas["2.1"]} == {"pending"}
+    assert {r.coverage_status for r in areas["2.2"]} == {"self-assessed"}
+    assert {r.coverage_status for r in areas["2.3"]} == {"self-assessed"}
+    assert {r.coverage_status for r in areas["1.1"]} == {"pending"}
+    assert {r.coverage_status for r in areas["1.2"]} == {"covered"}
+
+
+def test_a_stale_dimension_keeps_pending_for_its_unanswered_area() -> None:
+    from quirk.dashboard.api.routes import qramm as routes
+
+    live = _live_279("2.1", "2.2")
+    answered = _answered_279(live)
+    score_data = json.loads(_build_score_json(cvi=0.0, sgrm=2.0, dpe=0.0, itr=0.0))
+    # The score was saved with one answer fewer in SGRM: the dimension is stale.
+    score_data["answered_by_dimension"] = {**answered, "SGRM": answered["SGRM"] - 1}
+    areas = _by_area(routes.build_compliance_rows(score_data, answered, live))
+    assert {r.coverage_status for r in areas["2.1"]} == {"stale"}
+    assert {r.coverage_status for r in areas["2.2"]} == {"stale"}
+    assert {r.coverage_status for r in areas["2.3"]} == {"pending"}
+    for area in ("2.1", "2.2", "2.3"):
+        assert all(r.relevance_score is None for r in areas[area]), area
+
+
+def test_scores_and_answered_counts_do_not_depend_on_the_area_rule() -> None:
+    # D-22: the relevance of an answered area is the dimension rule's value; only
+    # unanswered areas lost theirs. 2.1 of SGRM = static_weight * score / 4.
+    areas = _by_area(_rows_279(_live_279("2.1")))
+    for r in areas["2.1"]:
+        assert r.relevance_score == pytest.approx(r.static_weight * 2.0 / 4.0, abs=1e-12)
+
+
+def test_direct_caller_without_answer_values_keeps_the_dimension_rule() -> None:
+    """No live_answers (a caller that loaded no answer values) cannot tell
+    which area is unanswered, so the dimension rule stays; the route always
+    passes them (tests/test_qramm_assessment_parity.py asserts that)."""
+    from quirk.dashboard.api.routes import qramm as routes
+
+    rows = routes.build_compliance_rows(None, {"CVI": 0, "SGRM": 1, "DPE": 0, "ITR": 0})
+    areas = _by_area(rows)
+    assert {r.coverage_status for r in areas["2.1"]} == {"self-assessed"}
+    assert {r.coverage_status for r in areas["2.3"]} == {"self-assessed"}
+    assert {r.coverage_status for r in areas["1.1"]} == {"pending"}

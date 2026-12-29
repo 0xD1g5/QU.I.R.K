@@ -41,6 +41,7 @@ from quirk.qramm.compliance_map import (
 from quirk.qramm.assessment_state import (
     DIMENSIONS,
     answer_maps_by_dimension,
+    answered_by_area_from_maps,
     answered_by_dimension,
     is_dimension_assessed,
     is_score_stale,
@@ -826,7 +827,16 @@ def build_compliance_rows(
 ) -> List[ComplianceMapRow]:
     """Pure row builder behind GET /compliance-map (Phase 231).
 
-    ``answered`` is the per-dimension answered-question count. Per row:
+    ``answered`` is the per-dimension answered-question count. Phase 279 D-10,
+    D-11: a row is one PRACTICE AREA and its state is told per area. An area
+    with no answered question in ``live_answers`` is 'pending' (Not assessed)
+    with a null relevance although its dimension has answers, and that is
+    decided before staleness; an area with at least one answer keeps its
+    dimension's status as below. A direct caller that passes no
+    ``live_answers`` cannot tell which area is unanswered and keeps the
+    dimension rule; GET /compliance-map always passes them (a test asserts
+    that), so this fallback is not the live path. No score changes: an
+    unanswered area still counts as 0 in its dimension (D-22). Per row:
     - no dimension score (unscored session) -> relevance_score None;
     - 'pending' / 'n/a' (zero answered, D-02a) -> None (Phase 74-03 D-10);
     - 'self-assessed' -> static_weight × (score / 4.0), full weight, no
@@ -858,6 +868,11 @@ def build_compliance_rows(
     scored_maps: Optional[Dict[str, Dict[str, Optional[int]]]] = None
     if score_data is not None and live_answers is not None:
         scored_maps = score_answer_maps(score_data)
+    # Phase 279 D-10: answered questions per practice area, from the live answer
+    # values through the question catalog. None = dimension rule only.
+    area_counts: Optional[Dict[str, int]] = (
+        answered_by_area_from_maps(live_answers) if live_answers is not None else None
+    )
     rows: List[ComplianceMapRow] = []
     # Sort practice areas for stable ordering across responses.
     for practice_area in sorted(QRAMM_COMPLIANCE_WEIGHTS.keys()):
@@ -882,6 +897,9 @@ def build_compliance_rows(
                 scored_maps[dimension] if scored_maps is not None else None
             ),
             live_answers=(live_answers or {}).get(dimension, {}),
+            area_answered=(
+                area_counts.get(practice_area, 0) if area_counts is not None else None
+            ),
         )
 
         # Read raw dimension score (0.0–4.0 scale) — see Phase 55

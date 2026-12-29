@@ -9,11 +9,15 @@
 // (self-assessed, 0.0), no ITR (not assessed). Two assessed dimensions score
 // 0.0 on purpose (D-07): no surface may read "Not assessed" from a score.
 //
-// Selectors used to read each surface's per-dimension state:
+// Phase 279 plan 07 (D-10, D-11, D-12): a compliance ROW is told per practice
+// AREA. The contract carries expected_area_coverage_status (12 areas) for every
+// case and expected_dimension_state (the dimension display state of the
+// Scorecard and /print, read from all rows of a dimension).
+//
+// Selectors used to read each surface's state:
 //  - ComplianceMapTab: the table named "QRAMM compliance framework coverage by
-//    practice area"; per body row, cell[1] = dimension, cell[2] = Assessment
-//    badge text. A dimension's state is the set of its practice-area badges
-//    (must be exactly one).
+//    practice area"; per body row, cell[0] = area number, cell[1] = dimension,
+//    cell[2] = Assessment badge text. One badge per practice area.
 //  - Print: the .print-section whose h2 is "QRAMM Governance Assessment"; the
 //    table after h3 "Dimension Scorecard"; per row cell[0] = dimension,
 //    cell[1] span.badge = Assessment chip.
@@ -31,6 +35,7 @@ import contract from "@/lib/__fixtures__/qramm-assessment-contract.json"
 import {
   ASSESSMENT_LABEL,
   QRAMM_COVERAGE_SENTENCE,
+  dimensionStateFromRows,
   stateFromCoverageStatus,
   type AssessmentState,
 } from "@/lib/qramm-assessment"
@@ -45,7 +50,8 @@ const STATES: AssessmentState[] = ["scanner-measured", "self-assessed", "not-ass
 
 const ROWS = contract.rows as QRAMMComplianceMapRow[]
 const EXPECTED_STATE = contract.expected_dimension_state as Record<Dim, AssessmentState>
-const EXPECTED_STATUS = contract.expected_coverage_status as Record<Dim, QRAMMRowCoverageStatus>
+const EXPECTED_AREA_STATUS = contract.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+const AREAS = Object.keys(EXPECTED_AREA_STATUS)
 
 // Phase 234 SCORE-10: the overall, maturity and per-dimension answered counts come from the
 // contract (D-14); profile_multiplier is the one neutral value the contract does not carry.
@@ -169,18 +175,30 @@ function answeredCounts(list: Array<{ question_number: number }>): Record<Dim, n
   return out
 }
 
-/** The contract rows with each dimension's coverage_status replaced; a stale row carries no relevance. */
-function rowsWithStatus(status: Record<string, string>): QRAMMComplianceMapRow[] {
+/**
+ * The contract rows with each PRACTICE AREA's coverage_status replaced (D-10). A pending or stale row
+ * carries no relevance; a covered or self-assessed row the base rows hold no score for takes 0.0, the
+ * CVI/DPE scenario score (the states are what these tests read, not the values).
+ */
+function rowsWithAreaStatus(status: Record<string, string>): QRAMMComplianceMapRow[] {
   return ROWS.map((r) => {
-    const cs = status[r.dimension] as QRAMMRowCoverageStatus
-    return { ...r, coverage_status: cs, relevance_score: cs === "stale" ? null : r.relevance_score }
+    const cs = status[r.practice_area] as QRAMMRowCoverageStatus
+    const none = cs === "stale" || cs === "pending" || cs === "n/a"
+    return { ...r, coverage_status: cs, relevance_score: none ? null : (r.relevance_score ?? 0) }
   })
+}
+
+/** Badge text per area from an area -> coverage_status map. */
+function areaLabels(status: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(status).map(([a, s]) => [a, ASSESSMENT_LABEL[stateFromCoverageStatus(s as QRAMMRowCoverageStatus)]]),
+  )
 }
 
 // ---------------------------------------------------------------------------
 // Surface readers
 // ---------------------------------------------------------------------------
-async function complianceMapStates(rows: QRAMMComplianceMapRow[] = ROWS): Promise<Record<Dim, string[]>> {
+async function complianceMapAreas(rows: QRAMMComplianceMapRow[] = ROWS): Promise<Record<string, string>> {
   mapRows = rows
   render(
     <QRAMMContext.Provider value={buildCtx(null)}>
@@ -191,15 +209,21 @@ async function complianceMapStates(rows: QRAMMComplianceMapRow[] = ROWS): Promis
   const table = screen.getByRole("table", {
     name: "QRAMM compliance framework coverage by practice area",
   })
-  const out: Record<Dim, Set<string>> = { CVI: new Set(), SGRM: new Set(), DPE: new Set(), ITR: new Set() }
+  const out: Record<string, string> = {}
   const bodyRows = within(table).getAllByRole("row").filter((r) => within(r).queryAllByRole("cell").length > 0)
   for (const row of bodyRows) {
     const cells = within(row).getAllByRole("cell")
     const dim = cells[1].textContent as Dim
     expect(DIMS).toContain(dim)
-    out[dim].add(cells[2].textContent ?? "")
+    const area = cells[0].querySelector("span")?.textContent ?? ""
+    expect(out[area]).toBeUndefined() // one table row per practice area
+    out[area] = cells[2].textContent ?? ""
+    // A not-assessed area shows a dash in every score cell, never a number (D-10).
+    if (out[area] === ASSESSMENT_LABEL["not-assessed"]) {
+      for (const c of cells.slice(3)) expect({ area, cell: c.textContent }).toEqual({ area, cell: "—" })
+    }
   }
-  return Object.fromEntries(DIMS.map((d) => [d, [...out[d]]])) as Record<Dim, string[]>
+  return out
 }
 
 function complianceMapFootnote(): string | null {
@@ -241,23 +265,70 @@ function tableAfter(section: HTMLElement, heading: string): HTMLTableElement {
   return el as HTMLTableElement
 }
 
+/** What /print says: the dimension chip per dimension and the chip per practice area (all frameworks). */
+async function printReadings(
+  score: ScoreResult = SCORE,
+  rows: QRAMMComplianceMapRow[] = ROWS,
+  scoreStale = false,
+  scoreOverallState: string | null = contract.expected_overall_state,
+): Promise<{ dims: Record<Dim, string>; areas: Record<string, string[]> }> {
+  const section = await renderPrintSection(score, rows, scoreStale, scoreOverallState)
+  const trs = Array.from(tableAfter(section, "Dimension Scorecard").querySelectorAll<HTMLTableRowElement>("tbody tr"))
+  const dims = {} as Record<Dim, string>
+  for (const d of DIMS) {
+    const row = trs.find((r) => r.cells[0]?.textContent === d)
+    expect(row).toBeTruthy()
+    const chip = row!.cells[1].querySelector("span.badge")
+    expect(chip).not.toBeNull()
+    dims[d] = chip!.textContent ?? ""
+  }
+  const areas: Record<string, Set<string>> = {}
+  for (const detail of Array.from(section.querySelectorAll<HTMLElement>(".qramm-detail-section"))) {
+    for (const tr of Array.from(detail.querySelectorAll<HTMLTableRowElement>("tbody tr"))) {
+      const area = tr.cells[0].textContent ?? ""
+      ;(areas[area] ??= new Set()).add(tr.cells[3].querySelector("span.badge")?.textContent ?? "")
+    }
+  }
+  return { dims, areas: Object.fromEntries(Object.entries(areas).map(([a, s]) => [a, [...s]])) }
+}
+
 async function printStates(
   score: ScoreResult = SCORE,
   rows: QRAMMComplianceMapRow[] = ROWS,
   scoreStale = false,
   scoreOverallState: string | null = contract.expected_overall_state,
 ): Promise<Record<Dim, string>> {
-  const section = await renderPrintSection(score, rows, scoreStale, scoreOverallState)
-  const trs = Array.from(tableAfter(section, "Dimension Scorecard").querySelectorAll<HTMLTableRowElement>("tbody tr"))
-  const out = {} as Record<Dim, string>
+  return (await printReadings(score, rows, scoreStale, scoreOverallState)).dims
+}
+
+/**
+ * One case, every row surface (D-10, D-11): the Compliance Map badge per area, the /print chip per area
+ * and the /print dimension chip per dimension all equal the case's contract expectations.
+ */
+async function expectRowSurfaces(
+  c: { expected_area_coverage_status: Record<string, string>; expected_dimension_state: Record<string, string> },
+  score: ScoreResult,
+  scoreStale: boolean,
+  scoreOverallState: string | null,
+): Promise<void> {
+  const rows = rowsWithAreaStatus(c.expected_area_coverage_status)
+  const want = areaLabels(c.expected_area_coverage_status)
+  const mapAreas = await complianceMapAreas(rows)
+  expect({ surface: "compliance-map", areas: mapAreas }).toEqual({ surface: "compliance-map", areas: want })
+  cleanup()
+  const print = await printReadings(score, rows, scoreStale, scoreOverallState)
+  expect({ surface: "print", areas: print.areas }).toEqual({
+    surface: "print",
+    areas: Object.fromEntries(Object.entries(want).map(([a, l]) => [a, [l]])),
+  })
   for (const d of DIMS) {
-    const row = trs.find((r) => r.cells[0]?.textContent === d)
-    expect(row).toBeTruthy()
-    const chip = row!.cells[1].querySelector("span.badge")
-    expect(chip).not.toBeNull()
-    out[d] = chip!.textContent ?? ""
+    expect({ dim: d, surface: "print", state: print.dims[d] }).toEqual({
+      dim: d,
+      surface: "print",
+      state: ASSESSMENT_LABEL[c.expected_dimension_state[d] as AssessmentState],
+    })
   }
-  return out
+  cleanup()
 }
 
 function renderScorecard(
@@ -328,22 +399,15 @@ const OVERALL_MATURITY_WORDS = [...new Set([...MATURITY_WORDS, "Advanced", "Inde
 
 // ---------------------------------------------------------------------------
 describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every surface)", () => {
-  it("every QRAMM surface agrees with the contract's dimension states", async () => {
-    const mapStates = await complianceMapStates()
-    cleanup()
-    const print = await printStates()
+  it("every QRAMM surface agrees with the contract's state per practice area and per dimension", async () => {
+    await expectRowSurfaces(contract, SCORE, false, contract.expected_overall_state)
+    // The four areas with no answer read Not assessed although CVI and DPE have answers (D-10).
+    expect(AREAS.filter((a) => EXPECTED_AREA_STATUS[a] === "pending")).toEqual([
+      "1.2", "1.3", "3.2", "3.3", "4.1", "4.2", "4.3",
+    ])
+    // The dimension state is read from all rows, never the first: CVI and DPE stay assessed.
     for (const d of DIMS) {
-      const expected = ASSESSMENT_LABEL[EXPECTED_STATE[d]]
-      expect({ dim: d, surface: "compliance-map", states: mapStates[d] }).toEqual({
-        dim: d,
-        surface: "compliance-map",
-        states: [expected],
-      })
-      expect({ dim: d, surface: "print", state: print[d] }).toEqual({
-        dim: d,
-        surface: "print",
-        state: expected,
-      })
+      expect({ dim: d, state: dimensionStateFromRows(ROWS, d) }).toEqual({ dim: d, state: EXPECTED_STATE[d] })
     }
   })
 
@@ -356,8 +420,11 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     expect(screen.getByTestId("maturity-not-assessed").textContent).toBe("1 dimension not assessed")
     cleanup()
 
-    const mapStates = await complianceMapStates()
-    const map = new Set(DIMS.filter((d) => mapStates[d].includes(NOT_ASSESSED)))
+    // A dimension is Not assessed on the map when every one of its areas is.
+    const mapAreas = await complianceMapAreas()
+    const map = new Set(
+      DIMS.filter((d) => AREAS.filter((a) => a[0] === String(DIMS.indexOf(d) + 1)).every((a) => mapAreas[a] === NOT_ASSESSED)),
+    )
     cleanup()
 
     const print = await printStates()
@@ -378,7 +445,7 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
   })
 
   it("the compliance map tab and the print page carry the same coverage sentence", async () => {
-    await complianceMapStates()
+    await complianceMapAreas()
     expect(complianceMapFootnote()).toBe(QRAMM_COVERAGE_SENTENCE)
     cleanup()
     const section = await renderPrintSection()
@@ -402,15 +469,24 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
       }
       const cells = Array.from(trs[i].cells).slice(1).map((c) => c.textContent)
       expect({ fw, cells }).toEqual({ fw, cells: STATES.map((s) => String(counts[s])) })
+      // D-12: each framework adds up to 12 and a pending area is only in the Not assessed count.
+      expect(cells.reduce((n, c) => n + Number(c), 0)).toBe(12)
+      expect(Number(cells[2])).toBe(AREAS.filter((a) => EXPECTED_AREA_STATUS[a] === "pending").length)
+      expect(Number(cells[0])).toBe(AREAS.filter((a) => EXPECTED_AREA_STATUS[a] === "covered").length)
+      expect(Number(cells[1])).toBe(AREAS.filter((a) => EXPECTED_AREA_STATUS[a] === "self-assessed").length)
     })
   })
 
-  it("the contract states map from the contract coverage statuses", () => {
+  it("the contract's dimension states are the state of their areas' rows (any stale, else first assessed)", () => {
+    const rank = (s: AssessmentState) => s
     for (const d of DIMS) {
-      expect({ dim: d, state: stateFromCoverageStatus(EXPECTED_STATUS[d]) }).toEqual({
-        dim: d,
-        state: EXPECTED_STATE[d],
-      })
+      const areaStates = AREAS.filter((a) => a[0] === String(DIMS.indexOf(d) + 1)).map((a) =>
+        stateFromCoverageStatus(EXPECTED_AREA_STATUS[a]),
+      )
+      const expected: AssessmentState = areaStates.includes("stale")
+        ? "stale"
+        : (areaStates.find((s) => s !== "not-assessed") ?? "not-assessed")
+      expect({ dim: d, state: rank(expected) }).toEqual({ dim: d, state: EXPECTED_STATE[d] })
     }
   })
   // -------------------------------------------------------------------------
@@ -471,9 +547,7 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     })
     cleanup()
 
-    const rows = rowsWithStatus(sc.expected_coverage_status)
-    const mapStates = await complianceMapStates(rows)
-    cleanup()
+    const rows = rowsWithAreaStatus(sc.expected_area_coverage_status)
     const staleSection = await renderPrintSection(
       staleScore, rows, sc.expected_score_stale, sc.expected_overall_state,
     )
@@ -482,19 +556,10 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     for (const word of OVERALL_MATURITY_WORDS) expect(staleOverall).not.toContain(word)
     expect(staleOverall).not.toContain("dimensions assessed")
     cleanup()
-    const print = await printStates(staleScore, rows, sc.expected_score_stale, sc.expected_overall_state)
-
-    for (const d of DIMS) {
-      const expected = ASSESSMENT_LABEL[expectedState[d]]
-      expect({ dim: d, surface: "compliance-map", states: mapStates[d] }).toEqual({
-        dim: d,
-        surface: "compliance-map",
-        states: [expected],
-      })
-      expect({ dim: d, surface: "print", state: print[d] }).toEqual({ dim: d, surface: "print", state: expected })
-    }
-    expect(mapStates.ITR).not.toContain(SELF_ASSESSED)
-    expect(print.ITR).not.toBe(SELF_ASSESSED)
+    await expectRowSurfaces(sc, staleScore, sc.expected_score_stale, sc.expected_overall_state)
+    const mapAreas = await complianceMapAreas(rows)
+    for (const a of ["4.1", "4.2", "4.3"]) expect({ area: a, label: mapAreas[a] }).toEqual({ area: a, label: staleLabel })
+    for (const a of ["4.1", "4.2", "4.3"]) expect(mapAreas[a]).not.toBe(SELF_ASSESSED)
   })
 
   it("a score saved before the upgrade shows Recalculate instead of an overall maturity level", async () => {
@@ -522,27 +587,15 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     })
     cleanup()
 
-    const rows = rowsWithStatus(lg.expected_coverage_status)
-    const mapStates = await complianceMapStates(rows)
-    cleanup()
+    const rows = rowsWithAreaStatus(lg.expected_area_coverage_status)
     const section = await renderPrintSection(LEGACY_SCORE, rows, lg.expected_score_stale, lg.expected_overall_state)
     const overallRow = printOverallRow(section)
     expect(overallRow).toContain(label)
     for (const word of MATURITY_WORDS) expect(overallRow).not.toContain(word)
     cleanup()
+    await expectRowSurfaces(lg, LEGACY_SCORE, lg.expected_score_stale, lg.expected_overall_state)
     const print = await printStates(LEGACY_SCORE, rows, lg.expected_score_stale, lg.expected_overall_state)
-
-    for (const d of DIMS) {
-      const expected = ASSESSMENT_LABEL[expectedState[d]]
-      expect({ dim: d, surface: "compliance-map", states: mapStates[d] }).toEqual({
-        dim: d,
-        surface: "compliance-map",
-        states: [expected],
-      })
-      expect({ dim: d, surface: "print", state: print[d] }).toEqual({ dim: d, surface: "print", state: expected })
-      expect(mapStates[d]).not.toContain(SELF_ASSESSED)
-      expect(print[d]).not.toBe(SELF_ASSESSED)
-    }
+    for (const d of DIMS) expect(print[d]).not.toBe(SELF_ASSESSED)
   })
 
   it("the overall maturity label comes from the shared mapping, so a mean below 1.0 never reads Basic", async () => {
@@ -628,18 +681,11 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     expect(screen.queryByTestId("qramm-overall-maturity")).toBeNull()
     cleanup()
 
-    const rows = rowsWithStatus(cv.expected_coverage_status)
+    const rows = rowsWithAreaStatus(cv.expected_area_coverage_status)
     const section = await renderPrintSection(scored, rows, cv.expected_score_stale, cv.expected_overall_state)
     expect(printOverallRow(section)).toBe(`Overall maturity: ${cv.expected_overall_label}`)
     cleanup()
-    const print = await printStates(scored, rows, cv.expected_score_stale, cv.expected_overall_state)
-    for (const d of DIMS) {
-      expect({ dim: d, surface: "print", state: print[d] }).toEqual({
-        dim: d,
-        surface: "print",
-        state: ASSESSMENT_LABEL[expectedState[d]],
-      })
-    }
+    await expectRowSurfaces(cv, scored, cv.expected_score_stale, cv.expected_overall_state)
   })
 
   it("a score saved without answer values keeps the count rule (legacy_counts_only_case)", () => {
@@ -670,5 +716,65 @@ describe("QRAMM assessed-state parity — Phase 231 D-09 (one contract, every su
     }
     expect(Object.values(cells)).not.toContain(SELF_ASSESSED)
     expect(screen.queryByTestId("qramm-overall")?.textContent ?? null).toBe(ASSESSMENT_LABEL.stale)
+  })
+})
+
+// Phase 279 plan 07 (D-10, D-11, D-12): the two contract cases that need the per-area rule. The
+// pytest half asserts the same cases against the real endpoint.
+describe("QRAMM assessed-state parity — Phase 279 D-10 (state per practice area)", () => {
+  it("only the unanswered first area of an assessed dimension reads Not assessed (first_area_unanswered_case)", async () => {
+    const fa = contract.first_area_unanswered_case
+    const state = fa.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    expect([state["1.1"], state["1.2"], state["2.1"], state["2.2"], state["2.3"]]).toEqual([
+      "pending", "covered", "pending", "self-assessed", "self-assessed",
+    ])
+    await expectRowSurfaces(fa, SCORE, fa.expected_score_stale, fa.expected_overall_state)
+    // /print keeps SGRM Self-assessed although its first area is pending (D-12), and no (not assessed)
+    // line shows on the SGRM or CVI radar labels.
+    const rows = rowsWithAreaStatus(state)
+    expect(dimensionStateFromRows(rows, "SGRM")).toBe("self-assessed")
+    expect(dimensionStateFromRows(rows, "CVI")).toBe("scanner-measured")
+    const section = await renderPrintSection(SCORE, rows, false, fa.expected_overall_state)
+    const svg = section.querySelector("svg.qramm-radar")!
+    const second = (dim: string) =>
+      Array.from(svg.querySelectorAll("text"))
+        .find((tx) => tx.querySelector("tspan")?.textContent === dim)
+        ?.querySelectorAll("tspan")[1]?.textContent
+    expect(second("SGRM")).toBeUndefined()
+    expect(second("CVI")).toBeUndefined()
+    expect(second("DPE")).toBe("(not assessed)")
+    expect(second("ITR")).toBe("(not assessed)")
+  })
+
+  it("a stale dimension keeps Not assessed for its unanswered areas (stale_area_case)", async () => {
+    const sa = contract.stale_area_case
+    const state = sa.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    expect([state["4.1"], state["4.2"], state["4.3"]]).toEqual(["stale", "pending", "pending"])
+    const staleScore: ScoreResult = { ...SCORE, answered_by_dimension: answeredCounts(sa.answers_before_score) }
+    await expectRowSurfaces(sa, staleScore, sa.expected_score_stale, sa.expected_overall_state)
+    // A dimension with one stale row is stale on /print, whatever its other rows say.
+    expect(dimensionStateFromRows(rowsWithAreaStatus(state), "ITR")).toBe("stale")
+  })
+
+  it("the Scorecard keeps its per-dimension rule: the same answers as the contract still read per dimension", () => {
+    const fa = contract.first_area_unanswered_case
+    const expectedState = fa.expected_dimension_state as Record<Dim, AssessmentState>
+    const answers = contractAnswers(fa.answers)
+    const scored: ScoreResult = { ...SCORE, answered_by_dimension: answeredCounts(fa.answers) }
+    renderScorecard(scored, answers)
+    const notAssessed = scorecardNotAssessed()
+    expect([...notAssessed].sort()).toEqual(DIMS.filter((d) => expectedState[d] === "not-assessed").sort())
+    expect(notAssessed.has("SGRM")).toBe(false)
+    expect(notAssessed.has("CVI")).toBe(false)
+  })
+
+  it("the contract's question -> practice area map is the catalog's and covers all twelve areas", () => {
+    const qa = contract.question_practice_areas as Record<string, string>
+    expect(Object.keys(qa)).toHaveLength(120)
+    expect([...new Set(Object.values(qa))].sort()).toEqual([...AREAS].sort())
+    const qd = contract.question_dimensions as Record<string, string>
+    for (const [qn, area] of Object.entries(qa)) {
+      expect({ qn, dim: qd[qn] }).toEqual({ qn, dim: DIMS[Number(area[0]) - 1] })
+    }
   })
 })

@@ -174,7 +174,7 @@ describe("PrintQRAMM — Phase 231 three-state print rendering", () => {
     const caption = table.previousElementSibling
     expect(caption?.classList.contains("meta")).toBe(true)
     expect(caption?.textContent).toBe(
-      "Counts are practice areas per framework, grouped by how each was assessed.",
+      'Counts are practice areas per framework, grouped by how each was assessed. Areas not assessed are only in the "Not assessed" count.',
     )
 
     const rows = bodyRows(table)
@@ -185,6 +185,17 @@ describe("PrintQRAMM — Phase 231 three-state print rendering", () => {
       expect(cells).toEqual(STATES.map((s) => String(expected[s])))
       expect(rows[i].querySelector("span.badge")).toBeNull()
     })
+  })
+
+  it("counts a pending area only under Not assessed and each framework adds up to 12 (D-12)", async () => {
+    const section = await renderQramm()
+    const rows = bodyRows(tableAfter(section, "Compliance Framework Coverage"))
+    for (const tr of rows) {
+      const cells = Array.from(tr.cells).slice(1).map((c) => Number(c.textContent))
+      expect(cells.reduce((a, b) => a + b, 0)).toBe(12)
+      // Contract scenario: CVI 1.1 measured; SGRM 2.1-2.3 and DPE 3.1 self-assessed; the other seven areas pending.
+      expect(cells).toEqual([1, 4, 7, 0])
+    }
   })
 
   it("uses the shared coverage sentence as the print footnote", async () => {

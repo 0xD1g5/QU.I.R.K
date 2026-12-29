@@ -2,8 +2,9 @@
 // answered SGRM/DPE/ITR practice areas as Self-assessed, with their scores,
 // and marks every row's assessment state in text. The tier comes from the
 // row's coverage_status (never scanner_informed, which is true for an
-// unanswered CVI too). Rows are the real D-09 contract fixture: CVI covered,
-// SGRM and DPE self-assessed, ITR pending.
+// unanswered CVI too). Rows are the real D-09 contract fixture. Phase 279 D-10: the
+// state is per practice area, so only the areas with an answer are assessed (CVI
+// 1.1, SGRM 2.1-2.3, DPE 3.1); 1.2, 1.3, 3.2, 3.3 and all of ITR read Not assessed.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { render, cleanup, screen, within } from "@testing-library/react"
 import { ComplianceMapTab } from "@/components/qramm/ComplianceMapTab"
@@ -104,7 +105,10 @@ describe("ComplianceMapTab — Phase 231 QRAMM-19 assessment states", () => {
 
   it("labels scanner-measured CVI rows and shows their scores", async () => {
     await renderTab()
-    for (const pa of practiceAreasOf("CVI")) {
+    // Phase 279 D-10: only CVI area 1.1 has an answer; 1.2 and 1.3 are Not assessed (was: all three).
+    const measured = practiceAreasOf("CVI").filter((pa) => contract.expected_area_coverage_status[pa as keyof typeof contract.expected_area_coverage_status] === "covered")
+    expect(measured).toEqual(["1.1"])
+    for (const pa of measured) {
       const cells = practiceCells(pa)
       expect(cells[2].textContent).toBe("Scanner-measured")
       expect(within(cells[2]).getByText("Scanner-measured").className).toContain("bg-primary")
@@ -114,14 +118,18 @@ describe("ComplianceMapTab — Phase 231 QRAMM-19 assessment states", () => {
 
   it("labels unanswered rows Not assessed and shows em dashes", async () => {
     await renderTab()
-    const itr = practiceAreasOf("ITR")
-    expect(itr).toHaveLength(3)
-    for (const pa of itr) {
+    // Phase 279 D-10: an unanswered area is Not assessed although its dimension has answers.
+    const unanswered = ["1.2", "1.3", "3.2", "3.3", ...practiceAreasOf("ITR")]
+    expect(practiceAreasOf("ITR")).toHaveLength(3)
+    for (const pa of unanswered) {
       const cells = practiceCells(pa)
       expect(cells[2].textContent).toBe("Not assessed")
       expect(within(cells[2]).getByText("Not assessed").className).toContain("bg-secondary")
       expect(cells.slice(3).map((c) => c.textContent)).toEqual(Array(8).fill("—"))
     }
+    // The answered areas of the same dimensions keep their state and scores.
+    expect(practiceCells("3.1")[2].textContent).toBe("Self-assessed")
+    expect(practiceCells("1.1")[2].textContent).toBe("Scanner-measured")
   })
 
   it("maps a null coverage_status to Not assessed", async () => {
@@ -154,7 +162,7 @@ describe("ComplianceMapTab — Phase 231 QRAMM-19 assessment states", () => {
       ],
       [
         "Not assessed",
-        "No question in this dimension has been answered yet, so its practice areas have no score.",
+        "No question in this practice area has been answered yet, so no score is shown for it.",
       ],
     ]
     const badges = card.getAllByTitle(/^(Scanner-measured|Self-assessed|Not assessed)$/)
