@@ -2165,7 +2165,7 @@ asked more than it needs to be:
 | The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | about 15 |
 | Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | about 33 |
 | A server that accepts nearly every suite | about 169 | about 76 |
-| A server that resets instead of sending an alert | the clean figure plus 4 (two confirmations and one control handshake) | the clean figure plus 4 |
+| A server that resets instead of sending an alert | 413 to 421 (8 more than the clean figure) | 33 to 69 (36 more than the clean figure) |
 | STARTTLS not offered | 2 | 2 |
 | TLS 1.0 or 1.1 only | about 421 | about 33 |
 
@@ -2199,6 +2199,7 @@ one warning names the host:port values. A mail server that accepts the connectio
 `sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
 Report Interpretation §5.3). An SMTP 4xx after EHLO, or a refusal in the middle of the dialogue, is still a
 scan error and still costs points (ledger row 261228-mail-mid-dialogue-refusals-charge-scan-error).
+Known limit: a `clean` mail verdict is an observation, not a proof. A server that refuses connections at random can, rarely, answer both confirmations like a refusal and read `clean` while it accepts a weak suite (ledger row 261228-mail-suite-check-random-refusals-can-read-clean).
 
 From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
 STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
@@ -2341,10 +2342,11 @@ only on a `clean` verdict of a later complete check of the same host and port; a
 `weak` verdict both leave it open.
 
 A broker that resets or closes the connection, instead of sending a TLS alert, when QUIRK offers a
-switched-off TLS version is not read as refusing. A reset or close counts as a refusal only after a
-confirming handshake and a control handshake succeed, and a timeout never does. The same rule applies to
-mail ports. The check therefore costs four extra connections per port on such a server, and a server that
-cannot be confirmed keeps an empty verdict, never `clean`.
+switched-off TLS version is not read as refusing. A reset or close counts as a refusal only when it
+happens twice, each time followed by a control handshake that the server accepts, and a timeout never
+counts. The same rule applies to mail ports. The check therefore costs extra connections on such a server:
+measured on a mail port that resets, 413 to 421 on sslyze 6.3.1 and 33 to 69 on sslyze 7.1.0 (see the
+table under "Email scanner"). A server that cannot be confirmed keeps an empty verdict, never `clean`.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`

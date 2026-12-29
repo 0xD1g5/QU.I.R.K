@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,630 lines, in reading order.
+Five guides, 9,632 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -1784,7 +1784,7 @@ What the rows and findings say, and what they do not:
 - **Read from the spec, not tested.** Both findings end "This was read from the spec; it was not tested against the server." The spec states what a client is told to do. QUIRK does not connect to the spec's servers to check them, except through the optional `--fuzz` run against the configured target.
 - **One row per server, one row per API.** A server URL is stored as its host plus the port it declares, or 80 for `http://` and 443 for `https://` when none is declared, so `http://api.example.com:8080/v1` is `api.example.com`, port 8080. User information in the URL (`user:pw@`) is dropped and never stored. IPv6 literals (`http://[2001:db8::1]:8080`) and server variables (their default values) are read. All operations without a security requirement are one row, with the total count and the first 20 `METHOD path` entries, and the number left out. Swagger 2.0 specs are read through `host`, `basePath` and `schemes`: `schemes` containing `http` is a plaintext server, and a spec without `schemes` or `host` raises nothing.
 - **At most 200 servers and 200 schemes per spec.** Plaintext server rows are capped at 200 distinct host and port pairs per spec (loopback ones are dropped first); when more are declared, one finding says how many were left out. Security scheme rows are capped at 200, with a log warning that names the count. A server URL is read only up to its authority: a URL cut inside its authority is kept under host `unknown`, never under a name read from the cut text. A scheme given by a server variable (`{scheme}://host`) is read from the variable's default.
-- **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. A server entry that names no usable host (a relative URL such as `/v1`) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host.
+- **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. An `http` server entry that names no usable host (for example `http://`, a host given by a variable with no usable default, or an authority with a backslash before an at sign) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host. A relative URL such as `/v1` has no scheme, so it gives no row and no finding.
 - **Default ports.** With no declared port the finding is filed at port 80 for a plaintext server and 443 for operations on an `https://` server.
 - **One finding with the fuzzer.** When the same scan also runs `--fuzz` against a spec that declares authentication and a plaintext server, you get the one HIGH finding above, with a sentence that credentials sent to the server would travel unencrypted. The fuzzer's own MEDIUM `http_creds` finding is not shown beside it. A spec that has only loopback plaintext servers raises neither.
 - **Findings never close by themselves.** A later clean scan, a scan without a spec and a scan of a different spec all leave both findings open, because no stored evidence says which spec a scan read. After you fix the spec, scan again with the corrected spec, check the report, and close the ticket by hand.
@@ -6042,7 +6042,7 @@ asked more than it needs to be:
 | The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | about 15 |
 | Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | about 33 |
 | A server that accepts nearly every suite | about 169 | about 76 |
-| A server that resets instead of sending an alert | the clean figure plus 4 (two confirmations and one control handshake) | the clean figure plus 4 |
+| A server that resets instead of sending an alert | 413 to 421 (8 more than the clean figure) | 33 to 69 (36 more than the clean figure) |
 | STARTTLS not offered | 2 | 2 |
 | TLS 1.0 or 1.1 only | about 421 | about 33 |
 
@@ -6076,6 +6076,7 @@ one warning names the host:port values. A mail server that accepts the connectio
 `sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
 Report Interpretation §5.3). An SMTP 4xx after EHLO, or a refusal in the middle of the dialogue, is still a
 scan error and still costs points (ledger row 261228-mail-mid-dialogue-refusals-charge-scan-error).
+Known limit: a `clean` mail verdict is an observation, not a proof. A server that refuses connections at random can, rarely, answer both confirmations like a refusal and read `clean` while it accepts a weak suite (ledger row 261228-mail-suite-check-random-refusals-can-read-clean).
 
 From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
 STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
@@ -6218,10 +6219,11 @@ only on a `clean` verdict of a later complete check of the same host and port; a
 `weak` verdict both leave it open.
 
 A broker that resets or closes the connection, instead of sending a TLS alert, when QUIRK offers a
-switched-off TLS version is not read as refusing. A reset or close counts as a refusal only after a
-confirming handshake and a control handshake succeed, and a timeout never does. The same rule applies to
-mail ports. The check therefore costs four extra connections per port on such a server, and a server that
-cannot be confirmed keeps an empty verdict, never `clean`.
+switched-off TLS version is not read as refusing. A reset or close counts as a refusal only when it
+happens twice, each time followed by a control handshake that the server accepts, and a timeout never
+counts. The same rule applies to mail ports. The check therefore costs extra connections on such a server:
+measured on a mail port that resets, 413 to 421 on sslyze 6.3.1 and 33 to 69 on sslyze 7.1.0 (see the
+table under "Email scanner"). A server that cannot be confirmed keeps an empty verdict, never `clean`.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`

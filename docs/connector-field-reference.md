@@ -229,8 +229,8 @@ dashboard refuses the submission outright rather than degrading.
 
 No detail fields. The email scanner probes its own fixed 7-port table (25, 465, 587, 143, 993,
 110, 995) on every host where the port scan found a TLS listener or any other open port. Requires
-`sslyze`. From scoring 4.3 each port also gets the complete suite check, about 170 to 420 connections per
-port, inside a 240-second deadline per port; a mail server may throttle or log them (see the
+`sslyze`. From scoring 4.3 each port also gets the complete suite check. It makes about 170 to 421 connections per
+port on sslyze 6.3.1 and about 15 to 76 on sslyze 7.1.0 (a fresh install gets sslyze 7), inside a 240-second deadline per port; a mail server may throttle or log them (see the
 [operators guide](operators-guide.md), "Email scanner").
 
 **The mail hosts must appear in `targets`, and the port scan must find at least one open port on
