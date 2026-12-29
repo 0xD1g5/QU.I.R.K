@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1685
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 52, OBSOLETE 2, PASS 1498, SKIP_OTHER 79
-- Open GAP (drainable) cases: 65
+- Total case headings: 1719
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 54, OBSOLETE 2, PASS 1530, SKIP_OTHER 79
+- Open GAP (drainable) cases: 67
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (65 cases, all series)
+## Open GAP Worklist (67 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -82,7 +82,9 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-278-52 | 278 | The suite check and the identity scanners were run on Python 3.14 locally and 3.11 only in CI | no substitute coverage: the code ran on Python 3.14 locally and Python 3.11 runs only in CI, so the first 3.11 run of this phase is the Linux Full Suite job |
 | UAT-278-64 | 278 | Real mail servers and brokers with a connection limit were not scanned after the review fixes | no substitute coverage: the review-fix rules are shown against loopback peers only, not against real servers with a connection limit, on sslyze 6.3.1 and 7.1.0 |
 | UAT-278-65 | 278 | A peer that answers connections at random can rarely read clean | no substitute coverage: a peer that answers connections at random can still read clean, which the double confirmation does not rule out |
-| UAT-278-66 | 278 | The Data in Motion tab shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict | no substitute coverage: the tab shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict, where the Findings list shows the HIGH |
+| UAT-279-19 | 279 | The Executive counts change after the upgrade and no score, finding key or findings file moves | no substitute coverage: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed |
+| UAT-279-25 | 279 | The Motion tables fit a 1024 px window without sideways scrolling | no substitute coverage: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger |
+| UAT-279-30 | 279 | No report file shows QRAMM | no substitute coverage: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

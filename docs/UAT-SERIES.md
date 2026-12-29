@@ -1,7 +1,7 @@
 # QU.I.R.K. — UAT Test Series (Gating Document)
 
 **Version:** 5.34.1
-**Last Updated:** 2026-12-28 (Phase 278 review fixes: Series 278 grows from 52 to 66 cases; UAT-278-53 to UAT-278-63 are PASS on nodes run at 9c094041 on sslyze 6.3.1 and 7.1.0, UAT-278-64 to UAT-278-66 are SKIP GAP for what was not shown; UAT-278-39 states that a relative server URL gives no row. Earlier: Phase 278 plan 278-11: Series 278 added, 52 cases, 45 PASS on nodes run at d32b5582 and UAT-278-46 to UAT-278-52 SKIP GAP for the limits the phase could not show; UAT-277-20 and UAT-277-21 changed from GAP to PASS because Phase 278 closed them; UAT-94-04 gate updated to the row name unauthenticated_operations. Earlier: Phase 277 plan 277-08: Series 277 added, 22 cases, 19 PASS on nodes run in plan 277-08 and on the live lab run of 2026-12-28, and UAT-277-20 to UAT-277-22 SKIP GAP, the Broker, Certificate Key and API Target Truth series). Prior: 2026-12-27 (Phase 276 verification fix: UAT-276-18 added, PASS, a weak Kerberos encryption type is resolved only when its own realm was read again). Prior: 2026-12-27 (Phase 276 re-review fix pass: UAT-276-17 added, PASS on nodes run in the pass; UAT-276-16 cites a renamed test node). Prior: 2026-12-27 (Phase 276 review fix pass: UAT-276-14 to UAT-276-16 added, 3 cases, all PASS on nodes run in the fix pass: the DNSKEY not-heard row, the Kerberos no-etypes closure refusal, partial DS MISMATCH, partial AD CS search and resolver reach). Prior: 2026-12-27 (Phase 276 plan 11: Series 276 added, 13 cases, 11 PASS on nodes run in plan 276-11 and UAT-276-12 and UAT-276-13 SKIP GAP, the Identity Scanner Truth series; older notes on UAT-5-20, UAT-80-05, UAT-257-15 and UAT-266-09 corrected with Result lines unchanged). Prior: 2026-12-27 (Release 5.34.1 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.1. Prior: 2026-12-27 (Phase 275, Release 5.34.1: Series 275 added, 4 cases, all PASS; UAT-268-11 and UAT-271-09 move SKIP GAP to PASS on their 2026-12-26 live records; UAT-1-02 moves PASS to SKIP DEFERRED until it is re-executed against the published 5.34.1. Prior: 2026-12-27 (Release 5.34.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.0. Prior: 2026-12-27 (Release 5.34.0. Version bumped to 5.34.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.33.0 run) to SKIP DEFERRED until it is re-executed against the published 5.34.0. Prior: 2026-12-25 (Phase 273 plan 06: Series 273 added, 10 cases, 9 PASS on nodes run in plan 273-06 and UAT-273-05 SKIP GAP, the Generated CLI Reference series; UAT-224-10 Notes gained a Phase 273 addendum with its Result line unchanged. Prior: 2026-12-24 (Phase 272 plan 07: Series 272 added, 8 cases, 7 PASS on nodes run in plan 272-07 and UAT-272-08 SKIP GAP, the Finding Identity and Closure Truth series. Prior: 2026-12-24 (271 code-review fixes: Series 271 cases UAT-271-01, 06, 08 and 09 updated for A-11, the alg_confusion control-token check. Prior: 2026-12-24 (Phase 271 plan 07: Series 271 added, 9 cases, 7 PASS on nodes run in plan 271-07 and UAT-271-08 and UAT-271-09 SKIP GAP, the REST Fuzz Findings and SCORING_VERSION 4.2 series. Prior: 2026-12-24 (Phase 270 plan 09: Series 270 added, 9 cases, all PASS on nodes run in plan 270-09, the Notifications and Ticketing Truth series. Prior: 2026-12-24 (Phase 269 plan 10: Series 269 added, 9 cases, 8 PASS and UAT-269-09 SKIP GAP; the Effective config walkthrough prose now says Raw JSON. Prior: 2026-12-24 (Phase 268 close: Series 268 added, 11 cases, 10 PASS and UAT-268-11 SKIP GAP for the live export and Compare walk. Prior: 2026-12-23 (Release 5.33.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.33.0. Prior: 2026-12-23 (Phase 267 D-08: the Phase 258 walkthrough ran on 5.33.0 code; UAT-258-06, -10, -14 and -17 move SKIP GAP to PASS on the operator's light, dark and VoiceOver check, UAT-258-18 to PASS on the frozen-clock re-measure. Prior: 2026-12-23 (Release 5.33.0. Version bumped to 5.33.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.32.0 run) to SKIP DEFERRED until it is re-executed against the published 5.33.0. Prior: 2026-12-22 (v5.33 rootDSE fix -- UAT-266-11 moves FAIL to PASS on a live re-measure against the lab Samba DC after the Kerberos rootDSE read became a BASE-scope search, ledger 261222-kerberos-rootdse-read-subtree-scope. No version bump. Prior: 2026-12-22 (v5.33 live HUMAN-UAT batch -- UAT-262-14 and UAT-265-12 PASS on live chaos-lab runs, UAT-266-11 FAIL (live Samba DC: the rootDSE read fails, ledger 261222-kerberos-rootdse-read-subtree-scope); dated Notes on UAT-266-07; UAT-262-15 and UAT-264-17 stay SKIP GAP pending the operator's theme walk. No version bump. Prior: 2026-12-22 (Phase 266 plan 09 -- Series 266 API and Identity Detection Truth added: 13 cases, 12 PASS on cited test nodes run in plan 266-09 (UAT-266-13, the impacket-only Kerberos wire proofs, CI-EXEMPT) and UAT-266-11, the live KDC measurement, SKIP GAP owed to 266-HUMAN-UAT.md item 1. No version bump. Prior: 2026-12-22 (Phase 265 plan 10 -- Series 265 Mail and Broker Detection Truth added: 12 cases, 11 PASS on cited test nodes run in plan 265-10 and UAT-265-12, the live chaos-lab re-measure, SKIP DEFERRED to unit-test nodes (HUMAN-UAT, needs Docker); dated Notes on UAT-36-02 and UAT-228-06, Result lines unchanged. No version bump. Prior: 2026-12-22 (Phase 264 plan 08 -- Series 264 Sensor History Truth added: 17 cases, 16 PASS on cited test nodes and vitest titles run in plan 264-08 and UAT-264-17, the on-screen appearance walk, SKIP GAP; UAT-108-01 reworded and re-run (enroll prints no token, stderr push-credential pointer) and UAT-111-01 re-run with the new two-step empty-state copy and the six-column table, each with a dated Note. No version bump. Prior: 2026-12-22 (Phase 263 plan 09 -- Series 263 CBOM and Compliance Assertion Truth added: 16 cases, all PASS on cited test nodes run in plan 263-09; dated Notes on UAT-COMPLY-52-01, UAT-81-03, UAT-81-04 and UAT-255-12 (the FIPS status value set, Active-only CMVP coverage and the HTTP/UNKNOWN contract changed; Result lines unchanged); the stale test count in UAT-81-03 corrected. No version bump. Prior: 2026-12-22 (Phase 262 review WR-02 fix -- UAT-262-16 added, PASS on two cited test nodes: one engagement's report no longer shows a lifecycle change built from another engagement's row on a shared host:port. Prior: 2026-12-21 (Phase 262 plan 12 -- Series 262 Hardware Scan Scoping added: 15 cases, 13 PASS on cited test nodes and 2 SKIP GAP owed to 262-HUMAN-UAT.md (the live two-scan reproduction and the on-screen fleet labels); dated Notes on UAT-154-03, UAT-195-06 and UAT-7-40. Prior: 2026-12-21 (Post-release -- v5.32.0 published 2026-12-21. UAT-1-02 re-executed against the published 5.32.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-261-11 moves from SKIP DEFERRED to PASS on the same evidence. Prior: 2026-12-10 (Phase 261 plan 11 -- Series 261 Release 5.32.0 added: 11 cases, 10 PASS and UAT-261-11, the published release, SKIP DEFERRED until plan 261-14; dated Notes on UAT-259-03, JSA11200 now read, and UAT-259-04, dates moved to 2026-12-10. Prior: 2026-12-10 (Release 5.32.0. Version bumped to 5.32.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.31.0 run) to SKIP DEFERRED until it is re-executed against the published 5.32.0. Prior: 2026-12-10 (Phase 261 -- towncrier step retired from `docs/release-process.md`: UAT-84-05 step 4 now greps 'test_changelog_' and re-runs PASS on all four checks; UAT-84-02, whose towncrier draft build no longer exists, moves PASS to SKIP (DEFERRED) on tests/test_changelog_5280_section.py::test_fragments_consumed with a dated note). Prior: 2026-12-10 (Phase 261 -- six stale results re-run or re-dispositioned and UAT-251-17/18 PASS per the 2026-12-07 walkthrough: UAT-96-02 and UAT-96-03 move FAIL to PASS on a live re-run with a counting listener on 127.0.0.1:20100 and [::1]:20100 seeing 0 requests, plus the tests/test_fuzz_cli_safety.py nodes; UAT-118-01 and UAT-118-03 move SKIP to PASS on main Python CI run 48463231779, required job Windows Sensor E2E success; UAT-118-04 and UAT-143-03 move SKIP to PASS on v5.31.0 release run 47708652967; UAT-251-17 and UAT-251-18 move SKIP DEFERRED to PASS on 256-HUMAN-UAT.md items 5a and 5b. No version bump. Prior: 2026-12-10 (Phase 260 close -- UAT-260-15 moves from SKIP (GAP) to PASS on 260-HUMAN-UAT.md items 1-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/260-security-and-gate-integrity/260-evidence/human-uat/); two cosmetic Schedules badge findings ledgered (261210-schedules-failed-badge-hover-and-width, 261210-schedules-status-badge-contrast). No version bump. Prior: 2026-12-09 (Phase 260 -- SECG-01..07. Series 260 added: 15 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 260-13, 1 SKIP (UAT-260-15, GAP: the live Schedules badge walkthrough owed to 260-HUMAN-UAT.md). No version bump. Prior: 2026-12-09 (Phase 259 close -- UAT-259-13 moves from SKIP (GAP) to PASS on 259-HUMAN-UAT.md items 2-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/259-firmware-cve-reach/259-evidence/human-uat/); its step 3 now runs the no-hardware scan into a separate database. No version bump. Prior: 2026-12-09 (Phase 259 -- Firmware CVE Reach, HWCVE-01..04. Series 259 added: 13 cases, 12 PASS on cited test nodes and vitest `it()` names run in plan 259-09 (UAT-259-12 records the live hwcompat lab run of plan 259-07 in its Notes), 1 SKIP (GAP): the live Export PDF walkthrough owed to 259-HUMAN-UAT.md. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iteration 3 -- UAT-258-19 and UAT-258-21 re-run with new nodes: a minimal console config records its calibration, a sensor.yaml is refused on its enrolment keys, `./config.yaml` pairs only with the cwd default database, a bad `--config` creates no database, the webhook like-for-like delta follows the Slack/email rule, the change is logged at WARNING; Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iterations 1 and 2 -- Series 258 gains UAT-258-19 (`quirk sensor merge` config resolution, bad `--config` exits non-zero), UAT-258-20 (every view of pushed sensor rows uses the merge calibration, mixed window included) and UAT-258-21 (Trends calibration change, like-for-like alert trigger), all PASS on cited nodes; UAT-258-04, 05, 07 and 13 reworded and re-run, Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 -- One Calibration Profile, CAL-01..06, SCORE-23. Series 258 added: 18 cases, 13 PASS on cited test nodes and vitest `it()` names run in plan 258-15, 5 SKIP (GAP): four live dashboard walkthroughs owed to 258-HUMAN-UAT.md and the measured score numbers. UAT-247-04 and UAT-248-02 had their cited nodes re-pointed in plan 258-10 (inverted STAB-04 nodes, sensor envelope 1.2.0); both Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 257 close -- UAT-257-09, UAT-257-11, UAT-257-15, UAT-257-18 and UAT-257-19 move from SKIP (GAP) to PASS on 257-HUMAN-UAT.md (2026-12-08): item 1 operator-led (step 3 N/A, the Executive page has no endpoint count), items 2-5 automated at the operator's request; UAT-257-15 and UAT-257-19 pass after the resolver-path SERVFAIL NS fix 73031d32. No version bump. Prior: 2026-12-08 (Phase 257 -- Score Inputs, SCORE-15..22, SCORE-24..27. Series 257 added: 19 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 257-15, 5 SKIP (GAP): four live walkthroughs owed to 257-HUMAN-UAT.md and the measured score numbers. UAT-235.3-07 reworded to the equal-score rule and re-run (Result stays PASS); notes added to UAT-33-03, UAT-33-05 and UAT-234-02. No version bump. Prior: 2026-12-08 (Phase 256 close -- UAT-256-14, UAT-256-15 and UAT-256-16 move from SKIP (GAP) to PASS on the operator-led live walkthrough recorded in 256-HUMAN-UAT.md (scratch config and DB); UAT-256-13 stays SKIP (GAP). Live defects found are ledgered (261208-*), none in Series 256 cases. No version bump. Prior: 2026-12-07 (Phase 256 -- Report and Dashboard Agreement, AGREE-01..07. Series 256 added: 16 cases, 12 PASS on cited test nodes and vitest it() names run in plan 256-16 and 4 SKIP (GAP): the measured score numbers, the live Identity-card walkthrough, the live broker lab reproduction and the dashboard Export PDF. Dated notes added to UAT-236-07, UAT-238-08, UAT-255-13, UAT-7-34 and UAT-7-35, whose text Phase 256 made partly stale; What to test reworded in UAT-236-07 and UAT-255-13; no Result line changed. No version bump. Prior: 2026-12-06 (Phase 255 -- Classification and CBOM Correctness, CLASS-01..07, CBOM-05, DOCS-06..08. Series 255 added: 16 cases; UAT-255-01..15 PASS on cited test nodes run in plan 255-12, UAT-255-16 SKIP (GAP) for the measured score numbers. Dated notes added to UAT-5-20, UAT-234-05, UAT-235-10 and UAT-236-01, whose text Phase 255 made partly stale; no Result line changed. No version bump. Prior: 2026-12-06 (Post-release -- v5.31.0 published. UAT-1-02 re-executed against the published 5.31.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-06 (Release 5.31.0. Version bumped to 5.31.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.1 run) to SKIP DEFERRED until it is re-executed against the published 5.31.0. Prior: 2026-12-06 (Phase 254 -- Release 5.31.0, LAB-07, REL-19. Series 254 added: 6 cases, all PASS: four on cited test nodes run in plan 254-05 and two (UAT-254-04 live core scan, UAT-254-05 segmented-network and compare_discovery commands) on a live chaos-lab run in plan 254-05 with a scratch config and database, plus cited nodes. No version bump. Prior: 2026-12-06 (Phase 253 close -- UAT-253-15 moves from SKIP DEFERRED to PASS on the live hwcompat walkthrough (scratch config/DB). No version bump. Prior: 2026-12-06 (Phase 253 -- Hardware Surfaces and Catalog Identity, HWSURF-01..04, HWCAT-01. Series 253 added: 15 cases, 14 PASS on cited test nodes (and vitest it() names) run in plan 253-07, UAT-253-06 (the real Chromium PDF text probe) among them as CI-EXEMPT, and 1 SKIP walkthrough DEFERRED to automated nodes (live legs pending in 253-HUMAN-UAT.md); UAT-128-02, UAT-136-02 and UAT-142-01 reworded to the shipped planning-window and CVE no-match strings with dated Notes, Result lines unchanged. No version bump. Prior: 2026-12-06 (Phase 252 close -- UAT-252-17 and UAT-252-18 move from SKIP DEFERRED to PASS on the live hwcompat walkthrough (UDP/161 wire tap, scratch DB). No version bump. Prior: 2026-12-06 (Phase 252 -- SNMP and Fingerprint Truth, SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02. Series 252 added: 18 cases, 16 PASS on cited test nodes (and vitest it() names) run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 252-HUMAN-UAT.md); UAT-139-02 carries a Note that authNoPriv is now labelled v3 authNoPriv, Result line unchanged. No version bump. Prior: 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))))))))))))))))))
+**Last Updated:** 2026-12-29 (Phase 279: Series 279 added, 34 cases, 31 PASS on nodes run at 0749bbe7 and 3 SKIP GAP for what was not shown; UAT-278-66 flipped from SKIP GAP to PASS because the Data in Motion tab now shows the HIGH; UAT-7-37 and notes of UAT-278-63, UAT-236 and UAT-256 follow the new labels. Prior: 2026-12-28 Phase 278 review fixes: Series 278 grows from 52 to 66 cases; UAT-278-53 to UAT-278-63 are PASS on nodes run at 9c094041 on sslyze 6.3.1 and 7.1.0, UAT-278-64 to UAT-278-66 are SKIP GAP for what was not shown; UAT-278-39 states that a relative server URL gives no row. Earlier: Phase 278 plan 278-11: Series 278 added, 52 cases, 45 PASS on nodes run at d32b5582 and UAT-278-46 to UAT-278-52 SKIP GAP for the limits the phase could not show; UAT-277-20 and UAT-277-21 changed from GAP to PASS because Phase 278 closed them; UAT-94-04 gate updated to the row name unauthenticated_operations. Earlier: Phase 277 plan 277-08: Series 277 added, 22 cases, 19 PASS on nodes run in plan 277-08 and on the live lab run of 2026-12-28, and UAT-277-20 to UAT-277-22 SKIP GAP, the Broker, Certificate Key and API Target Truth series). Prior: 2026-12-27 (Phase 276 verification fix: UAT-276-18 added, PASS, a weak Kerberos encryption type is resolved only when its own realm was read again). Prior: 2026-12-27 (Phase 276 re-review fix pass: UAT-276-17 added, PASS on nodes run in the pass; UAT-276-16 cites a renamed test node). Prior: 2026-12-27 (Phase 276 review fix pass: UAT-276-14 to UAT-276-16 added, 3 cases, all PASS on nodes run in the fix pass: the DNSKEY not-heard row, the Kerberos no-etypes closure refusal, partial DS MISMATCH, partial AD CS search and resolver reach). Prior: 2026-12-27 (Phase 276 plan 11: Series 276 added, 13 cases, 11 PASS on nodes run in plan 276-11 and UAT-276-12 and UAT-276-13 SKIP GAP, the Identity Scanner Truth series; older notes on UAT-5-20, UAT-80-05, UAT-257-15 and UAT-266-09 corrected with Result lines unchanged). Prior: 2026-12-27 (Release 5.34.1 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.1. Prior: 2026-12-27 (Phase 275, Release 5.34.1: Series 275 added, 4 cases, all PASS; UAT-268-11 and UAT-271-09 move SKIP GAP to PASS on their 2026-12-26 live records; UAT-1-02 moves PASS to SKIP DEFERRED until it is re-executed against the published 5.34.1. Prior: 2026-12-27 (Release 5.34.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.0. Prior: 2026-12-27 (Release 5.34.0. Version bumped to 5.34.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.33.0 run) to SKIP DEFERRED until it is re-executed against the published 5.34.0. Prior: 2026-12-25 (Phase 273 plan 06: Series 273 added, 10 cases, 9 PASS on nodes run in plan 273-06 and UAT-273-05 SKIP GAP, the Generated CLI Reference series; UAT-224-10 Notes gained a Phase 273 addendum with its Result line unchanged. Prior: 2026-12-24 (Phase 272 plan 07: Series 272 added, 8 cases, 7 PASS on nodes run in plan 272-07 and UAT-272-08 SKIP GAP, the Finding Identity and Closure Truth series. Prior: 2026-12-24 (271 code-review fixes: Series 271 cases UAT-271-01, 06, 08 and 09 updated for A-11, the alg_confusion control-token check. Prior: 2026-12-24 (Phase 271 plan 07: Series 271 added, 9 cases, 7 PASS on nodes run in plan 271-07 and UAT-271-08 and UAT-271-09 SKIP GAP, the REST Fuzz Findings and SCORING_VERSION 4.2 series. Prior: 2026-12-24 (Phase 270 plan 09: Series 270 added, 9 cases, all PASS on nodes run in plan 270-09, the Notifications and Ticketing Truth series. Prior: 2026-12-24 (Phase 269 plan 10: Series 269 added, 9 cases, 8 PASS and UAT-269-09 SKIP GAP; the Effective config walkthrough prose now says Raw JSON. Prior: 2026-12-24 (Phase 268 close: Series 268 added, 11 cases, 10 PASS and UAT-268-11 SKIP GAP for the live export and Compare walk. Prior: 2026-12-23 (Release 5.33.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.33.0. Prior: 2026-12-23 (Phase 267 D-08: the Phase 258 walkthrough ran on 5.33.0 code; UAT-258-06, -10, -14 and -17 move SKIP GAP to PASS on the operator's light, dark and VoiceOver check, UAT-258-18 to PASS on the frozen-clock re-measure. Prior: 2026-12-23 (Release 5.33.0. Version bumped to 5.33.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.32.0 run) to SKIP DEFERRED until it is re-executed against the published 5.33.0. Prior: 2026-12-22 (v5.33 rootDSE fix -- UAT-266-11 moves FAIL to PASS on a live re-measure against the lab Samba DC after the Kerberos rootDSE read became a BASE-scope search, ledger 261222-kerberos-rootdse-read-subtree-scope. No version bump. Prior: 2026-12-22 (v5.33 live HUMAN-UAT batch -- UAT-262-14 and UAT-265-12 PASS on live chaos-lab runs, UAT-266-11 FAIL (live Samba DC: the rootDSE read fails, ledger 261222-kerberos-rootdse-read-subtree-scope); dated Notes on UAT-266-07; UAT-262-15 and UAT-264-17 stay SKIP GAP pending the operator's theme walk. No version bump. Prior: 2026-12-22 (Phase 266 plan 09 -- Series 266 API and Identity Detection Truth added: 13 cases, 12 PASS on cited test nodes run in plan 266-09 (UAT-266-13, the impacket-only Kerberos wire proofs, CI-EXEMPT) and UAT-266-11, the live KDC measurement, SKIP GAP owed to 266-HUMAN-UAT.md item 1. No version bump. Prior: 2026-12-22 (Phase 265 plan 10 -- Series 265 Mail and Broker Detection Truth added: 12 cases, 11 PASS on cited test nodes run in plan 265-10 and UAT-265-12, the live chaos-lab re-measure, SKIP DEFERRED to unit-test nodes (HUMAN-UAT, needs Docker); dated Notes on UAT-36-02 and UAT-228-06, Result lines unchanged. No version bump. Prior: 2026-12-22 (Phase 264 plan 08 -- Series 264 Sensor History Truth added: 17 cases, 16 PASS on cited test nodes and vitest titles run in plan 264-08 and UAT-264-17, the on-screen appearance walk, SKIP GAP; UAT-108-01 reworded and re-run (enroll prints no token, stderr push-credential pointer) and UAT-111-01 re-run with the new two-step empty-state copy and the six-column table, each with a dated Note. No version bump. Prior: 2026-12-22 (Phase 263 plan 09 -- Series 263 CBOM and Compliance Assertion Truth added: 16 cases, all PASS on cited test nodes run in plan 263-09; dated Notes on UAT-COMPLY-52-01, UAT-81-03, UAT-81-04 and UAT-255-12 (the FIPS status value set, Active-only CMVP coverage and the HTTP/UNKNOWN contract changed; Result lines unchanged); the stale test count in UAT-81-03 corrected. No version bump. Prior: 2026-12-22 (Phase 262 review WR-02 fix -- UAT-262-16 added, PASS on two cited test nodes: one engagement's report no longer shows a lifecycle change built from another engagement's row on a shared host:port. Prior: 2026-12-21 (Phase 262 plan 12 -- Series 262 Hardware Scan Scoping added: 15 cases, 13 PASS on cited test nodes and 2 SKIP GAP owed to 262-HUMAN-UAT.md (the live two-scan reproduction and the on-screen fleet labels); dated Notes on UAT-154-03, UAT-195-06 and UAT-7-40. Prior: 2026-12-21 (Post-release -- v5.32.0 published 2026-12-21. UAT-1-02 re-executed against the published 5.32.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-261-11 moves from SKIP DEFERRED to PASS on the same evidence. Prior: 2026-12-10 (Phase 261 plan 11 -- Series 261 Release 5.32.0 added: 11 cases, 10 PASS and UAT-261-11, the published release, SKIP DEFERRED until plan 261-14; dated Notes on UAT-259-03, JSA11200 now read, and UAT-259-04, dates moved to 2026-12-10. Prior: 2026-12-10 (Release 5.32.0. Version bumped to 5.32.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.31.0 run) to SKIP DEFERRED until it is re-executed against the published 5.32.0. Prior: 2026-12-10 (Phase 261 -- towncrier step retired from `docs/release-process.md`: UAT-84-05 step 4 now greps 'test_changelog_' and re-runs PASS on all four checks; UAT-84-02, whose towncrier draft build no longer exists, moves PASS to SKIP (DEFERRED) on tests/test_changelog_5280_section.py::test_fragments_consumed with a dated note). Prior: 2026-12-10 (Phase 261 -- six stale results re-run or re-dispositioned and UAT-251-17/18 PASS per the 2026-12-07 walkthrough: UAT-96-02 and UAT-96-03 move FAIL to PASS on a live re-run with a counting listener on 127.0.0.1:20100 and [::1]:20100 seeing 0 requests, plus the tests/test_fuzz_cli_safety.py nodes; UAT-118-01 and UAT-118-03 move SKIP to PASS on main Python CI run 48463231779, required job Windows Sensor E2E success; UAT-118-04 and UAT-143-03 move SKIP to PASS on v5.31.0 release run 47708652967; UAT-251-17 and UAT-251-18 move SKIP DEFERRED to PASS on 256-HUMAN-UAT.md items 5a and 5b. No version bump. Prior: 2026-12-10 (Phase 260 close -- UAT-260-15 moves from SKIP (GAP) to PASS on 260-HUMAN-UAT.md items 1-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/260-security-and-gate-integrity/260-evidence/human-uat/); two cosmetic Schedules badge findings ledgered (261210-schedules-failed-badge-hover-and-width, 261210-schedules-status-badge-contrast). No version bump. Prior: 2026-12-09 (Phase 260 -- SECG-01..07. Series 260 added: 15 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 260-13, 1 SKIP (UAT-260-15, GAP: the live Schedules badge walkthrough owed to 260-HUMAN-UAT.md). No version bump. Prior: 2026-12-09 (Phase 259 close -- UAT-259-13 moves from SKIP (GAP) to PASS on 259-HUMAN-UAT.md items 2-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/259-firmware-cve-reach/259-evidence/human-uat/); its step 3 now runs the no-hardware scan into a separate database. No version bump. Prior: 2026-12-09 (Phase 259 -- Firmware CVE Reach, HWCVE-01..04. Series 259 added: 13 cases, 12 PASS on cited test nodes and vitest `it()` names run in plan 259-09 (UAT-259-12 records the live hwcompat lab run of plan 259-07 in its Notes), 1 SKIP (GAP): the live Export PDF walkthrough owed to 259-HUMAN-UAT.md. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iteration 3 -- UAT-258-19 and UAT-258-21 re-run with new nodes: a minimal console config records its calibration, a sensor.yaml is refused on its enrolment keys, `./config.yaml` pairs only with the cwd default database, a bad `--config` creates no database, the webhook like-for-like delta follows the Slack/email rule, the change is logged at WARNING; Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iterations 1 and 2 -- Series 258 gains UAT-258-19 (`quirk sensor merge` config resolution, bad `--config` exits non-zero), UAT-258-20 (every view of pushed sensor rows uses the merge calibration, mixed window included) and UAT-258-21 (Trends calibration change, like-for-like alert trigger), all PASS on cited nodes; UAT-258-04, 05, 07 and 13 reworded and re-run, Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 -- One Calibration Profile, CAL-01..06, SCORE-23. Series 258 added: 18 cases, 13 PASS on cited test nodes and vitest `it()` names run in plan 258-15, 5 SKIP (GAP): four live dashboard walkthroughs owed to 258-HUMAN-UAT.md and the measured score numbers. UAT-247-04 and UAT-248-02 had their cited nodes re-pointed in plan 258-10 (inverted STAB-04 nodes, sensor envelope 1.2.0); both Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 257 close -- UAT-257-09, UAT-257-11, UAT-257-15, UAT-257-18 and UAT-257-19 move from SKIP (GAP) to PASS on 257-HUMAN-UAT.md (2026-12-08): item 1 operator-led (step 3 N/A, the Executive page has no endpoint count), items 2-5 automated at the operator's request; UAT-257-15 and UAT-257-19 pass after the resolver-path SERVFAIL NS fix 73031d32. No version bump. Prior: 2026-12-08 (Phase 257 -- Score Inputs, SCORE-15..22, SCORE-24..27. Series 257 added: 19 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 257-15, 5 SKIP (GAP): four live walkthroughs owed to 257-HUMAN-UAT.md and the measured score numbers. UAT-235.3-07 reworded to the equal-score rule and re-run (Result stays PASS); notes added to UAT-33-03, UAT-33-05 and UAT-234-02. No version bump. Prior: 2026-12-08 (Phase 256 close -- UAT-256-14, UAT-256-15 and UAT-256-16 move from SKIP (GAP) to PASS on the operator-led live walkthrough recorded in 256-HUMAN-UAT.md (scratch config and DB); UAT-256-13 stays SKIP (GAP). Live defects found are ledgered (261208-*), none in Series 256 cases. No version bump. Prior: 2026-12-07 (Phase 256 -- Report and Dashboard Agreement, AGREE-01..07. Series 256 added: 16 cases, 12 PASS on cited test nodes and vitest it() names run in plan 256-16 and 4 SKIP (GAP): the measured score numbers, the live Identity-card walkthrough, the live broker lab reproduction and the dashboard Export PDF. Dated notes added to UAT-236-07, UAT-238-08, UAT-255-13, UAT-7-34 and UAT-7-35, whose text Phase 256 made partly stale; What to test reworded in UAT-236-07 and UAT-255-13; no Result line changed. No version bump. Prior: 2026-12-06 (Phase 255 -- Classification and CBOM Correctness, CLASS-01..07, CBOM-05, DOCS-06..08. Series 255 added: 16 cases; UAT-255-01..15 PASS on cited test nodes run in plan 255-12, UAT-255-16 SKIP (GAP) for the measured score numbers. Dated notes added to UAT-5-20, UAT-234-05, UAT-235-10 and UAT-236-01, whose text Phase 255 made partly stale; no Result line changed. No version bump. Prior: 2026-12-06 (Post-release -- v5.31.0 published. UAT-1-02 re-executed against the published 5.31.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-06 (Release 5.31.0. Version bumped to 5.31.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.1 run) to SKIP DEFERRED until it is re-executed against the published 5.31.0. Prior: 2026-12-06 (Phase 254 -- Release 5.31.0, LAB-07, REL-19. Series 254 added: 6 cases, all PASS: four on cited test nodes run in plan 254-05 and two (UAT-254-04 live core scan, UAT-254-05 segmented-network and compare_discovery commands) on a live chaos-lab run in plan 254-05 with a scratch config and database, plus cited nodes. No version bump. Prior: 2026-12-06 (Phase 253 close -- UAT-253-15 moves from SKIP DEFERRED to PASS on the live hwcompat walkthrough (scratch config/DB). No version bump. Prior: 2026-12-06 (Phase 253 -- Hardware Surfaces and Catalog Identity, HWSURF-01..04, HWCAT-01. Series 253 added: 15 cases, 14 PASS on cited test nodes (and vitest it() names) run in plan 253-07, UAT-253-06 (the real Chromium PDF text probe) among them as CI-EXEMPT, and 1 SKIP walkthrough DEFERRED to automated nodes (live legs pending in 253-HUMAN-UAT.md); UAT-128-02, UAT-136-02 and UAT-142-01 reworded to the shipped planning-window and CVE no-match strings with dated Notes, Result lines unchanged. No version bump. Prior: 2026-12-06 (Phase 252 close -- UAT-252-17 and UAT-252-18 move from SKIP DEFERRED to PASS on the live hwcompat walkthrough (UDP/161 wire tap, scratch DB). No version bump. Prior: 2026-12-06 (Phase 252 -- SNMP and Fingerprint Truth, SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02. Series 252 added: 18 cases, 16 PASS on cited test nodes (and vitest it() names) run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 252-HUMAN-UAT.md); UAT-139-02 carries a Note that authNoPriv is now labelled v3 authNoPriv, Result line unchanged. No version bump. Prior: 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))))))))))))))))))
 added: 7 cases, six PASS on local evidence and UAT-220-07 (the live D-15 branch demonstration) SKIP
 DEFERRED to a unit-test node, with its live legs recorded in `220-VERIFICATION.md` by 220-08. UAT-28-01
 reworded for the moto S3 server (Result line unchanged), and two historical "permanently withdrawn
@@ -4440,7 +4440,7 @@ That bullet is UAT-7-32's own subject and is structurally browser-only (Phase 20
 1. Navigate to `http://127.0.0.1:8512/findings`
 2. Locate the Protocol dropdown filter (near the Severity filter)
 3. Note default selection ("All Protocols" or equivalent)
-4. Select "KERBEROS" from the dropdown
+4. Select "Kerberos" from the dropdown (labelled KERBEROS before Phase 279)
 5. Observe table updates
 6. Select "TLS" from the dropdown
 7. Select "All Protocols" to reset
@@ -4450,9 +4450,9 @@ That bullet is UAT-7-32's own subject and is structurally browser-only (Phase 20
 **Pass Criteria:**
 - Protocol dropdown visible on Findings page alongside existing Severity filter
 - Default shows all findings ("All Protocols")
-- Selecting "KERBEROS" shows only Kerberos findings (or empty state if none)
+- Selecting "Kerberos" shows only Kerberos findings (or empty state if none)
 - Selecting "TLS" shows only TLS findings
-- Options include: ALL / TLS / SSH / HTTP / KERBEROS / SAML / DNSSEC
+- Options include: All Protocols / TLS / SSH / HTTP / Kerberos / SAML/OIDC / DNSSEC (28 options in six groups since Phase 279, see UAT-279-08)
 - Filter combines with Severity filter (both applied simultaneously)
 - Selecting "All Protocols" restores full findings list
 
@@ -35253,7 +35253,7 @@ cd src/dashboard && npx vitest run src/lib/__tests__/coverage-reason.test.ts src
 
 **Result:** - [x] PASS (2026-11-16 all cited nodes passed in the plan 236-08 run -- covered by `tests/test_dashboard_scoring_findings.py::test_container_findings_match_report_titles_and_severities` and `tests/test_cross_surface_parity.py::test_xsurf236_container_critical_headline_parity` and `tests/test_severity_divergence_behaviour.py::test_every_residual_is_dispositioned`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-11-16  **Tester:** Automated (Phase 236 plan 08)
-**Notes:** Plan 236-06. Pass A replay moved the dashboard from 42 to 27, equal to the report. The Findings page protocol filter has no CONTAINER option yet.
+**Notes:** Plan 236-06. Pass A replay moved the dashboard from 42 to 27, equal to the report. The Findings page protocol filter had no CONTAINER option when this case was written; since Phase 279 it has a Containers option, see UAT-279-08.
 
 ### UAT-236-05: The scheduled-scan drift score equals the Trends page score
 
@@ -39767,7 +39767,7 @@ PYTHONPATH=<scratch>/base256 .venv/bin/python .planning/phases/256-report-and-da
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-08  **Tester:** Operator walkthrough (256-HUMAN-UAT.md, 2026-12-07), recorded by Claude at the Phase 256 close
-**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 256 close on the operator-led live walkthrough (scratch config and DB, lab profiles dnssec, smime, adcs, broker): six cards rendered; the S/MIME card carried its 2 HIGH; the AD CS card carried the one coverage-gap INFO, which is everything the live scan produced; the SMIME, ADCS and BROKER filter options each showed only their rows. The missing live AD CS HIGHs are scanner defects, not card defects: ledger 261208-adcs-ca-certificate-binary-option-silently-dropped and 261110-adcs-minimal-key-size-attr-aborts-template-enumeration; the AD CS card reading "Clean" is 261208-adcs-identity-card-clean-when-enumeration-failed. The S/MIME titles now match the oracle live. Previous: HUMAN-UAT. The S/MIME and AD CS chaos-lab titles in the oracle files were derived from source and are marked unverified-live.
+**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 256 close on the operator-led live walkthrough (scratch config and DB, lab profiles dnssec, smime, adcs, broker): six cards rendered; the S/MIME card carried its 2 HIGH; the AD CS card carried the one coverage-gap INFO, which is everything the live scan produced; the SMIME, ADCS and BROKER filter options each showed only their rows. The missing live AD CS HIGHs are scanner defects, not card defects: ledger 261208-adcs-ca-certificate-binary-option-silently-dropped and 261110-adcs-minimal-key-size-attr-aborts-template-enumeration; the AD CS card reading "Clean" is 261208-adcs-identity-card-clean-when-enumeration-failed (since Phase 279 no card reads Clean and a card with one INFO finding reads Info only, see UAT-279-01 and UAT-279-02). The S/MIME titles now match the oracle live. Previous: HUMAN-UAT. The S/MIME and AD CS chaos-lab titles in the oracle files were derived from source and are marked unverified-live.
 
 ### UAT-256-15: The broker chaos-lab reproduction shows one weak-cipher finding per endpoint
 
@@ -45925,7 +45925,7 @@ cd src/dashboard && npx vitest run src/pages/__tests__/print-openapi-findings-27
 
 **Result:** - [x] PASS (2026-12-28 3 cited nodes, 3 test items passed on sslyze 6.3.1 and 3 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_motion_weak_no_version_278.py::test_a_weak_verdict_without_a_version_is_a_weak_suite_row_not_tls_not_confirmed` and `tests/test_motion_weak_no_version_278.py::test_a_row_with_no_version_and_no_verdict_is_still_tls_not_confirmed` and `tests/test_motion_weak_no_version_278.py::test_the_names_in_the_text_are_the_validated_ones_never_the_raw_column`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
-**Notes:** The tab still shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict; see UAT-278-66 and ledger row 261222-motion-tab-reads-evaluator-findings.
+**Notes:** When this case was written the tab still showed LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict; since Phase 279 both are HIGH, see UAT-278-66 and UAT-279-20 and ledger row 261222-motion-tab-reads-evaluator-findings.
 
 ### UAT-278-64: Real mail servers and brokers with a connection limit were not scanned after the review fixes
 
@@ -45965,21 +45965,654 @@ cd src/dashboard && npx vitest run src/pages/__tests__/print-openapi-findings-27
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
 **Notes:** Stated as a limit in docs/operators-guide.md (Email scanner) and in ledger row 261228-mail-suite-check-random-refusals-can-read-clean. A peer with a fixed connection limit was not seen to read clean.
 
-### UAT-278-66: The Data in Motion tab shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict
+### UAT-278-66: The Data in Motion tab shows HIGH for a broker row with a weak verdict and for a mail row with a version and a weak verdict
 
 **ID:** UAT-278-66
-**Title:** The Data in Motion tab shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict
-**Maps to:** SCORE-29, plan 278-14
+**Title:** The Data in Motion tab shows HIGH for a broker row with a weak verdict and for a mail row with a version and a weak verdict
+**Maps to:** SCORE-29, plan 278-14, DASH-19, plan 279-06
 
-**What to test:** Open the Data in Motion tab for a scan with a broker row whose verdict is weak, and for a mail row with a TLS version and verdict weak, and compare it with the Findings list.
+**What to test:** Open the Data in Motion tab for a scan with a broker row whose verdict is weak, and for a mail row with a TLS version and verdict weak, and compare it with the Findings list. Both rows are HIGH on the tab, with the evaluator's own text, as in Findings.
 
 **Steps:**
 ```
-(not fixed: the tab derives its own rows and shows LOW "is using TLS" where the Findings list shows the HIGH)
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 23 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low` and `tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port` and `tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** History: this case was SKIP GAP at the end of Phase 278, because the tab showed LOW "is using TLS" where the Findings list shows the HIGH. Phase 279 plan 279-06 fixed it (ledger row 261222-motion-tab-reads-evaluator-findings stays OPEN because the tab still derives its own rows). See UAT-279-20.
+
+## Series 279: Identity Cards, Findings Filters and QRAMM Areas (Phase 279 — v5.35)
+
+One case per observable behaviour of Phase 279. A PASS cites only tests that were run in plan 279-11 at the commit named in the case, nothing else counts. What was not shown is SKIP with GAP and the reason. Several cases rest on table driven or parenthesised test titles that a citation cannot hold: those say so in their Notes. Plans 279-09 and 279-10 also looked at the pages in Chrome and measured contrast and widths; that evidence is untracked and is named in a Notes line only where it is the only proof. The phase is on the branch v535-open and not on main.
+
+### UAT-279-01: A card with only MEDIUM, only LOW or only INFO findings reads Needs Review, Low Risk or Info only, never Clean
+
+**ID:** UAT-279-01
+**Title:** A card with only MEDIUM, only LOW or only INFO findings reads Needs Review, Low Risk or Info only, never Clean
+**Maps to:** DASH-17, D-01, D-02, plan 279-03
+
+**What to test:** Open the Identity page for a scan whose card holds only a MEDIUM finding, only a LOW finding or only INFO findings. The card reads Needs Review, Low Risk or Info only with the count of its findings, and the word Clean appears nowhere on the page. A severity the page does not know reads Needs Review.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/identity-card-labels-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"the word Clean is nowhere on the page, whatever the findings"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"a severity the page does not know reads Needs Review"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The whole label matrix of identity-card-labels-279.test.tsx is table driven (each title is a table row) and ran as a whole file in plan 279-11, exit 0; a table row title cannot be cited as a node.
+
+### UAT-279-02: A failed AD CS enumeration counts as a check that did not finish, and coverage-gap rows alone count nothing
+
+**ID:** UAT-279-02
+**Title:** A failed AD CS enumeration counts as a check that did not finish, and coverage-gap rows alone count nothing
+**Maps to:** DASH-17, D-03, D-17, plan 279-03
+
+**What to test:** An AD CS area that could not be enumerated is one check not completed, two failed areas of one directory are two, and a directory that only has the INFO coverage-gap rows counts none. A card with one INFO finding and no failed check reads Info only.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_adcs_each_failed_area_of_one_directory_is_its_own_check tests/test_identity_check_state_279.py::test_adcs_coverage_gap_rows_are_not_failed_checks tests/test_identity_check_state_279.py::test_twice_adcs_pair_and_area_rules
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_adcs_each_failed_area_of_one_directory_is_its_own_check` and `tests/test_identity_check_state_279.py::test_adcs_coverage_gap_rows_are_not_failed_checks` and `tests/test_identity_check_state_279.py::test_twice_adcs_pair_and_area_rules`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-03: A failed SAML target and a failed JWT target each count as one check of their own protocol
+
+**ID:** UAT-279-03
+**Title:** A failed SAML target and a failed JWT target each count as one check of their own protocol
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** A per-target failure of a running SAML or JWT phase counts one check per target for that protocol. A phase nobody answered leaves only an ADVISORY row and counts nothing, and healthy rows count nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_saml_jwt_failed_target_of_a_running_phase_counts_for_its_protocol tests/test_identity_check_state_279.py::test_saml_jwt_three_failed_targets_are_three_checks tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_nobody_answered_leaves_only_an_advisory_and_counts_nothing tests/test_identity_check_state_279.py::test_saml_jwt_healthy_rows_count_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 7 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_saml_jwt_failed_target_of_a_running_phase_counts_for_its_protocol` and `tests/test_identity_check_state_279.py::test_saml_jwt_three_failed_targets_are_three_checks` and `tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_nobody_answered_leaves_only_an_advisory_and_counts_nothing` and `tests/test_identity_check_state_279.py::test_saml_jwt_healthy_rows_count_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The two phase labels are parameters of the cited functions, so each cited name runs for SAML and for JWT.
+
+### UAT-279-04: A Kerberos check that got no usable answer counts as one check that did not finish
+
+**ID:** UAT-279-04
+**Title:** A Kerberos check that got no usable answer counts as one check that did not finish
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** A Kerberos row that lists no encryption types, an unknown realm and a KDC that did not reply each count one check. A preauth-less principal and an etype row are results, not failures, and every service detail the scanner writes is decided.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_kerberos_no_scan_error_groups_are_counted_from_the_detail tests/test_identity_check_state_279.py::test_kerberos_realm_unknown_and_kdc_no_reply_rows_count tests/test_identity_check_state_279.py::test_kerberos_results_are_not_failures tests/test_identity_check_state_279.py::test_kerberos_every_service_detail_literal_is_decided
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_kerberos_no_scan_error_groups_are_counted_from_the_detail` and `tests/test_identity_check_state_279.py::test_kerberos_realm_unknown_and_kdc_no_reply_rows_count` and `tests/test_identity_check_state_279.py::test_kerberos_results_are_not_failures` and `tests/test_identity_check_state_279.py::test_kerberos_every_service_detail_literal_is_decided`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-05: A phase refused for its configuration stays Skipped with its reason although refused rows were stored
+
+**ID:** UAT-279-05
+**Title:** A phase refused for its configuration stays Skipped with its reason although refused rows were stored
+**Maps to:** DASH-17, D-31, plan 279-03
+
+**What to test:** A SAML or JWT phase whose every entry was refused as invalid configuration counts nothing, so its card reads Skipped with the reason and not Incomplete.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_refused_as_a_whole_counts_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 1 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_refused_as_a_whole_counts_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The page half of this rule is a table row of identity-card-labels-279.test.tsx (the invalid-config row), run as a whole file, exit 0.
+
+### UAT-279-06: A card with a failed check says so under its label, and the empty state names the Incomplete cards
+
+**ID:** UAT-279-06
+**Title:** A card with a failed check says so under its label, and the empty state names the Incomplete cards
+**Maps to:** DASH-17, D-03, D-31, plan 279-03
+
+**What to test:** A pushed scan with no phase record and one failed check reads Incomplete with the note 1 check was not completed. The count of another protocol does not touch the card. The empty state puts its sentence about unfinished checks before the existing text and names the Incomplete cards in card order.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/identity-card-labels-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"a pushed scan with no coverage and one failed check reads Incomplete, not Not Scanned"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"an incomplete count of another protocol does not touch this card"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"puts the sentence before the existing text, naming the Incomplete cards in card order"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"no coverage at all reads Not Scanned"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-07: The scan response carries identity_checks, follows the segment filter and never echoes row text
+
+**ID:** UAT-279-07
+**Title:** The scan response carries identity_checks, follows the segment filter and never echoes row text
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** GET /api/scan/latest has an additive identity_checks list of protocol and count. It is empty for a healthy estate, narrows with ?segment=, counts a pushed scan per sensor and carries no host, error or detail text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_api_field_is_present_and_empty_for_a_healthy_estate tests/test_identity_check_state_279.py::test_api_field_counts_failed_checks_and_leaves_findings_alone tests/test_identity_check_state_279.py::test_segment_filter_narrows_identity_checks_to_the_segment tests/test_identity_check_state_279.py::test_pushed_rows_count_and_never_echo_their_text tests/test_identity_check_state_279.py::test_hostile_row_text_is_never_echoed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_api_field_is_present_and_empty_for_a_healthy_estate` and `tests/test_identity_check_state_279.py::test_api_field_counts_failed_checks_and_leaves_findings_alone` and `tests/test_identity_check_state_279.py::test_segment_filter_narrows_identity_checks_to_the_segment` and `tests/test_identity_check_state_279.py::test_pushed_rows_count_and_never_echo_their_text` and `tests/test_identity_check_state_279.py::test_hostile_row_text_is_never_echoed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The phase record stays scan wide when a segment is chosen; this is stated in docs/report-interpretation.md section 32.1 and no node shows the combined card.
+
+### UAT-279-08: The Findings protocol filter has one definition and a test goes red when a protocol has no option
+
+**ID:** UAT-279-08
+**Title:** The Findings protocol filter has one definition and a test goes red when a protocol has no option
+**Maps to:** DASH-18, D-05, D-20, plan 279-04
+
+**What to test:** Every protocol the scanners can store and the derivers can emit has exactly one option; only Other is the catch-all and it lists nothing; the layout equals the decided order; the harvest finds enough sites to not pass vacuously. The page lists the 28 options of the file whatever the findings are.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_protocol_options_279.py::test_a_protocol_is_in_exactly_one_option tests/test_finding_protocol_options_279.py::test_every_protocol_that_gives_a_finding_has_an_option tests/test_finding_protocol_options_279.py::test_option_layout_equals_the_ui_spec_order tests/test_finding_protocol_options_279.py::test_only_other_is_the_catch_all_and_it_lists_no_protocol tests/test_finding_protocol_options_279.py::test_the_stored_set_is_not_vacuous tests/test_finding_protocol_options_279.py::test_broker_and_email_options_equal_the_evaluator_sets
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 8 cited nodes, 8 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_protocol_options_279.py::test_a_protocol_is_in_exactly_one_option` and `tests/test_finding_protocol_options_279.py::test_every_protocol_that_gives_a_finding_has_an_option` and `tests/test_finding_protocol_options_279.py::test_option_layout_equals_the_ui_spec_order` and `tests/test_finding_protocol_options_279.py::test_only_other_is_the_catch_all_and_it_lists_no_protocol` and `tests/test_finding_protocol_options_279.py::test_the_stored_set_is_not_vacuous` and `tests/test_finding_protocol_options_279.py::test_broker_and_email_options_equal_the_evaluator_sets` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"lists the 28 options in the order of the definition file, whatever the findings are"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"takes the options from the file, never from a finding's protocol"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-09: An unlisted or lower-case protocol is reachable under Other and an option without rows gives the normal empty state
+
+**ID:** UAT-279-09
+**Title:** An unlisted or lower-case protocol is reachable under Other and an option without rows gives the normal empty state
+**Maps to:** DASH-18, D-06, D-07, plan 279-04
+
+**What to test:** The filter matches exactly: a lower-case tls is under Other and not under TLS. An option without rows gives one explanatory row that opens nothing.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"matches exactly: lower case tls is under Other and not under TLS"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"an option without rows gives one explanatory row that opens nothing"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-10: The filter announces how many findings match, and the menu works from the keyboard
+
+**ID:** UAT-279-10
+**Title:** The filter announces how many findings match, and the menu works from the keyboard
+**Maps to:** DASH-18, D-14, plan 279-04
+
+**What to test:** A polite status region says no findings, 1 finding or n findings match, over every page. The menu opens from the keyboard, End and Enter choose Other, Escape changes nothing and returns focus, and the group headings are named groups that cannot be focused.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"says how many findings match, for 0, 1 and n, over all pages"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"counts the rows of every page, not only the page on screen"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"is always mounted, polite, screen-reader only and empty while nothing filters"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"picks Other from the keyboard: open, End, Enter; Escape changes nothing and returns focus"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"puts the group headings in the menu as named groups that cannot be focused"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-11: The JWKS verification finding and failed SAML or JWT targets sit under Scan notices
+
+**ID:** UAT-279-11
+**Title:** The JWKS verification finding and failed SAML or JWT targets sit under Scan notices
+**Maps to:** DASH-18, D-28, D-32, plan 279-02
+
+**What to test:** The finding JWKS fetched with TLS certificate verification disabled is an ADVISORY row with the JWT source, and ADVISORY and ERROR protocols are the Scan notices option. A hosts-not-probed notice takes the source of the scanner it names.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_source_279.py::test_jwks_verification_finding_stays_jwt_and_is_a_notice_row tests/test_finding_source_279.py::test_notice_hosts_not_probed_findings_take_their_scanner tests/test_finding_source_279.py::test_rule_3_error_text_prefix_names_the_scanner
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_source_279.py::test_jwks_verification_finding_stays_jwt_and_is_a_notice_row` and `tests/test_finding_source_279.py::test_notice_hosts_not_probed_findings_take_their_scanner` and `tests/test_finding_source_279.py::test_rule_3_error_text_prefix_names_the_scanner`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The KUBERNETES option and source word is shared by two connectors; that is a ledger row, not a case.
+
+### UAT-279-12: Every finding has a quantum risk class set beside its sentence, and some findings have none
+
+**ID:** UAT-279-12
+**Title:** Every finding has a quantum risk class set beside its sentence, and some findings have none
+**Maps to:** DASH-19, D-08, D-18, plan 279-02
+
+**What to test:** The class table has exactly the keys of the impact map and each crypto class has its decided class; the text and the class are set by one statement; NULL and anonymous suites, checks not completed and OpenAPI findings have no class; every dashboard finding carries a class that agrees with its text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_risk_class_279.py::test_class_table_has_exactly_the_keys_of_algo_impact_map tests/test_finding_risk_class_279.py::test_every_crypto_class_has_the_decided_class tests/test_finding_risk_class_279.py::test_build_finding_sets_text_and_class_together tests/test_finding_risk_class_279.py::test_openapi_and_not_completed_findings_have_no_class tests/test_finding_risk_class_279.py::test_null_and_anonymous_weak_suite_findings_have_no_class_on_every_surface tests/test_finding_risk_class_279.py::test_every_dashboard_finding_carries_a_class_that_agrees_with_text tests/test_finding_risk_class_279.py::test_scan_latest_findings_carry_the_class
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 22 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_risk_class_279.py::test_class_table_has_exactly_the_keys_of_algo_impact_map` and `tests/test_finding_risk_class_279.py::test_every_crypto_class_has_the_decided_class` and `tests/test_finding_risk_class_279.py::test_build_finding_sets_text_and_class_together` and `tests/test_finding_risk_class_279.py::test_openapi_and_not_completed_findings_have_no_class` and `tests/test_finding_risk_class_279.py::test_null_and_anonymous_weak_suite_findings_have_no_class_on_every_surface` and `tests/test_finding_risk_class_279.py::test_every_dashboard_finding_carries_a_class_that_agrees_with_text` and `tests/test_finding_risk_class_279.py::test_scan_latest_findings_carry_the_class`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-13: The findings JSON file carries no quantum risk class and no new source
+
+**ID:** UAT-279-13
+**Title:** The findings JSON file carries no quantum risk class and no new source
+**Maps to:** DASH-19, D-09, D-19, plan 279-02
+
+**What to test:** The findings JSON file is written without the class key and its evaluator dicts carry no new source, and the finding keys are equal with the source the old code gave.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_risk_class_279.py::test_findings_json_has_no_class_key_and_html_input_is_untouched tests/test_finding_source_279.py::test_evaluator_dicts_and_findings_json_carry_no_new_source tests/test_finding_source_279.py::test_keys_are_equal_with_the_source_the_old_code_gave
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_risk_class_279.py::test_findings_json_has_no_class_key_and_html_input_is_untouched` and `tests/test_finding_source_279.py::test_evaluator_dicts_and_findings_json_carry_no_new_source` and `tests/test_finding_source_279.py::test_keys_are_equal_with_the_source_the_old_code_gave`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Plan 279-10 also compared the written findings JSON bytes of three estates before and after; its output is an untracked evidence file.
+
+### UAT-279-14: The badge takes its colour from the class, a finding without a class has a dash, and the column sorts by class
+
+**ID:** UAT-279-14
+**Title:** The badge takes its colour from the class, a finding without a class has a dash, and the column sorts by class
+**Maps to:** DASH-19, D-08, plan 279-05
+
+**What to test:** The Quantum Risk column shows the class word as a badge in the pair of its class. A sentence that says Vulnerable without a class gets no badge. An unknown class word counts as no class. The column sorts Vulnerable, At Risk, Safe, none.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the class word as a badge for Vulnerable, At Risk and Safe, with the pair of its class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"takes the colour from the class and not from the sentence"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"gives no badge when a sentence says Vulnerable but there is no class, and never shows the sentence"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"treats a class word the list does not know as no class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"sorts Vulnerable, At Risk, Safe, none ascending and the reverse descending"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-15: The drawer shows the class badge and the sentence, and the line Algorithm classified as is gone
+
+**ID:** UAT-279-15
+**Title:** The drawer shows the class badge and the sentence, and the line Algorithm classified as is gone
+**Maps to:** DASH-19, D-08, plan 279-05
+
+**What to test:** Open a finding. The drawer shows the badge and then the sentence as text, the badge alone when the text is only the class word, the sentence alone when there is no class, and no block with neither.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the badge and then the sentence as text"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the badge alone when the text is only the class word or missing"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the sentence alone when there is text and no class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows no block with neither"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** /print and the HTML report keep the sentence as text; an At Risk finding with an empty sentence shows a dash there (ledger row).
+
+### UAT-279-16: The Source column names the scanner of the row, a blank source reads Not recorded and an unknown code shows as sent
+
+**ID:** UAT-279-16
+**Title:** The Source column names the scanner of the row, a blank source reads Not recorded and an unknown code shows as sent
+**Maps to:** DASH-19, D-09, D-19, plan 279-05
+
+**What to test:** Every code the API can send has a label; an unknown code shows as sent; a blank, null, whitespace or missing source reads Not recorded; a code is never read off the object prototype; the search finds the class word and the source label.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the label for every code the API can send"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows an unknown code as sent"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows Not recorded for a blank, null, whitespace or missing source"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"does not read a code off the object prototype"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"finds the class word and the source label, and not the sentence or the code"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-17: Findings of errored rows, email, broker and container rows name their own scanner as source
+
+**ID:** UAT-279-17
+**Title:** Findings of errored rows, email, broker and container rows name their own scanner as source
+**Maps to:** DASH-19, D-19, D-32, plan 279-02
+
+**What to test:** Every protocol maps to its source whether or not the row errored; the mail and broker values come from the evaluator sets; an unknown protocol gives scan and never a blank or tls; a builder source wins; every dashboard finding has a source and tls is only tls; ADVISORY and ERROR rows follow the rules of the named scanner and else scan.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_source_279.py::test_protocol_to_source_errored_or_not tests/test_finding_source_279.py::test_the_mail_and_broker_values_come_from_the_evaluator_sets tests/test_finding_source_279.py::test_unknown_protocol_is_scan_never_blank_never_tls tests/test_finding_source_279.py::test_builder_source_wins_in_the_evaluator_item tests/test_finding_source_279.py::test_every_dashboard_finding_has_a_source_and_tls_is_only_tls tests/test_finding_source_279.py::test_rule_4_anything_else_is_scan tests/test_finding_source_279.py::test_row_text_is_never_trusted_or_echoed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 53 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_source_279.py::test_protocol_to_source_errored_or_not` and `tests/test_finding_source_279.py::test_the_mail_and_broker_values_come_from_the_evaluator_sets` and `tests/test_finding_source_279.py::test_unknown_protocol_is_scan_never_blank_never_tls` and `tests/test_finding_source_279.py::test_builder_source_wins_in_the_evaluator_item` and `tests/test_finding_source_279.py::test_every_dashboard_finding_has_a_source_and_tls_is_only_tls` and `tests/test_finding_source_279.py::test_rule_4_anything_else_is_scan` and `tests/test_finding_source_279.py::test_row_text_is_never_trusted_or_echoed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-18: The Executive sentence counts findings by class and no longer says there is no exposure when findings are at risk
+
+**ID:** UAT-279-18
+**Title:** The Executive sentence counts findings by class and no longer says there is no exposure when findings are at risk
+**Maps to:** DASH-19, D-18, plan 279-05
+
+**What to test:** The sentence reads the class, never the words of the text. A text that says Vulnerable without a class counts for nothing, an older payload without the field counts as none, harvest-now is semibold in the foreground colour, and the lead line follows harvest-now findings only.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/ExecutiveVerdict.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"never says there is no exposure when at-risk findings exist, and drops the old reassurance"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"does not read the sentence: a text that says Vulnerable or risk without a class counts for nothing"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"treats an older server payload with no class field as h=0 and a=0"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"sets the word harvest-now in semibold foreground with no inline colour"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"leaves the lead line to h: at-risk findings alone do not make it a harvest-now lead"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-19: The Executive counts change after the upgrade and no score, finding key or findings file moves
+
+**ID:** UAT-279-19
+**Title:** The Executive counts change after the upgrade and no score, finding key or findings file moves
+**Maps to:** DASH-19, D-18, plan 279-10
+
+**What to test:** On the project's 171 fixture families harvest-now findings go from 61 to 64 and at-risk findings from 5 to 18 with 191 findings before and after, while every score, subscore, finding key and findings JSON byte is identical.
+
+**Steps:**
+```
+(not shown: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed)
 ```
 
 **Pass Criteria:** The behaviour is shown on the real thing named in the title.
 
-**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the tab shows LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict, where the Findings list shows the HIGH)
-**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
-**Notes:** Tracked in ledger row 261222-motion-tab-reads-evaluator-findings. The Findings list, the report and the score are right.
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Stated in CHANGELOG.md and docs/report-interpretation.md section 32.6. The numbers are in the phase evidence file verdict-table.md, which is untracked.
+
+### UAT-279-20: A weak-suite broker or mail row is HIGH on the Data in Motion tab, never LOW or OK
+
+**ID:** UAT-279-20
+**Title:** A weak-suite broker or mail row is HIGH on the Data in Motion tab, never LOW or OK
+**Maps to:** DASH-19, D-13, D-23, D-33, plan 279-06
+
+**What to test:** A broker row with a weak verdict is HIGH at any version and any fallback marker, a mail row with a weak verdict is HIGH on every port, the text is the evaluator's text, a stored weak verdict is tested before the fallback exclusion, an unanswered mail row with a stored weak verdict is HIGH, and port 25 keeps its marker.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail tests/test_motion_findings_parity_279.py::test_a_stored_weak_verdict_is_tested_before_the_sslyze_fallback_exclusion_d33 tests/test_motion_findings_parity_279.py::test_an_unanswered_mail_row_with_a_stored_weak_verdict_is_high_as_in_findings tests/test_motion_findings_parity_279.py::test_weak_port_25_keeps_the_starttls_marker_and_is_high
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 6 cited nodes, 26 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low` and `tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port` and `tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail` and `tests/test_motion_findings_parity_279.py::test_a_stored_weak_verdict_is_tested_before_the_sslyze_fallback_exclusion_d33` and `tests/test_motion_findings_parity_279.py::test_an_unanswered_mail_row_with_a_stored_weak_verdict_is_high_as_in_findings` and `tests/test_motion_findings_parity_279.py::test_weak_port_25_keeps_the_starttls_marker_and_is_high`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Replaces the gap of UAT-278-66.
+
+### UAT-279-21: Non-PFS mail is MEDIUM and a row without a TLS version reads TLS not confirmed on the Data in Motion tab
+
+**ID:** UAT-279-21
+**Title:** Non-PFS mail is MEDIUM and a row without a TLS version reads TLS not confirmed on the Data in Motion tab
+**Maps to:** DASH-19, D-23, D-26, D-29, plan 279-06
+
+**What to test:** Non-PFS mail is MEDIUM with its own title and port 25 keeps the stripping title. A broker or mail row with no TLS version and no weak suite reads INFO TLS not confirmed with or without a scan error, and the unconfirmed-type sentence comes last on a broker row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_non_pfs_mail_is_medium_with_its_own_title_and_port_25_keeps_the_stripping_title tests/test_motion_findings_parity_279.py::test_a_tls_row_without_a_version_and_without_a_weak_suite_says_not_confirmed tests/test_motion_findings_parity_279.py::test_the_unconfirmed_type_sentence_comes_last_on_a_not_confirmed_broker_row tests/test_motion_findings_parity_279.py::test_the_non_pfs_predicate_is_the_one_condition_of_the_evaluator
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 27 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_non_pfs_mail_is_medium_with_its_own_title_and_port_25_keeps_the_stripping_title` and `tests/test_motion_findings_parity_279.py::test_a_tls_row_without_a_version_and_without_a_weak_suite_says_not_confirmed` and `tests/test_motion_findings_parity_279.py::test_the_unconfirmed_type_sentence_comes_last_on_a_not_confirmed_broker_row` and `tests/test_motion_findings_parity_279.py::test_the_non_pfs_predicate_is_the_one_condition_of_the_evaluator`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-22: The tab and the Findings list agree on severity except for the rows the tab lists on its own
+
+**ID:** UAT-279-22
+**Title:** The tab and the Findings list agree on severity except for the rows the tab lists on its own
+**Maps to:** DASH-19, D-13, D-24, plan 279-06
+
+**What to test:** Over 3696 mail rows and the broker matrix the tab severity equals the Findings severity except for the named exceptions: clean TLS endpoints, a scan error beside a clean row, a broker on TLS 1.0 or 1.1, and a row with no version and no scan error. The legacy TLS cases are ledger rows.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_mail_tab_severity_equals_findings_except_for_named_exceptions tests/test_motion_findings_parity_279.py::test_broker_tab_severity_equals_findings_except_for_named_exceptions tests/test_motion_findings_parity_279.py::test_ledger_rows_stay_what_they_were_d24 tests/test_motion_findings_parity_279.py::test_no_pill_reads_ok_for_a_family_row_the_findings_list_calls_a_problem
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_mail_tab_severity_equals_findings_except_for_named_exceptions` and `tests/test_motion_findings_parity_279.py::test_broker_tab_severity_equals_findings_except_for_named_exceptions` and `tests/test_motion_findings_parity_279.py::test_ledger_rows_stay_what_they_were_d24` and `tests/test_motion_findings_parity_279.py::test_no_pill_reads_ok_for_a_family_row_the_findings_list_calls_a_problem`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-23: The Motion tables have a Finding column, a severity badge on every broker row and a Worst pill, and no OK or AT RISK
+
+**ID:** UAT-279-23
+**Title:** The Motion tables have a Finding column, a severity badge on every broker row and a Worst pill, and no OK or AT RISK
+**Maps to:** DASH-19, D-23, plan 279-06
+
+**What to test:** Both tables list Finding after Protocol and show the API title as text, every broker row has its severity badge, a family reads Worst: HIGH whatever the order of its rows, an unknown severity gives no pill, OK and AT RISK appear nowhere, and rows are ordered by severity then received order.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/motion-rows-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 7 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"the broker table lists Finding after Protocol and shows the API title as plain text"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"the email table lists Finding after Protocol and shows the API title"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"every broker row has its severity badge before the protocol"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"a family of one HIGH weak row and one LOW row reads Worst: HIGH, in either order"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"an unknown severity gives no pill; the other rows still do"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"OK and AT RISK appear nowhere, with plaintext rows or without"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"rows of a family are ordered by severity, then the order received"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-24: The Motion email table cipher suite cell can break inside the suite name so the table fits a 1280 px window
+
+**ID:** UAT-279-24
+**Title:** The Motion email table cipher suite cell can break inside the suite name so the table fits a 1280 px window
+**Maps to:** DASH-19, D-14, plan 279-10
+
+**What to test:** The email row's cipher suite cell may break inside the suite name. Plan 279-10 measured the email table at 974 px in a 974 px wrapper at 1280 px width in both themes.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/motion-email-width-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 1 cited nodes, 1 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"the cipher suite cell of an email row can break inside the suite name"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The node asserts the class; the 1280 px measurement was made in Chrome by plan 279-10 and its evidence file is untracked.
+
+### UAT-279-25: The Motion tables fit a 1024 px window without sideways scrolling
+
+**ID:** UAT-279-25
+**Title:** The Motion tables fit a 1024 px window without sideways scrolling
+**Maps to:** DASH-19, D-14, plan 279-10
+
+**What to test:** At 1024 px the email table and the Kafka, Redis and AMQP tables show Quantum Risk and Warning without a horizontal scroll bar.
+
+**Steps:**
+```
+(not shown: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Found by plan 279-10 by eye; not changed.
+
+### UAT-279-26: An unanswered practice area reads Not assessed although its dimension has answers, and the server decides it before staleness
+
+**ID:** UAT-279-26
+**Title:** An unanswered practice area reads Not assessed although its dimension has answers, and the server decides it before staleness
+**Maps to:** QRAMM-23, D-10, D-11, plan 279-07
+
+**What to test:** A practice area with no answered question is pending with a null relevance, an answered area keeps the earlier rule, and a stale dimension with an unanswered area reads pending for that area. The Python and TypeScript twins agree on every area of the contract.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_qramm_assessment_state.py::test_row_coverage_status_unanswered_area_is_pending_whatever_the_dimension tests/test_qramm_assessment_state.py::test_row_coverage_status_pending_is_decided_before_stale tests/test_qramm_assessment_state.py::test_answered_by_area_counts_via_catalog tests/test_qramm_assessment_parity.py::test_contract_area_expectations_follow_the_d10_rule tests/test_qramm_assessment_parity.py::test_first_area_unanswered_only_that_area_is_pending tests/test_qramm_assessment_parity.py::test_stale_dimension_with_an_unanswered_area_reads_pending_for_that_area tests/test_qramm_assessment_parity.py::test_area_rule_changes_no_score_value tests/test_qramm_assessment_parity.py::test_compliance_map_route_passes_live_answers_to_the_row_builder
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 8 cited nodes, 8 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_qramm_assessment_state.py::test_row_coverage_status_unanswered_area_is_pending_whatever_the_dimension` and `tests/test_qramm_assessment_state.py::test_row_coverage_status_pending_is_decided_before_stale` and `tests/test_qramm_assessment_state.py::test_answered_by_area_counts_via_catalog` and `tests/test_qramm_assessment_parity.py::test_contract_area_expectations_follow_the_d10_rule` and `tests/test_qramm_assessment_parity.py::test_first_area_unanswered_only_that_area_is_pending` and `tests/test_qramm_assessment_parity.py::test_stale_dimension_with_an_unanswered_area_reads_pending_for_that_area` and `tests/test_qramm_assessment_parity.py::test_area_rule_changes_no_score_value` and `tests/test_qramm_assessment_parity.py::test_compliance_map_route_passes_live_answers_to_the_row_builder`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-27: Framework rows add up to the 12 practice areas and /print reads a dimension from all its rows
+
+**ID:** UAT-279-27
+**Title:** Framework rows add up to the 12 practice areas and /print reads a dimension from all its rows
+**Maps to:** QRAMM-23, D-11, D-12, plan 279-07
+
+**What to test:** Each framework row's counts of Scanner-measured, Self-assessed, Not assessed and Stale add up to 12 and an unanswered area is only in the Not assessed count. The dimension state comes from all of a dimension's rows, any stale row first, then the first assessed one.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/lib/__tests__/qramm-assessment.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"print composition counts match the contract rows"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"every QRAMM surface agrees with the contract's dimension states"` and `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"skips a pending first area and takes the first assessed state"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"the contract's question -> practice area map is the catalog's and covers all twelve areas"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** One more title of print-qramm-self-assessed.test.tsx checks the sum of 12 but carries parentheses, which a citation cannot hold; the file ran whole, exit 0.
+
+### UAT-279-28: The footnote and the Not assessed legend say practice area on the Compliance Map and /print
+
+**ID:** UAT-279-28
+**Title:** The footnote and the Not assessed legend say practice area on the Compliance Map and /print
+**Maps to:** QRAMM-23, D-10, D-12, plan 279-07
+
+**What to test:** The shared coverage sentence reads any practice area with no answered question reads Not assessed, the Compliance Map and /print render the same sentence, and unanswered rows read Not assessed with a dash.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/lib/__tests__/qramm-assessment.test.ts src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx src/pages/__tests__/print-qramm-self-assessed.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"exports the coverage sentence verbatim"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"the compliance map tab and the print page carry the same coverage sentence"` and `src/dashboard/src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx::"labels unanswered rows Not assessed and shows em dashes"` and `src/dashboard/src/pages/__tests__/print-qramm-self-assessed.test.tsx::"uses the shared coverage sentence as the print footnote"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-29: One sentence names the unanswered practice areas when a dimension score of 0 sits beside answered areas
+
+**ID:** UAT-279-29
+**Title:** One sentence names the unanswered practice areas when a dimension score of 0 sits beside answered areas
+**Maps to:** QRAMM-23, D-22, plan 279-08
+
+**What to test:** The Scorecard, the Compliance Map and /print show Unanswered practice areas count as 0 and set their dimension's score to 0 with the areas in numeric order, once each. It is hidden when every area is answered, for a wholly unanswered dimension and when the zero comes from the answers, and a stale dimension's areas are left out.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_qramm_assessment_state.py::test_one_unanswered_area_sets_its_dimension_score_to_exactly_zero
+cd src/dashboard && npx vitest run src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/lib/__tests__/qramm-assessment.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 7 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_qramm_assessment_state.py::test_one_unanswered_area_sets_its_dimension_score_to_exactly_zero` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"one unanswered area gives the same sentence for one area"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"several areas of one dimension are joined by a comma and a space"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"is hidden when every area is answered"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"is hidden when only a wholly unanswered dimension has unanswered areas"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"does not blame an unanswered area when the zero comes from the answers"` and `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"leaves out the pending areas of a stale dimension"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-30: No report file shows QRAMM
+
+**ID:** UAT-279-30
+**Title:** No report file shows QRAMM
+**Maps to:** QRAMM-23, D-21, plan 279-07
+
+**What to test:** The HTML, PDF, DOCX and markdown reports and the JSON findings file contain no QRAMM assessment state; only the dashboard and its Export PDF do.
+
+**Steps:**
+```
+(not shown: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Stated in docs/report-interpretation.md section 32.5.
+
+### UAT-279-31: Dashboard label badges are at least 4.5:1 at rest in both themes, and hover no longer changes their colour
+
+**ID:** UAT-279-31
+**Title:** Dashboard label badges are at least 4.5:1 at rest in both themes, and hover no longer changes their colour
+**Maps to:** DASH-17, DASH-19, D-14, plan 279-09
+
+**What to test:** Every label pair of the Identity, Findings and Motion pages is at least 4.5:1 dark and light, and no badge variant carries a hover background, so a hovered badge keeps its colour.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/label-contrast-279.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"harvests the labels of the three pages, so an empty match cannot pass"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"every label pair is at least 4.5:1 at rest, dark and light"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Two more titles of label-contrast-279.test.ts state the hover rule but carry parentheses, which a citation cannot hold; the file ran whole, exit 0. Hover could not be forced in headless Chrome, so the hover claim rests on that file and the built CSS.
+
+### UAT-279-32: The /print HIGH label and Safe chip are dark text at least 4.5:1
+
+**ID:** UAT-279-32
+**Title:** The /print HIGH label and Safe chip are dark text at least 4.5:1
+**Maps to:** DASH-17, DASH-19, D-14, D-24, plan 279-09
+
+**What to test:** Every /print chip is at least 4.5:1 on its paper colour and the HIGH label and the Safe chip use dark text.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/label-contrast-279.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"reads the chip rules of PRINT_CSS, so an empty match cannot pass"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"every chip is at least 4.5:1 on its paper colour"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"the HIGH label is dark on orange and the Safe chip is dark on green"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-33: The five HTML and PDF report severity badges are at least 4.5:1 and only four colour values changed
+
+**ID:** UAT-279-33
+**Title:** The five HTML and PDF report severity badges are at least 4.5:1 and only four colour values changed
+**Maps to:** DASH-17, D-27, D-30, plan 279-09
+
+**What to test:** The report template's severity badges meet 4.5:1 with CRITICAL #d32f2f, HIGH and LOW text #111 and INFO text #fff, and the template differs from the base in those four values only.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_report_badge_contrast_279.py::test_five_report_badges_are_found tests/test_report_badge_contrast_279.py::test_every_report_severity_badge_is_at_least_4_5_to_1 tests/test_report_badge_contrast_279.py::test_critical_colour_variable_has_one_use tests/test_report_badge_contrast_279.py::test_template_differs_from_the_base_in_the_four_colour_values_only
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_report_badge_contrast_279.py::test_five_report_badges_are_found` and `tests/test_report_badge_contrast_279.py::test_every_report_severity_badge_is_at_least_4_5_to_1` and `tests/test_report_badge_contrast_279.py::test_critical_colour_variable_has_one_use` and `tests/test_report_badge_contrast_279.py::test_template_differs_from_the_base_in_the_four_colour_values_only`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-34: The accessibility sweep fixture shows the new cards, classes and Motion rows
+
+**ID:** UAT-279-34
+**Title:** The accessibility sweep fixture shows the new cards, classes and Motion rows
+**Maps to:** DASH-17, DASH-19, D-14, plan 279-09
+
+**What to test:** The sweep fixture holds the six identity cards with five labels, the Findings list with each class, a row without a class, a blank source and a protocol only Other lists, and Motion rows of mail and broker families, so the sweep sees them.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run tests/a11y/fixture-coverage.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the six identity cards read At Risk, Low Risk, Incomplete, Needs Review, At Risk with a note and Info only"` and `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the Findings list carries each risk class, a row without one, a blank source and a protocol only Other lists"` and `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the Motion tab carries HIGH, MEDIUM, LOW and INFO rows of mail and broker families"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The axe sweep itself ran in plan 279-09 and exited 0 in both themes; the sweep passes axe incomplete results (ledger row), so an identical text and background colour would not fail it.
