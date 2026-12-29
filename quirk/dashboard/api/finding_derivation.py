@@ -128,7 +128,9 @@ def _member_order(f: FindingItem):
         _natural(f.description),
         _natural(f.remediation),
         _natural(f.title),
-        json.dumps(f.model_dump(exclude={"finding_key"}), sort_keys=True,
+        # Phase 279 D-18: the class is derived from the same facts as the text, so it is not a
+        # tie-break of its own and a finding's key order cannot depend on it.
+        json.dumps(f.model_dump(exclude={"finding_key", "quantum_risk_class"}), sort_keys=True,
                    default=str),
     )
 
@@ -168,6 +170,7 @@ def _evaluator_item(
         description=d.get("description"),
         remediation=d["recommendation"],
         quantum_risk=d.get("quantum_risk"),
+        quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
         category=d.get("category"),
         # Phase 276 D-24: the builder's source and instance reach the item
         # (a dict without them keeps the caller's source and no instance).
@@ -358,6 +361,7 @@ def findings_for_endpoint(
             description="Server accepts cipher suites with known weaknesses (RC4, DES, NULL, EXPORT, etc.).",
             remediation="Restrict cipher suites to ECDHE/DHE forward-secret suites with AES-GCM or ChaCha20.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18: weak today, no sentence
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -425,6 +429,7 @@ def findings_for_endpoint(
                 f"Migrate to RSA-2048+ or ECDSA P-256 immediately."
             ),
             quantum_risk="Vulnerable",
+            quantum_risk_class="Vulnerable",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -500,6 +505,7 @@ def findings_for_endpoint(
             ),
             remediation="Reissue the certificate with a SHA-256 or stronger signature.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18: weak today, no sentence
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -519,6 +525,7 @@ def findings_for_endpoint(
             ),
             remediation="Reissue the certificate with a SHA-256 or stronger signature.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -546,6 +553,7 @@ def findings_for_endpoint(
                 "(FIPS 204) or SLH-DSA (FIPS 205)."
             ),
             quantum_risk="Vulnerable",
+            quantum_risk_class="Vulnerable",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -771,6 +779,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=idf.description,
             remediation=idf.remediation,
             quantum_risk=idf.quantum_risk,
+            quantum_risk_class=idf.quantum_risk_class,  # Phase 279 D-18
             source=idf.source,
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
             category=idf.category,  # Phase 256 AGREE-02
@@ -792,6 +801,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
             source=d.get("source"),
         ))
     for d in evaluate_container_endpoints(eps):
@@ -804,6 +814,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
             source=d.get("source"),
         ))
     return assign_finding_keys(findings)
@@ -924,6 +935,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             description=d.get("description"),
             remediation=d.get("recommendation"),  # key name differs at the boundary
             quantum_risk=d.get("quantum_risk"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
             source=d.get("source"),
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01

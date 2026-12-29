@@ -69,6 +69,8 @@ export interface FindingItem {
   description?: string
   remediation?: string
   quantum_risk?: string
+  // Phase 279 D-08/D-18: set by the server where the text is set; the page never compares the text.
+  quantum_risk_class?: string | null
   source?: string
   sensor_id?: string | null
   segment?: string | null
@@ -210,6 +212,7 @@ export interface IdentityFinding {
   description?: string
   remediation?: string
   quantum_risk?: string
+  quantum_risk_class?: string | null
   source?: string
   algorithm: string
   category?: string

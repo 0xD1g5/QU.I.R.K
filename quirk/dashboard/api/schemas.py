@@ -177,6 +177,8 @@ class FindingItem(BaseModel):
     description: Optional[str] = None
     remediation: Optional[str] = None
     quantum_risk: Optional[str] = None   # quantum-safety label
+    # Phase 279 D-08/D-18: "Vulnerable", "At Risk" or None; set by the server where the text is set.
+    quantum_risk_class: Optional[str] = None
     source: Optional[str] = None        # scanner type
     category: Optional[str] = None      # Phase 45 — coverage_gap visibility (Q2)
     # Phase 49 D-02: eager compliance attachment surface (forward-compat
@@ -304,6 +306,7 @@ class IdentityFinding(BaseModel):
     description: Optional[str] = None
     remediation: Optional[str] = None
     quantum_risk: Optional[str] = None
+    quantum_risk_class: Optional[str] = None  # Phase 279 D-08/D-18
     source: Optional[str] = None
     algorithm: str           # e.g. "rc4-hmac", "RSA-1024", "RSASHA1"
     # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.

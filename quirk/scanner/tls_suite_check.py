@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from quirk.reports.content_model import QUANTUM_RISK_AT_RISK, QUANTUM_RISK_VULNERABLE
 from quirk.util.weak_crypto import (
     WEAK_KIND_BROKEN_CIPHER,
     WEAK_KIND_EXPORT,
@@ -628,6 +629,12 @@ class WeakSuiteText:
     recommendation: str
     quantum_vulnerable: bool
     quantum_risk: str
+    # Phase 279 D-18: set from the same facts as ``quantum_risk``. Vulnerable when RSA or static DH
+    # key exchange is among them, At Risk when only a broken cipher or export key is, else None
+    # (NULL or anonymous suites only, or no recorded names).
+    quantum_risk_class: Optional[str] = None
+    # False when no valid suite name was recorded (the text says "Not determined").
+    names_recorded: bool = True
 
 
 # Lead phrases, in order of seriousness. The lead sentence is first and short on purpose: HTML and
@@ -712,7 +719,7 @@ def weak_suite_text(rows: Iterable[object]) -> WeakSuiteText:
             "Disable the weak cipher suites the server accepts; offer only TLS 1.2 with ECDHE and "
             "AES-GCM or CHACHA20-POLY1305, and TLS 1.3, then scan again."
         )
-        return WeakSuiteText(description, recommendation, False, _NO_NAMES_QUANTUM)
+        return WeakSuiteText(description, recommendation, False, _NO_NAMES_QUANTUM, None, False)
 
     phrases = [_LEAD[k] for k in order]
     if WEAK_KIND_NO_FORWARD_SECRECY in kinds:
@@ -751,4 +758,11 @@ def weak_suite_text(rows: Iterable[object]) -> WeakSuiteText:
     for k in (WEAK_KIND_BROKEN_CIPHER, WEAK_KIND_NO_ENCRYPTION, WEAK_KIND_NO_AUTHENTICATION, WEAK_KIND_EXPORT):
         if k in kinds:
             q.append(_QUANTUM[k])
-    return WeakSuiteText(" ".join(parts), recommendation, rsa or dh, " ".join(q) or _NO_NAMES_QUANTUM)
+    if rsa or dh:
+        risk_class: Optional[str] = QUANTUM_RISK_VULNERABLE
+    elif WEAK_KIND_BROKEN_CIPHER in kinds or WEAK_KIND_EXPORT in kinds:
+        risk_class = QUANTUM_RISK_AT_RISK
+    else:
+        risk_class = None
+    return WeakSuiteText(" ".join(parts), recommendation, rsa or dh, " ".join(q) or _NO_NAMES_QUANTUM,
+                         risk_class, True)

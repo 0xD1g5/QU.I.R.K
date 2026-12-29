@@ -113,11 +113,14 @@ class TestBuildFinding:
     def test_returns_seven_key_dict(self):
         # Phase 49 D-02: _build_finding eagerly attaches `compliance`.
         # Phase 99: also attaches `quantum_risk` and `check_id`.
+        # Phase 279 D-18: and `quantum_risk_class`, set beside the text (nine keys now; the
+        # test name is cited by older records and keeps its words).
         f = _build_finding(severity="LOW", host="h", port=1, title="t",
                            description="d", recommendation="r")
         assert set(f.keys()) == {"severity", "host", "port", "title",
                                   "description", "recommendation",
-                                  "compliance", "quantum_risk", "check_id"}
+                                  "compliance", "quantum_risk", "check_id",
+                                  "quantum_risk_class"}
         assert f["compliance"] == []  # unmapped title → empty list
 
     # --- Phase 99: quantum_risk injection + catalog remediation (D-02/D-04/D-05) ---

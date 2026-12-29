@@ -26,6 +26,7 @@ from quirk.util.broker_detail import (
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
     FALLBACK_QUANTUM_RISK,
+    quantum_risk_for,
     REMEDIATION_CATALOG,
     _classify_finding,
 )
@@ -315,11 +316,9 @@ def _build_finding(
         # D-05: no catalog match + quantum_vulnerable → append NIST boilerplate
         rec = f"{rec} {NIST_IR_8547_DEPRECATION}"
 
-    # D-02: attach quantum_risk sentence
-    if crypto_class and crypto_class in ALGO_IMPACT_MAP:
-        quantum_risk = ALGO_IMPACT_MAP[crypto_class][2]
-    else:
-        quantum_risk = FALLBACK_QUANTUM_RISK
+    # D-02: attach quantum_risk sentence. Phase 279 D-18: the class is set by the same
+    # statement, so the two cannot disagree.
+    quantum_risk, quantum_risk_class = quantum_risk_for(crypto_class)
 
     return {
         "severity": severity,
@@ -330,6 +329,7 @@ def _build_finding(
         "recommendation": rec,
         "check_id": check_id,
         "quantum_risk": quantum_risk,
+        "quantum_risk_class": quantum_risk_class,
         # Phase 49 D-02: eager compliance attachment via the chokepoint.
         "compliance": COMPLIANCE_MAP.get(normalize_finding_title(title), []),
     }
@@ -1170,7 +1170,8 @@ def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any
             use_catalog_recommendation=False,
             quantum_vulnerable=False,
         )
-        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk=""),
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk="",
+                          quantum_risk_class=None),
                       _lowest_id_source([f.source for f in members])))
     return pairs
 
@@ -1220,7 +1221,8 @@ def _openapi_operation_pairs(facts) -> List[Tuple[Dict[str, Any], Any]]:
             use_catalog_recommendation=False,
             quantum_vulnerable=False,
         )
-        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk=""),
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk="",
+                          quantum_risk_class=None),
                       _lowest_id_source([f.source for f in members])))
     return pairs
 
@@ -1584,6 +1586,7 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
         description=description, recommendation=recommendation,
         quantum_vulnerable=False, use_catalog_recommendation=False)
     f["quantum_risk"] = ""
+    f["quantum_risk_class"] = None
     f["source"] = "adcs"
     if instance:
         f["instance"] = instance
@@ -1702,6 +1705,7 @@ def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any
         recommendation=recommendation, quantum_vulnerable=False,
         use_catalog_recommendation=False)
     f["quantum_risk"] = ""
+    f["quantum_risk_class"] = None
     f["source"] = "dnssec"
     return f
 
@@ -2487,6 +2491,7 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 use_catalog_recommendation=False,
             )
             _finding["quantum_risk"] = text.quantum_risk
+            _finding["quantum_risk_class"] = text.quantum_risk_class
             _add(e, _finding)
         if (
             pfs is False
@@ -2627,6 +2632,7 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 use_catalog_recommendation=False,
             )
             _finding["quantum_risk"] = text.quantum_risk
+            _finding["quantum_risk_class"] = text.quantum_risk_class
             _emit(e, _finding, protocol)
     return pairs
 

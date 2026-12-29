@@ -307,6 +307,19 @@ def format_scan_completed_at(value: Optional[datetime]) -> str:
     return value.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def findings_for_json_file(findings):
+    """Phase 279 D-19: the findings list as the findings JSON file carries it.
+
+    ``quantum_risk_class`` is an API field the dashboard reads; the file a scan writes stays
+    byte-identical to what it was, so the key is dropped here, on copies (the HTML, DOCX and
+    markdown steps still get the original dicts).
+    """
+    return [
+        {k: v for k, v in f.items() if k != "quantum_risk_class"} if isinstance(f, dict) else f
+        for f in (findings or [])
+    ]
+
+
 def _json_dump(path: str, obj: Any) -> None:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2, sort_keys=True, default=str)
@@ -490,7 +503,7 @@ def write_reports(cfg, endpoints, findings, run_stats=None, *, error_endpoints=N
 
     # 1) Findings JSON (raw)
     findings_path = os.path.join(outdir, f"findings-{stamp}.json")
-    _json_dump(findings_path, findings)
+    _json_dump(findings_path, findings_for_json_file(findings))
 
     # 2) Technical markdown (no score dependency — compute first)
     # Phase 161 HWLC-19: single non-fatal DB read here feeds both the CLI
